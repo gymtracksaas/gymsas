@@ -1,0 +1,14 @@
+{
+  "name": "@gymsas/api-client",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": {
+    "build": "echo \"API client generation will be added with OpenAPI\"",
+    "lint": "echo \"No api-client lint rules yet\"",
+    "test": "echo \"No api-client tests yet\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": { "typescript": "latest" }
+}
