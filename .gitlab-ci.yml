@@ -10,13 +10,29 @@ check_approval:
 
   script:
     - |
-      echo "Vérification des approvals de la Merge Request !${CI_MERGE_REQUEST_IID}"
+      echo "MR IID: ${CI_MERGE_REQUEST_IID}"
+      echo "Project ID: ${CI_PROJECT_ID}"
+      echo "API URL: ${CI_API_V4_URL}"
+      echo "Token present: ${GITLAB_API_TOKEN:+YES}"
 
-      RESPONSE=$(curl --silent --fail \
+      HTTP_STATUS=$(curl \
+        --silent \
+        --show-error \
+        --output response.json \
+        --write-out "%{http_code}" \
         --header "PRIVATE-TOKEN: ${GITLAB_API_TOKEN}" \
         "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests/${CI_MERGE_REQUEST_IID}/approvals")
 
-      APPROVAL_COUNT=$(echo "$RESPONSE" | jq '.approved_by | length')
+      echo "HTTP status: ${HTTP_STATUS}"
+      echo "API response:"
+      cat response.json
+
+      if [ "${HTTP_STATUS}" != "200" ]; then
+        echo "Erreur GitLab API"
+        exit 1
+      fi
+
+      APPROVAL_COUNT=$(jq '.approved_by | length' response.json)
 
       echo "Nombre d'approbations : ${APPROVAL_COUNT}"
 
