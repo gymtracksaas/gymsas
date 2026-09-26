@@ -1,0 +1,31 @@
+stages:
+  - verify
+
+check_approval:
+  stage: verify
+  image: alpine:latest
+
+  before_script:
+    - apk add --no-cache curl jq
+
+  script:
+    - |
+      echo "Vérification des approvals de la Merge Request !${CI_MERGE_REQUEST_IID}"
+
+      RESPONSE=$(curl --silent --fail \
+        --header "PRIVATE-TOKEN: ${GITLAB_API_TOKEN}" \
+        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests/${CI_MERGE_REQUEST_IID}/approvals")
+
+      APPROVAL_COUNT=$(echo "$RESPONSE" | jq '.approved_by | length')
+
+      echo "Nombre d'approbations : ${APPROVAL_COUNT}"
+
+      if [ "${APPROVAL_COUNT}" -lt 1 ]; then
+        echo "ERREUR : au moins 1 approbation est obligatoire."
+        exit 1
+      fi
+
+      echo "OK : la Merge Request possède au moins 1 approbation."
+
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "main"'
