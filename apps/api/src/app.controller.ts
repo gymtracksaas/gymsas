@@ -12,6 +12,7 @@ export class AppController {
 
   @Get('health')
   health(): { status: 'ok' } {
+    const w0BrokenCodeProbe: string = 0;
     return { status: 'ok' };
   }
 }
