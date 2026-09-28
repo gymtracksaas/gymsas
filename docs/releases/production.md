@@ -1,0 +1,25 @@
+# Controlled production release
+
+A merge to `main` integrates DEV only. Production deployment is a separately started, serialized release for one immutable application SHA, one exact config-repository SHA, and an explicitly reviewed migration list/range.
+
+## Entry conditions
+
+Do not start the release until the identity register contains a verified empty Gymtrack PROD Supabase project and separate Vercel web/API Production projects. The config repository must have active SOPS encryption and a trusted validation/decryption workflow. Vercel Git integration must be configured so that a push/merge to app `main` cannot publish to PROD. These external settings are currently **unverified and block activation**.
+
+The release manifest records the app SHA, config SHA, exact migration filenames, candidate test evidence, target project refs, Vercel project IDs, recovery notes, and three distinct developers' agreement against those same SHAs. GitLab Free does not technically enforce three-person deployment approval; this is a recorded team agreement plus restricted manual execution. Do not imply a protected manual job proves three approvals.
+
+## Release sequence
+
+1. Freeze DEV deployments for the acceptance window. Recheck app/config SHAs, manifest migrations, test evidence and all target IDs.
+2. Start the protected manual release against the exact app commit. Acquire the PROD resource-group lock and verify `CI_COMMIT_SHA == RELEASE_APP_SHA`.
+3. Fetch the exact config SHA. Verify the separate PROD project ref, migration history and the pending SQL set against the manifest. Stop on unexpected ahead/missing migrations or target mismatch.
+4. Apply candidate migrations only with the separate migration credential. Recheck history.
+5. Select only PROD encrypted config at the pinned config SHA; build web/API from the same app SHA with PROD values, then deploy each to the verified Production project. Rebuild after environment changes.
+6. Run API health and web smoke checks; record tester/operator, UTC time, both SHAs, environment, migration versions, commands, expected/actual result and linked logs.
+7. Keep the DEV latch closed through acceptance and reopen only after evidence is recorded.
+
+If any step fails, stop. The next release remains blocked pending an explicit recovery/forward-fix record. Do not claim database rollback; recovery is normally a forward migration. No real client data or DEV Auth users are copied into PROD.
+
+## Rehearsal status
+
+No Gymtrack PROD project or Vercel project mapping was verified in the connected accounts, and no three-person release agreement or active encrypted config is available. No release, target-mismatch rehearsal against a real project, or empty-PROD smoke has been run. The guard/manifest validation may be tested locally with synthetic values, which is not a deployment rehearsal.
