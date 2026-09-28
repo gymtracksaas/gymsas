@@ -40,19 +40,9 @@ variables:
 # ============================================================
 # 1. CHECK APPROVAL
 #
-# Cas 1 :
-# feature/* -> develop
-# => 1 approval obligatoire
-#
-# Cas 2 :
-# MR normale -> main
-# => 1 approval obligatoire
-#
-# Cas 3 :
-# MR technique develop -> main
-# créée par la pipeline release
-# label = release-pipeline
-# => pas d'approval
+# Toute MR vers develop ou main requiert au moins une
+# approbation d'une personne autre que son auteur.
+# La release develop -> main suit la meme regle.
 # ============================================================
 
 check_approval:
@@ -103,83 +93,20 @@ check_approval:
         exit 1
       fi
 
-      MR_AUTHOR_ID=$(jq -r '.author.id' mr.json)
-      MR_LABELS=$(jq -r '.labels[]?' mr.json)
+      MR_AUTHOR_ID=$(jq -er '.author.id' mr.json) || {
+        echo "ERREUR : auteur MR introuvable."
+        exit 1
+      }
 
       echo "Auteur MR : ${MR_AUTHOR_ID}"
-      echo "Labels :"
-      echo "${MR_LABELS}"
 
 
       # ======================================================
-      # CAS SPECIAL
-      #
-      # MR technique de release :
-      #
-      # develop -> main
-      # label release-pipeline
-      #
-      # Seulement ici on utilise
-      # GITLAB_RELEASE_API_TOKEN
-      # ======================================================
-
-      if \
-        [ "${CI_MERGE_REQUEST_SOURCE_BRANCH_NAME}" = "develop" ] && \
-        [ "${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}" = "main" ] && \
-        echo "${MR_LABELS}" | grep -Fxq "release-pipeline"
-      then
-
-        echo ""
-        echo "MR technique de release détectée."
-
-        if [ -z "${GITLAB_RELEASE_API_TOKEN}" ]; then
-          echo "ERREUR : GITLAB_RELEASE_API_TOKEN absent."
-          exit 1
-        fi
-
-        TOKEN_STATUS=$(curl \
-          --silent \
-          --show-error \
-          --output token-user.json \
-          --write-out "%{http_code}" \
-          --header "PRIVATE-TOKEN: ${GITLAB_RELEASE_API_TOKEN}" \
-          "${CI_API_V4_URL}/user")
-
-        if [ "${TOKEN_STATUS}" != "200" ]; then
-          echo "ERREUR : impossible de vérifier GITLAB_RELEASE_API_TOKEN."
-          cat token-user.json
-          exit 1
-        fi
-
-        TOKEN_USER_ID=$(jq -r '.id' token-user.json)
-
-        echo "Auteur MR         : ${MR_AUTHOR_ID}"
-        echo "Utilisateur release: ${TOKEN_USER_ID}"
-
-        if [ "${MR_AUTHOR_ID}" != "${TOKEN_USER_ID}" ]; then
-          echo "ERREUR : cette MR release n'a pas été créée par le compte de release."
-          exit 1
-        fi
-
-        echo ""
-        echo "======================================"
-        echo "MR TECHNIQUE DE RELEASE"
-        echo "develop -> main"
-        echo "Approval non requis."
-        echo "======================================"
-
-        exit 0
-      fi
-
-
-      # ======================================================
-      # TOUTES LES AUTRES MR
-      #
-      # Approval obligatoire
+      # Toutes les MR : approbation d'un autre developpeur requise.
       # ======================================================
 
       echo ""
-      echo "MR normale : vérification des approvals..."
+      echo "Vérification des approvals de la MR..."
 
       HTTP_STATUS=$(curl \
         --silent \
@@ -197,14 +124,14 @@ check_approval:
         exit 1
       fi
 
-      APPROVAL_COUNT=$(jq '.approved_by | length' approvals.json)
+      APPROVAL_COUNT=$(jq --argjson author "${MR_AUTHOR_ID}" '(.approved_by // []) | map(select(.user.id != $author)) | length' approvals.json)
 
       echo ""
-      echo "Nombre d'approbations : ${APPROVAL_COUNT}"
+      echo "Nombre d'approbations hors auteur : ${APPROVAL_COUNT}"
 
       if [ "${APPROVAL_COUNT}" -lt 1 ]; then
         echo ""
-        echo "ERREUR : au moins 1 approbation est obligatoire."
+        echo "ERREUR : au moins 1 approbation d'un autre developpeur est obligatoire."
         exit 1
       fi
 
