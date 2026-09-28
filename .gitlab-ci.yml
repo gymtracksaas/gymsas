@@ -8,7 +8,7 @@ stages:
   - verify
 
 default:
-  image: node:24.18.0-bookworm-slim
+  image: node:24.18.0-bookworm
   interruptible: true
   before_script:
     - corepack enable
