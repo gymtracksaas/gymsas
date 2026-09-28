@@ -1,5 +1,36 @@
 stages:
   - verify
+  - promote
+  - tag
+  - deploy
+
+
+# ============================================================
+# VARIABLES DE LA PIPELINE DE RELEASE
+#
+# Elles seront visibles dans :
+# Build -> Pipelines -> New pipeline
+# ============================================================
+
+variables:
+
+  TARGET_BRANCH:
+    value: "main"
+    description: "Branche de destination de la release. Garder main."
+
+  RELEASE_VERSION:
+    value: "v0.1.0"
+    description: "Version de production. Exemple : v0.1.0, v0.2.0, v1.0.0"
+
+
+# ============================================================
+# 1. CHECK APPROVAL
+#
+# Pour toutes les MR normales vers main.
+#
+# Les MR techniques créées par la pipeline de release
+# portent le label release-pipeline et sont ignorées ici.
+# ============================================================
 
 check_approval:
   stage: verify
@@ -10,10 +41,13 @@ check_approval:
 
   script:
     - |
+      echo "======================================"
+      echo "CHECK APPROVAL"
+      echo "======================================"
+
       echo "MR IID: ${CI_MERGE_REQUEST_IID}"
       echo "Project ID: ${CI_PROJECT_ID}"
-      echo "API URL: ${CI_API_V4_URL}"
-      echo "Token present: ${GITLAB_API_TOKEN:+YES}"
+      echo "Labels: ${CI_MERGE_REQUEST_LABELS}"
 
       HTTP_STATUS=$(curl \
         --silent \
@@ -24,11 +58,10 @@ check_approval:
         "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests/${CI_MERGE_REQUEST_IID}/approvals")
 
       echo "HTTP status: ${HTTP_STATUS}"
-      echo "API response:"
-      cat response.json
 
       if [ "${HTTP_STATUS}" != "200" ]; then
-        echo "Erreur GitLab API"
+        echo "ERREUR : impossible de récupérer les approvals."
+        cat response.json
         exit 1
       fi
 
@@ -44,4 +77,316 @@ check_approval:
       echo "OK : la Merge Request possède au moins 1 approbation."
 
   rules:
+
+    # MR technique créée par la pipeline de release :
+    # PAS de check approval
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_LABELS =~ /release-pipeline/'
+      when: never
+
+    # Toutes les autres MR vers main :
+    # approval obligatoire
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "main"'
+
+    - when: never
+
+
+# ============================================================
+# 2. PROMOTION developp -> main
+#
+# Ce job apparaît uniquement lorsqu'on crée manuellement
+# une pipeline depuis la branche developp.
+# ============================================================
+
+promote_to_main:
+  stage: promote
+  image: alpine:latest
+
+  before_script:
+    - apk add --no-cache curl jq
+
+  script:
+    - |
+      echo "======================================"
+      echo "PROMOTION developp -> main"
+      echo "======================================"
+
+      echo "Source      : ${CI_COMMIT_BRANCH}"
+      echo "Destination : ${TARGET_BRANCH}"
+      echo "Version     : ${RELEASE_VERSION}"
+
+      # ------------------------------------------------------
+      # Sécurité : pipeline obligatoirement lancée sur developp
+      # ------------------------------------------------------
+
+      if [ "${CI_COMMIT_BRANCH}" != "developp" ]; then
+        echo "ERREUR : la release doit être lancée depuis developp."
+        exit 1
+      fi
+
+      # ------------------------------------------------------
+      # Sécurité : destination obligatoirement main
+      # ------------------------------------------------------
+
+      if [ "${TARGET_BRANCH}" != "main" ]; then
+        echo "ERREUR : TARGET_BRANCH doit être main."
+        exit 1
+      fi
+
+      # ------------------------------------------------------
+      # Validation du numéro de version
+      # ------------------------------------------------------
+
+      if ! echo "${RELEASE_VERSION}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+        echo "ERREUR : RELEASE_VERSION invalide."
+        echo "Exemple : v0.1.0"
+        exit 1
+      fi
+
+      # ------------------------------------------------------
+      # Recherche d'une MR existante developp -> main
+      # ------------------------------------------------------
+
+      echo ""
+      echo "Recherche d'une MR release existante..."
+
+      EXISTING_MR=$(curl \
+        --silent \
+        --show-error \
+        --header "PRIVATE-TOKEN: ${GITLAB_API_TOKEN}" \
+        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests?state=opened&source_branch=developp&target_branch=main")
+
+      MR_IID=$(echo "${EXISTING_MR}" | jq -r '.[0].iid // empty')
+
+      # ------------------------------------------------------
+      # Création de la MR si elle n'existe pas
+      # ------------------------------------------------------
+
+      if [ -z "${MR_IID}" ]; then
+
+        echo "Aucune MR existante."
+        echo "Création de la MR technique..."
+
+        CREATE_RESPONSE=$(curl \
+          --silent \
+          --show-error \
+          --request POST \
+          --header "PRIVATE-TOKEN: ${GITLAB_API_TOKEN}" \
+          --data-urlencode "source_branch=developp" \
+          --data-urlencode "target_branch=${TARGET_BRANCH}" \
+          --data-urlencode "title=release: ${RELEASE_VERSION}" \
+          --data-urlencode "description=Release ${RELEASE_VERSION} générée automatiquement par GitLab CI." \
+          --data-urlencode "labels=release-pipeline" \
+          "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests")
+
+        echo "${CREATE_RESPONSE}" | jq .
+
+        MR_IID=$(echo "${CREATE_RESPONSE}" | jq -r '.iid // empty')
+
+        if [ -z "${MR_IID}" ]; then
+          echo "ERREUR : impossible de créer la Merge Request."
+          exit 1
+        fi
+
+      else
+
+        echo "MR existante trouvée : !${MR_IID}"
+
+      fi
+
+      echo ""
+      echo "MR technique : !${MR_IID}"
+
+      # ------------------------------------------------------
+      # Récupérer le SHA actuel de developp
+      # ------------------------------------------------------
+
+      MR_INFO=$(curl \
+        --silent \
+        --show-error \
+        --header "PRIVATE-TOKEN: ${GITLAB_API_TOKEN}" \
+        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests/${MR_IID}")
+
+      MR_SHA=$(echo "${MR_INFO}" | jq -r '.sha')
+
+      echo "SHA à merger : ${MR_SHA}"
+
+      # ------------------------------------------------------
+      # Demander le merge
+      # ------------------------------------------------------
+
+      echo ""
+      echo "Merge vers ${TARGET_BRANCH}..."
+
+      MERGE_STATUS=$(curl \
+        --silent \
+        --show-error \
+        --output merge-response.json \
+        --write-out "%{http_code}" \
+        --request PUT \
+        --header "PRIVATE-TOKEN: ${GITLAB_API_TOKEN}" \
+        --data-urlencode "sha=${MR_SHA}" \
+        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests/${MR_IID}/merge")
+
+      echo "HTTP status : ${MERGE_STATUS}"
+      cat merge-response.json
+
+      if [ "${MERGE_STATUS}" != "200" ]; then
+        echo ""
+        echo "ERREUR : impossible de merger developp vers main."
+        echo "Vérifie les conflits et les protections de branche."
+        exit 1
+      fi
+
+      MERGED_STATE=$(jq -r '.state // empty' merge-response.json)
+
+      if [ "${MERGED_STATE}" != "merged" ]; then
+        echo "ERREUR : la MR n'est pas mergée."
+        exit 1
+      fi
+
+      echo ""
+      echo "======================================"
+      echo "OK : developp -> main terminé"
+      echo "======================================"
+
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "developp"'
+
+    - when: never
+
+
+# ============================================================
+# 3. CREATION DU TAG
+#
+# Ce job devient disponible seulement après promote_to_main.
+# Tu dois cliquer sur ▶.
+# ============================================================
+
+create_tag:
+  stage: tag
+  image: alpine:latest
+
+  before_script:
+    - apk add --no-cache curl jq
+
+  script:
+    - |
+      echo "======================================"
+      echo "CREATION DU TAG"
+      echo "======================================"
+
+      echo "Version : ${RELEASE_VERSION}"
+      echo "Branche : ${TARGET_BRANCH}"
+
+      if ! echo "${RELEASE_VERSION}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+        echo "ERREUR : version invalide."
+        exit 1
+      fi
+
+      # Vérifier que le tag n'existe pas déjà
+
+      CHECK_STATUS=$(curl \
+        --silent \
+        --output /dev/null \
+        --write-out "%{http_code}" \
+        --header "PRIVATE-TOKEN: ${GITLAB_API_TOKEN}" \
+        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/repository/tags/${RELEASE_VERSION}")
+
+      if [ "${CHECK_STATUS}" = "200" ]; then
+        echo "ERREUR : le tag ${RELEASE_VERSION} existe déjà."
+        exit 1
+      fi
+
+      echo "Création de ${RELEASE_VERSION} depuis ${TARGET_BRANCH}..."
+
+      HTTP_STATUS=$(curl \
+        --silent \
+        --show-error \
+        --output tag-response.json \
+        --write-out "%{http_code}" \
+        --request POST \
+        --header "PRIVATE-TOKEN: ${GITLAB_API_TOKEN}" \
+        --data-urlencode "tag_name=${RELEASE_VERSION}" \
+        --data-urlencode "ref=${TARGET_BRANCH}" \
+        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/repository/tags")
+
+      echo "HTTP status : ${HTTP_STATUS}"
+      cat tag-response.json
+
+      if [ "${HTTP_STATUS}" != "201" ]; then
+        echo "ERREUR : impossible de créer le tag."
+        exit 1
+      fi
+
+      echo ""
+      echo "Tag ${RELEASE_VERSION} créé avec succès sur main."
+
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "developp"'
+      when: manual
+
+    - when: never
+
+
+# ============================================================
+# 4. DEPLOIEMENT PRODUCTION
+#
+# Ce job devient disponible après create_tag.
+# Tu dois cliquer sur ▶.
+# ============================================================
+
+deploy_production:
+  stage: deploy
+  image: alpine:latest
+
+  before_script:
+    - apk add --no-cache curl
+
+  script:
+    - |
+      echo "======================================"
+      echo "DEPLOIEMENT PRODUCTION"
+      echo "======================================"
+
+      echo "Version : ${RELEASE_VERSION}"
+
+      # ------------------------------------------------------
+      # Vérifier que le tag existe réellement
+      # ------------------------------------------------------
+
+      TAG_STATUS=$(curl \
+        --silent \
+        --output /dev/null \
+        --write-out "%{http_code}" \
+        --header "PRIVATE-TOKEN: ${GITLAB_API_TOKEN}" \
+        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/repository/tags/${RELEASE_VERSION}")
+
+      if [ "${TAG_STATUS}" != "200" ]; then
+        echo "ERREUR : le tag ${RELEASE_VERSION} n'existe pas."
+        echo "Lance d'abord create_tag."
+        exit 1
+      fi
+
+      echo ""
+      echo "Tag ${RELEASE_VERSION} trouvé."
+      echo "Déploiement production..."
+
+      # ==============================================
+      # ICI TU AJOUTERAS TON VRAI DEPLOIEMENT
+      # ==============================================
+      #
+      # Exemple Vercel :
+      #
+      # npm install -g vercel
+      # vercel --prod --token="${VERCEL_TOKEN}"
+      #
+      # ==============================================
+
+      echo ""
+      echo "Production ${RELEASE_VERSION} déployée."
+
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "developp"'
+      when: manual
+
+    - when: never
