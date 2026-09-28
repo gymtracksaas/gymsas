@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "defaultLocalTarget": "dev",
+  "dev": {
+    "verified": false,
+    "projectRef": null,
+    "apiUrl": null
+  },
+  "prod": {
+    "verified": false,
+    "projectRef": null,
+    "apiUrl": null
+  }
+}

@@ -14,16 +14,16 @@
 
 | Task | Dependencies | Status | Evidence / remaining work |
 | --- | --- | --- | --- |
-| W0-01 Toolchain and reproducible checks | — | In progress | Pin Node/pnpm, add root commands, document ports, run every existing app check. Vercel runtime still needs a verified Gymtrack project. |
-| W0-02 Environment register and safe defaults | —; app wiring follows W0-01 | Blocked on external identities | Register verified refs and Vercel mappings when supplied; add fail-closed DEV defaults and target checks. |
-| W0-03 MR application validation | W0-01 | Pending | Current-head frozen install and all existing web/API checks; remove token-based approval job; demonstrate failed and repaired MR heads if project settings allow. |
-| W0-04 SQL migration workflow | W0-01, W0-02 | Pending / target blocked | Pin CLI, add ordered migration workflow and wrong-target guard. Do not reset or mutate an unverified remote project. |
-| W0-05 Serialized DEV delivery | W0-02, W0-03, W0-04 | Blocked on external identities and credentials | One resource-group job for migrations, compatible app deployment, smoke and SHA/history recording; stale-head check, latch and explicit recovery. |
-| W0-06 Local, MR Preview and stable DEV wiring | W0-02, W0-05 | Blocked on external mappings | Safe local origins and exact preview pairing; no PROD secrets or preview migrations. |
-| W0-07 Context and synthetic fixtures | W0-01 | Pending | Define domain vocabulary, Wave 1 context/no-access contract, Atlas/Rif fixtures and ownership; no payment/date rules. |
-| W0-08 Controlled PROD release | W0-05, W0-06 | Blocked on PROD project and three recorded agreements | Fail-closed exact app/config SHAs and migration range; prevent Vercel main-to-PROD bypass; rehearse only against verified empty PROD. |
-| W0-09 Agent and workflow docs | W0-01, W0-02, W0-07; finalize after W0-05, W0-08 | Pending | Root/API guidance and links to verified register, migrations, release runbook, both specs and separate config repo. |
-| W0-10 Onboarding and evidence | W0-03 through W0-09 | Blocked on another developer and external environments | Record only runs actually observed; keep unavailable acceptance criteria explicitly unrun. |
+| W0-01 Toolchain and reproducible checks | — | Implemented; local checks pass | Pinned Node/pnpm, root commands, README and ports. `pnpm install --frozen-lockfile` and `pnpm check` pass locally; web has lint/typecheck/build but no behavioral suite. Deployment runtime remains unverified. |
+| W0-02 Environment register and safe defaults | —; app wiring follows W0-01 | Partially implemented; externally blocked | Nonsecret registers, safe local API/CORS defaults and fail-closed DEV migration host guard are committed. Gymtrack Supabase/Vercel identities and credentials are unavailable. |
+| W0-03 MR application validation | W0-01 | Implemented in repository; GitLab demonstration/settings pending | MR/main CI uses frozen install and same-project source/head validation around all app checks; job definitions request no deployment secrets or DB writes. Project/group variable protection scope is not inspectable with current access and still needs an admin check. Need actual MR pipeline, deliberate broken/repaired MR demonstration, and verified project approval rule. |
+| W0-04 SQL migration workflow | W0-01, W0-02 | Partially implemented; remote proof blocked | Pin CLI, SQL history location, read-only list/dry-run and main-only apply guard. No baseline app schema exists. Wrong-target/local guard tests; no remote apply or no-op reapply proof without verified DEV. |
+| W0-05 Serialized DEV delivery | W0-02, W0-03, W0-04 | Blocked on identities, credentials and runtime mapping | Main SHA guard and latch invariant tests exist; there is no active shared migration/deploy/smoke resource-group job or persistent failure/recovery control yet. |
+| W0-06 Local, MR Preview and stable DEV wiring | W0-02, W0-05 | Blocked on external mappings | Local API port/CORS defaults documented; apps are not connected to a Gymtrack Supabase or paired hosted web/API because targets are unverified. |
+| W0-07 Context and synthetic fixtures | W0-01 | Implemented as contract | Define domain vocabulary, Wave 1 context/no-access contract, Atlas/Rif synthetic test-world and ownership; no tables or fixtures created. |
+| W0-08 Controlled PROD release | W0-05, W0-06 | Partially implemented; release blocked | Release pin/agreement/order validator is tested. No PROD identity, release deployment job, Vercel bypass control, real empty-PROD rehearsal, or actual three agreements. GitLab Free cannot technically enforce the three-person agreement. |
+| W0-09 Agent and workflow docs | W0-01, W0-02, W0-07; finalize after W0-05, W0-08 | Partially implemented | Root/API guidance and supporting links added; docs explicitly say shared delivery is not active. Final deployment procedure and verified identity register await W0-05/08 activation. |
+| W0-10 Onboarding and evidence | W0-03 through W0-09 | Partially implemented; rehearsal blocked | Evidence index records observed checks only. No second developer or verified hosted target was available for fresh-clone/hosted rehearsal. |
 
 ## Evidence rules
 
