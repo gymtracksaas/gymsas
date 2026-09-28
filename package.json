@@ -1,0 +1,25 @@
+{
+  "name": "gymsas",
+  "version": "0.0.0",
+  "private": true,
+  "packageManager": "pnpm@11.15.0",
+  "engines": {
+    "node": "24.18.x"
+  },
+  "scripts": {
+    "dev:web": "pnpm --filter web dev",
+    "dev:api": "pnpm --filter api start:dev",
+    "lint:web": "pnpm --filter web lint",
+    "typecheck:web": "pnpm --filter web typecheck",
+    "build:web": "pnpm --filter web build",
+    "lint:api": "pnpm --filter api lint",
+    "typecheck:api": "pnpm --filter api exec tsc --noEmit",
+    "test:api": "pnpm --filter api test",
+    "test:e2e:api": "pnpm --filter api test:e2e",
+    "build:api": "pnpm --filter api build",
+    "test:delivery": "node --test scripts/tests/*.test.mjs scripts/db/*.test.mjs scripts/delivery/*.test.mjs",
+    "check:web": "pnpm run lint:web && pnpm run typecheck:web && pnpm run build:web",
+    "check:api": "pnpm run lint:api && pnpm run typecheck:api && pnpm run test:api && pnpm run test:e2e:api && pnpm run build:api",
+    "check": "pnpm run check:web && pnpm run check:api && pnpm run test:delivery"
+  }
+}
