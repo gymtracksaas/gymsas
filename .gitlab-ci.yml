@@ -4,7 +4,6 @@
 
 spec:
   inputs:
-
     target_branch:
       description: "Branche de destination de la release"
       default: "main"
@@ -41,17 +40,11 @@ variables:
 # ============================================================
 # 1. CHECK APPROVAL
 #
-# - MR normales vers main :
-#       minimum 1 approval obligatoire
+# MR normales vers main :
+#   -> minimum 1 approval
 #
-# - MR technique créée par la pipeline de release :
-#       pas d'approval nécessaire
-#
-# La MR release n'est bypassée que si :
-#   - source = developp
-#   - target = main
-#   - label = release-pipeline
-#   - auteur = utilisateur propriétaire du GITLAB_API_TOKEN
+# MR technique créée par la pipeline de release :
+#   -> pas d'approval
 # ============================================================
 
 check_approval:
@@ -77,10 +70,7 @@ check_approval:
         exit 1
       fi
 
-      # ------------------------------------------------------
-      # Récupérer les informations de la MR
-      # ------------------------------------------------------
-
+      # Récupération de la MR
       MR_STATUS=$(curl \
         --silent \
         --show-error \
@@ -102,10 +92,7 @@ check_approval:
       echo "Labels :"
       echo "${MR_LABELS}"
 
-      # ------------------------------------------------------
-      # Récupérer l'utilisateur associé au token CI
-      # ------------------------------------------------------
-
+      # Récupération de l'utilisateur propriétaire du token
       TOKEN_STATUS=$(curl \
         --silent \
         --show-error \
@@ -124,12 +111,13 @@ check_approval:
 
       echo "Utilisateur release : ${TOKEN_USER_ID}"
 
-      # ------------------------------------------------------
+      # ======================================================
       # BYPASS UNIQUEMENT POUR LA MR TECHNIQUE DE RELEASE
-      # ------------------------------------------------------
+      # develop -> main
+      # ======================================================
 
       if \
-        [ "${CI_MERGE_REQUEST_SOURCE_BRANCH_NAME}" = "developp" ] && \
+        [ "${CI_MERGE_REQUEST_SOURCE_BRANCH_NAME}" = "develop" ] && \
         [ "${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}" = "main" ] && \
         echo "${MR_LABELS}" | grep -Fxq "release-pipeline" && \
         [ "${MR_AUTHOR_ID}" = "${TOKEN_USER_ID}" ]
@@ -138,15 +126,16 @@ check_approval:
         echo ""
         echo "======================================"
         echo "MR TECHNIQUE DE RELEASE DETECTEE"
+        echo "develop -> main"
         echo "Approval non requis."
         echo "======================================"
 
         exit 0
       fi
 
-      # ------------------------------------------------------
+      # ======================================================
       # MR NORMALE -> APPROVAL OBLIGATOIRE
-      # ------------------------------------------------------
+      # ======================================================
 
       echo ""
       echo "MR normale : vérification des approvals..."
@@ -179,23 +168,20 @@ check_approval:
 
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "main"'
-
     - when: never
 
 
 # ============================================================
-# 2. PROMOTION developp -> main
+# 2. PROMOTION develop -> main
 #
-# Ce job ne fonctionne QUE si :
+# Déclenchée uniquement avec :
 #
-# Build -> Pipelines -> New pipeline
-# branch = developp
+# Build
+# -> Pipelines
+# -> New pipeline
+# -> develop
 #
-# Il :
-#   1. crée une MR technique
-#   2. ajoute release-pipeline
-#   3. active l'auto-merge
-#   4. attend que le merge soit terminé
+# Elle crée une MR technique puis la merge.
 # ============================================================
 
 promote_to_main:
@@ -208,27 +194,26 @@ promote_to_main:
   script:
     - |
       echo "======================================"
-      echo "PROMOTION developp -> main"
+      echo "PROMOTION develop -> main"
       echo "======================================"
 
       echo "Source      : ${CI_COMMIT_BRANCH}"
       echo "Destination : ${TARGET_BRANCH}"
       echo "Version     : ${RELEASE_VERSION}"
 
-      # ------------------------------------------------------
-      # Vérification du contexte
-      # ------------------------------------------------------
-
-      if [ "${CI_COMMIT_BRANCH}" != "developp" ]; then
-        echo "ERREUR : cette pipeline doit être lancée depuis developp."
+      # Vérification branche source
+      if [ "${CI_COMMIT_BRANCH}" != "develop" ]; then
+        echo "ERREUR : cette pipeline doit être lancée depuis develop."
         exit 1
       fi
 
+      # Vérification branche destination
       if [ "${TARGET_BRANCH}" != "main" ]; then
         echo "ERREUR : TARGET_BRANCH doit être main."
         exit 1
       fi
 
+      # Vérification version
       if ! echo "${RELEASE_VERSION}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
         echo "ERREUR : version invalide."
         echo "Exemple : v0.1.0"
@@ -240,25 +225,20 @@ promote_to_main:
         exit 1
       fi
 
-      # ------------------------------------------------------
-      # Vérifier s'il existe déjà une MR developp -> main
-      # ------------------------------------------------------
+      # ======================================================
+      # Recherche MR existante develop -> main
+      # ======================================================
 
       echo ""
-      echo "Recherche d'une MR developp -> main existante..."
+      echo "Recherche d'une MR develop -> main existante..."
 
       EXISTING_MR=$(curl \
         --silent \
         --show-error \
         --header "PRIVATE-TOKEN: ${GITLAB_API_TOKEN}" \
-        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests?state=opened&source_branch=developp&target_branch=main")
+        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests?state=opened&source_branch=develop&target_branch=main")
 
       MR_COUNT=$(echo "${EXISTING_MR}" | jq 'length')
-
-      # ------------------------------------------------------
-      # S'il existe une MR, vérifier qu'elle appartient
-      # bien au système de release
-      # ------------------------------------------------------
 
       if [ "${MR_COUNT}" -gt 0 ]; then
 
@@ -270,21 +250,21 @@ promote_to_main:
 
         if ! echo "${MR_LABELS}" | grep -Fxq "release-pipeline"; then
           echo ""
-          echo "ERREUR : une MR developp -> main existe déjà,"
+          echo "ERREUR : une MR develop -> main existe déjà,"
           echo "mais ce n'est pas une MR technique de release."
           echo ""
-          echo "Ferme ou traite cette MR avant de lancer une release."
+          echo "Ferme ou traite cette MR avant de lancer la release."
           exit 1
         fi
 
       else
 
-        # ----------------------------------------------------
+        # ====================================================
         # Création MR technique
-        # ----------------------------------------------------
+        # ====================================================
 
         echo ""
-        echo "Création de la MR technique..."
+        echo "Création de la MR technique develop -> main..."
 
         CREATE_STATUS=$(curl \
           --silent \
@@ -293,7 +273,7 @@ promote_to_main:
           --write-out "%{http_code}" \
           --request POST \
           --header "PRIVATE-TOKEN: ${GITLAB_API_TOKEN}" \
-          --data-urlencode "source_branch=developp" \
+          --data-urlencode "source_branch=develop" \
           --data-urlencode "target_branch=${TARGET_BRANCH}" \
           --data-urlencode "title=release: ${RELEASE_VERSION}" \
           --data-urlencode "description=Release ${RELEASE_VERSION} créée automatiquement par GitLab CI." \
@@ -315,9 +295,9 @@ promote_to_main:
       echo ""
       echo "MR release : !${MR_IID}"
 
-      # ------------------------------------------------------
-      # Récupérer le SHA attendu
-      # ------------------------------------------------------
+      # ======================================================
+      # Récupérer SHA de la MR
+      # ======================================================
 
       MR_INFO=$(curl \
         --silent \
@@ -329,12 +309,9 @@ promote_to_main:
 
       echo "SHA release : ${MR_SHA}"
 
-      # ------------------------------------------------------
-      # Activer l'auto-merge
-      #
-      # La MR sera mergée dès que sa pipeline technique
-      # aura terminé.
-      # ------------------------------------------------------
+      # ======================================================
+      # Activation auto-merge
+      # ======================================================
 
       echo ""
       echo "Activation de l'auto-merge..."
@@ -359,9 +336,9 @@ promote_to_main:
         exit 1
       fi
 
-      # ------------------------------------------------------
-      # Attendre le merge réel avant de continuer
-      # ------------------------------------------------------
+      # ======================================================
+      # Attendre que la MR soit réellement mergée
+      # ======================================================
 
       echo ""
       echo "Attente du merge dans main..."
@@ -383,10 +360,12 @@ promote_to_main:
         echo "Tentative ${ATTEMPT}/${MAX_ATTEMPTS} - state=${MR_STATE} - status=${MERGE_STATUS_DETAIL}"
 
         if [ "${MR_STATE}" = "merged" ]; then
+
           echo ""
           echo "======================================"
-          echo "OK : developp -> main terminé"
+          echo "OK : develop -> main terminé"
           echo "======================================"
+
           exit 0
         fi
 
@@ -407,23 +386,14 @@ promote_to_main:
       exit 1
 
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "developp"'
-
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "develop"'
     - when: never
 
 
 # ============================================================
 # 3. CREATION DU TAG
 #
-# Ce job est MANUEL.
-#
-# Il devient disponible APRÈS promote_to_main.
-#
-# Exemple :
-#
-# v0.1.0
-# v0.2.0
-# v1.0.0
+# Job manuel après promote_to_main.
 # ============================================================
 
 create_tag:
@@ -447,10 +417,7 @@ create_tag:
         exit 1
       fi
 
-      # ------------------------------------------------------
-      # Vérifier si le tag existe déjà
-      # ------------------------------------------------------
-
+      # Vérifier si le tag existe
       CHECK_STATUS=$(curl \
         --silent \
         --output /dev/null \
@@ -462,10 +429,6 @@ create_tag:
         echo "ERREUR : le tag ${RELEASE_VERSION} existe déjà."
         exit 1
       fi
-
-      # ------------------------------------------------------
-      # Création tag depuis main
-      # ------------------------------------------------------
 
       echo ""
       echo "Création de ${RELEASE_VERSION} depuis ${TARGET_BRANCH}..."
@@ -491,12 +454,11 @@ create_tag:
 
       echo ""
       echo "======================================"
-      echo "TAG CREE"
-      echo "${RELEASE_VERSION}"
+      echo "TAG CREE : ${RELEASE_VERSION}"
       echo "======================================"
 
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "developp"'
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "develop"'
       when: manual
       allow_failure: false
 
@@ -506,10 +468,7 @@ create_tag:
 # ============================================================
 # 4. DEPLOIEMENT PRODUCTION
 #
-# Job MANUEL.
-#
-# Impossible de l'atteindre tant que create_tag
-# n'a pas été exécuté avec succès.
+# Job manuel après création du tag.
 # ============================================================
 
 deploy_production:
@@ -527,10 +486,7 @@ deploy_production:
 
       echo "Version : ${RELEASE_VERSION}"
 
-      # ------------------------------------------------------
-      # Vérifier que le tag existe réellement
-      # ------------------------------------------------------
-
+      # Vérifier le tag
       TAG_STATUS=$(curl \
         --silent \
         --output /dev/null \
@@ -549,15 +505,12 @@ deploy_production:
       echo "Déploiement production..."
 
       # ======================================================
-      # AJOUTER ICI LA COMMANDE REELLE DE DEPLOIEMENT
-      # ======================================================
+      # ICI PLUS TARD :
       #
-      # Exemple si tu utilises Vercel CLI :
+      # déploiement Vercel
       #
       # npm install -g vercel
       # vercel --prod --token="${VERCEL_TOKEN}"
-      #
-      # Pour l'instant ce job valide simplement le workflow.
       # ======================================================
 
       echo ""
@@ -566,7 +519,7 @@ deploy_production:
       echo "======================================"
 
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "developp"'
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "develop"'
       when: manual
       allow_failure: false
 
