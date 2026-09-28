@@ -1,5 +1,63 @@
 stages:
   - verify
+  - test
+  - build
+  - release
+
+
+# ============================================================
+# PIPELINES AUTORISÉES
+# ============================================================
+
+workflow:
+  rules:
+
+    # Pipeline lors d'une Merge Request
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+
+    # Pipeline lors de la création d'un tag
+    - if: '$CI_COMMIT_TAG'
+
+    # Pipeline après merge sur main
+    - if: '$CI_COMMIT_BRANCH == "main"'
+
+    - when: never
+
+
+# ============================================================
+# 1. AUTORISER UNIQUEMENT developp -> main
+# ============================================================
+
+validate_developp_to_main:
+  stage: verify
+  image: alpine:latest
+
+  script:
+    - |
+      echo "======================================"
+      echo "Vérification de la Merge Request"
+      echo "Source : ${CI_MERGE_REQUEST_SOURCE_BRANCH_NAME}"
+      echo "Target : ${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}"
+      echo "======================================"
+
+      if [ "${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}" = "main" ]; then
+
+        if [ "${CI_MERGE_REQUEST_SOURCE_BRANCH_NAME}" != "developp" ]; then
+          echo "ERREUR : main accepte uniquement les Merge Requests venant de developp."
+          exit 1
+        fi
+
+      fi
+
+      echo "OK : Merge Request autorisée."
+
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "main"'
+
+
+# ============================================================
+# 2. VÉRIFIER QU'IL Y A AU MOINS UNE APPROBATION
+# ============================================================
 
 check_approval:
   stage: verify
@@ -10,10 +68,18 @@ check_approval:
 
   script:
     - |
+      echo "======================================"
+      echo "Vérification de l'approbation"
       echo "MR IID: ${CI_MERGE_REQUEST_IID}"
       echo "Project ID: ${CI_PROJECT_ID}"
       echo "API URL: ${CI_API_V4_URL}"
       echo "Token present: ${GITLAB_API_TOKEN:+YES}"
+      echo "======================================"
+
+      if [ -z "${GITLAB_API_TOKEN}" ]; then
+        echo "ERREUR : GITLAB_API_TOKEN n'est pas disponible."
+        exit 1
+      fi
 
       HTTP_STATUS=$(curl \
         --silent \
@@ -28,12 +94,13 @@ check_approval:
       cat response.json
 
       if [ "${HTTP_STATUS}" != "200" ]; then
-        echo "Erreur GitLab API"
+        echo "ERREUR : impossible de récupérer les approbations via l'API GitLab."
         exit 1
       fi
 
       APPROVAL_COUNT=$(jq '.approved_by | length' response.json)
 
+      echo ""
       echo "Nombre d'approbations : ${APPROVAL_COUNT}"
 
       if [ "${APPROVAL_COUNT}" -lt 1 ]; then
@@ -45,3 +112,121 @@ check_approval:
 
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "main"'
+
+
+# ============================================================
+# 3. TESTS
+# ============================================================
+
+tests:
+  stage: test
+  image: node:22-alpine
+
+  before_script:
+    - npm ci
+
+  script:
+    - echo "Lancement des tests..."
+    - npm test
+
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+
+
+# ============================================================
+# 4. BUILD
+# ============================================================
+
+build:
+  stage: build
+  image: node:22-alpine
+
+  before_script:
+    - npm ci
+
+  script:
+    - echo "Vérification du build..."
+    - npm run build
+
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+
+
+# ============================================================
+# 5. PIPELINE APRÈS MERGE DANS MAIN
+# ============================================================
+
+main_ready_for_release:
+  stage: release
+  image: alpine:latest
+
+  script:
+    - |
+      echo "======================================"
+      echo "MAIN MIS À JOUR"
+      echo "======================================"
+      echo "Commit : ${CI_COMMIT_SHA}"
+      echo "Branche : ${CI_COMMIT_BRANCH}"
+      echo ""
+      echo "Le code est maintenant sur main."
+      echo "Créer un tag vX.Y.Z pour déclencher la release production."
+
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+
+
+# ============================================================
+# 6. VÉRIFIER LE FORMAT DU TAG
+# ============================================================
+
+validate_production_tag:
+  stage: verify
+  image: alpine:latest
+
+  script:
+    - |
+      echo "======================================"
+      echo "Vérification du tag"
+      echo "Tag : ${CI_COMMIT_TAG}"
+      echo "======================================"
+
+      if ! echo "${CI_COMMIT_TAG}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+        echo "ERREUR : format de tag invalide."
+        echo ""
+        echo "Formats autorisés :"
+        echo "v0.1.0"
+        echo "v1.0.0"
+        echo "v1.2.3"
+        exit 1
+      fi
+
+      echo "OK : format du tag valide."
+
+  rules:
+    - if: '$CI_COMMIT_TAG'
+
+
+# ============================================================
+# 7. RELEASE / PRODUCTION
+# ============================================================
+
+production_release:
+  stage: release
+  image: alpine:latest
+
+  script:
+    - |
+      echo "======================================"
+      echo "RELEASE PRODUCTION"
+      echo "======================================"
+      echo "Version : ${CI_COMMIT_TAG}"
+      echo "Commit  : ${CI_COMMIT_SHA}"
+      echo ""
+      echo "Release ${CI_COMMIT_TAG} prête pour la production."
+
+      # Plus tard :
+      # Ajouter ici ton déploiement Vercel
+      # ou laisser Vercel suivre main automatiquement.
+
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/'
