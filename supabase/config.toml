@@ -1,0 +1,10 @@
+# Local Supabase CLI namespace only; not a verified hosted project ref.
+project_id = "gymsas-local"
+
+[db.migrations]
+enabled = true
+schema_paths = []
+
+[db.seed]
+enabled = false
+sql_paths = []

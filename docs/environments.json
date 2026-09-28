@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "defaultLocalTarget": "dev",
+  "dev": {
+    "verified": false,
+    "projectRef": "hlycqcypnlycidpgkkyb",
+    "apiUrl": "https://hlycqcypnlycidpgkkyb.supabase.co"
+  },
+  "prod": {
+    "verified": false,
+    "projectRef": "jxidgoleefgdalfpjsji",
+    "apiUrl": "https://jxidgoleefgdalfpjsji.supabase.co"
+  }
+}
