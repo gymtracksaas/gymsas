@@ -1,17 +1,27 @@
 import { Controller, Get } from '@nestjs/common';
-import { AppService } from './app.service.js';
+
+import { DatabaseService } from './database/database.service.js';
 
 @Controller()
 export class AppController {
-  constructor(private readonly appService: AppService) {}
+  constructor(
+    private readonly databaseService: DatabaseService,
+  ) {}
 
   @Get()
   getHello(): string {
-    return this.appService.getHello();
+    return 'GymSaaS API';
   }
 
-  @Get('health')
-  health(): { status: 'ok' } {
-    return { status: 'ok' };
+  @Get('health/database')
+  async databaseHealth() {
+    const connected =
+      await this.databaseService.ping();
+
+    return {
+      database: connected
+        ? 'connected'
+        : 'disconnected',
+    };
   }
 }

@@ -4,6 +4,7 @@ import { corsOriginsFrom, defaultApiPort, isCorsOriginAllowed } from './runtime-
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+  app.enableShutdownHooks();
   const allowedOrigins = corsOriginsFrom(process.env.CORS_ALLOWED_ORIGINS);
   app.enableCors({
     origin: (
