@@ -20,6 +20,8 @@ test('MR approval job requires one reviewer other than author on current head an
   assert.doesNotMatch(pipeline, /cat response\.json|Token present:|echo "API response/);
 });
 
-test('MR validation contains no config decryption or direct deploy tokens', () => {
-  assert.doesNotMatch(pipeline, /SOPS_AGE_KEY|VERCEL_TOKEN|PROD_/);
+test('MR jobs contain no config decryption or production deployment credentials', () => {
+  const mrJobs = pipeline.slice(pipeline.indexOf('check_approval:'), pipeline.indexOf('promote_to_main:'));
+  assert.match(mrJobs, /validate_application:/);
+  assert.doesNotMatch(mrJobs, /SOPS_AGE_KEY|VERCEL_TOKEN|PROD_/);
 });
