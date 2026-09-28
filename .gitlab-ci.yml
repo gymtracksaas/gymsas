@@ -43,8 +43,8 @@ variables:
 # MR normales vers main :
 #   -> minimum 1 approval
 #
-# MR technique créée par la pipeline de release :
-#   -> pas d'approval
+# MR technique release :
+#   -> bypass approval
 # ============================================================
 
 check_approval:
@@ -65,12 +65,24 @@ check_approval:
       echo "Source     : ${CI_MERGE_REQUEST_SOURCE_BRANCH_NAME}"
       echo "Target     : ${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}"
 
+      # ======================================================
+      # Vérification des tokens
+      # ======================================================
+
       if [ -z "${GITLAB_API_TOKEN}" ]; then
         echo "ERREUR : GITLAB_API_TOKEN absent."
         exit 1
       fi
 
-      # Récupération de la MR
+      if [ -z "${GITLAB_RELEASE_API_TOKEN}" ]; then
+        echo "ERREUR : GITLAB_RELEASE_API_TOKEN absent."
+        exit 1
+      fi
+
+      # ======================================================
+      # Lecture de la MR avec le token read_api
+      # ======================================================
+
       MR_STATUS=$(curl \
         --silent \
         --show-error \
@@ -92,17 +104,20 @@ check_approval:
       echo "Labels :"
       echo "${MR_LABELS}"
 
-      # Récupération de l'utilisateur propriétaire du token
+      # ======================================================
+      # Identifier l'utilisateur du token de release
+      # ======================================================
+
       TOKEN_STATUS=$(curl \
         --silent \
         --show-error \
         --output token-user.json \
         --write-out "%{http_code}" \
-        --header "PRIVATE-TOKEN: ${GITLAB_API_TOKEN}" \
+        --header "PRIVATE-TOKEN: ${GITLAB_RELEASE_API_TOKEN}" \
         "${CI_API_V4_URL}/user")
 
       if [ "${TOKEN_STATUS}" != "200" ]; then
-        echo "ERREUR : impossible de vérifier GITLAB_API_TOKEN."
+        echo "ERREUR : impossible de vérifier GITLAB_RELEASE_API_TOKEN."
         cat token-user.json
         exit 1
       fi
@@ -174,14 +189,12 @@ check_approval:
 # ============================================================
 # 2. PROMOTION develop -> main
 #
-# Déclenchée uniquement avec :
+# Déclenchée uniquement depuis :
 #
 # Build
 # -> Pipelines
 # -> New pipeline
 # -> develop
-#
-# Elle crée une MR technique puis la merge.
 # ============================================================
 
 promote_to_main:
@@ -201,27 +214,28 @@ promote_to_main:
       echo "Destination : ${TARGET_BRANCH}"
       echo "Version     : ${RELEASE_VERSION}"
 
-      # Vérification branche source
+      # ======================================================
+      # Vérifications
+      # ======================================================
+
       if [ "${CI_COMMIT_BRANCH}" != "develop" ]; then
         echo "ERREUR : cette pipeline doit être lancée depuis develop."
         exit 1
       fi
 
-      # Vérification branche destination
       if [ "${TARGET_BRANCH}" != "main" ]; then
         echo "ERREUR : TARGET_BRANCH doit être main."
         exit 1
       fi
 
-      # Vérification version
       if ! echo "${RELEASE_VERSION}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
         echo "ERREUR : version invalide."
         echo "Exemple : v0.1.0"
         exit 1
       fi
 
-      if [ -z "${GITLAB_API_TOKEN}" ]; then
-        echo "ERREUR : GITLAB_API_TOKEN absent."
+      if [ -z "${GITLAB_RELEASE_API_TOKEN}" ]; then
+        echo "ERREUR : GITLAB_RELEASE_API_TOKEN absent."
         exit 1
       fi
 
@@ -235,7 +249,7 @@ promote_to_main:
       EXISTING_MR=$(curl \
         --silent \
         --show-error \
-        --header "PRIVATE-TOKEN: ${GITLAB_API_TOKEN}" \
+        --header "PRIVATE-TOKEN: ${GITLAB_RELEASE_API_TOKEN}" \
         "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests?state=opened&source_branch=develop&target_branch=main")
 
       MR_COUNT=$(echo "${EXISTING_MR}" | jq 'length')
@@ -272,7 +286,7 @@ promote_to_main:
           --output create-mr.json \
           --write-out "%{http_code}" \
           --request POST \
-          --header "PRIVATE-TOKEN: ${GITLAB_API_TOKEN}" \
+          --header "PRIVATE-TOKEN: ${GITLAB_RELEASE_API_TOKEN}" \
           --data-urlencode "source_branch=develop" \
           --data-urlencode "target_branch=${TARGET_BRANCH}" \
           --data-urlencode "title=release: ${RELEASE_VERSION}" \
@@ -296,16 +310,21 @@ promote_to_main:
       echo "MR release : !${MR_IID}"
 
       # ======================================================
-      # Récupérer SHA de la MR
+      # Récupération SHA de la MR
       # ======================================================
 
       MR_INFO=$(curl \
         --silent \
         --show-error \
-        --header "PRIVATE-TOKEN: ${GITLAB_API_TOKEN}" \
+        --header "PRIVATE-TOKEN: ${GITLAB_RELEASE_API_TOKEN}" \
         "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests/${MR_IID}")
 
       MR_SHA=$(echo "${MR_INFO}" | jq -r '.sha')
+
+      if [ -z "${MR_SHA}" ] || [ "${MR_SHA}" = "null" ]; then
+        echo "ERREUR : impossible de récupérer le SHA de la MR."
+        exit 1
+      fi
 
       echo "SHA release : ${MR_SHA}"
 
@@ -322,7 +341,7 @@ promote_to_main:
         --output merge-request.json \
         --write-out "%{http_code}" \
         --request PUT \
-        --header "PRIVATE-TOKEN: ${GITLAB_API_TOKEN}" \
+        --header "PRIVATE-TOKEN: ${GITLAB_RELEASE_API_TOKEN}" \
         --data-urlencode "sha=${MR_SHA}" \
         --data-urlencode "auto_merge=true" \
         "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests/${MR_IID}/merge")
@@ -337,7 +356,7 @@ promote_to_main:
       fi
 
       # ======================================================
-      # Attendre que la MR soit réellement mergée
+      # Attendre le merge réel
       # ======================================================
 
       echo ""
@@ -351,7 +370,7 @@ promote_to_main:
         MR_INFO=$(curl \
           --silent \
           --show-error \
-          --header "PRIVATE-TOKEN: ${GITLAB_API_TOKEN}" \
+          --header "PRIVATE-TOKEN: ${GITLAB_RELEASE_API_TOKEN}" \
           "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests/${MR_IID}")
 
         MR_STATE=$(echo "${MR_INFO}" | jq -r '.state')
@@ -393,7 +412,7 @@ promote_to_main:
 # ============================================================
 # 3. CREATION DU TAG
 #
-# Job manuel après promote_to_main.
+# Job manuel après promote_to_main
 # ============================================================
 
 create_tag:
@@ -412,23 +431,35 @@ create_tag:
       echo "Version : ${RELEASE_VERSION}"
       echo "Branche : ${TARGET_BRANCH}"
 
+      if [ -z "${GITLAB_RELEASE_API_TOKEN}" ]; then
+        echo "ERREUR : GITLAB_RELEASE_API_TOKEN absent."
+        exit 1
+      fi
+
       if ! echo "${RELEASE_VERSION}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
         echo "ERREUR : version invalide."
         exit 1
       fi
 
-      # Vérifier si le tag existe
+      # ======================================================
+      # Vérifier si le tag existe déjà
+      # ======================================================
+
       CHECK_STATUS=$(curl \
         --silent \
         --output /dev/null \
         --write-out "%{http_code}" \
-        --header "PRIVATE-TOKEN: ${GITLAB_API_TOKEN}" \
+        --header "PRIVATE-TOKEN: ${GITLAB_RELEASE_API_TOKEN}" \
         "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/repository/tags/${RELEASE_VERSION}")
 
       if [ "${CHECK_STATUS}" = "200" ]; then
         echo "ERREUR : le tag ${RELEASE_VERSION} existe déjà."
         exit 1
       fi
+
+      # ======================================================
+      # Création du tag depuis main
+      # ======================================================
 
       echo ""
       echo "Création de ${RELEASE_VERSION} depuis ${TARGET_BRANCH}..."
@@ -439,7 +470,7 @@ create_tag:
         --output tag-response.json \
         --write-out "%{http_code}" \
         --request POST \
-        --header "PRIVATE-TOKEN: ${GITLAB_API_TOKEN}" \
+        --header "PRIVATE-TOKEN: ${GITLAB_RELEASE_API_TOKEN}" \
         --data-urlencode "tag_name=${RELEASE_VERSION}" \
         --data-urlencode "ref=${TARGET_BRANCH}" \
         "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/repository/tags")
@@ -468,7 +499,7 @@ create_tag:
 # ============================================================
 # 4. DEPLOIEMENT PRODUCTION
 #
-# Job manuel après création du tag.
+# Job manuel après création du tag
 # ============================================================
 
 deploy_production:
@@ -486,12 +517,20 @@ deploy_production:
 
       echo "Version : ${RELEASE_VERSION}"
 
+      if [ -z "${GITLAB_RELEASE_API_TOKEN}" ]; then
+        echo "ERREUR : GITLAB_RELEASE_API_TOKEN absent."
+        exit 1
+      fi
+
+      # ======================================================
       # Vérifier le tag
+      # ======================================================
+
       TAG_STATUS=$(curl \
         --silent \
         --output /dev/null \
         --write-out "%{http_code}" \
-        --header "PRIVATE-TOKEN: ${GITLAB_API_TOKEN}" \
+        --header "PRIVATE-TOKEN: ${GITLAB_RELEASE_API_TOKEN}" \
         "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/repository/tags/${RELEASE_VERSION}")
 
       if [ "${TAG_STATUS}" != "200" ]; then
@@ -508,6 +547,8 @@ deploy_production:
       # ICI PLUS TARD :
       #
       # déploiement Vercel
+      #
+      # Exemple :
       #
       # npm install -g vercel
       # vercel --prod --token="${VERCEL_TOKEN}"
