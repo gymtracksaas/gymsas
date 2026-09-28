@@ -28,3 +28,41 @@ validate_application:
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
+
+# Restores the pre-Wave-0 one-reviewer gate. Retry this job after a teammate
+# approves the current head; only a passing pipeline may merge to main.
+check_approval:
+  stage: verify
+  image: alpine:3.20
+  before_script:
+    - apk add --no-cache curl jq
+  script:
+    - |
+      set -eu
+      if [ -z "${GITLAB_API_TOKEN:-}" ]; then
+        echo "Approval check unavailable: configure a read-only, masked GitLab API token for trusted MR pipelines."
+        exit 1
+      fi
+      mr_url="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests/${CI_MERGE_REQUEST_IID}"
+      mr_file="$(mktemp)"
+      approvals_file="$(mktemp)"
+      trap 'rm -f "$mr_file" "$approvals_file"' EXIT
+      mr_status="$(curl --silent --show-error --output "$mr_file" --write-out '%{http_code}' --header "PRIVATE-TOKEN: ${GITLAB_API_TOKEN}" "$mr_url")"
+      approvals_status="$(curl --silent --show-error --output "$approvals_file" --write-out '%{http_code}' --header "PRIVATE-TOKEN: ${GITLAB_API_TOKEN}" "$mr_url/approvals")"
+      if [ "$mr_status" != "200" ] || [ "$approvals_status" != "200" ]; then
+        echo "Approval check unavailable: GitLab API request failed (MR $mr_status, approvals $approvals_status)."
+        exit 1
+      fi
+      if ! jq -e --arg sha "$CI_COMMIT_SHA" '.sha == $sha' "$mr_file" >/dev/null; then
+        echo "Approval check rejected: pipeline does not match the current MR head."
+        exit 1
+      fi
+      author_id="$(jq -r '.author.id' "$mr_file")"
+      approval_count="$(jq --argjson author "$author_id" '[.approved_by[] | select(.user.id != $author)] | length' "$approvals_file")"
+      if [ "$approval_count" -lt 1 ]; then
+        echo "Approval check rejected: at least one other developer must approve this MR."
+        exit 1
+      fi
+      echo "Approval check passed: at least one developer other than the author approved."
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "main"'
