@@ -3,12 +3,12 @@
   "defaultLocalTarget": "dev",
   "dev": {
     "verified": false,
-    "projectRef": null,
-    "apiUrl": null
+    "projectRef": "hlycqcypnlycidpgkkyb",
+    "apiUrl": "https://hlycqcypnlycidpgkkyb.supabase.co"
   },
   "prod": {
     "verified": false,
-    "projectRef": null,
-    "apiUrl": null
+    "projectRef": "jxidgoleefgdalfpjsji",
+    "apiUrl": "https://jxidgoleefgdalfpjsji.supabase.co"
   }
 }
