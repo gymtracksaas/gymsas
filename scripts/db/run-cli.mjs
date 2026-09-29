@@ -30,7 +30,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     verifyMigrationTarget('dev');
     const databaseUrl = process.env.MIGRATION_DATABASE_URL;
     const connection = new URL(databaseUrl);
-    connection.searchParams.set('sslmode', 'verify-full');
+    connection.searchParams.set('sslmode', 'require');
     const result = spawnSync('./scripts/db/supabase.sh', [...args, '--db-url', connection.toString()], {
       encoding: 'utf8', maxBuffer: 4 * 1024 * 1024, timeout: 10 * 60 * 1000,
     });
