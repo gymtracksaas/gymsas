@@ -57,181 +57,59 @@ variables:
 
 check_approval:
   stage: verify
-  image: alpine:latest
-
+  image: alpine:3.20
   before_script:
     - apk add --no-cache curl jq
-
   script:
     - |
-      echo "======================================"
-      echo "CHECK APPROVAL"
-      echo "======================================"
-
-      echo "MR IID     : ${CI_MERGE_REQUEST_IID}"
-      echo "Project ID : ${CI_PROJECT_ID}"
-      echo "Source     : ${CI_MERGE_REQUEST_SOURCE_BRANCH_NAME}"
-      echo "Target     : ${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}"
-
-      # ======================================================
-      # Le token READ_API est obligatoire pour toutes les MR
-      # ======================================================
-
-      if [ -z "${GITLAB_API_TOKEN}" ]; then
-        echo "ERREUR : GITLAB_API_TOKEN absent."
+      set -eu
+      if [ -z "${GITLAB_API_TOKEN:-}" ]; then
+        echo "Approval check unavailable: configure a read-only, masked GitLab API token for trusted MR pipelines."
         exit 1
       fi
-
-
-      # ======================================================
-      # Récupérer les informations de la MR
-      # ======================================================
-
-      MR_STATUS=$(curl \
-        --silent \
-        --show-error \
-        --output mr.json \
-        --write-out "%{http_code}" \
-        --header "PRIVATE-TOKEN: ${GITLAB_API_TOKEN}" \
-        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests/${CI_MERGE_REQUEST_IID}")
-
-      echo "HTTP MR status : ${MR_STATUS}"
-
-      if [ "${MR_STATUS}" != "200" ]; then
-        echo "ERREUR : impossible de récupérer la MR."
-        cat mr.json
+      mr_url="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests/${CI_MERGE_REQUEST_IID}"
+      mr_file="$(mktemp)"
+      approvals_file="$(mktemp)"
+      trap 'rm -f "$mr_file" "$approvals_file"' EXIT
+      mr_status="$(curl --silent --show-error --output "$mr_file" --write-out '%{http_code}' --header "PRIVATE-TOKEN: ${GITLAB_API_TOKEN}" "$mr_url")"
+      approvals_status="$(curl --silent --show-error --output "$approvals_file" --write-out '%{http_code}' --header "PRIVATE-TOKEN: ${GITLAB_API_TOKEN}" "$mr_url/approvals")"
+      if [ "$mr_status" != "200" ] || [ "$approvals_status" != "200" ]; then
+        echo "Approval check unavailable: GitLab API request failed (MR $mr_status, approvals $approvals_status)."
         exit 1
       fi
-
-      MR_AUTHOR_ID=$(jq -r '.author.id' mr.json)
-      MR_LABELS=$(jq -r '.labels[]?' mr.json)
-
-      echo "Auteur MR : ${MR_AUTHOR_ID}"
-      echo "Labels :"
-      echo "${MR_LABELS}"
-
-
-      # ======================================================
-      # CAS SPECIAL
-      #
-      # MR technique de release :
-      #
-      # develop -> main
-      # label release-pipeline
-      #
-      # Seulement ici on utilise
-      # GITLAB_RELEASE_API_TOKEN
-      # ======================================================
-
-      if \
-        [ "${CI_MERGE_REQUEST_SOURCE_BRANCH_NAME}" = "develop" ] && \
-        [ "${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}" = "main" ] && \
-        echo "${MR_LABELS}" | grep -Fxq "release-pipeline"
-      then
-
-        echo ""
-        echo "MR technique de release détectée."
-
-        if [ -z "${GITLAB_RELEASE_API_TOKEN}" ]; then
-          echo "ERREUR : GITLAB_RELEASE_API_TOKEN absent."
-          exit 1
-        fi
-
-        TOKEN_STATUS=$(curl \
-          --silent \
-          --show-error \
-          --output token-user.json \
-          --write-out "%{http_code}" \
-          --header "PRIVATE-TOKEN: ${GITLAB_RELEASE_API_TOKEN}" \
-          "${CI_API_V4_URL}/user")
-
-        if [ "${TOKEN_STATUS}" != "200" ]; then
-          echo "ERREUR : impossible de vérifier GITLAB_RELEASE_API_TOKEN."
-          cat token-user.json
-          exit 1
-        fi
-
-        TOKEN_USER_ID=$(jq -r '.id' token-user.json)
-
-        echo "Auteur MR         : ${MR_AUTHOR_ID}"
-        echo "Utilisateur release: ${TOKEN_USER_ID}"
-
-        if [ "${MR_AUTHOR_ID}" != "${TOKEN_USER_ID}" ]; then
-          echo "ERREUR : cette MR release n'a pas été créée par le compte de release."
-          exit 1
-        fi
-
-        echo ""
-        echo "======================================"
-        echo "MR TECHNIQUE DE RELEASE"
-        echo "develop -> main"
-        echo "Approval non requis."
-        echo "======================================"
-
-        exit 0
-      fi
-
-
-      # ======================================================
-      # TOUTES LES AUTRES MR
-      #
-      # Approval obligatoire
-      # ======================================================
-
-      echo ""
-      echo "MR normale : vérification des approvals..."
-
-      HTTP_STATUS=$(curl \
-        --silent \
-        --show-error \
-        --output approvals.json \
-        --write-out "%{http_code}" \
-        --header "PRIVATE-TOKEN: ${GITLAB_API_TOKEN}" \
-        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests/${CI_MERGE_REQUEST_IID}/approvals")
-
-      echo "HTTP approval status : ${HTTP_STATUS}"
-
-      if [ "${HTTP_STATUS}" != "200" ]; then
-        echo "ERREUR : impossible de récupérer les approvals."
-        cat approvals.json
+      if ! jq -e --arg sha "$CI_COMMIT_SHA" '.sha == $sha' "$mr_file" >/dev/null; then
+        echo "Approval check rejected: pipeline does not match the current MR head."
         exit 1
       fi
-
-      APPROVAL_COUNT=$(jq '.approved_by | length' approvals.json)
-
-      echo ""
-      echo "Nombre d'approbations : ${APPROVAL_COUNT}"
-
-      if [ "${APPROVAL_COUNT}" -lt 1 ]; then
-        echo ""
-        echo "ERREUR : au moins 1 approbation est obligatoire."
+      author_id="$(jq -r '.author.id' "$mr_file")"
+      approval_count="$(jq --argjson author "$author_id" '[.approved_by[] | select(.user.id != $author)] | length' "$approvals_file")"
+      if [ "$approval_count" -lt 1 ]; then
+        echo "Approval check rejected: at least one other developer must approve this MR."
         exit 1
       fi
-
-      echo ""
-      echo "======================================"
-      echo "OK : MR approuvée."
-      echo "======================================"
-
+      echo "Approval check passed: at least one developer other than the author approved."
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && ($CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "develop" || $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "main")'
-    - when: never
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && ($CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "main" || $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "develop")'
 
-
-# ============================================================
-# 2. PROMOTION develop -> main
-#
-# JOB MANUEL
-#
-# Utilisation :
-#
-# Build
-# -> Pipelines
-# -> New pipeline
-# -> develop
-#
-# puis cliquer manuellement sur promote_to_main
-# ============================================================
+validate_application:
+  stage: verify
+  image: node:24.18.0-bookworm
+  timeout: 30m
+  interruptible: true
+  variables:
+    GIT_DEPTH: "0"
+  before_script:
+    - corepack enable
+    - corepack prepare pnpm@11.15.0 --activate
+    - test "$(pnpm --version)" = "11.15.0"
+    - pnpm install --frozen-lockfile
+  script:
+    - node scripts/ci/assert-current-head.mjs
+    - pnpm check
+    - node scripts/ci/assert-current-head.mjs
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "push" && ($CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "develop")'
 
 promote_to_main:
   stage: promote
