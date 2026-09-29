@@ -5,7 +5,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
-import * as schema from './schema/organizations.schema';
+import * as schema from './schema/organizations.schema.js';
 
 @Injectable()
 export class DatabaseService implements OnModuleDestroy {
@@ -23,7 +23,7 @@ export class DatabaseService implements OnModuleDestroy {
       prepare: false,
     });
 
-    this.db = drizzle(this.client);
+    this.db = drizzle(this.client, { schema });
   }
 
   async ping(): Promise<boolean> {
