@@ -48,7 +48,7 @@ export function verifyMigrationTarget(
         decodeURIComponent(databaseUrl.username) !== expectedPoolerUser ||
         !databaseUrl.password ||
         [...databaseUrl.searchParams.keys()].some(key => key !== 'sslmode') ||
-        (databaseUrl.searchParams.has('sslmode') && databaseUrl.searchParams.get('sslmode') !== 'verify-full')) {
+        (databaseUrl.searchParams.has('sslmode') && databaseUrl.searchParams.get('sslmode') !== 'require')) {
       throw new Error('Invalid DEV migration session-pooler connection shape.');
     }
     if (process.env.DATABASE_URL) {
