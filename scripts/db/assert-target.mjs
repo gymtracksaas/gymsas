@@ -39,17 +39,22 @@ export function verifyMigrationTarget(
   try {
     apiHost = new URL(target.apiUrl).hostname;
     const databaseUrl = new URL(migrationDatabaseUrl);
+    const expectedPoolerHost = 'aws-1-eu-west-1.pooler.supabase.com';
+    const expectedPoolerUser = `postgres.${target.projectRef}`;
     if (!['postgres:', 'postgresql:'].includes(databaseUrl.protocol) ||
         databaseUrl.pathname !== '/postgres' ||
-        (databaseUrl.port && databaseUrl.port !== '5432') ||
-        !databaseUrl.username || !databaseUrl.password ||
+        databaseUrl.port !== '5432' ||
+        databaseUrl.hostname !== expectedPoolerHost ||
+        decodeURIComponent(databaseUrl.username) !== expectedPoolerUser ||
+        !databaseUrl.password ||
         [...databaseUrl.searchParams.keys()].some(key => key !== 'sslmode') ||
         (databaseUrl.searchParams.has('sslmode') && databaseUrl.searchParams.get('sslmode') !== 'verify-full')) {
-      throw new Error('Invalid migration connection shape.');
+      throw new Error('Invalid DEV migration session-pooler connection shape.');
     }
     if (process.env.DATABASE_URL) {
       const runtimeUrl = new URL(process.env.DATABASE_URL);
-      if (decodeURIComponent(databaseUrl.username) === decodeURIComponent(runtimeUrl.username).replace(/\.hlycqcypnlycidpgkkyb$/, '') &&
+      const normalizeUser = value => decodeURIComponent(value).replace(/\.hlycqcypnlycidpgkkyb$/, '');
+      if (normalizeUser(databaseUrl.username) === normalizeUser(runtimeUrl.username) &&
           decodeURIComponent(databaseUrl.password) === decodeURIComponent(runtimeUrl.password)) {
         throw new Error('Runtime credential reuse is forbidden.');
       }
@@ -63,8 +68,8 @@ export function verifyMigrationTarget(
     throw new Error('Registered DEV project ref and API hostname do not match.');
   }
 
-  if (databaseHost !== `db.${target.projectRef}.supabase.co`) {
-    throw new Error('Migration database host does not match the registered DEV project ref.');
+  if (databaseHost !== 'aws-1-eu-west-1.pooler.supabase.com') {
+    throw new Error('Migration database host is not the authorized Gymtrack DEV session pooler.');
   }
 
   return target.projectRef;
