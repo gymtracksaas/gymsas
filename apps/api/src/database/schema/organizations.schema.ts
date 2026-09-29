@@ -1,19 +1,14 @@
-import {
-  pgTable,
-  timestamp,
-  uuid,
-  varchar,
-} from 'drizzle-orm/pg-core';
+import { pgSchema, timestamp, uuid, varchar } from 'drizzle-orm/pg-core';
 
-export const organizations = pgTable('organizations', {
-  id: uuid('id').defaultRandom().primaryKey(),
+const appPrivate = pgSchema('app_private');
+
+export const organizations = appPrivate.table('organizations', {
+  id: uuid('id').primaryKey().defaultRandom(),
   name: varchar('name', { length: 150 }).notNull(),
   slug: varchar('slug', { length: 100 }).notNull().unique(),
   phone: varchar('phone', { length: 30 }),
   email: varchar('email', { length: 255 }),
-  currency: varchar('currency', { length: 3 })
-    .notNull()
-    .default('MAD'),
+  currency: varchar('currency', { length: 3 }).notNull().default('MAD'),
   timezone: varchar('timezone', { length: 50 })
     .notNull()
     .default('Africa/Casablanca'),

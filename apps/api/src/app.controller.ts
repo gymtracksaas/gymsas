@@ -1,4 +1,4 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
 
 import { DatabaseService } from './database/database.service.js';
 
@@ -13,15 +13,24 @@ export class AppController {
     return 'GymSaaS API';
   }
 
+  @Get('health')
+  health() {
+    return { status: 'ok' };
+  }
+
   @Get('health/database')
   async databaseHealth() {
-    const connected =
-      await this.databaseService.ping();
+    let ready = false;
+    try {
+      ready = await this.databaseService.ping();
+    } catch {
+      throw new ServiceUnavailableException('Database is not ready');
+    }
 
-    return {
-      database: connected
-        ? 'connected'
-        : 'disconnected',
-    };
+    if (!ready) {
+      throw new ServiceUnavailableException('Database is not ready');
+    }
+
+    return { database: 'connected' };
   }
 }

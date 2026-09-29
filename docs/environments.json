@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "defaultLocalTarget": "dev",
   "dev": {
-    "verified": true,
+    "verified": false,
     "projectRef": "hlycqcypnlycidpgkkyb",
     "apiUrl": "https://hlycqcypnlycidpgkkyb.supabase.co"
   },

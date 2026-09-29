@@ -6,7 +6,7 @@ The only schema history is the ordered SQL files under `supabase/migrations/` in
 
 Supabase CLI is pinned to `2.118.0` in `.supabase-cli-version`; `scripts/db/supabase.sh` invokes that exact version through pnpm. No local Supabase or Docker service is required.
 
-After DEV is verified, its non-secret identity is recorded in both `docs/environments.md` and `docs/environments.json`, and a migration-only direct database credential is made available outside Git:
+DEV project identity and migration history are recorded in `docs/environments.md` and `docs/environments.json`. Identity verification does not authorize schema writes. Read-only commands may use a migration-only direct database credential supplied outside Git:
 
 ```bash
 cp apps/api/.env.example apps/api/.env
@@ -18,9 +18,13 @@ cp apps/api/.env.example apps/api/.env
 
 Review the generated SQL for dependencies, compatibility, permissions and data impact. Update from current `main` before merging and reconcile SQL meaning and timestamp order, not only Git conflicts. Never rename/rewrite an applied migration; add a forward fix. Keep migrations additive when old and new app revisions overlap.
 
-`MIGRATION_DATABASE_URL` is a credential-bearing direct PostgreSQL URL supplied from an approved secret store; never paste it into a command, issue, log, or committed env file. `list` and `dry-run` use it read-only. `apply dev` is restricted by the script to a main-branch push pipeline and rechecks that the pipeline SHA is still current main before and after the dry-run. The current environment registry is unverified, so all remote migration commands fail closed. Feature/MR pipelines have no schema-write job. A production release uses its exact candidate manifest and a separate PROD guard; this DEV-only command cannot target PROD.
+`MIGRATION_DATABASE_URL` is a credential-bearing direct PostgreSQL URL supplied from an approved secret store; never paste it into a command, issue, log, or committed env file. `list` and `dry-run` are read-only. The script has no write command: the repository has no authorized serialized schema-write job, and a feature checkout must not apply migrations to shared DEV. Do not use `db push`, reset, repair, or dashboard edits as substitutes. No PROD link, credential, or write is allowed in this workflow.
 
-The integration workflow lists history, runs `supabase db push --db-url ... --dry-run`, applies with `--skip-vault` and without `--include-all`, then records the resulting migration list. Target validation requires a registered DEV API URL and a direct database hostname for the same project ref. Supabase CLI applies only local migrations missing from remote history; an empty pending set is intended to be a no-op. This no-pending remote behavior remains unverified until an authorized Gymtrack DEV project is available.
+The local migration target guard currently fails closed because DEV `verified` remains false pending an authorized runtime-role and migration workflow review. Direct CLI inspection was performed read-only using the linked DEV project identity.
+
+The API's `DATABASE_URL` is separate and must use a dedicated non-`BYPASSRLS` runtime role. API database readiness checks `current_user`, `session_user`, `rolbypassrls`, and `row_security_active('app_private.organizations')`; it reports unavailable unless the session uses that restricted role with RLS active. Startup requires `DATABASE_URL`. This checkout has no API runtime credential, so it cannot prove the deployed role identity or successful readiness. Do not deploy until an administrator provisions the restricted role and verifies readiness through the actual API connection.
+
+The authorized integration workflow must be established and reviewed before a pending migration can be applied. The existing read-only CLI inspection confirmed DEV ref `hlycqcypnlycidpgkkyb` and migration `20260928225500`; the new forward migration remains pending. Its SQL moves the existing public table, preserving rows, into `app_private`, enables and forces RLS, and removes direct grants. It must be reviewed against the live DEV schema and run through the authorized serialized workflow.
 
 Do not edit shared schema in the Supabase dashboard. Dashboard inspection is allowed. Dry-run/listing is not proof of successful remote application. A schema migration failure closes the delivery latch; inspect actual schema and migration history, then use an explicit forward fix/recovery. Do not reset shared DEV as ordinary setup.
 
