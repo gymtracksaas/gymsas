@@ -106,9 +106,19 @@ test('target rejects changed DEV registry, wrong/PROD host, non-DEV marker, and 
     { registry: { dev: { ...registry.dev, projectRef: 'jxidgoleefgdalfpjsji' } } },
     { migrationDatabaseUrl: url.replace('hlycqcypnlycidpgkkyb', 'wrongref') },
     { migrationDatabaseUrl: url.replace('hlycqcypnlycidpgkkyb', 'jxidgoleefgdalfpjsji') },
-    { targetEnv: 'prod' }, { migrationDatabaseUrl: undefined },
+    { targetEnv: 'prod' },
     { migrationDatabaseUrl: `${url}?host=unexpected` }, { migrationDatabaseUrl: `${url}?sslmode=disable` },
   ]) assert.throws(() => verifyMigrationTarget('dev', { registry, targetEnv: 'dev', migrationDatabaseUrl: url, ...options }));
+
+  const previousMigration = process.env.MIGRATION_DATABASE_URL;
+  try {
+    delete process.env.MIGRATION_DATABASE_URL;
+    assert.throws(() => verifyMigrationTarget('dev', { registry, targetEnv: 'dev', migrationDatabaseUrl: undefined }));
+  } finally {
+    if (previousMigration === undefined) delete process.env.MIGRATION_DATABASE_URL;
+    else process.env.MIGRATION_DATABASE_URL = previousMigration;
+  }
+
   const previous = process.env.DATABASE_URL;
   try { process.env.DATABASE_URL = url; assert.throws(() => verifyMigrationTarget('dev', { registry, migrationDatabaseUrl: url }), /distinct/); }
   finally { if (previous === undefined) delete process.env.DATABASE_URL; else process.env.DATABASE_URL = previous; }
