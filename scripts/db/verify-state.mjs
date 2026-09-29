@@ -46,7 +46,7 @@ async function inspect() {
   const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
   const postgres = require('postgres');
   const sql = postgres(process.env.MIGRATION_DATABASE_URL, {
-    ssl: 'verify-full', prepare: false, max: 1, connect_timeout: 15, idle_timeout: 5,
+    ssl: 'require', prepare: false, max: 1, connect_timeout: 15, idle_timeout: 5,
     onnotice: () => {},
   });
   try {
