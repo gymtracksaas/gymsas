@@ -20,17 +20,21 @@ export class AppController {
 
   @Get('health/database')
   async databaseHealth() {
-    let ready = false;
+    let checks;
     try {
-      ready = await this.databaseService.ping();
+      checks = await this.databaseService.checkReadiness();
     } catch {
       throw new ServiceUnavailableException('Database is not ready');
     }
 
-    if (!ready) {
+    if (
+      checks.runtimeRoleMatchesSessionUser !== true ||
+      checks.runtimeRoleBypassesRls !== false ||
+      checks.organizationsRlsActive !== true
+    ) {
       throw new ServiceUnavailableException('Database is not ready');
     }
 
-    return { database: 'connected' };
+    return { status: 'ok', checks };
   }
 }

@@ -16,7 +16,7 @@ cp apps/api/.env.example apps/api/.env
 ./scripts/db/supabase.sh migration new descriptive_change
 ```
 
-Review the generated SQL for dependencies, compatibility, permissions and data impact. Update from current `main` before merging and reconcile SQL meaning and timestamp order, not only Git conflicts. Never rename/rewrite an applied migration; add a forward fix. Keep migrations additive when old and new app revisions overlap.
+Review the generated SQL for dependencies, compatibility, permissions and data impact. Feature MRs target `develop`; keep it synchronized with the reviewed `main` baseline and reconcile SQL meaning and timestamp order, not only Git conflicts. Never rename/rewrite an applied migration; add a forward fix. Keep migrations additive when old and new app revisions overlap.
 
 `MIGRATION_DATABASE_URL` is a credential-bearing direct PostgreSQL URL supplied from an approved secret store; never paste it into a command, issue, log, or committed env file. `list` and `dry-run` are read-only. The script has no write command: the repository has no authorized serialized schema-write job, and a feature checkout must not apply migrations to shared DEV. Do not use `db push`, reset, repair, or dashboard edits as substitutes. No PROD link, credential, or write is allowed in this workflow.
 

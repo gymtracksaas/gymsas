@@ -7,6 +7,13 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import * as schema from './schema/organizations.schema.js';
 
+export type DatabaseReadiness = {
+  connection: 'available';
+  runtimeRoleMatchesSessionUser: boolean;
+  runtimeRoleBypassesRls: boolean;
+  organizationsRlsActive: boolean;
+};
+
 @Injectable()
 export class DatabaseService implements OnModuleDestroy {
   private readonly client: ReturnType<typeof postgres>;
@@ -26,7 +33,7 @@ export class DatabaseService implements OnModuleDestroy {
     this.db = drizzle(this.client, { schema });
   }
 
-  async ping(): Promise<boolean> {
+  async checkReadiness(): Promise<DatabaseReadiness> {
     const result = await this.client`
       SELECT
         current_user AS current_user,
@@ -36,12 +43,16 @@ export class DatabaseService implements OnModuleDestroy {
     `;
 
     const role = result[0];
-    return Boolean(
-      role &&
-      role.current_user === role.session_user &&
-      role.bypasses_rls === false &&
-      role.row_security_active === true,
-    );
+    if (!role) {
+      throw new Error('Database readiness query returned no role');
+    }
+
+    return {
+      connection: 'available',
+      runtimeRoleMatchesSessionUser: role.current_user === role.session_user,
+      runtimeRoleBypassesRls: role.bypasses_rls !== false,
+      organizationsRlsActive: role.row_security_active === true,
+    };
   }
 
   async onModuleDestroy(): Promise<void> {

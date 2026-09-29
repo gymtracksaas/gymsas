@@ -1,6 +1,6 @@
 # Gymtrack repository guidance
 
-- Canonical source: GitLab `trackgym101/gymsas`. Do not treat the historical GitHub mirror as an active source. Use short-lived branches into `main`; no permanent `develop` branch.
+- Canonical source: GitLab `trackgym101/gymsas`. Do not treat the historical GitHub mirror as an active source. Feature branches use merge requests targeting `develop`. Keep `develop` synchronized with the reviewed `main` baseline; production release controls remain separate.
 - This is a pnpm monorepo: Next.js web in `apps/web`, NestJS API in `apps/api`. Use Node `24.18.0`, pnpm `11.15.0`, frozen installs, and the root scripts in `package.json`.
 - Local development uses the hosted shared DEV project when its identity and credentials have been verified. Do not require Docker/local Supabase. The current Gymtrack DEV and PROD service identities are blocked; do not guess or use another account's projects.
 - Keep real secrets, credential-bearing URLs, private SSH keys, and private age identities out of Git, logs, and examples. The distinct `gymsas-config` repository owns configuration. Its bootstrap CI/ignore remains inactive secret synchronization until trusted SOPS activation is reviewed.

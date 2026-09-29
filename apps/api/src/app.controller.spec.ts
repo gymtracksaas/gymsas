@@ -11,7 +11,7 @@ describe('AppController', () => {
       providers: [
         {
           provide: DatabaseService,
-          useValue: { ping: vi.fn() },
+          useValue: { checkReadiness: vi.fn() },
         },
       ],
     }).compile();

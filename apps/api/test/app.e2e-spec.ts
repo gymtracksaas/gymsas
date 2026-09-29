@@ -12,7 +12,14 @@ describe('AppController (e2e)', () => {
       imports: [AppModule],
     })
       .overrideProvider(DatabaseService)
-      .useValue({ ping: vi.fn().mockResolvedValue(true) })
+      .useValue({
+        checkReadiness: vi.fn().mockResolvedValue({
+          connection: 'available',
+          runtimeRoleMatchesSessionUser: true,
+          runtimeRoleBypassesRls: false,
+          organizationsRlsActive: true,
+        }),
+      })
       .compile();
 
     app = moduleFixture.createNestApplication();
@@ -33,16 +40,29 @@ describe('AppController (e2e)', () => {
       .expect({ status: 'ok' });
   });
 
-  it('/health/database (GET)', () => {
+  it('/health/database reports only connection, role, and RLS checks', () => {
     return request(app.getHttpServer())
       .get('/health/database')
       .expect(200)
-      .expect({ database: 'connected' });
+      .expect({
+        status: 'ok',
+        checks: {
+          connection: 'available',
+          runtimeRoleMatchesSessionUser: true,
+          runtimeRoleBypassesRls: false,
+          organizationsRlsActive: true,
+        },
+      });
   });
 
   it('/health/database (GET) reports unsafe runtime role as unavailable', async () => {
     const database = app.get(DatabaseService);
-    vi.spyOn(database, 'ping').mockResolvedValue(false);
+    vi.spyOn(database, 'checkReadiness').mockResolvedValue({
+      connection: 'available',
+      runtimeRoleMatchesSessionUser: true,
+      runtimeRoleBypassesRls: true,
+      organizationsRlsActive: true,
+    });
 
     await request(app.getHttpServer())
       .get('/health/database')
@@ -56,7 +76,9 @@ describe('AppController (e2e)', () => {
 
   it('/health/database (GET) hides database connection errors', async () => {
     const database = app.get(DatabaseService);
-    vi.spyOn(database, 'ping').mockRejectedValue(new Error('private connection detail'));
+    vi.spyOn(database, 'checkReadiness').mockRejectedValue(
+      new Error('private connection detail'),
+    );
 
     await request(app.getHttpServer())
       .get('/health/database')
