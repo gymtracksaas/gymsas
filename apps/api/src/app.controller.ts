@@ -1,17 +1,40 @@
-import { Controller, Get } from '@nestjs/common';
-import { AppService } from './app.service.js';
+import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
+
+import { DatabaseService } from './database/database.service.js';
 
 @Controller()
 export class AppController {
-  constructor(private readonly appService: AppService) {}
+  constructor(
+    private readonly databaseService: DatabaseService,
+  ) {}
 
   @Get()
   getHello(): string {
-    return this.appService.getHello();
+    return 'GymSaaS API';
   }
 
   @Get('health')
-  health(): { status: 'ok' } {
+  health() {
     return { status: 'ok' };
+  }
+
+  @Get('health/database')
+  async databaseHealth() {
+    let checks;
+    try {
+      checks = await this.databaseService.checkReadiness();
+    } catch {
+      throw new ServiceUnavailableException('Database is not ready');
+    }
+
+    if (
+      checks.runtimeRoleMatchesSessionUser !== true ||
+      checks.runtimeRoleBypassesRls !== false ||
+      checks.organizationsRlsActive !== true
+    ) {
+      throw new ServiceUnavailableException('Database is not ready');
+    }
+
+    return { status: 'ok', checks };
   }
 }

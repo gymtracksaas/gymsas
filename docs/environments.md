@@ -1,13 +1,13 @@
 # Environment identity register
 
-This file contains non-secret identifiers only. **Reported** identities come from the project dashboard screenshots supplied by the team; they still need an administrator's independent dashboard/API check before any migration or deployment. A target marked **BLOCKED** must not be guessed or used.
+This file contains non-secret identifiers only. A CLI account project listing verifies the account can identify a project, not the authority or identity of database credentials or runtime roles. A target marked **BLOCKED** must not be guessed or used.
 
 | Environment | Supabase identity reported by team | Vercel web/API project IDs and stable URLs | Status |
 | --- | --- | --- | --- |
-| DEV (also preproduction acceptance) | Name: `gym track DB DEV-TEST`; ref: `hlycqcypnlycidpgkkyb`; API: `https://hlycqcypnlycidpgkkyb.supabase.co`; region reported: Ireland (`eu-west-1`); [dashboard](https://supabase.com/dashboard/project/hlycqcypnlycidpgkkyb). | BLOCKED — no Gymtrack web/API projects or mappings verified. | Reported, not independently verified. Migration guard remains closed. |
-| PROD | Name: `gym track DB PROD`; ref: `jxidgoleefgdalfpjsji`; API: `https://jxidgoleefgdalfpjsji.supabase.co`; region reported: Frankfurt (`eu-central-1`); [dashboard](https://supabase.com/dashboard/project/jxidgoleefgdalfpjsji). | BLOCKED — no Gymtrack Production projects/domains or bypass control verified. | Reported, not independently verified. Never targeted by DEV script. |
+| DEV (also preproduction acceptance) | CLI identity: `gym track DB DEV-TEST`; ref: `hlycqcypnlycidpgkkyb`; API: `https://hlycqcypnlycidpgkkyb.supabase.co`; region: Ireland (`eu-west-1`); [dashboard](https://supabase.com/dashboard/project/hlycqcypnlycidpgkkyb). | BLOCKED — no Gymtrack web/API projects or mappings verified. | Project identity and existing migration history were checked read-only via CLI. Runtime role and migration credential are unverified; no shared-DEV write was made. |
+| PROD | Docs ref: `jxidgoleefgdalfpjsji`; API: `https://jxidgoleefgdalfpjsji.supabase.co`; [docs dashboard link](https://supabase.com/dashboard/project/jxidgoleefgdalfpjsji). CLI account separately lists `gym track DB PROD` as ref `jxjdgoleefgdqlfpjsji`. | BLOCKED — identity mismatch unresolved; no Production projects/domains or bypass control verified. | The CLI PROD ref differs from docs. PROD was not linked, inspected, or targeted. Never choose either ref until an administrator resolves the mismatch. |
 
-These refs are public identifiers, not credentials. The machine-readable register at `docs/environments.json` records the reported refs and API URLs with `verified: false`. The direct DB hostname alone does not prove that a credential is authorized. An administrator must inspect both projects and their existing schema/migration history, verify project separation, and explicitly authorize the migration credential before setting DEV `verified: true`. PROD authorization remains a separate release step. The connected Supabase account previously exposed only an unrelated `EGA SKILLS` project, so these dashboard identities have not been independently checked from this environment.
+These refs are public identifiers, not credentials. The machine-readable register keeps DEV `verified: false`: CLI identity and migration-list checks do not verify a deployable API runtime role or authorize writes. An administrator must approve the dedicated migration credential and serialized integration workflow before enabling any migration write. PROD authorization remains a separate release step.
 
 ## Credential ownership and storage
 
@@ -17,7 +17,7 @@ These refs are public identifiers, not credentials. The machine-readable registe
 
 ## Safe local defaults
 
-`GYMTRACK_TARGET_ENV` defaults to `dev`; API listens on `3001`, web on `3000`, and API CORS permits only `http://localhost:3000` unless an explicit exact-origin list is configured. The DEV migration guard refuses to proceed while `verified` is false. It currently accepts only the direct migration database hostname matching the registered DEV ref; verify IPv6 connectivity on the runner or extend the guard to a separately verified session pooler hostname and username before activating remote migrations. The DEV-only script rejects PROD selection; there is no PROD fallback.
+`GYMTRACK_TARGET_ENV` defaults to `dev`; API listens on `3001`, web on `3000`, and API CORS permits only `http://localhost:3000` unless an explicit exact-origin list is configured. The DEV migration guard refuses to proceed while `verified` is false. The CLI-reported PROD ref conflicts with the documented PROD ref; neither is authorized for use until resolved. There is no PROD fallback.
 
 Browser variables such as `NEXT_PUBLIC_*` are public. API-only database credentials must never be copied to web settings. Preview API CORS must list explicit verified preview origins; do not allow `*`. Feature branches and previews have no migration credential or schema-write job. The current scaffold has not yet been wired to the reported Gymtrack DEV API.
 
