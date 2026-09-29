@@ -23,6 +23,7 @@ spec:
 
 stages:
   - verify
+  - migrate
   - promote
   - tag
   - deploy
@@ -110,6 +111,32 @@ validate_application:
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_PIPELINE_SOURCE == "push" && ($CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "develop")'
+
+migrate_dev:
+  stage: migrate
+  image: node:24.18.0-bookworm
+  needs: [validate_application]
+  resource_group: gymtrack-dev-db-migrations
+  interruptible: false
+  timeout: 20m
+  environment:
+    name: dev-migrations
+    action: prepare
+  variables:
+    GIT_DEPTH: "0"
+    GYMTRACK_TARGET_ENV: "dev"
+  before_script:
+    - corepack enable
+    - corepack prepare pnpm@11.15.0 --activate
+    - test "$(pnpm --version)" = "11.15.0"
+    - pnpm install --frozen-lockfile
+  script:
+    - ./scripts/db/migrate.sh apply dev
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main" && $CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_TAG == null'
+      when: manual
+      allow_failure: false
+    - when: never
 
 promote_to_main:
   stage: promote

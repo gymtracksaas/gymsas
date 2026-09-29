@@ -8,7 +8,8 @@ test('MR application validation is frozen, current-head checked, and has no sche
   assert.match(pipeline, /CI_PIPELINE_SOURCE == "merge_request_event"/);
   assert.match(pipeline, /pnpm install --frozen-lockfile/);
   assert.match(pipeline, /node scripts\/ci\/assert-current-head\.mjs\n    - pnpm check\n    - node scripts\/ci\/assert-current-head\.mjs/);
-  assert.doesNotMatch(pipeline, /migrate\.sh\s+apply|MIGRATION_DATABASE_URL|SUPABASE_SERVICE_ROLE_KEY/);
+  const mrJobs = pipeline.slice(pipeline.indexOf('check_approval:'), pipeline.indexOf('migrate_dev:'));
+  assert.doesNotMatch(mrJobs, /migrate\.sh\s+apply|MIGRATION_DATABASE_URL|SUPABASE_SERVICE_ROLE_KEY/);
 });
 
 test('MR approval job requires one reviewer other than author on current head and fails closed', () => {
@@ -21,7 +22,7 @@ test('MR approval job requires one reviewer other than author on current head an
 });
 
 test('MR jobs contain no config decryption or production deployment credentials', () => {
-  const mrJobs = pipeline.slice(pipeline.indexOf('check_approval:'), pipeline.indexOf('promote_to_main:'));
+  const mrJobs = pipeline.slice(pipeline.indexOf('check_approval:'), pipeline.indexOf('migrate_dev:'));
   assert.match(mrJobs, /validate_application:/);
   assert.doesNotMatch(mrJobs, /SOPS_AGE_KEY|VERCEL_TOKEN|PROD_/);
 });

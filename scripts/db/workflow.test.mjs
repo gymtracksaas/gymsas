@@ -1,0 +1,100 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { verifyLocalMigrations, verifySnapshot } from './verify-state.mjs';
+import { redactOutput } from './run-cli.mjs';
+import { verifyMigrationTarget } from './assert-target.mjs';
+
+const root = new URL('../../', import.meta.url);
+const script = readFileSync(new URL('./migrate.sh', import.meta.url), 'utf8');
+const pipeline = readFileSync(new URL('../../.gitlab-ci.yml', import.meta.url), 'utf8');
+const job = pipeline.slice(pipeline.indexOf('migrate_dev:'), pipeline.indexOf('promote_to_main:'));
+const url = 'postgresql://migration:synthetic-password@db.hlycqcypnlycidpgkkyb.supabase.co:5432/postgres';
+const registry = { dev: { verified: true, projectRef: 'hlycqcypnlycidpgkkyb', apiUrl: 'https://hlycqcypnlycidpgkkyb.supabase.co' } };
+const context = { CI: 'true', CI_PIPELINE_SOURCE: 'push', CI_COMMIT_BRANCH: 'main', CI_COMMIT_REF_PROTECTED: 'true', CI_JOB_NAME: 'migrate_dev', MIGRATION_DATABASE_URL: url };
+
+function run(overrides = {}, failAt = '') {
+  const dir = mkdtempSync(join(tmpdir(), 'migration-test-'));
+  try {
+    mkdirSync(join(dir, 'bin'));
+    writeFileSync(join(dir, 'bin/node'), '#!/bin/bash\nprintf "%s\\n" "$*" >> "$CALLS"\n[[ "$*" != "$FAIL_AT" ]]\n', { mode: 0o755 });
+    const env = { PATH: `${dir}/bin:${process.env.PATH}`, CALLS: join(dir, 'calls'), FAIL_AT: failAt, ...context, ...overrides };
+    const result = spawnSync('bash', ['-c', script, '--', 'apply', 'dev'], { cwd: root, env, encoding: 'utf8' });
+    let calls = '';
+    try { calls = readFileSync(env.CALLS, 'utf8'); } catch {}
+    assert.ok(!result.stdout.includes(url) && !result.stderr.includes(url));
+    return { status: result.status, calls };
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+test('write context rejects MR/develop/feature/tag/schedule/web/unprotected/debug/other job/missing secret', () => {
+  for (const overrides of [
+    { CI_PIPELINE_SOURCE: 'merge_request_event' }, { CI_COMMIT_BRANCH: 'develop' }, { CI_COMMIT_BRANCH: 'feat/test' },
+    { CI_COMMIT_TAG: 'v1.0.0' }, { CI_PIPELINE_SOURCE: 'schedule' }, { CI_PIPELINE_SOURCE: 'web' },
+    { CI_COMMIT_REF_PROTECTED: 'false' }, { CI: 'false' }, { CI_DEBUG_TRACE: 'true' },
+    { CI_DEBUG_SERVICES: 'true' }, { CI_JOB_NAME: 'other' }, { MIGRATION_DATABASE_URL: '' },
+  ]) { const result = run(overrides); assert.notEqual(result.status, 0); assert.equal(result.calls, ''); }
+});
+
+test('main push checks target/history/catalog, dry-runs, rechecks main, applies and proves final catalog', () => {
+  const result = run();
+  assert.equal(result.status, 0);
+  assert.deepEqual(result.calls.trim().split('\n'), [
+    'scripts/delivery/assert-current-main.mjs', 'scripts/db/assert-target.mjs dev',
+    'scripts/db/run-cli.mjs migration list', 'scripts/db/verify-state.mjs before',
+    'scripts/db/run-cli.mjs db push --dry-run --skip-vault', 'scripts/db/verify-state.mjs before',
+    'scripts/delivery/assert-current-main.mjs', 'scripts/db/run-cli.mjs db push --yes --skip-vault',
+    'scripts/db/run-cli.mjs migration list', 'scripts/db/verify-state.mjs after',
+  ]);
+  for (const command of ['scripts/db/assert-target.mjs dev', 'scripts/db/verify-state.mjs before',
+    'scripts/db/run-cli.mjs db push --dry-run --skip-vault', 'scripts/delivery/assert-current-main.mjs']) {
+    const failed = run({}, command); assert.notEqual(failed.status, 0); assert.ok(!failed.calls.includes('--yes'));
+  }
+});
+
+test('CI job is serialized, protected main push only, manual, validation gated and prints no credential', () => {
+  assert.match(job, /resource_group: gymtrack-dev-db-migrations/);
+  assert.match(job, /needs: \[validate_application\]/);
+  assert.match(job, /interruptible: false/);
+  assert.match(job, /GYMTRACK_TARGET_ENV: "dev"/);
+  assert.match(job, /CI_PIPELINE_SOURCE == "push" && \$CI_COMMIT_BRANCH == "main" && \$CI_COMMIT_REF_PROTECTED == "true" && \$CI_COMMIT_TAG == null/);
+  assert.match(job, /when: manual\n      allow_failure: false\n    - when: never/);
+  assert.match(job, /\.\/scripts\/db\/migrate.sh apply dev/);
+  assert.doesNotMatch(job, /DATABASE_URL|SERVICE_ROLE|artifacts:|echo|printenv|env\s*$/m);
+  assert.doesNotMatch(script, /--include-all|db reset|migration repair|set -x/);
+});
+
+test('target rejects changed DEV registry, wrong/PROD host, non-DEV marker, and missing secret', () => {
+  for (const options of [
+    { registry: { dev: { ...registry.dev, projectRef: 'jxidgoleefgdalfpjsji' } } },
+    { migrationDatabaseUrl: url.replace('hlycqcypnlycidpgkkyb', 'wrongref') },
+    { migrationDatabaseUrl: url.replace('hlycqcypnlycidpgkkyb', 'jxidgoleefgdalfpjsji') },
+    { targetEnv: 'prod' }, { migrationDatabaseUrl: undefined },
+    { migrationDatabaseUrl: `${url}?host=unexpected` }, { migrationDatabaseUrl: `${url}?sslmode=disable` },
+  ]) assert.throws(() => verifyMigrationTarget('dev', { registry, targetEnv: 'dev', migrationDatabaseUrl: url, ...options }));
+  const previous = process.env.DATABASE_URL;
+  try { process.env.DATABASE_URL = url; assert.throws(() => verifyMigrationTarget('dev', { registry, migrationDatabaseUrl: url }), /distinct/); }
+  finally { if (previous === undefined) delete process.env.DATABASE_URL; else process.env.DATABASE_URL = previous; }
+});
+
+test('CLI output redacts connection strings and encoded/decoded passwords', () => {
+  const encoded = url.replace('synthetic-password', 'synthetic%21pass');
+  const output = redactOutput(`${encoded} synthetic%21pass synthetic!pass postgresql://other:secret@host/db`, encoded);
+  assert.ok(!output.includes('synthetic')); assert.ok(!output.includes('other:secret'));
+});
+
+const before = { history: [{ version: '20260928225500' }], tables: [{ schema: 'public', owner: 'postgres', rls: true, force_rls: false }], privateSchema: false, policies: [], broadGrants: [], effectiveGrants: [] };
+const after = { ...before, history: [...before.history, { version: '20260929120000' }], tables: [{ ...before.tables[0], schema: 'app_private', force_rls: true }], privateSchema: true, effectiveGrants: ['anon', 'authenticated', 'service_role'].map(rolname => ({ rolname, allowed: false })) };
+
+test('reviewed migration bytes/order and live before/after proofs fail closed on drift', () => {
+  verifyLocalMigrations();
+  assert.equal(verifySnapshot('before', before).securityApplied, false);
+  assert.equal(verifySnapshot('after', after).securityApplied, true);
+  assert.equal(verifySnapshot('before', after).securityApplied, true);
+  for (const state of [before, { ...after, broadGrants: [{}] }, { ...after, effectiveGrants: [{ allowed: true }] },
+    { ...after, policies: [{}] }, { ...after, history: [...after.history, { version: 'unexpected' }] },
+    { ...after, tables: [{ ...after.tables[0], force_rls: false }] }]) assert.throws(() => verifySnapshot('after', state));
+});
