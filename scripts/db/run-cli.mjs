@@ -24,7 +24,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     }
     if (command.includes('--yes') && !(
       process.env.CI === 'true' && process.env.CI_PIPELINE_SOURCE === 'push' &&
-      process.env.CI_COMMIT_BRANCH === 'main' && process.env.CI_COMMIT_REF_PROTECTED === 'true' &&
+      process.env.CI_COMMIT_BRANCH === 'develop' && process.env.CI_COMMIT_REF_PROTECTED === 'true' &&
       !process.env.CI_COMMIT_TAG && process.env.CI_JOB_NAME === 'migrate_dev'
     )) throw new Error('Unauthorized write context.');
     verifyMigrationTarget('dev');

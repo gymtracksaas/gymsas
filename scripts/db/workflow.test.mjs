@@ -14,14 +14,24 @@ const pipeline = readFileSync(new URL('../../.gitlab-ci.yml', import.meta.url), 
 const job = pipeline.slice(pipeline.indexOf('migrate_dev:'), pipeline.indexOf('promote_to_main:'));
 const url = 'postgresql://migration:synthetic-password@db.hlycqcypnlycidpgkkyb.supabase.co:5432/postgres';
 const registry = { dev: { verified: true, projectRef: 'hlycqcypnlycidpgkkyb', apiUrl: 'https://hlycqcypnlycidpgkkyb.supabase.co' } };
-const context = { CI: 'true', CI_PIPELINE_SOURCE: 'push', CI_COMMIT_BRANCH: 'main', CI_COMMIT_REF_PROTECTED: 'true', CI_JOB_NAME: 'migrate_dev', MIGRATION_DATABASE_URL: url };
+const context = { CI: 'true', CI_PIPELINE_SOURCE: 'push', CI_COMMIT_BRANCH: 'develop', CI_COMMIT_REF_PROTECTED: 'true', CI_JOB_NAME: 'migrate_dev', MIGRATION_DATABASE_URL: url };
 
-function run(overrides = {}, failAt = '') {
+function run(overrides = {}, failAt = '', failOccurrence = 1) {
   const dir = mkdtempSync(join(tmpdir(), 'migration-test-'));
   try {
     mkdirSync(join(dir, 'bin'));
-    writeFileSync(join(dir, 'bin/node'), '#!/bin/bash\nprintf "%s\\n" "$*" >> "$CALLS"\n[[ "$*" != "$FAIL_AT" ]]\n', { mode: 0o755 });
-    const env = { PATH: `${dir}/bin:${process.env.PATH}`, CALLS: join(dir, 'calls'), FAIL_AT: failAt, ...context, ...overrides };
+    writeFileSync(join(dir, 'bin/node'), `#!/bin/bash
+printf "%s\\n" "$*" >> "$CALLS"
+if [[ "$*" == "$FAIL_AT" ]]; then
+  count=0
+  while IFS= read -r line; do
+    if [[ "$line" == "$FAIL_AT" ]]; then count=$((count + 1)); fi
+  done < "$CALLS"
+  if [[ "$count" -ge "$FAIL_OCCURRENCE" ]]; then exit 1; fi
+fi
+`, { mode: 0o755 });
+    const env = { PATH: `${dir}/bin:${process.env.PATH}`, CALLS: join(dir, 'calls'), FAIL_AT: failAt,
+      FAIL_OCCURRENCE: String(failOccurrence), ...context, ...overrides };
     const result = spawnSync('bash', ['-c', script, '--', 'apply', 'dev'], { cwd: root, env, encoding: 'utf8' });
     let calls = '';
     try { calls = readFileSync(env.CALLS, 'utf8'); } catch {}
@@ -30,37 +40,61 @@ function run(overrides = {}, failAt = '') {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
-test('write context rejects MR/develop/feature/tag/schedule/web/unprotected/debug/other job/missing secret', () => {
+test('write context rejects MR/main/feature/tag/schedule/web/unprotected/debug/other job/missing secret', () => {
   for (const overrides of [
-    { CI_PIPELINE_SOURCE: 'merge_request_event' }, { CI_COMMIT_BRANCH: 'develop' }, { CI_COMMIT_BRANCH: 'feat/test' },
+    { CI_PIPELINE_SOURCE: 'merge_request_event' }, { CI_COMMIT_BRANCH: 'main' }, { CI_COMMIT_BRANCH: 'feat/test' },
     { CI_COMMIT_TAG: 'v1.0.0' }, { CI_PIPELINE_SOURCE: 'schedule' }, { CI_PIPELINE_SOURCE: 'web' },
     { CI_COMMIT_REF_PROTECTED: 'false' }, { CI: 'false' }, { CI_DEBUG_TRACE: 'true' },
     { CI_DEBUG_SERVICES: 'true' }, { CI_JOB_NAME: 'other' }, { MIGRATION_DATABASE_URL: '' },
   ]) { const result = run(overrides); assert.notEqual(result.status, 0); assert.equal(result.calls, ''); }
 });
 
-test('main push checks target/history/catalog, dry-runs, rechecks main, applies and proves final catalog', () => {
+test('develop push checks target/history/catalog, dry-runs, rechecks develop, applies and proves final catalog', () => {
   const result = run();
   assert.equal(result.status, 0);
   assert.deepEqual(result.calls.trim().split('\n'), [
-    'scripts/delivery/assert-current-main.mjs', 'scripts/db/assert-target.mjs dev',
+    'scripts/db/assert-current-develop.mjs', 'scripts/db/assert-target.mjs dev',
     'scripts/db/run-cli.mjs migration list', 'scripts/db/verify-state.mjs before',
     'scripts/db/run-cli.mjs db push --dry-run --skip-vault', 'scripts/db/verify-state.mjs before',
-    'scripts/delivery/assert-current-main.mjs', 'scripts/db/run-cli.mjs db push --yes --skip-vault',
+    'scripts/db/assert-current-develop.mjs', 'scripts/db/run-cli.mjs db push --yes --skip-vault',
     'scripts/db/run-cli.mjs migration list', 'scripts/db/verify-state.mjs after',
   ]);
   for (const command of ['scripts/db/assert-target.mjs dev', 'scripts/db/verify-state.mjs before',
-    'scripts/db/run-cli.mjs db push --dry-run --skip-vault', 'scripts/delivery/assert-current-main.mjs']) {
+    'scripts/db/run-cli.mjs db push --dry-run --skip-vault', 'scripts/db/assert-current-develop.mjs']) {
     const failed = run({}, command); assert.notEqual(failed.status, 0); assert.ok(!failed.calls.includes('--yes'));
   }
 });
 
-test('CI job is serialized, protected main push only, manual, validation gated and prints no credential', () => {
+test('develop advancing after dry-run blocks the write at the second head check', () => {
+  const result = run({}, 'scripts/db/assert-current-develop.mjs', 2);
+  assert.notEqual(result.status, 0);
+  assert.ok(result.calls.includes('--dry-run'));
+  assert.ok(!result.calls.includes('--yes'));
+  assert.equal(result.calls.trim().split('\n').at(-1), 'scripts/db/assert-current-develop.mjs');
+});
+
+test('CI rules permit only protected develop push and exclude main/MR/features/tags/schedules', () => {
+  const rule = job.match(/- if: '([^']+)'/)[1];
+  const allowed = variables => Function(`return (${rule.replace(/\$([A-Z_]+)/g,
+    (_, key) => JSON.stringify(variables[key] ?? null))})`)();
+  assert.equal(allowed(context), true);
+  for (const change of [{ CI_COMMIT_BRANCH: 'main' }, { CI_COMMIT_BRANCH: 'feat/test' },
+    { CI_PIPELINE_SOURCE: 'merge_request_event' }, { CI_PIPELINE_SOURCE: 'schedule' },
+    { CI_PIPELINE_SOURCE: 'web' }, { CI_COMMIT_REF_PROTECTED: 'false' }, { CI_COMMIT_TAG: 'v1.0.0' }]) {
+    assert.equal(allowed({ ...context, ...change }), false);
+  }
+  const cli = readFileSync(new URL('./run-cli.mjs', import.meta.url), 'utf8');
+  assert.match(cli, /CI_COMMIT_BRANCH === 'develop'/);
+  assert.doesNotMatch(cli, /CI_COMMIT_BRANCH === 'main'/);
+  assert.doesNotMatch(script, /assert-current-main/);
+});
+
+test('CI job is serialized, protected develop push only, manual, validation gated and prints no credential', () => {
   assert.match(job, /resource_group: gymtrack-dev-db-migrations/);
   assert.match(job, /needs: \[validate_application\]/);
   assert.match(job, /interruptible: false/);
   assert.match(job, /GYMTRACK_TARGET_ENV: "dev"/);
-  assert.match(job, /CI_PIPELINE_SOURCE == "push" && \$CI_COMMIT_BRANCH == "main" && \$CI_COMMIT_REF_PROTECTED == "true" && \$CI_COMMIT_TAG == null/);
+  assert.match(job, /CI_PIPELINE_SOURCE == "push" && \$CI_COMMIT_BRANCH == "develop" && \$CI_COMMIT_REF_PROTECTED == "true" && \$CI_COMMIT_TAG == null/);
   assert.match(job, /when: manual\n      allow_failure: false\n    - when: never/);
   assert.match(job, /\.\/scripts\/db\/migrate.sh apply dev/);
   assert.doesNotMatch(job, /DATABASE_URL|SERVICE_ROLE|artifacts:|echo|printenv|env\s*$/m);
