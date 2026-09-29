@@ -16,8 +16,10 @@ test('forward migration preserves the public table and applies private RLS postu
   assert.match(migration, /already exists; refusing an implicit merge/);
 });
 
-test('migration runner has no feature-checkout write command', () => {
-  assert.doesNotMatch(runner, /apply-local-dev/);
-  assert.doesNotMatch(runner, /db push \\\n\s+--yes/);
-  assert.match(runner, /Unknown migration command.*authorized serialized integration workflow/);
+test('migration runner limits apply to authorized CI on develop', () => {
+  assert.match(runner, /DEV_MIGRATION_AUTHORIZED:-/);
+  assert.match(runner, /CI_PIPELINE_SOURCE[^\n]*push/);
+  assert.match(runner, /CI_COMMIT_BRANCH[^\n]*develop/);
+  assert.match(runner, /db push --db-url .*--yes --skip-vault/);
+  assert.match(runner, /Unknown migration command/);
 });

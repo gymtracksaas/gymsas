@@ -23,6 +23,7 @@ spec:
 
 stages:
   - verify
+  - migrate
   - promote
   - tag
   - deploy
@@ -110,6 +111,28 @@ validate_application:
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_PIPELINE_SOURCE == "push" && ($CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "develop")'
+
+apply_dev_migrations:
+  stage: migrate
+  image: node:24.18.0-bookworm
+  resource_group: gymsas-dev-schema
+  environment:
+    name: dev-schema
+  before_script:
+    - corepack enable
+    - corepack prepare pnpm@11.15.0 --activate
+    - test "$(pnpm --version)" = "11.15.0"
+    - pnpm install --frozen-lockfile
+  script:
+    - node scripts/ci/assert-current-head.mjs
+    - ./scripts/db/migrate.sh apply dev
+    - node scripts/ci/assert-current-head.mjs
+  when: manual
+  allow_failure: false
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "develop"'
+      changes:
+        - supabase/migrations/**/*.sql
 
 promote_to_main:
   stage: promote
