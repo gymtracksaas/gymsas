@@ -12,7 +12,7 @@ const root = new URL('../../', import.meta.url);
 const script = readFileSync(new URL('./migrate.sh', import.meta.url), 'utf8');
 const pipeline = readFileSync(new URL('../../.gitlab-ci.yml', import.meta.url), 'utf8');
 const job = pipeline.slice(pipeline.indexOf('migrate_dev:'), pipeline.indexOf('promote_to_main:'));
-const url = 'postgresql://migration:synthetic-password@db.hlycqcypnlycidpgkkyb.supabase.co:5432/postgres';
+const url = 'postgresql://postgres.hlycqcypnlycidpgkkyb:synthetic-password@aws-1-eu-west-1.pooler.supabase.com:5432/postgres';
 const registry = { dev: { verified: true, projectRef: 'hlycqcypnlycidpgkkyb', apiUrl: 'https://hlycqcypnlycidpgkkyb.supabase.co' } };
 const context = { CI: 'true', CI_PIPELINE_SOURCE: 'push', CI_COMMIT_BRANCH: 'develop', CI_COMMIT_REF_PROTECTED: 'true', CI_JOB_NAME: 'migrate_dev', MIGRATION_DATABASE_URL: url };
 
@@ -101,11 +101,12 @@ test('CI job is serialized, protected develop push only, manual, validation gate
   assert.doesNotMatch(script, /--include-all|db reset|migration repair|set -x/);
 });
 
-test('target rejects changed DEV registry, wrong/PROD host, non-DEV marker, and missing secret', () => {
+test('target rejects changed DEV registry, wrong/PROD pooler identity, non-DEV marker, and missing secret', () => {
   for (const options of [
     { registry: { dev: { ...registry.dev, projectRef: 'jxidgoleefgdalfpjsji' } } },
     { migrationDatabaseUrl: url.replace('hlycqcypnlycidpgkkyb', 'wrongref') },
     { migrationDatabaseUrl: url.replace('hlycqcypnlycidpgkkyb', 'jxidgoleefgdalfpjsji') },
+    { migrationDatabaseUrl: url.replace('aws-1-eu-west-1.pooler.supabase.com', 'db.hlycqcypnlycidpgkkyb.supabase.co') },
     { targetEnv: 'prod' },
     { migrationDatabaseUrl: `${url}?host=unexpected` }, { migrationDatabaseUrl: `${url}?sslmode=disable` },
   ]) assert.throws(() => verifyMigrationTarget('dev', { registry, targetEnv: 'dev', migrationDatabaseUrl: url, ...options }));
