@@ -18,11 +18,11 @@ if [[ "${CI_DEBUG_TRACE:-false}" == "true" || "${CI_DEBUG_SERVICES:-false}" == "
   exit 2
 fi
 if [[ "$mode" == "apply" ]]; then
-  if [[ "${CI:-false}" != "true" || "${CI_PIPELINE_SOURCE:-}" != "push" || "${CI_COMMIT_BRANCH:-}" != "main" || "${CI_COMMIT_REF_PROTECTED:-}" != "true" || -n "${CI_COMMIT_TAG:-}" || "${CI_JOB_NAME:-}" != "migrate_dev" ]]; then
-    printf '%s\n' 'Schema writes require the serialized migrate_dev job on protected main push.' >&2
+  if [[ "${CI:-false}" != "true" || "${CI_PIPELINE_SOURCE:-}" != "push" || "${CI_COMMIT_BRANCH:-}" != "develop" || "${CI_COMMIT_REF_PROTECTED:-}" != "true" || -n "${CI_COMMIT_TAG:-}" || "${CI_JOB_NAME:-}" != "migrate_dev" ]]; then
+    printf '%s\n' 'Schema writes require the serialized migrate_dev job on protected develop push.' >&2
     exit 2
   fi
-  node scripts/delivery/assert-current-main.mjs
+  node scripts/db/assert-current-develop.mjs
 fi
 node scripts/db/assert-target.mjs "$target"
 case "$mode" in
@@ -33,7 +33,7 @@ case "$mode" in
     node scripts/db/verify-state.mjs before
     node scripts/db/run-cli.mjs db push --dry-run --skip-vault
     node scripts/db/verify-state.mjs before
-    node scripts/delivery/assert-current-main.mjs
+    node scripts/db/assert-current-develop.mjs
     node scripts/db/run-cli.mjs db push --yes --skip-vault
     node scripts/db/run-cli.mjs migration list
     node scripts/db/verify-state.mjs after
