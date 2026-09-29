@@ -35,7 +35,7 @@ test('rejects a PROD ref even when the supplied database URL points there', () =
       migrationDatabaseUrl: `postgresql://postgres.${prodRef}:synthetic@${poolerHost}:5432/postgres`,
       registry,
     }),
-    /Invalid DEV migration session-pooler/,
+    /valid migration database URL/,
   );
 });
 
@@ -58,6 +58,6 @@ test('rejects the IPv6 direct database endpoint for GitLab migration CI', () => 
       migrationDatabaseUrl: `postgresql://postgres:synthetic@db.${projectRef}.supabase.co:5432/postgres`,
       registry,
     }),
-    /session-pooler/,
+    /valid migration database URL/,
   );
 });
