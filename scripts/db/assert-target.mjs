@@ -25,11 +25,36 @@ export function verifyMigrationTarget(
     throw new Error('DEV target is BLOCKED until a Gymtrack DEV project is verified in docs/environments.json.');
   }
 
+  if (target.projectRef !== 'hlycqcypnlycidpgkkyb' ||
+      target.apiUrl !== 'https://hlycqcypnlycidpgkkyb.supabase.co') {
+    throw new Error('Registered target is not the authorized Gymtrack DEV identity.');
+  }
+
+  if (!migrationDatabaseUrl || migrationDatabaseUrl === process.env.DATABASE_URL) {
+    throw new Error('A distinct MIGRATION_DATABASE_URL is required; runtime credentials are forbidden.');
+  }
+
   let apiHost;
   let databaseHost;
   try {
     apiHost = new URL(target.apiUrl).hostname;
-    databaseHost = new URL(migrationDatabaseUrl).hostname;
+    const databaseUrl = new URL(migrationDatabaseUrl);
+    if (!['postgres:', 'postgresql:'].includes(databaseUrl.protocol) ||
+        databaseUrl.pathname !== '/postgres' ||
+        (databaseUrl.port && databaseUrl.port !== '5432') ||
+        !databaseUrl.username || !databaseUrl.password ||
+        [...databaseUrl.searchParams.keys()].some(key => key !== 'sslmode') ||
+        (databaseUrl.searchParams.has('sslmode') && databaseUrl.searchParams.get('sslmode') !== 'verify-full')) {
+      throw new Error('Invalid migration connection shape.');
+    }
+    if (process.env.DATABASE_URL) {
+      const runtimeUrl = new URL(process.env.DATABASE_URL);
+      if (decodeURIComponent(databaseUrl.username) === decodeURIComponent(runtimeUrl.username).replace(/\.hlycqcypnlycidpgkkyb$/, '') &&
+          decodeURIComponent(databaseUrl.password) === decodeURIComponent(runtimeUrl.password)) {
+        throw new Error('Runtime credential reuse is forbidden.');
+      }
+    }
+    databaseHost = databaseUrl.hostname;
   } catch {
     throw new Error('A valid migration database URL and verified DEV API URL are required.');
   }
