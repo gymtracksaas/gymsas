@@ -5,7 +5,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
-import * as schema from './schema/organizations.schema';
+import * as schema from './schema/organizations.schema.js';
 
 @Injectable()
 export class DatabaseService implements OnModuleDestroy {
@@ -23,15 +23,25 @@ export class DatabaseService implements OnModuleDestroy {
       prepare: false,
     });
 
-    this.db = drizzle(this.client);
+    this.db = drizzle(this.client, { schema });
   }
 
   async ping(): Promise<boolean> {
     const result = await this.client`
-      SELECT 1 AS connected
+      SELECT
+        current_user AS current_user,
+        session_user AS session_user,
+        COALESCE((SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user), true) AS bypasses_rls,
+        row_security_active('app_private.organizations'::regclass) AS row_security_active
     `;
 
-    return result[0]?.connected === 1;
+    const role = result[0];
+    return Boolean(
+      role &&
+      role.current_user === role.session_user &&
+      role.bypasses_rls === false &&
+      role.row_security_active === true,
+    );
   }
 
   async onModuleDestroy(): Promise<void> {
