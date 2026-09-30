@@ -1,8 +1,8 @@
 import { pgSchema, timestamp, uuid, varchar } from 'drizzle-orm/pg-core';
 
-const appPrivate = pgSchema('app_private');
+const app = pgSchema('app');
 
-export const organizations = appPrivate.table('organizations', {
+export const organizations = app.table('organizations', {
   id: uuid('id').primaryKey().defaultRandom(),
   name: varchar('name', { length: 150 }).notNull(),
   slug: varchar('slug', { length: 100 }).notNull().unique(),
