@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "typecheck": "next typegen && tsc --noEmit"
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "node --experimental-strip-types --test src/lib/api/*.test.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

@@ -12,13 +12,14 @@
     "lint:web": "pnpm --filter web lint",
     "typecheck:web": "pnpm --filter web typecheck",
     "build:web": "pnpm --filter web build",
+    "test:web": "pnpm --filter web test",
     "lint:api": "pnpm --filter api lint",
     "typecheck:api": "pnpm --filter api exec tsc --noEmit",
     "test:api": "pnpm --filter api test",
     "test:e2e:api": "pnpm --filter api test:e2e",
     "build:api": "pnpm --filter api build",
     "test:delivery": "node --test scripts/tests/*.test.mjs scripts/db/*.test.mjs scripts/delivery/*.test.mjs",
-    "check:web": "pnpm run lint:web && pnpm run typecheck:web && pnpm run build:web",
+    "check:web": "pnpm run lint:web && pnpm run typecheck:web && pnpm run test:web && pnpm run build:web",
     "check:api": "pnpm run lint:api && pnpm run typecheck:api && pnpm run test:api && pnpm run test:e2e:api && pnpm run build:api",
     "check": "pnpm run check:web && pnpm run check:api && pnpm run test:delivery"
   }

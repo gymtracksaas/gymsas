@@ -34,8 +34,6 @@
  *    from auth failure or API downtime.
  */
 
-import { getRequestAuth } from "./auth";
-
 export type StaffRole = "owner" | "manager";
 
 export interface MeContextSite {
@@ -67,6 +65,22 @@ export type MeContextFailureReason = "unauthenticated" | "unavailable" | "forbid
 export type MeContextResult =
   | { ok: true; context: MeContext }
   | { ok: false; reason: MeContextFailureReason };
+
+interface RequestAuth {
+  user: MeContextUser | null;
+  accessToken: string | null;
+}
+
+export function buildApiHeaders(accessToken: string, bypassSecret?: string): Record<string, string> {
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${accessToken}`,
+  };
+  const normalizedBypassSecret = bypassSecret?.trim();
+  if (normalizedBypassSecret) {
+    headers["x-vercel-protection-bypass"] = normalizedBypassSecret;
+  }
+  return headers;
+}
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null
@@ -162,8 +176,10 @@ function normalizeContext(payload: unknown, fallbackUser: MeContextUser): MeCont
  * Fetch the signed-in staff member's Wave 1 role context.
  * Never throws: every failure mode maps to a discriminated `reason`.
  */
-export async function getMeContext(): Promise<MeContextResult> {
-  const { user, accessToken } = await getRequestAuth();
+export async function getMeContextForAuth(
+  { user, accessToken }: RequestAuth,
+  fetcher: typeof fetch = fetch,
+): Promise<MeContextResult> {
   if (!user || !accessToken) {
     return { ok: false, reason: "unauthenticated" };
   }
@@ -177,9 +193,12 @@ export async function getMeContext(): Promise<MeContextResult> {
 
   let response: Response;
   try {
-    response = await fetch(`${apiBase.replace(/\/+$/, "")}/v1/me/context`, {
+    response = await fetcher(`${apiBase.replace(/\/+$/, "")}/v1/me/context`, {
       method: "GET",
-      headers: { Authorization: `Bearer ${accessToken}` },
+      headers: buildApiHeaders(
+        accessToken,
+        process.env.GYMTRACK_API_PROTECTION_BYPASS_SECRET,
+      ),
       cache: "no-store",
     });
   } catch {
@@ -200,4 +219,13 @@ export async function getMeContext(): Promise<MeContextResult> {
   const context = normalizeContext(payload, { id: user.id, email: user.email });
   if (!context) return { ok: false, reason: "unavailable" };
   return { ok: true, context };
+}
+
+export async function getMeContext(): Promise<MeContextResult> {
+  try {
+    const { getRequestAuth } = await import("./auth");
+    return getMeContextForAuth(await getRequestAuth());
+  } catch {
+    return { ok: false, reason: "unavailable" };
+  }
 }
