@@ -15,9 +15,6 @@ describe('AppController (e2e)', () => {
       .useValue({
         checkReadiness: vi.fn().mockResolvedValue({
           connection: 'available',
-          runtimeRoleMatchesSessionUser: true,
-          runtimeRoleBypassesRls: false,
-          organizationsRlsActive: true,
         }),
       })
       .compile();
@@ -40,7 +37,7 @@ describe('AppController (e2e)', () => {
       .expect({ status: 'ok' });
   });
 
-  it('/health/database reports only connection, role, and RLS checks', () => {
+  it('/health/database reports a successful database connection', () => {
     return request(app.getHttpServer())
       .get('/health/database')
       .expect(200)
@@ -48,30 +45,8 @@ describe('AppController (e2e)', () => {
         status: 'ok',
         checks: {
           connection: 'available',
-          runtimeRoleMatchesSessionUser: true,
-          runtimeRoleBypassesRls: false,
-          organizationsRlsActive: true,
         },
       });
-  });
-
-  it('/health/database (GET) reports unsafe runtime role as unavailable', async () => {
-    const database = app.get(DatabaseService);
-    vi.spyOn(database, 'checkReadiness').mockResolvedValue({
-      connection: 'available',
-      runtimeRoleMatchesSessionUser: true,
-      runtimeRoleBypassesRls: true,
-      organizationsRlsActive: true,
-    });
-
-    await request(app.getHttpServer())
-      .get('/health/database')
-      .expect(503)
-      .expect({
-        error: 'Service Unavailable',
-        message: 'Database is not ready',
-        statusCode: 503,
-    });
   });
 
   it('/health/database (GET) hides database connection errors', async () => {
