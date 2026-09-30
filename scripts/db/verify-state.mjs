@@ -72,7 +72,7 @@ async function inspect() {
   const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
   const postgres = require('postgres');
   const sql = postgres(process.env.MIGRATION_DATABASE_URL, {
-    ssl: 'verify-full', prepare: false, max: 1, connect_timeout: 15, idle_timeout: 5,
+    ssl: 'require', prepare: false, max: 1, connect_timeout: 15, idle_timeout: 5,
     onnotice: () => {},
   });
   try {
@@ -113,7 +113,6 @@ async function inspect() {
          has_table_privilege(r.oid,${organizationRelation},'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN') OR
          has_any_column_privilege(r.oid,${organizationRelation},'SELECT,INSERT,UPDATE,REFERENCES')) AS allowed
         FROM pg_roles r WHERE r.rolname IN ('anon','authenticated','service_role')` : [];
-      return { history, tables, privateSchema: schema.present, policies, broadGrants, effectiveGrants };
       return { history, tables, privateSchema: schema.present, policies, broadGrants, effectiveGrants };
     });
   } finally {

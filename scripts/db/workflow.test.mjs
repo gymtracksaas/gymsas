@@ -109,7 +109,14 @@ test('target rejects changed DEV registry, wrong/PROD pooler identity, non-DEV m
     { migrationDatabaseUrl: url.replace('aws-1-eu-west-1.pooler.supabase.com', 'db.hlycqcypnlycidpgkkyb.supabase.co') },
     { targetEnv: 'prod' },
     { migrationDatabaseUrl: `${url}?host=unexpected` }, { migrationDatabaseUrl: `${url}?sslmode=disable` },
+    { migrationDatabaseUrl: `${url}?sslmode=verify-full` },
   ]) assert.throws(() => verifyMigrationTarget('dev', { registry, targetEnv: 'dev', migrationDatabaseUrl: url, ...options }));
+
+  // DEV migration transport contract: encryption mandatory via
+  // sslmode=require (wrapper injects it when absent); verify-full and
+  // disable are both rejected by the exact-match rule.
+  assert.equal(verifyMigrationTarget('dev', { registry, targetEnv: 'dev', migrationDatabaseUrl: url }), 'hlycqcypnlycidpgkkyb');
+  assert.equal(verifyMigrationTarget('dev', { registry, targetEnv: 'dev', migrationDatabaseUrl: `${url}?sslmode=require` }), 'hlycqcypnlycidpgkkyb');
 
   const previousMigration = process.env.MIGRATION_DATABASE_URL;
   try {
