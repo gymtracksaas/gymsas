@@ -39,12 +39,17 @@ export class MeService {
   async getContext(user: AuthenticatedUser): Promise<MeContextResponse> {
     const memberships = await this.findActiveMemberships(user.id);
 
+    // Fail closed: only exact 'owner' | 'manager' rows produce an
+    // organization context. Unknown role values grant nothing — the
+    // membership is skipped, never coerced to manager.
+    const recognized = memberships.filter(
+      (membership): membership is MembershipRow & { role: StaffRole } =>
+        membership.role === 'owner' || membership.role === 'manager',
+    );
+
     const organizations = await Promise.all(
-      memberships.map(async (membership) => {
-        // Least privilege: only an explicit 'owner' gets all org sites;
-        // any other role value is scoped like a manager.
-        const role: StaffRole =
-          membership.role === 'owner' ? 'owner' : 'manager';
+      recognized.map(async (membership) => {
+        const role: StaffRole = membership.role;
         const sites: ContextSite[] =
           role === 'owner'
             ? await this.findOrganizationSites(membership.organization_id)

@@ -5,7 +5,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
-import * as schema from './schema/organizations.schema.js';
+import * as schema from './schema/index.js';
 
 export type DatabaseReadiness = {
   connection: 'available';
@@ -34,6 +34,13 @@ export class DatabaseService implements OnModuleDestroy {
   }
 
   async checkReadiness(): Promise<DatabaseReadiness> {
+    // TODO(dev-activation): BEFORE applying
+    // supabase/migrations/20260930120000_auth_access_foundation.sql to DEV,
+    // atomically update this readiness probe from
+    // app_private.organizations to app.organizations (or to the agreed
+    // connectivity-only readiness design). The migration has NOT been
+    // applied yet, so the pre-migration reference is intentionally kept
+    // until activation day.
     const result = await this.client`
       SELECT
         current_user AS current_user,

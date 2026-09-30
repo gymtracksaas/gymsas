@@ -5,6 +5,8 @@ import type { JWTPayload } from 'jose';
 import type { AuthenticatedUser } from './auth-user.js';
 
 const EXPECTED_JWKS_PATH = '/auth/v1/.well-known/jwks.json';
+const EXPECTED_AUDIENCE = 'authenticated';
+const EXPECTED_ROLE = 'authenticated';
 
 function buildJwksUrl(supabaseUrl: string): URL {
   const normalized = supabaseUrl.replace(/\/+$/, '');
@@ -15,40 +17,16 @@ function expectedIssuer(supabaseUrl: string): string {
   return `${supabaseUrl.replace(/\/+$/, '')}/auth/v1`;
 }
 
-function projectRefFromSupabaseUrl(supabaseUrl: string): string | null {
-  try {
-    const host = new URL(supabaseUrl).hostname;
-    const firstLabel = host.split('.')[0];
-    return firstLabel ? firstLabel : null;
-  } catch {
-    return null;
-  }
-}
-
-function isAudienceAcceptable(aud: unknown, projectRef: string | null): boolean {
-  if (aud === undefined || aud === null || aud === '') {
-    return true;
-  }
-  const values = Array.isArray(aud) ? aud : [aud];
-  if (values.length === 0) {
-    return true;
-  }
-  // Supabase access tokens commonly carry aud: 'authenticated'.
-  // Some setups carry the project ref instead. Accept either.
-  // Anything else is treated as a clear mismatch.
-  return values.some((value) => value === 'authenticated' || (projectRef !== null && value === projectRef));
-}
-
 /**
  * Verifies Supabase Auth access JWTs against the Supabase project's JWKS.
  *
  * Identity only: returns the subject/email/session. Role/org resolution
  * happens elsewhere (e.g. MeModule) and must not be added here.
  *
- * Audience assumption: Supabase issues access tokens with either
- * `aud: 'authenticated'` or the project ref. Tokens carrying a different
- * audience are rejected; tokens without an audience are accepted because
- * jose only enforces `aud` when the caller opts in.
+ * Tight contract for the Wave 1 login flow: jose enforces issuer and
+ * audience, and tokens whose `role` claim is not 'authenticated' are
+ * rejected (service-role or other privileged keys must never satisfy a
+ * user-identity check).
  */
 @Injectable()
 export class SupabaseJwtService {
@@ -76,7 +54,10 @@ export class SupabaseJwtService {
     const issuer = expectedIssuer(supabaseUrl);
     let payload: JWTPayload;
     try {
-      const verified = await jwtVerify(token, this.jwks, { issuer });
+      const verified = await jwtVerify(token, this.jwks, {
+        issuer,
+        audience: EXPECTED_AUDIENCE,
+      });
       payload = verified.payload;
     } catch {
       throw new UnauthorizedException('Not authenticated');
@@ -86,7 +67,7 @@ export class SupabaseJwtService {
       throw new UnauthorizedException('Not authenticated');
     }
 
-    if (!isAudienceAcceptable(payload.aud, projectRefFromSupabaseUrl(supabaseUrl))) {
+    if (payload.role !== EXPECTED_ROLE) {
       throw new UnauthorizedException('Not authenticated');
     }
 

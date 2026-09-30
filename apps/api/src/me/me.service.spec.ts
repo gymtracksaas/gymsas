@@ -102,26 +102,21 @@ describe('MeService', () => {
     });
   });
 
-  it('scopes unknown roles like a manager (least privilege)', async () => {
-    const execute = vi
-      .fn()
-      .mockResolvedValueOnce([
-        {
-          membership_id: 'm-x',
-          organization_id: 'org-atlas',
-          role: 'superadmin',
-          organization_name: 'Atlas',
-        },
-      ])
-      .mockResolvedValueOnce([]);
+  it('fails closed on unknown roles (grants no organization context)', async () => {
+    const execute = vi.fn().mockResolvedValueOnce([
+      {
+        membership_id: 'm-x',
+        organization_id: 'org-atlas',
+        role: 'superadmin',
+        organization_name: 'Atlas',
+      },
+    ]);
     const service = createService(execute);
 
     const result = await service.getContext({ id: 'user-1' });
 
-    expect(result.organizations).toEqual([
-      { id: 'org-atlas', name: 'Atlas', role: 'manager', sites: [] },
-    ]);
-    expect(execute).toHaveBeenCalledTimes(2);
+    expect(result.organizations).toEqual([]);
+    expect(execute).toHaveBeenCalledTimes(1);
   });
 
   it('filters by the JWT identity only (no org/role from the caller)', async () => {
