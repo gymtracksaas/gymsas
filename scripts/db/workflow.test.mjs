@@ -132,7 +132,11 @@ test('CLI output redacts connection strings and encoded/decoded passwords', () =
 });
 
 const before = { history: [{ version: '20260928225500' }], tables: [{ schema: 'public', owner: 'postgres', rls: true, force_rls: false }], privateSchema: false, policies: [], broadGrants: [], effectiveGrants: [] };
-const after = { ...before, history: [...before.history, { version: '20260929120000' }], tables: [{ ...before.tables[0], schema: 'app_private', force_rls: true }], privateSchema: true, effectiveGrants: ['anon', 'authenticated', 'service_role'].map(rolname => ({ rolname, allowed: false })) };
+// The reviewed Wave 1 access migration (20260930120000, MR !37) is part of
+// the approved catalog, so the post-migration fixture carries it in history.
+// The snapshot model itself (single organizations table posture) is unchanged;
+// the 4-table app-schema world is verified at migration activation, not here.
+const after = { ...before, history: [...before.history, { version: '20260929120000' }, { version: '20260930120000' }], tables: [{ ...before.tables[0], schema: 'app_private', force_rls: true }], privateSchema: true, effectiveGrants: ['anon', 'authenticated', 'service_role'].map(rolname => ({ rolname, allowed: false })) };
 
 test('reviewed migration bytes/order and live before/after proofs fail closed on drift', () => {
   verifyLocalMigrations();

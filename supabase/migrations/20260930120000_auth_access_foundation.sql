@@ -5,8 +5,8 @@
 --   * app_private.organizations exists        -> moved to app (preserves IDs/data, carries RLS settings).
 --   * public.organizations exists (pre-secure replay state) -> moved to app.
 --   * none exists (fresh DB)                  -> created from scratch.
--- Supabase Auth users have a separate lifecycle, so the FK to auth.users is added
--- only when the auth schema is present; otherwise auth_user_id stays a plain uuid.
+-- Gymtrack Wave 1 depends on Supabase Auth: the migration FAILS FAST when
+-- auth.users is absent instead of silently creating a weaker schema.
 -- RLS is ensured ON for app.organizations; no policies are added here (later wave).
 
 BEGIN;
@@ -67,13 +67,22 @@ CREATE TABLE IF NOT EXISTS app.staff_memberships (
   CONSTRAINT staff_memberships_org_id_key UNIQUE (organization_id, id)
 );
 
--- FK to auth.users only where the Auth schema exists (Auth lifecycle is separate).
+-- Staff memberships require Supabase Auth identity: fail fast when
+-- auth.users is absent rather than creating memberships without integrity.
 DO $$
 BEGIN
-  IF to_regclass('auth.users') IS NOT NULL
-    AND NOT EXISTS (
-      SELECT 1 FROM pg_constraint WHERE conname = 'staff_memberships_auth_user_id_fkey'
-    ) THEN
+  IF to_regclass('auth.users') IS NULL THEN
+    RAISE EXCEPTION
+      'auth.users is required for Gymtrack staff membership';
+  END IF;
+END;
+$$;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'staff_memberships_auth_user_id_fkey'
+  ) THEN
     ALTER TABLE app.staff_memberships
       ADD CONSTRAINT staff_memberships_auth_user_id_fkey
       FOREIGN KEY (auth_user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
@@ -82,7 +91,7 @@ END;
 $$;
 
 COMMENT ON COLUMN app.staff_memberships.auth_user_id IS
-  'Supabase Auth user id (auth.users.id); FK enforced only where the auth schema exists.';
+  'Supabase Auth user id (auth.users.id); FK to auth.users is mandatory.';
 
 CREATE UNIQUE INDEX IF NOT EXISTS staff_memberships_active_member_uidx
   ON app.staff_memberships (organization_id, auth_user_id) WHERE revoked_at IS NULL;
