@@ -9,9 +9,6 @@ import * as schema from './schema/organizations.schema.js';
 
 export type DatabaseReadiness = {
   connection: 'available';
-  runtimeRoleMatchesSessionUser: boolean;
-  runtimeRoleBypassesRls: boolean;
-  organizationsRlsActive: boolean;
 };
 
 @Injectable()
@@ -34,24 +31,10 @@ export class DatabaseService implements OnModuleDestroy {
   }
 
   async checkReadiness(): Promise<DatabaseReadiness> {
-    const result = await this.client`
-      SELECT
-        current_user AS current_user,
-        session_user AS session_user,
-        COALESCE((SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user), true) AS bypasses_rls,
-        row_security_active('app_private.organizations'::regclass) AS row_security_active
-    `;
-
-    const role = result[0];
-    if (!role) {
-      throw new Error('Database readiness query returned no role');
-    }
+    await this.client`SELECT 1`;
 
     return {
       connection: 'available',
-      runtimeRoleMatchesSessionUser: role.current_user === role.session_user,
-      runtimeRoleBypassesRls: role.bypasses_rls !== false,
-      organizationsRlsActive: role.row_security_active === true,
     };
   }
 
