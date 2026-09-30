@@ -132,11 +132,38 @@ test('CLI output redacts connection strings and encoded/decoded passwords', () =
 });
 
 const before = { history: [{ version: '20260928225500' }], tables: [{ schema: 'public', owner: 'postgres', rls: true, force_rls: false }], privateSchema: false, policies: [], broadGrants: [], effectiveGrants: [] };
-// The reviewed Wave 1 access migration (20260930120000, MR !37) is part of
-// the approved catalog, so the post-migration fixture carries it in history.
-// The snapshot model itself (single organizations table posture) is unchanged;
-// the 4-table app-schema world is verified at migration activation, not here.
-const after = { ...before, history: [...before.history, { version: '20260929120000' }, { version: '20260930120000' }], tables: [{ ...before.tables[0], schema: 'app_private', force_rls: true }], privateSchema: true, effectiveGrants: ['anon', 'authenticated', 'service_role'].map(rolname => ({ rolname, allowed: false })) };
+// Intermediate security-only state: organizations still live in app_private.
+// The app_private schema itself persists after Wave 1 (the migration moves
+// the table out but never drops the schema), so privateSchema stays true
+// in the final fixture too — only the table row decides canonical location.
+const securityOnly = { ...before, history: [...before.history, { version: '20260929120000' }], tables: [{ ...before.tables[0], schema: 'app_private', force_rls: true }], privateSchema: true, effectiveGrants: ['anon', 'authenticated', 'service_role'].map(rolname => ({ rolname, allowed: false })) };
+const after = { ...before, history: [...before.history, { version: '20260929120000' }, { version: '20260930120000' }], tables: [{ ...before.tables[0], schema: 'app', force_rls: true }], privateSchema: true, effectiveGrants: ['anon', 'authenticated', 'service_role'].map(rolname => ({ rolname, allowed: false })) };
+
+test('organization location follows the three-state migration history', () => {
+  const state1 = verifySnapshot('before', before);
+  assert.equal(state1.location, 'public.organizations');
+  assert.equal(state1.securityApplied, false);
+  assert.equal(state1.authFoundationApplied, false);
+  const state2 = verifySnapshot('before', securityOnly);
+  assert.equal(state2.location, 'app_private.organizations');
+  assert.equal(state2.securityApplied, true);
+  assert.equal(state2.authFoundationApplied, false);
+  const state3 = verifySnapshot('after', after);
+  assert.equal(state3.location, 'app.organizations');
+  assert.equal(state3.securityApplied, true);
+  assert.equal(state3.authFoundationApplied, true);
+  assert.equal(state3.owner, 'postgres');
+  assert.equal(state3.rls, true);
+  assert.equal(state3.forceRls, true);
+  // Invalid combinations fail closed: wrong phase, history/location
+  // mismatch, duplicate tables, or a missing table.
+  assert.throws(() => verifySnapshot('after', securityOnly));
+  assert.throws(() => verifySnapshot('after', before));
+  assert.throws(() => verifySnapshot('before', { ...securityOnly, tables: [{ ...securityOnly.tables[0], schema: 'app' }] }));
+  assert.throws(() => verifySnapshot('after', { ...after, tables: [...after.tables, after.tables[0]] }));
+  assert.throws(() => verifySnapshot('after', { ...after, tables: [] }));
+  assert.throws(() => verifySnapshot('before', { ...before, history: [...before.history, { version: '20260930120000' }] }));
+});
 
 test('reviewed migration bytes/order and live before/after proofs fail closed on drift', () => {
   verifyLocalMigrations();
