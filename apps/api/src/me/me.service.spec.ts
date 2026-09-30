@@ -1,0 +1,180 @@
+import type { DatabaseService } from '../database/database.service.js';
+import { MeService } from './me.service.js';
+
+function createService(execute: ReturnType<typeof vi.fn>) {
+  const databaseService = { db: { execute } } as unknown as DatabaseService;
+  return new MeService(databaseService);
+}
+
+describe('MeService', () => {
+  it('returns an empty organization list for an identity with no memberships', async () => {
+    const execute = vi.fn().mockResolvedValue([]);
+    const service = createService(execute);
+
+    await expect(
+      service.getContext({ id: 'user-1' }),
+    ).resolves.toEqual({ user: { id: 'user-1' }, organizations: [] });
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives owners all org sites and managers only assigned sites', async () => {
+    const execute = vi
+      .fn()
+      // Active memberships for the user.
+      .mockResolvedValueOnce([
+        {
+          membership_id: 'm-owner',
+          organization_id: 'org-atlas',
+          role: 'owner',
+          organization_name: 'Atlas',
+        },
+        {
+          membership_id: 'm-manager',
+          organization_id: 'org-rif',
+          role: 'manager',
+          organization_name: 'Rif',
+        },
+      ])
+      // Owner org sites.
+      .mockResolvedValueOnce([
+        { id: 'site-a1', name: 'Atlas One', timezone: 'Africa/Casablanca' },
+        { id: 'site-a2', name: 'Atlas Two', timezone: 'Africa/Casablanca' },
+      ])
+      // Manager assigned sites.
+      .mockResolvedValueOnce([
+        { id: 'site-r1', name: 'Rif One', timezone: 'Africa/Casablanca' },
+      ]);
+    const service = createService(execute);
+
+    await expect(
+      service.getContext({ id: 'user-1', email: 'user@example.com' }),
+    ).resolves.toEqual({
+      user: { id: 'user-1', email: 'user@example.com' },
+      organizations: [
+        {
+          id: 'org-atlas',
+          name: 'Atlas',
+          role: 'owner',
+          sites: [
+            {
+              id: 'site-a1',
+              name: 'Atlas One',
+              timezone: 'Africa/Casablanca',
+            },
+            {
+              id: 'site-a2',
+              name: 'Atlas Two',
+              timezone: 'Africa/Casablanca',
+            },
+          ],
+        },
+        {
+          id: 'org-rif',
+          name: 'Rif',
+          role: 'manager',
+          sites: [
+            { id: 'site-r1', name: 'Rif One', timezone: 'Africa/Casablanca' },
+          ],
+        },
+      ],
+    });
+  });
+
+  it('returns sites: [] for a manager with no assignments', async () => {
+    const execute = vi
+      .fn()
+      .mockResolvedValueOnce([
+        {
+          membership_id: 'm-manager',
+          organization_id: 'org-rif',
+          role: 'manager',
+          organization_name: 'Rif',
+        },
+      ])
+      .mockResolvedValueOnce([]);
+    const service = createService(execute);
+
+    await expect(service.getContext({ id: 'user-1' })).resolves.toEqual({
+      user: { id: 'user-1' },
+      organizations: [
+        { id: 'org-rif', name: 'Rif', role: 'manager', sites: [] },
+      ],
+    });
+  });
+
+  it('scopes unknown roles like a manager (least privilege)', async () => {
+    const execute = vi
+      .fn()
+      .mockResolvedValueOnce([
+        {
+          membership_id: 'm-x',
+          organization_id: 'org-atlas',
+          role: 'superadmin',
+          organization_name: 'Atlas',
+        },
+      ])
+      .mockResolvedValueOnce([]);
+    const service = createService(execute);
+
+    const result = await service.getContext({ id: 'user-1' });
+
+    expect(result.organizations).toEqual([
+      { id: 'org-atlas', name: 'Atlas', role: 'manager', sites: [] },
+    ]);
+    expect(execute).toHaveBeenCalledTimes(2);
+  });
+
+  it('filters by the JWT identity only (no org/role from the caller)', async () => {
+    const execute = vi.fn().mockResolvedValue([]);
+    const service = createService(execute);
+
+    await service.getContext({ id: 'jwt-user-id' });
+
+    const membershipQuery = execute.mock.calls[0]?.[0] as {
+      queryChunks?: unknown[];
+    };
+    const { text, params } = flattenSql(membershipQuery);
+    expect(text).toContain('revoked_at IS NULL');
+    expect(text).toContain('auth_user_id');
+    expect(params).toContain('jwt-user-id');
+  });
+});
+
+/** Flattens a drizzle SQL object's chunks into raw text + bound params. */
+function flattenSql(query: { queryChunks?: unknown[] }): {
+  text: string;
+  params: unknown[];
+} {
+  const text: string[] = [];
+  const params: unknown[] = [];
+  const visit = (chunks: unknown[] | undefined) => {
+    for (const chunk of chunks ?? []) {
+      // Raw interpolated values stay as plain string chunks; drizzle binds
+      // them as driver params (never inlines them into the SQL text).
+      if (typeof chunk === 'string') {
+        params.push(chunk);
+        continue;
+      }
+      if (chunk !== null && typeof chunk === 'object') {
+        const record = chunk as Record<string, unknown>;
+        if (Array.isArray(record['queryChunks'])) {
+          visit(record['queryChunks'] as unknown[]);
+          continue;
+        }
+        const kind = (chunk as object).constructor?.name ?? '';
+        if (kind === 'Param') {
+          params.push(record['value']);
+          continue;
+        }
+        // StringChunk stores its text as a string array.
+        if (Array.isArray(record['value'])) {
+          text.push((record['value'] as unknown[]).join(''));
+        } else if (typeof record['value'] === 'string') {
+          text.push(record['value'] as string);
+        }
+      }
+    }
+  };
+  visit(query.queryChunks);
+  return { text: text.join(''), params };
+}
