@@ -1,12 +1,6 @@
 import { Controller, Get, UseGuards } from '@nestjs/common';
 
-// @ts-ignore: provided by Agent 2 (feat/auth-wave1-api-jwt) at
-// src/auth/supabase-jwt.guard.js. ts-ignore keeps this module compilable
-// standalone; Agent 6 removes the comment once the file lands.
 import { SupabaseJwtGuard } from '../auth/supabase-jwt.guard.js';
-// @ts-ignore: provided by Agent 2 (feat/auth-wave1-api-jwt) at
-// src/auth/current-user.decorator.js. Expected to return { id, email? }
-// where id is the verified Supabase auth user id.
 import { CurrentUser } from '../auth/current-user.decorator.js';
 
 import type {
@@ -23,8 +17,8 @@ import { MeService } from './me.service.js';
  * 200 with `organizations: []` (never 401/403). Existing health/root routes
  * on AppController are untouched.
  *
- * NOTE: MeModule is NOT wired into AppModule here — module wiring is owned
- * by Agent 6 (integration) to avoid cross-agent conflicts in app.module.ts.
+ * NOTE: MeModule is wired into AppModule by the integration-contracts
+ * branch (Agent 6) on feat/auth-role-dashboard-wave1.
  */
 @UseGuards(SupabaseJwtGuard)
 @Controller('v1/me')

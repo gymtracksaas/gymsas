@@ -1,16 +1,14 @@
 /**
  * Auth adapter for the Wave 1 web role shell.
  *
- * INTEGRATION ASSUMPTION (Agent 3 — feat/auth-wave1-web-supabase):
- * Agent 3 provides `@/lib/supabase/server` exporting an async
- * `getVerifiedAuth()` helper that verifies the request session
- * server-side and resolves to `{ user, accessToken }`, where `user` is
- * null when no valid session exists.
- *
- * This adapter keeps `tsc` green in this worktree before that helper
- * lands: the helper module is loaded via a guarded dynamic import and
- * any failure (module missing, helper throwing) degrades to
- * "unauthenticated" instead of crashing the request. Do NOT create
+ * INTEGRATION (Agent 3 helper + Agent 5 shell, reconciled on the
+ * feat/auth-role-dashboard-wave1 integration branch):
+ * Agent 3's `@/lib/supabase/server` exports an async `getVerifiedAuth()`
+ * resolving to the FLAT shape `{ userId, email?, accessToken } | null`.
+ * An earlier shell draft assumed a nested `{ user: { id, email },
+ * accessToken }` shape. This adapter accepts BOTH: flat preferred,
+ * nested tolerated — so either side's shape resolves to a verified user
+ * instead of degrading to "unauthenticated". Do NOT create
  * `lib/supabase/**` files here — that directory is owned by Agent 3.
  */
 
@@ -31,6 +29,30 @@ function normalizeUser(raw: unknown): VerifiedAuthUser | null {
   return {
     id: candidate.id,
     email: typeof candidate.email === "string" ? candidate.email : null,
+  };
+}
+
+/**
+ * Normalize Agent 3's flat `{ userId, email?, accessToken }` shape into the
+ * `{ user: { id, email }, accessToken }` form used downstream.
+ */
+function normalizeFlatAuth(raw: unknown): VerifiedAuth | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const candidate = raw as {
+    userId?: unknown;
+    email?: unknown;
+    accessToken?: unknown;
+  };
+  if (typeof candidate.userId !== "string" || candidate.userId.length === 0) {
+    return null;
+  }
+  const token = candidate.accessToken;
+  return {
+    user: {
+      id: candidate.userId,
+      email: typeof candidate.email === "string" ? candidate.email : null,
+    },
+    accessToken: typeof token === "string" && token.length > 0 ? token : null,
   };
 }
 
@@ -56,6 +78,13 @@ export async function getRequestAuth(): Promise<VerifiedAuth> {
     }
     const auth = await mod.getVerifiedAuth();
     if (!auth || typeof auth !== "object") return unauthenticated;
+    // Preferred: Agent 3 flat shape { userId, email?, accessToken }.
+    const flat = normalizeFlatAuth(auth);
+    if (flat) {
+      if (!flat.user || !flat.accessToken) return unauthenticated;
+      return flat;
+    }
+    // Tolerated: nested { user: { id, email }, accessToken } variant.
     const user = normalizeUser((auth as { user?: unknown }).user);
     const token = (auth as { accessToken?: unknown }).accessToken;
     return {

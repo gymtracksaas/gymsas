@@ -17,13 +17,15 @@ import type {
  * token metadata, query params, or body — they are resolved here from
  * server-side relationships on every request.
  *
- * INTEGRATION ASSUMPTIONS (Agent 1 schema / Agent 6 wiring):
+ * INTEGRATION (reconciled on feat/auth-role-dashboard-wave1 with Agent 1):
  * - `app.staff_memberships(auth_user_id uuid, organization_id uuid,
  *   role text, revoked_at timestamptz NULL)`; active = revoked_at IS NULL.
  * - `app.sites(id uuid, organization_id uuid, name, timezone NOT NULL)`.
  * - `app.site_assignments(staff_membership_id uuid, site_id uuid,
  *   revoked_at timestamptz NULL)`; active = revoked_at IS NULL.
- * - Organizations live in the existing `app_private.organizations(id, name)`.
+ * - Organizations live in canonical `app.organizations(id, name)` — the
+ *   Wave 1 forward migration (20260930120000) moves them out of
+ *   `app_private`/`public`. NEVER query app_private as canonical here.
  * - One active membership per (auth_user_id, organization_id).
  * All table/column names are centralized in the queries below so the
  * orchestrator/Agent 6 can realign them with Agent 1's Drizzle exports.
@@ -80,7 +82,7 @@ export class MeService {
         m.role AS role,
         o.name AS organization_name
       FROM app.staff_memberships AS m
-      JOIN app_private.organizations AS o ON o.id = m.organization_id
+      JOIN app.organizations AS o ON o.id = m.organization_id
       WHERE m.auth_user_id = ${authUserId}
         AND m.revoked_at IS NULL
     `);
