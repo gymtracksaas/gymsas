@@ -15,6 +15,31 @@ function isProtectedPath(pathname: string) {
   );
 }
 
+// Redirect while preserving the refreshed Supabase session state: a plain
+// NextResponse.redirect() would drop cookies (and session headers) written
+// into supabaseResponse during session refresh, losing rotated auth cookies
+// across /login -> /dashboard and protected -> /login hops. Only safe,
+// session-scoped headers are copied — never hop-by-hop headers.
+function redirectWithSession(
+  request: NextRequest,
+  supabaseResponse: NextResponse,
+  pathname: string,
+) {
+  const redirectUrl = request.nextUrl.clone();
+  redirectUrl.pathname = pathname;
+  const redirect = NextResponse.redirect(redirectUrl);
+  for (const cookie of supabaseResponse.cookies.getAll()) {
+    redirect.cookies.set(cookie.name, cookie.value, cookie);
+  }
+  for (const header of ["cache-control", "expires", "pragma"] as const) {
+    const value = supabaseResponse.headers.get(header);
+    if (value !== null) {
+      redirect.headers.set(header, value);
+    }
+  }
+  return redirect;
+}
+
 // Next 16 Proxy convention (renamed from Middleware): refreshes the Supabase
 // session cookies on matching requests and enforces optimistic route guards.
 // Full authorization still happens in Server Components / Route Handlers via
@@ -45,28 +70,27 @@ export default async function proxy(request: NextRequest) {
     },
   });
 
-  // getUser() validates the session with the Auth server; never use
-  // getSession() alone for identity decisions.
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Claims-based identity signal: getClaims() verifies the JWT locally
+  // against the Auth JWKS instead of round-tripping to the Auth server on
+  // every proxied request. Never use getSession() alone for identity.
+  const { data } = await supabase.auth.getClaims();
+  const claims = data?.claims;
+
+  const authenticated =
+    typeof claims?.sub === "string" && claims.sub.length > 0;
 
   const { pathname } = request.nextUrl;
 
   // Authenticated users never stay on /login: send them to the role shell
-  // entry point. Only redirect when a user is present to avoid loops.
-  if (user && pathname === "/login") {
-    const redirectUrl = request.nextUrl.clone();
-    redirectUrl.pathname = "/dashboard";
-    return NextResponse.redirect(redirectUrl);
+  // entry point. Only redirect when authenticated to avoid loops.
+  if (authenticated && pathname === "/login") {
+    return redirectWithSession(request, supabaseResponse, "/dashboard");
   }
 
   // Unauthenticated requests to protected areas go to /login.
-  // Only redirect when no user is present to avoid loops.
-  if (!user && isProtectedPath(pathname)) {
-    const redirectUrl = request.nextUrl.clone();
-    redirectUrl.pathname = "/login";
-    return NextResponse.redirect(redirectUrl);
+  // Only redirect when unauthenticated to avoid loops.
+  if (!authenticated && isProtectedPath(pathname)) {
+    return redirectWithSession(request, supabaseResponse, "/login");
   }
 
   return supabaseResponse;
