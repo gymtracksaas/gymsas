@@ -1,0 +1,83 @@
+import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
+import type { JWTPayload } from 'jose';
+import type { AuthenticatedUser } from './auth-user.js';
+
+const EXPECTED_JWKS_PATH = '/auth/v1/.well-known/jwks.json';
+const EXPECTED_AUDIENCE = 'authenticated';
+const EXPECTED_ROLE = 'authenticated';
+
+function buildJwksUrl(supabaseUrl: string): URL {
+  const normalized = supabaseUrl.replace(/\/+$/, '');
+  return new URL(`${normalized}${EXPECTED_JWKS_PATH}`);
+}
+
+function expectedIssuer(supabaseUrl: string): string {
+  return `${supabaseUrl.replace(/\/+$/, '')}/auth/v1`;
+}
+
+/**
+ * Verifies Supabase Auth access JWTs against the Supabase project's JWKS.
+ *
+ * Identity only: returns the subject/email/session. Role/org resolution
+ * happens elsewhere (e.g. MeModule) and must not be added here.
+ *
+ * Tight contract for the Wave 1 login flow: jose enforces issuer and
+ * audience, and tokens whose `role` claim is not 'authenticated' are
+ * rejected (service-role or other privileged keys must never satisfy a
+ * user-identity check).
+ */
+@Injectable()
+export class SupabaseJwtService {
+  private jwks: ReturnType<typeof createRemoteJWKSet> | null = null;
+
+  constructor(private readonly configService: ConfigService) {}
+
+  async verify(token: string): Promise<AuthenticatedUser> {
+    const supabaseUrl = this.configService.get<string>('SUPABASE_URL');
+    if (!supabaseUrl) {
+      throw new UnauthorizedException('Not authenticated');
+    }
+
+    let jwksUrl: URL;
+    try {
+      jwksUrl = buildJwksUrl(supabaseUrl);
+    } catch {
+      throw new UnauthorizedException('Not authenticated');
+    }
+
+    if (!this.jwks) {
+      this.jwks = createRemoteJWKSet(jwksUrl);
+    }
+
+    const issuer = expectedIssuer(supabaseUrl);
+    let payload: JWTPayload;
+    try {
+      const verified = await jwtVerify(token, this.jwks, {
+        issuer,
+        audience: EXPECTED_AUDIENCE,
+      });
+      payload = verified.payload;
+    } catch {
+      throw new UnauthorizedException('Not authenticated');
+    }
+
+    if (typeof payload.sub !== 'string' || payload.sub.length === 0) {
+      throw new UnauthorizedException('Not authenticated');
+    }
+
+    if (payload.role !== EXPECTED_ROLE) {
+      throw new UnauthorizedException('Not authenticated');
+    }
+
+    const user: AuthenticatedUser = { id: payload.sub };
+    if (typeof payload.email === 'string' && payload.email.length > 0) {
+      user.email = payload.email;
+    }
+    if (typeof payload.session_id === 'string' && payload.session_id.length > 0) {
+      user.sessionId = payload.session_id;
+    }
+    return user;
+  }
+}
