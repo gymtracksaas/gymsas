@@ -13,6 +13,7 @@ async function bootstrap() {
     ) => callback(null, isCorsOriginAllowed(origin, allowedOrigins)),
     credentials: true,
   });
-  await app.listen(process.env.PORT ?? defaultApiPort);
+  const port = process.env.PORT ?? (process.env.VERCEL === '1' ? 3000 : defaultApiPort);
+  await app.listen(port);
 }
-await bootstrap();
+void bootstrap();
