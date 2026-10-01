@@ -17,6 +17,8 @@ const registry = { dev: { verified: true, projectRef: 'hlycqcypnlycidpgkkyb', ap
 const context = { CI: 'true', CI_PIPELINE_SOURCE: 'push', CI_COMMIT_BRANCH: 'develop', CI_COMMIT_REF_PROTECTED: 'true', CI_JOB_NAME: 'migrate_dev', MIGRATION_DATABASE_URL: url };
 const fixtureCreator = { currentUser: 'gymtrack_migrator', sessionUser: 'gymtrack_migrator', rolname: 'gymtrack_migrator',
   rolsuper: false, rolcreaterole: true, serverMajor: 16 };
+const devCreator = { currentUser: 'postgres', sessionUser: 'postgres', rolname: 'postgres',
+  rolsuper: false, rolcreaterole: true, serverMajor: 17 };
 const verifyFixtureSnapshot = (phase, state, contract = pg16CreatorFixture) =>
   verifySnapshot(phase, { migrationCreator: fixtureCreator, ...state }, contract);
 
@@ -53,13 +55,11 @@ test('write context rejects MR/main/feature/tag/schedule/web/unprotected/debug/o
   ]) { const result = run(overrides); assert.notEqual(result.status, 0); assert.equal(result.calls, ''); }
 });
 
-test('unverified DEV creator contract fails pre-apply before db push --yes', () => {
-  assert.equal(migrationCreatorContracts.dev.verified, false);
-  const cli = spawnSync(process.execPath, ['scripts/db/verify-state.mjs', 'before'], {
-    cwd: root, env: { ...process.env, MIGRATION_DATABASE_URL: '' }, encoding: 'utf8',
-  });
-  assert.notEqual(cli.status, 0);
-  assert.match(cli.stderr, /DEV creator contract unverified/);
+test('unverified explicit creator contract is rejected before apply', () => {
+  assert.throws(() => verifySnapshot('before', { migrationCreator: devCreator,
+    history: [{ version: '20260928225500' }], tables: [{ schema: 'public', owner: 'postgres', rls: true, force_rls: false }],
+    privateSchema: false, policies: [], broadGrants: [], effectiveGrants: [], runtimeRoles: [] },
+  { verified: false }), /DEV creator contract unverified/);
   const result = run({}, 'scripts/db/verify-state.mjs before');
   assert.notEqual(result.status, 0);
   assert.deepEqual(result.calls.trim().split('\n'), [
@@ -71,6 +71,18 @@ test('unverified DEV creator contract fails pre-apply before db push --yes', () 
     'scripts/db/run-cli.mjs db push --dry-run --skip-vault', 'scripts/db/assert-current-develop.mjs']) {
     const failed = run({}, command); assert.notEqual(failed.status, 0); assert.ok(!failed.calls.includes('--yes'));
   }
+});
+
+test('protected workflow retains successful dry-run, pre-apply, apply, and post-apply sequence', () => {
+  const result = run();
+  assert.equal(result.status, 0);
+  assert.deepEqual(result.calls.trim().split('\n'), [
+    'scripts/db/assert-current-develop.mjs', 'scripts/db/assert-target.mjs dev',
+    'scripts/db/run-cli.mjs migration list', 'scripts/db/verify-state.mjs before',
+    'scripts/db/run-cli.mjs db push --dry-run --skip-vault', 'scripts/db/verify-state.mjs before',
+    'scripts/db/assert-current-develop.mjs', 'scripts/db/run-cli.mjs db push --yes --skip-vault',
+    'scripts/db/run-cli.mjs migration list', 'scripts/db/verify-state.mjs after',
+  ]);
 });
 
 test('develop advancing after dry-run blocks the write at the second head check', () => {
@@ -216,8 +228,34 @@ test('runtime membership directions and PostgreSQL 16 creator grant are explicit
     roleMemberships: [creatorGrant] }));
 });
 
+test('operator-approved DEV creator contract validates exact identity, version, and future grant', () => {
+  assert.deepEqual(migrationCreatorContracts.dev, { verified: true, name: 'postgres', kind: 'createrole16',
+    grantor: 'supabase_admin', serverMajor: 17 });
+  const contractBefore = { ...before, migrationCreator: devCreator };
+  assert.equal(verifySnapshot('before', contractBefore).runtimeApplied, false);
+  const contractGrant = { role: 'gymtrack_runtime', member: 'postgres', grantor: 'supabase_admin',
+    admin_option: true, inherit_option: false, set_option: false };
+  assert.equal(verifySnapshot('after', { ...after, migrationCreator: devCreator,
+    roleMemberships: [contractGrant] }).runtimeApplied, true);
+  for (const patch of [
+    { currentUser: 'other' }, { sessionUser: 'other' }, { rolsuper: true },
+    { rolcreaterole: false }, { serverMajor: 16 },
+  ]) assert.throws(() => verifySnapshot('before', { ...contractBefore,
+    migrationCreator: { ...devCreator, ...patch } }));
+  for (const patch of [{ grantor: 'postgres' }, { admin_option: false },
+    { inherit_option: true }, { set_option: true }]) {
+    assert.throws(() => verifySnapshot('after', { ...after, migrationCreator: devCreator,
+      roleMemberships: [{ ...contractGrant, ...patch }] }));
+  }
+  assert.throws(() => verifySnapshot('after', { ...after, migrationCreator: devCreator,
+    roleMemberships: [{ ...contractGrant, member: 'authenticated' }] }));
+  assert.throws(() => verifySnapshot('after', { ...after, migrationCreator: devCreator,
+    roleMemberships: [{ role: 'service_role', member: 'gymtrack_runtime', grantor: 'supabase_admin',
+      admin_option: false, inherit_option: false, set_option: false }] }));
+});
+
 test('creator prerequisites apply at every historical prefix and fail closed on identity or privilege drift', () => {
-  assert.throws(() => verifySnapshot('before', before), /DEV creator contract unverified/);
+  assert.throws(() => verifySnapshot('before', before), /Unexpected migration current_user/);
   for (const state of [before, securityOnly, foundation]) {
     assert.equal(verifyFixtureSnapshot('before', state).runtimeApplied, false);
     for (const patch of [

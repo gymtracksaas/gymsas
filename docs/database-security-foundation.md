@@ -6,15 +6,19 @@ Members, Payments and the rest of the target schema remain outside this MR.
 
 ## Observations and evidence gates
 
-- Base rechecked on 2026-10-01: canonical GitLab `develop` at
-  `835b63e5317967f359746ef21fe828cad978ace9`.
-- Supplied audit received 2026-10-01: migrations `20260928225500`,
-  `20260929120000`, `20260930120000`; organizations in `app`, owned by
-  `postgres`, ENABLE/FORCE RLS with no policies; other business tables owned
-  by `postgres` with RLS disabled; no dedicated runtime role observed;
-  existing composite FKs and unique indexes valid. Capture timestamp and
-  query execution origin were not supplied. Its `postgres` role result
-  does not establish the API's role.
+- Base for this follow-up rechecked on 2026-10-01: protected GitLab `develop`
+  at `c7a9ba39d848a47484dfce9983d73424e9e3ae39` (merged MR !39).
+- Operator-supplied authorized read-only DEV migration-connection audit,
+  captured `2026-10-01T11:21:17.255031Z` after `assert-target.mjs` verified
+  project `hlycqcypnlycidpgkkyb`: PostgreSQL 17.6 (major 17),
+  `current_user = session_user = postgres`; `postgres` is
+  `NOSUPERUSER CREATEROLE LOGIN BYPASSRLS`; bootstrap role `supabase_admin`
+  (OID 10) is superuser. The audit reported migrations `20260928225500`,
+  `20260929120000`, `20260930120000`; four canonical business tables owned by
+  `postgres`; organizations in `app` with ENABLE/FORCE RLS; the other three
+  tables with RLS disabled; and no `gymtrack_runtime`. This is supplied
+  evidence, not an independent audit by this task. It did not observe the
+  future runtime-role membership.
 - Fresh isolated evidence, 2026-10-01: disposable PostgreSQL 16.15 replay with
   synthetic Atlas/Rif records and a minimal `auth.users` fixture (not a full
   Supabase project). Real login connections have both `current_user` and
@@ -36,14 +40,19 @@ Members, Payments and the rest of the target schema remain outside this MR.
   `ADMIN=true`, `INHERIT=false`, `SET=false` options. This is local evidence
   only; it does not establish hosted DEV's migration identity, version, flags
   or bootstrap grantor.
-- **PENDING: DEV creator contract unverified.** The supplied audit reports
-  `postgres.rolsuper = false`, but authorized read-only `MIGRATION_DATABASE_URL`
-  access was unavailable in this task. Missing observations are actual
-  `current_user`, `session_user`, `server_version_num`, the relevant
-  `postgres` role flags (especially `rolcreaterole`), and the bootstrap grantor
-  for the automatic creator membership. The verifier has no DEV creator
-  fallback and blocks before `db push --yes` until an explicit reviewed
-  contract is recorded. The isolated test contract is not a production bypass.
+- **Migration-creator discovery complete; activation remains pending.** The
+  verifier uses the supplied DEV contract: `postgres`, non-superuser with
+  CREATEROLE, PostgreSQL major 17, grantor `supabase_admin`. It validates live
+  `current_user` and `session_user`, role attributes and server major before
+  any schema write. The expected automatic membership was not observed in the
+  pre-application audit and must be checked after migration application:
+  granted role `gymtrack_runtime`, member `postgres`, grantor `supabase_admin`,
+  `ADMIN=true`, `INHERIT=false`, `SET=false`. Every runtime-as-member
+  membership remains forbidden.
+- **PENDING:** migration application, runtime LOGIN/password provisioning,
+  deployed API readiness, and real API tenant/site acceptance. The supplied
+  audit is pre-application; no shared DEV schema or runtime credential was
+  changed.
 - **PENDING:** actual authorized API connection identity, effective privileges,
   hosted catalog/migration state, and hosted readiness. No `DATABASE_URL` was
   available in this checkout. No SQL Editor identity was substituted.
