@@ -128,3 +128,31 @@ export function safeDatabaseError(
     'Database operation unavailable',
   );
 }
+export function isValidEmail(
+  value: string,
+): boolean {
+  if (value.includes(' ')) {
+    return false;
+  }
+
+  const atIndex =
+    value.indexOf('@');
+
+  if (
+    atIndex <= 0 ||
+    atIndex !== value.lastIndexOf('@')
+  ) {
+    return false;
+  }
+
+  const domain =
+    value.slice(atIndex + 1);
+
+  const dotIndex =
+    domain.lastIndexOf('.');
+
+  return (
+    dotIndex > 0 &&
+    dotIndex < domain.length - 1
+  );
+}

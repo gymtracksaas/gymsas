@@ -8,6 +8,7 @@ import {
 } from '@nestjs/swagger';
 
 import {
+  isValidEmail,
   nullableStringInput,
   objectInput,
   stringInput,
@@ -117,9 +118,7 @@ export function parseCreateOrganization(
 
   if (
     email &&
-    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(
-      email,
-    )
+    !isValidEmail(email)
   ) {
     throw new BadRequestException(
       'Invalid email',
@@ -137,7 +136,7 @@ export function parseCreateOrganization(
 
   if (
     timezone &&
-      !/^[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+)+$/.test(
+    !/^[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+)+$/.test(
       timezone,
     )
   ) {
