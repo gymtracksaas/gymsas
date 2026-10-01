@@ -17,13 +17,15 @@ export class AppController {
   }
 
   @Get('health/database')
-  async databaseHealth() {
-    let checks;
-    try {
-      checks = await this.databaseService.checkReadiness();
-    } catch {
-      throw new ServiceUnavailableException('Database is not ready');
-    }
+async databaseHealth() {
+  try {
+    const checks =
+      await this.databaseService.checkReadiness();
+
+    console.log(
+      'DATABASE READINESS CHECKS:',
+      checks,
+    );
 
     if (
       checks.runtimeRoleIsExpected !== true ||
@@ -34,9 +36,36 @@ export class AppController {
       checks.runtimeRoleBypassesRls !== false ||
       checks.organizationsRlsActive !== true
     ) {
-      throw new ServiceUnavailableException('Database is not ready');
+      console.error(
+        'DATABASE NOT READY:',
+        checks,
+      );
+
+      throw new ServiceUnavailableException(
+        'Database is not ready',
+      );
     }
 
-    return { status: 'ok', checks };
+    return {
+      status: 'ok',
+      checks,
+    };
+  } catch (error) {
+    console.error(
+      'DATABASE HEALTH ERROR:',
+      error,
+    );
+
+    if (
+      error instanceof
+      ServiceUnavailableException
+    ) {
+      throw error;
+    }
+
+    throw new ServiceUnavailableException(
+      'Database is not ready',
+    );
   }
+}
 }

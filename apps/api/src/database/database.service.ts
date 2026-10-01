@@ -1,16 +1,20 @@
-import {
-  Injectable,
-  OnModuleDestroy,
-} from '@nestjs/common';
+import { Injectable, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { sql, type SQL } from 'drizzle-orm';
-import type { PgTransaction } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
-import * as schema from './schema/organizations.schema.js';
 
-export type DatabaseTransaction = PgTransaction<any, any, any> & {
-  execute: <T = Record<string, unknown>>(query: SQL) => Promise<T[]>;
+import * as schema from './schema/index.js';
+
+export type DatabaseReadiness = {
+  connection: 'available';
+  runtimeRoleMatchesSessionUser: boolean;
+  runtimeRoleBypassesRls: boolean;
+  organizationsRlsActive: boolean;
+  runtimeRoleIsExpected: boolean;
+  runtimeRoleIsSuperuser: boolean;
+  runtimeRoleOwnsBusinessTables: boolean;
+  businessTablesRlsActive: boolean;
 };
 
 @Injectable()
@@ -19,9 +23,7 @@ export class DatabaseService implements OnModuleDestroy {
 
   readonly db: ReturnType<typeof drizzle>;
 
-  constructor(
-    private readonly configService: ConfigService,
-  ) {
+  constructor(private readonly configService: ConfigService) {
     const databaseUrl =
       this.configService.getOrThrow<string>('DATABASE_URL');
 
@@ -34,6 +36,62 @@ export class DatabaseService implements OnModuleDestroy {
     });
   }
 
+  /**
+   * Read-only authenticated DB transaction.
+   *
+   * The authenticated Supabase user id is injected into PostgreSQL
+   * as a transaction-local setting. Existing RLS policies use this
+   * value to determine tenant access.
+   */
+  async withIdentity<T>(
+    authUserId: string,
+    work: (tx: DatabaseTransaction) => Promise<T>,
+  ): Promise<T> {
+    return this.db.transaction(
+      async (tx) => {
+        await tx.execute(
+          sql`
+            SELECT set_config(
+              'gymtrack.auth_user_id',
+              ${authUserId},
+              true
+            )
+          `,
+        );
+
+        return work(tx);
+      },
+      {
+        accessMode: 'read only',
+      },
+    );
+  }
+
+  /**
+   * Read/write authenticated DB transaction.
+   *
+   * Only use this for operations that are explicitly permitted
+   * by PostgreSQL grants + RLS.
+   */
+  async withIdentityWrite<T>(
+    authUserId: string,
+    work: (tx: DatabaseTransaction) => Promise<T>,
+  ): Promise<T> {
+    return this.db.transaction(async (tx) => {
+      await tx.execute(
+        sql`
+          SELECT set_config(
+            'gymtrack.auth_user_id',
+            ${authUserId},
+            true
+          )
+        `,
+      );
+
+      return work(tx);
+    });
+  }
+
   async ping(): Promise<boolean> {
     const result = await this.client`
       SELECT 1 AS connected
@@ -42,98 +100,105 @@ export class DatabaseService implements OnModuleDestroy {
     return result[0]?.connected === 1;
   }
 
-  async checkReadiness(): Promise<{
-    connection: 'available';
-    runtimeRoleMatchesSessionUser: boolean;
-    runtimeRoleIsExpected: boolean;
-    runtimeRoleIsSuperuser: boolean;
-    runtimeRoleBypassesRls: boolean;
-    runtimeRoleOwnsBusinessTables: boolean;
-    organizationsRlsActive: boolean;
-    businessTablesRlsActive: boolean;
-  }> {
-    const [row] = await this.db.execute(sql`
+  async checkReadiness(): Promise<DatabaseReadiness> {
+    const result = await this.client`
       SELECT
-        current_user AS current_user,
-        session_user AS session_user,
-        EXISTS (
-          SELECT 1
-          FROM pg_roles
-          WHERE rolname = current_user
-            AND rolsuper
-        ) AS runtime_role_is_superuser,
-        EXISTS (
-          SELECT 1
-          FROM pg_roles
-          WHERE rolname = current_user
-            AND rolbypassrls
-        ) AS runtime_role_bypasses_rls,
-        EXISTS (
-          SELECT 1
-          FROM pg_class c
-          JOIN pg_namespace n ON n.oid = c.relnamespace
-          WHERE n.nspname = 'app'
-            AND c.relname IN ('organizations', 'sites', 'staff_memberships', 'site_assignments')
-            AND pg_get_userbyid(c.relowner) = current_user
-        ) AS runtime_role_owns_business_tables,
-        EXISTS (
-          SELECT 1
-          FROM pg_class c
-          JOIN pg_namespace n ON n.oid = c.relnamespace
-          WHERE n.nspname = 'app'
-            AND c.relname = 'organizations'
-            AND c.relrowsecurity
-        ) AS organizations_rls_active,
-        (
-          SELECT bool_and(c.relrowsecurity)
-          FROM pg_class c
-          JOIN pg_namespace n ON n.oid = c.relnamespace
-          WHERE n.nspname = 'app'
-            AND c.relname IN ('organizations', 'sites', 'staff_memberships', 'site_assignments')
-        ) AS business_tables_rls_active
-    `) as Array<{
-      current_user: string;
-      session_user: string;
-      runtime_role_is_superuser: boolean;
-      runtime_role_bypasses_rls: boolean;
-      runtime_role_owns_business_tables: boolean;
-      organizations_rls_active: boolean;
-      business_tables_rls_active: boolean;
-    }>;
+        current_user,
+        session_user,
+        r.rolsuper,
+        r.rolbypassrls,
 
-    const currentUser = String(row?.current_user ?? '');
-    const sessionUser = String(row?.session_user ?? '');
+        row_security_active(
+          'app.organizations'::regclass
+        ) AS organizations_rls,
+
+        (
+          SELECT
+            count(*) = 4
+            AND bool_and(
+              c.relrowsecurity
+              AND c.relforcerowsecurity
+              AND row_security_active(c.oid)
+            )
+          FROM pg_class c
+          JOIN pg_namespace n
+            ON n.oid = c.relnamespace
+          WHERE
+            n.nspname = 'app'
+            AND c.relname IN (
+              'organizations',
+              'sites',
+              'staff_memberships',
+              'site_assignments'
+            )
+            AND c.relkind IN ('r', 'p')
+        ) AS business_rls,
+
+        EXISTS (
+          SELECT 1
+          FROM pg_class c
+          JOIN pg_namespace n
+            ON n.oid = c.relnamespace
+          WHERE
+            n.nspname = 'app'
+            AND c.relname IN (
+              'organizations',
+              'sites',
+              'staff_memberships',
+              'site_assignments'
+            )
+            AND pg_has_role(
+              current_user,
+              c.relowner,
+              'MEMBER'
+            )
+        ) AS owns_business_tables
+
+      FROM pg_roles r
+
+      WHERE r.rolname = current_user
+    `;
+
+    const role = result[0];
+
+    if (!role) {
+      throw new Error(
+        'Database readiness query returned no role',
+      );
+    }
 
     return {
       connection: 'available',
-      runtimeRoleMatchesSessionUser: currentUser === sessionUser,
-      runtimeRoleIsExpected: currentUser === 'gymtrack_runtime',
-      runtimeRoleIsSuperuser: row?.runtime_role_is_superuser === true,
-      runtimeRoleBypassesRls: row?.runtime_role_bypasses_rls === true,
-      runtimeRoleOwnsBusinessTables: row?.runtime_role_owns_business_tables === true,
-      organizationsRlsActive: row?.organizations_rls_active === true,
-      businessTablesRlsActive: row?.business_tables_rls_active === true,
+
+      runtimeRoleMatchesSessionUser:
+        role.current_user === role.session_user,
+
+      runtimeRoleIsExpected:
+        role.current_user === 'gymtrack_runtime' &&
+        role.session_user === 'gymtrack_runtime',
+
+      runtimeRoleIsSuperuser:
+        role.rolsuper !== false,
+
+      runtimeRoleBypassesRls:
+        role.rolbypassrls !== false,
+
+      runtimeRoleOwnsBusinessTables:
+        role.owns_business_tables !== false,
+
+      organizationsRlsActive:
+        role.organizations_rls === true,
+
+      businessTablesRlsActive:
+        role.business_rls === true,
     };
-  }
-
-  async withIdentity<T>(
-    userId: string,
-    work: (tx: DatabaseTransaction) => Promise<T> | T,
-  ): Promise<T> {
-    return this.db.transaction(async (tx) => {
-      await tx.execute(sql`SELECT set_config('gymtrack.auth_user_id', ${userId}, true)`);
-      return await work(tx as DatabaseTransaction);
-    });
-  }
-
-  async withIdentityWrite<T>(
-    userId: string,
-    work: (tx: DatabaseTransaction) => Promise<T> | T,
-  ): Promise<T> {
-    return this.withIdentity(userId, work);
   }
 
   async onModuleDestroy(): Promise<void> {
     await this.client.end();
   }
 }
+
+export type DatabaseTransaction = Parameters<
+  Parameters<DatabaseService['db']['transaction']>[0]
+>[0];

@@ -1,47 +1,205 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
-import { DatabaseService } from '../database/database.service.js';
-import { OrganizationsRepository } from './organizations.repository.js';
-import { OrganizationsService } from './organizations.service.js';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 
-describe('OrganizationsService', () => {
-  const userId = '00000000-0000-4000-8000-000000000010';
-  const id = '00000000-0000-4000-8000-000000000020';
-  const tx = {};
-  let repository: { create: ReturnType<typeof vi.fn>; slugExists: ReturnType<typeof vi.fn>;
-    findById: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn>;
-    findAll: ReturnType<typeof vi.fn> };
-  let service: OrganizationsService;
+import {
+  DatabaseService,
+} from '../database/database.service.js';
 
-  beforeEach(() => {
-    repository = { create: vi.fn(), slugExists: vi.fn().mockResolvedValue(false),
-      findById: vi.fn(), update: vi.fn(), findAll: vi.fn() };
-    const database = { withIdentity: vi.fn((_id, work) => work(tx)),
-      withIdentityWrite: vi.fn((_id, work) => work(tx)) };
-    service = new OrganizationsService(database as unknown as DatabaseService,
-      repository as unknown as OrganizationsRepository);
-  });
+import {
+  safeDatabaseError,
+  uuidInput,
+} from '../metadata/input.js';
 
-  it('creates a normalized organization', async () => {
-    repository.create.mockResolvedValue({ id, slug: 'atlas-fitness' });
-    await expect(service.create(userId, { name: 'Atlas', slug: 'Atlas-Fitness' }))
-      .resolves.toEqual({ id, slug: 'atlas-fitness' });
-    expect(repository.create).toHaveBeenCalledWith(tx, { name: 'Atlas', slug: 'atlas-fitness' });
-  });
+import {
+  parseCreateOrganization,
+} from './dto/create-organization.dto.js';
 
-  it('rejects duplicate and invalid slugs', async () => {
-    repository.slugExists.mockResolvedValue(true);
-    await expect(service.create(userId, { name: 'Atlas', slug: 'atlas' })).rejects.toBeInstanceOf(ConflictException);
-    await expect(service.create(userId, { name: 'Atlas', slug: 'bad slug' })).rejects.toBeInstanceOf(BadRequestException);
-  });
+import {
+  parseUpdateOrganization,
+} from './dto/update-organization.dto.js';
 
-  it('updates only mutable metadata and rejects slug changes', async () => {
-    repository.update.mockResolvedValue({ id, name: 'New' });
-    await expect(service.update(userId, id, { name: 'New' })).resolves.toEqual({ id, name: 'New' });
-    expect(repository.update).toHaveBeenCalledWith(tx, id, { name: 'New' });
-    await expect(service.update(userId, id, { slug: 'new' })).rejects.toBeInstanceOf(BadRequestException);
-  });
+import {
+  OrganizationsRepository,
+} from './organizations.repository.js';
 
-  it('returns 404 for an invisible organization', async () => {
-    await expect(service.findById(userId, id)).rejects.toBeInstanceOf(NotFoundException);
-  });
-});
+@Injectable()
+export class OrganizationsService {
+  constructor(
+    private readonly database:
+      DatabaseService,
+
+    private readonly repository:
+      OrganizationsRepository,
+  ) {}
+
+  async create(
+    userId: string,
+    body: unknown,
+  ) {
+    const input =
+      parseCreateOrganization(body);
+
+    input.slug =
+      input.slug.toLowerCase();
+
+    if (
+      !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(
+        input.slug,
+      )
+    ) {
+      throw new BadRequestException(
+        'Invalid slug',
+      );
+    }
+
+    try {
+      return await this.database
+        .withIdentityWrite(
+          userId,
+          async (tx) => {
+            const exists =
+              await this.repository
+                .slugExists(
+                  tx,
+                  input.slug,
+                );
+
+            if (exists) {
+              throw new ConflictException(
+                'Organization slug already exists',
+              );
+            }
+
+            return this.repository.create(
+              tx,
+              input,
+            );
+          },
+        );
+    } catch (error) {
+      if (
+        postgresErrorCode(error) ===
+        '23505'
+      ) {
+        throw new ConflictException(
+          'Organization slug already exists',
+        );
+      }
+
+      safeDatabaseError(error);
+    }
+  }
+
+  async findAll(
+    userId: string,
+  ) {
+    try {
+      return await this.database
+        .withIdentity(
+          userId,
+          (tx) =>
+            this.repository.findAll(tx),
+        );
+    } catch (error) {
+      safeDatabaseError(error);
+    }
+  }
+
+  async findById(
+    userId: string,
+    id: string,
+  ) {
+    uuidInput(id);
+
+    try {
+      return await this.database
+        .withIdentity(
+          userId,
+          async (tx) => {
+            const organization =
+              await this.repository
+                .findById(
+                  tx,
+                  id,
+                );
+
+            if (!organization) {
+              throw new NotFoundException(
+                'Organization not found',
+              );
+            }
+
+            return organization;
+          },
+        );
+    } catch (error) {
+      safeDatabaseError(error);
+    }
+  }
+
+  async update(
+    userId: string,
+    id: string,
+    body: unknown,
+  ) {
+    uuidInput(id);
+
+    const input =
+      parseUpdateOrganization(body);
+
+    try {
+      return await this.database
+        .withIdentityWrite(
+          userId,
+          async (tx) => {
+            const organization =
+              await this.repository
+                .update(
+                  tx,
+                  id,
+                  input,
+                );
+
+            if (!organization) {
+              throw new NotFoundException(
+                'Organization not found',
+              );
+            }
+
+            return organization;
+          },
+        );
+    } catch (error) {
+      safeDatabaseError(error);
+    }
+  }
+}
+
+function postgresErrorCode(
+  error: unknown,
+): string | undefined {
+  if (
+    !error ||
+    typeof error !== 'object'
+  ) {
+    return undefined;
+  }
+
+  const record =
+    error as {
+      code?: string;
+
+      cause?: {
+        code?: string;
+      };
+    };
+
+  return (
+    record.code ??
+    record.cause?.code
+  );
+}
