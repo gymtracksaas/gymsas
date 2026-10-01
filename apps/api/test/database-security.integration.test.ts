@@ -23,6 +23,7 @@ const migrationDir = new URL('../../../supabase/migrations/', import.meta.url);
 const { inspectCatalog, verifySnapshot, verifyLocalMigrations } = await import(
   new URL('../../../scripts/db/verify-state.mjs', import.meta.url).href
 );
+const { pg16CreatorFixture } = await import(new URL('../../../scripts/db/verify-state.mjs', import.meta.url).href);
 const id = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const atlas = id(1),
@@ -35,11 +36,16 @@ const owner = id(10),
   revoked = id(15);
 let database: DatabaseService;
 let me: MeService;
+let migrationClient: ReturnType<typeof postgres>;
 
 beforeAll(async () => {
   await admin.unsafe(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
     CREATE SCHEMA auth; CREATE TABLE auth.users (id uuid PRIMARY KEY);
     CREATE SCHEMA supabase_migrations; CREATE TABLE supabase_migrations.schema_migrations (version text PRIMARY KEY);`);
+  await admin`CREATE ROLE gymtrack_migrator LOGIN NOSUPERUSER CREATEROLE NOCREATEDB NOBYPASSRLS`;
+  await admin`GRANT USAGE ON SCHEMA supabase_migrations TO gymtrack_migrator`;
+  await admin`GRANT SELECT ON supabase_migrations.schema_migrations TO gymtrack_migrator`;
+  migrationClient = postgres({ host: '127.0.0.1', port: 55440, user: 'gymtrack_migrator', database: 'postgres', max: 1, onnotice: () => {} });
   verifyLocalMigrations();
   for (const name of readdirSync(migrationDir)
     .filter(
@@ -51,8 +57,16 @@ beforeAll(async () => {
     if (name.startsWith('20260928225500'))
       await admin`ALTER TABLE public.organizations ENABLE ROW LEVEL SECURITY`;
     await admin`INSERT INTO supabase_migrations.schema_migrations VALUES (${name.slice(0, 14)})`;
-    const state = await admin.begin('read only', inspectCatalog);
-    verifySnapshot('before', state);
+    await admin.unsafe(`DO $$ BEGIN
+      IF EXISTS (SELECT 1 FROM pg_namespace WHERE nspname='app_private') THEN
+        GRANT USAGE ON SCHEMA app_private TO gymtrack_migrator;
+      END IF;
+      IF EXISTS (SELECT 1 FROM pg_namespace WHERE nspname='app') THEN
+        GRANT USAGE ON SCHEMA app TO gymtrack_migrator;
+      END IF;
+    END $$`);
+    const state = await migrationClient.begin('read only', (tx) => inspectCatalog(tx, pg16CreatorFixture));
+    verifySnapshot('before', state, pg16CreatorFixture);
   }
   for (const user of [owner, manager, emptyManager, multi, rifOwner, revoked]) {
     await admin`INSERT INTO auth.users VALUES (${user})`;
@@ -76,42 +90,32 @@ beforeAll(async () => {
   // Prove table REVOKE also clears historical column-level grants.
   await admin`GRANT SELECT (id) ON app.sites TO anon`;
   const [server] = await admin`SELECT current_setting('server_version_num')::int AS version`;
-  const createRole = `CREATE ROLE gymtrack_runtime NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB
-  NOCREATEROLE NOREPLICATION NOINHERIT;`;
-  let migrationCreatorContract = 'isolatedSuperuser';
-  let securityMigration = readFileSync(
+  if (server.version < 160000) throw new Error('Real creator regression requires PostgreSQL 16+');
+  const securityMigration = readFileSync(
     new URL('20261001100914_database_security_foundation.sql', migrationDir),
     'utf8',
   );
-  if (server.version >= 160000) {
-    migrationCreatorContract = 'isolatedCreatRole16';
-    await admin`CREATE ROLE gymtrack_migrator NOSUPERUSER CREATEROLE LOGIN`;
-    // Run the real CREATE ROLE as a PostgreSQL 16+ non-superuser with
-    // CREATEROLE, then apply the rest of the reviewed migration as fixture
-    // owner. PostgreSQL itself creates the creator's automatic membership.
-    const migrationClient = postgres({
-      host: '127.0.0.1', port: 55440, user: 'gymtrack_migrator',
-      database: 'postgres', max: 1, onnotice: () => {},
-    });
-    try {
-      const [identity] = await migrationClient`SELECT current_user, session_user`;
-      expect(identity).toEqual({
-        current_user: 'gymtrack_migrator',
-        session_user: 'gymtrack_migrator',
-      });
-      await migrationClient.unsafe(createRole);
-    } finally {
-      await migrationClient.end();
-    }
-    securityMigration = securityMigration.replace(createRole, '');
-    expect(securityMigration).not.toContain('CREATE ROLE gymtrack_runtime');
-  }
-  await admin.unsafe(securityMigration);
+  const [identity] = await migrationClient`SELECT current_user, session_user`;
+  expect(identity).toEqual({ current_user: 'gymtrack_migrator', session_user: 'gymtrack_migrator' });
+  // Give the disposable creator temporary ownership needed by the reviewed
+  // SQL. Restore the original owner immediately after the unchanged migration.
+  await admin`ALTER SCHEMA app OWNER TO gymtrack_migrator`;
+  await admin`ALTER SCHEMA app_private OWNER TO gymtrack_migrator`;
+  await admin.unsafe(`ALTER TABLE app.organizations OWNER TO gymtrack_migrator;
+    ALTER TABLE app.sites OWNER TO gymtrack_migrator;
+    ALTER TABLE app.staff_memberships OWNER TO gymtrack_migrator;
+    ALTER TABLE app.site_assignments OWNER TO gymtrack_migrator;`);
+  await migrationClient.unsafe(securityMigration);
+  await admin.unsafe(`ALTER TABLE app.organizations OWNER TO postgres;
+    ALTER TABLE app.sites OWNER TO postgres;
+    ALTER TABLE app.staff_memberships OWNER TO postgres;
+    ALTER TABLE app.site_assignments OWNER TO postgres;
+    ALTER SCHEMA app OWNER TO postgres; ALTER SCHEMA app_private OWNER TO postgres;`);
+  await admin`GRANT USAGE ON SCHEMA app, app_private TO gymtrack_migrator`;
   await admin`INSERT INTO supabase_migrations.schema_migrations VALUES ('20261001100914')`;
-  const readCatalog = () => admin.begin('read only', (tx) =>
-    inspectCatalog(tx, migrationCreatorContract));
+  const readCatalog = () => migrationClient.begin('read only', (tx) => inspectCatalog(tx, pg16CreatorFixture));
   const verifyAppliedCatalog = async () =>
-    verifySnapshot('after', await readCatalog(), migrationCreatorContract);
+    verifySnapshot('after', await readCatalog(), pg16CreatorFixture);
   await verifyAppliedCatalog();
   await admin`GRANT authenticated TO gymtrack_runtime`;
   await expect(verifyAppliedCatalog()).rejects.toThrow();
@@ -137,6 +141,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (database) await database.onModuleDestroy();
+  if (migrationClient) await migrationClient.end();
   await admin.end();
 });
 

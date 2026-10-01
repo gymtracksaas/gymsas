@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # Disposable loopback-only PostgreSQL; never reads hosted credentials.
-pg_bin="${GYMTRACK_TEST_PG_BIN:-/usr/lib/postgresql/14/bin}"
+pg_bin="${GYMTRACK_TEST_PG_BIN:-/usr/lib/postgresql/16/bin}"
 for command in initdb pg_ctl; do
   if [[ ! -x "$pg_bin/$command" ]]; then
     printf '%s\n' 'Isolated PostgreSQL binaries unavailable; real DB gate pending.' >&2

@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { verifyLocalMigrations, verifySnapshot, businessTables, expectedPolicies, expectedBusinessCatalog } from './verify-state.mjs';
+import { verifyLocalMigrations, verifySnapshot, pg16CreatorFixture, migrationCreatorContracts, businessTables, expectedPolicies, expectedBusinessCatalog } from './verify-state.mjs';
 import { redactOutput } from './run-cli.mjs';
 import { verifyMigrationTarget } from './assert-target.mjs';
 
@@ -15,6 +15,10 @@ const job = pipeline.slice(pipeline.indexOf('migrate_dev:'), pipeline.indexOf('p
 const url = 'postgresql://postgres.hlycqcypnlycidpgkkyb:synthetic-password@aws-1-eu-west-1.pooler.supabase.com:5432/postgres';
 const registry = { dev: { verified: true, projectRef: 'hlycqcypnlycidpgkkyb', apiUrl: 'https://hlycqcypnlycidpgkkyb.supabase.co' } };
 const context = { CI: 'true', CI_PIPELINE_SOURCE: 'push', CI_COMMIT_BRANCH: 'develop', CI_COMMIT_REF_PROTECTED: 'true', CI_JOB_NAME: 'migrate_dev', MIGRATION_DATABASE_URL: url };
+const fixtureCreator = { currentUser: 'gymtrack_migrator', sessionUser: 'gymtrack_migrator', rolname: 'gymtrack_migrator',
+  rolsuper: false, rolcreaterole: true, serverMajor: 16 };
+const verifyFixtureSnapshot = (phase, state, contract = pg16CreatorFixture) =>
+  verifySnapshot(phase, { migrationCreator: fixtureCreator, ...state }, contract);
 
 function run(overrides = {}, failAt = '', failOccurrence = 1) {
   const dir = mkdtempSync(join(tmpdir(), 'migration-test-'));
@@ -49,16 +53,20 @@ test('write context rejects MR/main/feature/tag/schedule/web/unprotected/debug/o
   ]) { const result = run(overrides); assert.notEqual(result.status, 0); assert.equal(result.calls, ''); }
 });
 
-test('develop push checks target/history/catalog, dry-runs, rechecks develop, applies and proves final catalog', () => {
-  const result = run();
-  assert.equal(result.status, 0);
+test('unverified DEV creator contract fails pre-apply before db push --yes', () => {
+  assert.equal(migrationCreatorContracts.dev.verified, false);
+  const cli = spawnSync(process.execPath, ['scripts/db/verify-state.mjs', 'before'], {
+    cwd: root, env: { ...process.env, MIGRATION_DATABASE_URL: '' }, encoding: 'utf8',
+  });
+  assert.notEqual(cli.status, 0);
+  assert.match(cli.stderr, /DEV creator contract unverified/);
+  const result = run({}, 'scripts/db/verify-state.mjs before');
+  assert.notEqual(result.status, 0);
   assert.deepEqual(result.calls.trim().split('\n'), [
     'scripts/db/assert-current-develop.mjs', 'scripts/db/assert-target.mjs dev',
     'scripts/db/run-cli.mjs migration list', 'scripts/db/verify-state.mjs before',
-    'scripts/db/run-cli.mjs db push --dry-run --skip-vault', 'scripts/db/verify-state.mjs before',
-    'scripts/db/assert-current-develop.mjs', 'scripts/db/run-cli.mjs db push --yes --skip-vault',
-    'scripts/db/run-cli.mjs migration list', 'scripts/db/verify-state.mjs after',
   ]);
+  assert.ok(!result.calls.includes('--yes'));
   for (const command of ['scripts/db/assert-target.mjs dev', 'scripts/db/verify-state.mjs before',
     'scripts/db/run-cli.mjs db push --dry-run --skip-vault', 'scripts/db/assert-current-develop.mjs']) {
     const failed = run({}, command); assert.notEqual(failed.status, 0); assert.ok(!failed.calls.includes('--yes'));
@@ -138,7 +146,7 @@ test('CLI output redacts connection strings and encoded/decoded passwords', () =
   assert.ok(!output.includes('synthetic')); assert.ok(!output.includes('other:secret'));
 });
 
-const before = { history: [{ version: '20260928225500' }], tables: [{ schema: 'public', owner: 'postgres', rls: true, force_rls: false }], privateSchema: false, policies: [], broadGrants: [], effectiveGrants: [], runtimeRoles: [] };
+const before = { history: [{ version: '20260928225500' }], tables: [{ schema: 'public', owner: 'postgres', rls: true, force_rls: false }], privateSchema: false, policies: [], broadGrants: [], effectiveGrants: [], runtimeRoles: [], migrationCreator: fixtureCreator };
 // Intermediate security-only state: organizations still live in app_private.
 // The app_private schema itself persists after Wave 1 (the migration moves
 // the table out but never drops the schema), so privateSchema stays true
@@ -148,24 +156,25 @@ const foundation = { ...before, history: [...before.history, { version: '2026092
 const after = { ...foundation, history: [...foundation.history, { version: '20261001100914' }],
   policies: expectedPolicies, businessTables: businessTables.map(name => ({ name, schema: 'app', owner: 'postgres', rls: true, force_rls: true })),
   runtimeRoles: [{ rolname: 'gymtrack_runtime', rolsuper: false, rolbypassrls: false, rolcreatedb: false, rolcreaterole: false, rolreplication: false, rolinherit: false }],
-  migrationCreator: { rolname: 'postgres', rolsuper: true, rolcreaterole: true, serverMajor: 16 },
-  roleMemberships: [], runtimeSchemaUsage: true, runtimeSchemaCreate: false, runtimePrivateUsage: false, runtimePrivateCreate: false,
+  migrationCreator: fixtureCreator,
+  roleMemberships: [{ role: 'gymtrack_runtime', member: 'gymtrack_migrator', grantor: 'postgres',
+    admin_option: true, inherit_option: false, set_option: false }], runtimeSchemaUsage: true, runtimeSchemaCreate: false, runtimePrivateUsage: false, runtimePrivateCreate: false,
   runtimeGrants: businessTables.map(name => ({ name, select: true, writes: false })), extraRuntimeGrants: [], privateGrants: [], dataApiExposure: [], broadBusinessGrants: [],
   businessEffectiveGrants: ['anon', 'authenticated', 'service_role'].flatMap(rolname => businessTables.map(name => ({ rolname, name, allowed: false }))),
 };
 
 test('organization location follows the three-state migration history', () => {
-  const state1 = verifySnapshot('before', before);
+  const state1 = verifyFixtureSnapshot('before', before);
   assert.equal(state1.location, 'public.organizations');
   assert.equal(state1.securityApplied, false);
   assert.equal(state1.authFoundationApplied, false);
-  const state2 = verifySnapshot('before', securityOnly);
+  const state2 = verifyFixtureSnapshot('before', securityOnly);
   assert.equal(state2.location, 'app_private.organizations');
   assert.equal(state2.securityApplied, true);
   assert.equal(state2.authFoundationApplied, false);
-  assert.equal(verifySnapshot('before', foundation).runtimeApplied, false);
-  assert.throws(() => verifySnapshot('after', foundation));
-  const state3 = verifySnapshot('after', after);
+  assert.equal(verifyFixtureSnapshot('before', foundation).runtimeApplied, false);
+  assert.throws(() => verifyFixtureSnapshot('after', foundation));
+  const state3 = verifyFixtureSnapshot('after', after);
   assert.equal(state3.location, 'app.organizations');
   assert.equal(state3.securityApplied, true);
   assert.equal(state3.authFoundationApplied, true);
@@ -174,12 +183,12 @@ test('organization location follows the three-state migration history', () => {
   assert.equal(state3.forceRls, true);
   // Invalid combinations fail closed: wrong phase, history/location
   // mismatch, duplicate tables, or a missing table.
-  assert.throws(() => verifySnapshot('after', securityOnly));
-  assert.throws(() => verifySnapshot('after', before));
-  assert.throws(() => verifySnapshot('before', { ...securityOnly, tables: [{ ...securityOnly.tables[0], schema: 'app' }] }));
-  assert.throws(() => verifySnapshot('after', { ...after, tables: [...after.tables, after.tables[0]] }));
-  assert.throws(() => verifySnapshot('after', { ...after, tables: [] }));
-  assert.throws(() => verifySnapshot('before', { ...before, history: [...before.history, { version: '20260930120000' }] }));
+  assert.throws(() => verifyFixtureSnapshot('after', securityOnly));
+  assert.throws(() => verifyFixtureSnapshot('after', before));
+  assert.throws(() => verifyFixtureSnapshot('before', { ...securityOnly, tables: [{ ...securityOnly.tables[0], schema: 'app' }] }));
+  assert.throws(() => verifyFixtureSnapshot('after', { ...after, tables: [...after.tables, after.tables[0]] }));
+  assert.throws(() => verifyFixtureSnapshot('after', { ...after, tables: [] }));
+  assert.throws(() => verifyFixtureSnapshot('before', { ...before, history: [...before.history, { version: '20260930120000' }] }));
 });
 
 test('runtime membership directions and PostgreSQL 16 creator grant are explicit contracts', () => {
@@ -187,35 +196,48 @@ test('runtime membership directions and PostgreSQL 16 creator grant are explicit
     role: 'gymtrack_runtime', member: 'gymtrack_migrator', grantor: 'postgres',
     admin_option: true, inherit_option: false, set_option: false,
   };
-  const pg16Creator = { rolname: 'gymtrack_migrator', rolsuper: false,
-    rolcreaterole: true, serverMajor: 16 };
-  assert.equal(verifySnapshot('after', { ...after, migrationCreator: pg16Creator,
-    roleMemberships: [creatorGrant] }, 'isolatedCreatRole16').runtimeApplied, true);
+  const pg16Creator = fixtureCreator;
+  assert.equal(verifyFixtureSnapshot('after', { ...after, migrationCreator: pg16Creator,
+    roleMemberships: [creatorGrant] }).runtimeApplied, true);
   for (const membership of [
     { ...creatorGrant, member: 'authenticated', grantor: 'postgres' },
     { ...creatorGrant, grantor: 'authenticated' },
     { ...creatorGrant, admin_option: false },
     { ...creatorGrant, inherit_option: true },
     { ...creatorGrant, set_option: true },
-  ]) assert.throws(() => verifySnapshot('after', { ...after, migrationCreator: pg16Creator,
-    roleMemberships: [membership] }, 'isolatedCreatRole16'));
-  assert.throws(() => verifySnapshot('after', { ...after,
+  ]) assert.throws(() => verifyFixtureSnapshot('after', { ...after, migrationCreator: pg16Creator,
+    roleMemberships: [membership] }));
+  assert.throws(() => verifyFixtureSnapshot('after', { ...after,
     roleMemberships: [{ role: 'service_role', member: 'gymtrack_runtime', grantor: 'postgres',
       admin_option: false, inherit_option: false, set_option: false }] }));
   assert.throws(() => verifySnapshot('after', { ...after, migrationCreator: pg16Creator,
     roleMemberships: [creatorGrant] }));
-  assert.throws(() => verifySnapshot('after', { ...after, migrationCreator: { ...pg16Creator, serverMajor: 15 },
-    roleMemberships: [creatorGrant] }, 'isolatedCreatRole16'));
+  assert.throws(() => verifyFixtureSnapshot('after', { ...after, migrationCreator: { ...pg16Creator, serverMajor: 15 },
+    roleMemberships: [creatorGrant] }));
+});
+
+test('creator prerequisites apply at every historical prefix and fail closed on identity or privilege drift', () => {
+  assert.throws(() => verifySnapshot('before', before), /DEV creator contract unverified/);
+  for (const state of [before, securityOnly, foundation]) {
+    assert.equal(verifyFixtureSnapshot('before', state).runtimeApplied, false);
+    for (const patch of [
+      { currentUser: 'wrong' }, { sessionUser: 'wrong' }, { rolsuper: true },
+      { rolcreaterole: false }, { serverMajor: 15 },
+    ]) assert.throws(() => verifyFixtureSnapshot('before', { ...state,
+      migrationCreator: { ...fixtureCreator, ...patch } }));
+  }
+  assert.throws(() => verifyFixtureSnapshot('before', before,
+    { ...pg16CreatorFixture, grantor: undefined }));
 });
 
 test('reviewed migration bytes/order and live before/after proofs fail closed on drift', () => {
   verifyLocalMigrations();
-  assert.equal(verifySnapshot('before', before).securityApplied, false);
-  assert.equal(verifySnapshot('after', after).securityApplied, true);
-  assert.equal(verifySnapshot('before', after).securityApplied, true);
+  assert.equal(verifyFixtureSnapshot('before', before).securityApplied, false);
+  assert.equal(verifyFixtureSnapshot('after', after).securityApplied, true);
+  assert.equal(verifyFixtureSnapshot('before', after).securityApplied, true);
   for (const state of [before, { ...after, broadGrants: [{}] }, { ...after, effectiveGrants: [{ allowed: true }] },
     { ...after, policies: [{}] }, { ...after, history: [...after.history, { version: 'unexpected' }] },
-    { ...after, tables: [{ ...after.tables[0], force_rls: false }] }]) assert.throws(() => verifySnapshot('after', state));
+    { ...after, tables: [{ ...after.tables[0], force_rls: false }] }]) assert.throws(() => verifyFixtureSnapshot('after', state));
 });
 
 
@@ -235,5 +257,5 @@ test('runtime catalog rejects role, grants, policy, RLS, Data API and integrity 
     { businessCatalog: { ...expectedBusinessCatalog, constraints: [] } },
     { businessCatalog: { ...expectedBusinessCatalog, indexes: [] } },
     { businessCatalog: { ...expectedBusinessCatalog, columns: [] } },
-  ]) assert.throws(() => verifySnapshot('after', { ...after, ...patch }));
+  ]) assert.throws(() => verifyFixtureSnapshot('after', { ...after, ...patch }));
 });

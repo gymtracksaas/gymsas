@@ -10,15 +10,27 @@ const migrations = new URL('../../supabase/migrations/', import.meta.url);
 export const businessTables = ['organizations', 'site_assignments', 'sites', 'staff_memberships'];
 export const expectedPolicies = JSON.parse(readFileSync(new URL('./context-policies.json', import.meta.url), 'utf8'));
 export const expectedBusinessCatalog = JSON.parse(readFileSync(new URL('./business-catalog.json', import.meta.url), 'utf8'));
-// These identities are explicit environment contracts, not inferred from
-// whichever role happens to appear in pg_auth_members. The configured DEV
-// contract expects database role `postgres`; hosted attributes are still
-// subject to live verification. Isolated tests name their creator contracts.
+// DEV creator identity/version/grantor evidence has not been verified. The
+// protected workflow must remain closed until an authorized read-only check
+// records the complete contract; tests pass an explicit fixture contract.
 export const migrationCreatorContracts = {
-  dev: { name: 'postgres', kind: 'superuser' },
-  isolatedSuperuser: { name: 'postgres', kind: 'superuser' },
-  isolatedCreatRole16: { name: 'gymtrack_migrator', kind: 'createrole16', grantor: 'postgres' },
+  dev: { verified: false, reason: 'identity, server version, CREATEROLE attributes, and automatic-grant bootstrap grantor were not verified through authorized read-only DEV access' },
 };
+export const pg16CreatorFixture = Object.freeze({ verified: true, name: 'gymtrack_migrator', kind: 'createrole16',
+  grantor: 'postgres', serverMajor: 16 });
+
+export function verifyCreatorPrerequisites(state, contract) {
+  assert.ok(contract?.verified, 'DEV creator contract unverified');
+  assert.equal(contract.kind, 'createrole16');
+  assert.equal(state.migrationCreator.currentUser, contract.name, 'Unexpected migration current_user');
+  assert.equal(state.migrationCreator.sessionUser, contract.name, 'Unexpected migration session_user');
+  assert.equal(state.migrationCreator.rolname, contract.name);
+  assert.equal(state.migrationCreator.rolsuper, false, 'Migration creator must not be superuser');
+  assert.equal(state.migrationCreator.rolcreaterole, true, 'Migration creator requires CREATEROLE');
+  assert.equal(state.migrationCreator.serverMajor, contract.serverMajor, 'Unsupported PostgreSQL version');
+  assert.ok(state.migrationCreator.serverMajor >= 16, 'PostgreSQL 16+ is required for this creator contract');
+  assert.equal(typeof contract.grantor, 'string');
+}
 const approved = {
   '20260928225500_create_organizations.sql': 'aa35c76a2ceb0fcfc2ed5bd09aaed62213811664ffcf4d7df9416404983e095b',
   '20260929120000_secure_organizations_runtime.sql': '51c9b3ce46f05a3c153503cd065d79ddf6cdc99cf0dcd6b471a4f121dfca1a8a',
@@ -56,6 +68,11 @@ export function verifySnapshot(phase, state, creatorContract = 'dev') {
   const securityApplied = history.includes(versions[1]);
   const authFoundationApplied = history.includes(versions[2]);
   const runtimeApplied = history.includes(versions[3]);
+  const creator = typeof creatorContract === 'string'
+    ? migrationCreatorContracts[creatorContract]
+    : creatorContract;
+  if (typeof creatorContract === 'string') assert.ok(creator, `Unknown migration-creator contract: ${creatorContract}`);
+  verifyCreatorPrerequisites(state, creator);
   const expectedSchema = authFoundationApplied
     ? 'app'
     : securityApplied
@@ -93,16 +110,6 @@ export function verifySnapshot(phase, state, creatorContract = 'dev') {
     assert.deepEqual(state.runtimeRoles, [{ rolname: 'gymtrack_runtime', rolsuper: false,
       rolbypassrls: false, rolcreatedb: false, rolcreaterole: false,
       rolreplication: false, rolinherit: false }]);
-    const creator = migrationCreatorContracts[creatorContract];
-    assert.ok(creator, `Unknown migration-creator contract: ${creatorContract}`);
-    assert.deepEqual(state.migrationCreator, {
-      rolname: creator.name,
-      rolsuper: creator.kind === 'superuser',
-      rolcreaterole: true,
-      serverMajor: state.migrationCreator.serverMajor,
-    });
-    assert.ok(Number.isInteger(state.migrationCreator.serverMajor));
-    assert.ok(state.migrationCreator.serverMajor >= 14);
     const memberships = state.roleMemberships;
     for (const membership of memberships) {
       assert.deepEqual(Object.keys(membership).sort(),
@@ -115,19 +122,10 @@ export function verifySnapshot(phase, state, creatorContract = 'dev') {
     // direction and is forbidden regardless of membership options.
     assert.deepEqual(memberships.filter(row => row.member === 'gymtrack_runtime'), []);
     const inbound = memberships.filter(row => row.role === 'gymtrack_runtime');
-    if (creator.kind === 'superuser') {
-      // PostgreSQL's reviewed migration identity is a superuser. Its role
-      // creation produces no creator-administration membership.
-      assert.deepEqual(inbound, []);
-    } else {
-      assert.ok(state.migrationCreator.serverMajor >= 16);
-      assert.equal(state.migrationCreator.rolsuper, false);
-      assert.equal(state.migrationCreator.rolcreaterole, true);
-      assert.deepEqual(inbound, [{
+    assert.deepEqual(inbound, [{
         role: 'gymtrack_runtime', member: creator.name, grantor: creator.grantor,
         admin_option: true, inherit_option: false, set_option: false,
       }]);
-    }
     assert.equal(state.runtimeSchemaUsage, true);
     assert.equal(state.runtimeSchemaCreate, false);
     assert.equal(state.runtimePrivateUsage, false);
@@ -152,8 +150,8 @@ export function verifySnapshot(phase, state, creatorContract = 'dev') {
 }
 
 export async function inspectCatalog(tx, creatorContract = 'dev') {
-      const creator = migrationCreatorContracts[creatorContract];
-      assert.ok(creator, `Unknown migration-creator contract: ${creatorContract}`);
+      const creator = typeof creatorContract === 'string' ? migrationCreatorContracts[creatorContract] : creatorContract;
+      assert.ok(creator?.verified, 'DEV creator contract unverified');
       const [server] = await tx`SELECT current_setting('server_version_num')::int AS version`;
       const tablePrivileges = server.version >= 170000
         ? 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN'
@@ -199,9 +197,9 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
         FROM pg_roles r WHERE r.rolname IN ('anon','authenticated','service_role')` : [];
       const runtimeRoles = await tx`SELECT rolname, rolsuper, rolbypassrls, rolcreatedb,
         rolcreaterole, rolreplication, rolinherit FROM pg_roles WHERE rolname='gymtrack_runtime'`;
-      const [migrationCreator] = await tx`SELECT rolname, rolsuper, rolcreaterole,
-        (${server.version} / 10000)::int AS "serverMajor"
-        FROM pg_roles WHERE rolname=${creator.name}`;
+      const [migrationCreator] = await tx`SELECT current_user AS "currentUser", session_user AS "sessionUser",
+        r.rolname, r.rolsuper, r.rolcreaterole, (${server.version} / 10000)::int AS "serverMajor"
+        FROM pg_roles r WHERE r.rolname=current_user`;
       const businessTableRows = await tx`SELECT c.relname AS name, n.nspname AS schema,
         pg_get_userbyid(c.relowner) AS owner, c.relrowsecurity AS rls, c.relforcerowsecurity AS force_rls
         FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
@@ -313,12 +311,18 @@ async function inspect() {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
-    verifyMigrationTarget('dev');
     verifyLocalMigrations();
+    const contract = migrationCreatorContracts.dev;
+    assert.ok(contract.verified, 'DEV creator contract unverified');
+    verifyMigrationTarget('dev');
     const proof = verifySnapshot(process.argv[2], await inspect());
     process.stdout.write(`DEV catalog verification: ${JSON.stringify(proof)}\n`);
-  } catch {
-    process.stderr.write('DEV migration/catalog verification failed; no credential details logged. Inspect DEV read-only before proceeding.\n');
+  } catch (error) {
+    if (error?.message === 'DEV creator contract unverified') {
+      process.stderr.write('DEV creator contract unverified; schema writes are blocked until authorized read-only identity, role attributes, PostgreSQL version, and bootstrap grantor evidence are recorded.\n');
+    } else {
+      process.stderr.write('DEV migration/catalog verification failed; no credential details logged. Inspect DEV read-only before proceeding.\n');
+    }
     process.exitCode = 1;
   }
 }

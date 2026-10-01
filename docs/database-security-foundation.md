@@ -15,7 +15,7 @@ Members, Payments and the rest of the target schema remain outside this MR.
   existing composite FKs and unique indexes valid. Capture timestamp and
   query execution origin were not supplied. Its `postgres` role result
   does not establish the API's role.
-- Fresh isolated evidence, 2026-10-01: disposable PostgreSQL 14 replay with
+- Fresh isolated evidence, 2026-10-01: disposable PostgreSQL 16.15 replay with
   synthetic Atlas/Rif records and a minimal `auth.users` fixture (not a full
   Supabase project). Real login connections have both `current_user` and
   `session_user` equal to `gymtrack_runtime`. Tests call the actual API
@@ -25,16 +25,25 @@ Members, Payments and the rest of the target schema remain outside this MR.
   a reused connection, denied writes, valid composite FK enforcement, and
   readiness failing after any table loses FORCE RLS. Live catalog verification
   checks each historical prefix and the final role/policy/grant/RLS state.
-- Role-membership compatibility regression, 2026-10-01: PostgreSQL 16.15
-  isolated local cluster; `gymtrack_runtime` was actually created while
-  `current_user` was a named, non-superuser `CREATEROLE` migration account.
-  The post-apply verifier checks the automatically-created membership by role,
-  member, the catalog grantor `postgres`, and exact `ADMIN=true`,
-  `INHERIT=false`, `SET=false` options. PostgreSQL records the bootstrap
-  superuser as grantor for this automatic membership even though the named
-  CREATEROLE account is the member receiving administration of its new role.
-  This is local evidence only; it does not establish the hosted DEV major
-  version or the identity used by hosted migration CI.
+- Migration-creator regression, 2026-10-01: PostgreSQL 16.15 isolated local
+  cluster; the unchanged migration ran as `gymtrack_migrator`, a
+  non-superuser CREATEROLE login. Temporary fixture ownership supplied the
+  table/schema DDL privileges the migration needs; original table/schema
+  owners were restored after the migration. The verifier used the same
+  creator-prerequisite and membership-validation path as DEV. It confirmed
+  `current_user` and `session_user`, and accepted the automatically-created
+  membership only with the fixture-approved `postgres` grantor and exact
+  `ADMIN=true`, `INHERIT=false`, `SET=false` options. This is local evidence
+  only; it does not establish hosted DEV's migration identity, version, flags
+  or bootstrap grantor.
+- **PENDING: DEV creator contract unverified.** The supplied audit reports
+  `postgres.rolsuper = false`, but authorized read-only `MIGRATION_DATABASE_URL`
+  access was unavailable in this task. Missing observations are actual
+  `current_user`, `session_user`, `server_version_num`, the relevant
+  `postgres` role flags (especially `rolcreaterole`), and the bootstrap grantor
+  for the automatic creator membership. The verifier has no DEV creator
+  fallback and blocks before `db push --yes` until an explicit reviewed
+  contract is recorded. The isolated test contract is not a production bypass.
 - **PENDING:** actual authorized API connection identity, effective privileges,
   hosted catalog/migration state, and hosted readiness. No `DATABASE_URL` was
   available in this checkout. No SQL Editor identity was substituted.
@@ -43,8 +52,8 @@ Members, Payments and the rest of the target schema remain outside this MR.
   Isolated PostgreSQL evidence does not prove hosted Supabase/pooler behavior.
 
 Validation results on 2026-10-01: `pnpm check` and `git diff --check` passed.
-The isolated suite passed 10 real database checks; regular validation passed
-17 API unit tests, 12 HTTP tests, four web tests and 29 delivery checks.
+The isolated PostgreSQL 16.15 suite passed 10 real database checks; regular validation passed
+17 API unit tests, 12 HTTP/e2e tests, four web tests and 31 delivery checks.
 HTTP/unit results are mocked evidence; the isolated suite is real PostgreSQL
 role/RLS evidence. Hosted acceptance remains pending.
 
@@ -61,8 +70,9 @@ node scripts/db/verify-state.mjs before
 ```
 
 The isolated runner creates and destroys its own loopback PostgreSQL cluster;
-it never reads hosted credentials. It requires local PostgreSQL binaries and
-uses port 55440. Override `GYMTRACK_TEST_PG_BIN` for another installed version.
+it never reads hosted credentials. It requires local PostgreSQL 16 binaries by
+default and uses port 55440. `GYMTRACK_TEST_PG_BIN` can select another installed
+version, but the creator-membership regression requires PostgreSQL 16 or later.
 The suite is opt-in and is not a feature/MR pipeline schema job. Regular mocked
 API tests validate wiring and HTTP failure handling, not RLS enforcement.
 
@@ -72,15 +82,12 @@ An authorized administrator must provision LOGIN and a strong password for
 `gymtrack_runtime` through the existing approved runtime-secret workflow,
 outside Git and migration SQL. The migration deliberately creates NOLOGIN.
 Keep all privileged role flags disabled, NOINHERIT, no memberships where
-`gymtrack_runtime` is the member, and no business-table ownership. The
-configured DEV verifier contract expects database role `postgres` to be a
-superuser, for which the expected catalog state has zero memberships involving
-`gymtrack_runtime`; that hosted identity/attribute check is still pending. PostgreSQL
-16+ may create an inbound administrative membership when a non-superuser with
-CREATEROLE creates the runtime role: only the explicitly named isolated test
-creator is accepted, and only with that creator as member, `postgres` as the
-catalog grantor, plus `ADMIN=true`, `INHERIT=false`, `SET=false`. Other inbound members, grantors or
-option combinations fail closed. Runtime keeps only the reviewed schema
+`gymtrack_runtime` is the member, and no business-table ownership. PostgreSQL
+16+ gives a non-superuser CREATEROLE creator an automatic administrative
+membership in a role it creates. After the DEV creator and bootstrap grantor
+are verified, the catalog verifier will accept only that exact inbound member
+and grantor with `ADMIN=true`, `INHERIT=false`, `SET=false`; all other inbound
+members, grantors or option combinations fail closed. Runtime keeps only the reviewed schema
 USAGE/SELECT grants. No application helpers are required. Do not grant runtime
 access to Auth users or migration-history tables to make verification easier.
 
