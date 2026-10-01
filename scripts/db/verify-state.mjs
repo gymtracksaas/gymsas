@@ -10,11 +10,10 @@ const migrations = new URL('../../supabase/migrations/', import.meta.url);
 export const businessTables = ['organizations', 'site_assignments', 'sites', 'staff_memberships'];
 export const expectedPolicies = JSON.parse(readFileSync(new URL('./context-policies.json', import.meta.url), 'utf8'));
 export const expectedBusinessCatalog = JSON.parse(readFileSync(new URL('./business-catalog.json', import.meta.url), 'utf8'));
-// DEV creator identity/version/grantor evidence has not been verified. The
-// protected workflow must remain closed until an authorized read-only check
-// records the complete contract; tests pass an explicit fixture contract.
+// Operator-supplied authorized read-only DEV audit captured 2026-10-01.
+// The expected automatic runtime-role membership remains a post-apply check.
 export const migrationCreatorContracts = {
-  dev: { verified: false, reason: 'identity, server version, CREATEROLE attributes, and automatic-grant bootstrap grantor were not verified through authorized read-only DEV access' },
+  dev: { verified: true, name: 'postgres', kind: 'createrole16', grantor: 'supabase_admin', serverMajor: 17 },
 };
 export const pg16CreatorFixture = Object.freeze({ verified: true, name: 'gymtrack_migrator', kind: 'createrole16',
   grantor: 'postgres', serverMajor: 16 });
