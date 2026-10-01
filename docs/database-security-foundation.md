@@ -25,6 +25,16 @@ Members, Payments and the rest of the target schema remain outside this MR.
   a reused connection, denied writes, valid composite FK enforcement, and
   readiness failing after any table loses FORCE RLS. Live catalog verification
   checks each historical prefix and the final role/policy/grant/RLS state.
+- Role-membership compatibility regression, 2026-10-01: PostgreSQL 16.15
+  isolated local cluster; `gymtrack_runtime` was actually created while
+  `current_user` was a named, non-superuser `CREATEROLE` migration account.
+  The post-apply verifier checks the automatically-created membership by role,
+  member, the catalog grantor `postgres`, and exact `ADMIN=true`,
+  `INHERIT=false`, `SET=false` options. PostgreSQL records the bootstrap
+  superuser as grantor for this automatic membership even though the named
+  CREATEROLE account is the member receiving administration of its new role.
+  This is local evidence only; it does not establish the hosted DEV major
+  version or the identity used by hosted migration CI.
 - **PENDING:** actual authorized API connection identity, effective privileges,
   hosted catalog/migration state, and hosted readiness. No `DATABASE_URL` was
   available in this checkout. No SQL Editor identity was substituted.
@@ -61,10 +71,18 @@ API tests validate wiring and HTTP failure handling, not RLS enforcement.
 An authorized administrator must provision LOGIN and a strong password for
 `gymtrack_runtime` through the existing approved runtime-secret workflow,
 outside Git and migration SQL. The migration deliberately creates NOLOGIN.
-Keep all privileged role flags disabled, NOINHERIT, no role memberships, no
-business-table ownership, and only the reviewed schema USAGE/SELECT grants.
-No application helpers are required. Do not grant runtime access to Auth users
-or migration-history tables to make verification easier.
+Keep all privileged role flags disabled, NOINHERIT, no memberships where
+`gymtrack_runtime` is the member, and no business-table ownership. The
+configured DEV verifier contract expects database role `postgres` to be a
+superuser, for which the expected catalog state has zero memberships involving
+`gymtrack_runtime`; that hosted identity/attribute check is still pending. PostgreSQL
+16+ may create an inbound administrative membership when a non-superuser with
+CREATEROLE creates the runtime role: only the explicitly named isolated test
+creator is accepted, and only with that creator as member, `postgres` as the
+catalog grantor, plus `ADMIN=true`, `INHERIT=false`, `SET=false`. Other inbound members, grantors or
+option combinations fail closed. Runtime keeps only the reviewed schema
+USAGE/SELECT grants. No application helpers are required. Do not grant runtime
+access to Auth users or migration-history tables to make verification easier.
 
 Supply the API variable **`DATABASE_URL`** directly through that approved
 runtime-secret workflow. It is excluded from the config repository's normal

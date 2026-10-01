@@ -10,6 +10,15 @@ const migrations = new URL('../../supabase/migrations/', import.meta.url);
 export const businessTables = ['organizations', 'site_assignments', 'sites', 'staff_memberships'];
 export const expectedPolicies = JSON.parse(readFileSync(new URL('./context-policies.json', import.meta.url), 'utf8'));
 export const expectedBusinessCatalog = JSON.parse(readFileSync(new URL('./business-catalog.json', import.meta.url), 'utf8'));
+// These identities are explicit environment contracts, not inferred from
+// whichever role happens to appear in pg_auth_members. The configured DEV
+// contract expects database role `postgres`; hosted attributes are still
+// subject to live verification. Isolated tests name their creator contracts.
+export const migrationCreatorContracts = {
+  dev: { name: 'postgres', kind: 'superuser' },
+  isolatedSuperuser: { name: 'postgres', kind: 'superuser' },
+  isolatedCreatRole16: { name: 'gymtrack_migrator', kind: 'createrole16', grantor: 'postgres' },
+};
 const approved = {
   '20260928225500_create_organizations.sql': 'aa35c76a2ceb0fcfc2ed5bd09aaed62213811664ffcf4d7df9416404983e095b',
   '20260929120000_secure_organizations_runtime.sql': '51c9b3ce46f05a3c153503cd065d79ddf6cdc99cf0dcd6b471a4f121dfca1a8a',
@@ -29,7 +38,7 @@ export function verifyLocalMigrations() {
   }
 }
 
-export function verifySnapshot(phase, state) {
+export function verifySnapshot(phase, state, creatorContract = 'dev') {
   // postgres-js Result arrays carry a custom prototype; compare catalog data.
   state = JSON.parse(JSON.stringify(state));
   assert.ok(['before', 'after'].includes(phase));
@@ -84,7 +93,41 @@ export function verifySnapshot(phase, state) {
     assert.deepEqual(state.runtimeRoles, [{ rolname: 'gymtrack_runtime', rolsuper: false,
       rolbypassrls: false, rolcreatedb: false, rolcreaterole: false,
       rolreplication: false, rolinherit: false }]);
-    assert.deepEqual(state.roleMemberships, []);
+    const creator = migrationCreatorContracts[creatorContract];
+    assert.ok(creator, `Unknown migration-creator contract: ${creatorContract}`);
+    assert.deepEqual(state.migrationCreator, {
+      rolname: creator.name,
+      rolsuper: creator.kind === 'superuser',
+      rolcreaterole: true,
+      serverMajor: state.migrationCreator.serverMajor,
+    });
+    assert.ok(Number.isInteger(state.migrationCreator.serverMajor));
+    assert.ok(state.migrationCreator.serverMajor >= 14);
+    const memberships = state.roleMemberships;
+    for (const membership of memberships) {
+      assert.deepEqual(Object.keys(membership).sort(),
+        ['admin_option', 'grantor', 'inherit_option', 'member', 'role', 'set_option'].sort());
+      assert.equal(typeof membership.admin_option, 'boolean');
+      assert.equal(typeof membership.inherit_option, 'boolean');
+      assert.equal(typeof membership.set_option, 'boolean');
+    }
+    // Runtime may never be a member of another role. That is the privileged
+    // direction and is forbidden regardless of membership options.
+    assert.deepEqual(memberships.filter(row => row.member === 'gymtrack_runtime'), []);
+    const inbound = memberships.filter(row => row.role === 'gymtrack_runtime');
+    if (creator.kind === 'superuser') {
+      // PostgreSQL's reviewed migration identity is a superuser. Its role
+      // creation produces no creator-administration membership.
+      assert.deepEqual(inbound, []);
+    } else {
+      assert.ok(state.migrationCreator.serverMajor >= 16);
+      assert.equal(state.migrationCreator.rolsuper, false);
+      assert.equal(state.migrationCreator.rolcreaterole, true);
+      assert.deepEqual(inbound, [{
+        role: 'gymtrack_runtime', member: creator.name, grantor: creator.grantor,
+        admin_option: true, inherit_option: false, set_option: false,
+      }]);
+    }
     assert.equal(state.runtimeSchemaUsage, true);
     assert.equal(state.runtimeSchemaCreate, false);
     assert.equal(state.runtimePrivateUsage, false);
@@ -108,7 +151,9 @@ export function verifySnapshot(phase, state) {
     owner: table.owner, policies: state.policies.length, securityApplied, authFoundationApplied, runtimeApplied };
 }
 
-export async function inspectCatalog(tx) {
+export async function inspectCatalog(tx, creatorContract = 'dev') {
+      const creator = migrationCreatorContracts[creatorContract];
+      assert.ok(creator, `Unknown migration-creator contract: ${creatorContract}`);
       const [server] = await tx`SELECT current_setting('server_version_num')::int AS version`;
       const tablePrivileges = server.version >= 170000
         ? 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN'
@@ -154,6 +199,9 @@ export async function inspectCatalog(tx) {
         FROM pg_roles r WHERE r.rolname IN ('anon','authenticated','service_role')` : [];
       const runtimeRoles = await tx`SELECT rolname, rolsuper, rolbypassrls, rolcreatedb,
         rolcreaterole, rolreplication, rolinherit FROM pg_roles WHERE rolname='gymtrack_runtime'`;
+      const [migrationCreator] = await tx`SELECT rolname, rolsuper, rolcreaterole,
+        (${server.version} / 10000)::int AS "serverMajor"
+        FROM pg_roles WHERE rolname=${creator.name}`;
       const businessTableRows = await tx`SELECT c.relname AS name, n.nspname AS schema,
         pg_get_userbyid(c.relowner) AS owner, c.relrowsecurity AS rls, c.relforcerowsecurity AS force_rls
         FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
@@ -187,8 +235,17 @@ export async function inspectCatalog(tx) {
       };
       const extras = {};
       if (runtimeRoles.length) {
-        extras.roleMemberships = await tx`SELECT roleid, member FROM pg_auth_members
-          WHERE roleid = 'gymtrack_runtime'::regrole OR member = 'gymtrack_runtime'::regrole`;
+        extras.roleMemberships = await tx`SELECT granted.rolname AS role,
+          member.rolname AS member, grantor.rolname AS grantor,
+          (to_jsonb(m)->>'admin_option')::boolean AS admin_option,
+          (to_jsonb(m)->>'inherit_option')::boolean AS inherit_option,
+          (to_jsonb(m)->>'set_option')::boolean AS set_option
+          FROM pg_auth_members m
+          JOIN pg_roles granted ON granted.oid=m.roleid
+          JOIN pg_roles member ON member.oid=m.member
+          JOIN pg_roles grantor ON grantor.oid=m.grantor
+          WHERE granted.rolname='gymtrack_runtime' OR member.rolname='gymtrack_runtime'
+          ORDER BY granted.rolname, member.rolname, grantor.rolname`;
         const [schemaPrivileges] = await tx`SELECT
           has_schema_privilege('gymtrack_runtime','app','USAGE') AS usage,
           has_schema_privilege('gymtrack_runtime','app','CREATE') AS create,
@@ -238,7 +295,7 @@ export async function inspectCatalog(tx) {
             WHERE trim(name) IN ('app','app_private','private'))`;
       }
       return { history, tables, privateSchema: schema.present, policies, broadGrants, effectiveGrants,
-        businessTables: businessTableRows, invalidConstraints, invalidIndexes, runtimeRoles, businessCatalog, ...extras };
+        businessTables: businessTableRows, invalidConstraints, invalidIndexes, runtimeRoles, migrationCreator, businessCatalog, ...extras };
 }
 
 async function inspect() {

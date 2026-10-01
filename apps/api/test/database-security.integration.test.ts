@@ -75,14 +75,51 @@ beforeAll(async () => {
     'assignments', (SELECT jsonb_agg(a ORDER BY id) FROM app.site_assignments a)) AS rows`;
   // Prove table REVOKE also clears historical column-level grants.
   await admin`GRANT SELECT (id) ON app.sites TO anon`;
-  await admin.unsafe(
-    readFileSync(
-      new URL('20261001100914_database_security_foundation.sql', migrationDir),
-      'utf8',
-    ),
+  const [server] = await admin`SELECT current_setting('server_version_num')::int AS version`;
+  const createRole = `CREATE ROLE gymtrack_runtime NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB
+  NOCREATEROLE NOREPLICATION NOINHERIT;`;
+  let migrationCreatorContract = 'isolatedSuperuser';
+  let securityMigration = readFileSync(
+    new URL('20261001100914_database_security_foundation.sql', migrationDir),
+    'utf8',
   );
+  if (server.version >= 160000) {
+    migrationCreatorContract = 'isolatedCreatRole16';
+    await admin`CREATE ROLE gymtrack_migrator NOSUPERUSER CREATEROLE LOGIN`;
+    // Run the real CREATE ROLE as a PostgreSQL 16+ non-superuser with
+    // CREATEROLE, then apply the rest of the reviewed migration as fixture
+    // owner. PostgreSQL itself creates the creator's automatic membership.
+    const migrationClient = postgres({
+      host: '127.0.0.1', port: 55440, user: 'gymtrack_migrator',
+      database: 'postgres', max: 1, onnotice: () => {},
+    });
+    try {
+      const [identity] = await migrationClient`SELECT current_user, session_user`;
+      expect(identity).toEqual({
+        current_user: 'gymtrack_migrator',
+        session_user: 'gymtrack_migrator',
+      });
+      await migrationClient.unsafe(createRole);
+    } finally {
+      await migrationClient.end();
+    }
+    securityMigration = securityMigration.replace(createRole, '');
+    expect(securityMigration).not.toContain('CREATE ROLE gymtrack_runtime');
+  }
+  await admin.unsafe(securityMigration);
   await admin`INSERT INTO supabase_migrations.schema_migrations VALUES ('20261001100914')`;
-  verifySnapshot('after', await admin.begin('read only', inspectCatalog));
+  const readCatalog = () => admin.begin('read only', (tx) =>
+    inspectCatalog(tx, migrationCreatorContract));
+  const verifyAppliedCatalog = async () =>
+    verifySnapshot('after', await readCatalog(), migrationCreatorContract);
+  await verifyAppliedCatalog();
+  await admin`GRANT authenticated TO gymtrack_runtime`;
+  await expect(verifyAppliedCatalog()).rejects.toThrow();
+  await admin`REVOKE authenticated FROM gymtrack_runtime`;
+  await admin`GRANT gymtrack_runtime TO anon`;
+  await expect(verifyAppliedCatalog()).rejects.toThrow();
+  await admin`REVOKE gymtrack_runtime FROM anon`;
+  await verifyAppliedCatalog();
   const afterRows = await admin`SELECT jsonb_build_object(
     'organizations', (SELECT jsonb_agg(o ORDER BY id) FROM app.organizations o),
     'sites', (SELECT jsonb_agg(s ORDER BY id) FROM app.sites s),

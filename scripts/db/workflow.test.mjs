@@ -148,6 +148,7 @@ const foundation = { ...before, history: [...before.history, { version: '2026092
 const after = { ...foundation, history: [...foundation.history, { version: '20261001100914' }],
   policies: expectedPolicies, businessTables: businessTables.map(name => ({ name, schema: 'app', owner: 'postgres', rls: true, force_rls: true })),
   runtimeRoles: [{ rolname: 'gymtrack_runtime', rolsuper: false, rolbypassrls: false, rolcreatedb: false, rolcreaterole: false, rolreplication: false, rolinherit: false }],
+  migrationCreator: { rolname: 'postgres', rolsuper: true, rolcreaterole: true, serverMajor: 16 },
   roleMemberships: [], runtimeSchemaUsage: true, runtimeSchemaCreate: false, runtimePrivateUsage: false, runtimePrivateCreate: false,
   runtimeGrants: businessTables.map(name => ({ name, select: true, writes: false })), extraRuntimeGrants: [], privateGrants: [], dataApiExposure: [], broadBusinessGrants: [],
   businessEffectiveGrants: ['anon', 'authenticated', 'service_role'].flatMap(rolname => businessTables.map(name => ({ rolname, name, allowed: false }))),
@@ -179,6 +180,32 @@ test('organization location follows the three-state migration history', () => {
   assert.throws(() => verifySnapshot('after', { ...after, tables: [...after.tables, after.tables[0]] }));
   assert.throws(() => verifySnapshot('after', { ...after, tables: [] }));
   assert.throws(() => verifySnapshot('before', { ...before, history: [...before.history, { version: '20260930120000' }] }));
+});
+
+test('runtime membership directions and PostgreSQL 16 creator grant are explicit contracts', () => {
+  const creatorGrant = {
+    role: 'gymtrack_runtime', member: 'gymtrack_migrator', grantor: 'postgres',
+    admin_option: true, inherit_option: false, set_option: false,
+  };
+  const pg16Creator = { rolname: 'gymtrack_migrator', rolsuper: false,
+    rolcreaterole: true, serverMajor: 16 };
+  assert.equal(verifySnapshot('after', { ...after, migrationCreator: pg16Creator,
+    roleMemberships: [creatorGrant] }, 'isolatedCreatRole16').runtimeApplied, true);
+  for (const membership of [
+    { ...creatorGrant, member: 'authenticated', grantor: 'postgres' },
+    { ...creatorGrant, grantor: 'authenticated' },
+    { ...creatorGrant, admin_option: false },
+    { ...creatorGrant, inherit_option: true },
+    { ...creatorGrant, set_option: true },
+  ]) assert.throws(() => verifySnapshot('after', { ...after, migrationCreator: pg16Creator,
+    roleMemberships: [membership] }, 'isolatedCreatRole16'));
+  assert.throws(() => verifySnapshot('after', { ...after,
+    roleMemberships: [{ role: 'service_role', member: 'gymtrack_runtime', grantor: 'postgres',
+      admin_option: false, inherit_option: false, set_option: false }] }));
+  assert.throws(() => verifySnapshot('after', { ...after, migrationCreator: pg16Creator,
+    roleMemberships: [creatorGrant] }));
+  assert.throws(() => verifySnapshot('after', { ...after, migrationCreator: { ...pg16Creator, serverMajor: 15 },
+    roleMemberships: [creatorGrant] }, 'isolatedCreatRole16'));
 });
 
 test('reviewed migration bytes/order and live before/after proofs fail closed on drift', () => {
