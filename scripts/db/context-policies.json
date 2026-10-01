@@ -1,0 +1,46 @@
+[
+  {
+    "tablename": "organizations",
+    "policyname": "context_organizations_select",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "gymtrack_runtime"
+    ],
+    "cmd": "SELECT",
+    "qual": "(EXISTS ( SELECT 1 FROM app.staff_memberships m WHERE (m.organization_id = organizations.id)))",
+    "with_check": null
+  },
+  {
+    "tablename": "site_assignments",
+    "policyname": "context_assignments_select",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "gymtrack_runtime"
+    ],
+    "cmd": "SELECT",
+    "qual": "((revoked_at IS NULL) AND (EXISTS ( SELECT 1 FROM app.staff_memberships m WHERE ((m.id = site_assignments.staff_membership_id) AND (m.organization_id = site_assignments.organization_id)))))",
+    "with_check": null
+  },
+  {
+    "tablename": "sites",
+    "policyname": "context_sites_select",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "gymtrack_runtime"
+    ],
+    "cmd": "SELECT",
+    "qual": "(EXISTS ( SELECT 1 FROM app.staff_memberships m WHERE ((m.organization_id = sites.organization_id) AND ((m.role = 'owner'::text) OR ((m.role = 'manager'::text) AND (EXISTS ( SELECT 1 FROM app.site_assignments a WHERE ((a.staff_membership_id = m.id) AND (a.organization_id = sites.organization_id) AND (a.site_id = sites.id)))))))))",
+    "with_check": null
+  },
+  {
+    "tablename": "staff_memberships",
+    "policyname": "context_memberships_select",
+    "permissive": "PERMISSIVE",
+    "roles": [
+      "gymtrack_runtime"
+    ],
+    "cmd": "SELECT",
+    "qual": "((auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (revoked_at IS NULL))",
+    "with_check": null
+  }
+]

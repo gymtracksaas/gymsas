@@ -1,4 +1,4 @@
-import { Controller, Get, UseGuards } from '@nestjs/common';
+import { Controller, Get, Header, UseGuards } from '@nestjs/common';
 
 import { SupabaseJwtGuard } from '../auth/supabase-jwt.guard.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
@@ -26,6 +26,7 @@ export class MeController {
   constructor(private readonly meService: MeService) {}
 
   @Get('context')
+  @Header('Cache-Control', 'private, no-store')
   getContext(
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<MeContextResponse> {

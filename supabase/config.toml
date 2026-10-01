@@ -1,6 +1,11 @@
 # Local Supabase CLI namespace only; not a verified hosted project ref.
 project_id = "gymsas-local"
 
+# Business/private schemas are never exposed through the Data API. Hosted
+# configuration must be independently checked during coordinated activation.
+[api]
+schemas = ["public", "graphql_public"]
+
 [db.migrations]
 enabled = true
 schema_paths = []
