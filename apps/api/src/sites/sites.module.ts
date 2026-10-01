@@ -21,11 +21,15 @@ import {
 import {
   SitesService,
 } from './sites.service.js';
+import {
+  PlatformAdminGuard,
+} from '../metadata/platform-admin.guard.js';
 
 @Module({
   imports: [
     AuthModule,
     OrganizationsModule,
+    
   ],
 
   controllers: [
@@ -35,6 +39,7 @@ import {
   providers: [
     SitesRepository,
     SitesService,
+    PlatformAdminGuard,
   ],
 })
 export class SitesModule {}

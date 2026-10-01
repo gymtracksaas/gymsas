@@ -9,6 +9,15 @@ import {
   UseGuards,
 } from '@nestjs/common';
 
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiOperation,
+  ApiParam,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
+
 import type {
   AuthenticatedUser,
 } from '../auth/auth-user.js';
@@ -22,17 +31,8 @@ import {
 } from '../auth/supabase-jwt.guard.js';
 
 import {
-  SitesService,
-} from './sites.service.js';
-
-import {
-  ApiBearerAuth,
-  ApiBody,
-  ApiOperation,
-  ApiParam,
-  ApiResponse,
-  ApiTags,
-} from '@nestjs/swagger';
+  PlatformAdminGuard,
+} from '../metadata/platform-admin.guard.js';
 
 import {
   CreateSiteRequest,
@@ -42,7 +42,11 @@ import {
   UpdateSiteRequest,
 } from './dto/update-site.dto.js';
 
-@ApiTags('Organizations')
+import {
+  SitesService,
+} from './sites.service.js';
+
+@ApiTags('Sites')
 @ApiBearerAuth('access-token')
 @Controller(
   'organizations/:organizationId/sites',
@@ -55,12 +59,15 @@ export class SitesController {
   ) {}
 
   @Post()
+  @UseGuards(PlatformAdminGuard)
   @ApiOperation({
     summary: 'Create a site in an organization',
   })
   @ApiParam({
     name: 'organizationId',
-    example: '00000000-0000-0000-0000-000000000000',
+    format: 'uuid',
+    example:
+      '00000000-0000-0000-0000-000000000000',
   })
   @ApiBody({
     type: CreateSiteRequest,
@@ -71,8 +78,14 @@ export class SitesController {
       'Site created. Requires a platform admin token.',
   })
   @ApiResponse({
+    status: 401,
+    description:
+      'Missing or invalid Supabase access token.',
+  })
+  @ApiResponse({
     status: 403,
-    description: 'Authenticated user is not a platform admin.',
+    description:
+      'Authenticated user is not a platform admin.',
   })
   create(
     @CurrentUser()
@@ -93,16 +106,24 @@ export class SitesController {
 
   @Get()
   @ApiOperation({
-    summary: 'List sites visible in an organization',
+    summary:
+      'List sites visible in an organization',
   })
   @ApiParam({
     name: 'organizationId',
-    example: '00000000-0000-0000-0000-000000000000',
+    format: 'uuid',
+    example:
+      '00000000-0000-0000-0000-000000000000',
   })
   @ApiResponse({
     status: 200,
     description:
       'Sites visible through membership RLS.',
+  })
+  @ApiResponse({
+    status: 401,
+    description:
+      'Missing or invalid Supabase access token.',
   })
   @Header(
     'Cache-Control',
@@ -127,16 +148,30 @@ export class SitesController {
   })
   @ApiParam({
     name: 'organizationId',
-    example: '00000000-0000-0000-0000-000000000000',
+    format: 'uuid',
+    example:
+      '00000000-0000-0000-0000-000000000000',
   })
   @ApiParam({
     name: 'siteId',
-    example: '00000000-0000-0000-0000-000000000000',
+    format: 'uuid',
+    example:
+      '00000000-0000-0000-0000-000000000000',
   })
   @ApiResponse({
     status: 200,
     description:
       'Site visible through membership RLS.',
+  })
+  @ApiResponse({
+    status: 401,
+    description:
+      'Missing or invalid Supabase access token.',
+  })
+  @ApiResponse({
+    status: 404,
+    description:
+      'Site not found.',
   })
   @Header(
     'Cache-Control',
@@ -160,16 +195,21 @@ export class SitesController {
   }
 
   @Patch(':siteId')
+  @UseGuards(PlatformAdminGuard)
   @ApiOperation({
     summary: 'Update a site',
   })
   @ApiParam({
     name: 'organizationId',
-    example: '00000000-0000-0000-0000-000000000000',
+    format: 'uuid',
+    example:
+      '00000000-0000-0000-0000-000000000000',
   })
   @ApiParam({
     name: 'siteId',
-    example: '00000000-0000-0000-0000-000000000000',
+    format: 'uuid',
+    example:
+      '00000000-0000-0000-0000-000000000000',
   })
   @ApiBody({
     type: UpdateSiteRequest,
@@ -180,8 +220,19 @@ export class SitesController {
       'Site updated. Requires a platform admin token.',
   })
   @ApiResponse({
+    status: 401,
+    description:
+      'Missing or invalid Supabase access token.',
+  })
+  @ApiResponse({
     status: 403,
-    description: 'Authenticated user is not a platform admin.',
+    description:
+      'Authenticated user is not a platform admin.',
+  })
+  @ApiResponse({
+    status: 404,
+    description:
+      'Site not found.',
   })
   update(
     @CurrentUser()

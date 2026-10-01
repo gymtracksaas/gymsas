@@ -17,6 +17,9 @@ import {
 import {
   OrganizationsService,
 } from './organizations.service.js';
+import {
+  PlatformAdminGuard,
+} from '../metadata/platform-admin.guard.js';
 
 @Module({
   imports: [
@@ -30,6 +33,7 @@ import {
   providers: [
     OrganizationsService,
     OrganizationsRepository,
+    PlatformAdminGuard,
   ],
 
   exports: [

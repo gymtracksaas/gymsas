@@ -9,6 +9,15 @@ import {
   UseGuards,
 } from '@nestjs/common';
 
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiOperation,
+  ApiParam,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
+
 import type {
   AuthenticatedUser,
 } from '../auth/auth-user.js';
@@ -22,17 +31,8 @@ import {
 } from '../auth/supabase-jwt.guard.js';
 
 import {
-  OrganizationsService,
-} from './organizations.service.js';
-
-import {
-  ApiBearerAuth,
-  ApiBody,
-  ApiOperation,
-  ApiParam,
-  ApiResponse,
-  ApiTags,
-} from '@nestjs/swagger';
+  PlatformAdminGuard,
+} from '../metadata/platform-admin.guard.js';
 
 import {
   CreateOrganizationRequest,
@@ -41,6 +41,10 @@ import {
 import {
   UpdateOrganizationRequest,
 } from './dto/update-organization.dto.js';
+
+import {
+  OrganizationsService,
+} from './organizations.service.js';
 
 @ApiTags('Organizations')
 @ApiBearerAuth('access-token')
@@ -53,6 +57,7 @@ export class OrganizationsController {
   ) {}
 
   @Post()
+  @UseGuards(PlatformAdminGuard)
   @ApiOperation({
     summary: 'Create an organization',
   })
@@ -66,11 +71,13 @@ export class OrganizationsController {
   })
   @ApiResponse({
     status: 401,
-    description: 'Missing or invalid Supabase access token.',
+    description:
+      'Missing or invalid Supabase access token.',
   })
   @ApiResponse({
     status: 403,
-    description: 'Authenticated user is not a platform admin.',
+    description:
+      'Authenticated user is not a platform admin.',
   })
   create(
     @CurrentUser()
@@ -87,12 +94,18 @@ export class OrganizationsController {
 
   @Get()
   @ApiOperation({
-    summary: 'List organizations visible to the current user',
+    summary:
+      'List organizations visible to the current user',
   })
   @ApiResponse({
     status: 200,
     description:
       'Organizations visible through membership RLS.',
+  })
+  @ApiResponse({
+    status: 401,
+    description:
+      'Missing or invalid Supabase access token.',
   })
   @Header(
     'Cache-Control',
@@ -113,12 +126,24 @@ export class OrganizationsController {
   })
   @ApiParam({
     name: 'organizationId',
-    example: '00000000-0000-0000-0000-000000000000',
+    format: 'uuid',
+    example:
+      '00000000-0000-0000-0000-000000000000',
   })
   @ApiResponse({
     status: 200,
     description:
       'Organization visible through membership RLS.',
+  })
+  @ApiResponse({
+    status: 401,
+    description:
+      'Missing or invalid Supabase access token.',
+  })
+  @ApiResponse({
+    status: 404,
+    description:
+      'Organization not found.',
   })
   @Header(
     'Cache-Control',
@@ -138,12 +163,15 @@ export class OrganizationsController {
   }
 
   @Patch(':organizationId')
+  @UseGuards(PlatformAdminGuard)
   @ApiOperation({
     summary: 'Update an organization',
   })
   @ApiParam({
     name: 'organizationId',
-    example: '00000000-0000-0000-0000-000000000000',
+    format: 'uuid',
+    example:
+      '00000000-0000-0000-0000-000000000000',
   })
   @ApiBody({
     type: UpdateOrganizationRequest,
@@ -154,8 +182,19 @@ export class OrganizationsController {
       'Organization updated. Requires a platform admin token.',
   })
   @ApiResponse({
+    status: 401,
+    description:
+      'Missing or invalid Supabase access token.',
+  })
+  @ApiResponse({
     status: 403,
-    description: 'Authenticated user is not a platform admin.',
+    description:
+      'Authenticated user is not a platform admin.',
+  })
+  @ApiResponse({
+    status: 404,
+    description:
+      'Organization not found.',
   })
   update(
     @CurrentUser()
