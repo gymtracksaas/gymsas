@@ -1,0 +1,290 @@
+import { ConfigService } from '@nestjs/config';
+import { sql } from 'drizzle-orm';
+import postgres from 'postgres';
+import { readFileSync, readdirSync } from 'node:fs';
+import { DatabaseService } from '../src/database/database.service.js';
+import { MeService } from '../src/me/me.service.js';
+
+const socket = process.env.GYMTRACK_TEST_DATABASE_SOCKET;
+if (!socket?.startsWith('/tmp/gymtrack-rls.')) {
+  throw new Error(
+    'Use scripts/db/test-isolated.sh; hosted targets are forbidden',
+  );
+}
+const admin = postgres({
+  host: socket,
+  port: 55440,
+  user: 'postgres',
+  database: 'postgres',
+  max: 1,
+  onnotice: () => {},
+});
+const migrationDir = new URL('../../../supabase/migrations/', import.meta.url);
+const { inspectCatalog, verifySnapshot, verifyLocalMigrations } = await import(
+  new URL('../../../scripts/db/verify-state.mjs', import.meta.url).href
+);
+const id = (n: number) =>
+  `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const atlas = id(1),
+  rif = id(2);
+const owner = id(10),
+  manager = id(11),
+  emptyManager = id(12),
+  multi = id(13),
+  rifOwner = id(14),
+  revoked = id(15);
+let database: DatabaseService;
+let me: MeService;
+
+beforeAll(async () => {
+  await admin.unsafe(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+    CREATE SCHEMA auth; CREATE TABLE auth.users (id uuid PRIMARY KEY);
+    CREATE SCHEMA supabase_migrations; CREATE TABLE supabase_migrations.schema_migrations (version text PRIMARY KEY);`);
+  verifyLocalMigrations();
+  for (const name of readdirSync(migrationDir)
+    .filter(
+      (name) => name.endsWith('.sql') && !name.startsWith('20261001100914'),
+    )
+    .sort()) {
+    await admin.unsafe(readFileSync(new URL(name, migrationDir), 'utf8'));
+    // The first historical Supabase observation already had RLS enabled.
+    if (name.startsWith('20260928225500'))
+      await admin`ALTER TABLE public.organizations ENABLE ROW LEVEL SECURITY`;
+    await admin`INSERT INTO supabase_migrations.schema_migrations VALUES (${name.slice(0, 14)})`;
+    const state = await admin.begin('read only', inspectCatalog);
+    verifySnapshot('before', state);
+  }
+  for (const user of [owner, manager, emptyManager, multi, rifOwner, revoked]) {
+    await admin`INSERT INTO auth.users VALUES (${user})`;
+  }
+  await admin`INSERT INTO app.organizations (id,name,slug) VALUES (${atlas},'Atlas','atlas-test'),(${rif},'Rif','rif-test')`;
+  await admin`INSERT INTO app.sites(id,organization_id,name) VALUES
+    (${id(20)},${atlas},'Atlas One'),(${id(21)},${atlas},'Atlas Two'),(${id(22)},${rif},'Rif One')`;
+  await admin`INSERT INTO app.staff_memberships(id,organization_id,auth_user_id,role,revoked_at) VALUES
+    (${id(30)},${atlas},${owner},'owner',NULL), (${id(31)},${atlas},${manager},'manager',NULL),
+    (${id(32)},${atlas},${emptyManager},'manager',NULL), (${id(33)},${atlas},${multi},'manager',NULL),
+    (${id(34)},${rif},${multi},'manager',NULL), (${id(35)},${rif},${rifOwner},'owner',NULL),
+    (${id(36)},${atlas},${revoked},'manager',now())`;
+  await admin`INSERT INTO app.site_assignments(id,organization_id,staff_membership_id,site_id) VALUES
+    (${id(40)},${atlas},${id(31)},${id(20)}), (${id(41)},${atlas},${id(33)},${id(21)}),
+    (${id(42)},${rif},${id(34)},${id(22)}), (${id(43)},${atlas},${id(36)},${id(20)})`;
+  const beforeRows = await admin`SELECT jsonb_build_object(
+    'organizations', (SELECT jsonb_agg(o ORDER BY id) FROM app.organizations o),
+    'sites', (SELECT jsonb_agg(s ORDER BY id) FROM app.sites s),
+    'memberships', (SELECT jsonb_agg(m ORDER BY id) FROM app.staff_memberships m),
+    'assignments', (SELECT jsonb_agg(a ORDER BY id) FROM app.site_assignments a)) AS rows`;
+  // Prove table REVOKE also clears historical column-level grants.
+  await admin`GRANT SELECT (id) ON app.sites TO anon`;
+  await admin.unsafe(
+    readFileSync(
+      new URL('20261001100914_database_security_foundation.sql', migrationDir),
+      'utf8',
+    ),
+  );
+  await admin`INSERT INTO supabase_migrations.schema_migrations VALUES ('20261001100914')`;
+  verifySnapshot('after', await admin.begin('read only', inspectCatalog));
+  const afterRows = await admin`SELECT jsonb_build_object(
+    'organizations', (SELECT jsonb_agg(o ORDER BY id) FROM app.organizations o),
+    'sites', (SELECT jsonb_agg(s ORDER BY id) FROM app.sites s),
+    'memberships', (SELECT jsonb_agg(m ORDER BY id) FROM app.staff_memberships m),
+    'assignments', (SELECT jsonb_agg(a ORDER BY id) FROM app.site_assignments a)) AS rows`;
+  expect(afterRows[0]?.rows).toEqual(beforeRows[0]?.rows);
+  // Isolated provisioning only; no password on this disposable loopback cluster.
+  await admin`ALTER ROLE gymtrack_runtime LOGIN`;
+  const databaseUrl = `postgresql://gymtrack_runtime@127.0.0.1:55440/postgres?max=1`;
+  database = new DatabaseService(
+    new ConfigService({ DATABASE_URL: databaseUrl }),
+  );
+  me = new MeService(database);
+});
+
+afterAll(async () => {
+  if (database) await database.onModuleDestroy();
+  await admin.end();
+});
+
+it('uses the actual restricted login role and has effective RLS on every business table', async () => {
+  const roles = await database.db.execute(
+    sql`SELECT current_user, session_user`,
+  );
+  expect(roles[0]).toMatchObject({
+    current_user: 'gymtrack_runtime',
+    session_user: 'gymtrack_runtime',
+  });
+  expect(await database.checkReadiness()).toEqual({
+    connection: 'available',
+    runtimeRoleMatchesSessionUser: true,
+    runtimeRoleIsExpected: true,
+    runtimeRoleIsSuperuser: false,
+    runtimeRoleBypassesRls: false,
+    runtimeRoleOwnsBusinessTables: false,
+    organizationsRlsActive: true,
+    businessTablesRlsActive: true,
+  });
+});
+
+it('owner reads all own sites and cannot read Rif through a direct query', async () => {
+  const context = await me.getContext({ id: owner });
+  expect(context.organizations.map((org) => org.name)).toEqual(['Atlas']);
+  expect(context.organizations[0]?.sites.map((site) => site.name)).toEqual([
+    'Atlas One',
+    'Atlas Two',
+  ]);
+  await database.withIdentity(owner, async (tx) => {
+    for (const table of [
+      'organizations',
+      'sites',
+      'staff_memberships',
+      'site_assignments',
+    ]) {
+      const column = table === 'organizations' ? 'id' : 'organization_id';
+      expect(
+        await tx.execute(
+          sql`SELECT * FROM ${sql`app.${sql.identifier(table)}`} WHERE ${sql.identifier(column)} = ${rif}`,
+        ),
+      ).toHaveLength(0);
+    }
+  });
+});
+
+it('manager sees only assigned sites, and an unassigned manager retains organization context', async () => {
+  expect(
+    (await me.getContext({ id: manager })).organizations[0]?.sites.map(
+      (site) => site.name,
+    ),
+  ).toEqual(['Atlas One']);
+  expect((await me.getContext({ id: emptyManager })).organizations).toEqual([
+    { id: atlas, name: 'Atlas', role: 'manager', sites: [] },
+  ]);
+});
+
+it('direct manager queries cannot enumerate unassigned sites or other users memberships', async () => {
+  await database.withIdentity(manager, async (tx) => {
+    expect(
+      (await tx.execute(sql`SELECT id FROM app.sites`)).map((row) => row['id']),
+    ).toEqual([id(20)]);
+    expect(
+      (await tx.execute(sql`SELECT id FROM app.staff_memberships`)).map(
+        (row) => row['id'],
+      ),
+    ).toEqual([id(31)]);
+    expect(
+      (await tx.execute(sql`SELECT id FROM app.site_assignments`)).map(
+        (row) => row['id'],
+      ),
+    ).toEqual([id(40)]);
+  });
+});
+
+it('enumerates multiple organizations and returns no access for absent/revoked membership', async () => {
+  expect(
+    (await me.getContext({ id: multi })).organizations.map((org) => [
+      org.name,
+      org.sites.length,
+    ]),
+  ).toEqual([
+    ['Atlas', 1],
+    ['Rif', 1],
+  ]);
+  expect((await me.getContext({ id: revoked })).organizations).toEqual([]);
+  expect((await me.getContext({ id: id(999) })).organizations).toEqual([]);
+});
+
+it('missing identity denies all four tables, including after sequential requests on the same connection', async () => {
+  const pids: unknown[] = [];
+  for (const user of [owner, rifOwner]) {
+    await database.withIdentity(user, async (tx) => {
+      pids.push(
+        (await tx.execute(sql`SELECT pg_backend_pid() AS pid`))[0]?.['pid'],
+      );
+      expect(
+        (await tx.execute(sql`SELECT name FROM app.organizations`))[0]?.[
+          'name'
+        ],
+      ).toBe(user === owner ? 'Atlas' : 'Rif');
+    });
+    for (const table of [
+      'organizations',
+      'sites',
+      'staff_memberships',
+      'site_assignments',
+    ]) {
+      expect(
+        await database.db.execute(
+          sql`SELECT * FROM ${sql`app.${sql.identifier(table)}`}`,
+        ),
+      ).toHaveLength(0);
+    }
+  }
+  expect(pids[0]).toBe(pids[1]);
+  await expect(
+    database.withIdentity(owner, async () => {
+      throw new Error('rollback');
+    }),
+  ).rejects.toThrow('rollback');
+  expect(
+    await database.db.execute(sql`SELECT * FROM app.organizations`),
+  ).toHaveLength(0);
+});
+
+it('runtime cannot insert, update, delete or truncate business tables or create objects', async () => {
+  for (const table of [
+    'organizations',
+    'sites',
+    'staff_memberships',
+    'site_assignments',
+  ]) {
+    const relation = sql`app.${sql.identifier(table)}`;
+    for (const query of [
+      sql`INSERT INTO ${relation} DEFAULT VALUES`,
+      sql`UPDATE ${relation} SET id = id`,
+      sql`DELETE FROM ${relation}`,
+      sql`TRUNCATE ${relation}`,
+    ]) {
+      await expect(database.db.execute(query)).rejects.toMatchObject({
+        cause: { code: '42501' },
+      });
+    }
+  }
+  await expect(
+    database.db.execute(sql`CREATE TABLE app.forbidden(id int)`),
+  ).rejects.toMatchObject({ cause: { code: '42501' } });
+});
+
+it('composite foreign keys still reject both types of cross-organization link', async () => {
+  // The provisioning identity can write; runtime is denied even valid writes.
+  for (const [membership, site] of [
+    [id(31), id(22)],
+    [id(35), id(20)],
+  ]) {
+    await expect(admin`INSERT INTO app.site_assignments(organization_id,staff_membership_id,site_id)
+      VALUES (${atlas},${membership},${site})`).rejects.toMatchObject({
+      code: '23503',
+    });
+  }
+});
+
+it('revoking an assignment or membership removes access on the next context read', async () => {
+  await admin`UPDATE app.site_assignments SET revoked_at=now() WHERE id=${id(40)}`;
+  expect(
+    (await me.getContext({ id: manager })).organizations[0]?.sites,
+  ).toEqual([]);
+  await admin`UPDATE app.staff_memberships SET revoked_at=now() WHERE id=${id(31)}`;
+  expect((await me.getContext({ id: manager })).organizations).toEqual([]);
+  await database.withIdentity(manager, async (tx) => {
+    expect(
+      await tx.execute(sql`SELECT * FROM app.site_assignments`),
+    ).toHaveLength(0);
+  });
+});
+
+it('readiness fails closed when any table loses FORCE RLS', async () => {
+  await admin`ALTER TABLE app.site_assignments NO FORCE ROW LEVEL SECURITY`;
+  try {
+    expect((await database.checkReadiness()).businessTablesRlsActive).toBe(
+      false,
+    );
+  } finally {
+    await admin`ALTER TABLE app.site_assignments FORCE ROW LEVEL SECURITY`;
+  }
+});

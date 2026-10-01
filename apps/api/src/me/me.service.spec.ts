@@ -2,7 +2,9 @@ import type { DatabaseService } from '../database/database.service.js';
 import { MeService } from './me.service.js';
 
 function createService(execute: ReturnType<typeof vi.fn>) {
-  const databaseService = { db: { execute } } as unknown as DatabaseService;
+  const databaseService = {
+    withIdentity: vi.fn((_id, work) => work({ execute })),
+  } as unknown as DatabaseService;
   return new MeService(databaseService);
 }
 
@@ -11,9 +13,10 @@ describe('MeService', () => {
     const execute = vi.fn().mockResolvedValue([]);
     const service = createService(execute);
 
-    await expect(
-      service.getContext({ id: 'user-1' }),
-    ).resolves.toEqual({ user: { id: 'user-1' }, organizations: [] });
+    await expect(service.getContext({ id: 'user-1' })).resolves.toEqual({
+      user: { id: 'user-1' },
+      organizations: [],
+    });
     expect(execute).toHaveBeenCalledTimes(1);
   });
 

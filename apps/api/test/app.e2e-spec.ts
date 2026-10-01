@@ -1,6 +1,8 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
+import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
+import { MeService } from '../src/me/me.service.js';
 import { AppModule } from './../src/app.module.js';
 import { DatabaseService } from './../src/database/database.service.js';
 
@@ -18,6 +20,10 @@ describe('AppController (e2e)', () => {
           runtimeRoleMatchesSessionUser: true,
           runtimeRoleBypassesRls: false,
           organizationsRlsActive: true,
+          runtimeRoleIsExpected: true,
+          runtimeRoleIsSuperuser: false,
+          runtimeRoleOwnsBusinessTables: false,
+          businessTablesRlsActive: true,
         }),
       })
       .compile();
@@ -40,6 +46,27 @@ describe('AppController (e2e)', () => {
       .expect({ status: 'ok' });
   });
 
+  it('/v1/me/context uses verified identity and remains private/no-store', async () => {
+    const identity = { id: '00000000-0000-4000-8000-000000000010' };
+    vi.spyOn(app.get(SupabaseJwtService), 'verify').mockResolvedValue(identity);
+    const context = vi
+      .spyOn(app.get(MeService), 'getContext')
+      .mockResolvedValue({ user: identity, organizations: [] });
+    await request(app.getHttpServer())
+      .get('/v1/me/context')
+      .set('Authorization', 'Bearer synthetic-test-token')
+      .query({
+        userId: 'untrusted',
+        role: 'owner',
+        organizationId: 'untrusted',
+      })
+      .expect(200)
+      .expect('Cache-Control', 'private, no-store')
+      .expect({ user: identity, organizations: [] });
+    expect(context).toHaveBeenCalledWith(identity);
+    await request(app.getHttpServer()).get('/v1/me/context').expect(401);
+  });
+
   it('/health/database reports only connection, role, and RLS checks', () => {
     return request(app.getHttpServer())
       .get('/health/database')
@@ -51,17 +78,34 @@ describe('AppController (e2e)', () => {
           runtimeRoleMatchesSessionUser: true,
           runtimeRoleBypassesRls: false,
           organizationsRlsActive: true,
+          runtimeRoleIsExpected: true,
+          runtimeRoleIsSuperuser: false,
+          runtimeRoleOwnsBusinessTables: false,
+          businessTablesRlsActive: true,
         },
       });
   });
 
-  it('/health/database (GET) reports unsafe runtime role as unavailable', async () => {
+  it.each([
+    { runtimeRoleMatchesSessionUser: false },
+    { runtimeRoleBypassesRls: true },
+    { runtimeRoleIsExpected: false },
+    { runtimeRoleIsSuperuser: true },
+    { runtimeRoleOwnsBusinessTables: true },
+    { organizationsRlsActive: false },
+    { businessTablesRlsActive: false },
+  ])('/health/database rejects unsafe readiness checks: %j', async (unsafe) => {
     const database = app.get(DatabaseService);
     vi.spyOn(database, 'checkReadiness').mockResolvedValue({
       connection: 'available',
       runtimeRoleMatchesSessionUser: true,
-      runtimeRoleBypassesRls: true,
+      runtimeRoleBypassesRls: false,
       organizationsRlsActive: true,
+      runtimeRoleIsExpected: true,
+      runtimeRoleIsSuperuser: false,
+      runtimeRoleOwnsBusinessTables: false,
+      businessTablesRlsActive: true,
+      ...unsafe,
     });
 
     await request(app.getHttpServer())
@@ -71,7 +115,7 @@ describe('AppController (e2e)', () => {
         error: 'Service Unavailable',
         message: 'Database is not ready',
         statusCode: 503,
-    });
+      });
   });
 
   it('/health/database (GET) hides database connection errors', async () => {

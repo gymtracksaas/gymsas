@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { verifyLocalMigrations, verifySnapshot } from './verify-state.mjs';
+import { verifyLocalMigrations, verifySnapshot, businessTables, expectedPolicies, expectedBusinessCatalog } from './verify-state.mjs';
 import { redactOutput } from './run-cli.mjs';
 import { verifyMigrationTarget } from './assert-target.mjs';
 
@@ -138,13 +138,20 @@ test('CLI output redacts connection strings and encoded/decoded passwords', () =
   assert.ok(!output.includes('synthetic')); assert.ok(!output.includes('other:secret'));
 });
 
-const before = { history: [{ version: '20260928225500' }], tables: [{ schema: 'public', owner: 'postgres', rls: true, force_rls: false }], privateSchema: false, policies: [], broadGrants: [], effectiveGrants: [] };
+const before = { history: [{ version: '20260928225500' }], tables: [{ schema: 'public', owner: 'postgres', rls: true, force_rls: false }], privateSchema: false, policies: [], broadGrants: [], effectiveGrants: [], runtimeRoles: [] };
 // Intermediate security-only state: organizations still live in app_private.
 // The app_private schema itself persists after Wave 1 (the migration moves
 // the table out but never drops the schema), so privateSchema stays true
 // in the final fixture too — only the table row decides canonical location.
 const securityOnly = { ...before, history: [...before.history, { version: '20260929120000' }], tables: [{ ...before.tables[0], schema: 'app_private', force_rls: true }], privateSchema: true, effectiveGrants: ['anon', 'authenticated', 'service_role'].map(rolname => ({ rolname, allowed: false })) };
-const after = { ...before, history: [...before.history, { version: '20260929120000' }, { version: '20260930120000' }], tables: [{ ...before.tables[0], schema: 'app', force_rls: true }], privateSchema: true, effectiveGrants: ['anon', 'authenticated', 'service_role'].map(rolname => ({ rolname, allowed: false })) };
+const foundation = { ...before, history: [...before.history, { version: '20260929120000' }, { version: '20260930120000' }], tables: [{ ...before.tables[0], schema: 'app', force_rls: true }], privateSchema: true, effectiveGrants: ['anon', 'authenticated', 'service_role'].map(rolname => ({ rolname, allowed: false })), businessTables: businessTables.map(name => ({ name, schema: 'app', owner: 'postgres', rls: name === 'organizations', force_rls: name === 'organizations' })), invalidConstraints: [], invalidIndexes: [], businessCatalog: expectedBusinessCatalog };
+const after = { ...foundation, history: [...foundation.history, { version: '20261001100914' }],
+  policies: expectedPolicies, businessTables: businessTables.map(name => ({ name, schema: 'app', owner: 'postgres', rls: true, force_rls: true })),
+  runtimeRoles: [{ rolname: 'gymtrack_runtime', rolsuper: false, rolbypassrls: false, rolcreatedb: false, rolcreaterole: false, rolreplication: false, rolinherit: false }],
+  roleMemberships: [], runtimeSchemaUsage: true, runtimeSchemaCreate: false, runtimePrivateUsage: false, runtimePrivateCreate: false,
+  runtimeGrants: businessTables.map(name => ({ name, select: true, writes: false })), extraRuntimeGrants: [], privateGrants: [], dataApiExposure: [], broadBusinessGrants: [],
+  businessEffectiveGrants: ['anon', 'authenticated', 'service_role'].flatMap(rolname => businessTables.map(name => ({ rolname, name, allowed: false }))),
+};
 
 test('organization location follows the three-state migration history', () => {
   const state1 = verifySnapshot('before', before);
@@ -155,6 +162,8 @@ test('organization location follows the three-state migration history', () => {
   assert.equal(state2.location, 'app_private.organizations');
   assert.equal(state2.securityApplied, true);
   assert.equal(state2.authFoundationApplied, false);
+  assert.equal(verifySnapshot('before', foundation).runtimeApplied, false);
+  assert.throws(() => verifySnapshot('after', foundation));
   const state3 = verifySnapshot('after', after);
   assert.equal(state3.location, 'app.organizations');
   assert.equal(state3.securityApplied, true);
@@ -180,4 +189,24 @@ test('reviewed migration bytes/order and live before/after proofs fail closed on
   for (const state of [before, { ...after, broadGrants: [{}] }, { ...after, effectiveGrants: [{ allowed: true }] },
     { ...after, policies: [{}] }, { ...after, history: [...after.history, { version: 'unexpected' }] },
     { ...after, tables: [{ ...after.tables[0], force_rls: false }] }]) assert.throws(() => verifySnapshot('after', state));
+});
+
+
+test('runtime catalog rejects role, grants, policy, RLS, Data API and integrity drift', () => {
+  for (const patch of [
+    { runtimeRoles: [{ ...after.runtimeRoles[0], rolsuper: true }] },
+    { runtimeRoles: [{ ...after.runtimeRoles[0], rolbypassrls: true }] },
+    { roleMemberships: [{}] }, { runtimeSchemaCreate: true }, { runtimePrivateUsage: true },
+    { runtimeGrants: after.runtimeGrants.map(row => ({ ...row, writes: true })) },
+    { extraRuntimeGrants: [{}] }, { privateGrants: [{}] }, { dataApiExposure: [{}] },
+    { broadBusinessGrants: [{}] }, { businessEffectiveGrants: [] },
+    { policies: expectedPolicies.map(row => ({ ...row, qual: 'true' })) },
+    { policies: expectedPolicies.map(row => ({ ...row, roles: ['public'] })) },
+    { policies: expectedPolicies.map(row => ({ ...row, cmd: 'ALL' })) },
+    { businessTables: after.businessTables.map(row => ({ ...row, rls: false })) },
+    { invalidConstraints: [{}] }, { invalidIndexes: [{}] },
+    { businessCatalog: { ...expectedBusinessCatalog, constraints: [] } },
+    { businessCatalog: { ...expectedBusinessCatalog, indexes: [] } },
+    { businessCatalog: { ...expectedBusinessCatalog, columns: [] } },
+  ]) assert.throws(() => verifySnapshot('after', { ...after, ...patch }));
 });
