@@ -208,10 +208,49 @@ const after = { ...foundation, history: [...foundation.history, { version: '2026
     admin_option: true, inherit_option: false, set_option: false }], runtimeSchemaUsage: true, runtimeSchemaCreate: false, runtimePrivateUsage: false, runtimePrivateCreate: false,
   runtimeGrants: businessTables.map(name => ({ name, select: true, writes: ['organizations', 'sites'].includes(name) })), extraRuntimeGrants: [], privateGrants: [], dataApiExposure: [], broadBusinessGrants: [],
   businessEffectiveGrants: ['anon', 'authenticated', 'service_role'].flatMap(rolname => businessTables.map(name => ({ rolname, name, allowed: false }))),
+privateTables: [
+  {
+    name: 'audit_events',
+    owner: 'gymtrack_migrator',
+    rls: true,
+    force_rls: true,
+  },
+  {
+    name: 'platform_admins',
+    owner: 'gymtrack_migrator',
+    rls: true,
+    force_rls: true,
+  },
+  {
+    name: 'staff_invitations',
+    owner: 'gymtrack_migrator',
+    rls: true,
+    force_rls: true,
+  },
+],
 };
-const withDevAdmin = state => ({ ...state, adminCatalog: { ...state.adminCatalog,
-  table: state.adminCatalog.table.map(row => ({ ...row, owner: 'postgres' })) } });
+const withDevAdmin = state => ({
+  ...state,
 
+  adminCatalog: {
+    ...state.adminCatalog,
+    table:
+      state.adminCatalog.table.map(
+        row => ({
+          ...row,
+          owner: 'postgres',
+        }),
+      ),
+  },
+
+  privateTables:
+    state.privateTables.map(
+      row => ({
+        ...row,
+        owner: 'postgres',
+      }),
+    ),
+});
 test('organization location follows the three-state migration history', () => {
   const state1 = verifyFixtureSnapshot('before', before);
   assert.equal(state1.location, 'public.organizations');

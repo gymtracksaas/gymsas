@@ -39,7 +39,7 @@ const approved = {
   '20260930120000_auth_access_foundation.sql': 'db17971535a750e0a1afb7502dfea2b36701dda52101a0e034d449ce15eb5069',
   // Proposed reviewed range: activation remains gated by MR approval.
   '20261001100914_database_security_foundation.sql': '481ea3d159b4fe843dc13e38e5237ebac036c02a16780792b4b30262a1786d72',
-  '20261001134401_admin_metadata_crud.sql': '475dfd51628cbc3f7fefd78e531e20cba3ab697fe733e44eb1d59e32762a3b34',
+  '20261001134401_admin_metadata_crud.sql': 'bdc271236d604b2cf3e278ad716614f1125e106b0f7209d6928096d02a420198',
 };
 const versions = Object.keys(approved).map(name => name.slice(0, 14));
 
@@ -99,6 +99,30 @@ export function verifySnapshot(phase, state, creatorContract = 'dev') {
     assert.deepEqual(contextPolicies.map(policy => ({ ...policy, qual: policy.qual.replace(/\s+/g, ' ').trim() })), expectedPolicies);
     const adminPolicies = state.policies.filter(policy => !policy.policyname.startsWith('context_'));
     if (adminApplied) {
+      assert.deepEqual(
+  state.privateTables.map(row => ({
+    name: row.name,
+    rls: row.rls,
+    force_rls: row.force_rls,
+  })),
+  [
+    {
+      name: 'audit_events',
+      rls: true,
+      force_rls: true,
+    },
+    {
+      name: 'platform_admins',
+      rls: true,
+      force_rls: true,
+    },
+    {
+      name: 'staff_invitations',
+      rls: true,
+      force_rls: true,
+    },
+  ],
+);
       assert.deepEqual(adminPolicies.map(policy => [policy.tablename, policy.policyname, policy.roles, policy.cmd]), [
         ['organizations', 'admin_organizations_insert', ['gymtrack_runtime'], 'INSERT'],
         ['organizations', 'admin_organizations_select', ['gymtrack_runtime'], 'SELECT'],
@@ -393,8 +417,26 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
           AND EXISTS (SELECT 1 FROM unnest(string_to_array(split_part(config,'=',2),',')) name
             WHERE trim(name) IN ('app','app_private','private'))`;
       }
+          const privateTables = await tx`
+      SELECT
+        c.relname AS name,
+        pg_get_userbyid(c.relowner) AS owner,
+        c.relrowsecurity AS rls,
+        c.relforcerowsecurity AS force_rls
+      FROM pg_class c
+      JOIN pg_namespace n
+        ON n.oid = c.relnamespace
+      WHERE n.nspname = 'private'
+        AND c.relname IN (
+          'audit_events',
+          'platform_admins',
+          'staff_invitations'
+        )
+        AND c.relkind = 'r'
+      ORDER BY c.relname
+    `;
       return { history, tables, privateSchema: schema.present, policies, broadGrants, effectiveGrants,
-        businessTables: businessTableRows, invalidConstraints, invalidIndexes, runtimeRoles, migrationCreator, businessCatalog, ...extras };
+        businessTables: businessTableRows, invalidConstraints, invalidIndexes, runtimeRoles, migrationCreator, businessCatalog, privateTables, ...extras };
 }
 
 async function inspect() {

@@ -16,56 +16,36 @@ export class AppController {
     return { status: 'ok' };
   }
 
-  @Get('health/database')
+ @Get('health/database')
 async databaseHealth() {
+  let checks;
+
   try {
-    const checks =
+    checks =
       await this.databaseService.checkReadiness();
-
-    console.log(
-      'DATABASE READINESS CHECKS:',
-      checks,
-    );
-
-    if (
-      checks.runtimeRoleIsExpected !== true ||
-      checks.runtimeRoleIsSuperuser !== false ||
-      checks.runtimeRoleOwnsBusinessTables !== false ||
-      checks.businessTablesRlsActive !== true ||
-      checks.runtimeRoleMatchesSessionUser !== true ||
-      checks.runtimeRoleBypassesRls !== false ||
-      checks.organizationsRlsActive !== true
-    ) {
-      console.error(
-        'DATABASE NOT READY:',
-        checks,
-      );
-
-      throw new ServiceUnavailableException(
-        'Database is not ready',
-      );
-    }
-
-    return {
-      status: 'ok',
-      checks,
-    };
-  } catch (error) {
-    console.error(
-      'DATABASE HEALTH ERROR:',
-      error,
-    );
-
-    if (
-      error instanceof
-      ServiceUnavailableException
-    ) {
-      throw error;
-    }
-
+  } catch {
     throw new ServiceUnavailableException(
       'Database is not ready',
     );
   }
+
+  if (
+    checks.runtimeRoleIsExpected !== true ||
+    checks.runtimeRoleMatchesSessionUser !== true ||
+    checks.runtimeRoleIsSuperuser !== false ||
+    checks.runtimeRoleBypassesRls !== false ||
+    checks.runtimeRoleOwnsBusinessTables !== false ||
+    checks.organizationsRlsActive !== true ||
+    checks.businessTablesRlsActive !== true
+  ) {
+    throw new ServiceUnavailableException(
+      'Database is not ready',
+    );
+  }
+
+  return {
+    status: 'ok',
+    checks,
+  };
 }
 }
