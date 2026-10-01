@@ -1,205 +1,247 @@
 import {
   BadRequestException,
   ConflictException,
-  Injectable,
   NotFoundException,
 } from '@nestjs/common';
-
 import {
-  DatabaseService,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
+
+import type {
+  DatabaseTransaction,
 } from '../database/database.service.js';
 
 import {
-  safeDatabaseError,
-  uuidInput,
-} from '../metadata/input.js';
+  OrganizationsService,
+} from './organizations.service.js';
 
-import {
-  parseCreateOrganization,
-} from './dto/create-organization.dto.js';
+describe('OrganizationsService', () => {
+  const tx = {} as DatabaseTransaction;
 
-import {
-  parseUpdateOrganization,
-} from './dto/update-organization.dto.js';
+  const database = {
+    withIdentity: vi.fn(),
+    withIdentityWrite: vi.fn(),
+  };
 
-import {
-  OrganizationsRepository,
-} from './organizations.repository.js';
+  const repository = {
+    create: vi.fn(),
+    findAll: vi.fn(),
+    findById: vi.fn(),
+    slugExists: vi.fn(),
+    update: vi.fn(),
+  };
 
-@Injectable()
-export class OrganizationsService {
-  constructor(
-    private readonly database:
-      DatabaseService,
+  let service: OrganizationsService;
 
-    private readonly repository:
-      OrganizationsRepository,
-  ) {}
+  beforeEach(() => {
+    vi.clearAllMocks();
 
-  async create(
-    userId: string,
-    body: unknown,
-  ) {
-    const input =
-      parseCreateOrganization(body);
+    database.withIdentity.mockImplementation(
+      async (
+        _userId: string,
+        work: (transaction: DatabaseTransaction) => Promise<unknown>,
+      ) => work(tx),
+    );
 
-    input.slug =
-      input.slug.toLowerCase();
+    database.withIdentityWrite.mockImplementation(
+      async (
+        _userId: string,
+        work: (transaction: DatabaseTransaction) => Promise<unknown>,
+      ) => work(tx),
+    );
 
-    if (
-      !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(
-        input.slug,
-      )
-    ) {
-      throw new BadRequestException(
-        'Invalid slug',
-      );
-    }
+    service = new OrganizationsService(
+      database as never,
+      repository as never,
+    );
+  });
 
-    try {
-      return await this.database
-        .withIdentityWrite(
-          userId,
-          async (tx) => {
-            const exists =
-              await this.repository
-                .slugExists(
-                  tx,
-                  input.slug,
-                );
+  it('creates an organization', async () => {
+    repository.slugExists.mockResolvedValue(false);
 
-            if (exists) {
-              throw new ConflictException(
-                'Organization slug already exists',
-              );
-            }
+    repository.create.mockResolvedValue({
+      id: '11111111-1111-4111-8111-111111111111',
+      name: 'Gym Test',
+      slug: 'gym-test',
+      currency: 'MAD',
+      timezone: 'Africa/Casablanca',
+    });
 
-            return this.repository.create(
-              tx,
-              input,
-            );
-          },
-        );
-    } catch (error) {
-      if (
-        postgresErrorCode(error) ===
-        '23505'
-      ) {
-        throw new ConflictException(
-          'Organization slug already exists',
-        );
-      }
+    const result = await service.create(
+      '22222222-2222-4222-8222-222222222222',
+      {
+        name: 'Gym Test',
+        slug: 'gym-test',
+      },
+    );
 
-      safeDatabaseError(error);
-    }
-  }
+    expect(
+      repository.slugExists,
+    ).toHaveBeenCalledWith(
+      tx,
+      'gym-test',
+    );
 
-  async findAll(
-    userId: string,
-  ) {
-    try {
-      return await this.database
-        .withIdentity(
-          userId,
-          (tx) =>
-            this.repository.findAll(tx),
-        );
-    } catch (error) {
-      safeDatabaseError(error);
-    }
-  }
+    expect(
+      repository.create,
+    ).toHaveBeenCalled();
 
-  async findById(
-    userId: string,
-    id: string,
-  ) {
-    uuidInput(id);
+    expect(result).toMatchObject({
+      name: 'Gym Test',
+      slug: 'gym-test',
+    });
+  });
 
-    try {
-      return await this.database
-        .withIdentity(
-          userId,
-          async (tx) => {
-            const organization =
-              await this.repository
-                .findById(
-                  tx,
-                  id,
-                );
+  it('normalizes slug to lowercase', async () => {
+    repository.slugExists.mockResolvedValue(false);
+    repository.create.mockImplementation(
+      async (
+        _tx: DatabaseTransaction,
+        input: { slug: string },
+      ) => input,
+    );
 
-            if (!organization) {
-              throw new NotFoundException(
-                'Organization not found',
-              );
-            }
+    const result = await service.create(
+      '22222222-2222-4222-8222-222222222222',
+      {
+        name: 'Gym Test',
+        slug: 'GYM-TEST',
+      },
+    );
 
-            return organization;
-          },
-        );
-    } catch (error) {
-      safeDatabaseError(error);
-    }
-  }
+    expect(result).toMatchObject({
+      slug: 'gym-test',
+    });
+  });
 
-  async update(
-    userId: string,
-    id: string,
-    body: unknown,
-  ) {
-    uuidInput(id);
+  it('rejects an invalid slug', async () => {
+    await expect(
+      service.create(
+        '22222222-2222-4222-8222-222222222222',
+        {
+          name: 'Gym Test',
+          slug: 'gym test!',
+        },
+      ),
+    ).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+  });
 
-    const input =
-      parseUpdateOrganization(body);
+  it('rejects a duplicate slug', async () => {
+    repository.slugExists.mockResolvedValue(true);
 
-    try {
-      return await this.database
-        .withIdentityWrite(
-          userId,
-          async (tx) => {
-            const organization =
-              await this.repository
-                .update(
-                  tx,
-                  id,
-                  input,
-                );
+    await expect(
+      service.create(
+        '22222222-2222-4222-8222-222222222222',
+        {
+          name: 'Gym Test',
+          slug: 'gym-test',
+        },
+      ),
+    ).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+  });
 
-            if (!organization) {
-              throw new NotFoundException(
-                'Organization not found',
-              );
-            }
+  it('returns organizations visible to the current user', async () => {
+    repository.findAll.mockResolvedValue([
+      {
+        id: '11111111-1111-4111-8111-111111111111',
+        name: 'Gym Test',
+      },
+    ]);
 
-            return organization;
-          },
-        );
-    } catch (error) {
-      safeDatabaseError(error);
-    }
-  }
-}
+    const result = await service.findAll(
+      '22222222-2222-4222-8222-222222222222',
+    );
 
-function postgresErrorCode(
-  error: unknown,
-): string | undefined {
-  if (
-    !error ||
-    typeof error !== 'object'
-  ) {
-    return undefined;
-  }
+    expect(result).toHaveLength(1);
 
-  const record =
-    error as {
-      code?: string;
+    expect(
+      repository.findAll,
+    ).toHaveBeenCalledWith(tx);
+  });
 
-      cause?: {
-        code?: string;
-      };
+  it('returns an organization by id', async () => {
+    const organization = {
+      id: '11111111-1111-4111-8111-111111111111',
+      name: 'Gym Test',
     };
 
-  return (
-    record.code ??
-    record.cause?.code
-  );
-}
+    repository.findById.mockResolvedValue(
+      organization,
+    );
+
+    const result = await service.findById(
+      '22222222-2222-4222-8222-222222222222',
+      organization.id,
+    );
+
+    expect(result).toEqual(
+      organization,
+    );
+  });
+
+  it('returns 404 when organization does not exist', async () => {
+    repository.findById.mockResolvedValue(
+      undefined,
+    );
+
+    await expect(
+      service.findById(
+        '22222222-2222-4222-8222-222222222222',
+        '11111111-1111-4111-8111-111111111111',
+      ),
+    ).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
+
+  it('updates allowed organization metadata', async () => {
+    repository.update.mockResolvedValue({
+      id: '11111111-1111-4111-8111-111111111111',
+      name: 'Updated Gym',
+    });
+
+    const result = await service.update(
+      '22222222-2222-4222-8222-222222222222',
+      '11111111-1111-4111-8111-111111111111',
+      {
+        name: 'Updated Gym',
+      },
+    );
+
+    expect(result).toMatchObject({
+      name: 'Updated Gym',
+    });
+
+    expect(
+      repository.update,
+    ).toHaveBeenCalledWith(
+      tx,
+      '11111111-1111-4111-8111-111111111111',
+      {
+        name: 'Updated Gym',
+      },
+    );
+  });
+
+  it('rejects slug modification', async () => {
+    await expect(
+      service.update(
+        '22222222-2222-4222-8222-222222222222',
+        '11111111-1111-4111-8111-111111111111',
+        {
+          slug: 'new-slug',
+        },
+      ),
+    ).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+  });
+});

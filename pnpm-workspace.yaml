@@ -2,6 +2,7 @@ packages:
   - "apps/*"
 
 allowBuilds:
+  '@scarf/scarf': true
   esbuild: false
   sharp: false
   unrs-resolver: false

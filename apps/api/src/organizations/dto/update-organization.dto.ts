@@ -3,6 +3,10 @@ import {
 } from '@nestjs/common';
 
 import {
+  ApiPropertyOptional,
+} from '@nestjs/swagger';
+
+import {
   nullableStringInput,
   objectInput,
   stringInput,
@@ -15,6 +19,40 @@ export type UpdateOrganizationDto = {
   currency?: string;
   timezone?: string;
 };
+
+export class UpdateOrganizationRequest {
+  @ApiPropertyOptional({
+    example: 'Gymtrack DEV Test Gym',
+    maxLength: 150,
+  })
+  name?: string;
+
+  @ApiPropertyOptional({
+    example: '+212600000000',
+    maxLength: 30,
+    nullable: true,
+  })
+  phone?: string | null;
+
+  @ApiPropertyOptional({
+    example: 'owner@example.com',
+    maxLength: 255,
+    nullable: true,
+  })
+  email?: string | null;
+
+  @ApiPropertyOptional({
+    example: 'MAD',
+    maxLength: 3,
+  })
+  currency?: string;
+
+  @ApiPropertyOptional({
+    example: 'Africa/Casablanca',
+    maxLength: 50,
+  })
+  timezone?: string;
+}
 
 export function parseUpdateOrganization(
   value: unknown,

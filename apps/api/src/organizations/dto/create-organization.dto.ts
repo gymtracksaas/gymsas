@@ -3,6 +3,11 @@ import {
 } from '@nestjs/common';
 
 import {
+  ApiProperty,
+  ApiPropertyOptional,
+} from '@nestjs/swagger';
+
+import {
   nullableStringInput,
   objectInput,
   stringInput,
@@ -16,6 +21,46 @@ export type CreateOrganizationDto = {
   currency?: string;
   timezone?: string;
 };
+
+export class CreateOrganizationRequest {
+  @ApiProperty({
+    example: 'Gymtrack DEV Test Gym',
+    maxLength: 150,
+  })
+  name!: string;
+
+  @ApiProperty({
+    example: 'gymtrack-dev-test-gym',
+    maxLength: 100,
+  })
+  slug!: string;
+
+  @ApiPropertyOptional({
+    example: '+212600000000',
+    maxLength: 30,
+    nullable: true,
+  })
+  phone?: string | null;
+
+  @ApiPropertyOptional({
+    example: 'owner@example.com',
+    maxLength: 255,
+    nullable: true,
+  })
+  email?: string | null;
+
+  @ApiPropertyOptional({
+    example: 'MAD',
+    maxLength: 3,
+  })
+  currency?: string;
+
+  @ApiPropertyOptional({
+    example: 'Africa/Casablanca',
+    maxLength: 50,
+  })
+  timezone?: string;
+}
 
 export function parseCreateOrganization(
   value: unknown,
@@ -92,7 +137,7 @@ export function parseCreateOrganization(
 
   if (
     timezone &&
-    !/^[A-Za-z_]+(?:\/[A-Za-z0-9_+\-]+)+$/.test(
+      !/^[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+)+$/.test(
       timezone,
     )
   ) {

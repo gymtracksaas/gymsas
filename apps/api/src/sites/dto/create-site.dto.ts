@@ -1,4 +1,9 @@
 import {
+  ApiProperty,
+  ApiPropertyOptional,
+} from '@nestjs/swagger';
+
+import {
   objectInput,
   stringInput,
 } from '../../metadata/input.js';
@@ -7,6 +12,20 @@ export type CreateSiteDto = {
   name: string;
   timezone?: string;
 };
+
+export class CreateSiteRequest {
+  @ApiProperty({
+    example: 'Main DEV Site',
+    maxLength: 150,
+  })
+  name!: string;
+
+  @ApiPropertyOptional({
+    example: 'Africa/Casablanca',
+    maxLength: 50,
+  })
+  timezone?: string;
+}
 
 export function parseCreateSite(
   value: unknown,

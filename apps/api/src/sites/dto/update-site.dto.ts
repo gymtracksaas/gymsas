@@ -3,6 +3,10 @@ import {
 } from '@nestjs/common';
 
 import {
+  ApiPropertyOptional,
+} from '@nestjs/swagger';
+
+import {
   objectInput,
   stringInput,
 } from '../../metadata/input.js';
@@ -11,6 +15,20 @@ export type UpdateSiteDto = {
   name?: string;
   timezone?: string;
 };
+
+export class UpdateSiteRequest {
+  @ApiPropertyOptional({
+    example: 'Main DEV Site',
+    maxLength: 150,
+  })
+  name?: string;
+
+  @ApiPropertyOptional({
+    example: 'Africa/Casablanca',
+    maxLength: 50,
+  })
+  timezone?: string;
+}
 
 export function parseUpdateSite(
   value: unknown,

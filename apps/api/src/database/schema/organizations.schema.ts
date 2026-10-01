@@ -7,6 +7,15 @@ import {
 
 const app = pgSchema('app');
 
+export const organizationStatuses = [
+  'provisioning',
+  'active',
+  'suspended',
+] as const;
+
+export type OrganizationStatus =
+  (typeof organizationStatuses)[number];
+
 export const organizations = app.table(
   'organizations',
   {
@@ -43,6 +52,13 @@ export const organizations = app.table(
     })
       .notNull()
       .default('Africa/Casablanca'),
+
+    status: varchar('status', {
+      length: 20,
+    })
+      .$type<OrganizationStatus>()
+      .notNull()
+      .default('provisioning'),
 
     createdAt: timestamp('created_at', {
       withTimezone: true,

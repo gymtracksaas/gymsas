@@ -25,6 +25,25 @@ import {
   OrganizationsService,
 } from './organizations.service.js';
 
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiOperation,
+  ApiParam,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
+
+import {
+  CreateOrganizationRequest,
+} from './dto/create-organization.dto.js';
+
+import {
+  UpdateOrganizationRequest,
+} from './dto/update-organization.dto.js';
+
+@ApiTags('Organizations')
+@ApiBearerAuth('access-token')
 @Controller('organizations')
 @UseGuards(SupabaseJwtGuard)
 export class OrganizationsController {
@@ -34,6 +53,25 @@ export class OrganizationsController {
   ) {}
 
   @Post()
+  @ApiOperation({
+    summary: 'Create an organization',
+  })
+  @ApiBody({
+    type: CreateOrganizationRequest,
+  })
+  @ApiResponse({
+    status: 201,
+    description:
+      'Organization created. Requires a platform admin token.',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Missing or invalid Supabase access token.',
+  })
+  @ApiResponse({
+    status: 403,
+    description: 'Authenticated user is not a platform admin.',
+  })
   create(
     @CurrentUser()
     user: AuthenticatedUser,
@@ -48,6 +86,14 @@ export class OrganizationsController {
   }
 
   @Get()
+  @ApiOperation({
+    summary: 'List organizations visible to the current user',
+  })
+  @ApiResponse({
+    status: 200,
+    description:
+      'Organizations visible through membership RLS.',
+  })
   @Header(
     'Cache-Control',
     'private, no-store',
@@ -62,6 +108,18 @@ export class OrganizationsController {
   }
 
   @Get(':organizationId')
+  @ApiOperation({
+    summary: 'Get one organization',
+  })
+  @ApiParam({
+    name: 'organizationId',
+    example: '00000000-0000-0000-0000-000000000000',
+  })
+  @ApiResponse({
+    status: 200,
+    description:
+      'Organization visible through membership RLS.',
+  })
   @Header(
     'Cache-Control',
     'private, no-store',
@@ -80,6 +138,25 @@ export class OrganizationsController {
   }
 
   @Patch(':organizationId')
+  @ApiOperation({
+    summary: 'Update an organization',
+  })
+  @ApiParam({
+    name: 'organizationId',
+    example: '00000000-0000-0000-0000-000000000000',
+  })
+  @ApiBody({
+    type: UpdateOrganizationRequest,
+  })
+  @ApiResponse({
+    status: 200,
+    description:
+      'Organization updated. Requires a platform admin token.',
+  })
+  @ApiResponse({
+    status: 403,
+    description: 'Authenticated user is not a platform admin.',
+  })
   update(
     @CurrentUser()
     user: AuthenticatedUser,
