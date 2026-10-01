@@ -4,6 +4,10 @@ import postgres from 'postgres';
 import { readFileSync, readdirSync } from 'node:fs';
 import { DatabaseService } from '../src/database/database.service.js';
 import { MeService } from '../src/me/me.service.js';
+import { OrganizationsRepository } from '../src/organizations/organizations.repository.js';
+import { OrganizationsService } from '../src/organizations/organizations.service.js';
+import { SitesRepository } from '../src/sites/sites.repository.js';
+import { SitesService } from '../src/sites/sites.service.js';
 
 const socket = process.env.GYMTRACK_TEST_DATABASE_SOCKET;
 if (!socket?.startsWith('/tmp/gymtrack-rls.')) {
@@ -34,6 +38,7 @@ const owner = id(10),
   multi = id(13),
   rifOwner = id(14),
   revoked = id(15);
+const platformOperator = id(16);
 let database: DatabaseService;
 let me: MeService;
 let migrationClient: ReturnType<typeof postgres>;
@@ -49,7 +54,8 @@ beforeAll(async () => {
   verifyLocalMigrations();
   for (const name of readdirSync(migrationDir)
     .filter(
-      (name) => name.endsWith('.sql') && !name.startsWith('20261001100914'),
+      (name) => name.endsWith('.sql') && !name.startsWith('20261001100914')
+        && !name.startsWith('20261001134401'),
     )
     .sort()) {
     await admin.unsafe(readFileSync(new URL(name, migrationDir), 'utf8'));
@@ -113,6 +119,18 @@ beforeAll(async () => {
     ALTER SCHEMA app OWNER TO postgres; ALTER SCHEMA app_private OWNER TO postgres;`);
   await admin`GRANT USAGE ON SCHEMA app, app_private TO gymtrack_migrator`;
   await admin`INSERT INTO supabase_migrations.schema_migrations VALUES ('20261001100914')`;
+  await admin`GRANT REFERENCES ON auth.users TO gymtrack_migrator`;
+  await admin`ALTER SCHEMA app OWNER TO gymtrack_migrator`;
+  await admin.unsafe(`ALTER TABLE app.organizations OWNER TO gymtrack_migrator;
+    ALTER TABLE app.sites OWNER TO gymtrack_migrator;`);
+  await migrationClient.unsafe(readFileSync(
+    new URL('20261001134401_admin_metadata_crud.sql', migrationDir), 'utf8'));
+  await admin.unsafe(`ALTER TABLE app.organizations OWNER TO postgres;
+    ALTER TABLE app.sites OWNER TO postgres;
+    ALTER SCHEMA app OWNER TO postgres;`);
+  await admin`INSERT INTO supabase_migrations.schema_migrations VALUES ('20261001134401')`;
+  const statuses = await admin`SELECT status FROM app.organizations ORDER BY id`;
+  expect(statuses.map(row => row.status)).toEqual(['active', 'active']);
   const readCatalog = () => migrationClient.begin('read only', (tx) => inspectCatalog(tx, pg16CreatorFixture));
   const verifyAppliedCatalog = async () =>
     verifySnapshot('after', await readCatalog(), pg16CreatorFixture);
@@ -129,7 +147,10 @@ beforeAll(async () => {
     'sites', (SELECT jsonb_agg(s ORDER BY id) FROM app.sites s),
     'memberships', (SELECT jsonb_agg(m ORDER BY id) FROM app.staff_memberships m),
     'assignments', (SELECT jsonb_agg(a ORDER BY id) FROM app.site_assignments a)) AS rows`;
-  expect(afterRows[0]?.rows).toEqual(beforeRows[0]?.rows);
+  expect({ ...afterRows[0]?.rows, organizations: afterRows[0]?.rows?.organizations?.map((row: Record<string, unknown>) => {
+    const { status: _status, ...original } = row;
+    return original;
+  }) }).toEqual(beforeRows[0]?.rows);
   // Isolated provisioning only; no password on this disposable loopback cluster.
   await admin`ALTER ROLE gymtrack_runtime LOGIN`;
   const databaseUrl = `postgresql://gymtrack_runtime@127.0.0.1:55440/postgres?max=1`;
@@ -137,6 +158,8 @@ beforeAll(async () => {
     new ConfigService({ DATABASE_URL: databaseUrl }),
   );
   me = new MeService(database);
+  await admin`INSERT INTO auth.users(id) VALUES (${platformOperator})`;
+  await admin`INSERT INTO private.platform_admins(auth_user_id) VALUES (${platformOperator})`;
 });
 
 afterAll(async () => {
@@ -269,7 +292,13 @@ it('missing identity denies all four tables, including after sequential requests
   ).toHaveLength(0);
 });
 
-it('runtime cannot insert, update, delete or truncate business tables or create objects', async () => {
+it('runtime denies writes without live admin eligibility and never permits delete or schema creation', async () => {
+  await expect(database.withIdentityWrite(owner, tx => tx.execute(sql`
+    INSERT INTO app.organizations(name, slug) VALUES ('Unauthorized', 'unauthorized')
+  `))).rejects.toBeDefined();
+  await expect(database.withIdentityWrite(owner, tx => tx.execute(sql`
+    UPDATE app.organizations SET name='Unauthorized' WHERE id=${atlas}
+  `))).rejects.toBeDefined();
   for (const table of [
     'organizations',
     'sites',
@@ -277,12 +306,7 @@ it('runtime cannot insert, update, delete or truncate business tables or create 
     'site_assignments',
   ]) {
     const relation = sql`app.${sql.identifier(table)}`;
-    for (const query of [
-      sql`INSERT INTO ${relation} DEFAULT VALUES`,
-      sql`UPDATE ${relation} SET id = id`,
-      sql`DELETE FROM ${relation}`,
-      sql`TRUNCATE ${relation}`,
-    ]) {
+    for (const query of [sql`DELETE FROM ${relation}`, sql`TRUNCATE ${relation}`]) {
       await expect(database.db.execute(query)).rejects.toMatchObject({
         cause: { code: '42501' },
       });
@@ -291,6 +315,24 @@ it('runtime cannot insert, update, delete or truncate business tables or create 
   await expect(
     database.db.execute(sql`CREATE TABLE app.forbidden(id int)`),
   ).rejects.toMatchObject({ cause: { code: '42501' } });
+});
+
+it('admin metadata writes use the restricted role and remain invisible to unrelated staff', async () => {
+  const organizations = new OrganizationsService(database, new OrganizationsRepository());
+  const sites = new SitesService(database, new OrganizationsRepository(), new SitesRepository());
+  const created = await organizations.create(platformOperator, { name: 'New Gym', slug: 'new-gym' });
+  expect(created?.status).toBe('provisioning');
+  const newSite = await sites.create(platformOperator, created!.id, { name: 'Central' });
+  expect(newSite?.organizationId).toBe(created!.id);
+  expect(newSite?.timezone).toBe('Africa/Casablanca');
+  expect((await organizations.findAll(platformOperator)).map(row => row.slug)).toContain('new-gym');
+  await organizations.update(platformOperator, created!.id, { name: 'Updated Gym' });
+  await sites.update(platformOperator, created!.id, newSite!.id, { name: 'Updated Central' });
+  await expect(organizations.findById(owner, created!.id)).rejects.toMatchObject({ status: 404 });
+  await expect(sites.findById(owner, created!.id, newSite!.id)).rejects.toMatchObject({ status: 404 });
+  await admin`UPDATE private.platform_admins SET revoked_at=now() WHERE auth_user_id=${platformOperator}`;
+  await expect(organizations.create(platformOperator, { name: 'Revoked', slug: 'revoked' }))
+    .rejects.toBeDefined();
 });
 
 it('composite foreign keys still reject both types of cross-organization link', async () => {

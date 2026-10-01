@@ -5,6 +5,8 @@ import { AppService } from './app.service.js';
 import { DatabaseModule } from './database/database.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { MeModule } from './me/me.module.js';
+import { OrganizationsModule } from './organizations/organizations.module.js';
+import { SitesModule } from './sites/sites.module.js';
 
 // NOTE: AuthModule (Agent 2) and MeModule (Agent 4) are provided via the
 // feat/auth-role-dashboard-wave1 integration branch. This wiring assumes
@@ -19,6 +21,8 @@ import { MeModule } from './me/me.module.js';
     DatabaseModule,
     AuthModule,
     MeModule,
+    OrganizationsModule,
+    SitesModule,
   ],
   controllers: [AppController],
   providers: [AppService],

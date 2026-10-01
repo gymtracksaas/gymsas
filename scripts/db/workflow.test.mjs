@@ -10,7 +10,8 @@ import { verifyMigrationTarget } from './assert-target.mjs';
 
 const root = new URL('../../', import.meta.url);
 const script = readFileSync(new URL('./migrate.sh', import.meta.url), 'utf8');
-const pipeline = readFileSync(new URL('../../.gitlab-ci.yml', import.meta.url), 'utf8');
+const pipeline = readFileSync(new URL('../../.gitlab-ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const shellTest = process.platform === 'win32' ? test.skip : test;
 const job = pipeline.slice(pipeline.indexOf('migrate_dev:'), pipeline.indexOf('promote_to_main:'));
 const url = 'postgresql://postgres.hlycqcypnlycidpgkkyb:synthetic-password@aws-1-eu-west-1.pooler.supabase.com:5432/postgres';
 const registry = { dev: { verified: true, projectRef: 'hlycqcypnlycidpgkkyb', apiUrl: 'https://hlycqcypnlycidpgkkyb.supabase.co' } };
@@ -46,7 +47,7 @@ fi
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
-test('write context rejects MR/main/feature/tag/schedule/web/unprotected/debug/other job/missing secret', () => {
+shellTest('write context rejects MR/main/feature/tag/schedule/web/unprotected/debug/other job/missing secret', () => {
   for (const overrides of [
     { CI_PIPELINE_SOURCE: 'merge_request_event' }, { CI_COMMIT_BRANCH: 'main' }, { CI_COMMIT_BRANCH: 'feat/test' },
     { CI_COMMIT_TAG: 'v1.0.0' }, { CI_PIPELINE_SOURCE: 'schedule' }, { CI_PIPELINE_SOURCE: 'web' },
@@ -55,7 +56,7 @@ test('write context rejects MR/main/feature/tag/schedule/web/unprotected/debug/o
   ]) { const result = run(overrides); assert.notEqual(result.status, 0); assert.equal(result.calls, ''); }
 });
 
-test('unverified explicit creator contract is rejected before apply', () => {
+shellTest('unverified explicit creator contract is rejected before apply', () => {
   assert.throws(() => verifySnapshot('before', { migrationCreator: devCreator,
     history: [{ version: '20260928225500' }], tables: [{ schema: 'public', owner: 'postgres', rls: true, force_rls: false }],
     privateSchema: false, policies: [], broadGrants: [], effectiveGrants: [], runtimeRoles: [] },
@@ -73,7 +74,7 @@ test('unverified explicit creator contract is rejected before apply', () => {
   }
 });
 
-test('protected workflow retains successful dry-run, pre-apply, apply, and post-apply sequence', () => {
+shellTest('protected workflow retains successful dry-run, pre-apply, apply, and post-apply sequence', () => {
   const result = run();
   assert.equal(result.status, 0);
   assert.deepEqual(result.calls.trim().split('\n'), [
@@ -85,7 +86,7 @@ test('protected workflow retains successful dry-run, pre-apply, apply, and post-
   ]);
 });
 
-test('develop advancing after dry-run blocks the write at the second head check', () => {
+shellTest('develop advancing after dry-run blocks the write at the second head check', () => {
   const result = run({}, 'scripts/db/assert-current-develop.mjs', 2);
   assert.notEqual(result.status, 0);
   assert.ok(result.calls.includes('--dry-run'));
@@ -165,15 +166,51 @@ const before = { history: [{ version: '20260928225500' }], tables: [{ schema: 'p
 // in the final fixture too — only the table row decides canonical location.
 const securityOnly = { ...before, history: [...before.history, { version: '20260929120000' }], tables: [{ ...before.tables[0], schema: 'app_private', force_rls: true }], privateSchema: true, effectiveGrants: ['anon', 'authenticated', 'service_role'].map(rolname => ({ rolname, allowed: false })) };
 const foundation = { ...before, history: [...before.history, { version: '20260929120000' }, { version: '20260930120000' }], tables: [{ ...before.tables[0], schema: 'app', force_rls: true }], privateSchema: true, effectiveGrants: ['anon', 'authenticated', 'service_role'].map(rolname => ({ rolname, allowed: false })), businessTables: businessTables.map(name => ({ name, schema: 'app', owner: 'postgres', rls: name === 'organizations', force_rls: name === 'organizations' })), invalidConstraints: [], invalidIndexes: [], businessCatalog: expectedBusinessCatalog };
-const after = { ...foundation, history: [...foundation.history, { version: '20261001100914' }],
-  policies: expectedPolicies, businessTables: businessTables.map(name => ({ name, schema: 'app', owner: 'postgres', rls: true, force_rls: true })),
+const adminPolicies = [
+  ['organizations', 'admin_organizations_insert', 'INSERT'],
+  ['organizations', 'admin_organizations_select', 'SELECT'],
+  ['organizations', 'admin_organizations_update', 'UPDATE'],
+  ['platform_admins', 'platform_admins_self_select', 'SELECT'],
+  ['sites', 'admin_sites_insert', 'INSERT'],
+  ['sites', 'admin_sites_select', 'SELECT'],
+  ['sites', 'admin_sites_update', 'UPDATE'],
+].map(([tablename, policyname, cmd]) => ({ tablename, policyname, permissive: 'PERMISSIVE',
+  roles: ['gymtrack_runtime'], cmd, qual: tablename === 'platform_admins'
+    ? "current_setting('gymtrack.auth_user_id')" : 'EXISTS (SELECT 1 FROM private.platform_admins)',
+  with_check: policyname === 'admin_organizations_insert' ? "status = 'provisioning'" : null }));
+const adminBusinessCatalog = {
+  ...expectedBusinessCatalog,
+  columns: [...expectedBusinessCatalog.columns, { name: 'organizations', position: 10,
+    column: 'status', type: 'character varying(20)', required: true,
+    default: "'provisioning'::character varying" }].sort((a, b) => a.name.localeCompare(b.name) || a.position - b.position),
+  constraints: [...expectedBusinessCatalog.constraints, { name: 'organizations',
+    constraint_name: 'organizations_status_check', definition: 'CHECK provisioning active suspended' }]
+    .sort((a, b) => a.name.localeCompare(b.name) || a.constraint_name.localeCompare(b.constraint_name)),
+};
+const after = { ...foundation, history: [...foundation.history, { version: '20261001100914' }, { version: '20261001134401' }],
+  policies: [...expectedPolicies, ...adminPolicies].sort((a, b) => a.tablename.localeCompare(b.tablename) || a.policyname.localeCompare(b.policyname)),
+  businessCatalog: adminBusinessCatalog,
+  adminCatalog: { table: [{ schema: 'private', name: 'platform_admins', owner: 'gymtrack_migrator', rls: true, force_rls: true }],
+    privateUsage: true, privateCreate: false, tableSelect: true, tableWrites: false,
+    columns: [['auth_user_id', 'uuid', true], ['granted_at', 'timestamp with time zone', true],
+      ['granted_by_auth_user_id', 'uuid', false], ['revoked_at', 'timestamp with time zone', false],
+      ['revoked_by_auth_user_id', 'uuid', false]],
+    constraints: ['platform_admins_auth_user_id_fkey', 'platform_admins_pkey',
+      'platform_admins_granted_by_auth_user_id_fkey', 'platform_admins_revoked_by_auth_user_id_fkey'].sort(),
+    organizationUpdateColumns: ['name', 'phone', 'email', 'currency', 'timezone', 'updated_at'].sort(),
+    siteUpdateColumns: ['name', 'timezone', 'updated_at'].sort(),
+    organizationInsert: true, siteInsert: true, organizationDelete: false, siteDelete: false,
+    broadGrants: [], schemaBroadGrants: [] },
+  businessTables: businessTables.map(name => ({ name, schema: 'app', owner: 'postgres', rls: true, force_rls: true })),
   runtimeRoles: [{ rolname: 'gymtrack_runtime', rolsuper: false, rolbypassrls: false, rolcreatedb: false, rolcreaterole: false, rolreplication: false, rolinherit: false }],
   migrationCreator: fixtureCreator,
   roleMemberships: [{ role: 'gymtrack_runtime', member: 'gymtrack_migrator', grantor: 'postgres',
     admin_option: true, inherit_option: false, set_option: false }], runtimeSchemaUsage: true, runtimeSchemaCreate: false, runtimePrivateUsage: false, runtimePrivateCreate: false,
-  runtimeGrants: businessTables.map(name => ({ name, select: true, writes: false })), extraRuntimeGrants: [], privateGrants: [], dataApiExposure: [], broadBusinessGrants: [],
+  runtimeGrants: businessTables.map(name => ({ name, select: true, writes: ['organizations', 'sites'].includes(name) })), extraRuntimeGrants: [], privateGrants: [], dataApiExposure: [], broadBusinessGrants: [],
   businessEffectiveGrants: ['anon', 'authenticated', 'service_role'].flatMap(rolname => businessTables.map(name => ({ rolname, name, allowed: false }))),
 };
+const withDevAdmin = state => ({ ...state, adminCatalog: { ...state.adminCatalog,
+  table: state.adminCatalog.table.map(row => ({ ...row, owner: 'postgres' })) } });
 
 test('organization location follows the three-state migration history', () => {
   const state1 = verifyFixtureSnapshot('before', before);
@@ -235,8 +272,8 @@ test('operator-approved DEV creator contract validates exact identity, version, 
   assert.equal(verifySnapshot('before', contractBefore).runtimeApplied, false);
   const contractGrant = { role: 'gymtrack_runtime', member: 'postgres', grantor: 'supabase_admin',
     admin_option: true, inherit_option: false, set_option: false };
-  assert.equal(verifySnapshot('after', { ...after, migrationCreator: devCreator,
-    roleMemberships: [contractGrant] }).runtimeApplied, true);
+  assert.equal(verifySnapshot('after', withDevAdmin({ ...after, migrationCreator: devCreator,
+    roleMemberships: [contractGrant] })).runtimeApplied, true);
   for (const patch of [
     { currentUser: 'other' }, { sessionUser: 'other' }, { rolsuper: true },
     { rolcreaterole: false }, { serverMajor: 16 },

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const pipeline = readFileSync(new URL('../../.gitlab-ci.yml', import.meta.url), 'utf8');
+const pipeline = readFileSync(new URL('../../.gitlab-ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
 test('MR application validation is frozen, current-head checked, and has no schema-write job', () => {
   assert.match(pipeline, /CI_PIPELINE_SOURCE == "merge_request_event"/);

@@ -39,13 +39,15 @@ const approved = {
   '20260930120000_auth_access_foundation.sql': 'db17971535a750e0a1afb7502dfea2b36701dda52101a0e034d449ce15eb5069',
   // Proposed reviewed range: activation remains gated by MR approval.
   '20261001100914_database_security_foundation.sql': '481ea3d159b4fe843dc13e38e5237ebac036c02a16780792b4b30262a1786d72',
+  '20261001134401_admin_metadata_crud.sql': '475dfd51628cbc3f7fefd78e531e20cba3ab697fe733e44eb1d59e32762a3b34',
 };
 const versions = Object.keys(approved).map(name => name.slice(0, 14));
 
 export function verifyLocalMigrations() {
   assert.deepEqual(readdirSync(migrations).filter(name => name.endsWith('.sql')).sort(), Object.keys(approved));
   for (const [name, hash] of Object.entries(approved)) {
-    assert.equal(createHash('sha256').update(readFileSync(new URL(name, migrations))).digest('hex'), hash);
+    // Git may check out SQL as CRLF on Windows; the reviewed source content is LF.
+    assert.equal(createHash('sha256').update(readFileSync(new URL(name, migrations), 'utf8').replace(/\r\n/g, '\n')).digest('hex'), hash);
   }
 }
 
@@ -67,6 +69,7 @@ export function verifySnapshot(phase, state, creatorContract = 'dev') {
   const securityApplied = history.includes(versions[1]);
   const authFoundationApplied = history.includes(versions[2]);
   const runtimeApplied = history.includes(versions[3]);
+  const adminApplied = history.includes(versions[4]);
   const creator = typeof creatorContract === 'string'
     ? migrationCreatorContracts[creatorContract]
     : creatorContract;
@@ -92,7 +95,27 @@ export function verifySnapshot(phase, state, creatorContract = 'dev') {
   // not the location source of truth.
   assert.equal(state.privateSchema, securityApplied);
   if (runtimeApplied) {
-    assert.deepEqual(state.policies.map(policy => ({ ...policy, qual: policy.qual.replace(/\s+/g, ' ').trim() })), expectedPolicies);
+    const contextPolicies = state.policies.filter(policy => policy.policyname.startsWith('context_'));
+    assert.deepEqual(contextPolicies.map(policy => ({ ...policy, qual: policy.qual.replace(/\s+/g, ' ').trim() })), expectedPolicies);
+    const adminPolicies = state.policies.filter(policy => !policy.policyname.startsWith('context_'));
+    if (adminApplied) {
+      assert.deepEqual(adminPolicies.map(policy => [policy.tablename, policy.policyname, policy.roles, policy.cmd]), [
+        ['organizations', 'admin_organizations_insert', ['gymtrack_runtime'], 'INSERT'],
+        ['organizations', 'admin_organizations_select', ['gymtrack_runtime'], 'SELECT'],
+        ['organizations', 'admin_organizations_update', ['gymtrack_runtime'], 'UPDATE'],
+        ['platform_admins', 'platform_admins_self_select', ['gymtrack_runtime'], 'SELECT'],
+        ['sites', 'admin_sites_insert', ['gymtrack_runtime'], 'INSERT'],
+        ['sites', 'admin_sites_select', ['gymtrack_runtime'], 'SELECT'],
+        ['sites', 'admin_sites_update', ['gymtrack_runtime'], 'UPDATE'],
+      ]);
+      for (const policy of adminPolicies) {
+        assert.equal(policy.permissive, 'PERMISSIVE');
+        const expression = `${policy.qual ?? ''} ${policy.with_check ?? ''}`;
+        assert.match(expression, policy.tablename === 'platform_admins'
+          ? /gymtrack\.auth_user_id/ : /private\.platform_admins/);
+        if (policy.policyname === 'admin_organizations_insert') assert.match(expression, /provisioning/);
+      }
+    } else assert.deepEqual(adminPolicies, []);
   } else {
     assert.equal(state.policies.length, 0);
   }
@@ -101,7 +124,20 @@ export function verifySnapshot(phase, state, creatorContract = 'dev') {
       name, schema: 'app', owner: 'postgres', rls: name === 'organizations' || runtimeApplied,
       force_rls: name === 'organizations' || runtimeApplied,
     })));
-    assert.deepEqual(state.businessCatalog, expectedBusinessCatalog);
+    if (adminApplied) {
+      const catalog = state.businessCatalog;
+      assert.deepEqual(catalog.columns.filter(row => row.column !== 'status'), expectedBusinessCatalog.columns);
+      assert.deepEqual(catalog.constraints.filter(row => row.constraint_name !== 'organizations_status_check'), expectedBusinessCatalog.constraints);
+      assert.deepEqual(catalog.indexes, expectedBusinessCatalog.indexes);
+      assert.deepEqual(catalog.columns.filter(row => row.column === 'status'), [{
+        name: 'organizations', position: 10, column: 'status', type: 'character varying(20)',
+        required: true, default: "'provisioning'::character varying",
+      }]);
+      const statusConstraint = catalog.constraints.filter(row => row.constraint_name === 'organizations_status_check');
+      assert.equal(statusConstraint.length, 1);
+      assert.equal(statusConstraint[0].name, 'organizations');
+      for (const status of ['provisioning', 'active', 'suspended']) assert.ok(statusConstraint[0].definition.includes(status));
+    } else assert.deepEqual(state.businessCatalog, expectedBusinessCatalog);
     assert.equal(state.invalidConstraints.length, 0);
     assert.equal(state.invalidIndexes.length, 0);
   }
@@ -129,7 +165,26 @@ export function verifySnapshot(phase, state, creatorContract = 'dev') {
     assert.equal(state.runtimeSchemaCreate, false);
     assert.equal(state.runtimePrivateUsage, false);
     assert.equal(state.runtimePrivateCreate, false);
-    assert.deepEqual(state.runtimeGrants, businessTables.map(name => ({ name, select: true, writes: false })));
+    assert.deepEqual(state.runtimeGrants, businessTables.map(name => ({ name, select: true,
+      writes: adminApplied && ['organizations', 'sites'].includes(name) })));
+    if (adminApplied) {
+      assert.deepEqual(state.adminCatalog, {
+        table: [{ schema: 'private', name: 'platform_admins', owner: creator.name, rls: true, force_rls: true }],
+        privateUsage: true, privateCreate: false, tableSelect: true, tableWrites: false,
+        columns: [
+          ['auth_user_id', 'uuid', true], ['granted_at', 'timestamp with time zone', true],
+          ['granted_by_auth_user_id', 'uuid', false], ['revoked_at', 'timestamp with time zone', false],
+          ['revoked_by_auth_user_id', 'uuid', false],
+        ],
+        constraints: ['platform_admins_auth_user_id_fkey', 'platform_admins_pkey',
+          'platform_admins_granted_by_auth_user_id_fkey', 'platform_admins_revoked_by_auth_user_id_fkey'].sort(),
+        organizationUpdateColumns: ['name', 'phone', 'email', 'currency', 'timezone', 'updated_at'].sort(),
+        siteUpdateColumns: ['name', 'timezone', 'updated_at'].sort(),
+        organizationInsert: true, siteInsert: true,
+        organizationDelete: false, siteDelete: false,
+        broadGrants: [], schemaBroadGrants: [],
+      });
+    } else assert.equal(state.adminCatalog, undefined);
     assert.deepEqual(state.extraRuntimeGrants, []);
     assert.deepEqual(state.privateGrants, []);
     assert.deepEqual(state.dataApiExposure, []);
@@ -145,7 +200,7 @@ export function verifySnapshot(phase, state, creatorContract = 'dev') {
     assert.equal(state.effectiveGrants.some(row => row.allowed), false);
   }
   return { history, location: `${table.schema}.organizations`, rls: table.rls, forceRls: table.force_rls,
-    owner: table.owner, policies: state.policies.length, securityApplied, authFoundationApplied, runtimeApplied };
+    owner: table.owner, policies: state.policies.length, securityApplied, authFoundationApplied, runtimeApplied, adminApplied };
 }
 
 export async function inspectCatalog(tx, creatorContract = 'dev') {
@@ -163,8 +218,9 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
         WHERE c.relname = 'organizations' AND c.relkind IN ('r','p')`;
       const [schema] = await tx`SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname='app_private') AS present`;
       const policies = await tx`SELECT tablename, policyname, permissive, roles, cmd, qual, with_check
-        FROM pg_policies WHERE schemaname IN ('public','app_private','app')
-        AND tablename = ANY(${tx.array(businessTables)}::text[]) ORDER BY tablename, policyname`;
+        FROM pg_policies WHERE (schemaname IN ('public','app_private','app')
+        AND tablename = ANY(${tx.array(businessTables)}::text[]))
+        OR (schemaname='private' AND tablename='platform_admins') ORDER BY tablename, policyname`;
       // Grant checks follow the canonical table location derived from live
       // migration history (public -> app_private -> app). The schema and
       // qualified relation names below are bound values chosen from internal
@@ -232,6 +288,52 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
       };
       const extras = {};
       if (runtimeRoles.length) {
+        if (historyVersions.includes(versions[4])) {
+          const table = await tx`SELECT n.nspname AS schema, c.relname AS name,
+            pg_get_userbyid(c.relowner) AS owner, c.relrowsecurity AS rls,
+            c.relforcerowsecurity AS force_rls FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+            WHERE n.nspname='private' AND c.relname='platform_admins' AND c.relkind='r'`;
+          const [privileges] = await tx`SELECT
+            has_schema_privilege('gymtrack_runtime','private','USAGE') AS private_usage,
+            has_schema_privilege('gymtrack_runtime','private','CREATE') AS private_create,
+            has_table_privilege('gymtrack_runtime','private.platform_admins','SELECT') AS table_select,
+            has_table_privilege('gymtrack_runtime','private.platform_admins','INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') AS table_writes`;
+          const broadGrants = await tx`SELECT a.privilege_type FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+            CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl,acldefault('r',c.relowner))) a
+            WHERE n.nspname='private' AND c.relname='platform_admins' AND (a.grantee=0 OR a.grantee IN
+            (SELECT oid FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role')))`;
+          const schemaBroadGrants = await tx`SELECT a.privilege_type FROM pg_namespace n
+            CROSS JOIN LATERAL aclexplode(COALESCE(n.nspacl,acldefault('n',n.nspowner))) a
+            WHERE n.nspname='private' AND (a.grantee=0 OR a.grantee IN
+            (SELECT oid FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role')))`;
+          const columns = await tx`SELECT a.attname AS name, format_type(a.atttypid,a.atttypmod) AS type,
+            a.attnotnull AS required FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid
+            JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='private'
+            AND c.relname='platform_admins' AND a.attnum>0 AND NOT a.attisdropped ORDER BY a.attnum`;
+          const constraints = await tx`SELECT p.conname FROM pg_constraint p JOIN pg_class c ON c.oid=p.conrelid
+            JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='private'
+            AND c.relname='platform_admins' ORDER BY p.conname`;
+          const updateColumns = async relation => tx`SELECT a.attname FROM pg_attribute a
+            WHERE a.attrelid=${relation}::regclass AND a.attnum>0 AND NOT a.attisdropped
+            AND has_column_privilege('gymtrack_runtime', a.attrelid, a.attname, 'UPDATE') ORDER BY a.attname`;
+          const organizationUpdateColumns = await updateColumns('app.organizations');
+          const siteUpdateColumns = await updateColumns('app.sites');
+          const [businessWrites] = await tx`SELECT
+            has_table_privilege('gymtrack_runtime','app.organizations','INSERT') AS organization_insert,
+            has_table_privilege('gymtrack_runtime','app.sites','INSERT') AS site_insert,
+            has_table_privilege('gymtrack_runtime','app.organizations','DELETE') AS organization_delete,
+            has_table_privilege('gymtrack_runtime','app.sites','DELETE') AS site_delete`;
+          extras.adminCatalog = { table, privateUsage: privileges.private_usage,
+            privateCreate: privileges.private_create, tableSelect: privileges.table_select,
+            tableWrites: privileges.table_writes,
+            columns: columns.map(row => [row.name, row.type, row.required]),
+            constraints: constraints.map(row => row.conname),
+            organizationUpdateColumns: organizationUpdateColumns.map(row => row.attname),
+            siteUpdateColumns: siteUpdateColumns.map(row => row.attname),
+            organizationInsert: businessWrites.organization_insert, siteInsert: businessWrites.site_insert,
+            organizationDelete: businessWrites.organization_delete, siteDelete: businessWrites.site_delete,
+            broadGrants, schemaBroadGrants };
+        }
         extras.roleMemberships = await tx`SELECT granted.rolname AS role,
           member.rolname AS member, grantor.rolname AS grantor,
           (to_jsonb(m)->>'admin_option')::boolean AS admin_option,
