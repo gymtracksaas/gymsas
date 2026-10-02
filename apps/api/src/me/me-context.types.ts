@@ -38,4 +38,5 @@ export type MeContextResponse = {
     email?: string;
   };
   organizations: ContextOrganization[];
+  platformAdmin: boolean;
 };
