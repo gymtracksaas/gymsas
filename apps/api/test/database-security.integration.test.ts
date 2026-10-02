@@ -113,16 +113,18 @@ beforeAll(async () => {
     ALTER SCHEMA app OWNER TO postgres; ALTER SCHEMA app_private OWNER TO postgres;`);
   await admin`GRANT USAGE ON SCHEMA app, app_private TO gymtrack_migrator`;
   await admin`INSERT INTO supabase_migrations.schema_migrations VALUES ('20261001100914')`;
+  const readCatalog = () => migrationClient.begin('read only', (tx) => inspectCatalog(tx, pg16CreatorFixture));
+  // Clean pre-apply state (no Admin Lite objects) must be accepted before the
+  // reconciliation migration runs; the same state must also reject admin drift.
+  await verifySnapshot('before', await readCatalog(), pg16CreatorFixture);
   // Later reviewed migrations run after the security foundation so live history
-  // stays a strict prefix of the registered order. They only drop untracked
-  // policies, so the provisioning owner is sufficient.
+  // stays a strict prefix of the registered order.
   for (const name of readdirSync(migrationDir)
     .filter((name) => name.endsWith('.sql') && name.slice(0, 14) > '20261001100914')
     .sort()) {
     await admin.unsafe(readFileSync(new URL(name, migrationDir), 'utf8'));
     await admin`INSERT INTO supabase_migrations.schema_migrations VALUES (${name.slice(0, 14)})`;
   }
-  const readCatalog = () => migrationClient.begin('read only', (tx) => inspectCatalog(tx, pg16CreatorFixture));
   const verifyAppliedCatalog = async () =>
     verifySnapshot('after', await readCatalog(), pg16CreatorFixture);
   await verifyAppliedCatalog();
@@ -138,7 +140,22 @@ beforeAll(async () => {
     'sites', (SELECT jsonb_agg(s ORDER BY id) FROM app.sites s),
     'memberships', (SELECT jsonb_agg(m ORDER BY id) FROM app.staff_memberships m),
     'assignments', (SELECT jsonb_agg(a ORDER BY id) FROM app.site_assignments a)) AS rows`;
-  expect(afterRows[0]?.rows).toEqual(beforeRows[0]?.rows);
+  // The reconciliation migration adds organizations.status and backfills
+  // pre-existing rows to active; every other row value must survive unchanged.
+  const withoutStatus = (rows: { organizations: Record<string, unknown>[] }) => {
+    const clone = JSON.parse(JSON.stringify(rows)) as {
+      organizations: Record<string, unknown>[];
+    };
+    for (const organization of clone.organizations) delete organization['status'];
+    return clone;
+  };
+  expect(withoutStatus(afterRows[0]?.rows)).toEqual(withoutStatus(beforeRows[0]?.rows));
+  const statuses = await admin`SELECT status FROM app.organizations ORDER BY id`;
+  expect(statuses.map((row) => row['status'])).toEqual(['active', 'active']);
+  const [created] = await admin`INSERT INTO app.organizations (name, slug)
+    VALUES ('Status default', 'status-default-test') RETURNING status`;
+  expect(created?.['status']).toBe('provisioning');
+  await admin`DELETE FROM app.organizations WHERE slug = 'status-default-test'`;
   // Isolated provisioning only; no password on this disposable loopback cluster.
   await admin`ALTER ROLE gymtrack_runtime LOGIN`;
   const databaseUrl = `postgresql://gymtrack_runtime@127.0.0.1:55440/postgres?max=1`;
@@ -338,4 +355,195 @@ it('readiness fails closed when any table loses FORCE RLS', async () => {
   } finally {
     await admin`ALTER TABLE app.site_assignments FORCE ROW LEVEL SECURITY`;
   }
+});
+
+describe('Admin Lite reconciliation paths', () => {
+  const transitionalDatabase = 'recon_transitional';
+  const platformAdmin = '00000000-0000-4000-8000-0000000000a1';
+  const activeOrg = '00000000-0000-4000-8000-0000000000b1';
+  const provisioningOrg = '00000000-0000-4000-8000-0000000000b2';
+  const readMigration = (prefix: string) => {
+    const name = readdirSync(migrationDir).find((entry) =>
+      entry.startsWith(prefix),
+    );
+    if (!name) throw new Error(`Missing migration ${prefix}`);
+    return readFileSync(new URL(name, migrationDir), 'utf8');
+  };
+  // The role is created once per cluster by the top-level suite; reuse it when
+  // building additional databases in the same cluster.
+  const guardRuntimeRole = (sqlText: string) =>
+    sqlText.replace(
+      /CREATE ROLE gymtrack_runtime[\s\S]*?NOINHERIT;/,
+      () => `DO $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'gymtrack_runtime') THEN
+          CREATE ROLE gymtrack_runtime NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB
+            NOCREATEROLE NOREPLICATION NOINHERIT;
+        END IF;
+      END $$;`,
+    );
+  let transitional: ReturnType<typeof postgres>;
+  let transitionalClient: ReturnType<typeof postgres>;
+  const readTransitional = () =>
+    transitionalClient.begin('read only', (tx) =>
+      inspectCatalog(tx, pg16CreatorFixture),
+    );
+  const verifyBefore = async () =>
+    verifySnapshot('before', await readTransitional(), pg16CreatorFixture);
+  const verifyAfter = async () =>
+    verifySnapshot('after', await readTransitional(), pg16CreatorFixture);
+
+  beforeAll(async () => {
+    await admin.unsafe(`DROP DATABASE IF EXISTS ${transitionalDatabase}`);
+    await admin.unsafe(`CREATE DATABASE ${transitionalDatabase}`);
+    transitional = postgres({
+      host: socket,
+      port: 55440,
+      user: 'postgres',
+      database: transitionalDatabase,
+      max: 1,
+      onnotice: () => {},
+    });
+    await transitional.unsafe(`CREATE SCHEMA auth; CREATE TABLE auth.users (id uuid PRIMARY KEY);
+      CREATE SCHEMA supabase_migrations;
+      CREATE TABLE supabase_migrations.schema_migrations (version text PRIMARY KEY);`);
+    for (const prefix of ['20260928225500', '20260929120000', '20260930120000']) {
+      await transitional.unsafe(readMigration(prefix));
+      if (prefix === '20260928225500')
+        await transitional`ALTER TABLE public.organizations ENABLE ROW LEVEL SECURITY`;
+      await transitional`INSERT INTO supabase_migrations.schema_migrations VALUES (${prefix})`;
+    }
+    // Migration 4 with a guarded role creation, then the documented partial
+    // Admin Lite footprint without a history entry and without the six policies.
+    await transitional.unsafe(guardRuntimeRole(readMigration('20261001100914')));
+    await transitional`INSERT INTO supabase_migrations.schema_migrations VALUES ('20261001100914')`;
+    await transitional.unsafe(
+      readFileSync(
+        new URL('./fixtures/dev-admin-transitional.sql', import.meta.url),
+        'utf8',
+      ),
+    );
+    await transitional`GRANT USAGE ON SCHEMA app, app_private, private TO gymtrack_migrator`;
+    await transitional`GRANT USAGE ON SCHEMA supabase_migrations TO gymtrack_migrator`;
+    await transitional`GRANT SELECT ON supabase_migrations.schema_migrations TO gymtrack_migrator`;
+    await transitional`INSERT INTO auth.users VALUES (${platformAdmin}),
+      ('00000000-0000-4000-8000-0000000000c1'), ('00000000-0000-4000-8000-0000000000c2')`;
+    await transitional`INSERT INTO app.organizations (id, name, slug, status)
+      VALUES (${activeOrg}, 'Atlas', 'atlas-transitional', 'active'),
+             (${provisioningOrg}, 'Rif', 'rif-transitional', 'provisioning')`;
+    await transitional`INSERT INTO private.platform_admins (auth_user_id) VALUES (${platformAdmin})`;
+    transitionalClient = postgres({
+      host: socket,
+      port: 55440,
+      user: 'gymtrack_migrator',
+      database: transitionalDatabase,
+      max: 1,
+      onnotice: () => {},
+    });
+  });
+
+  afterAll(async () => {
+    if (transitionalClient) await transitionalClient.end();
+    if (transitional) await transitional.end();
+    await admin.unsafe(`DROP DATABASE IF EXISTS ${transitionalDatabase}`);
+  });
+
+  it('TEST B: accepts only the exact transitional footprint before reconciliation', async () => {
+    await expect(verifyBefore()).resolves.toMatchObject({
+      runtimeApplied: true,
+      transitional: true,
+    });
+  });
+
+  it('TEST C: rejects arbitrary drift in the transitional footprint', async () => {
+    const cases: [string, string][] = [
+      [
+        `CREATE POLICY unexpected_policy ON app.organizations
+          FOR SELECT TO gymtrack_runtime USING (true)`,
+        `DROP POLICY unexpected_policy ON app.organizations`,
+      ],
+      [
+        `CREATE TABLE private.unexpected_table (id int)`,
+        `DROP TABLE private.unexpected_table`,
+      ],
+      [
+        `GRANT DELETE ON app.organizations TO gymtrack_runtime`,
+        `REVOKE DELETE ON app.organizations FROM gymtrack_runtime`,
+      ],
+      [
+        `ALTER TABLE private.audit_events NO FORCE ROW LEVEL SECURITY`,
+        `ALTER TABLE private.audit_events FORCE ROW LEVEL SECURITY`,
+      ],
+      [
+        `GRANT authenticated TO gymtrack_runtime`,
+        `REVOKE authenticated FROM gymtrack_runtime`,
+      ],
+      [
+        `ALTER TABLE app.organizations
+          ADD CONSTRAINT unexpected_status_check CHECK (status <> 'suspended')`,
+        `ALTER TABLE app.organizations DROP CONSTRAINT unexpected_status_check`,
+      ],
+      [
+        `ALTER TABLE app.organizations
+          ALTER COLUMN status SET DEFAULT 'active'`,
+        `ALTER TABLE app.organizations
+          ALTER COLUMN status SET DEFAULT 'provisioning'`,
+      ],
+      [
+        `ALTER TABLE app.organizations ALTER COLUMN status DROP NOT NULL`,
+        `ALTER TABLE app.organizations ALTER COLUMN status SET NOT NULL`,
+      ],
+      [
+        // The transitional footprint has no admin_organizations_insert policy,
+        // so the column type can be changed; the revert must rebuild the
+        // canonical constraint definition exactly.
+        `ALTER TABLE app.organizations ALTER COLUMN status TYPE text`,
+        `ALTER TABLE app.organizations ALTER COLUMN status TYPE varchar(20)
+          USING status::varchar(20);
+         ALTER TABLE app.organizations DROP CONSTRAINT organizations_status_check;
+         ALTER TABLE app.organizations ADD CONSTRAINT organizations_status_check
+           CHECK (status IN ('provisioning', 'active', 'suspended'))`,
+      ],
+    ];
+    for (const [mutation, revert] of cases) {
+      await transitional.unsafe(mutation);
+      try {
+        await expect(verifyBefore()).rejects.toThrow();
+      } finally {
+        await transitional.unsafe(revert);
+      }
+    }
+    await expect(verifyBefore()).resolves.toMatchObject({ transitional: true });
+  });
+
+  it('TEST B/D: reconciles the transitional state, preserves data, and is idempotent', async () => {
+    const reconciliation = readMigration('20261002114404');
+    await transitional.unsafe(reconciliation);
+    await transitional`INSERT INTO supabase_migrations.schema_migrations VALUES ('20261002114404')`;
+    await expect(verifyAfter()).resolves.toMatchObject({ runtimeApplied: true });
+
+    const admins = await transitional`SELECT auth_user_id FROM private.platform_admins`;
+    expect(admins.map((row) => row['auth_user_id'])).toEqual([platformAdmin]);
+    const organizations = await transitional`SELECT id, status FROM app.organizations ORDER BY id`;
+    expect(organizations).toEqual([
+      { id: activeOrg, status: 'active' },
+      { id: provisioningOrg, status: 'provisioning' },
+    ]);
+    const adminPolicies = await transitional`SELECT policyname FROM pg_policies
+      WHERE schemaname = 'app' AND policyname LIKE 'admin\\_%' ORDER BY policyname`;
+    expect(adminPolicies.map((row) => row['policyname'])).toEqual([
+      'admin_organizations_insert',
+      'admin_organizations_select',
+      'admin_organizations_update',
+      'admin_sites_insert',
+      'admin_sites_select',
+      'admin_sites_update',
+    ]);
+
+    await transitional.unsafe(reconciliation);
+    await expect(verifyAfter()).resolves.toMatchObject({ runtimeApplied: true });
+    const adminsAfter = await transitional`SELECT auth_user_id FROM private.platform_admins`;
+    expect(adminsAfter.map((row) => row['auth_user_id'])).toEqual([platformAdmin]);
+    const organizationsAfter = await transitional`SELECT id, status FROM app.organizations ORDER BY id`;
+    expect(organizationsAfter).toEqual(organizations);
+  });
 });

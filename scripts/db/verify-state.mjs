@@ -54,7 +54,43 @@ export function normalizePolicies(policies) {
   return policies.map(policy => ({
     ...policy,
     qual: policy.qual == null ? policy.qual : policy.qual.replace(/\s+/g, ' ').trim(),
+    with_check: policy.with_check == null ? policy.with_check : policy.with_check.replace(/\s+/g, ' ').trim(),
   }));
+}
+
+export function loadCatalog(version) {
+  if (!/^\d{14}$/.test(version ?? '')) throw new Error('Invalid catalog version.');
+  return JSON.parse(readFileSync(new URL(`./catalogs/${version}.json`, import.meta.url), 'utf8'));
+}
+
+export function normalizeAdminCatalog(catalog) {
+  return {
+    tables: catalog?.tables ?? [],
+    columns: catalog?.columns ?? [],
+    constraints: catalog?.constraints ?? [],
+    indexes: catalog?.indexes ?? [],
+    policies: normalizePolicies(catalog?.policies ?? []),
+  };
+}
+
+// The reconciliation migration adopts the documented DEV transitional state.
+// That state is the full canonical catalog except the six admin_* app policies,
+// which were removed during diagnosis. This is a one-migration exception:
+// once the reconciliation version is in history, the normal catalog applies.
+function matchesTransitionalState(state, canonical) {
+  try {
+    assert.deepEqual(normalizePolicies(state.policies),
+      normalizePolicies(canonical.policies.filter(policy => policy.policyname.startsWith('context_'))));
+    assert.deepEqual(state.businessCatalog, canonical.businessCatalog);
+    assert.deepEqual(normalizeAdminCatalog(state.adminCatalog), normalizeAdminCatalog(canonical.adminCatalog));
+    assert.deepEqual(state.runtimePrivileges, canonical.runtime.grants);
+    assert.deepEqual(state.runtimePrivatePrivileges, canonical.runtime.privatePrivileges);
+    assert.equal(state.runtimePrivateSchemaUsage, canonical.runtime.privateSchemaUsage);
+    assert.equal(state.runtimePrivateSchemaCreate, canonical.runtime.privateSchemaCreate);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function verifySnapshot(phase, state, creatorContract = 'dev') {
@@ -107,8 +143,26 @@ export function verifySnapshot(phase, state, creatorContract = 'dev') {
   // privateSchema is historical evidence that the security migration ran,
   // not the location source of truth.
   assert.equal(state.privateSchema, securityApplied);
+  // The next reviewed migration may be the Admin Lite reconciliation. Its
+  // pre-apply state is either the clean migration-4 catalog or the exact
+  // documented DEV transitional footprint (canonical minus six admin policies).
+  const reconciliationVersion = versions.at(-1);
+  const reconciliationNext = phase === 'before' && versions[history.length] === reconciliationVersion;
+  let expected = authFoundationApplied ? expectedCatalogAt(history) : null;
+  let transitional = false;
+  if (reconciliationNext) {
+    const canonical = loadCatalog(reconciliationVersion);
+    if (matchesTransitionalState(state, canonical)) {
+      expected = {
+        ...canonical,
+        policies: canonical.policies.filter(policy => policy.policyname.startsWith('context_')),
+      };
+      transitional = true;
+    }
+  }
+  const adminCatalog = normalizeAdminCatalog(state.adminCatalog);
   if (runtimeApplied) {
-    assert.deepEqual(normalizePolicies(state.policies), expectedCatalogAt(history).policies);
+    assert.deepEqual(normalizePolicies(state.policies), normalizePolicies(expected.policies));
   } else {
     assert.equal(state.policies.length, 0);
   }
@@ -117,9 +171,17 @@ export function verifySnapshot(phase, state, creatorContract = 'dev') {
       name, schema: 'app', owner: 'postgres', rls: name === 'organizations' || runtimeApplied,
       force_rls: name === 'organizations' || runtimeApplied,
     })));
-    assert.deepEqual(state.businessCatalog, expectedCatalogAt(history).businessCatalog);
+    assert.deepEqual(state.businessCatalog, expected.businessCatalog);
     assert.equal(state.invalidConstraints.length, 0);
     assert.equal(state.invalidIndexes.length, 0);
+  }
+  if (expected?.adminCatalog) {
+    assert.equal(state.adminSchema, true, 'Missing private schema');
+    assert.deepEqual(adminCatalog, normalizeAdminCatalog(expected.adminCatalog));
+  } else {
+    assert.ok(!state.adminSchema, 'Unexpected private schema');
+    assert.deepEqual(adminCatalog.tables, [], 'Unexpected private tables');
+    assert.deepEqual(adminCatalog.policies, [], 'Unexpected private policies');
   }
   if (runtimeApplied) {
     assert.deepEqual(state.runtimeRoles, [{ rolname: 'gymtrack_runtime', rolsuper: false,
@@ -145,7 +207,19 @@ export function verifySnapshot(phase, state, creatorContract = 'dev') {
     assert.equal(state.runtimeSchemaCreate, false);
     assert.equal(state.runtimePrivateUsage, false);
     assert.equal(state.runtimePrivateCreate, false);
-    assert.deepEqual(state.runtimeGrants, businessTables.map(name => ({ name, select: true, writes: false })));
+    if (expected?.runtime) {
+      assert.equal(state.runtimePrivateSchemaUsage, expected.runtime.privateSchemaUsage);
+      assert.equal(state.runtimePrivateSchemaCreate, expected.runtime.privateSchemaCreate);
+      assert.deepEqual(state.runtimePrivileges, expected.runtime.grants);
+      assert.deepEqual(state.runtimePrivatePrivileges, expected.runtime.privatePrivileges);
+    } else {
+      assert.equal(state.runtimePrivateSchemaUsage, false);
+      assert.equal(state.runtimePrivateSchemaCreate, false);
+      assert.deepEqual(state.runtimePrivileges, businessTables.map(name => ({
+        name, select: true, insert: false, update: false, delete: false, updateColumns: [],
+      })));
+      assert.deepEqual(state.runtimePrivatePrivileges, []);
+    }
     assert.deepEqual(state.extraRuntimeGrants, []);
     assert.deepEqual(state.privateGrants, []);
     assert.deepEqual(state.dataApiExposure, []);
@@ -161,7 +235,7 @@ export function verifySnapshot(phase, state, creatorContract = 'dev') {
     assert.equal(state.effectiveGrants.some(row => row.allowed), false);
   }
   return { history, location: `${table.schema}.organizations`, rls: table.rls, forceRls: table.force_rls,
-    owner: table.owner, policies: state.policies.length, securityApplied, authFoundationApplied, runtimeApplied };
+    owner: table.owner, policies: state.policies.length, securityApplied, authFoundationApplied, runtimeApplied, transitional };
 }
 
 export async function inspectCatalog(tx, creatorContract = 'dev') {
@@ -180,6 +254,7 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE c.relname = 'organizations' AND c.relkind IN ('r','p')`;
       const [schema] = await tx`SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname='app_private') AS present`;
+      const [adminSchema] = await tx`SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname='private') AS present`;
       const policies = await tx`SELECT tablename, policyname, permissive, roles, cmd, qual, with_check
         FROM pg_policies WHERE schemaname IN ('public','app_private','app')
         AND tablename = ANY(${tx.array(businessTables)}::text[]) ORDER BY tablename, policyname`;
@@ -248,6 +323,30 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
           WHERE n.nspname='app' AND c.relname = ANY(${tx.array(businessTables)}::text[])
           ORDER BY c.relname,i.relname`,
       };
+      const adminCatalog = {
+        tables: await tx`SELECT c.relname AS name, n.nspname AS schema, pg_get_userbyid(c.relowner) AS owner,
+          c.relrowsecurity AS rls, c.relforcerowsecurity AS force_rls
+          FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+          WHERE n.nspname='private' AND c.relkind IN ('r','p') ORDER BY c.relname`,
+        columns: await tx`SELECT c.relname AS name, a.attnum AS position, a.attname AS column,
+          format_type(a.atttypid,a.atttypmod) AS type, a.attnotnull AS required,
+          pg_get_expr(d.adbin,d.adrelid) AS default FROM pg_attribute a
+          JOIN pg_class c ON c.oid=a.attrelid JOIN pg_namespace n ON n.oid=c.relnamespace
+          LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum
+          WHERE n.nspname='private' AND c.relkind IN ('r','p')
+          AND a.attnum>0 AND NOT a.attisdropped ORDER BY c.relname,a.attnum`,
+        constraints: await tx`SELECT c.relname AS name, p.conname AS constraint_name,
+          pg_get_constraintdef(p.oid) AS definition FROM pg_constraint p
+          JOIN pg_class c ON c.oid=p.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace
+          WHERE n.nspname='private' ORDER BY c.relname,p.conname`,
+        indexes: await tx`SELECT c.relname AS name, i.relname AS index_name,
+          pg_get_indexdef(p.indexrelid) AS definition FROM pg_index p
+          JOIN pg_class c ON c.oid=p.indrelid JOIN pg_class i ON i.oid=p.indexrelid
+          JOIN pg_namespace n ON n.oid=c.relnamespace
+          WHERE n.nspname='private' ORDER BY c.relname,i.relname`,
+        policies: await tx`SELECT tablename, policyname, permissive, roles, cmd, qual, with_check
+          FROM pg_policies WHERE schemaname='private' ORDER BY tablename, policyname`,
+      };
       const extras = {};
       if (runtimeRoles.length) {
         extras.roleMemberships = await tx`SELECT granted.rolname AS role,
@@ -270,6 +369,30 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
         extras.runtimeSchemaCreate = schemaPrivileges.create;
         extras.runtimePrivateUsage = schemaPrivileges.private_usage;
         extras.runtimePrivateCreate = schemaPrivileges.private_create;
+        const [adminSchemaPrivileges] = await tx`SELECT
+          CASE WHEN EXISTS (SELECT 1 FROM pg_namespace WHERE nspname='private')
+            THEN has_schema_privilege('gymtrack_runtime','private','USAGE') ELSE false END AS private_schema_usage,
+          CASE WHEN EXISTS (SELECT 1 FROM pg_namespace WHERE nspname='private')
+            THEN has_schema_privilege('gymtrack_runtime','private','CREATE') ELSE false END AS private_schema_create`;
+        extras.runtimePrivateSchemaUsage = adminSchemaPrivileges.private_schema_usage;
+        extras.runtimePrivateSchemaCreate = adminSchemaPrivileges.private_schema_create;
+        extras.runtimePrivileges = await tx`SELECT c.relname AS name,
+          has_table_privilege('gymtrack_runtime',c.oid,'SELECT') AS select,
+          has_table_privilege('gymtrack_runtime',c.oid,'INSERT') AS insert,
+          has_table_privilege('gymtrack_runtime',c.oid,'UPDATE') AS update,
+          has_table_privilege('gymtrack_runtime',c.oid,'DELETE') AS delete,
+          COALESCE((SELECT array_agg(a.attname ORDER BY a.attnum) FROM pg_attribute a
+            WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
+            AND has_column_privilege('gymtrack_runtime',c.oid,a.attnum,'UPDATE')), ARRAY[]::text[]) AS "updateColumns"
+          FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(businessTables)}::text[]) ORDER BY c.relname`;
+        extras.runtimePrivatePrivileges = await tx`SELECT c.relname AS name,
+          has_table_privilege('gymtrack_runtime',c.oid,'SELECT') AS select,
+          has_table_privilege('gymtrack_runtime',c.oid,'INSERT') AS insert,
+          has_table_privilege('gymtrack_runtime',c.oid,'UPDATE') AS update,
+          has_table_privilege('gymtrack_runtime',c.oid,'DELETE') AS delete
+          FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+          WHERE n.nspname='private' AND c.relkind IN ('r','p') ORDER BY c.relname`;
         const writePrivileges = tablePrivileges.replace('SELECT,', '');
         extras.runtimeGrants = await tx`SELECT c.relname AS name,
           has_table_privilege('gymtrack_runtime',c.oid,'SELECT') AS select,
@@ -309,8 +432,10 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
           AND EXISTS (SELECT 1 FROM unnest(string_to_array(split_part(config,'=',2),',')) name
             WHERE trim(name) IN ('app','app_private','private'))`;
       }
-      return { history, tables, appSchema: appSchema.present, privateSchema: schema.present, policies, broadGrants, effectiveGrants,
-        businessTables: businessTableRows, invalidConstraints, invalidIndexes, runtimeRoles, migrationCreator, businessCatalog, ...extras };
+      return { history, tables, appSchema: appSchema.present, privateSchema: schema.present,
+        adminSchema: adminSchema.present, policies, broadGrants, effectiveGrants,
+        businessTables: businessTableRows, invalidConstraints, invalidIndexes, runtimeRoles, migrationCreator,
+        businessCatalog, adminCatalog, ...extras };
 }
 
 async function inspect(target) {
