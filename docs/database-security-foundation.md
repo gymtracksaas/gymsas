@@ -122,8 +122,10 @@ business-table/schema privileges even if an API key is obtained.
 ## Coordinated DEV activation (outside this MR preparation)
 
 1. Review and merge the exact migration and compatible API code into protected
-   `develop`. Confirm the current head, target identity, approved four-migration
-   range, catalog and runtime-secret owner. Arrange a DEV acceptance window.
+   `develop`. Confirm the current head, target identity, approved five-migration
+   range, catalog and runtime-secret owner. The pending reconciliation migration
+   adopts the pre-applied Admin Lite foundation; the verifier accepts the
+   documented DEV transitional footprint. Arrange a DEV acceptance window.
 2. Stage the compatible API revision and prepare the runtime-secret handoff.
    Do not route acceptance traffic through a partially activated combination.
 3. Through the authorized serialized protected-develop workflow, apply the

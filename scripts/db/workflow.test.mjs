@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, cpSync } f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { verifyLocalMigrations, verifySnapshot, expectedCatalogAt, pg16CreatorFixture, migrationCreatorContracts, businessTables, expectedPolicies, expectedBusinessCatalog } from './verify-state.mjs';
+import { verifyLocalMigrations, verifySnapshot, expectedCatalogAt, loadCatalog, normalizePolicies, pg16CreatorFixture, migrationCreatorContracts, businessTables, expectedPolicies, expectedBusinessCatalog } from './verify-state.mjs';
 import { redactOutput } from './run-cli.mjs';
 import { assertWriteContext } from './write-context.mjs';
 import { verifyMigrationTarget } from './assert-target.mjs';
@@ -157,20 +157,27 @@ test('CLI output redacts connection strings and encoded/decoded passwords', () =
   assert.ok(!output.includes('synthetic')); assert.ok(!output.includes('other:secret'));
 });
 
-const before = { history: [{ version: '20260928225500' }], tables: [{ schema: 'public', owner: 'postgres', rls: true, force_rls: false }], privateSchema: false, policies: [], broadGrants: [], effectiveGrants: [], runtimeRoles: [], migrationCreator: fixtureCreator };
+const canonicalCatalog = loadCatalog('20261002114404');
+const before = { history: [{ version: '20260928225500' }], tables: [{ schema: 'public', owner: 'postgres', rls: true, force_rls: false }], privateSchema: false, adminSchema: false, adminCatalog: { tables: [], columns: [], constraints: [], indexes: [], policies: [] }, policies: [], broadGrants: [], effectiveGrants: [], runtimeRoles: [], migrationCreator: fixtureCreator };
 // Intermediate security-only state: organizations still live in app_private.
 // The app_private schema itself persists after Wave 1 (the migration moves
 // the table out but never drops the schema), so privateSchema stays true
 // in the final fixture too — only the table row decides canonical location.
 const securityOnly = { ...before, history: [...before.history, { version: '20260929120000' }], tables: [{ ...before.tables[0], schema: 'app_private', force_rls: true }], privateSchema: true, effectiveGrants: ['anon', 'authenticated', 'service_role'].map(rolname => ({ rolname, allowed: false })) };
 const foundation = { ...before, history: [...before.history, { version: '20260929120000' }, { version: '20260930120000' }], tables: [{ ...before.tables[0], schema: 'app', force_rls: true }], privateSchema: true, effectiveGrants: ['anon', 'authenticated', 'service_role'].map(rolname => ({ rolname, allowed: false })), businessTables: businessTables.map(name => ({ name, schema: 'app', owner: 'postgres', rls: name === 'organizations', force_rls: name === 'organizations' })), invalidConstraints: [], invalidIndexes: [], businessCatalog: expectedBusinessCatalog };
-const after = { ...foundation, history: [...foundation.history, { version: '20261001100914' }],
-  policies: expectedPolicies, businessTables: businessTables.map(name => ({ name, schema: 'app', owner: 'postgres', rls: true, force_rls: true })),
+const after = { ...foundation, history: [...foundation.history, { version: '20261001100914' }, { version: '20261002114404' }],
+  policies: canonicalCatalog.policies, businessCatalog: canonicalCatalog.businessCatalog,
+  adminSchema: true, adminCatalog: canonicalCatalog.adminCatalog,
+  businessTables: businessTables.map(name => ({ name, schema: 'app', owner: 'postgres', rls: true, force_rls: true })),
   runtimeRoles: [{ rolname: 'gymtrack_runtime', rolsuper: false, rolbypassrls: false, rolcreatedb: false, rolcreaterole: false, rolreplication: false, rolinherit: false }],
   migrationCreator: fixtureCreator,
   roleMemberships: [{ role: 'gymtrack_runtime', member: 'gymtrack_migrator', grantor: 'postgres',
     admin_option: true, inherit_option: false, set_option: false }], runtimeSchemaUsage: true, runtimeSchemaCreate: false, runtimePrivateUsage: false, runtimePrivateCreate: false,
-  runtimeGrants: businessTables.map(name => ({ name, select: true, writes: false })), extraRuntimeGrants: [], privateGrants: [], dataApiExposure: [], broadBusinessGrants: [],
+  runtimePrivileges: canonicalCatalog.runtime.grants, runtimePrivatePrivileges: canonicalCatalog.runtime.privatePrivileges,
+  runtimePrivateSchemaUsage: canonicalCatalog.runtime.privateSchemaUsage,
+  runtimePrivateSchemaCreate: canonicalCatalog.runtime.privateSchemaCreate,
+  adminSchemaBroadGrants: [], adminTableBroadGrants: [], adminFunctionBroadGrants: [], adminUnexpectedObjects: [],
+  extraRuntimeGrants: [], privateGrants: [], dataApiExposure: [], broadBusinessGrants: [],
   businessEffectiveGrants: ['anon', 'authenticated', 'service_role'].flatMap(rolname => businessTables.map(name => ({ rolname, name, allowed: false }))),
 };
 
@@ -283,20 +290,90 @@ test('runtime catalog rejects role, grants, policy, RLS, Data API and integrity 
     { runtimeRoles: [{ ...after.runtimeRoles[0], rolsuper: true }] },
     { runtimeRoles: [{ ...after.runtimeRoles[0], rolbypassrls: true }] },
     { roleMemberships: [{}] }, { runtimeSchemaCreate: true }, { runtimePrivateUsage: true },
-    { runtimeGrants: after.runtimeGrants.map(row => ({ ...row, writes: true })) },
+    { runtimePrivileges: after.runtimePrivileges.map(row => ({ ...row, delete: true })) },
+    { runtimePrivatePrivileges: after.runtimePrivatePrivileges.map(row => ({ ...row, delete: true })) },
+    { runtimePrivateSchemaUsage: false }, { adminSchema: false },
+    { adminCatalog: { ...after.adminCatalog, tables: [] } },
     { extraRuntimeGrants: [{}] }, { privateGrants: [{}] }, { dataApiExposure: [{}] },
     { broadBusinessGrants: [{}] }, { businessEffectiveGrants: [] },
-    { policies: expectedPolicies.map(row => ({ ...row, qual: 'true' })) },
-    { policies: expectedPolicies.map(row => ({ ...row, roles: ['public'] })) },
-    { policies: expectedPolicies.map(row => ({ ...row, cmd: 'ALL' })) },
+    { policies: after.policies.map(row => ({ ...row, qual: 'true' })) },
+    { policies: after.policies.map(row => ({ ...row, roles: ['public'] })) },
+    { policies: after.policies.map(row => ({ ...row, cmd: 'ALL' })) },
     { businessTables: after.businessTables.map(row => ({ ...row, rls: false })) },
     { invalidConstraints: [{}] }, { invalidIndexes: [{}] },
-    { businessCatalog: { ...expectedBusinessCatalog, constraints: [] } },
-    { businessCatalog: { ...expectedBusinessCatalog, indexes: [] } },
-    { businessCatalog: { ...expectedBusinessCatalog, columns: [] } },
+    { businessCatalog: { ...canonicalCatalog.businessCatalog, constraints: [] } },
+    { businessCatalog: { ...canonicalCatalog.businessCatalog, indexes: [] } },
+    { businessCatalog: { ...canonicalCatalog.businessCatalog, columns: [] } },
   ]) assert.throws(() => verifyFixtureSnapshot('after', { ...after, ...patch }));
 });
 
+
+test('NULL policy qualifiers normalize without crashing yet stay rejected as drift', () => {
+  // INSERT policies carry qual = NULL (their predicate lives in with_check),
+  // which previously crashed policy.qual.replace(...). Normalization must keep
+  // the NULL value and still compare unequal to any reviewed SELECT catalog.
+  const insertPolicies = [
+    { tablename: 'organizations', policyname: 'admin_organizations_insert', permissive: 'PERMISSIVE',
+      roles: ['gymtrack_runtime'], cmd: 'INSERT', qual: null, with_check: 'true' },
+    { tablename: 'sites', policyname: 'admin_sites_insert', permissive: 'PERMISSIVE',
+      roles: ['gymtrack_runtime'], cmd: 'INSERT', qual: null, with_check: 'true' },
+  ];
+  assert.deepEqual(normalizePolicies(insertPolicies), insertPolicies);
+  assert.deepEqual(normalizePolicies([{ qual: '  a   b  ' }]), [{ qual: 'a b', with_check: undefined }]);
+  assert.throws(() => verifyFixtureSnapshot('after',
+    { ...after, policies: [...after.policies, ...insertPolicies] }),
+  error => error.code === 'ERR_ASSERTION' && !(error instanceof TypeError));
+  assert.throws(() => verifyFixtureSnapshot('after', { ...after, policies: insertPolicies }),
+    error => error.code === 'ERR_ASSERTION' && !(error instanceof TypeError));
+  assert.throws(() => verifyFixtureSnapshot('after',
+    { ...after, policies: after.policies.map(row => ({ ...row, qual: null })) }),
+  error => error.code === 'ERR_ASSERTION' && !(error instanceof TypeError));
+  assert.throws(() => verifyFixtureSnapshot('after',
+    { ...after, policies: after.policies.filter(row => row.policyname !== 'context_sites_select') }),
+  error => error.code === 'ERR_ASSERTION' && !(error instanceof TypeError));
+});
+
+test('the one-migration transitional Admin Lite state is accepted only before reconciliation', () => {
+  // The transitional footprint is the canonical Admin Lite catalog minus the
+  // six admin_* app policies that were removed during diagnosis. It is the
+  // only accepted drift, and only while the reconciliation migration is next.
+  const transitional = {
+    ...after,
+    history: after.history.slice(0, -1),
+    policies: canonicalCatalog.policies.filter(policy => policy.policyname.startsWith('context_')),
+  };
+  const state = verifyFixtureSnapshot('before', transitional);
+  assert.equal(state.runtimeApplied, true);
+  assert.equal(state.transitional, true);
+  // Once the reconciliation version is recorded, the transitional footprint
+  // must fail: post-apply requires the full canonical catalog.
+  assert.throws(() => verifyFixtureSnapshot('after', transitional));
+  assert.throws(() => verifyFixtureSnapshot('after',
+    { ...transitional, history: [...transitional.history, { version: '20261002114404' }] }));
+  // Any drift beyond the six removed policies fails closed pre-apply too.
+  for (const patch of [
+    { policies: transitional.policies.slice(1) },
+    { policies: [...transitional.policies, { tablename: 'organizations', policyname: 'unexpected',
+      permissive: 'PERMISSIVE', roles: ['gymtrack_runtime'], cmd: 'SELECT', qual: 'true', with_check: null }] },
+    { adminCatalog: { ...transitional.adminCatalog, tables: transitional.adminCatalog.tables.slice(1) } },
+    { adminCatalog: { ...transitional.adminCatalog, policies: transitional.adminCatalog.policies.slice(1) } },
+    { runtimePrivileges: transitional.runtimePrivileges.map(row => ({ ...row, delete: true })) },
+    { runtimePrivatePrivileges: transitional.runtimePrivatePrivileges.map(row => ({ ...row, delete: true })) },
+    { runtimePrivateSchemaUsage: false },
+    { adminSchema: false },
+    { adminSchemaBroadGrants: [{}] },
+    { adminTableBroadGrants: [{}] },
+    { adminFunctionBroadGrants: [{}] },
+    { adminUnexpectedObjects: [{}] },
+    { businessCatalog: { ...transitional.businessCatalog, columns: transitional.businessCatalog.columns.slice(1) } },
+  ]) assert.throws(() => verifyFixtureSnapshot('before', { ...transitional, ...patch }));
+  // The exact-history rule rejects any unreviewed version, including the old
+  // unmerged !41 and pre-merge !43 versions.
+  for (const version of ['20261001134401', '20261002111219', '20261002120000']) {
+    assert.throws(() => verifyFixtureSnapshot('before',
+      { ...after, history: [...after.history.slice(0, -1), { version }] }));
+  }
+});
 
 test('catalog expectations follow the live history prefix for an added column', () => {
   const oldVersion='20261001100914', newVersion='20261002120000';
@@ -317,7 +394,7 @@ test('empty bootstrap requires no application schema, tables, policies or runtim
 });
 
 
-test('a registered fifth migration accepts the old catalog before and new catalog after', async () => {
+test('a registered follow-up migration accepts the prior catalog before and new catalog after', async () => {
   const directory=mkdtempSync(join(tmpdir(),'gymtrack-migration-prefix-'));
   try {
     cpSync(new URL('./',import.meta.url),join(directory,'scripts/db'),{recursive:true});
@@ -329,16 +406,23 @@ test('a registered fifth migration accepts the old catalog before and new catalo
     manifest[filename]=createHash('sha256').update(sql).digest('hex');
     writeFileSync(manifestPath,JSON.stringify(manifest));
     writeFileSync(join(directory,'supabase/migrations',filename),sql);
-    const catalog=structuredClone(expectedBusinessCatalog);
+    const catalog=structuredClone(canonicalCatalog.businessCatalog);
     const columns=catalog.columns.filter(row=>row.name==='organizations');
     catalog.columns.push({name:'organizations',position:Math.max(...columns.map(row=>row.position))+1,column:'fixture_note',type:'text',required:false,default:null});
     catalog.columns.sort((a,b)=>a.name.localeCompare(b.name)||a.position-b.position);
-    writeFileSync(join(directory,'scripts/db/catalogs/20261002120000.json'),JSON.stringify({businessCatalog:catalog,policies:expectedPolicies}));
+    writeFileSync(join(directory,'scripts/db/catalogs/20261002120000.json'),JSON.stringify({...canonicalCatalog,businessCatalog:catalog}));
     const verifier=await import(pathToFileURL(join(directory,'scripts/db/verify-state.mjs')));
     verifier.verifyLocalMigrations();
     assert.equal(verifier.verifySnapshot('before',after,pg16CreatorFixture).runtimeApplied,true);
     const updated={...after,history:[...after.history,{version:'20261002120000'}],businessCatalog:catalog};
     assert.equal(verifier.verifySnapshot('after',updated,pg16CreatorFixture).runtimeApplied,true);
-    assert.throws(()=>verifier.verifySnapshot('after',{...updated,businessCatalog:expectedBusinessCatalog},pg16CreatorFixture));
+    assert.throws(()=>verifier.verifySnapshot('after',{...updated,businessCatalog:canonicalCatalog.businessCatalog},pg16CreatorFixture));
+    // The one-migration exception is pinned to the reconciliation version and
+    // must not migrate to a later migration. At the reconciliation-applied
+    // prefix, a canonical-minus-admin policy set is plain drift, not the
+    // transitional state.
+    const reconciliationPrefix={...after,history:after.history,
+      policies:canonicalCatalog.policies.filter(policy=>policy.policyname.startsWith('context_'))};
+    assert.throws(()=>verifier.verifySnapshot('before',reconciliationPrefix,pg16CreatorFixture));
   } finally {rmSync(directory,{recursive:true,force:true});}
 });
