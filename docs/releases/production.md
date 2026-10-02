@@ -2,7 +2,10 @@
 
 # Controlled production release
 
-A merge to `main` integrates DEV only. Production deployment is a separately started, serialized release for one immutable application SHA, one exact config-repository SHA, and an explicitly reviewed migration list/range.
+Merges to application `develop` coordinate DEV delivery; application `main`
+is the production release boundary. Production deployment is a separately
+started, serialized release for one immutable application SHA, one exact
+config-repository SHA, and an explicitly reviewed migration list/range.
 
 ## Entry conditions
 

@@ -35,7 +35,18 @@ The three configured developers each post that exact line as a note on the refer
 
 ## Operational safeguards
 
-The app project holds protected, masked deployment and migration credentials, scoped to their intended environment. `MIGRATION_DATABASE_URL` is migration-only; the API's `DATABASE_URL` belongs to encrypted runtime config and must authenticate as restricted `gymtrack_runtime`. SOPS identities, Vercel tokens and GitLab API/read tokens are never exposed to MR jobs. Config CI validates genuine ciphertext without decrypting it; the protected app coordinator reads only the selected config revision. Keep `CORS_ALLOWED_ORIGINS` to exact approved origins, and keep Vercel Preview protection bypass values server-only.
+The app project holds protected, masked deployment and migration credentials,
+scoped to their intended environment. `MIGRATION_DATABASE_URL` is
+migration-only; the API's `DATABASE_URL` belongs to encrypted runtime config
+and must authenticate as restricted `gymtrack_runtime`. SOPS identities,
+deployment credentials and config-read credentials stay protected from MR
+jobs. The `check_approval` job uses a separate, minimally scoped, masked
+read-only `GITLAB_API_TOKEN` in trusted same-project MR pipelines to inspect
+approvals; it fails closed unless an independent approval postdates the current
+MR head. Config CI validates genuine ciphertext without decrypting it; the
+protected app coordinator reads only the selected config revision. Keep
+`CORS_ALLOWED_ORIGINS` to exact approved origins, and keep Vercel Preview
+protection bypass values server-only.
 
 Protect application `develop`, application `main` and config `main`; feature/MR jobs do not get credentials that can write shared DEV. Disable independent Vercel Git publishing for shared environments so the coordinator remains the deployment boundary. Shared DEV is used by all developers and previews: use synthetic fixtures, coordinate destructive acceptance, and never treat it as isolated per branch.
 

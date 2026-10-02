@@ -45,6 +45,9 @@ organization policies reference those memberships, assignment policies
 reference those memberships, and site policies reference memberships and
 assignments. This dependency graph is acyclic and uses invoker privileges;
 no security-definer helpers, BYPASSRLS or blanket policies are needed.
+In the private schema, `platform_admins` is SELECT-only,
+`audit_events` is INSERT-only, and `staff_invitations` has no runtime
+access. These are narrow reviewed grants, not broad business-table privileges.
 Active Owners see their organization sites, active Managers see only their
 assigned sites, unassigned Managers retain organization context with
 `sites: []`, and the endpoint enumerates authorized organizations before UI
