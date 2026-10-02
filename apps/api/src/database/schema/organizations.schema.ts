@@ -12,6 +12,10 @@ export const organizations = app.table('organizations', {
   timezone: varchar('timezone', { length: 50 })
     .notNull()
     .default('Africa/Casablanca'),
+  status: varchar('status', { length: 20 })
+    .$type<'provisioning' | 'active' | 'suspended'>()
+    .notNull()
+    .default('provisioning'),
   createdAt: timestamp('created_at', { withTimezone: true })
     .notNull()
     .defaultNow(),

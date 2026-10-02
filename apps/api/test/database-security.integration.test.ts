@@ -6,6 +6,8 @@ import { DatabaseService } from '../src/database/database.service.js';
 import { MeService } from '../src/me/me.service.js';
 import { PlatformAdminService } from '../src/platform-admin/platform-admin.service.js';
 import { PlatformAdminGuard } from '../src/platform-admin/platform-admin.guard.js';
+import { AdminAuditService } from '../src/admin-provisioning/admin-audit.service.js';
+import { AdminProvisioningService } from '../src/admin-provisioning/admin-provisioning.service.js';
 
 const socket = process.env.GYMTRACK_TEST_DATABASE_SOCKET;
 if (!socket?.startsWith('/tmp/gymtrack-rls.')) {
@@ -41,6 +43,7 @@ const owner = id(10),
 let database: DatabaseService;
 let me: MeService;
 let platformAdminGuard: PlatformAdminGuard;
+let adminProvisioning: AdminProvisioningService;
 let migrationClient: ReturnType<typeof postgres>;
 
 beforeAll(async () => {
@@ -183,6 +186,7 @@ beforeAll(async () => {
     database,
     new PlatformAdminService(),
   );
+  adminProvisioning = new AdminProvisioningService(database, new AdminAuditService());
 });
 
 afterAll(async () => {
@@ -209,6 +213,57 @@ it('uses the actual restricted login role and has effective RLS on every busines
     organizationsRlsActive: true,
     businessTablesRlsActive: true,
   });
+});
+
+it('provisions organizations and sites with live RLS and atomic audit writes', async () => {
+  const organization = await adminProvisioning.createOrganization(platformAdmin, {
+    name: 'Synthetic Admin API',
+    slug: 'synthetic-admin-api',
+  });
+  expect(organization).toMatchObject({
+    id: expect.any(String),
+    status: 'provisioning',
+    currency: 'MAD',
+    timezone: 'Africa/Casablanca',
+  });
+  const site = await adminProvisioning.createSite(platformAdmin, organization.id, { name: 'Defaulted site' });
+  expect(site).toMatchObject({ organizationId: organization.id, timezone: organization.timezone });
+  await expect(adminProvisioning.updateSite(platformAdmin, organization.id.toUpperCase(), site.id.toUpperCase(), { name: 'Canonical UUID lock' }))
+    .resolves.toMatchObject({ name: 'Canonical UUID lock' });
+  await expect(adminProvisioning.updateSite(platformAdmin, rif, site.id, { name: 'Cross tenant' }))
+    .rejects.toThrow('Site not found');
+  await expect(adminProvisioning.updateOrganization(platformAdmin, organization.id, { status: 'active' }))
+    .rejects.toThrow('Unsupported field');
+  await expect(adminProvisioning.createOrganization(platformAdmin, { name: 'Duplicate', slug: 'synthetic-admin-api' }))
+    .rejects.toThrow('Organization slug already exists');
+  await expect(adminProvisioning.createOrganization(owner, { name: 'Denied', slug: 'owner-forbidden' }))
+    .rejects.toThrow();
+
+  const auditRows = await admin`SELECT event_type, resource_id FROM private.audit_events
+    WHERE organization_id = ${organization.id} ORDER BY event_type`;
+  expect(auditRows.map((row) => row.event_type)).toEqual([
+    'organization.created', 'site.created', 'site.updated',
+  ]);
+  expect(auditRows.map((row) => row.resource_id).sort((a, b) => a.localeCompare(b))).toEqual(
+    [organization.id, site.id, site.id].sort((a, b) => a.localeCompare(b)),
+  );
+
+  await admin.unsafe(`CREATE FUNCTION private.reject_admin_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN RAISE EXCEPTION 'synthetic audit failure'; END $$;
+    CREATE TRIGGER reject_admin_audit BEFORE INSERT ON private.audit_events
+    FOR EACH ROW EXECUTE FUNCTION private.reject_admin_audit()`);
+  try {
+    await expect(adminProvisioning.createOrganization(platformAdmin, {
+      name: 'Rolled back', slug: 'audit-failure-rollback',
+    })).rejects.toThrow();
+  } finally {
+    await admin.unsafe(`DROP TRIGGER reject_admin_audit ON private.audit_events;
+      DROP FUNCTION private.reject_admin_audit()`);
+  }
+  const rolledBack = await admin`SELECT id FROM app.organizations WHERE slug = 'audit-failure-rollback'`;
+  expect(rolledBack).toHaveLength(0);
+  await admin`DELETE FROM private.audit_events WHERE organization_id = ${organization.id}`;
+  await admin`DELETE FROM app.organizations WHERE id = ${organization.id}`;
 });
 
 it('owner reads all own sites and cannot read Rif through a direct query', async () => {
