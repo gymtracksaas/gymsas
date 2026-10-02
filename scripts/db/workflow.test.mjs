@@ -176,6 +176,7 @@ const after = { ...foundation, history: [...foundation.history, { version: '2026
   runtimePrivileges: canonicalCatalog.runtime.grants, runtimePrivatePrivileges: canonicalCatalog.runtime.privatePrivileges,
   runtimePrivateSchemaUsage: canonicalCatalog.runtime.privateSchemaUsage,
   runtimePrivateSchemaCreate: canonicalCatalog.runtime.privateSchemaCreate,
+  adminSchemaBroadGrants: [], adminTableBroadGrants: [], adminFunctionBroadGrants: [], adminUnexpectedObjects: [],
   extraRuntimeGrants: [], privateGrants: [], dataApiExposure: [], broadBusinessGrants: [],
   businessEffectiveGrants: ['anon', 'authenticated', 'service_role'].flatMap(rolname => businessTables.map(name => ({ rolname, name, allowed: false }))),
 };
@@ -360,6 +361,10 @@ test('the one-migration transitional Admin Lite state is accepted only before re
     { runtimePrivatePrivileges: transitional.runtimePrivatePrivileges.map(row => ({ ...row, delete: true })) },
     { runtimePrivateSchemaUsage: false },
     { adminSchema: false },
+    { adminSchemaBroadGrants: [{}] },
+    { adminTableBroadGrants: [{}] },
+    { adminFunctionBroadGrants: [{}] },
+    { adminUnexpectedObjects: [{}] },
     { businessCatalog: { ...transitional.businessCatalog, columns: transitional.businessCatalog.columns.slice(1) } },
   ]) assert.throws(() => verifyFixtureSnapshot('before', { ...transitional, ...patch }));
   // The exact-history rule rejects any unreviewed version, including the old
@@ -412,5 +417,12 @@ test('a registered follow-up migration accepts the prior catalog before and new 
     const updated={...after,history:[...after.history,{version:'20261002120000'}],businessCatalog:catalog};
     assert.equal(verifier.verifySnapshot('after',updated,pg16CreatorFixture).runtimeApplied,true);
     assert.throws(()=>verifier.verifySnapshot('after',{...updated,businessCatalog:canonicalCatalog.businessCatalog},pg16CreatorFixture));
+    // The one-migration exception is pinned to the reconciliation version and
+    // must not migrate to a later migration. At the reconciliation-applied
+    // prefix, a canonical-minus-admin policy set is plain drift, not the
+    // transitional state.
+    const reconciliationPrefix={...after,history:after.history,
+      policies:canonicalCatalog.policies.filter(policy=>policy.policyname.startsWith('context_'))};
+    assert.throws(()=>verifier.verifySnapshot('before',reconciliationPrefix,pg16CreatorFixture));
   } finally {rmSync(directory,{recursive:true,force:true});}
 });

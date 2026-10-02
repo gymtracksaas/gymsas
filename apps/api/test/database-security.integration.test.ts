@@ -478,6 +478,22 @@ describe('Admin Lite reconciliation paths', () => {
         `REVOKE authenticated FROM gymtrack_runtime`,
       ],
       [
+        `GRANT USAGE ON SCHEMA private TO authenticated`,
+        `REVOKE USAGE ON SCHEMA private FROM authenticated`,
+      ],
+      [
+        `GRANT SELECT ON private.staff_invitations TO anon`,
+        `REVOKE SELECT ON private.staff_invitations FROM anon`,
+      ],
+      [
+        `CREATE FUNCTION private.unexpected_private_fn() RETURNS int LANGUAGE sql AS 'SELECT 1'`,
+        `DROP FUNCTION private.unexpected_private_fn()`,
+      ],
+      [
+        `CREATE SEQUENCE private.unexpected_private_seq`,
+        `DROP SEQUENCE private.unexpected_private_seq`,
+      ],
+      [
         `ALTER TABLE app.organizations
           ADD CONSTRAINT unexpected_status_check CHECK (status <> 'suspended')`,
         `ALTER TABLE app.organizations DROP CONSTRAINT unexpected_status_check`,

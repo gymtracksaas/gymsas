@@ -29,12 +29,17 @@ check_approval:
         exit 1
       fi
       author_id="$(jq -r '.author.id' "$mr_file")"
-      approval_count="$(jq --argjson author "$author_id" '[.approved_by[] | select(.user.id != $author)] | length' "$approvals_file")"
-      if [ "$approval_count" -lt 1 ]; then
-        echo "Approval check rejected: at least one other developer must approve this MR."
+      commit_epoch="$(jq -rn --arg t "${CI_COMMIT_TIMESTAMP}" '$t | sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601')"
+      fresh_approval_count="$(jq --argjson author "$author_id" --argjson since "$commit_epoch" '
+        [ .approved_by[]
+          | select(.user.id != $author)
+          | select(.approved_at != null)
+          | select((.approved_at | sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601) > $since) ] | length' "$approvals_file")"
+      if [ "$fresh_approval_count" -lt 1 ]; then
+        echo "Approval check rejected: an independent approval must postdate the current MR head commit."
         exit 1
       fi
-      echo "Approval check passed: at least one developer other than the author approved."
+      echo "Approval check passed: at least one developer other than the author approved the current head."
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && ($CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "main" || $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "develop")'
 

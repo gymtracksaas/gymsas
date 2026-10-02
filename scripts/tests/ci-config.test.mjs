@@ -21,6 +21,18 @@ test('MR approval job requires one reviewer other than author on current head an
   assert.doesNotMatch(pipeline, /cat response\.json|Token present:|echo "API response/);
 });
 
+test('MR approval job rejects approvals that predate the current head commit', () => {
+  // A green check_approval must not bless a stale approval from before the
+  // latest commit. The job compares each independent approver's approved_at
+  // against CI_COMMIT_TIMESTAMP and fails closed when none postdate it.
+  assert.match(pipeline, /commit_epoch=/);
+  assert.match(pipeline, /CI_COMMIT_TIMESTAMP/);
+  assert.match(pipeline, /fromdateiso8601/);
+  assert.match(pipeline, /\.approved_at != null/);
+  assert.match(pipeline, /fresh_approval_count/);
+  assert.match(pipeline, /must postdate the current MR head commit/);
+});
+
 test('MR jobs contain no config decryption or production deployment credentials', () => {
   const mrJobs = pipeline.slice(pipeline.indexOf('check_approval:'), pipeline.indexOf('migrate_dev:'));
   assert.match(mrJobs, /validate_application:/);

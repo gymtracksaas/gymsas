@@ -143,11 +143,13 @@ export function verifySnapshot(phase, state, creatorContract = 'dev') {
   // privateSchema is historical evidence that the security migration ran,
   // not the location source of truth.
   assert.equal(state.privateSchema, securityApplied);
-  // The next reviewed migration may be the Admin Lite reconciliation. Its
-  // pre-apply state is either the clean migration-4 catalog or the exact
-  // documented DEV transitional footprint (canonical minus six admin policies).
-  const reconciliationVersion = versions.at(-1);
-  const reconciliationNext = phase === 'before' && versions[history.length] === reconciliationVersion;
+  // The one-migration Admin Lite exception is permanently pinned to the
+  // reconciliation migration. It is accepted only at the exact four-version
+  // prefix before that migration, never at a later prefix once it is applied.
+  const reconciliationVersion = '20261002114404';
+  const reconciliationNext = phase === 'before'
+    && history.length === versions.indexOf(reconciliationVersion)
+    && versions[history.length] === reconciliationVersion;
   let expected = authFoundationApplied ? expectedCatalogAt(history) : null;
   let transitional = false;
   if (reconciliationNext) {
@@ -207,6 +209,10 @@ export function verifySnapshot(phase, state, creatorContract = 'dev') {
     assert.equal(state.runtimeSchemaCreate, false);
     assert.equal(state.runtimePrivateUsage, false);
     assert.equal(state.runtimePrivateCreate, false);
+    assert.deepEqual(state.adminSchemaBroadGrants, [], 'Broad grants on private schema');
+    assert.deepEqual(state.adminTableBroadGrants, [], 'Broad grants on private tables');
+    assert.deepEqual(state.adminFunctionBroadGrants, [], 'Broad execute on private functions');
+    assert.deepEqual(state.adminUnexpectedObjects, [], 'Unexpected private objects');
     if (expected?.runtime) {
       assert.equal(state.runtimePrivateSchemaUsage, expected.runtime.privateSchemaUsage);
       assert.equal(state.runtimePrivateSchemaCreate, expected.runtime.privateSchemaCreate);
@@ -393,6 +399,32 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
           has_table_privilege('gymtrack_runtime',c.oid,'DELETE') AS delete
           FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
           WHERE n.nspname='private' AND c.relkind IN ('r','p') ORDER BY c.relname`;
+        // Broad roles must have no direct access to the Admin Lite private
+        // schema, tables, columns or functions. gymtrack_runtime's exact
+        // private privileges are checked separately above.
+        extras.adminSchemaBroadGrants = await tx`SELECT a.privilege_type FROM pg_namespace n
+          CROSS JOIN LATERAL aclexplode(COALESCE(n.nspacl,acldefault('n',n.nspowner))) a
+          WHERE n.nspname='private' AND (a.grantee=0 OR a.grantee IN
+            (SELECT oid FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role')))`;
+        extras.adminTableBroadGrants = await tx`SELECT c.relname, a.privilege_type FROM pg_class c
+          JOIN pg_namespace n ON n.oid=c.relnamespace
+          CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl,acldefault('r',c.relowner))) a
+          WHERE n.nspname='private' AND (a.grantee=0 OR a.grantee IN
+            (SELECT oid FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role')))
+          UNION ALL SELECT c.relname, a.privilege_type FROM pg_attribute at JOIN pg_class c ON c.oid=at.attrelid
+          JOIN pg_namespace n ON n.oid=c.relnamespace CROSS JOIN LATERAL aclexplode(at.attacl) a
+          WHERE n.nspname='private' AND (a.grantee=0 OR a.grantee IN
+            (SELECT oid FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role')))`;
+        extras.adminFunctionBroadGrants = await tx`SELECT p.proname FROM pg_proc p
+          JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='private'
+          AND (has_function_privilege('anon',p.oid,'EXECUTE')
+            OR has_function_privilege('authenticated',p.oid,'EXECUTE')
+            OR has_function_privilege('service_role',p.oid,'EXECUTE'))`;
+        extras.adminUnexpectedObjects = await tx`SELECT c.relname, c.relkind FROM pg_class c
+          JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='private'
+          AND c.relkind IN ('S','v','m','f')
+          UNION ALL SELECT p.proname, 'f' FROM pg_proc p
+          JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='private'`;
         const writePrivileges = tablePrivileges.replace('SELECT,', '');
         extras.runtimeGrants = await tx`SELECT c.relname AS name,
           has_table_privilege('gymtrack_runtime',c.oid,'SELECT') AS select,
