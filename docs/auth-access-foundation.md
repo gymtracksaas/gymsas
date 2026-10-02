@@ -37,8 +37,10 @@ Commit and rollback clear identity before the pooled connection is reused.
 User-editable metadata, request bodies, query strings and caller role flags
 never supply database identity or authorization.
 
-The four existing tables use SELECT-only RLS for `gymtrack_runtime`.
-Membership policies admit only the user's own unrevoked memberships;
+The staff-membership and site-assignment tables expose SELECT-only RLS to
+`gymtrack_runtime`. Organization and site tables retain SELECT plus the
+reviewed Admin Lite INSERT and column-limited UPDATE privileges, all governed
+by RLS. Membership policies admit only the user's own unrevoked memberships;
 organization policies reference those memberships, assignment policies
 reference those memberships, and site policies reference memberships and
 assignments. This dependency graph is acyclic and uses invoker privileges;
