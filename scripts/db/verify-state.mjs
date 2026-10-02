@@ -14,6 +14,7 @@ export const expectedBusinessCatalog = JSON.parse(readFileSync(new URL('./busine
 // The expected automatic runtime-role membership remains a post-apply check.
 export const migrationCreatorContracts = {
   dev: { verified: true, name: 'postgres', kind: 'createrole16', grantor: 'supabase_admin', serverMajor: 17 },
+  prod: JSON.parse(readFileSync(new URL('./prod-creator.json', import.meta.url), 'utf8')),
 };
 export const pg16CreatorFixture = Object.freeze({ verified: true, name: 'gymtrack_migrator', kind: 'createrole16',
   grantor: 'postgres', serverMajor: 16 });
@@ -30,16 +31,7 @@ export function verifyCreatorPrerequisites(state, contract) {
   assert.ok(state.migrationCreator.serverMajor >= 16, 'PostgreSQL 16+ is required for this creator contract');
   assert.equal(typeof contract.grantor, 'string');
 }
-const approved = {
-  '20260928225500_create_organizations.sql': 'aa35c76a2ceb0fcfc2ed5bd09aaed62213811664ffcf4d7df9416404983e095b',
-  '20260929120000_secure_organizations_runtime.sql': '51c9b3ce46f05a3c153503cd065d79ddf6cdc99cf0dcd6b471a4f121dfca1a8a',
-  // Wave 1 auth access foundation (MR !37, reviewed): reconciles
-  // organizations into app plus sites/staff_memberships/site_assignments.
-  // Registered here so the catalog still fails closed on any other drift.
-  '20260930120000_auth_access_foundation.sql': 'db17971535a750e0a1afb7502dfea2b36701dda52101a0e034d449ce15eb5069',
-  // Proposed reviewed range: activation remains gated by MR approval.
-  '20261001100914_database_security_foundation.sql': '481ea3d159b4fe843dc13e38e5237ebac036c02a16780792b4b30262a1786d72',
-};
+const approved = JSON.parse(readFileSync(new URL('../../supabase/migrations/manifest.json', import.meta.url), 'utf8'));
 const versions = Object.keys(approved).map(name => name.slice(0, 14));
 
 export function verifyLocalMigrations() {
@@ -47,6 +39,12 @@ export function verifyLocalMigrations() {
   for (const [name, hash] of Object.entries(approved)) {
     assert.equal(createHash('sha256').update(readFileSync(new URL(name, migrations))).digest('hex'), hash);
   }
+}
+
+export function expectedCatalogAt(history, load = version => JSON.parse(readFileSync(new URL(`./catalogs/${version}.json`, import.meta.url), 'utf8'))) {
+  const version = history.at(-1);
+  if (!/^\d{14}$/.test(version ?? '')) throw new Error('Invalid catalog history version.');
+  return load(version);
 }
 
 export function verifySnapshot(phase, state, creatorContract = 'dev') {
@@ -61,7 +59,7 @@ export function verifySnapshot(phase, state, creatorContract = 'dev') {
     // Pre-apply proof accepts DEV at any reviewed prefix of the catalog
     // (pre-security, security-only, or already fully migrated); the exact
     // expected table location below is still driven by that history.
-    assert.ok(history.length >= 1 && history.length <= versions.length);
+    assert.ok(history.length >= 0 && history.length <= versions.length);
     assert.deepEqual(history, versions.slice(0, history.length));
   }
   const securityApplied = history.includes(versions[1]);
@@ -72,6 +70,14 @@ export function verifySnapshot(phase, state, creatorContract = 'dev') {
     : creatorContract;
   if (typeof creatorContract === 'string') assert.ok(creator, `Unknown migration-creator contract: ${creatorContract}`);
   verifyCreatorPrerequisites(state, creator);
+  if (history.length === 0) {
+    assert.equal(phase, 'before');
+    for (const key of ['tables','businessTables','policies','runtimeRoles']) assert.deepEqual(state[key], [], `Dirty bootstrap: ${key}`);
+    assert.equal(state.privateSchema, false);
+    assert.equal(state.appSchema, false);
+    return {history: [], bootstrap: true, runtimeApplied: false};
+  }
+
   const expectedSchema = authFoundationApplied
     ? 'app'
     : securityApplied
@@ -92,7 +98,7 @@ export function verifySnapshot(phase, state, creatorContract = 'dev') {
   // not the location source of truth.
   assert.equal(state.privateSchema, securityApplied);
   if (runtimeApplied) {
-    assert.deepEqual(state.policies.map(policy => ({ ...policy, qual: policy.qual.replace(/\s+/g, ' ').trim() })), expectedPolicies);
+    assert.deepEqual(state.policies.map(policy => ({ ...policy, qual: policy.qual.replace(/\s+/g, ' ').trim() })), expectedCatalogAt(history).policies);
   } else {
     assert.equal(state.policies.length, 0);
   }
@@ -101,7 +107,7 @@ export function verifySnapshot(phase, state, creatorContract = 'dev') {
       name, schema: 'app', owner: 'postgres', rls: name === 'organizations' || runtimeApplied,
       force_rls: name === 'organizations' || runtimeApplied,
     })));
-    assert.deepEqual(state.businessCatalog, expectedBusinessCatalog);
+    assert.deepEqual(state.businessCatalog, expectedCatalogAt(history).businessCatalog);
     assert.equal(state.invalidConstraints.length, 0);
     assert.equal(state.invalidIndexes.length, 0);
   }
@@ -156,7 +162,9 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
         ? 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN'
         : 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER';
 
-      const history = await tx`SELECT version FROM supabase_migrations.schema_migrations ORDER BY version`;
+      const [historyTable] = await tx`SELECT to_regclass('supabase_migrations.schema_migrations') IS NOT NULL AS present`;
+      const history = historyTable.present ? await tx`SELECT version FROM supabase_migrations.schema_migrations ORDER BY version` : [];
+      const [appSchema] = await tx`SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname='app') AS present`;
       const tables = await tx`SELECT n.nspname AS schema, pg_get_userbyid(c.relowner) AS owner,
         c.relrowsecurity AS rls, c.relforcerowsecurity AS force_rls
         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -291,18 +299,18 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
           AND EXISTS (SELECT 1 FROM unnest(string_to_array(split_part(config,'=',2),',')) name
             WHERE trim(name) IN ('app','app_private','private'))`;
       }
-      return { history, tables, privateSchema: schema.present, policies, broadGrants, effectiveGrants,
+      return { history, tables, appSchema: appSchema.present, privateSchema: schema.present, policies, broadGrants, effectiveGrants,
         businessTables: businessTableRows, invalidConstraints, invalidIndexes, runtimeRoles, migrationCreator, businessCatalog, ...extras };
 }
 
-async function inspect() {
+async function inspect(target) {
   const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
   const postgres = require('postgres');
   const sql = postgres(process.env.MIGRATION_DATABASE_URL, {
     ssl: 'require', prepare: false, max: 1, connect_timeout: 15, idle_timeout: 5, onnotice: () => {},
   });
   try {
-    return await sql.begin('read only', inspectCatalog);
+    return await sql.begin('read only', tx => inspectCatalog(tx, target));
   } finally {
     await sql.end({ timeout: 5 });
   }
@@ -311,10 +319,11 @@ async function inspect() {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
     verifyLocalMigrations();
-    const contract = migrationCreatorContracts.dev;
-    assert.ok(contract.verified, 'DEV creator contract unverified');
-    verifyMigrationTarget('dev');
-    const proof = verifySnapshot(process.argv[2], await inspect());
+    const target = process.env.GYMTRACK_TARGET_ENV ?? 'dev';
+    const contract = migrationCreatorContracts[target];
+    assert.ok(contract?.verified, 'Migration creator contract unverified');
+    verifyMigrationTarget(target);
+    const proof = verifySnapshot(process.argv[2], await inspect(target), target);
     process.stdout.write(`DEV catalog verification: ${JSON.stringify(proof)}\n`);
   } catch (error) {
     if (error?.message === 'DEV creator contract unverified') {

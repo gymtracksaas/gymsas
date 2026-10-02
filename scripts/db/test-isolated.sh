@@ -8,12 +8,15 @@ for command in initdb pg_ctl; do
     exit 1
   fi
 done
+pg_run=()
+if [[ "$(id -u)" == "0" ]]; then pg_run=(runuser -u postgres --); fi
 cluster="$(mktemp -d /tmp/gymtrack-rls.XXXXXX)"
+if [[ "$(id -u)" == "0" ]]; then chown postgres:postgres "$cluster"; fi
 cleanup() {
-  "$pg_bin/pg_ctl" -D "$cluster/data" -m immediate stop >/dev/null 2>&1 || true
+  "${pg_run[@]}" "$pg_bin/pg_ctl" -D "$cluster/data" -m immediate stop >/dev/null 2>&1 || true
   rm -rf "$cluster"
 }
 trap cleanup EXIT
-"$pg_bin/initdb" -D "$cluster/data" -U postgres -A trust >"$cluster/init.log"
-"$pg_bin/pg_ctl" -D "$cluster/data" -l "$cluster/server.log" -o "-h 127.0.0.1 -p 55440 -k $cluster" start >/dev/null
+"${pg_run[@]}" "$pg_bin/initdb" -D "$cluster/data" -U postgres -A trust >"$cluster/init.log"
+"${pg_run[@]}" "$pg_bin/pg_ctl" -D "$cluster/data" -l "$cluster/server.log" -o "-h 127.0.0.1 -p 55440 -k $cluster" start >/dev/null
 GYMTRACK_TEST_DATABASE_SOCKET="$cluster" pnpm --filter api exec vitest run --config vitest.config.database.ts

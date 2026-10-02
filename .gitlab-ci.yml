@@ -1,60 +1,6 @@
-# ============================================================
-# INPUTS DE LA PIPELINE DE RELEASE
-# ============================================================
-
-spec:
-  inputs:
-    target_branch:
-      description: "Branche de destination de la release"
-      default: "main"
-      options:
-        - "main"
-
-    release_version:
-      description: "Version à livrer. Exemple : v0.1.0"
-      default: "v0.1.0"
-      regex: '^v[0-9]+\.[0-9]+\.[0-9]+$'
-
----
-
-# ============================================================
-# STAGES
-# ============================================================
-
-stages:
-  - verify
-  - migrate
-  - promote
-  - tag
-  - deploy
-
-
-# ============================================================
-# INPUTS -> VARIABLES
-# ============================================================
-
-variables:
-  TARGET_BRANCH: "$[[ inputs.target_branch ]]"
-  RELEASE_VERSION: "$[[ inputs.release_version ]]"
-
-
-# ============================================================
-# 1. CHECK APPROVAL
-#
-# Cas 1 :
-# feature/* -> develop
-# => 1 approval obligatoire
-#
-# Cas 2 :
-# MR normale -> main
-# => 1 approval obligatoire
-#
-# Cas 3 :
-# MR technique develop -> main
-# créée par la pipeline release
-# label = release-pipeline
-# => pas d'approval
-# ============================================================
+# Application and configuration changes converge on one app-owned lock per environment.
+# All MRs, including develop -> main release MRs, require independent review.
+stages: [verify, migrate, deploy]
 
 check_approval:
   stage: verify
@@ -107,16 +53,17 @@ validate_application:
   script:
     - node scripts/ci/assert-current-head.mjs
     - pnpm check
+    - node scripts/db/check-history.mjs
     - node scripts/ci/assert-current-head.mjs
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-    - if: '$CI_PIPELINE_SOURCE == "push" && ($CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "develop")'
+    - if: '($CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "pipeline") && ($CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "develop")'
 
 migrate_dev:
   stage: migrate
   image: node:24.18.0-bookworm
   needs: [validate_application]
-  resource_group: gymtrack-dev-db-migrations
+  resource_group: gymtrack-delivery-dev
   interruptible: false
   timeout: 20m
   environment:
@@ -133,500 +80,78 @@ migrate_dev:
   script:
     - ./scripts/db/migrate.sh apply dev
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "develop" && $CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_TAG == null'
+    - if: '$GYMTRACK_DELIVERY_ENABLED != "true" && $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "develop" && $CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_TAG == null'
       when: manual
       allow_failure: false
     - when: never
 
-promote_to_main:
-  stage: promote
-  image: alpine:latest
 
-  before_script:
-    - apk add --no-cache curl jq
-
-  script:
-    - |
-      echo "======================================"
-      echo "PROMOTION develop -> main"
-      echo "======================================"
-
-      echo "Source      : ${CI_COMMIT_BRANCH}"
-      echo "Destination : ${TARGET_BRANCH}"
-      echo "Version     : ${RELEASE_VERSION}"
-
-
-      # ======================================================
-      # Vérifications
-      # ======================================================
-
-      if [ "${CI_COMMIT_BRANCH}" != "develop" ]; then
-        echo "ERREUR : cette pipeline doit être lancée depuis develop."
-        exit 1
-      fi
-
-      if [ "${TARGET_BRANCH}" != "main" ]; then
-        echo "ERREUR : TARGET_BRANCH doit être main."
-        exit 1
-      fi
-
-      if ! echo "${RELEASE_VERSION}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
-        echo "ERREUR : version invalide."
-        echo "Exemple : v0.1.0"
-        exit 1
-      fi
-
-      if [ -z "${GITLAB_RELEASE_API_TOKEN}" ]; then
-        echo "ERREUR : GITLAB_RELEASE_API_TOKEN absent."
-        exit 1
-      fi
-
-
-      # ======================================================
-      # Chercher une MR develop -> main existante
-      # ======================================================
-
-      echo ""
-      echo "Recherche d'une MR develop -> main existante..."
-
-      EXISTING_MR=$(curl \
-        --silent \
-        --show-error \
-        --header "PRIVATE-TOKEN: ${GITLAB_RELEASE_API_TOKEN}" \
-        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests?state=opened&source_branch=develop&target_branch=main")
-
-      MR_COUNT=$(echo "${EXISTING_MR}" | jq 'length')
-
-
-      if [ "${MR_COUNT}" -gt 0 ]; then
-
-        MR_IID=$(echo "${EXISTING_MR}" | jq -r '.[0].iid')
-
-        echo "MR existante trouvée : !${MR_IID}"
-
-        MR_LABELS=$(echo "${EXISTING_MR}" | jq -r '.[0].labels[]?')
-
-        if ! echo "${MR_LABELS}" | grep -Fxq "release-pipeline"; then
-
-          echo ""
-          echo "ERREUR : une MR develop -> main existe déjà"
-          echo "mais ce n'est pas une MR technique de release."
-          echo ""
-          echo "Ferme ou traite cette MR avant de lancer la release."
-
-          exit 1
-        fi
-
-      else
-
-        # ====================================================
-        # Création de la MR technique
-        # ====================================================
-
-        echo ""
-        echo "Création de la MR technique develop -> main..."
-
-        CREATE_STATUS=$(curl \
-          --silent \
-          --show-error \
-          --output create-mr.json \
-          --write-out "%{http_code}" \
-          --request POST \
-          --header "PRIVATE-TOKEN: ${GITLAB_RELEASE_API_TOKEN}" \
-          --data-urlencode "source_branch=develop" \
-          --data-urlencode "target_branch=${TARGET_BRANCH}" \
-          --data-urlencode "title=release: ${RELEASE_VERSION}" \
-          --data-urlencode "description=Release ${RELEASE_VERSION} créée automatiquement par GitLab CI." \
-          --data-urlencode "labels=release-pipeline" \
-          "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests")
-
-        echo "HTTP status : ${CREATE_STATUS}"
-        cat create-mr.json
-
-        if [ "${CREATE_STATUS}" != "201" ]; then
-          echo "ERREUR : impossible de créer la MR."
-          exit 1
-        fi
-
-        MR_IID=$(jq -r '.iid' create-mr.json)
-
-      fi
-
-
-      echo ""
-      echo "MR release : !${MR_IID}"
-
-
-      # ======================================================
-      # Attendre que GitLab prépare la MR
-      # ======================================================
-
-      echo ""
-      echo "Attente de la préparation de la MR..."
-
-      MAX_PREPARE_ATTEMPTS=30
-      PREPARE_ATTEMPT=1
-      MR_READY=false
-
-      while [ "${PREPARE_ATTEMPT}" -le "${MAX_PREPARE_ATTEMPTS}" ]; do
-
-        MR_INFO=$(curl \
-          --silent \
-          --show-error \
-          --header "PRIVATE-TOKEN: ${GITLAB_RELEASE_API_TOKEN}" \
-          "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests/${MR_IID}?with_merge_status_recheck=true")
-
-        MR_STATE=$(echo "${MR_INFO}" | jq -r '.state')
-        DETAIL_STATUS=$(echo "${MR_INFO}" | jq -r '.detailed_merge_status // "unknown"')
-        MR_SHA=$(echo "${MR_INFO}" | jq -r '.sha')
-
-        echo ""
-        echo "Tentative ${PREPARE_ATTEMPT}/${MAX_PREPARE_ATTEMPTS}"
-        echo "Etat MR      : ${MR_STATE}"
-        echo "Merge status : ${DETAIL_STATUS}"
-
-        if [ "${MR_STATE}" != "opened" ]; then
-          echo "ERREUR : la MR n'est plus ouverte."
-          exit 1
-        fi
-
-        case "${DETAIL_STATUS}" in
-
-          preparing|checking|unchecked|approvals_syncing)
-            echo "GitLab prépare encore la MR..."
-            ;;
-
-          mergeable)
-            echo "MR prête à être mergée."
-            MR_READY=true
-            break
-            ;;
-
-          ci_still_running|ci_must_pass)
-            echo "Pipeline de MR en cours ou obligatoire."
-            echo "L'auto-merge sera activé."
-            MR_READY=true
-            break
-            ;;
-
-          conflict)
-            echo "ERREUR : conflit entre develop et main."
-            exit 1
-            ;;
-
-          need_rebase)
-            echo "ERREUR : develop doit être rebasée."
-            exit 1
-            ;;
-
-          discussions_not_resolved)
-            echo "ERREUR : discussions non résolues."
-            exit 1
-            ;;
-
-          not_approved)
-            echo "ERREUR : GitLab demande encore une approval."
-            exit 1
-            ;;
-
-          *)
-            echo "Etat GitLab actuel : ${DETAIL_STATUS}"
-            ;;
-
-        esac
-
-        sleep 3
-
-        PREPARE_ATTEMPT=$((PREPARE_ATTEMPT + 1))
-
-      done
-
-
-      if [ "${MR_READY}" != "true" ]; then
-        echo ""
-        echo "ERREUR : GitLab n'a pas préparé la MR dans le délai prévu."
-        exit 1
-      fi
-
-
-      if [ -z "${MR_SHA}" ] || [ "${MR_SHA}" = "null" ]; then
-        echo "ERREUR : impossible de récupérer le SHA de la MR."
-        exit 1
-      fi
-
-
-      echo ""
-      echo "SHA release : ${MR_SHA}"
-
-
-      # ======================================================
-      # Activer auto-merge
-      # ======================================================
-
-      echo ""
-      echo "Activation de l'auto-merge..."
-
-      MERGE_STATUS=$(curl \
-        --silent \
-        --show-error \
-        --output merge-request.json \
-        --write-out "%{http_code}" \
-        --request PUT \
-        --header "PRIVATE-TOKEN: ${GITLAB_RELEASE_API_TOKEN}" \
-        --data-urlencode "sha=${MR_SHA}" \
-        --data-urlencode "auto_merge=true" \
-        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests/${MR_IID}/merge")
-
-      echo "HTTP status : ${MERGE_STATUS}"
-      cat merge-request.json
-
-
-      if [ "${MERGE_STATUS}" != "200" ]; then
-
-        echo ""
-        echo "ERREUR : impossible d'activer l'auto-merge."
-
-        exit 1
-      fi
-
-
-      # ======================================================
-      # Attendre le merge réel
-      # ======================================================
-
-      echo ""
-      echo "Attente du merge dans main..."
-
-      MAX_ATTEMPTS=60
-      ATTEMPT=1
-
-      while [ "${ATTEMPT}" -le "${MAX_ATTEMPTS}" ]; do
-
-        MR_INFO=$(curl \
-          --silent \
-          --show-error \
-          --header "PRIVATE-TOKEN: ${GITLAB_RELEASE_API_TOKEN}" \
-          "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/merge_requests/${MR_IID}")
-
-        MR_STATE=$(echo "${MR_INFO}" | jq -r '.state')
-        MERGE_STATUS_DETAIL=$(echo "${MR_INFO}" | jq -r '.detailed_merge_status // "unknown"')
-
-        echo "Tentative ${ATTEMPT}/${MAX_ATTEMPTS} - state=${MR_STATE} - status=${MERGE_STATUS_DETAIL}"
-
-
-        if [ "${MR_STATE}" = "merged" ]; then
-
-          echo ""
-          echo "======================================"
-          echo "OK : develop -> main terminé"
-          echo "======================================"
-
-          exit 0
-        fi
-
-
-        if [ "${MR_STATE}" = "closed" ]; then
-
-          echo "ERREUR : la MR a été fermée."
-
-          exit 1
-        fi
-
-
-        sleep 5
-
-        ATTEMPT=$((ATTEMPT + 1))
-
-      done
-
-
-      echo ""
-      echo "ERREUR : timeout."
-      echo "La MR n'a pas été mergée dans le délai prévu."
-
-      exit 1
-
-
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "develop"'
-      when: manual
-      allow_failure: false
-
-    - when: never
-
-
-# ============================================================
-# 3. CREATION DU TAG
-#
-# JOB MANUEL
-#
-# Disponible après promote_to_main réussi
-# ============================================================
-
-create_tag:
-  stage: tag
-  image: alpine:latest
-
-  before_script:
-    - apk add --no-cache curl jq
-
-  script:
-    - |
-      echo "======================================"
-      echo "CREATION DU TAG"
-      echo "======================================"
-
-      echo "Version : ${RELEASE_VERSION}"
-      echo "Branche : ${TARGET_BRANCH}"
-
-
-      if [ -z "${GITLAB_RELEASE_API_TOKEN}" ]; then
-        echo "ERREUR : GITLAB_RELEASE_API_TOKEN absent."
-        exit 1
-      fi
-
-
-      if ! echo "${RELEASE_VERSION}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
-        echo "ERREUR : version invalide."
-        exit 1
-      fi
-
-
-      # ======================================================
-      # Vérifier si le tag existe déjà
-      # ======================================================
-
-      CHECK_STATUS=$(curl \
-        --silent \
-        --output /dev/null \
-        --write-out "%{http_code}" \
-        --header "PRIVATE-TOKEN: ${GITLAB_RELEASE_API_TOKEN}" \
-        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/repository/tags/${RELEASE_VERSION}")
-
-
-      if [ "${CHECK_STATUS}" = "200" ]; then
-        echo "ERREUR : le tag ${RELEASE_VERSION} existe déjà."
-        exit 1
-      fi
-
-
-      # ======================================================
-      # Création du tag depuis main
-      # ======================================================
-
-      echo ""
-      echo "Création de ${RELEASE_VERSION} depuis ${TARGET_BRANCH}..."
-
-      HTTP_STATUS=$(curl \
-        --silent \
-        --show-error \
-        --output tag-response.json \
-        --write-out "%{http_code}" \
-        --request POST \
-        --header "PRIVATE-TOKEN: ${GITLAB_RELEASE_API_TOKEN}" \
-        --data-urlencode "tag_name=${RELEASE_VERSION}" \
-        --data-urlencode "ref=${TARGET_BRANCH}" \
-        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/repository/tags")
-
-      echo "HTTP status : ${HTTP_STATUS}"
-      cat tag-response.json
-
-
-      if [ "${HTTP_STATUS}" != "201" ]; then
-        echo "ERREUR : impossible de créer le tag."
-        exit 1
-      fi
-
-
-      echo ""
-      echo "======================================"
-      echo "TAG CREE"
-      echo "${RELEASE_VERSION}"
-      echo "======================================"
-
-
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "develop"'
-      when: manual
-      allow_failure: false
-
-    - when: never
-
-
-# ============================================================
-# 4. DEPLOIEMENT PRODUCTION
-#
-# JOB MANUEL
-#
-# Disponible après create_tag réussi
-# ============================================================
-
-deploy_production:
+.delivery:
   stage: deploy
-  image: alpine:latest
-
+  image: node:24.18.0-bookworm
+  needs: [validate_application, validate_database]
+  interruptible: false
+  timeout: 40m
+  variables:
+    GIT_DEPTH: "0"
   before_script:
-    - apk add --no-cache curl
+    - corepack enable
+    - corepack prepare pnpm@11.15.0 --activate
+    - pnpm install --frozen-lockfile
+    - bash scripts/delivery/install-tools.sh
+  artifacts:
+    when: always
+    expire_in: 1 year
+    paths: [candidate.json, delivery.json]
 
+validate_database:
+  stage: verify
+  image: postgres:16.15-bookworm
+  timeout: 20m
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq curl xz-utils ca-certificates
+    - bash scripts/ci/install-node.sh
+    - corepack enable
+    - corepack prepare pnpm@11.15.0 --activate
+    - pnpm install --frozen-lockfile
   script:
-    - |
-      echo "======================================"
-      echo "DEPLOIEMENT PRODUCTION"
-      echo "======================================"
-
-      echo "Version : ${RELEASE_VERSION}"
-
-
-      if [ -z "${GITLAB_RELEASE_API_TOKEN}" ]; then
-        echo "ERREUR : GITLAB_RELEASE_API_TOKEN absent."
-        exit 1
-      fi
-
-
-      # ======================================================
-      # Vérifier que le tag existe
-      # ======================================================
-
-      TAG_STATUS=$(curl \
-        --silent \
-        --output /dev/null \
-        --write-out "%{http_code}" \
-        --header "PRIVATE-TOKEN: ${GITLAB_RELEASE_API_TOKEN}" \
-        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/repository/tags/${RELEASE_VERSION}")
-
-
-      if [ "${TAG_STATUS}" != "200" ]; then
-        echo "ERREUR : le tag ${RELEASE_VERSION} n'existe pas."
-        exit 1
-      fi
-
-
-      echo ""
-      echo "Tag ${RELEASE_VERSION} vérifié."
-
-      echo ""
-      echo "Déploiement production..."
-
-
-      # ======================================================
-      # DEPLOIEMENT REEL A AJOUTER PLUS TARD
-      #
-      # Exemple Vercel :
-      #
-      # npm install -g vercel
-      # vercel --prod --token="${VERCEL_TOKEN}"
-      # ======================================================
-
-
-      echo ""
-      echo "======================================"
-      echo "DEPLOIEMENT ${RELEASE_VERSION} TERMINE"
-      echo "======================================"
-
-
+    - ./scripts/db/test-isolated.sh
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH == "develop"'
-      when: manual
-      allow_failure: false
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '($CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "pipeline") && ($CI_COMMIT_BRANCH == "develop" || $CI_COMMIT_BRANCH == "main")'
 
-    - when: never
+deliver_dev:
+  extends: .delivery
+  resource_group: gymtrack-delivery-dev
+  environment: {name: dev}
+  script:
+    - node scripts/delivery/coordinator.mjs dev
+  rules:
+    - if: '$GYMTRACK_DELIVERY_ENABLED == "true" && $CI_COMMIT_BRANCH == "develop" && $CI_COMMIT_REF_PROTECTED == "true" && ($CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "pipeline")'
+
+deliver_prod:
+  extends: .delivery
+  needs: [validate_application, validate_database, prepare_prod]
+  resource_group: gymtrack-delivery-prod
+  environment: {name: production}
+  script:
+    - node scripts/delivery/coordinator.mjs prod
+  rules:
+    - if: '$GYMTRACK_DELIVERY_ENABLED == "true" && $GYMTRACK_PROD_ENABLED == "true" && $CI_COMMIT_BRANCH == "main" && $CI_COMMIT_REF_PROTECTED == "true" && ($CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "pipeline")'
+      when: manual
+      allow_failure: true
+
+prepare_prod:
+  stage: deploy
+  image: node:24.18.0-bookworm
+  needs: [validate_application, validate_database]
+  environment: {name: production, action: prepare}
+  variables:
+    GIT_DEPTH: "0"
+  script:
+    - node scripts/delivery/coordinator.mjs prepare-prod
+  artifacts:
+    expire_in: 1 year
+    paths: [candidate.json]
+  rules:
+    - if: '$GYMTRACK_DELIVERY_ENABLED == "true" && $GYMTRACK_PROD_ENABLED == "true" && $CI_COMMIT_BRANCH == "main" && $CI_COMMIT_REF_PROTECTED == "true" && ($CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "pipeline")'

@@ -21,6 +21,10 @@
     "test:delivery": "node --test scripts/tests/*.test.mjs scripts/db/*.test.mjs scripts/delivery/*.test.mjs",
     "check:web": "pnpm run lint:web && pnpm run typecheck:web && pnpm run test:web && pnpm run build:web",
     "check:api": "pnpm run lint:api && pnpm run typecheck:api && pnpm run test:api && pnpm run test:e2e:api && pnpm run build:api",
-    "check": "pnpm run check:web && pnpm run check:api && pnpm run test:delivery"
+    "check": "pnpm run check:web && pnpm run check:api && pnpm run test:delivery",
+    "db:new": "node scripts/db/new-migration.mjs",
+    "db:register": "node scripts/db/register-migrations.mjs",
+    "db:plan": "./scripts/db/migrate.sh dry-run",
+    "test:database": "./scripts/db/test-isolated.sh"
   }
 }

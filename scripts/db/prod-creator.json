@@ -1,0 +1,7 @@
+{
+  "verified": false,
+  "name": "postgres",
+  "kind": "createrole16",
+  "grantor": null,
+  "serverMajor": null
+}

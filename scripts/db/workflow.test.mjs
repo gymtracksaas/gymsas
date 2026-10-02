@@ -1,17 +1,20 @@
 import test from 'node:test';
+import { createHash } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { verifyLocalMigrations, verifySnapshot, pg16CreatorFixture, migrationCreatorContracts, businessTables, expectedPolicies, expectedBusinessCatalog } from './verify-state.mjs';
+import { verifyLocalMigrations, verifySnapshot, expectedCatalogAt, pg16CreatorFixture, migrationCreatorContracts, businessTables, expectedPolicies, expectedBusinessCatalog } from './verify-state.mjs';
 import { redactOutput } from './run-cli.mjs';
+import { assertWriteContext } from './write-context.mjs';
 import { verifyMigrationTarget } from './assert-target.mjs';
 
 const root = new URL('../../', import.meta.url);
 const script = readFileSync(new URL('./migrate.sh', import.meta.url), 'utf8');
 const pipeline = readFileSync(new URL('../../.gitlab-ci.yml', import.meta.url), 'utf8');
-const job = pipeline.slice(pipeline.indexOf('migrate_dev:'), pipeline.indexOf('promote_to_main:'));
+const job = pipeline.slice(pipeline.indexOf('migrate_dev:'), pipeline.indexOf('.delivery:'));
 const url = 'postgresql://postgres.hlycqcypnlycidpgkkyb:synthetic-password@aws-1-eu-west-1.pooler.supabase.com:5432/postgres';
 const registry = { dev: { verified: true, projectRef: 'hlycqcypnlycidpgkkyb', apiUrl: 'https://hlycqcypnlycidpgkkyb.supabase.co' } };
 const context = { CI: 'true', CI_PIPELINE_SOURCE: 'push', CI_COMMIT_BRANCH: 'develop', CI_COMMIT_REF_PROTECTED: 'true', CI_JOB_NAME: 'migrate_dev', MIGRATION_DATABASE_URL: url };
@@ -46,13 +49,9 @@ fi
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
-test('write context rejects MR/main/feature/tag/schedule/web/unprotected/debug/other job/missing secret', () => {
-  for (const overrides of [
-    { CI_PIPELINE_SOURCE: 'merge_request_event' }, { CI_COMMIT_BRANCH: 'main' }, { CI_COMMIT_BRANCH: 'feat/test' },
-    { CI_COMMIT_TAG: 'v1.0.0' }, { CI_PIPELINE_SOURCE: 'schedule' }, { CI_PIPELINE_SOURCE: 'web' },
-    { CI_COMMIT_REF_PROTECTED: 'false' }, { CI: 'false' }, { CI_DEBUG_TRACE: 'true' },
-    { CI_DEBUG_SERVICES: 'true' }, { CI_JOB_NAME: 'other' }, { MIGRATION_DATABASE_URL: '' },
-  ]) { const result = run(overrides); assert.notEqual(result.status, 0); assert.equal(result.calls, ''); }
+test('real context guard rejects unauthorized writers and shell rejects debug/missing secret', () => {
+  for (const patch of [{CI_PIPELINE_SOURCE:'merge_request_event'}, {CI_COMMIT_BRANCH:'main'}, {CI_COMMIT_BRANCH:'feature'}, {CI_COMMIT_TAG:'v1'}, {CI_PIPELINE_SOURCE:'schedule'}, {CI_PIPELINE_SOURCE:'web'}, {CI_COMMIT_REF_PROTECTED:'false'}, {CI:'false'}, {CI_JOB_NAME:'other'}]) assert.throws(() => assertWriteContext('dev', {...context,...patch}));
+  for(const patch of [{CI_DEBUG_TRACE:'true'},{CI_DEBUG_SERVICES:'true'},{MIGRATION_DATABASE_URL:''}]) { const result=run(patch); assert.notEqual(result.status,0); assert.equal(result.calls,''); }
 });
 
 test('unverified explicit creator contract is rejected before apply', () => {
@@ -63,12 +62,12 @@ test('unverified explicit creator contract is rejected before apply', () => {
   const result = run({}, 'scripts/db/verify-state.mjs before');
   assert.notEqual(result.status, 0);
   assert.deepEqual(result.calls.trim().split('\n'), [
-    'scripts/db/assert-current-develop.mjs', 'scripts/db/assert-target.mjs dev',
+    'scripts/db/write-context.mjs dev', 'scripts/ci/assert-current-head.mjs', 'scripts/db/assert-target.mjs dev',
     'scripts/db/run-cli.mjs migration list', 'scripts/db/verify-state.mjs before',
   ]);
   assert.ok(!result.calls.includes('--yes'));
   for (const command of ['scripts/db/assert-target.mjs dev', 'scripts/db/verify-state.mjs before',
-    'scripts/db/run-cli.mjs db push --dry-run --skip-vault', 'scripts/db/assert-current-develop.mjs']) {
+    'scripts/db/run-cli.mjs db push --dry-run --skip-vault', 'scripts/ci/assert-current-head.mjs']) {
     const failed = run({}, command); assert.notEqual(failed.status, 0); assert.ok(!failed.calls.includes('--yes'));
   }
 });
@@ -77,20 +76,20 @@ test('protected workflow retains successful dry-run, pre-apply, apply, and post-
   const result = run();
   assert.equal(result.status, 0);
   assert.deepEqual(result.calls.trim().split('\n'), [
-    'scripts/db/assert-current-develop.mjs', 'scripts/db/assert-target.mjs dev',
+    'scripts/db/write-context.mjs dev', 'scripts/ci/assert-current-head.mjs', 'scripts/db/assert-target.mjs dev',
     'scripts/db/run-cli.mjs migration list', 'scripts/db/verify-state.mjs before',
     'scripts/db/run-cli.mjs db push --dry-run --skip-vault', 'scripts/db/verify-state.mjs before',
-    'scripts/db/assert-current-develop.mjs', 'scripts/db/run-cli.mjs db push --yes --skip-vault',
+    'scripts/ci/assert-current-head.mjs', 'scripts/db/run-cli.mjs db push --yes --skip-vault',
     'scripts/db/run-cli.mjs migration list', 'scripts/db/verify-state.mjs after',
   ]);
 });
 
 test('develop advancing after dry-run blocks the write at the second head check', () => {
-  const result = run({}, 'scripts/db/assert-current-develop.mjs', 2);
+  const result = run({}, 'scripts/ci/assert-current-head.mjs', 2);
   assert.notEqual(result.status, 0);
   assert.ok(result.calls.includes('--dry-run'));
   assert.ok(!result.calls.includes('--yes'));
-  assert.equal(result.calls.trim().split('\n').at(-1), 'scripts/db/assert-current-develop.mjs');
+  assert.equal(result.calls.trim().split('\n').at(-1), 'scripts/ci/assert-current-head.mjs');
 });
 
 test('CI rules permit only protected develop push and exclude main/MR/features/tags/schedules', () => {
@@ -104,13 +103,13 @@ test('CI rules permit only protected develop push and exclude main/MR/features/t
     assert.equal(allowed({ ...context, ...change }), false);
   }
   const cli = readFileSync(new URL('./run-cli.mjs', import.meta.url), 'utf8');
-  assert.match(cli, /CI_COMMIT_BRANCH === 'develop'/);
+  assert.match(cli, /assertWriteContext\(target\)/);
   assert.doesNotMatch(cli, /CI_COMMIT_BRANCH === 'main'/);
   assert.doesNotMatch(script, /assert-current-main/);
 });
 
 test('CI job is serialized, protected develop push only, manual, validation gated and prints no credential', () => {
-  assert.match(job, /resource_group: gymtrack-dev-db-migrations/);
+  assert.match(job, /resource_group: gymtrack-delivery-dev/);
   assert.match(job, /needs: \[validate_application\]/);
   assert.match(job, /interruptible: false/);
   assert.match(job, /GYMTRACK_TARGET_ENV: "dev"/);
@@ -148,7 +147,7 @@ test('target rejects changed DEV registry, wrong/PROD pooler identity, non-DEV m
   }
 
   const previous = process.env.DATABASE_URL;
-  try { process.env.DATABASE_URL = url; assert.throws(() => verifyMigrationTarget('dev', { registry, migrationDatabaseUrl: url }), /distinct/); }
+  try { process.env.DATABASE_URL = url; assert.throws(() => verifyMigrationTarget('dev', { registry, migrationDatabaseUrl: url }), /Distinct/); }
   finally { if (previous === undefined) delete process.env.DATABASE_URL; else process.env.DATABASE_URL = previous; }
 });
 
@@ -296,4 +295,50 @@ test('runtime catalog rejects role, grants, policy, RLS, Data API and integrity 
     { businessCatalog: { ...expectedBusinessCatalog, indexes: [] } },
     { businessCatalog: { ...expectedBusinessCatalog, columns: [] } },
   ]) assert.throws(() => verifyFixtureSnapshot('after', { ...after, ...patch }));
+});
+
+
+test('catalog expectations follow the live history prefix for an added column', () => {
+  const oldVersion='20261001100914', newVersion='20261002120000';
+  const changed=structuredClone(expectedBusinessCatalog);
+  changed.columns.push({name:'organizations',position:99,column:'fixture_note',type:'text',required:false,default:null});
+  const snapshots={[oldVersion]:{businessCatalog:expectedBusinessCatalog,policies:expectedPolicies},[newVersion]:{businessCatalog:changed,policies:expectedPolicies}};
+  const load=version=>snapshots[version];
+  assert.deepEqual(expectedCatalogAt([oldVersion],load).businessCatalog,expectedBusinessCatalog);
+  assert.deepEqual(expectedCatalogAt([oldVersion,newVersion],load).businessCatalog,changed);
+  assert.notDeepEqual(expectedCatalogAt([oldVersion],load).businessCatalog,changed);
+});
+
+test('empty bootstrap requires no application schema, tables, policies or runtime role', () => {
+  const empty={history:[],tables:[],businessTables:[],policies:[],runtimeRoles:[],privateSchema:false,appSchema:false,migrationCreator:fixtureCreator};
+  assert.equal(verifyFixtureSnapshot('before',empty).bootstrap,true);
+  for(const patch of [{appSchema:true},{privateSchema:true},{businessTables:[{}]},{runtimeRoles:[{}]},{policies:[{}]}]) assert.throws(()=>verifyFixtureSnapshot('before',{...empty,...patch}));
+  assert.throws(()=>verifyFixtureSnapshot('after',empty));
+});
+
+
+test('a registered fifth migration accepts the old catalog before and new catalog after', async () => {
+  const directory=mkdtempSync(join(tmpdir(),'gymtrack-migration-prefix-'));
+  try {
+    cpSync(new URL('./',import.meta.url),join(directory,'scripts/db'),{recursive:true});
+    cpSync(new URL('../../supabase/migrations/',import.meta.url),join(directory,'supabase/migrations'),{recursive:true});
+    const filename='20261002120000_add_fixture_note.sql';
+    const sql='ALTER TABLE app.organizations ADD COLUMN fixture_note text;\n';
+    const manifestPath=join(directory,'supabase/migrations/manifest.json');
+    const manifest=JSON.parse(readFileSync(manifestPath,'utf8'));
+    manifest[filename]=createHash('sha256').update(sql).digest('hex');
+    writeFileSync(manifestPath,JSON.stringify(manifest));
+    writeFileSync(join(directory,'supabase/migrations',filename),sql);
+    const catalog=structuredClone(expectedBusinessCatalog);
+    const columns=catalog.columns.filter(row=>row.name==='organizations');
+    catalog.columns.push({name:'organizations',position:Math.max(...columns.map(row=>row.position))+1,column:'fixture_note',type:'text',required:false,default:null});
+    catalog.columns.sort((a,b)=>a.name.localeCompare(b.name)||a.position-b.position);
+    writeFileSync(join(directory,'scripts/db/catalogs/20261002120000.json'),JSON.stringify({businessCatalog:catalog,policies:expectedPolicies}));
+    const verifier=await import(pathToFileURL(join(directory,'scripts/db/verify-state.mjs')));
+    verifier.verifyLocalMigrations();
+    assert.equal(verifier.verifySnapshot('before',after,pg16CreatorFixture).runtimeApplied,true);
+    const updated={...after,history:[...after.history,{version:'20261002120000'}],businessCatalog:catalog};
+    assert.equal(verifier.verifySnapshot('after',updated,pg16CreatorFixture).runtimeApplied,true);
+    assert.throws(()=>verifier.verifySnapshot('after',{...updated,businessCatalog:expectedBusinessCatalog},pg16CreatorFixture));
+  } finally {rmSync(directory,{recursive:true,force:true});}
 });

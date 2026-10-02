@@ -7,7 +7,7 @@ const pipeline = readFileSync(new URL('../../.gitlab-ci.yml', import.meta.url), 
 test('MR application validation is frozen, current-head checked, and has no schema-write job', () => {
   assert.match(pipeline, /CI_PIPELINE_SOURCE == "merge_request_event"/);
   assert.match(pipeline, /pnpm install --frozen-lockfile/);
-  assert.match(pipeline, /node scripts\/ci\/assert-current-head\.mjs\n    - pnpm check\n    - node scripts\/ci\/assert-current-head\.mjs/);
+  assert.match(pipeline, /node scripts\/ci\/assert-current-head\.mjs\n    - pnpm check\n    - node scripts\/db\/check-history\.mjs\n    - node scripts\/ci\/assert-current-head\.mjs/);
   const mrJobs = pipeline.slice(pipeline.indexOf('check_approval:'), pipeline.indexOf('migrate_dev:'));
   assert.doesNotMatch(mrJobs, /migrate\.sh\s+apply|MIGRATION_DATABASE_URL|SUPABASE_SERVICE_ROLE_KEY/);
 });
