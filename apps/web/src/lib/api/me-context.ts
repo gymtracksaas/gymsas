@@ -35,6 +35,7 @@
  */
 
 export type StaffRole = "owner" | "manager";
+export type OrganizationStatus = "provisioning" | "active" | "suspended";
 
 export interface MeContextSite {
   id: string;
@@ -47,6 +48,7 @@ export interface MeContextOrganization {
   id: string;
   name: string;
   role: StaffRole;
+  status: OrganizationStatus;
   sites: MeContextSite[];
 }
 
@@ -108,6 +110,13 @@ function normalizeRole(value: unknown): StaffRole | null {
   return null;
 }
 
+function normalizeOrganizationStatus(value: unknown): OrganizationStatus | null {
+  if (value === "provisioning" || value === "active" || value === "suspended") {
+    return value;
+  }
+  return null;
+}
+
 function normalizeSite(value: unknown): MeContextSite | null {
   const record = asRecord(value);
   if (!record) return null;
@@ -135,7 +144,8 @@ function normalizeOrganization(value: unknown): MeContextOrganization | null {
     record.organization_id,
   );
   const role = normalizeRole(firstString(record.role, record.staffRole, record.staff_role));
-  if (!id || !role) return null;
+  const status = normalizeOrganizationStatus(record.status);
+  if (!id || !role || !status) return null;
   const rawSites = Array.isArray(record.sites) ? record.sites : [];
   return {
     id,
@@ -143,6 +153,7 @@ function normalizeOrganization(value: unknown): MeContextOrganization | null {
       firstString(record.name, record.organizationName, record.organization_name) ??
       "Unnamed organization",
     role,
+    status,
     sites: rawSites
       .map(normalizeSite)
       .filter((site): site is MeContextSite => site !== null),

@@ -48,6 +48,10 @@ const owner = id(10),
   revokedPlatformAdmin = id(17),
   activationOwner = id(18),
   secondActivationOwner = id(19);
+const provisioningOwner = id(1201),
+  provisioningManager = id(1202),
+  suspendedOwner = id(1203),
+  suspendedManager = id(1204);
 let database: DatabaseService;
 let me: MeService;
 let platformAdminGuard: PlatformAdminGuard;
@@ -99,6 +103,10 @@ beforeAll(async () => {
     revokedPlatformAdmin,
     activationOwner,
     secondActivationOwner,
+    provisioningOwner,
+    provisioningManager,
+    suspendedOwner,
+    suspendedManager,
   ]) {
     await admin`INSERT INTO auth.users VALUES (${user})`;
   }
@@ -190,6 +198,22 @@ beforeAll(async () => {
     VALUES ('Status default', 'status-default-test') RETURNING status`;
   expect(created?.['status']).toBe('provisioning');
   await admin`DELETE FROM app.organizations WHERE slug = 'status-default-test'`;
+  const provisioningOrg = id(1210),
+    suspendedOrg = id(1211);
+  await admin`INSERT INTO app.organizations (id,name,slug,status) VALUES
+    (${provisioningOrg},'Provisioning Gym','provisioning-context-test','provisioning'),
+    (${suspendedOrg},'Suspended Gym','suspended-context-test','suspended')`;
+  await admin`INSERT INTO app.sites(id,organization_id,name) VALUES
+    (${id(1220)},${provisioningOrg},'Provisioning Site'),
+    (${id(1221)},${suspendedOrg},'Suspended Site')`;
+  await admin`INSERT INTO app.staff_memberships(id,organization_id,auth_user_id,role,revoked_at) VALUES
+    (${id(1230)},${provisioningOrg},${provisioningOwner},'owner',NULL),
+    (${id(1231)},${provisioningOrg},${provisioningManager},'manager',NULL),
+    (${id(1232)},${suspendedOrg},${suspendedOwner},'owner',NULL),
+    (${id(1233)},${suspendedOrg},${suspendedManager},'manager',NULL)`;
+  await admin`INSERT INTO app.site_assignments(id,organization_id,staff_membership_id,site_id) VALUES
+    (${id(1240)},${provisioningOrg},${id(1231)},${id(1220)}),
+    (${id(1241)},${suspendedOrg},${id(1233)},${id(1221)})`;
   // Isolated provisioning only; no password on this disposable loopback cluster.
   await admin`ALTER ROLE gymtrack_runtime LOGIN`;
   const databaseUrl = `postgresql://gymtrack_runtime@127.0.0.1:55440/postgres?max=1`;
@@ -811,6 +835,28 @@ it('manager sees only assigned sites, and an unassigned manager retains organiza
   expect((await me.getContext({ id: emptyManager })).organizations).toEqual([
     { id: atlas, name: 'Atlas', role: 'manager', sites: [] },
   ]);
+});
+
+it('enforces provisioning and suspended organization context for owners and managers', async () => {
+  await expect(me.getContext({ id: provisioningOwner })).resolves.toMatchObject({
+    organizations: [{
+      id: id(1210), name: 'Provisioning Gym', role: 'owner',
+      status: 'provisioning', sites: [],
+    }],
+  });
+  await expect(me.getContext({ id: suspendedOwner })).resolves.toMatchObject({
+    organizations: [{
+      id: id(1211), name: 'Suspended Gym', role: 'owner',
+      status: 'suspended',
+      sites: [{ id: id(1221), name: 'Suspended Site', timezone: 'Africa/Casablanca' }],
+    }],
+  });
+  for (const userId of [provisioningManager, suspendedManager]) {
+    const context = await me.getContext({ id: userId });
+    expect(context.organizations).toHaveLength(1);
+    expect(context.organizations[0]).toMatchObject({ role: 'manager', sites: [] });
+    expect(['provisioning', 'suspended']).toContain(context.organizations[0]?.status);
+  }
 });
 
 it('direct manager queries cannot enumerate unassigned sites or other users memberships', async () => {

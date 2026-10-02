@@ -7,6 +7,7 @@
  */
 
 export type StaffRole = 'owner' | 'manager';
+export type OrganizationStatus = 'provisioning' | 'active' | 'suspended';
 
 /**
  * Authenticated identity as provided by Agent 2's CurrentUser() decorator
@@ -29,6 +30,7 @@ export type ContextOrganization = {
   id: string;
   name: string;
   role: StaffRole;
+  status: OrganizationStatus;
   sites: ContextSite[];
 };
 
