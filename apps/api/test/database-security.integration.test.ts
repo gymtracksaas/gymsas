@@ -4,6 +4,8 @@ import postgres from 'postgres';
 import { readFileSync, readdirSync } from 'node:fs';
 import { DatabaseService } from '../src/database/database.service.js';
 import { MeService } from '../src/me/me.service.js';
+import { PlatformAdminService } from '../src/platform-admin/platform-admin.service.js';
+import { PlatformAdminGuard } from '../src/platform-admin/platform-admin.guard.js';
 
 const socket = process.env.GYMTRACK_TEST_DATABASE_SOCKET;
 if (!socket?.startsWith('/tmp/gymtrack-rls.')) {
@@ -33,9 +35,12 @@ const owner = id(10),
   emptyManager = id(12),
   multi = id(13),
   rifOwner = id(14),
-  revoked = id(15);
+  revoked = id(15),
+  platformAdmin = id(16),
+  revokedPlatformAdmin = id(17);
 let database: DatabaseService;
 let me: MeService;
+let platformAdminGuard: PlatformAdminGuard;
 let migrationClient: ReturnType<typeof postgres>;
 
 beforeAll(async () => {
@@ -68,7 +73,16 @@ beforeAll(async () => {
     const state = await migrationClient.begin('read only', (tx) => inspectCatalog(tx, pg16CreatorFixture));
     verifySnapshot('before', state, pg16CreatorFixture);
   }
-  for (const user of [owner, manager, emptyManager, multi, rifOwner, revoked]) {
+  for (const user of [
+    owner,
+    manager,
+    emptyManager,
+    multi,
+    rifOwner,
+    revoked,
+    platformAdmin,
+    revokedPlatformAdmin,
+  ]) {
     await admin`INSERT INTO auth.users VALUES (${user})`;
   }
   await admin`INSERT INTO app.organizations (id,name,slug) VALUES (${atlas},'Atlas','atlas-test'),(${rif},'Rif','rif-test')`;
@@ -128,6 +142,8 @@ beforeAll(async () => {
   const verifyAppliedCatalog = async () =>
     verifySnapshot('after', await readCatalog(), pg16CreatorFixture);
   await verifyAppliedCatalog();
+  await admin`INSERT INTO private.platform_admins (auth_user_id, revoked_at)
+    VALUES (${platformAdmin}, NULL), (${revokedPlatformAdmin}, now())`;
   await admin`GRANT authenticated TO gymtrack_runtime`;
   await expect(verifyAppliedCatalog()).rejects.toThrow();
   await admin`REVOKE authenticated FROM gymtrack_runtime`;
@@ -162,7 +178,11 @@ beforeAll(async () => {
   database = new DatabaseService(
     new ConfigService({ DATABASE_URL: databaseUrl }),
   );
-  me = new MeService(database);
+  me = new MeService(database, new PlatformAdminService());
+  platformAdminGuard = new PlatformAdminGuard(
+    database,
+    new PlatformAdminService(),
+  );
 });
 
 afterAll(async () => {
@@ -256,6 +276,47 @@ it('enumerates multiple organizations and returns no access for absent/revoked m
   ]);
   expect((await me.getContext({ id: revoked })).organizations).toEqual([]);
   expect((await me.getContext({ id: id(999) })).organizations).toEqual([]);
+});
+
+const adminContextFor = (userId: string) =>
+    ({
+      switchToHttp: () => ({ getRequest: () => ({ user: { id: userId } }) }),
+    }) as import('@nestjs/common').ExecutionContext;
+
+it('allows an active Platform Admin based on current database eligibility', async () => {
+  await expect(
+    me.getContext({ id: platformAdmin }),
+  ).resolves.toMatchObject({ organizations: [], platformAdmin: true });
+  await expect(
+    platformAdminGuard.canActivate(adminContextFor(platformAdmin)),
+  ).resolves.toBe(true);
+});
+
+it('denies Owner-only access to Platform Admin operations', async () => {
+  await expect(me.getContext({ id: owner })).resolves.toMatchObject({
+    platformAdmin: false,
+  });
+  await expect(
+    platformAdminGuard.canActivate(adminContextFor(owner)),
+  ).rejects.toThrow('Platform Admin access required');
+});
+
+it('denies Manager-only access to Platform Admin operations', async () => {
+  await expect(me.getContext({ id: manager })).resolves.toMatchObject({
+    platformAdmin: false,
+  });
+  await expect(
+    platformAdminGuard.canActivate(adminContextFor(manager)),
+  ).rejects.toThrow('Platform Admin access required');
+});
+
+it('denies a revoked Platform Admin with a still-valid authenticated identity', async () => {
+  await expect(
+    me.getContext({ id: revokedPlatformAdmin }),
+  ).resolves.toMatchObject({ platformAdmin: false });
+  await expect(
+    platformAdminGuard.canActivate(adminContextFor(revokedPlatformAdmin)),
+  ).rejects.toThrow('Platform Admin access required');
 });
 
 it('missing identity denies all four tables, including after sequential requests on the same connection', async () => {
