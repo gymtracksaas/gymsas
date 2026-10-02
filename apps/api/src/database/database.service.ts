@@ -49,6 +49,20 @@ export class DatabaseService implements OnModuleDestroy {
     );
   }
 
+  // Writable counterpart for narrowly granted, RLS-controlled business writes.
+  // Keep the read-only helper above unchanged for ordinary context reads.
+  async withIdentityWrite<T>(
+    authUserId: string,
+    work: (tx: DatabaseTransaction) => Promise<T>,
+  ): Promise<T> {
+    return this.db.transaction(async (tx) => {
+      await tx.execute(
+        sql`SELECT set_config('gymtrack.auth_user_id', ${authUserId}, true)`,
+      );
+      return work(tx);
+    });
+  }
+
   async checkReadiness(): Promise<DatabaseReadiness> {
     const result = await this.client`
       SELECT current_user, session_user, r.rolsuper, r.rolbypassrls,
