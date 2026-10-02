@@ -48,6 +48,9 @@ export class AdminLifecycleService {
         .where(eq(organizations.id, organizationId));
       if (!organization) throw new NotFoundException('Organization not found');
 
+      await tx.execute(sql`
+        SELECT set_config('gymtrack.admin_readiness_organization_id', ${organizationId}, true)
+      `);
       const [row] = await tx.execute(sql`
         SELECT
           (SELECT count(*)::int FROM app.sites WHERE organization_id = ${organizationId}) AS "siteCount",
@@ -118,6 +121,9 @@ export class AdminLifecycleService {
   }
 
   private async countReadiness(tx: DatabaseTransaction, organizationId: string) {
+    await tx.execute(sql`
+      SELECT set_config('gymtrack.admin_readiness_organization_id', ${organizationId}, true)
+    `);
     const [row] = await tx.execute(sql`
       SELECT
         (SELECT count(*)::int FROM app.sites WHERE organization_id = ${organizationId}) AS "siteCount",

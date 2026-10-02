@@ -280,6 +280,10 @@ it('counts active Owners for readiness and commits lifecycle status with audit a
     slug: 'lifecycle-readiness',
   });
   const noSite = await adminLifecycle.getReadiness(platformAdmin, organization.id);
+  await database.withIdentity(platformAdmin, async (tx) => {
+    expect(await tx.execute(sql`SELECT id FROM app.staff_memberships WHERE organization_id = ${organization.id}`))
+      .toHaveLength(0);
+  });
   expect(noSite).toEqual({
     siteCount: 0,
     activeOwnerCount: 0,

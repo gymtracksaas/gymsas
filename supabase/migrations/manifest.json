@@ -4,5 +4,5 @@
   "20260930120000_auth_access_foundation.sql": "db17971535a750e0a1afb7502dfea2b36701dda52101a0e034d449ce15eb5069",
   "20261001100914_database_security_foundation.sql": "481ea3d159b4fe843dc13e38e5237ebac036c02a16780792b4b30262a1786d72",
   "20261002114404_reconcile_admin_metadata_schema.sql": "ccf5aedf29e77f4d59ed932fa29cf8036d3dfc8c67e2d15f3c80eb8196c0d1c0",
-  "20261002180000_add_organization_lifecycle_commands.sql": "d988bd9bd30f710ce7afd38a794270df34eb0e909565136c6f4415333a963014"
+  "20261002180000_add_organization_lifecycle_commands.sql": "380e2f270cdf66fded0661978c46a52a9d9b476989b09abcb14b3e02ed4eaf2a"
 }

@@ -7,6 +7,7 @@ CREATE POLICY admin_active_owner_readiness_select ON app.staff_memberships
   USING (
     role = 'owner'
     AND revoked_at IS NULL
+    AND organization_id = NULLIF(current_setting('gymtrack.admin_readiness_organization_id', true), '')::uuid
     AND EXISTS (
       SELECT 1
       FROM private.platform_admins pa
