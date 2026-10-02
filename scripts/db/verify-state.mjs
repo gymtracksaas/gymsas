@@ -75,12 +75,27 @@ export function normalizeAdminCatalog(catalog) {
     columns: catalog?.columns ?? [],
     constraints: catalog?.constraints ?? [],
     indexes: catalog?.indexes ?? [],
+    functions: catalog?.functions ?? [],
+    triggers: catalog?.triggers ?? [],
     policies: normalizePolicies(catalog?.policies ?? []),
   };
 }
 
 function normalizeRuntimePrivatePrivileges(rows) {
   return rows.map(row => ({ ...row, updateColumns: row.updateColumns ?? [] }));
+}
+
+function normalizeRuntimeInsertColumns(rows, catalog) {
+  const columns = new Map();
+  for (const column of catalog?.columns ?? []) {
+    const names = columns.get(column.name) ?? [];
+    names.push(column.column);
+    columns.set(column.name, names);
+  }
+  return rows.map(row => ({
+    ...row,
+    insertColumns: row.insertColumns ?? (row.insert ? (columns.get(row.name) ?? []) : []),
+  }));
 }
 
 // The reconciliation migration adopts the documented DEV transitional state.
@@ -93,8 +108,12 @@ function matchesTransitionalState(state, canonical) {
       normalizePolicies(canonical.policies.filter(policy => policy.policyname.startsWith('context_'))));
     assert.deepEqual(state.businessCatalog, canonical.businessCatalog);
     assert.deepEqual(normalizeAdminCatalog(state.adminCatalog), normalizeAdminCatalog(canonical.adminCatalog));
-    assert.deepEqual(state.runtimePrivileges, canonical.runtime.grants);
-    assert.deepEqual(normalizeRuntimePrivatePrivileges(state.runtimePrivatePrivileges), normalizeRuntimePrivatePrivileges(canonical.runtime.privatePrivileges));
+    assert.deepEqual(normalizeRuntimeInsertColumns(state.runtimePrivileges, state.businessCatalog),
+      normalizeRuntimeInsertColumns(canonical.runtime.grants, canonical.businessCatalog));
+    assert.deepEqual(
+      normalizeRuntimePrivatePrivileges(normalizeRuntimeInsertColumns(state.runtimePrivatePrivileges, state.adminCatalog)),
+      normalizeRuntimePrivatePrivileges(normalizeRuntimeInsertColumns(canonical.runtime.privatePrivileges, canonical.adminCatalog)),
+    );
     assert.equal(state.runtimePrivateSchemaUsage, canonical.runtime.privateSchemaUsage);
     assert.equal(state.runtimePrivateSchemaCreate, canonical.runtime.privateSchemaCreate);
     return true;
@@ -226,14 +245,20 @@ export function verifySnapshot(phase, state, creatorContract = 'dev') {
     if (expected?.runtime) {
       assert.equal(state.runtimePrivateSchemaUsage, expected.runtime.privateSchemaUsage);
       assert.equal(state.runtimePrivateSchemaCreate, expected.runtime.privateSchemaCreate);
-      assert.deepEqual(state.runtimePrivileges, expected.runtime.grants);
-      assert.deepEqual(normalizeRuntimePrivatePrivileges(state.runtimePrivatePrivileges), normalizeRuntimePrivatePrivileges(expected.runtime.privatePrivileges));
+      assert.deepEqual(normalizeRuntimeInsertColumns(state.runtimePrivileges, state.businessCatalog),
+        normalizeRuntimeInsertColumns(expected.runtime.grants, expected.businessCatalog));
+      assert.deepEqual(
+        normalizeRuntimePrivatePrivileges(normalizeRuntimeInsertColumns(state.runtimePrivatePrivileges, state.adminCatalog)),
+        normalizeRuntimePrivatePrivileges(normalizeRuntimeInsertColumns(expected.runtime.privatePrivileges, expected.adminCatalog)),
+      );
     } else {
       assert.equal(state.runtimePrivateSchemaUsage, false);
       assert.equal(state.runtimePrivateSchemaCreate, false);
-      assert.deepEqual(state.runtimePrivileges, businessTables.map(name => ({
-        name, select: true, insert: false, update: false, delete: false, updateColumns: [],
-      })));
+      assert.deepEqual(normalizeRuntimeInsertColumns(state.runtimePrivileges, state.businessCatalog),
+        businessTables.map(name => ({
+          name, select: true, insert: false, update: false, delete: false,
+          updateColumns: [], insertColumns: [],
+        })));
       assert.deepEqual(state.runtimePrivatePrivileges, []);
     }
     assert.deepEqual(state.extraRuntimeGrants, []);
@@ -360,6 +385,30 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
           JOIN pg_class c ON c.oid=p.indrelid JOIN pg_class i ON i.oid=p.indexrelid
           JOIN pg_namespace n ON n.oid=c.relnamespace
           WHERE n.nspname='private' ORDER BY c.relname,i.relname`,
+        functions: await tx`SELECT p.proname AS name,
+          pg_get_function_identity_arguments(p.oid) AS arguments,
+          pg_get_function_result(p.oid) AS returns,
+          p.prosrc AS source,
+          l.lanname AS language,
+          p.prosecdef AS security_definer,
+          p.proconfig AS configuration,
+          (pg_get_userbyid(p.proowner) = 'gymtrack_runtime') AS runtime_owned,
+          has_function_privilege('gymtrack_runtime',p.oid,'EXECUTE') AS runtime_execute
+          FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+          JOIN pg_language l ON l.oid=p.prolang
+          WHERE n.nspname='private' ORDER BY p.proname, arguments`,
+        triggers: await tx`SELECT n.nspname AS schema, c.relname AS table,
+          t.tgname AS name, p.proname AS function,
+          (t.tgtype & 2) <> 0 AS before,
+          (t.tgtype & 1) <> 0 AS row_level,
+          (t.tgtype & 4) <> 0 AS on_insert,
+          t.tgenabled AS enabled,
+          pg_get_triggerdef(t.oid) AS definition
+          FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid
+          JOIN pg_namespace n ON n.oid=c.relnamespace
+          JOIN pg_proc p ON p.oid=t.tgfoid
+          WHERE n.nspname='app' AND c.relname='staff_memberships' AND NOT t.tgisinternal
+          ORDER BY t.tgname`,
         policies: await tx`SELECT tablename, policyname, permissive, roles, cmd, qual, with_check
           FROM pg_policies WHERE schemaname='private' ORDER BY tablename, policyname`,
       };
@@ -399,6 +448,9 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
           has_table_privilege('gymtrack_runtime',c.oid,'DELETE') AS delete,
           COALESCE((SELECT array_agg(a.attname ORDER BY a.attnum) FROM pg_attribute a
             WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
+            AND has_column_privilege('gymtrack_runtime',c.oid,a.attnum,'INSERT')), ARRAY[]::text[]) AS "insertColumns",
+          COALESCE((SELECT array_agg(a.attname ORDER BY a.attnum) FROM pg_attribute a
+            WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
             AND has_column_privilege('gymtrack_runtime',c.oid,a.attnum,'UPDATE')), ARRAY[]::text[]) AS "updateColumns"
           FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
           WHERE n.nspname='app' AND c.relname = ANY(${tx.array(businessTables)}::text[]) ORDER BY c.relname`;
@@ -407,6 +459,9 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
           has_table_privilege('gymtrack_runtime',c.oid,'INSERT') AS insert,
           has_table_privilege('gymtrack_runtime',c.oid,'UPDATE') AS update,
           has_table_privilege('gymtrack_runtime',c.oid,'DELETE') AS delete,
+          COALESCE((SELECT array_agg(a.attname ORDER BY a.attnum) FROM pg_attribute a
+            WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
+            AND has_column_privilege('gymtrack_runtime',c.oid,a.attnum,'INSERT')), ARRAY[]::text[]) AS "insertColumns",
           COALESCE((SELECT array_agg(a.attname ORDER BY a.attnum) FROM pg_attribute a
             WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
             AND has_column_privilege('gymtrack_runtime',c.oid,a.attnum,'UPDATE')), ARRAY[]::text[]) AS "updateColumns"
@@ -437,7 +492,10 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
           JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='private'
           AND c.relkind IN ('S','v','m','f')
           UNION ALL SELECT p.proname, 'f' FROM pg_proc p
-          JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='private'`;
+          JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='private'
+          AND NOT (p.proname = 'require_provisioning_owner_organization'
+            AND pg_get_function_identity_arguments(p.oid) = ''
+            AND p.prorettype = 'trigger'::regtype)`;
         const writePrivileges = tablePrivileges.replace('SELECT,', '');
         extras.runtimeGrants = await tx`SELECT c.relname AS name,
           has_table_privilege('gymtrack_runtime',c.oid,'SELECT') AS select,

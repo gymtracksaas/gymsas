@@ -26,7 +26,7 @@ function expectedTables() {
       references: false,
       trigger: false,
       selectColumns: row.select ? columns : [],
-      insertColumns: row.insert ? columns : [],
+      insertColumns: row.insert ? (row.insertColumns ?? columns) : (row.insertColumns ?? []),
       updateColumns: row.update ? columns : row.updateColumns,
       referenceColumns: [],
     };
