@@ -63,6 +63,12 @@ export function loadCatalog(version) {
   return JSON.parse(readFileSync(new URL(`./catalogs/${version}.json`, import.meta.url), 'utf8'));
 }
 
+export function latestRegisteredCatalog() {
+  const version = versions.at(-1);
+  if (!/^\d{14}$/.test(version ?? '')) throw new Error('No registered migration catalog.');
+  return loadCatalog(version);
+}
+
 export function normalizeAdminCatalog(catalog) {
   return {
     tables: catalog?.tables ?? [],

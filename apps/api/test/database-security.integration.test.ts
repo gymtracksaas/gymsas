@@ -8,6 +8,8 @@ import { PlatformAdminService } from '../src/platform-admin/platform-admin.servi
 import { PlatformAdminGuard } from '../src/platform-admin/platform-admin.guard.js';
 import { AdminAuditService } from '../src/admin-provisioning/admin-audit.service.js';
 import { AdminProvisioningService } from '../src/admin-provisioning/admin-provisioning.service.js';
+import { AdminLifecycleService } from '../src/admin-lifecycle/admin-lifecycle.service.js';
+import { acquireOrganizationMutex } from '../src/admin-provisioning/organization-write-lock.js';
 
 const socket = process.env.GYMTRACK_TEST_DATABASE_SOCKET;
 if (!socket?.startsWith('/tmp/gymtrack-rls.')) {
@@ -39,11 +41,14 @@ const owner = id(10),
   rifOwner = id(14),
   revoked = id(15),
   platformAdmin = id(16),
-  revokedPlatformAdmin = id(17);
+  revokedPlatformAdmin = id(17),
+  activationOwner = id(18),
+  secondActivationOwner = id(19);
 let database: DatabaseService;
 let me: MeService;
 let platformAdminGuard: PlatformAdminGuard;
 let adminProvisioning: AdminProvisioningService;
+let adminLifecycle: AdminLifecycleService;
 let migrationClient: ReturnType<typeof postgres>;
 
 beforeAll(async () => {
@@ -85,6 +90,8 @@ beforeAll(async () => {
     revoked,
     platformAdmin,
     revokedPlatformAdmin,
+    activationOwner,
+    secondActivationOwner,
   ]) {
     await admin`INSERT INTO auth.users VALUES (${user})`;
   }
@@ -187,6 +194,7 @@ beforeAll(async () => {
     new PlatformAdminService(),
   );
   adminProvisioning = new AdminProvisioningService(database, new AdminAuditService());
+  adminLifecycle = new AdminLifecycleService(database, new AdminAuditService());
 });
 
 afterAll(async () => {
@@ -263,6 +271,120 @@ it('provisions organizations and sites with live RLS and atomic audit writes', a
   const rolledBack = await admin`SELECT id FROM app.organizations WHERE slug = 'audit-failure-rollback'`;
   expect(rolledBack).toHaveLength(0);
   await admin`DELETE FROM private.audit_events WHERE organization_id = ${organization.id}`;
+  await admin`DELETE FROM app.organizations WHERE id = ${organization.id}`;
+});
+
+it('counts active Owners for readiness and commits lifecycle status with audit atomically', async () => {
+  const organization = await adminProvisioning.createOrganization(platformAdmin, {
+    name: 'Lifecycle readiness',
+    slug: 'lifecycle-readiness',
+  });
+  const noSite = await adminLifecycle.getReadiness(platformAdmin, organization.id);
+  expect(noSite).toEqual({
+    siteCount: 0,
+    activeOwnerCount: 0,
+    ready: false,
+    missing: ['site_required', 'active_owner_required'],
+  });
+  await expect(adminLifecycle.activate(platformAdmin, organization.id)).rejects.toThrow(
+    'Organization requires at least one site',
+  );
+  const site = await adminProvisioning.createSite(platformAdmin, organization.id, { name: 'Ready site' });
+  await expect(adminLifecycle.activate(platformAdmin, organization.id)).rejects.toThrow(
+    'Organization requires exactly one active Owner',
+  );
+
+  await admin`INSERT INTO app.staff_memberships (organization_id, auth_user_id, role)
+    VALUES (${organization.id}, ${activationOwner}, 'owner')`;
+  expect(await adminLifecycle.getReadiness(platformAdmin, organization.id)).toEqual({
+    siteCount: 1,
+    activeOwnerCount: 1,
+    ready: true,
+    missing: [],
+  });
+
+  await expect(admin`INSERT INTO app.staff_memberships (organization_id, auth_user_id, role)
+    VALUES (${organization.id}, ${secondActivationOwner}, 'owner')`).rejects.toMatchObject({
+    code: '23505',
+  });
+  expect(await adminLifecycle.getReadiness(platformAdmin, organization.id)).toMatchObject({
+    activeOwnerCount: 1,
+    ready: true,
+    missing: [],
+  });
+
+  await database.withIdentity(manager, async (tx) => {
+    expect(await tx.execute(sql`SELECT id FROM app.staff_memberships WHERE organization_id = ${organization.id}`))
+      .toHaveLength(0);
+  });
+
+  // If audit insertion fails, the status update must roll back with it.
+  await admin.unsafe(`CREATE FUNCTION private.reject_lifecycle_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN RAISE EXCEPTION 'synthetic lifecycle audit failure'; END $$;
+    CREATE TRIGGER reject_lifecycle_audit BEFORE INSERT ON private.audit_events
+    FOR EACH ROW WHEN (NEW.event_type IN ('organization.activated', 'organization.suspended'))
+    EXECUTE FUNCTION private.reject_lifecycle_audit()`);
+  try {
+    await expect(adminLifecycle.activate(platformAdmin, organization.id)).rejects.toThrow();
+  } finally {
+    await admin.unsafe(`DROP TRIGGER reject_lifecycle_audit ON private.audit_events;
+      DROP FUNCTION private.reject_lifecycle_audit()`);
+  }
+  const [stillProvisioning] = await admin`SELECT status FROM app.organizations WHERE id = ${organization.id}`;
+  expect(stillProvisioning?.['status']).toBe('provisioning');
+
+  await adminLifecycle.activate(platformAdmin, organization.id);
+  await expect(adminLifecycle.activate(platformAdmin, organization.id)).rejects.toThrow(
+    'Only provisioning or suspended organizations can be activated',
+  );
+  await adminLifecycle.suspend(platformAdmin, organization.id);
+  await adminLifecycle.activate(platformAdmin, organization.id);
+  await admin`UPDATE app.staff_memberships SET revoked_at = now()
+    WHERE organization_id = ${organization.id} AND auth_user_id = ${activationOwner}`;
+  await adminLifecycle.suspend(platformAdmin, organization.id);
+  expect(await adminLifecycle.getReadiness(platformAdmin, organization.id)).toMatchObject({
+    activeOwnerCount: 0,
+    ready: false,
+    missing: ['active_owner_required'],
+  });
+  await expect(adminLifecycle.activate(platformAdmin, organization.id)).rejects.toThrow(
+    'Organization requires exactly one active Owner',
+  );
+
+  let firstLocked!: () => void;
+  let releaseFirst!: () => void;
+  const acquired = new Promise<void>((resolve) => { firstLocked = resolve; });
+  const hold = new Promise<void>((resolve) => { releaseFirst = resolve; });
+  const firstMutation = database.withIdentityWrite(platformAdmin, async (tx) => {
+    await acquireOrganizationMutex(tx, organization.id);
+    firstLocked();
+    await hold;
+  });
+  await acquired;
+  let secondLocked = false;
+  const secondMutation = database.withIdentityWrite(platformAdmin, async (tx) => {
+    await acquireOrganizationMutex(tx, organization.id);
+    secondLocked = true;
+  });
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  expect(secondLocked).toBe(false);
+  releaseFirst();
+  await Promise.all([firstMutation, secondMutation]);
+  expect(secondLocked).toBe(true);
+
+  const audits = await admin`SELECT event_type FROM private.audit_events
+    WHERE organization_id = ${organization.id} ORDER BY event_type`;
+  expect(audits.map((row) => row['event_type'])).toEqual([
+    'organization.activated',
+    'organization.activated',
+    'organization.created',
+    'organization.suspended',
+    'organization.suspended',
+    'site.created',
+  ]);
+  await admin`DELETE FROM private.audit_events WHERE organization_id = ${organization.id}`;
+  await admin`DELETE FROM app.staff_memberships WHERE organization_id = ${organization.id}`;
+  await admin`DELETE FROM app.sites WHERE id = ${site.id}`;
   await admin`DELETE FROM app.organizations WHERE id = ${organization.id}`;
 });
 
@@ -651,7 +773,7 @@ describe('Admin Lite reconciliation paths', () => {
     const reconciliation = readMigration('20261002114404');
     await transitional.unsafe(reconciliation);
     await transitional`INSERT INTO supabase_migrations.schema_migrations VALUES ('20261002114404')`;
-    await expect(verifyAfter()).resolves.toMatchObject({ runtimeApplied: true });
+    await expect(verifyBefore()).resolves.toMatchObject({ runtimeApplied: true });
 
     const admins = await transitional`SELECT auth_user_id FROM private.platform_admins`;
     expect(admins.map((row) => row['auth_user_id'])).toEqual([platformAdmin]);
@@ -661,7 +783,7 @@ describe('Admin Lite reconciliation paths', () => {
       { id: provisioningOrg, status: 'provisioning' },
     ]);
     const adminPolicies = await transitional`SELECT policyname FROM pg_policies
-      WHERE schemaname = 'app' AND policyname LIKE 'admin\\_%' ORDER BY policyname`;
+      WHERE schemaname = 'app' AND policyname LIKE 'admin_%' ORDER BY policyname`;
     expect(adminPolicies.map((row) => row['policyname'])).toEqual([
       'admin_organizations_insert',
       'admin_organizations_select',
@@ -672,6 +794,16 @@ describe('Admin Lite reconciliation paths', () => {
     ]);
 
     await transitional.unsafe(reconciliation);
+    await expect(verifyBefore()).resolves.toMatchObject({ runtimeApplied: true });
+
+    const lifecycle = readMigration('20261002180000');
+    await transitional.unsafe(lifecycle);
+    await transitional`INSERT INTO supabase_migrations.schema_migrations VALUES ('20261002180000')`;
+    await expect(verifyAfter()).resolves.toMatchObject({ runtimeApplied: true });
+    const lifecyclePolicies = await transitional`SELECT policyname FROM pg_policies
+      WHERE schemaname = 'app' AND policyname = 'admin_active_owner_readiness_select'`;
+    expect(lifecyclePolicies).toHaveLength(1);
+
     await expect(verifyAfter()).resolves.toMatchObject({ runtimeApplied: true });
     const adminsAfter = await transitional`SELECT auth_user_id FROM private.platform_admins`;
     expect(adminsAfter.map((row) => row['auth_user_id'])).toEqual([platformAdmin]);

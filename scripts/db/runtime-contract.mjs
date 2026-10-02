@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { loadCatalog } from './verify-state.mjs';
+import { latestRegisteredCatalog } from './verify-state.mjs';
 
-const catalog = loadCatalog('20261002114404');
+const catalog = latestRegisteredCatalog();
 const canonical = catalog.runtime;
 
 function expectedTables() {

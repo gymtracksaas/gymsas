@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, cpSync } f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { verifyLocalMigrations, verifySnapshot, expectedCatalogAt, loadCatalog, normalizePolicies, pg16CreatorFixture, migrationCreatorContracts, businessTables, expectedPolicies, expectedBusinessCatalog } from './verify-state.mjs';
+import { verifyLocalMigrations, verifySnapshot, expectedCatalogAt, loadCatalog, latestRegisteredCatalog, normalizePolicies, pg16CreatorFixture, migrationCreatorContracts, businessTables, expectedPolicies, expectedBusinessCatalog } from './verify-state.mjs';
 import { redactOutput } from './run-cli.mjs';
 import { assertWriteContext } from './write-context.mjs';
 import { verifyMigrationTarget } from './assert-target.mjs';
@@ -157,7 +157,8 @@ test('CLI output redacts connection strings and encoded/decoded passwords', () =
   assert.ok(!output.includes('synthetic')); assert.ok(!output.includes('other:secret'));
 });
 
-const canonicalCatalog = loadCatalog('20261002114404');
+const reconciliationCatalog = loadCatalog('20261002114404');
+const canonicalCatalog = latestRegisteredCatalog();
 const before = { history: [{ version: '20260928225500' }], tables: [{ schema: 'public', owner: 'postgres', rls: true, force_rls: false }], privateSchema: false, adminSchema: false, adminCatalog: { tables: [], columns: [], constraints: [], indexes: [], policies: [] }, policies: [], broadGrants: [], effectiveGrants: [], runtimeRoles: [], migrationCreator: fixtureCreator };
 // Intermediate security-only state: organizations still live in app_private.
 // The app_private schema itself persists after Wave 1 (the migration moves
@@ -165,7 +166,7 @@ const before = { history: [{ version: '20260928225500' }], tables: [{ schema: 'p
 // in the final fixture too — only the table row decides canonical location.
 const securityOnly = { ...before, history: [...before.history, { version: '20260929120000' }], tables: [{ ...before.tables[0], schema: 'app_private', force_rls: true }], privateSchema: true, effectiveGrants: ['anon', 'authenticated', 'service_role'].map(rolname => ({ rolname, allowed: false })) };
 const foundation = { ...before, history: [...before.history, { version: '20260929120000' }, { version: '20260930120000' }], tables: [{ ...before.tables[0], schema: 'app', force_rls: true }], privateSchema: true, effectiveGrants: ['anon', 'authenticated', 'service_role'].map(rolname => ({ rolname, allowed: false })), businessTables: businessTables.map(name => ({ name, schema: 'app', owner: 'postgres', rls: name === 'organizations', force_rls: name === 'organizations' })), invalidConstraints: [], invalidIndexes: [], businessCatalog: expectedBusinessCatalog };
-const after = { ...foundation, history: [...foundation.history, { version: '20261001100914' }, { version: '20261002114404' }],
+const after = { ...foundation, history: [...foundation.history, { version: '20261001100914' }, { version: '20261002114404' }, { version: '20261002180000' }],
   policies: canonicalCatalog.policies, businessCatalog: canonicalCatalog.businessCatalog,
   adminSchema: true, adminCatalog: canonicalCatalog.adminCatalog,
   businessTables: businessTables.map(name => ({ name, schema: 'app', owner: 'postgres', rls: true, force_rls: true })),
@@ -339,8 +340,14 @@ test('the one-migration transitional Admin Lite state is accepted only before re
   // only accepted drift, and only while the reconciliation migration is next.
   const transitional = {
     ...after,
-    history: after.history.slice(0, -1),
-    policies: canonicalCatalog.policies.filter(policy => policy.policyname.startsWith('context_')),
+    history: after.history.slice(0, -2),
+    policies: reconciliationCatalog.policies.filter(policy => policy.policyname.startsWith('context_')),
+    businessCatalog: reconciliationCatalog.businessCatalog,
+    adminCatalog: reconciliationCatalog.adminCatalog,
+    runtimePrivileges: reconciliationCatalog.runtime.grants,
+    runtimePrivatePrivileges: reconciliationCatalog.runtime.privatePrivileges,
+    runtimePrivateSchemaUsage: reconciliationCatalog.runtime.privateSchemaUsage,
+    runtimePrivateSchemaCreate: reconciliationCatalog.runtime.privateSchemaCreate,
   };
   const state = verifyFixtureSnapshot('before', transitional);
   assert.equal(state.runtimeApplied, true);
@@ -399,7 +406,7 @@ test('a registered follow-up migration accepts the prior catalog before and new 
   try {
     cpSync(new URL('./',import.meta.url),join(directory,'scripts/db'),{recursive:true});
     cpSync(new URL('../../supabase/migrations/',import.meta.url),join(directory,'supabase/migrations'),{recursive:true});
-    const filename='20261002120000_add_fixture_note.sql';
+    const filename='20261002190000_add_fixture_note.sql';
     const sql='ALTER TABLE app.organizations ADD COLUMN fixture_note text;\n';
     const manifestPath=join(directory,'supabase/migrations/manifest.json');
     const manifest=JSON.parse(readFileSync(manifestPath,'utf8'));
@@ -410,11 +417,11 @@ test('a registered follow-up migration accepts the prior catalog before and new 
     const columns=catalog.columns.filter(row=>row.name==='organizations');
     catalog.columns.push({name:'organizations',position:Math.max(...columns.map(row=>row.position))+1,column:'fixture_note',type:'text',required:false,default:null});
     catalog.columns.sort((a,b)=>a.name.localeCompare(b.name)||a.position-b.position);
-    writeFileSync(join(directory,'scripts/db/catalogs/20261002120000.json'),JSON.stringify({...canonicalCatalog,businessCatalog:catalog}));
+    writeFileSync(join(directory,'scripts/db/catalogs/20261002190000.json'),JSON.stringify({...canonicalCatalog,businessCatalog:catalog}));
     const verifier=await import(pathToFileURL(join(directory,'scripts/db/verify-state.mjs')));
     verifier.verifyLocalMigrations();
     assert.equal(verifier.verifySnapshot('before',after,pg16CreatorFixture).runtimeApplied,true);
-    const updated={...after,history:[...after.history,{version:'20261002120000'}],businessCatalog:catalog};
+    const updated={...after,history:[...after.history,{version:'20261002190000'}],businessCatalog:catalog};
     assert.equal(verifier.verifySnapshot('after',updated,pg16CreatorFixture).runtimeApplied,true);
     assert.throws(()=>verifier.verifySnapshot('after',{...updated,businessCatalog:canonicalCatalog.businessCatalog},pg16CreatorFixture));
     // The one-migration exception is pinned to the reconciliation version and
@@ -422,7 +429,7 @@ test('a registered follow-up migration accepts the prior catalog before and new 
     // prefix, a canonical-minus-admin policy set is plain drift, not the
     // transitional state.
     const reconciliationPrefix={...after,history:after.history,
-      policies:canonicalCatalog.policies.filter(policy=>policy.policyname.startsWith('context_'))};
+      policies:reconciliationCatalog.policies.filter(policy=>policy.policyname.startsWith('context_'))};
     assert.throws(()=>verifier.verifySnapshot('before',reconciliationPrefix,pg16CreatorFixture));
   } finally {rmSync(directory,{recursive:true,force:true});}
 });

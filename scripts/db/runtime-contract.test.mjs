@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadCatalog } from './verify-state.mjs';
+import { latestRegisteredCatalog } from './verify-state.mjs';
 import { verifyRuntimeProof } from './runtime-contract.mjs';
 
-const catalog = loadCatalog('20261002114404');
+const catalog = latestRegisteredCatalog();
 const runtime = catalog.runtime;
 const proof = () => ({
   identity: {
@@ -39,6 +39,19 @@ function mutateTable(state, schema, name, patch) {
 
 test('accepts the exact canonical Admin Lite runtime privilege matrix', () => {
   assert.equal(verifyRuntimeProof(proof()), true);
+});
+
+test('latest registered catalog adds only status-column update to organizations', () => {
+  const organizations = runtime.grants.find((row) => row.name === 'organizations');
+  assert.equal(organizations?.update, false);
+  assert.deepEqual(organizations?.updateColumns, [
+    'name', 'phone', 'email', 'currency', 'timezone', 'updated_at', 'status',
+  ]);
+  const state = proof();
+  mutateTable(state, 'app', 'organizations', { update: true });
+  assert.throws(() => verifyRuntimeProof(state));
+  mutateTable(state, 'app', 'organizations', { update: false, updateColumns: ['name', 'phone', 'email', 'currency', 'timezone', 'updated_at'] });
+  assert.throws(() => verifyRuntimeProof(state));
 });
 
 test('rejects privileged runtime role attributes', () => {
