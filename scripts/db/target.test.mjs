@@ -23,7 +23,7 @@ test('accepts only the authorized DEV session pooler', () => {
 test('refuses an unknown DEV identity', () => {
   assert.throws(
     () => verifyMigrationTarget('dev', { targetEnv: 'dev', migrationDatabaseUrl: 'postgresql://x', registry: { dev: {} } }),
-    /BLOCKED/,
+    /unverified/,
   );
 });
 
@@ -35,7 +35,7 @@ test('rejects a PROD ref even when the supplied database URL points there', () =
       migrationDatabaseUrl: `postgresql://postgres.${prodRef}:synthetic@${poolerHost}:5432/postgres`,
       registry,
     }),
-    /valid migration database URL/,
+    /Invalid migration/,
   );
 });
 
@@ -46,7 +46,7 @@ test('rejects a PROD target selection from the DEV command', () => {
       migrationDatabaseUrl: `postgresql://postgres.${projectRef}:synthetic@${poolerHost}:5432/postgres`,
       registry,
     }),
-    /DEV only/,
+    /identity/,
   );
 });
 
@@ -58,6 +58,6 @@ test('rejects the IPv6 direct database endpoint for GitLab migration CI', () => 
       migrationDatabaseUrl: `postgresql://postgres:synthetic@db.${projectRef}.supabase.co:5432/postgres`,
       registry,
     }),
-    /valid migration database URL/,
+    /Invalid migration/,
   );
 });

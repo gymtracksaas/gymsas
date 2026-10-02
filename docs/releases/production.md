@@ -1,3 +1,5 @@
+> Current workflow: [simple delivery](../simple-delivery.md). Earlier setup/status notes below are historical; machine-readable target verification remains authoritative.
+
 # Controlled production release
 
 A merge to `main` integrates DEV only. Production deployment is a separately started, serialized release for one immutable application SHA, one exact config-repository SHA, and an explicitly reviewed migration list/range.

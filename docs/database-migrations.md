@@ -1,3 +1,5 @@
+> Current workflow: [simple delivery](simple-delivery.md). Earlier setup/status notes below are historical; machine-readable target verification remains authoritative.
+
 # SQL migration workflow
 
 The only schema history is the ordered SQL files under `supabase/migrations/` in `trackgym101/gymsas`. Drizzle or another ORM may query/map the database later but must not generate a second migration history. Wave 0 creates no business schema and does not reset or alter a remote project.
