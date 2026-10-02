@@ -7,6 +7,7 @@ import { AuthModule } from './auth/auth.module.js';
 import { MeModule } from './me/me.module.js';
 import { AdminProvisioningModule } from './admin-provisioning/admin-provisioning.module.js';
 import { AdminLifecycleModule } from './admin-lifecycle/admin-lifecycle.module.js';
+import { OwnerInvitationsModule } from './owner-invitations/owner-invitations.module.js';
 
 // NOTE: AuthModule (Agent 2) and MeModule (Agent 4) are provided via the
 // feat/auth-role-dashboard-wave1 integration branch. This wiring assumes
@@ -23,6 +24,7 @@ import { AdminLifecycleModule } from './admin-lifecycle/admin-lifecycle.module.j
     MeModule,
     AdminProvisioningModule,
     AdminLifecycleModule,
+    OwnerInvitationsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

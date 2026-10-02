@@ -2,6 +2,7 @@ import { ConfigService } from '@nestjs/config';
 import { sql } from 'drizzle-orm';
 import postgres from 'postgres';
 import { readFileSync, readdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { DatabaseService } from '../src/database/database.service.js';
 import { MeService } from '../src/me/me.service.js';
 import { PlatformAdminService } from '../src/platform-admin/platform-admin.service.js';
@@ -9,6 +10,7 @@ import { PlatformAdminGuard } from '../src/platform-admin/platform-admin.guard.j
 import { AdminAuditService } from '../src/admin-provisioning/admin-audit.service.js';
 import { AdminProvisioningService } from '../src/admin-provisioning/admin-provisioning.service.js';
 import { AdminLifecycleService } from '../src/admin-lifecycle/admin-lifecycle.service.js';
+import { OwnerInvitationsService } from '../src/owner-invitations/owner-invitations.service.js';
 import { acquireOrganizationMutex } from '../src/admin-provisioning/organization-write-lock.js';
 
 const socket = process.env.GYMTRACK_TEST_DATABASE_SOCKET;
@@ -49,6 +51,7 @@ let me: MeService;
 let platformAdminGuard: PlatformAdminGuard;
 let adminProvisioning: AdminProvisioningService;
 let adminLifecycle: AdminLifecycleService;
+let ownerInvitations: OwnerInvitationsService;
 let migrationClient: ReturnType<typeof postgres>;
 
 beforeAll(async () => {
@@ -151,7 +154,8 @@ beforeAll(async () => {
   }
   const verifyAppliedCatalog = async () =>
     verifySnapshot('after', await readCatalog(), pg16CreatorFixture);
-  await verifyAppliedCatalog();
+  const appliedCatalog = await readCatalog();
+  await verifySnapshot('after', appliedCatalog, pg16CreatorFixture);
   await admin`INSERT INTO private.platform_admins (auth_user_id, revoked_at)
     VALUES (${platformAdmin}, NULL), (${revokedPlatformAdmin}, now())`;
   await admin`GRANT authenticated TO gymtrack_runtime`;
@@ -195,6 +199,7 @@ beforeAll(async () => {
   );
   adminProvisioning = new AdminProvisioningService(database, new AdminAuditService());
   adminLifecycle = new AdminLifecycleService(database, new AdminAuditService());
+  ownerInvitations = new OwnerInvitationsService(database, new AdminAuditService());
 });
 
 afterAll(async () => {
@@ -396,6 +401,65 @@ it('counts active Owners for readiness and commits lifecycle status with audit a
   await admin`DELETE FROM app.staff_memberships WHERE organization_id = ${organization.id}`;
   await admin`DELETE FROM app.sites WHERE id = ${site.id}`;
   await admin`DELETE FROM app.organizations WHERE id = ${organization.id}`;
+});
+
+it('issues, replaces, lists, and revokes first-Owner invitations with isolated RLS and audit', async () => {
+  const unrelated = await adminProvisioning.createOrganization(platformAdmin, {
+    name: 'Unrelated Owner organization', slug: 'owner-invites-unrelated-owner',
+  });
+  const target = await adminProvisioning.createOrganization(platformAdmin, {
+    name: 'Invitation target', slug: 'owner-invites-target',
+  });
+  await admin`INSERT INTO auth.users VALUES (${id(1000)})`;
+  await admin`INSERT INTO app.staff_memberships (id, organization_id, auth_user_id, role)
+    VALUES (${id(1000)}, ${unrelated.id}, ${id(1000)}, 'owner')`;
+
+  const first = await ownerInvitations.issueOrReplace(platformAdmin, target.id, {
+    email: ' First.Owner+Wave1@Example.Test ',
+  });
+  expect(first.targetEmail).toBe('first.owner+wave1@example.test');
+  expect(first.expiresAt.getTime() - first.createdAt.getTime()).toBe(72 * 60 * 60 * 1000);
+  expect(first.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  const [storedFirst] = await admin`SELECT token_hash, target_email FROM private.staff_invitations
+    WHERE id = ${first.id}`;
+  expect(storedFirst?.target_email).toBe(first.targetEmail);
+  expect(storedFirst?.token_hash).toBe(createHash('sha256').update(first.token).digest('hex'));
+
+  const replacement = await ownerInvitations.issueOrReplace(platformAdmin, target.id, {
+    email: 'next.owner@example.test',
+  });
+  expect(replacement.token).not.toBe(first.token);
+  const invitations = await admin`SELECT target_email, revoked_at, consumed_at FROM private.staff_invitations
+    WHERE organization_id = ${target.id} ORDER BY created_at`;
+  expect(invitations).toHaveLength(2);
+  expect(invitations[0]?.revoked_at).toBeInstanceOf(Date);
+  expect(invitations[1]?.revoked_at).toBeNull();
+  expect(await ownerInvitations.listPending(platformAdmin, target.id)).toHaveLength(1);
+
+  await Promise.all([
+    ownerInvitations.issueOrReplace(platformAdmin, target.id, { email: 'concurrent-a@example.test' }),
+    ownerInvitations.issueOrReplace(platformAdmin, target.id, { email: 'concurrent-b@example.test' }),
+  ]);
+  const concurrentPending = await ownerInvitations.listPending(platformAdmin, target.id);
+  expect(concurrentPending).toHaveLength(1);
+  await expect(ownerInvitations.issueOrReplace(owner, target.id, { email: 'denied@example.test' })).rejects.toThrow();
+
+  const revokedInvitation = await ownerInvitations.revoke(platformAdmin, concurrentPending[0]!.id);
+  expect(revokedInvitation.id).toBe(concurrentPending[0]!.id);
+  expect(await ownerInvitations.listPending(platformAdmin, target.id)).toHaveLength(0);
+  await expect(ownerInvitations.revoke(platformAdmin, replacement.id)).rejects.toThrow('Invitation is not pending');
+  const audit = await admin`SELECT event_type, resource_id, metadata FROM private.audit_events
+    WHERE organization_id = ${target.id} ORDER BY created_at, event_type`;
+  expect(audit.map((row) => row.event_type).filter((eventType) => eventType.startsWith('owner_invitation.'))).toEqual([
+    'owner_invitation.issued', 'owner_invitation.replaced', 'owner_invitation.replaced',
+    'owner_invitation.replaced', 'owner_invitation.revoked',
+  ]);
+  expect(audit.every((row) => !JSON.stringify(row).includes(first.token) && !JSON.stringify(row).includes(replacement.token))).toBe(true);
+
+  await admin`DELETE FROM private.audit_events WHERE organization_id IN (${target.id}, ${unrelated.id})`;
+  await admin`DELETE FROM private.staff_invitations WHERE organization_id IN (${target.id}, ${unrelated.id})`;
+  await admin`DELETE FROM app.staff_memberships WHERE organization_id = ${unrelated.id}`;
+  await admin`DELETE FROM app.organizations WHERE id IN (${target.id}, ${unrelated.id})`;
 });
 
 it('owner reads all own sites and cannot read Rif through a direct query', async () => {
@@ -809,10 +873,14 @@ describe('Admin Lite reconciliation paths', () => {
     const lifecycle = readMigration('20261002180000');
     await transitional.unsafe(lifecycle);
     await transitional`INSERT INTO supabase_migrations.schema_migrations VALUES ('20261002180000')`;
-    await expect(verifyAfter()).resolves.toMatchObject({ runtimeApplied: true });
+    await expect(verifyBefore()).resolves.toMatchObject({ runtimeApplied: true });
     const lifecyclePolicies = await transitional`SELECT policyname FROM pg_policies
       WHERE schemaname = 'app' AND policyname = 'admin_active_owner_readiness_select'`;
     expect(lifecyclePolicies).toHaveLength(1);
+
+    await transitional.unsafe(readMigration('20261002181000'));
+    await transitional`INSERT INTO supabase_migrations.schema_migrations VALUES ('20261002181000')`;
+    await expect(verifyAfter()).resolves.toMatchObject({ runtimeApplied: true });
 
     await expect(verifyAfter()).resolves.toMatchObject({ runtimeApplied: true });
     const adminsAfter = await transitional`SELECT auth_user_id FROM private.platform_admins`;
