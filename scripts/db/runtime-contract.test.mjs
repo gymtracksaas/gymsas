@@ -1,0 +1,99 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { loadCatalog } from './verify-state.mjs';
+import { verifyRuntimeProof } from './runtime-contract.mjs';
+
+const catalog = loadCatalog('20261002114404');
+const runtime = catalog.runtime;
+const proof = () => ({
+  identity: {
+    current_user: 'gymtrack_runtime', session_user: 'gymtrack_runtime',
+    rolsuper: false, rolbypassrls: false, rolcreatedb: false,
+    rolcreaterole: false, rolreplication: false,
+  },
+  schemas: [
+    { name: 'app', usage: true, create: false },
+    { name: 'private', usage: runtime.privateSchemaUsage, create: runtime.privateSchemaCreate },
+  ],
+  tables: [
+    ...runtime.grants.map(row => ({ schema: 'app', ...row })),
+    ...runtime.privatePrivileges.map(row => ({ schema: 'private', updateColumns: [], ...row })),
+  ].map(row => {
+    const sourceColumns = row.schema === 'app' ? catalog.businessCatalog.columns : catalog.adminCatalog.columns;
+    const columns = sourceColumns.filter(column => column.name === row.name).map(column => column.column);
+    return {
+      schema: row.schema, name: row.name, owner: 'approved_migration_owner', rls: true,
+      forceRls: true, effectiveRls: true, ownsTable: false,
+      select: row.select, insert: row.insert, update: row.update, delete: row.delete,
+      truncate: false, references: false, trigger: false,
+      selectColumns: row.select ? columns : [], insertColumns: row.insert ? columns : [],
+      updateColumns: row.update ? columns : row.updateColumns, referenceColumns: [],
+    };
+  }).sort((a, b) => `${a.schema}.${a.name}`.localeCompare(`${b.schema}.${b.name}`)),
+});
+
+function mutateTable(state, schema, name, patch) {
+  const table = state.tables.find(row => row.schema === schema && row.name === name);
+  Object.assign(table, patch);
+}
+
+test('accepts the exact canonical Admin Lite runtime privilege matrix', () => {
+  assert.equal(verifyRuntimeProof(proof()), true);
+});
+
+test('rejects privileged runtime role attributes', () => {
+  for (const key of ['rolsuper', 'rolbypassrls', 'rolcreatedb', 'rolcreaterole', 'rolreplication']) {
+    const state = proof();
+    state.identity[key] = true;
+    assert.throws(() => verifyRuntimeProof(state), new RegExp(key));
+  }
+});
+
+test('rejects ownership, removed RLS enforcement, and schema CREATE', () => {
+  for (const patch of [{ owner: 'gymtrack_runtime' }, { ownsTable: true }, { rls: false },
+    { forceRls: false }, { effectiveRls: false }]) {
+    const state = proof();
+    mutateTable(state, 'app', 'organizations', patch);
+    assert.throws(() => verifyRuntimeProof(state));
+  }
+  for (const name of ['app', 'private']) {
+    const state = proof();
+    state.schemas.find(row => row.name === name).create = true;
+    assert.throws(() => verifyRuntimeProof(state));
+  }
+});
+
+test('rejects every unreviewed table privilege and column privilege', () => {
+  const cases = [
+    ['app', 'organizations', { delete: true }],
+    ['app', 'organizations', { truncate: true }],
+    ['app', 'organizations', { references: true }],
+    ['app', 'organizations', { trigger: true }],
+    ['app', 'organizations', { update: true }],
+    ['app', 'organizations', { updateColumns: ['name', 'unexpected'] }],
+    ['app', 'staff_memberships', { insert: true }],
+    ['app', 'staff_memberships', { updateColumns: ['role'] }],
+    ['app', 'site_assignments', { insert: true }],
+    ['app', 'site_assignments', { update: true }],
+    ['private', 'staff_invitations', { select: true }],
+    ['private', 'staff_invitations', { insert: true }],
+    ['private', 'audit_events', { update: true }],
+    ['private', 'audit_events', { delete: true }],
+    ['private', 'audit_events', { truncate: true }],
+    ['private', 'audit_events', { referenceColumns: ['event_type'] }],
+  ];
+  for (const [schema, name, patch] of cases) {
+    const state = proof();
+    mutateTable(state, schema, name, patch);
+    assert.throws(() => verifyRuntimeProof(state), `${schema}.${name} ${JSON.stringify(patch)}`);
+  }
+});
+
+test('rejects unexpected tables and missing canonical tables', () => {
+  const extra = proof();
+  extra.tables.push({ schema: 'app', name: 'unexpected' });
+  assert.throws(() => verifyRuntimeProof(extra));
+  const missing = proof();
+  missing.tables.pop();
+  assert.throws(() => verifyRuntimeProof(missing));
+});
