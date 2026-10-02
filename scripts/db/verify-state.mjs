@@ -79,6 +79,10 @@ export function normalizeAdminCatalog(catalog) {
   };
 }
 
+function normalizeRuntimePrivatePrivileges(rows) {
+  return rows.map(row => ({ ...row, updateColumns: row.updateColumns ?? [] }));
+}
+
 // The reconciliation migration adopts the documented DEV transitional state.
 // That state is the full canonical catalog except the six admin_* app policies,
 // which were removed during diagnosis. This is a one-migration exception:
@@ -90,7 +94,7 @@ function matchesTransitionalState(state, canonical) {
     assert.deepEqual(state.businessCatalog, canonical.businessCatalog);
     assert.deepEqual(normalizeAdminCatalog(state.adminCatalog), normalizeAdminCatalog(canonical.adminCatalog));
     assert.deepEqual(state.runtimePrivileges, canonical.runtime.grants);
-    assert.deepEqual(state.runtimePrivatePrivileges, canonical.runtime.privatePrivileges);
+    assert.deepEqual(normalizeRuntimePrivatePrivileges(state.runtimePrivatePrivileges), normalizeRuntimePrivatePrivileges(canonical.runtime.privatePrivileges));
     assert.equal(state.runtimePrivateSchemaUsage, canonical.runtime.privateSchemaUsage);
     assert.equal(state.runtimePrivateSchemaCreate, canonical.runtime.privateSchemaCreate);
     return true;
@@ -223,7 +227,7 @@ export function verifySnapshot(phase, state, creatorContract = 'dev') {
       assert.equal(state.runtimePrivateSchemaUsage, expected.runtime.privateSchemaUsage);
       assert.equal(state.runtimePrivateSchemaCreate, expected.runtime.privateSchemaCreate);
       assert.deepEqual(state.runtimePrivileges, expected.runtime.grants);
-      assert.deepEqual(state.runtimePrivatePrivileges, expected.runtime.privatePrivileges);
+      assert.deepEqual(normalizeRuntimePrivatePrivileges(state.runtimePrivatePrivileges), normalizeRuntimePrivatePrivileges(expected.runtime.privatePrivileges));
     } else {
       assert.equal(state.runtimePrivateSchemaUsage, false);
       assert.equal(state.runtimePrivateSchemaCreate, false);
@@ -402,7 +406,10 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
           has_table_privilege('gymtrack_runtime',c.oid,'SELECT') AS select,
           has_table_privilege('gymtrack_runtime',c.oid,'INSERT') AS insert,
           has_table_privilege('gymtrack_runtime',c.oid,'UPDATE') AS update,
-          has_table_privilege('gymtrack_runtime',c.oid,'DELETE') AS delete
+          has_table_privilege('gymtrack_runtime',c.oid,'DELETE') AS delete,
+          COALESCE((SELECT array_agg(a.attname ORDER BY a.attnum) FROM pg_attribute a
+            WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
+            AND has_column_privilege('gymtrack_runtime',c.oid,a.attnum,'UPDATE')), ARRAY[]::text[]) AS "updateColumns"
           FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
           WHERE n.nspname='private' AND c.relkind IN ('r','p') ORDER BY c.relname`;
         // Broad roles must have no direct access to the Admin Lite private

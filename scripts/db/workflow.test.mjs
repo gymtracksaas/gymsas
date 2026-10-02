@@ -166,7 +166,7 @@ const before = { history: [{ version: '20260928225500' }], tables: [{ schema: 'p
 // in the final fixture too — only the table row decides canonical location.
 const securityOnly = { ...before, history: [...before.history, { version: '20260929120000' }], tables: [{ ...before.tables[0], schema: 'app_private', force_rls: true }], privateSchema: true, effectiveGrants: ['anon', 'authenticated', 'service_role'].map(rolname => ({ rolname, allowed: false })) };
 const foundation = { ...before, history: [...before.history, { version: '20260929120000' }, { version: '20260930120000' }], tables: [{ ...before.tables[0], schema: 'app', force_rls: true }], privateSchema: true, effectiveGrants: ['anon', 'authenticated', 'service_role'].map(rolname => ({ rolname, allowed: false })), businessTables: businessTables.map(name => ({ name, schema: 'app', owner: 'postgres', rls: name === 'organizations', force_rls: name === 'organizations' })), invalidConstraints: [], invalidIndexes: [], businessCatalog: expectedBusinessCatalog };
-const after = { ...foundation, history: [...foundation.history, { version: '20261001100914' }, { version: '20261002114404' }, { version: '20261002180000' }],
+const after = { ...foundation, history: [...foundation.history, { version: '20261001100914' }, { version: '20261002114404' }, { version: '20261002180000' }, { version: '20261002181000' }],
   policies: canonicalCatalog.policies, businessCatalog: canonicalCatalog.businessCatalog,
   adminSchema: true, adminCatalog: canonicalCatalog.adminCatalog,
   businessTables: businessTables.map(name => ({ name, schema: 'app', owner: 'postgres', rls: true, force_rls: true })),
@@ -340,7 +340,7 @@ test('the one-migration transitional Admin Lite state is accepted only before re
   // only accepted drift, and only while the reconciliation migration is next.
   const transitional = {
     ...after,
-    history: after.history.slice(0, -2),
+    history: after.history.slice(0, -3),
     policies: reconciliationCatalog.policies.filter(policy => policy.policyname.startsWith('context_')),
     businessCatalog: reconciliationCatalog.businessCatalog,
     adminCatalog: reconciliationCatalog.adminCatalog,

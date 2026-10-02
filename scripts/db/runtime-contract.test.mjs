@@ -88,8 +88,8 @@ test('rejects every unreviewed table privilege and column privilege', () => {
     ['app', 'staff_memberships', { updateColumns: ['role'] }],
     ['app', 'site_assignments', { insert: true }],
     ['app', 'site_assignments', { update: true }],
-    ['private', 'staff_invitations', { select: true }],
-    ['private', 'staff_invitations', { insert: true }],
+    ['private', 'staff_invitations', { update: true }],
+    ['private', 'staff_invitations', { delete: true }],
     ['private', 'audit_events', { update: true }],
     ['private', 'audit_events', { delete: true }],
     ['private', 'audit_events', { truncate: true }],
@@ -100,6 +100,24 @@ test('rejects every unreviewed table privilege and column privilege', () => {
     mutateTable(state, schema, name, patch);
     assert.throws(() => verifyRuntimeProof(state), `${schema}.${name} ${JSON.stringify(patch)}`);
   }
+});
+
+test('accepts only the reviewed Owner invitation runtime surface', () => {
+  const invitation = runtime.privatePrivileges.find(row => row.name === 'staff_invitations');
+  assert.deepEqual(invitation, {
+    name: 'staff_invitations',
+    select: true,
+    insert: true,
+    update: false,
+    delete: false,
+    updateColumns: ['revoked_at', 'updated_at'],
+  });
+  const state = proof();
+  mutateTable(state, 'private', 'staff_invitations', { updateColumns: ['token_hash'] });
+  assert.throws(() => verifyRuntimeProof(state));
+  mutateTable(state, 'private', 'staff_invitations', { updateColumns: ['revoked_at', 'updated_at'] });
+  mutateTable(state, 'private', 'staff_invitations', { delete: true });
+  assert.throws(() => verifyRuntimeProof(state));
 });
 
 test('rejects unexpected tables and missing canonical tables', () => {
