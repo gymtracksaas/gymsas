@@ -1,5 +1,10 @@
 # Wave 0 implementation checklist
 
+Historical Wave 0 snapshot recorded from 2026-09-28 onward; its status and
+branch details are not current workflow. Follow the
+[current delivery guide](../simple-delivery.md) and
+[SQL migration workflow](../database-migrations.md) for present procedures.
+
 ## Baseline recorded 2026-09-28
 
 - Application source of truth: `trackgym101/gymsas` on GitLab. `main` was fetched from `git@gitlab-gymsas:trackgym101/gymsas.git` at `59951ee3915949a8c3833688d69b56e441f8831c`. Work is isolated in `feat/wave-0-delivery-foundation`, based on that exact commit.

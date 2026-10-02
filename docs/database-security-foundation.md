@@ -1,5 +1,10 @@
 # Database security foundation and activation handoff
 
+Historical evidence from 2026-10-01; later Admin Lite schema and privilege
+state supersede its earlier table/policy observations. For current contracts,
+see [auth access](auth-access-foundation.md) and the
+[SQL migration workflow](database-migrations.md).
+
 Scope is the existing `app.organizations`, `app.sites`, `app.staff_memberships`
 and `app.site_assignments` only. Admin Lite, invitations, organization status,
 Members, Payments and the rest of the target schema remain outside this MR.
