@@ -6,7 +6,7 @@ A merge to `main` integrates DEV only. Production deployment is a separately sta
 
 ## Entry conditions
 
-Do not start the release until the identity register contains a verified empty Gymtrack PROD Supabase project and separate Vercel web/API Production projects. The config repository must have active SOPS encryption and a trusted validation/decryption workflow. Vercel Git integration must be configured so that a push/merge to app `main` cannot publish to PROD. These external settings are currently **unverified and block activation**.
+Do not start a release unless the machine-readable target register marks the Gymtrack PROD Supabase and Vercel targets verified, encrypted PROD config is reviewed, and app `main` cannot publish independently through Vercel Git integration. PROD remains independently gated while target verification is incomplete. DEV delivery or a merge to `develop` does not authorize a production write.
 
 The release manifest records the app SHA, config SHA, exact migration filenames, candidate test evidence, target project refs, Vercel project IDs, recovery notes, and three distinct developers' agreement against those same SHAs. GitLab Free does not technically enforce three-person deployment approval; this is a recorded team agreement plus restricted manual execution. Do not imply a protected manual job proves three approvals.
 
@@ -22,6 +22,6 @@ The release manifest records the app SHA, config SHA, exact migration filenames,
 
 If any step fails, stop. The next release remains blocked pending an explicit recovery/forward-fix record. Do not claim database rollback; recovery is normally a forward migration. No real client data or DEV Auth users are copied into PROD.
 
-## Rehearsal status
+## Current gate
 
-No Gymtrack PROD project or Vercel project mapping was verified in the connected accounts, and no three-person release agreement or active encrypted config is available. No release, target-mismatch rehearsal against a real project, or empty-PROD smoke has been run. The guard/manifest validation may be tested locally with synthetic values, which is not a deployment rehearsal.
+The machine-readable target register is authoritative for current verification state. Keep PROD blocked while it reports `verified: false`; do not infer readiness from public project identifiers or successful DEV delivery. Before release, verify the target and creator identity with authorized read-only evidence, use distinct PROD SOPS recipients and encrypted values, provision the restricted runtime credential separately, and complete the exact-SHA release agreement and smoke evidence. Historical setup observations are retained in dated evidence documents and are not a substitute for current verification.

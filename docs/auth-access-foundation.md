@@ -1,13 +1,13 @@
 # Auth access foundation (Wave 1 integration contracts)
 
 Flow: Supabase Auth (web, `@supabase/supabase-js` + `@supabase/ssr`) issues a
-user JWT → browser calls NestJS API with `Authorization: Bearer <jwt>` →
-API verifies the JWT with `jose` against the Supabase project's JWKS/issuer
-(`SUPABASE_URL`, no service-role key) → verified `sub` resolves the live-DB
-context (membership/role via `MeModule`) → owner/manager UI renders from
-`GET /me` and role-gated dashboard routes.
+user JWT → browser sends it to Next.js → a server request forwards the bearer
+token and the separate server-only Vercel Preview bypass to NestJS → API
+verifies the JWT with `jose` against the Supabase project's JWKS/issuer
+(`SUPABASE_URL`, no service-role key) → verified `sub` resolves live database
+context through `MeModule` → staff UI renders from `GET /v1/me/context`.
 
-Wiring owned by this contract commit:
+Current implementation:
 
 - `apps/api`: `jose` dependency; `AppModule` imports `AuthModule`
   (`./auth/auth.module.js`) and `MeModule` (`./me/me.module.js`) alongside existing `ConfigModule` + `DatabaseModule`.
@@ -18,19 +18,21 @@ Wiring owned by this contract commit:
   `SUPABASE_PUBLISHABLE_KEY`, `PORT=3001`, `CORS_ALLOWED_ORIGINS`,
   `GYMTRACK_TARGET_ENV` (empty values, no secrets).
 
-Deferred hardening (not in this commit):
+Remaining hardening work:
 
 - Refresh-token rotation / server-side session handling in web.
-- Strict `CORS_ALLOWED_ORIGINS` + cookie policy per target env.
+- Cookie policy per target environment.
 - Rate limiting on auth endpoints.
 - JWKS caching/issuer pinning review and key-rotation runbook.
 
 ## Database security foundation
 
 `GET /v1/me/context` is guarded by server JWT verification and returns
-`Cache-Control: private, no-store`. The verified JWT subject alone becomes
-`gymtrack.auth_user_id` using bound `set_config(..., true)` inside a read-only
-transaction. All membership and site queries use that same transaction.
+`Cache-Control: private, no-store`. It is a rendering summary, not an
+authorization token. The verified JWT subject alone becomes
+`gymtrack.auth_user_id` using bound `set_config(..., true)` inside the
+read-only `withIdentity` transaction helper. All membership and site queries
+use that same transaction.
 Commit and rollback clear identity before the pooled connection is reused.
 User-editable metadata, request bodies, query strings and caller role flags
 never supply database identity or authorization.
@@ -41,12 +43,15 @@ organization policies reference those memberships, assignment policies
 reference those memberships, and site policies reference memberships and
 assignments. This dependency graph is acyclic and uses invoker privileges;
 no security-definer helpers, BYPASSRLS or blanket policies are needed.
-Owners see all organization sites, managers see only unrevoked assignments,
-unassigned managers retain organization context with `sites: []`, and the
-endpoint enumerates all authorized organizations before UI selection.
+Active Owners see their organization sites, active Managers see only their
+assigned sites, unassigned Managers retain organization context with
+`sites: []`, and the endpoint enumerates authorized organizations before UI
+selection. Organization lifecycle is present in the canonical database; its
+staff-context behavior is being implemented separately.
 A missing transaction identity returns no rows on any of the four tables.
-Revoked memberships/assignments confer no access. This scope adds no suspended
-or organization-status semantics and no write policies.
+Revoked memberships/assignments confer no access. Staff lifecycle behavior
+does not grant business writes; protected API operations must resolve current
+authorization independently.
 
 The custom PostgreSQL setting is an internal trust boundary: possession of the
 runtime database credential can set it. It is not a JWT verifier inside SQL.

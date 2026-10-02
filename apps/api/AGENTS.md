@@ -1,6 +1,10 @@
 # API guidance
 
-- This is the NestJS app in the shared pnpm workspace. Default local port is `3001`; web is `3000`. Keep CORS limited to exact configured origins.
-- Read root [AGENTS.md](../../AGENTS.md) first. Use `pnpm --filter api lint`, `pnpm --filter api exec tsc --noEmit`, `pnpm --filter api test`, `pnpm --filter api test:e2e`, and `pnpm --filter api build` as appropriate.
-- Do not add Wave 1 identity, tenancy, or business tables in Wave 0. Future schema changes are reviewed SQL under `supabase/migrations/`; never edit shared schema in the dashboard or add a second ORM migration history.
-- Keep runtime database credentials separate from migration credentials. No secret or project ref is committed in this app.
+- This NestJS service is the trusted boundary for Gymtrack business operations. Supabase Auth supplies identity; verify the bearer JWT, then resolve current authorization from server-side database relationships on each protected request.
+- Browser code must not access Gymtrack business tables through the Supabase Data API. Business reads and writes go through Next.js and this API to PostgreSQL.
+- Propagate the verified user ID transaction-locally through `DatabaseService.withIdentity`. Never use request bodies, query parameters, Auth user metadata, or browser-provided role/organization/site values as identity or authorization.
+- Use `DatabaseService.withIdentity` for read-only context queries. It propagates verified identity transaction-locally; it is not a writable transaction helper. Any future protected write path needs separately reviewed authorization and transaction handling. `DATABASE_URL` is the restricted API runtime credential. `MIGRATION_DATABASE_URL` is for schema migrations only and must never be substituted for the API credential.
+- Preserve RLS on `app` and `private` business data. `gymtrack_runtime` must remain non-superuser, non-`BYPASSRLS`, non-owner of business tables, and without `CREATEDB`, `CREATEROLE` or replication. Never broaden grants or disable RLS to make an API request work.
+- The canonical Admin Lite database foundation is `supabase/migrations/20261002114404_reconcile_admin_metadata_schema.sql`. Build application authorization on it; do not recreate its tables/policies or edit the applied migration. Platform Admin is separate from Owner/Manager staff access and does not bypass tenant isolation. Admin API work is in progress.
+- Author schema changes only as reviewed SQL under `supabase/migrations/`, using `pnpm db:new <description>` and `pnpm db:register`. Do not use the Supabase dashboard or ORM-generated migration histories for schema changes.
+- Read root [AGENTS.md](../../AGENTS.md) first. Use `pnpm run lint:api`, `pnpm run typecheck:api`, `pnpm run test:api`, `pnpm run test:e2e:api`, and `pnpm run build:api` as appropriate.
