@@ -29,9 +29,25 @@ function validateUuid(value: string): void {
 export function normalizeInvitationEmail(value: unknown): string {
   if (typeof value !== 'string') throw new BadRequestException('Invalid email');
   const normalized = value.trim().toLowerCase();
+  const separator = normalized.indexOf('@');
+  const domain = separator >= 0 ? normalized.slice(separator + 1) : '';
+  const domainDot = domain.indexOf('.');
+  let containsWhitespace = false;
+  for (const character of normalized) {
+    if (character.trim().length === 0) {
+      containsWhitespace = true;
+      break;
+    }
+  }
+
   if (
     normalized.length > 255 ||
-    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)
+    containsWhitespace ||
+    separator <= 0 ||
+    separator !== normalized.lastIndexOf('@') ||
+    domain.length === 0 ||
+    domainDot <= 0 ||
+    domain.endsWith('.')
   ) {
     throw new BadRequestException('Invalid email');
   }
