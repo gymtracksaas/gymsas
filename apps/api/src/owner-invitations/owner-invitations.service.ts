@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
-import { and, eq, gt, isNull } from 'drizzle-orm';
+import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service.js';
 import { organizations } from '../database/schema/organizations.schema.js';
 import { staffMemberships } from '../database/schema/staff-memberships.schema.js';
@@ -122,6 +122,9 @@ export class OwnerInvitationsService {
           throw new ConflictException('Organization is not awaiting its first Owner');
         }
 
+        await tx.execute(sql`
+          SELECT set_config('gymtrack.admin_readiness_organization_id', ${organizationId}, true)
+        `);
         const [activeOwner] = await tx
           .select({ id: staffMemberships.id })
           .from(staffMemberships)

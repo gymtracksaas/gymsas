@@ -14,6 +14,7 @@ describe('Owner invitation routes (e2e)', () => {
     owner: 'owner-only',
     manager: 'manager-only',
     revoked: 'revoked-admin',
+    ordinary: 'ordinary-user',
   };
   const service = {
     listPending: vi.fn().mockResolvedValue([
@@ -98,7 +99,7 @@ describe('Owner invitation routes (e2e)', () => {
 
     for (const [method, path, body] of cases) {
       await request(app.getHttpServer())[method as 'get'](path).expect(401);
-      for (const token of ['owner', 'manager', 'revoked']) {
+      for (const token of ['owner', 'manager', 'ordinary', 'revoked']) {
         const denied = request(app.getHttpServer())
           [method as 'get'](path)
           .set('Authorization', `Bearer ${token}`);
