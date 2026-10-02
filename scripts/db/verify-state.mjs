@@ -47,6 +47,16 @@ export function expectedCatalogAt(history, load = version => JSON.parse(readFile
   return load(version);
 }
 
+// pg_policies.qual is NULL for INSERT/UPDATE policies (their predicate lives in
+// with_check). Normalize whitespace only for present expressions; preserve NULL
+// so unexpected policies still compare unequal to the reviewed catalog.
+export function normalizePolicies(policies) {
+  return policies.map(policy => ({
+    ...policy,
+    qual: policy.qual == null ? policy.qual : policy.qual.replace(/\s+/g, ' ').trim(),
+  }));
+}
+
 export function verifySnapshot(phase, state, creatorContract = 'dev') {
   // postgres-js Result arrays carry a custom prototype; compare catalog data.
   state = JSON.parse(JSON.stringify(state));
@@ -98,7 +108,7 @@ export function verifySnapshot(phase, state, creatorContract = 'dev') {
   // not the location source of truth.
   assert.equal(state.privateSchema, securityApplied);
   if (runtimeApplied) {
-    assert.deepEqual(state.policies.map(policy => ({ ...policy, qual: policy.qual.replace(/\s+/g, ' ').trim() })), expectedCatalogAt(history).policies);
+    assert.deepEqual(normalizePolicies(state.policies), expectedCatalogAt(history).policies);
   } else {
     assert.equal(state.policies.length, 0);
   }

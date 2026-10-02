@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, cpSync } f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { verifyLocalMigrations, verifySnapshot, expectedCatalogAt, pg16CreatorFixture, migrationCreatorContracts, businessTables, expectedPolicies, expectedBusinessCatalog } from './verify-state.mjs';
+import { verifyLocalMigrations, verifySnapshot, expectedCatalogAt, normalizePolicies, pg16CreatorFixture, migrationCreatorContracts, businessTables, expectedPolicies, expectedBusinessCatalog } from './verify-state.mjs';
 import { redactOutput } from './run-cli.mjs';
 import { assertWriteContext } from './write-context.mjs';
 import { verifyMigrationTarget } from './assert-target.mjs';
@@ -164,7 +164,7 @@ const before = { history: [{ version: '20260928225500' }], tables: [{ schema: 'p
 // in the final fixture too — only the table row decides canonical location.
 const securityOnly = { ...before, history: [...before.history, { version: '20260929120000' }], tables: [{ ...before.tables[0], schema: 'app_private', force_rls: true }], privateSchema: true, effectiveGrants: ['anon', 'authenticated', 'service_role'].map(rolname => ({ rolname, allowed: false })) };
 const foundation = { ...before, history: [...before.history, { version: '20260929120000' }, { version: '20260930120000' }], tables: [{ ...before.tables[0], schema: 'app', force_rls: true }], privateSchema: true, effectiveGrants: ['anon', 'authenticated', 'service_role'].map(rolname => ({ rolname, allowed: false })), businessTables: businessTables.map(name => ({ name, schema: 'app', owner: 'postgres', rls: name === 'organizations', force_rls: name === 'organizations' })), invalidConstraints: [], invalidIndexes: [], businessCatalog: expectedBusinessCatalog };
-const after = { ...foundation, history: [...foundation.history, { version: '20261001100914' }],
+const after = { ...foundation, history: [...foundation.history, { version: '20261001100914' }, { version: '20261002111219' }],
   policies: expectedPolicies, businessTables: businessTables.map(name => ({ name, schema: 'app', owner: 'postgres', rls: true, force_rls: true })),
   runtimeRoles: [{ rolname: 'gymtrack_runtime', rolsuper: false, rolbypassrls: false, rolcreatedb: false, rolcreaterole: false, rolreplication: false, rolinherit: false }],
   migrationCreator: fixtureCreator,
@@ -298,6 +298,28 @@ test('runtime catalog rejects role, grants, policy, RLS, Data API and integrity 
 });
 
 
+test('NULL policy qualifiers normalize without crashing yet stay rejected as drift', () => {
+  // INSERT policies carry qual = NULL (their predicate lives in with_check),
+  // which previously crashed policy.qual.replace(...). Normalization must keep
+  // the NULL value and still compare unequal to any reviewed SELECT catalog.
+  const insertPolicies = [
+    { tablename: 'organizations', policyname: 'admin_organizations_insert', permissive: 'PERMISSIVE',
+      roles: ['gymtrack_runtime'], cmd: 'INSERT', qual: null, with_check: 'true' },
+    { tablename: 'sites', policyname: 'admin_sites_insert', permissive: 'PERMISSIVE',
+      roles: ['gymtrack_runtime'], cmd: 'INSERT', qual: null, with_check: 'true' },
+  ];
+  assert.deepEqual(normalizePolicies(insertPolicies), insertPolicies);
+  assert.deepEqual(normalizePolicies([{ qual: '  a   b  ' }]), [{ qual: 'a b' }]);
+  assert.throws(() => verifyFixtureSnapshot('after',
+    { ...after, policies: [...expectedPolicies, ...insertPolicies] }),
+  error => error.code === 'ERR_ASSERTION' && !(error instanceof TypeError));
+  assert.throws(() => verifyFixtureSnapshot('after', { ...after, policies: insertPolicies }),
+    error => error.code === 'ERR_ASSERTION' && !(error instanceof TypeError));
+  assert.throws(() => verifyFixtureSnapshot('after',
+    { ...after, policies: expectedPolicies.map(row => ({ ...row, qual: null })) }),
+  error => error.code === 'ERR_ASSERTION' && !(error instanceof TypeError));
+});
+
 test('catalog expectations follow the live history prefix for an added column', () => {
   const oldVersion='20261001100914', newVersion='20261002120000';
   const changed=structuredClone(expectedBusinessCatalog);
@@ -317,7 +339,7 @@ test('empty bootstrap requires no application schema, tables, policies or runtim
 });
 
 
-test('a registered fifth migration accepts the old catalog before and new catalog after', async () => {
+test('a registered follow-up migration accepts the prior catalog before and new catalog after', async () => {
   const directory=mkdtempSync(join(tmpdir(),'gymtrack-migration-prefix-'));
   try {
     cpSync(new URL('./',import.meta.url),join(directory,'scripts/db'),{recursive:true});

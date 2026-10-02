@@ -49,7 +49,7 @@ beforeAll(async () => {
   verifyLocalMigrations();
   for (const name of readdirSync(migrationDir)
     .filter(
-      (name) => name.endsWith('.sql') && !name.startsWith('20261001100914'),
+      (name) => name.endsWith('.sql') && name.slice(0, 14) < '20261001100914',
     )
     .sort()) {
     await admin.unsafe(readFileSync(new URL(name, migrationDir), 'utf8'));
@@ -113,6 +113,15 @@ beforeAll(async () => {
     ALTER SCHEMA app OWNER TO postgres; ALTER SCHEMA app_private OWNER TO postgres;`);
   await admin`GRANT USAGE ON SCHEMA app, app_private TO gymtrack_migrator`;
   await admin`INSERT INTO supabase_migrations.schema_migrations VALUES ('20261001100914')`;
+  // Later reviewed migrations run after the security foundation so live history
+  // stays a strict prefix of the registered order. They only drop untracked
+  // policies, so the provisioning owner is sufficient.
+  for (const name of readdirSync(migrationDir)
+    .filter((name) => name.endsWith('.sql') && name.slice(0, 14) > '20261001100914')
+    .sort()) {
+    await admin.unsafe(readFileSync(new URL(name, migrationDir), 'utf8'));
+    await admin`INSERT INTO supabase_migrations.schema_migrations VALUES (${name.slice(0, 14)})`;
+  }
   const readCatalog = () => migrationClient.begin('read only', (tx) => inspectCatalog(tx, pg16CreatorFixture));
   const verifyAppliedCatalog = async () =>
     verifySnapshot('after', await readCatalog(), pg16CreatorFixture);
