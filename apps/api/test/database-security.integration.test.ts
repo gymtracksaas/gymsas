@@ -227,6 +227,7 @@ it('provisions organizations and sites with live RLS and atomic audit writes', a
   const organization = await adminProvisioning.createOrganization(platformAdmin, {
     name: 'Synthetic Admin API',
     slug: 'synthetic-admin-api',
+    email: 'owner+gym@sample.co.uk',
   });
   expect(organization).toMatchObject({
     id: expect.any(String),
@@ -244,6 +245,11 @@ it('provisions organizations and sites with live RLS and atomic audit writes', a
     .rejects.toThrow('Unsupported field');
   await expect(adminProvisioning.createOrganization(platformAdmin, { name: 'Duplicate', slug: 'synthetic-admin-api' }))
     .rejects.toThrow('Organization slug already exists');
+  for (const [index, email] of ['plain', '@sample.com', 'owner@sample', 'owner name@sample.com', 'owner@.sample.com', 'owner@@sample.com'].entries()) {
+    await expect(adminProvisioning.createOrganization(platformAdmin, {
+      name: 'Invalid email', slug: `invalid-email-${index}`, email,
+    })).rejects.toThrow('Invalid email');
+  }
   await expect(adminProvisioning.createOrganization(owner, { name: 'Denied', slug: 'owner-forbidden' }))
     .rejects.toThrow();
 
