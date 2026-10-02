@@ -91,6 +91,18 @@ function validateUuid(value: string) {
     throw new BadRequestException('Invalid identifier');
 }
 
+function isValidEmail(value: string) {
+  const atIndex = value.indexOf('@');
+  const domainDotIndex = value.indexOf('.', atIndex + 1);
+  return (
+    atIndex > 0 &&
+    atIndex === value.lastIndexOf('@') &&
+    domainDotIndex > atIndex + 1 &&
+    domainDotIndex < value.length - 1 &&
+    !/\s/.test(value)
+  );
+}
+
 function pgCode(error: unknown): string | undefined {
   if (error && typeof error === 'object' && 'code' in error)
     return String(error.code);
@@ -139,10 +151,7 @@ export class AdminProvisioningService {
     validateTextLimits(input, { name: 150, phone: 30, email: 255 });
     validateCurrency(input.currency);
     validateTimezone(input.timezone);
-    if (
-      typeof input.email === 'string' &&
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email)
-    )
+    if (typeof input.email === 'string' && !isValidEmail(input.email))
       throw new BadRequestException('Invalid email');
     try {
       return await this.database.withIdentityWrite(authUserId, async (tx) => {
@@ -183,10 +192,7 @@ export class AdminProvisioningService {
     validateTextLimits(input, { name: 150, phone: 30, email: 255 });
     validateCurrency(input.currency);
     validateTimezone(input.timezone);
-    if (
-      typeof input.email === 'string' &&
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email)
-    )
+    if (typeof input.email === 'string' && !isValidEmail(input.email))
       throw new BadRequestException('Invalid email');
     return this.database.withIdentityWrite(authUserId, async (tx) => {
       const current = await lockOrganizationForAdminWrite(tx, organizationId);
@@ -202,7 +208,7 @@ export class AdminProvisioningService {
         organizationId,
         resourceType: 'organization',
         resourceId: organizationId,
-        metadata: { changedFields: Object.keys(input).sort() },
+        metadata: { changedFields: Object.keys(input).sort((a, b) => a.localeCompare(b)) },
       });
       return row;
     });
@@ -294,7 +300,7 @@ export class AdminProvisioningService {
         organizationId,
         resourceType: 'site',
         resourceId: siteId,
-        metadata: { changedFields: Object.keys(input).sort() },
+        metadata: { changedFields: Object.keys(input).sort((a, b) => a.localeCompare(b)) },
       });
       return row;
     });

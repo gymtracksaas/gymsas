@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
 import { AdminProvisioningService } from '../src/admin-provisioning/admin-provisioning.service.js';
+import { AdminLifecycleService } from '../src/admin-lifecycle/admin-lifecycle.service.js';
 import { DatabaseService } from '../src/database/database.service.js';
 import { PlatformAdminService } from '../src/platform-admin/platform-admin.service.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
@@ -25,6 +26,11 @@ describe('Admin provisioning routes (e2e)', () => {
     createSite: vi.fn().mockResolvedValue({ id: 'site' }),
     getSite: vi.fn().mockResolvedValue({ id: 'site' }),
     updateSite: vi.fn().mockResolvedValue({ id: 'site' }),
+  };
+  const lifecycleService = {
+    getReadiness: vi.fn().mockResolvedValue({ siteCount: 1, activeOwnerCount: 1, ready: true, missing: [] }),
+    activate: vi.fn().mockResolvedValue({ id: 'org', status: 'active' }),
+    suspend: vi.fn().mockResolvedValue({ id: 'org', status: 'suspended' }),
   };
 
   beforeEach(async () => {
@@ -52,12 +58,14 @@ describe('Admin provisioning routes (e2e)', () => {
       })
       .overrideProvider(AdminProvisioningService)
       .useValue(service)
+      .overrideProvider(AdminLifecycleService)
+      .useValue(lifecycleService)
       .compile();
     app = module.createNestApplication();
     await app.init();
   });
 
-  it('protects all eight routes with verified identity and live Platform Admin eligibility', async () => {
+  it('protects Admin provisioning and lifecycle routes with verified identity and live Platform Admin eligibility', async () => {
     const cases: Array<[string, string, unknown?]> = [
       ['get', '/v1/admin/organizations'],
       ['post', '/v1/admin/organizations', { name: 'A', slug: 'a' }],
@@ -67,6 +75,9 @@ describe('Admin provisioning routes (e2e)', () => {
       ['post', '/v1/admin/organizations/org/sites', { name: 'Site' }],
       ['get', '/v1/admin/organizations/org/sites/site'],
       ['patch', '/v1/admin/organizations/org/sites/site', { name: 'Site 2' }],
+      ['get', '/v1/admin/organizations/org/readiness'],
+      ['post', '/v1/admin/organizations/org/activate'],
+      ['post', '/v1/admin/organizations/org/suspend'],
     ];
     for (const [method, path, body] of cases) {
       const unauth = request(app.getHttpServer())[method as 'get'](path);
