@@ -11,14 +11,22 @@ import type {
   MeContextResponse,
   StaffRole,
 } from './me-context.types.js';
+import { PlatformAdminService } from '../platform-admin/platform-admin.service.js';
 
 @Injectable()
 export class MeService {
-  constructor(private readonly databaseService: DatabaseService) {}
+  constructor(
+    private readonly databaseService: DatabaseService,
+    private readonly platformAdminService: PlatformAdminService,
+  ) {}
 
   async getContext(user: AuthenticatedUser): Promise<MeContextResponse> {
     return this.databaseService.withIdentity(user.id, async (tx) => {
       const memberships = await this.findActiveMemberships(tx, user.id);
+      const platformAdmin = await this.platformAdminService.isEligible(
+        tx,
+        user.id,
+      );
 
       // Fail closed: only exact 'owner' | 'manager' rows produce an
       // organization context. Unknown role values grant nothing — the
@@ -56,6 +64,7 @@ export class MeService {
             ? { id: user.id, email: user.email }
             : { id: user.id },
         organizations,
+        platformAdmin,
       };
     });
   }

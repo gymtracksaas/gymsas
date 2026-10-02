@@ -1,11 +1,18 @@
 import type { DatabaseService } from '../database/database.service.js';
+import type { PlatformAdminService } from '../platform-admin/platform-admin.service.js';
 import { MeService } from './me.service.js';
 
-function createService(execute: ReturnType<typeof vi.fn>) {
+function createService(
+  execute: ReturnType<typeof vi.fn>,
+  platformAdmin = false,
+) {
   const databaseService = {
     withIdentity: vi.fn((_id, work) => work({ execute })),
   } as unknown as DatabaseService;
-  return new MeService(databaseService);
+  const platformAdminService = {
+    isEligible: vi.fn().mockResolvedValue(platformAdmin),
+  } as unknown as PlatformAdminService;
+  return new MeService(databaseService, platformAdminService);
 }
 
 describe('MeService', () => {
@@ -16,8 +23,19 @@ describe('MeService', () => {
     await expect(service.getContext({ id: 'user-1' })).resolves.toEqual({
       user: { id: 'user-1' },
       organizations: [],
+      platformAdmin: false,
     });
     expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns the live Platform Admin flag independently of staff memberships', async () => {
+    const service = createService(vi.fn().mockResolvedValue([]), true);
+
+    await expect(service.getContext({ id: 'platform-user' })).resolves.toEqual({
+      user: { id: 'platform-user' },
+      organizations: [],
+      platformAdmin: true,
+    });
   });
 
   it('gives owners all org sites and managers only assigned sites', async () => {
@@ -80,6 +98,7 @@ describe('MeService', () => {
           ],
         },
       ],
+      platformAdmin: false,
     });
   });
 
@@ -102,6 +121,7 @@ describe('MeService', () => {
       organizations: [
         { id: 'org-rif', name: 'Rif', role: 'manager', sites: [] },
       ],
+      platformAdmin: false,
     });
   });
 
