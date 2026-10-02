@@ -46,6 +46,14 @@ export function isPendingInvitation(row: {
   return row.consumedAt === null && row.revokedAt === null && row.expiresAt > now;
 }
 
+function pgCode(error: unknown): string | undefined {
+  if (error && typeof error === 'object' && 'code' in error)
+    return String(error.code);
+  if (error && typeof error === 'object' && 'cause' in error)
+    return pgCode(error.cause);
+  return undefined;
+}
+
 @Injectable()
 export class OwnerInvitationsService {
   constructor(
@@ -173,12 +181,7 @@ export class OwnerInvitationsService {
 
       return { ...invitation, token: rawToken };
     } catch (error) {
-      if (
-        error &&
-        typeof error === 'object' &&
-        'code' in error &&
-        error.code === '23505'
-      ) {
+      if (pgCode(error) === '23505') {
         throw new ConflictException('An active Owner or invitation already exists');
       }
       throw error;

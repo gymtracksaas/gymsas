@@ -26,11 +26,11 @@ CREATE POLICY admin_staff_invitations_insert ON private.staff_invitations
     )
     AND EXISTS (
       SELECT 1 FROM app.organizations o
-      WHERE o.id = organization_id AND o.status = 'provisioning'
+      WHERE o.id = staff_invitations.organization_id AND o.status = 'provisioning'
     )
     AND NOT EXISTS (
       SELECT 1 FROM app.staff_memberships sm
-      WHERE sm.organization_id = organization_id
+      WHERE sm.organization_id = staff_invitations.organization_id
         AND sm.role = 'owner'
         AND sm.revoked_at IS NULL
     )
