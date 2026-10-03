@@ -7,7 +7,6 @@ import {
   describeAdminOwnerState,
   describeAdminSetupState,
   describeAdminSiteState,
-  formatAdminLifecycleStatus,
   formatAdminTimestamp,
   loadAdminOrganizationWorkspace,
   type OrganizationStatus,
@@ -20,6 +19,9 @@ import {
   UpdateOrganizationForm,
   UpdateSiteForm,
 } from "@/app/admin/admin-forms";
+import { LifecycleStatusBadge, ReadinessBadge } from "./_components/admin-badge";
+import { SectionNav } from "./_components/section-nav";
+import { WORKSPACE_SECTIONS } from "./_components/workspace-sections";
 
 /**
  * Organization detail — the Admin Lite onboarding workspace (GYM-32, B8).
@@ -31,6 +33,13 @@ import {
  * only uses those facts to avoid offering a command that would be rejected.
  */
 export const dynamic = "force-dynamic";
+
+/**
+ * Anchor target styling: `scroll-mt` keeps a jumped-to heading clear of any
+ * sticky chrome, so an in-page link never hides the thing it links to.
+ */
+const sectionClass =
+  "scroll-mt-24 rounded-2xl border border-slate-800 bg-slate-900 p-4 sm:p-6";
 
 function UnavailableState({ message }: { message: string }) {
   return (
@@ -73,6 +82,8 @@ export default async function OrganizationDetailPage({
   const hasActiveOwner = readiness.activeOwnerCount > 0;
   const status = organization.status as OrganizationStatus;
   const commands = adminLifecycleCommands(status);
+  const { overview, sites: sitesSection, ownerInvitation: ownerSection, readiness: readinessSection } =
+    WORKSPACE_SECTIONS;
 
   return (
     <section>
@@ -94,18 +105,21 @@ export default async function OrganizationDetailPage({
             Lifecycle status
           </p>
           <p className="mt-1 font-semibold">
-            {formatAdminLifecycleStatus(status)}
+            <LifecycleStatusBadge status={status} />
           </p>
         </div>
       </div>
 
-      <div className="mt-8 grid gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(300px,0.8fr)]">
-        <div className="space-y-6">
+      <SectionNav />
+
+      <div className="mt-8 grid min-w-0 gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(300px,0.8fr)]">
+        <div className="min-w-0 space-y-6">
           <section
-            aria-labelledby="org-details-heading"
-            className="rounded-2xl border border-slate-800 bg-slate-900 p-6"
+            aria-labelledby={overview.headingId}
+            className={sectionClass}
+            id={overview.id}
           >
-            <h2 id="org-details-heading" className="text-xl font-semibold">
+            <h2 className="text-xl font-semibold" id={overview.headingId}>
               Organization details
             </h2>
             <p className="mt-1 text-sm text-slate-400">
@@ -119,10 +133,11 @@ export default async function OrganizationDetailPage({
           </section>
 
           <section
-            aria-labelledby="sites-heading"
-            className="rounded-2xl border border-slate-800 bg-slate-900 p-6"
+            aria-labelledby={sitesSection.headingId}
+            className={sectionClass}
+            id={sitesSection.id}
           >
-            <h2 id="sites-heading" className="text-xl font-semibold">
+            <h2 className="text-xl font-semibold" id={sitesSection.headingId}>
               Sites
             </h2>
             <p className="mt-1 text-sm text-slate-400">
@@ -158,24 +173,17 @@ export default async function OrganizationDetailPage({
           </section>
         </div>
 
-        <aside className="space-y-6">
+        <aside className="min-w-0 space-y-6">
           <section
-            aria-labelledby="readiness-heading"
-            className="rounded-2xl border border-slate-800 bg-slate-900 p-6"
+            aria-labelledby={readinessSection.headingId}
+            className={sectionClass}
+            id={readinessSection.id}
           >
-            <div className="flex items-center justify-between gap-3">
-              <h2 id="readiness-heading" className="text-xl font-semibold">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-xl font-semibold" id={readinessSection.headingId}>
                 Setup readiness
               </h2>
-              <span
-                className={
-                  setupState.ready
-                    ? "rounded-full bg-emerald-950 px-3 py-1 text-xs font-semibold text-emerald-300"
-                    : "rounded-full bg-amber-950 px-3 py-1 text-xs font-semibold text-amber-300"
-                }
-              >
-                {setupState.ready ? "Ready" : "Needs setup"}
-              </span>
+              <ReadinessBadge ready={setupState.ready} />
             </div>
             <dl className="mt-5 space-y-3 text-sm">
               <div className="flex justify-between gap-4">
@@ -226,10 +234,11 @@ export default async function OrganizationDetailPage({
           </section>
 
           <section
-            aria-labelledby="owner-heading"
-            className="rounded-2xl border border-slate-800 bg-slate-900 p-6"
+            aria-labelledby={ownerSection.headingId}
+            className={sectionClass}
+            id={ownerSection.id}
           >
-            <h2 id="owner-heading" className="text-xl font-semibold">
+            <h2 className="text-xl font-semibold" id={ownerSection.headingId}>
               First Owner
             </h2>
             <p className="mt-2 text-sm text-slate-300">
@@ -247,9 +256,35 @@ export default async function OrganizationDetailPage({
                     key={invitation.id}
                     className="rounded-lg border border-slate-800 bg-slate-950/60 p-3"
                   >
-                    <p className="font-medium">{invitation.targetEmail}</p>
-                    <p className="mt-1 text-xs text-slate-400">
-                      Expires {formatAdminTimestamp(invitation.expiresAt)}
+                    <p className="break-all font-medium">{invitation.targetEmail}</p>
+                    <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-4">
+                      <div className="min-w-0">
+                        <dt className="text-slate-400">Role</dt>
+                        <dd className="break-words text-slate-200">
+                          {invitation.targetRole}
+                        </dd>
+                      </div>
+                      <div className="min-w-0">
+                        <dt className="text-slate-400">Status</dt>
+                        <dd className="text-slate-200">Pending</dd>
+                      </div>
+                      <div className="min-w-0">
+                        <dt className="text-slate-400">Created</dt>
+                        <dd className="text-slate-200">
+                          {formatAdminTimestamp(invitation.createdAt)}
+                        </dd>
+                      </div>
+                      <div className="min-w-0">
+                        <dt className="text-slate-400">Expires</dt>
+                        <dd className="text-slate-200">
+                          {formatAdminTimestamp(invitation.expiresAt)}
+                        </dd>
+                      </div>
+                    </dl>
+                    <p className="mt-2 text-xs text-slate-400">
+                      This list only contains invitations the API still reports as
+                      pending; an accepted, revoked or expired invitation is not
+                      shown here.
                     </p>
                     <div className="mt-3">
                       <RevokeOwnerInvitationForm
@@ -261,7 +296,12 @@ export default async function OrganizationDetailPage({
                 ))}
               </div>
             ) : null}
-            <div className="mt-5 border-t border-slate-800 pt-5">
+            <div className="mt-5 space-y-3 border-t border-slate-800 pt-5">
+              <p className="text-sm text-slate-400">
+                Gymtrack shows the one-time invitation link once, immediately
+                after you issue it, and it expires on its own. The link is not
+                emailed and Gymtrack will not show it again — copy it then.
+              </p>
               <OwnerInvitationForm
                 organizationId={organization.id}
                 hasActiveOwner={hasActiveOwner}
