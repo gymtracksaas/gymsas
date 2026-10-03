@@ -1,5 +1,7 @@
+import { AppScreen } from "@/components/app-screen";
 import { getMeContext } from "@/lib/api/me-context";
 import { toStartRoutingContext } from "@/lib/auth/start-routing";
+import { APP_EYEBROW } from "@/lib/ui/presentation";
 import StartRouter from "./start-router";
 
 /**
@@ -19,14 +21,13 @@ export const dynamic = "force-dynamic";
 export default async function StartPage() {
   const context = toStartRoutingContext(await getMeContext());
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-950 px-6 text-white">
-      <div className="w-full max-w-xl">
-        <p className="mb-4 text-sm font-semibold uppercase tracking-widest text-emerald-400">
-          Gymtrack Space
-        </p>
-        <h1 className="text-3xl font-semibold tracking-tight">Choosing your workspace</h1>
-        <StartRouter context={context} />
-      </div>
-    </main>
+    <AppScreen
+      eyebrow={APP_EYEBROW}
+      lead="Gymtrack decides which workspace to open from this account and this browser."
+      title="Choosing your workspace"
+      width="wide"
+    >
+      <StartRouter context={context} />
+    </AppScreen>
   );
 }
