@@ -1,0 +1,1001 @@
+/**
+ * Admin Lite (GYM-32) — the one module that talks to `/v1/admin/**`.
+ *
+ * ---------------------------------------------------------------------------
+ * TRANSPORT OWNERSHIP
+ * ---------------------------------------------------------------------------
+ * Every authenticated call goes through `requestGymtrackApi` in
+ * `apps/web/src/lib/api/server-api.ts`, the app's single server transport. This
+ * module owns **no** transport concerns: it never resolves verified auth, never
+ * builds an `Authorization` header, never reads `NEXT_PUBLIC_API_URL`, never
+ * reads the Vercel protection-bypass secret, and never performs a raw `fetch`
+ * or normalizes a network failure. Those live in exactly one place so they can
+ * be audited once.
+ *
+ * What this module does own, and what is unit-tested from `admin.test.mjs`:
+ * the Admin endpoint paths, request-body builders, response normalizers,
+ * lifecycle/readiness presentation, safe Admin error classification, and the
+ * server-side overview composition.
+ *
+ * A malformed API body throws `AdminContractError` rather than being silently
+ * dropped, so an API regression can never render as an empty Admin list.
+ *
+ * Platform Admin authorization is not here either: it reads the canonical
+ * `getMeContext()` through `admin-access.ts`.
+ */
+
+import {
+  tryRequestGymtrackApi,
+  type GymtrackApiAuth,
+  type GymtrackApiError,
+  type GymtrackApiFetcher,
+} from "./server-api.ts";
+
+export type OrganizationStatus = "provisioning" | "active" | "suspended";
+
+export type ReadinessRequirement = "site_required" | "active_owner_required";
+
+export interface AdminOrganization {
+  readonly id: string;
+  readonly name: string;
+  readonly slug: string;
+  readonly phone: string | null;
+  readonly email: string | null;
+  readonly currency: string;
+  readonly timezone: string;
+  readonly status: OrganizationStatus;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface AdminSite {
+  readonly id: string;
+  readonly organizationId: string;
+  readonly name: string;
+  readonly timezone: string;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface OrganizationReadiness {
+  readonly siteCount: number;
+  readonly activeOwnerCount: number;
+  readonly ready: boolean;
+  readonly missing: readonly ReadinessRequirement[];
+}
+
+export interface OwnerInvitation {
+  readonly id: string;
+  readonly targetEmail: string;
+  readonly targetRole: string;
+  readonly expiresAt: string;
+  readonly createdAt: string;
+}
+
+export interface CreatedOwnerInvitation extends OwnerInvitation {
+  readonly token: string;
+}
+
+/**
+ * Sentinel used by the tests to observe whether the server-only bypass was
+ * attached to an outbound request. Never sent, never rendered.
+ */
+export const ADMIN_BYPASS_SENTINEL = "__gymtrack_admin_bypass_attached__";
+
+/** An API or authorization failure that is safe to surface as a message. */
+export class AdminApiError extends Error {
+  readonly status: number;
+  readonly code: string | undefined;
+
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.name = "AdminApiError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+/**
+ * The API answered, but not with the documented shape. Modelled as a 502 so
+ * callers keep one `instanceof AdminApiError` branch; it can never be
+ * mistaken for "no organizations" or "no access".
+ */
+export class AdminContractError extends AdminApiError {
+  constructor(message: string) {
+    super(message, 502, "ADMIN_CONTRACT_MISMATCH");
+    this.name = "AdminContractError";
+  }
+}
+
+const UNAVAILABLE_MESSAGE =
+  "Gymtrack is temporarily unavailable. Try again shortly.";
+const GENERIC_REQUEST_MESSAGE = "The request could not be completed. Try again.";
+
+/**
+ * A 409 from the Admin API is always a lifecycle or readiness precondition:
+ * "requires at least one site", "requires exactly one active Owner", "only
+ * provisioning or suspended organizations can be activated". The specific
+ * reason is a server string and is not echoed back; the Admin is told what to
+ * do instead.
+ */
+const LIFECYCLE_CONFLICT_MESSAGE =
+  "That change conflicts with the organization's current setup. Review the readiness requirements and try again.";
+
+// ---------------------------------------------------------------------------
+// Transport adapter
+//
+// All auth, base-URL, bearer, bypass-secret, networking and JSON concerns are
+// owned by `server-api.ts`. This adapter only shapes the Admin call and
+// reclassifies the transport's typed failure into the Admin error vocabulary.
+// ---------------------------------------------------------------------------
+
+/** Test seam: the canonical transport's fetcher. */
+export type AdminFetch = GymtrackApiFetcher;
+
+/** Test seam: the canonical transport's auth resolver. */
+export type AdminAuthSnapshot = GymtrackApiAuth;
+
+export interface AdminRequestDependencies {
+  /** Injected by tests. Defaults to the global `fetch`. */
+  readonly fetcher?: AdminFetch;
+  /** Injected by tests. Defaults to `getRequestAuth()`. */
+  readonly resolveAuth?: () => Promise<AdminAuthSnapshot>;
+}
+
+export interface AdminCallOptions extends AdminRequestDependencies {
+  readonly method?: string;
+  readonly body?: unknown;
+}
+
+const ADMIN_OVERVIEW_CONCURRENCY = 5;
+
+/**
+ * Translate a transport failure into the Admin error vocabulary.
+ *
+ * Classification uses only the preserved HTTP status and sanitized application
+ * code. The transport deliberately discards arbitrary backend message text, so
+ * nothing here parses prose — an outage, a contract mismatch and an access
+ * denial stay distinguishable without trusting a server string.
+ */
+function adminErrorFromTransport(error: GymtrackApiError): AdminApiError {
+  const status = error.status;
+  if (error.kind === "unauthenticated" || status === 401) {
+    return new AdminApiError("Sign in to continue.", 401, error.code ?? "UNAUTHENTICATED");
+  }
+  if (status === 403) {
+    return new AdminApiError("Your Platform Admin access is no longer active.", 403, error.code);
+  }
+  if (status === 502) {
+    return new AdminContractError("Gymtrack returned an unreadable Admin response.");
+  }
+  if (status >= 500 || status === 0) {
+    return new AdminApiError(UNAVAILABLE_MESSAGE, status >= 500 ? status : 503, error.code);
+  }
+  return new AdminApiError(GENERIC_REQUEST_MESSAGE, status, error.code);
+}
+
+/**
+ * Single authenticated server-side call to the Gymtrack API, delegated to the
+ * app's one canonical transport.
+ *
+ * Order of checks is inherited from `server-api.ts` and is asserted by tests:
+ *   1. missing `NEXT_PUBLIC_API_URL` -> unavailable (never "no access")
+ *   2. missing verified access token  -> unauthenticated
+ *   3. transport failure / non-JSON   -> unavailable
+ *   4. non-2xx                        -> the API's own status and safe code
+ */
+export async function requestAdminApi<T>(
+  path: string,
+  options: AdminCallOptions = {},
+): Promise<T> {
+  const { fetcher, resolveAuth, method, body } = options;
+  const result = await tryRequestGymtrackApi<unknown>(path, {
+    ...(method !== undefined ? { method } : {}),
+    ...(body !== undefined ? { body } : {}),
+    ...(fetcher ? { fetcher } : {}),
+    ...(resolveAuth ? { resolveAuth } : {}),
+  });
+  if (result.ok) return result.data as T;
+  throw adminErrorFromTransport(result.error);
+}
+
+// ---------------------------------------------------------------------------
+// Response normalizers — strict on purpose.
+//
+// A malformed body throws `AdminContractError` instead of being silently
+// dropped, so an API regression can never render as an empty Admin list.
+// ---------------------------------------------------------------------------
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function contractFail(message: string): never {
+  throw new AdminContractError(`Unexpected Gymtrack Admin data: ${message}`);
+}
+
+function contractObject(value: unknown, context: string): Record<string, unknown> {
+  const record = asRecord(value);
+  if (record === null) contractFail(`${context} must be an object.`);
+  return record;
+}
+
+function contractArray(value: unknown, context: string): unknown[] {
+  if (!Array.isArray(value)) contractFail(`${context} must be an array.`);
+  return value;
+}
+
+function contractText(
+  record: Record<string, unknown>,
+  key: string,
+  context: string,
+): string {
+  const value = record[key];
+  if (typeof value !== "string" || value.length === 0) {
+    contractFail(`${context} is missing a non-empty "${key}".`);
+  }
+  return value;
+}
+
+function contractTimestamp(
+  record: Record<string, unknown>,
+  key: string,
+  context: string,
+): string {
+  const value = contractText(record, key, context);
+  if (Number.isNaN(Date.parse(value))) {
+    contractFail(`${context} has an unreadable "${key}".`);
+  }
+  return value;
+}
+
+function contractNullableText(
+  record: Record<string, unknown>,
+  key: string,
+  context: string,
+): string | null {
+  const value = record[key];
+  if (value === null || value === undefined) return null;
+  if (typeof value !== "string") contractFail(`${context} has a non-string "${key}".`);
+  return value;
+}
+
+function contractStatus(
+  value: unknown,
+  context: string,
+): OrganizationStatus {
+  if (
+    value === "provisioning" ||
+    value === "active" ||
+    value === "suspended"
+  ) {
+    return value;
+  }
+  return contractFail(`${context} has an unknown lifecycle status.`);
+}
+
+function contractCount(
+  value: unknown,
+  key: string,
+  context: string,
+): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
+    contractFail(`${context} has a non-integer "${key}".`);
+  }
+  return value;
+}
+
+function normalizeStatusRecord(
+  value: unknown,
+  context: string,
+): Record<string, unknown> {
+  return contractObject(value, context);
+}
+
+export function normalizeAdminOrganization(value: unknown): AdminOrganization {
+  const context = "organization";
+  const record = normalizeStatusRecord(value, context);
+  return {
+    id: contractText(record, "id", context),
+    name: contractText(record, "name", context),
+    slug: contractText(record, "slug", context),
+    phone: contractNullableText(record, "phone", context),
+    email: contractNullableText(record, "email", context),
+    currency: contractText(record, "currency", context),
+    timezone: contractText(record, "timezone", context),
+    status: contractStatus(record["status"], context),
+    createdAt: contractTimestamp(record, "createdAt", context),
+    updatedAt: contractTimestamp(record, "updatedAt", context),
+  };
+}
+
+export function normalizeAdminOrganizations(value: unknown): AdminOrganization[] {
+  return contractArray(value, "organizations").map((item) =>
+    normalizeAdminOrganization(item),
+  );
+}
+
+export function normalizeAdminSite(value: unknown): AdminSite {
+  const context = "site";
+  const record = contractObject(value, context);
+  return {
+    id: contractText(record, "id", context),
+    organizationId: contractText(record, "organizationId", context),
+    name: contractText(record, "name", context),
+    timezone: contractText(record, "timezone", context),
+    createdAt: contractTimestamp(record, "createdAt", context),
+    updatedAt: contractTimestamp(record, "updatedAt", context),
+  };
+}
+
+export function normalizeAdminSites(value: unknown): AdminSite[] {
+  return contractArray(value, "sites").map((item) => normalizeAdminSite(item));
+}
+
+export function normalizeOrganizationReadiness(
+  value: unknown,
+): OrganizationReadiness {
+  const context = "readiness";
+  const record = contractObject(value, context);
+  const rawMissing = contractArray(record["missing"], "readiness.missing");
+  const missing: ReadinessRequirement[] = [];
+  for (const item of rawMissing) {
+    if (item === "site_required" || item === "active_owner_required") {
+      missing.push(item);
+      continue;
+    }
+    contractFail("readiness.missing contains an unknown requirement.");
+  }
+  const ready = record["ready"];
+  if (typeof ready !== "boolean") contractFail("readiness.ready must be a boolean.");
+  return {
+    siteCount: contractCount(record["siteCount"], "siteCount", context),
+    activeOwnerCount: contractCount(record["activeOwnerCount"], "activeOwnerCount", context),
+    ready,
+    missing,
+  };
+}
+
+export function normalizeOwnerInvitation(value: unknown): OwnerInvitation {
+  const context = "owner invitation";
+  const record = contractObject(value, context);
+  return {
+    id: contractText(record, "id", context),
+    targetEmail: contractText(record, "targetEmail", context),
+    targetRole: contractText(record, "targetRole", context),
+    expiresAt: contractTimestamp(record, "expiresAt", context),
+    createdAt: contractTimestamp(record, "createdAt", context),
+  };
+}
+
+export function normalizeOwnerInvitations(value: unknown): OwnerInvitation[] {
+  return contractArray(value, "owner invitations").map((item) =>
+    normalizeOwnerInvitation(item),
+  );
+}
+
+/**
+ * A just-issued invitation carries the only copy of the raw token. It must be
+ * a base64url string so it can never terminate the `#token=` fragment, and it
+ * is never logged, stored, or put in a URL query.
+ */
+export function normalizeCreatedOwnerInvitation(
+  value: unknown,
+): CreatedOwnerInvitation {
+  const context = "created owner invitation";
+  const record = contractObject(value, context);
+  const token = contractText(record, "token", context);
+  if (!/^[A-Za-z0-9_-]+$/.test(token)) {
+    contractFail("created owner invitation has a non-base64url token.");
+  }
+  return { ...normalizeOwnerInvitation(record), token };
+}
+
+// ---------------------------------------------------------------------------
+// Request-body builders — the only place that decides which fields are sent.
+//
+// `POST   /v1/admin/organizations` accepts name, slug, phone?, email?,
+//         currency?, timezone? and rejects unknown keys with 400. Currency is
+//         deliberately never sent on create: the API owns the MAD default.
+// `PATCH  /v1/admin/organizations/:id` accepts only name, phone, email,
+//         currency, timezone — `slug` is immutable.
+// `POST   /v1/admin/organizations/:id/sites` accepts name, timezone?.
+// `PATCH  /v1/admin/organizations/:id/sites/:siteId` accepts name?, timezone?.
+// `POST   /v1/admin/organizations/:id/owner-invitations` accepts exactly {email}.
+// ---------------------------------------------------------------------------
+
+export interface CreateOrganizationInput {
+  readonly name?: string;
+  readonly slug?: string;
+  readonly phone?: string;
+  readonly email?: string;
+  readonly timezone?: string;
+}
+
+export interface UpdateOrganizationInput {
+  readonly name?: string;
+  readonly phone?: string;
+  readonly email?: string;
+  readonly currency?: string;
+  readonly timezone?: string;
+}
+
+export interface CreateSiteInput {
+  readonly name?: string;
+  readonly timezone?: string;
+}
+
+export interface UpdateSiteInput {
+  readonly name?: string;
+  readonly timezone?: string;
+}
+
+export const SLUG_SHAPE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const CURRENCY_SHAPE = /^[A-Z]{3}$/;
+
+/**
+ * Client-side shape checks are UX only. The NestJS API re-validates
+ * everything and stays the authoritative business boundary.
+ */
+export function adminFormError(message: string): AdminApiError {
+  return new AdminApiError(message, 400, "INVALID_ADMIN_INPUT");
+}
+
+function trimmed(value: string | undefined): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function requiredText(value: string | undefined, label: string): string {
+  const result = trimmed(value);
+  if (result.length === 0) {
+    throw adminFormError(`${label} is required.`);
+  }
+  return result;
+}
+
+export function buildCreateOrganizationBody(
+  input: CreateOrganizationInput,
+): Record<string, unknown> {
+  const name = requiredText(input.name, "Organization name");
+  const slug = requiredText(input.slug, "Slug");
+  if (!SLUG_SHAPE.test(slug) || slug.length > 100) {
+    throw adminFormError(
+      "Slug must be lowercase letters, numbers, and single hyphens.",
+    );
+  }
+  if (name.length > 150) {
+    throw adminFormError("Organization name must be 150 characters or fewer.");
+  }
+  // Currency is intentionally absent: the API owns the MAD default.
+  const body: Record<string, unknown> = { name, slug };
+  const phone = trimmed(input.phone);
+  if (phone.length > 0) body.phone = phone;
+  const email = trimmed(input.email);
+  if (email.length > 0) body.email = email;
+  const timezone = trimmed(input.timezone);
+  if (timezone.length > 0) body.timezone = timezone;
+  return body;
+}
+
+export function buildUpdateOrganizationBody(
+  input: UpdateOrganizationInput,
+): Record<string, unknown> {
+  const body: Record<string, unknown> = {};
+  const name = trimmed(input.name);
+  if (name.length > 0) body.name = name;
+  // phone/email are sent as null when blank so the Admin can clear them.
+  const phone = trimmed(input.phone);
+  body.phone = phone.length > 0 ? phone : null;
+  const email = trimmed(input.email);
+  body.email = email.length > 0 ? email : null;
+  const currency = trimmed(input.currency);
+  if (currency.length > 0) body.currency = currency;
+  const timezone = trimmed(input.timezone);
+  if (timezone.length > 0) body.timezone = timezone;
+  // `phone` and `email` are always present, so the API's "at least one field"
+  // rule can never be violated by an update built here.
+  return body;
+}
+
+export function buildCreateSiteBody(input: CreateSiteInput): Record<string, unknown> {
+  const body: Record<string, unknown> = {
+    name: requiredText(input.name, "Site name"),
+  };
+  // Blank timezone is omitted so the API inherits the organization timezone.
+  const timezone = trimmed(input.timezone);
+  if (timezone.length > 0) body.timezone = timezone;
+  return body;
+}
+
+export function buildUpdateSiteBody(input: UpdateSiteInput): Record<string, unknown> {
+  const body: Record<string, unknown> = {};
+  const name = trimmed(input.name);
+  if (name.length > 0) body.name = name;
+  const timezone = trimmed(input.timezone);
+  if (timezone.length > 0) body.timezone = timezone;
+  if (Object.keys(body).length === 0) {
+    throw adminFormError("Provide at least one field to update.");
+  }
+  return body;
+}
+
+/** The invitation endpoint accepts exactly one key. */
+export function buildOwnerInvitationBody(email: string): { email: string } {
+  return { email: requiredText(email, "Owner email") };
+}
+
+// ---------------------------------------------------------------------------
+// Endpoint wrappers — the only place that builds an Admin path.
+// ---------------------------------------------------------------------------
+
+export const ADMIN_ORGANIZATIONS_PATH = "/v1/admin/organizations";
+
+export function adminOrganizationPath(organizationId: string): string {
+  return `${ADMIN_ORGANIZATIONS_PATH}/${encodeURIComponent(organizationId)}`;
+}
+
+export function adminSitePath(organizationId: string, siteId: string): string {
+  return `${adminOrganizationPath(organizationId)}/sites/${encodeURIComponent(siteId)}`;
+}
+
+export async function listAdminOrganizations(
+  deps: AdminRequestDependencies = {},
+): Promise<AdminOrganization[]> {
+  return normalizeAdminOrganizations(
+    await requestAdminApi<unknown>(ADMIN_ORGANIZATIONS_PATH, deps),
+  );
+}
+
+export async function getAdminOrganization(
+  organizationId: string,
+  deps: AdminRequestDependencies = {},
+): Promise<AdminOrganization> {
+  return normalizeAdminOrganization(
+    await requestAdminApi<unknown>(adminOrganizationPath(organizationId), deps),
+  );
+}
+
+export async function createAdminOrganization(
+  input: CreateOrganizationInput,
+  deps: AdminRequestDependencies = {},
+): Promise<AdminOrganization> {
+  return normalizeAdminOrganization(
+    await requestAdminApi<unknown>(ADMIN_ORGANIZATIONS_PATH, {
+      ...deps,
+      method: "POST",
+      body: buildCreateOrganizationBody(input),
+    }),
+  );
+}
+
+export async function updateAdminOrganization(
+  organizationId: string,
+  input: UpdateOrganizationInput,
+  deps: AdminRequestDependencies = {},
+): Promise<AdminOrganization> {
+  return normalizeAdminOrganization(
+    await requestAdminApi<unknown>(adminOrganizationPath(organizationId), {
+      ...deps,
+      method: "PATCH",
+      body: buildUpdateOrganizationBody(input),
+    }),
+  );
+}
+
+export async function listAdminSites(
+  organizationId: string,
+  deps: AdminRequestDependencies = {},
+): Promise<AdminSite[]> {
+  return normalizeAdminSites(
+    await requestAdminApi<unknown>(
+      `${adminOrganizationPath(organizationId)}/sites`,
+      deps,
+    ),
+  );
+}
+
+export async function createAdminSite(
+  organizationId: string,
+  input: CreateSiteInput,
+  deps: AdminRequestDependencies = {},
+): Promise<AdminSite> {
+  return normalizeAdminSite(
+    await requestAdminApi<unknown>(
+      `${adminOrganizationPath(organizationId)}/sites`,
+      { ...deps, method: "POST", body: buildCreateSiteBody(input) },
+    ),
+  );
+}
+
+export async function updateAdminSite(
+  organizationId: string,
+  siteId: string,
+  input: UpdateSiteInput,
+  deps: AdminRequestDependencies = {},
+): Promise<AdminSite> {
+  return normalizeAdminSite(
+    await requestAdminApi<unknown>(adminSitePath(organizationId, siteId), {
+      ...deps,
+      method: "PATCH",
+      body: buildUpdateSiteBody(input),
+    }),
+  );
+}
+
+export async function getAdminOrganizationReadiness(
+  organizationId: string,
+  deps: AdminRequestDependencies = {},
+): Promise<OrganizationReadiness> {
+  return normalizeOrganizationReadiness(
+    await requestAdminApi<unknown>(
+      `${adminOrganizationPath(organizationId)}/readiness`,
+      deps,
+    ),
+  );
+}
+
+export async function activateAdminOrganization(
+  organizationId: string,
+  deps: AdminRequestDependencies = {},
+): Promise<AdminOrganization> {
+  return normalizeAdminOrganization(
+    await requestAdminApi<unknown>(
+      `${adminOrganizationPath(organizationId)}/activate`,
+      { ...deps, method: "POST" },
+    ),
+  );
+}
+
+export async function suspendAdminOrganization(
+  organizationId: string,
+  deps: AdminRequestDependencies = {},
+): Promise<AdminOrganization> {
+  return normalizeAdminOrganization(
+    await requestAdminApi<unknown>(
+      `${adminOrganizationPath(organizationId)}/suspend`,
+      { ...deps, method: "POST" },
+    ),
+  );
+}
+
+export async function listPendingOwnerInvitations(
+  organizationId: string,
+  deps: AdminRequestDependencies = {},
+): Promise<OwnerInvitation[]> {
+  return normalizeOwnerInvitations(
+    await requestAdminApi<unknown>(
+      `${adminOrganizationPath(organizationId)}/owner-invitations`,
+      deps,
+    ),
+  );
+}
+
+export async function issueOwnerInvitation(
+  organizationId: string,
+  email: string,
+  deps: AdminRequestDependencies = {},
+): Promise<CreatedOwnerInvitation> {
+  return normalizeCreatedOwnerInvitation(
+    await requestAdminApi<unknown>(
+      `${adminOrganizationPath(organizationId)}/owner-invitations`,
+      { ...deps, method: "POST", body: buildOwnerInvitationBody(email) },
+    ),
+  );
+}
+
+export async function revokeOwnerInvitation(
+  invitationId: string,
+  deps: AdminRequestDependencies = {},
+): Promise<void> {
+  await requestAdminApi<unknown>(
+    `/v1/admin/owner-invitations/${encodeURIComponent(invitationId)}/revoke`,
+    { ...deps, method: "POST" },
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Server-side composition
+//
+// There is deliberately no aggregate `/v1/admin/organizations-summary`
+// endpoint. The small Wave-1 dataset is composed from the existing calls.
+// ---------------------------------------------------------------------------
+
+export interface AdminOrganizationOverview {
+  readonly organization: AdminOrganization;
+  readonly sites: readonly AdminSite[] | null;
+  readonly readiness: OrganizationReadiness | null;
+  readonly invitations: readonly OwnerInvitation[] | null;
+  readonly partialFailureMessage: string | null;
+}
+
+export type AdminOverviewState =
+  | { readonly kind: "loaded"; readonly overviews: readonly AdminOrganizationOverview[] }
+  | { readonly kind: "unavailable"; readonly message: string };
+
+export type AdminWorkspaceState =
+  | {
+      readonly kind: "loaded";
+      readonly workspace: {
+        readonly organization: AdminOrganization;
+        readonly sites: readonly AdminSite[];
+        readonly readiness: OrganizationReadiness;
+        readonly invitations: readonly OwnerInvitation[];
+      };
+    }
+  | { readonly kind: "not_found" }
+  | { readonly kind: "unavailable"; readonly message: string };
+
+/**
+ * A captured sub-request keeps both the safe Admin message and the preserved
+ * HTTP status, so callers classify on `status`/`code` instead of on prose.
+ */
+type CapturedFailure = {
+  readonly ok: false;
+  readonly message: string;
+  readonly status: number;
+};
+
+type Captured<T> = { readonly ok: true; readonly value: T } | CapturedFailure;
+
+/**
+ * Narrow a heterogeneous set of captured sub-requests down to their failures,
+ * keeping each failure's preserved status alongside its safe message.
+ */
+function capturedFailures(...results: readonly Captured<unknown>[]): CapturedFailure[] {
+  return results.filter((result) => !result.ok);
+}
+
+async function capture<T>(run: () => Promise<T>): Promise<Captured<T>> {
+  try {
+    return { ok: true, value: await run() };
+  } catch (error) {
+    return {
+      ok: false,
+      message: adminApiErrorMessage(error),
+      status: error instanceof AdminApiError ? error.status : 0,
+    };
+  }
+}
+
+async function mapWithConcurrency<TItem, TResult>(
+  items: readonly TItem[],
+  limit: number,
+  run: (item: TItem) => Promise<TResult>,
+): Promise<TResult[]> {
+  const results: TResult[] = new Array(items.length);
+  let cursor = 0;
+  const workerCount = Math.max(1, Math.min(limit, items.length));
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (cursor < items.length) {
+      const index = cursor;
+      cursor += 1;
+      results[index] = await run(items[index] as TItem);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
+/**
+ * Compose the organization list with each organization's site count, Owner
+ * state and readiness. A failure inside one row degrades that row only; a
+ * failure of the organization list itself is reported as `unavailable` and is
+ * never rendered as an empty list.
+ */
+export async function loadAdminOrganizationOverviews(
+  deps: AdminRequestDependencies = {},
+): Promise<AdminOverviewState> {
+  const organizations = await capture(() => listAdminOrganizations(deps));
+  if (!organizations.ok) {
+    return { kind: "unavailable", message: organizations.message };
+  }
+
+  const overviews = await mapWithConcurrency(
+    organizations.value,
+    ADMIN_OVERVIEW_CONCURRENCY,
+    async (organization) => {
+      const [sites, readiness, invitations] = await Promise.all([
+        capture(() => listAdminSites(organization.id, deps)),
+        capture(() => getAdminOrganizationReadiness(organization.id, deps)),
+        capture(() => listPendingOwnerInvitations(organization.id, deps)),
+      ]);
+      const failures = capturedFailures(sites, readiness, invitations).map(
+        (failure) => failure.message,
+      );
+      return {
+        organization,
+        sites: sites.ok ? sites.value : null,
+        readiness: readiness.ok ? readiness.value : null,
+        invitations: invitations.ok ? invitations.value : null,
+        partialFailureMessage:
+          failures.length > 0 ? `Some details are unavailable: ${failures[0]}` : null,
+      } satisfies AdminOrganizationOverview;
+    },
+  );
+
+  return { kind: "loaded", overviews };
+}
+
+/**
+ * Compose one organization's onboarding workspace. A `GET` of a malformed or
+ * missing id is rejected by the API as 400 "Invalid identifier" or 404, and
+ * both mean "no such organization" for a read.
+ */
+export async function loadAdminOrganizationWorkspace(
+  organizationId: string,
+  deps: AdminRequestDependencies = {},
+): Promise<AdminWorkspaceState> {
+  const [organization, sites, readiness, invitations] = await Promise.all([
+    capture(() => getAdminOrganization(organizationId, deps)),
+    capture(() => listAdminSites(organizationId, deps)),
+    capture(() => getAdminOrganizationReadiness(organizationId, deps)),
+    capture(() => listPendingOwnerInvitations(organizationId, deps)),
+  ]);
+
+  if (!organization.ok) {
+    if (isMissingOrganizationStatus(organization.status)) {
+      return { kind: "not_found" };
+    }
+    return { kind: "unavailable", message: organization.message };
+  }
+  if (!sites.ok || !readiness.ok || !invitations.ok) {
+    const failed = capturedFailures(sites, readiness, invitations)[0];
+    return { kind: "unavailable", message: failed?.message ?? UNAVAILABLE_MESSAGE };
+  }
+
+  return {
+    kind: "loaded",
+    workspace: {
+      organization: organization.value,
+      sites: sites.value,
+      readiness: readiness.value,
+      invitations: invitations.value,
+    },
+  };
+}
+
+/**
+ * Does this status mean "no such organization" for a read?
+ *
+ * The API rejects a malformed id with 400 and an unknown id with 404. Both are
+ * a definitive absence, not an outage, so both render the not-found state. This
+ * is decided on the HTTP status alone — the shared transport intentionally
+ * discards backend message text, and matching on server prose would both break
+ * and let a wording change silently flip an authorization-adjacent branch.
+ */
+function isMissingOrganizationStatus(status: number): boolean {
+  return status === 404 || status === 400;
+}
+
+// ---------------------------------------------------------------------------
+// Presentation helpers (pure)
+// ---------------------------------------------------------------------------
+
+export function formatAdminLifecycleStatus(status: OrganizationStatus): string {
+  return status.charAt(0).toUpperCase() + status.slice(1);
+}
+
+export function describeAdminSiteState(siteCount: number): string {
+  if (siteCount === 1) return "1 site";
+  return `${siteCount} sites`;
+}
+
+export type AdminOwnerState =
+  | { readonly kind: "owner_ready"; readonly label: string }
+  | { readonly kind: "owner_multiple"; readonly label: string; readonly count: number }
+  | { readonly kind: "invitation_pending"; readonly label: string; readonly targetEmail: string }
+  | { readonly kind: "no_owner"; readonly label: string };
+
+export function describeAdminOwnerState(
+  readiness: OrganizationReadiness,
+  invitations: readonly OwnerInvitation[],
+): AdminOwnerState {
+  if (readiness.activeOwnerCount === 1) {
+    return { kind: "owner_ready", label: "Owner active" };
+  }
+  if (readiness.activeOwnerCount > 1) {
+    return {
+      kind: "owner_multiple",
+      label: `${readiness.activeOwnerCount} active Owners`,
+      count: readiness.activeOwnerCount,
+    };
+  }
+  const pending = invitations[0];
+  if (pending) {
+    return {
+      kind: "invitation_pending",
+      label: "Invitation pending",
+      targetEmail: pending.targetEmail,
+    };
+  }
+  return { kind: "no_owner", label: "No Owner yet" };
+}
+
+export type AdminSetupState = {
+  readonly ready: boolean;
+  readonly label: string;
+  readonly requirements: readonly string[];
+};
+
+export function describeReadinessRequirement(
+  requirement: ReadinessRequirement,
+  activeOwnerCount: number,
+): string {
+  if (requirement === "site_required") return "Add at least one site.";
+  if (activeOwnerCount === 0) {
+    return "Issue an Owner invitation and have the Owner accept it.";
+  }
+  return `Exactly one active Owner is required; ${activeOwnerCount} are present.`;
+}
+
+export function describeAdminSetupState(
+  readiness: OrganizationReadiness,
+): AdminSetupState {
+  return {
+    ready: readiness.ready,
+    label: readiness.ready
+      ? "Ready to activate"
+      : `${readiness.missing.length} requirement${readiness.missing.length === 1 ? "" : "s"} left`,
+    requirements: readiness.missing.map((requirement) =>
+      describeReadinessRequirement(requirement, readiness.activeOwnerCount),
+    ),
+  };
+}
+
+/** The API only accepts activate from provisioning/suspended and suspend from active. */
+export function adminLifecycleCommands(
+  status: OrganizationStatus,
+): readonly ("activate" | "suspend")[] {
+  return status === "active" ? ["suspend"] : ["activate"];
+}
+
+/**
+ * UX-only gate. The API re-checks readiness inside the activate transaction and
+ * remains the authority; this just avoids offering a command that would 409.
+ */
+export function canRequestAdminActivation(
+  status: OrganizationStatus,
+  readiness: OrganizationReadiness,
+): boolean {
+  return status !== "active" && readiness.ready;
+}
+
+export function formatAdminTimestamp(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "Unknown";
+  return `${date.toISOString().replace("T", " ").slice(0, 16)} UTC`;
+}
+
+// ---------------------------------------------------------------------------
+// Error mapping
+// ---------------------------------------------------------------------------
+
+export function isAdminSessionFailure(error: unknown): boolean {
+  return error instanceof AdminApiError && error.status === 401;
+}
+
+/**
+ * Safe, non-technical message for an Admin.
+ *
+ * Derived entirely from the preserved HTTP status and sanitized application
+ * code. Backend message text is never echoed: the shared transport discards it,
+ * so every message here is a fixed string chosen in this file. Nothing includes
+ * the request body, a token, the `Authorization` value, the bypass secret or the
+ * API base URL.
+ */
+export function adminApiErrorMessage(error: unknown): string {
+  if (error instanceof AdminContractError) {
+    return "Gymtrack returned data Admin could not read. Please try again shortly.";
+  }
+  if (error instanceof AdminApiError) {
+    if (error.status === 401) return "Your session has expired. Sign in again to continue.";
+    if (error.status === 403) return "Your Platform Admin access is no longer active.";
+    if (error.status === 409) return LIFECYCLE_CONFLICT_MESSAGE;
+    if (error.status === 400 || error.status === 404) return GENERIC_REQUEST_MESSAGE;
+    if (error.status >= 500) return UNAVAILABLE_MESSAGE;
+    return GENERIC_REQUEST_MESSAGE;
+  }
+  return GENERIC_REQUEST_MESSAGE;
+}

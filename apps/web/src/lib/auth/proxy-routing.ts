@@ -29,6 +29,7 @@
 export const PROTECTED_PREFIXES = [
   "/start",
   "/dashboard",
+  "/admin",
   "/select-organization",
   "/no-access",
   "/no-sites",
@@ -40,6 +41,10 @@ export const PUBLIC_AUTH_ROUTES = ["/login", "/signup", "/auth/callback", "/invi
 export const PROXY_MATCHER = [
   "/start/:path*",
   "/dashboard/:path*",
+  // `/admin` is here only for the optimistic authentication hop and Supabase
+  // session refresh. Platform Admin authorization is NOT a proxy concern: it
+  // happens in `app/admin/layout.tsx` from the canonical `getMeContext()`.
+  "/admin/:path*",
   "/select-organization/:path*",
   "/no-access/:path*",
   "/no-sites/:path*",

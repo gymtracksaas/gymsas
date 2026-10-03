@@ -17,6 +17,10 @@ test("/start is protected alongside the existing role-shell pages", () => {
   assert.deepEqual([...PROTECTED_PREFIXES], [
     "/start",
     "/dashboard",
+    // Added by the GYM-32 integration so Admin pages get the same Supabase
+    // session refresh as the role shell. The Platform Admin check itself is not
+    // a proxy concern.
+    "/admin",
     "/select-organization",
     "/no-access",
     "/no-sites",
