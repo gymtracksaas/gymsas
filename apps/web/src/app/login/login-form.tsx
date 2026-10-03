@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
+import { AUTH_ENTRY_PATH } from "@/lib/auth/auth-flow";
 
 const GENERIC_ERROR = "Invalid email or password.";
 
@@ -29,7 +30,10 @@ export default function LoginForm() {
         setError(GENERIC_ERROR);
         return;
       }
-      router.push("/dashboard");
+      // Converge on the canonical decision route rather than picking a
+      // destination here: `/start` checks for a pending invitation first, and
+      // duplicating that check inside login would let the two drift apart.
+      router.push(AUTH_ENTRY_PATH);
       router.refresh();
     } catch {
       setError(GENERIC_ERROR);
