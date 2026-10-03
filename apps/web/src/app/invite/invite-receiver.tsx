@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 
+import { ActionLink, ActionRow, PRIMARY_ACTION_CLASS, SECONDARY_ACTION_CLASS } from "@/components/actions";
+import { StateCardView } from "@/components/state-card";
 import {
   captureInvitationFromLocation,
   clearPendingInvitation,
@@ -18,6 +19,8 @@ import {
   resolveInvitationDisposition,
   type InviteScreenState,
 } from "@/lib/invitations/outcome";
+import { inviteViewFor, type InviteAction, type InvitationDetail } from "@/lib/ui/invite";
+import type { StateCard } from "@/lib/ui/presentation";
 
 /**
  * Client half of `/invite`.
@@ -31,6 +34,11 @@ import {
  * server bridge. The raw token is only ever read from browser storage and sent
  * in a request body; it is never rendered, never placed in the URL, and never
  * placed in React server props.
+ *
+ * Presentation only: the state machine still lives in `@/lib/invitations`, and
+ * each state is described once in `@/lib/ui/invite`. In particular a temporary
+ * "unavailable" renders as a retryable service problem and never as an expired
+ * or revoked invitation.
  */
 export default function InviteReceiver() {
   const router = useRouter();
@@ -100,152 +108,99 @@ export default function InviteReceiver() {
     }
   }
 
-  if (screen.state === "loading") {
-    return <p className="mt-6 leading-relaxed text-slate-300">Checking your invitation…</p>;
-  }
+  // The only invitation facts on screen are the backend-derived summary lines.
+  const invitation = screen.state === "ready" ? screen.invitation : null;
+  const view = inviteViewFor(screen, invitation ? invitationSummaryLines(invitation) : []);
 
-  if (screen.state === "no-invitation") {
-    return (
-      <section className="mt-6">
-        <p className="leading-relaxed text-slate-300">
-          There is no pending invitation in this browser. Open the invitation link
-          you were sent, or sign in with the account it was addressed to.
-        </p>
-        <div className="mt-6 flex flex-wrap gap-4">
-          <Link
-            href="/login"
-            className="rounded-lg bg-emerald-500 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400"
-          >
-            Sign in
-          </Link>
-          <Link
-            href="/"
-            className="rounded-lg border border-slate-700 px-5 py-2.5 text-sm font-semibold text-slate-200 transition hover:bg-slate-500"
-          >
-            Back to home
-          </Link>
-        </div>
-      </section>
-    );
-  }
+  const card: StateCard = {
+    status: view.status,
+    tone: view.tone,
+    title: view.heading,
+    description: view.description,
+    ...(view.steps ? { steps: view.steps } : {}),
+    actions: [],
+  };
 
-  if (screen.state === "invalid-invitation") {
-    return (
-      <section className="mt-6">
-        <h2 className="text-lg font-semibold">This invitation is no longer valid</h2>
-        <p className="mt-3 leading-relaxed text-slate-300">
-          It may have expired, been replaced, revoked, or already been used. Ask
-          the organization owner to issue a new invitation.
-        </p>
-        <div className="mt-6 flex flex-wrap gap-4">
-          <Link
-            href="/login"
-            className="rounded-lg border border-slate-700 px-5 py-2.5 text-sm font-semibold text-slate-200 transition hover:bg-slate-500"
-          >
-            Sign in
-          </Link>
-        </div>
-      </section>
-    );
-  }
-
-  if (screen.state === "sign-in-required") {
-    return (
-      <section className="mt-6">
-        <h2 className="text-lg font-semibold">Sign in to accept this invitation</h2>
-        <p className="mt-3 leading-relaxed text-slate-300">
-          Your invitation is saved in this browser. Sign in with the address the
-          invitation was sent to — or create that account if you do not have it
-          yet — and you will come straight back here.
-        </p>
-        <div className="mt-6 flex flex-wrap gap-4">
-          <Link
-            href="/login"
-            className="rounded-lg bg-emerald-500 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400"
-          >
-            Sign in
-          </Link>
-          <Link
-            href="/signup"
-            className="rounded-lg border border-slate-700 px-5 py-2.5 text-sm font-semibold text-slate-200 transition hover:bg-slate-500"
-          >
-            Create account
-          </Link>
-        </div>
-      </section>
-    );
-  }
-
-  if (screen.state === "confirmation-required") {
-    return (
-      <section className="mt-6">
-        <h2 className="text-lg font-semibold">Confirm your email first</h2>
-        <p className="mt-3 leading-relaxed text-slate-300">
-          Confirm your account email, then return to this page to accept the
-          invitation. Your invitation is saved in this browser.
-        </p>
-      </section>
-    );
-  }
-
-  if (screen.state === "unavailable") {
-    return (
-      <section className="mt-6">
-        <h2 className="text-lg font-semibold">Invitation check is unavailable</h2>
-        <p className="mt-3 leading-relaxed text-slate-300">
-          We could not reach the Gymtrack service. Your invitation is saved and has
-          not been rejected — please try again in a moment.
-        </p>
-        <RetryButton />
-      </section>
-    );
-  }
-
-  if (screen.state === "failed") {
-    return (
-      <section className="mt-6">
-        <h2 className="text-lg font-semibold">We could not process this invitation</h2>
-        <p className="mt-3 leading-relaxed text-slate-300">
-          Something went wrong on our side. Your invitation is saved and has not
-          been rejected — please try again.
-        </p>
-        <RetryButton />
-      </section>
-    );
-  }
-
-  const invitation = screen.invitation;
   return (
-    <section className="mt-6">
-      <h2 className="text-lg font-semibold">You have been invited</h2>
-      <dl className="mt-4 space-y-2 text-sm">
-        {invitationSummaryLines(invitation).map((line) => (
-          <div key={line} className="flex flex-col">
-            <dt className="sr-only">{line}</dt>
-            <dd className="leading-relaxed text-slate-300">{line}</dd>
-          </div>
-        ))}
-      </dl>
-      <button
-        type="button"
-        onClick={handleAccept}
-        disabled={accepting}
-        className="mt-6 w-full rounded-lg bg-emerald-500 px-4 py-2.5 font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-60"
-      >
-        {accepting ? "Accepting…" : "Accept invitation"}
-      </button>
-    </section>
+    <StateCardView headingId="invite-state" live={view.kind !== "loading"} state={card}>
+      {view.details ? <InvitationDetails details={view.details} /> : null}
+      <InviteActions actions={view.actions} accepting={accepting} onAccept={handleAccept} />
+    </StateCardView>
   );
 }
 
-function RetryButton() {
+/**
+ * Invitation facts as a definition list. Only what the API returned is shown, and
+ * the raw token is not among it.
+ */
+function InvitationDetails({ details }: { details: readonly InvitationDetail[] }) {
+  if (!details.length) return null;
   return (
-    <button
-      type="button"
-      onClick={() => window.location.reload()}
-      className="mt-6 rounded-lg border border-slate-700 px-5 py-2.5 text-sm font-semibold text-slate-200 transition hover:bg-slate-500"
-    >
-      Try again
-    </button>
+    <dl className="mt-5 divide-y divide-slate-800 rounded-xl border border-slate-800 bg-slate-950/60 px-4">
+      {details.map((detail) => (
+        <div
+          key={detail.label}
+          className="flex flex-col gap-1 py-3 sm:flex-row sm:items-baseline sm:gap-4"
+        >
+          <dt className="text-xs font-semibold uppercase tracking-wide text-slate-400 sm:w-40 sm:shrink-0">
+            {detail.label}
+          </dt>
+          <dd className="break-words text-sm text-white">{detail.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function InviteActions({
+  actions,
+  accepting,
+  onAccept,
+}: {
+  actions: readonly InviteAction[];
+  accepting: boolean;
+  onAccept: () => void;
+}) {
+  if (!actions.length) return null;
+  return (
+    <ActionRow>
+      {actions.map((action) => {
+        if (action.kind === "link") {
+          return (
+            <ActionLink
+              key={`link-${action.href}`}
+              emphasis={action.emphasis}
+              href={action.href}
+            >
+              {action.label}
+            </ActionLink>
+          );
+        }
+        if (action.kind === "retry") {
+          return (
+            <button
+              key={`retry-${action.label}`}
+              className={SECONDARY_ACTION_CLASS}
+              type="button"
+              onClick={() => window.location.reload()}
+            >
+              {action.label}
+            </button>
+          );
+        }
+        return (
+          <button
+            key="accept"
+            aria-busy={accepting}
+            className={PRIMARY_ACTION_CLASS}
+            disabled={accepting}
+            type="button"
+            onClick={onAccept}
+          >
+            {accepting ? action.pendingLabel : action.label}
+          </button>
+        );
+      })}
+    </ActionRow>
   );
 }

@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 
+import { AppScreen } from "@/components/app-screen";
+import { APP_EYEBROW } from "@/lib/ui/presentation";
 import InviteReceiver from "./invite-receiver";
 
 export const metadata: Metadata = {
-  title: "Invitation",
+  title: "Invitation · Gymtrack",
   description: "Accept your Gymtrack organization invitation.",
 };
 
@@ -20,14 +22,13 @@ export const metadata: Metadata = {
  */
 export default function InvitePage() {
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-950 px-6 text-white">
-      <div className="w-full max-w-xl">
-        <p className="mb-4 text-sm font-semibold uppercase tracking-widest text-emerald-400">
-          Gymtrack Space
-        </p>
-        <h1 className="text-3xl font-semibold tracking-tight">Organization invitation</h1>
-        <InviteReceiver />
-      </div>
-    </main>
+    <AppScreen
+      eyebrow={APP_EYEBROW}
+      lead="Check who invited you and what you are being invited into, then accept to join their Gymtrack organization."
+      title="Organization invitation"
+      width="wide"
+    >
+      <InviteReceiver />
+    </AppScreen>
   );
 }
