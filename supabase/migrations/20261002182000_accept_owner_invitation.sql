@@ -23,6 +23,20 @@ CREATE POLICY invitation_recipient_organization_select ON app.organizations
     AND NULLIF(current_setting('gymtrack.invitation_token_hash', true), '') IS NOT NULL
   );
 
+-- Acceptance checks that no active Owner exists before inserting one. This
+-- exposes only Owner rows in the invitation's own organization and only while
+-- the verified user presents that exact pending invitation.
+CREATE POLICY invitation_recipient_active_owner_select ON app.staff_memberships
+  FOR SELECT TO gymtrack_runtime
+  USING (
+    role = 'owner'
+    AND revoked_at IS NULL
+    AND organization_id = NULLIF(current_setting('gymtrack.invitation_organization_id', true), '')::uuid
+    AND NULLIF(current_setting('gymtrack.auth_user_id', true), '') IS NOT NULL
+    AND NULLIF(current_setting('gymtrack.auth_email', true), '') IS NOT NULL
+    AND NULLIF(current_setting('gymtrack.invitation_token_hash', true), '') IS NOT NULL
+  );
+
 -- Owner creation is bound to one pending invite, the verified current
 -- identity, and a still-provisioning organization. The partial unique Owner
 -- index remains the final defense if another writer exists outside this API.

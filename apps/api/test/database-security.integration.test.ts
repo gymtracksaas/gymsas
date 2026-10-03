@@ -560,10 +560,33 @@ it('resolves and accepts an Owner invitation only for the confirmed invited Auth
   }));
   expect(noAccess).toEqual({ organizations: [], sites: [], memberships: [] });
 
+  const unrelatedOrg = await adminProvisioning.createOrganization(platformAdmin, {
+    name: 'Invitation RLS boundary', slug: 'invitation-rls-boundary',
+  });
+  const unrelatedInvite = await ownerInvitations.issueOrReplace(platformAdmin, unrelatedOrg.id, {
+    email: 'new.owner@example.test',
+  });
+  const unrelatedHash = createHash('sha256').update(unrelatedInvite.token).digest('hex');
+  await expect(database.withIdentityWrite(invitee, async (tx) => {
+    await tx.execute(sql`SELECT
+      set_config('gymtrack.auth_email', 'new.owner@example.test', true),
+      set_config('gymtrack.invitation_token_hash', ${unrelatedHash}, true),
+      set_config('gymtrack.invitation_organization_id', ${unrelatedOrg.id}, true)`);
+    return tx.execute(sql`UPDATE private.staff_invitations
+      SET revoked_at = now(), updated_at = now()
+      WHERE id = ${unrelatedInvite.id} RETURNING id`);
+  })).rejects.toThrow();
+  expect((await admin`SELECT revoked_at FROM private.staff_invitations WHERE id = ${unrelatedInvite.id}`)[0]?.revoked_at)
+    .toBeNull();
+
   await expect(ownerAcceptance.resolve('synthetic-bearer', wrongEmail, invitation.token))
     .rejects.toMatchObject({ response: { code: 'INVITATION_INVALID' } });
+  await expect(ownerAcceptance.accept('synthetic-bearer', wrongEmail, invitation.token))
+    .rejects.toMatchObject({ response: { code: 'INVITATION_INVALID' } });
+  await expect(ownerAcceptance.resolve('synthetic-bearer', invitee, 'invalid-token'))
+    .rejects.toMatchObject({ response: { code: 'INVITATION_INVALID' } });
   await expect(ownerAcceptance.accept('synthetic-bearer', unconfirmed, invitation.token))
-    .rejects.toMatchObject({ response: { code: 'ACCOUNT_UNCONFIRMED' } });
+    .rejects.toMatchObject({ status: 403, response: { code: 'ACCOUNT_UNCONFIRMED' } });
   await expect(ownerAcceptance.resolve('synthetic-bearer', invitee, invitation.token))
     .resolves.toMatchObject({
       organization: { id: organization.id, name: 'First Owner acceptance', status: 'provisioning' },
@@ -599,6 +622,26 @@ it('resolves and accepts an Owner invitation only for the confirmed invited Auth
     (SELECT count(*)::int FROM private.audit_events WHERE organization_id = ${organization.id}
       AND event_type = 'owner_invitation.accepted') AS audit_count`;
   expect(state[0]).toMatchObject({ owners: 1, consumed: true, audit_count: 1 });
+
+  const existingOwnerOrg = await adminProvisioning.createOrganization(platformAdmin, {
+    name: 'Existing Owner guard', slug: 'existing-owner-invitation-guard',
+  });
+  const existingOwnerInvite = await ownerInvitations.issueOrReplace(platformAdmin, existingOwnerOrg.id, {
+    email: 'new.owner@example.test',
+  });
+  const existingOwnerId = id(1104);
+  await admin`INSERT INTO auth.users VALUES (${existingOwnerId})`;
+  await admin`INSERT INTO app.staff_memberships (organization_id, auth_user_id, role)
+    VALUES (${existingOwnerOrg.id}, ${existingOwnerId}, 'owner')`;
+  await expect(ownerAcceptance.accept('synthetic-bearer', invitee, existingOwnerInvite.token))
+    .rejects.toMatchObject({ response: { code: 'INVITATION_INVALID' } });
+  const existingOwnerState = await admin`SELECT
+    (SELECT count(*)::int FROM app.staff_memberships WHERE organization_id = ${existingOwnerOrg.id}
+      AND role = 'owner' AND revoked_at IS NULL) AS owners,
+    (SELECT consumed_at IS NULL FROM private.staff_invitations WHERE id = ${existingOwnerInvite.id}) AS unconsumed,
+    (SELECT count(*)::int FROM private.audit_events WHERE organization_id = ${existingOwnerOrg.id}
+      AND event_type = 'owner_invitation.accepted') AS audit_count`;
+  expect(existingOwnerState[0]).toMatchObject({ owners: 1, unconsumed: true, audit_count: 0 });
 
   const revokedOrg = await adminProvisioning.createOrganization(platformAdmin, {
     name: 'Revoked invite', slug: 'revoked-invite-acceptance',
@@ -638,6 +681,8 @@ it('resolves and accepts an Owner invitation only for the confirmed invited Auth
     [activeOrg, activeInvite],
     [suspendedOrg, suspendedInvite],
   ] as const) {
+    await expect(ownerAcceptance.accept('synthetic-bearer', invitee, invitation.token))
+      .rejects.toMatchObject({ response: { code: 'INVITATION_INVALID' } });
     const tokenHash = createHash('sha256').update(invitation.token).digest('hex');
     let insertFailure: unknown;
     try {
@@ -671,6 +716,42 @@ it('resolves and accepts an Owner invitation only for the confirmed invited Auth
   const rollbackInvite = await ownerInvitations.issueOrReplace(platformAdmin, rollbackOrg.id, {
     email: 'new.owner@example.test',
   });
+  await admin.unsafe(`CREATE FUNCTION private.reject_invitation_accept_membership() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN RAISE EXCEPTION 'synthetic membership failure'; END $$;
+    CREATE TRIGGER reject_invitation_accept_membership BEFORE INSERT ON app.staff_memberships
+    FOR EACH ROW WHEN (NEW.organization_id = '${rollbackOrg.id}'::uuid)
+    EXECUTE FUNCTION private.reject_invitation_accept_membership()`);
+  try {
+    await expect(ownerAcceptance.accept('synthetic-bearer', invitee, rollbackInvite.token)).rejects.toThrow();
+    const [membershipFailure] = await admin`SELECT
+      (SELECT count(*)::int FROM app.staff_memberships WHERE organization_id = ${rollbackOrg.id}) AS memberships,
+      (SELECT consumed_at IS NULL FROM private.staff_invitations WHERE id = ${rollbackInvite.id}) AS unconsumed,
+      (SELECT count(*)::int FROM private.audit_events WHERE organization_id = ${rollbackOrg.id}
+        AND event_type = 'owner_invitation.accepted') AS audit_count`;
+    expect(membershipFailure).toMatchObject({ memberships: 0, unconsumed: true, audit_count: 0 });
+  } finally {
+    await admin.unsafe(`DROP TRIGGER reject_invitation_accept_membership ON app.staff_memberships;
+      DROP FUNCTION private.reject_invitation_accept_membership()`);
+  }
+
+  await admin.unsafe(`CREATE FUNCTION private.reject_invitation_consume() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN IF NEW.consumed_at IS NOT NULL THEN RAISE EXCEPTION 'synthetic consume failure'; END IF; RETURN NEW; END $$;
+    CREATE TRIGGER reject_invitation_consume BEFORE UPDATE ON private.staff_invitations
+    FOR EACH ROW WHEN (NEW.id = '${rollbackInvite.id}'::uuid)
+    EXECUTE FUNCTION private.reject_invitation_consume()`);
+  try {
+    await expect(ownerAcceptance.accept('synthetic-bearer', invitee, rollbackInvite.token)).rejects.toThrow();
+    const [consumeFailure] = await admin`SELECT
+      (SELECT count(*)::int FROM app.staff_memberships WHERE organization_id = ${rollbackOrg.id}) AS memberships,
+      (SELECT consumed_at IS NULL FROM private.staff_invitations WHERE id = ${rollbackInvite.id}) AS unconsumed,
+      (SELECT count(*)::int FROM private.audit_events WHERE organization_id = ${rollbackOrg.id}
+        AND event_type = 'owner_invitation.accepted') AS audit_count`;
+    expect(consumeFailure).toMatchObject({ memberships: 0, unconsumed: true, audit_count: 0 });
+  } finally {
+    await admin.unsafe(`DROP TRIGGER reject_invitation_consume ON private.staff_invitations;
+      DROP FUNCTION private.reject_invitation_consume()`);
+  }
+
   await admin.unsafe(`CREATE FUNCTION private.reject_invitation_accept_audit() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN IF NEW.event_type = 'owner_invitation.accepted' THEN RAISE EXCEPTION 'synthetic audit failure'; END IF; RETURN NEW; END $$;
     CREATE TRIGGER reject_invitation_accept_audit BEFORE INSERT ON private.audit_events
@@ -689,6 +770,7 @@ it('resolves and accepts an Owner invitation only for the confirmed invited Auth
 
   const cleanupOrganizations = [
     organization.id, revokedOrg.id, expiredOrg.id, activeOrg.id, suspendedOrg.id, rollbackOrg.id,
+    existingOwnerOrg.id, unrelatedOrg.id,
   ];
   await admin`DELETE FROM private.audit_events WHERE organization_id = ANY(${cleanupOrganizations})`;
   await admin`DELETE FROM private.staff_invitations WHERE organization_id = ANY(${cleanupOrganizations})`;

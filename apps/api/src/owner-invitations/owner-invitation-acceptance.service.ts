@@ -1,12 +1,13 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
-  ServiceUnavailableException,
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
 import { organizations } from '../database/schema/organizations.schema.js';
+import { staffMemberships } from '../database/schema/staff-memberships.schema.js';
 import { AdminAuditService } from '../admin-provisioning/admin-audit.service.js';
 import { acquireOrganizationMutex } from '../admin-provisioning/organization-write-lock.js';
 import { normalizeInvitationEmail } from './owner-invitations.service.js';
@@ -26,9 +27,9 @@ function invalidInvitation(): BadRequestException {
   });
 }
 
-function accountUnconfirmed(): ServiceUnavailableException {
-  return new ServiceUnavailableException({
-    statusCode: 503,
+function accountUnconfirmed(): ForbiddenException {
+  return new ForbiddenException({
+    statusCode: 403,
     code: 'ACCOUNT_UNCONFIRMED',
     message: 'Confirm your account email before accepting this invitation',
   });
@@ -172,6 +173,19 @@ export class OwnerInvitationAcceptanceService {
         if (!organization || organization.status !== 'provisioning') {
           throw invalidInvitation();
         }
+
+        const [activeOwner] = await tx
+          .select({ id: staffMemberships.id })
+          .from(staffMemberships)
+          .where(
+            and(
+              eq(staffMemberships.organizationId, invitation.organizationId),
+              eq(staffMemberships.role, 'owner'),
+              isNull(staffMemberships.revokedAt),
+            ),
+          )
+          .limit(1);
+        if (activeOwner) throw invalidInvitation();
 
         const now = new Date();
         const [membership] = await tx.execute(sql`

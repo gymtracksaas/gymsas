@@ -925,7 +925,7 @@
         "gymtrack_runtime"
       ],
       "cmd": "SELECT",
-      "qual": "((role = 'owner'::text) AND (revoked_at IS NULL) AND (EXISTS ( SELECT 1\n   FROM private.platform_admins pa\n  WHERE ((pa.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (pa.revoked_at IS NULL)))))",
+      "qual": "((role = 'owner'::text) AND (revoked_at IS NULL) AND (organization_id = (NULLIF(current_setting('gymtrack.admin_readiness_organization_id'::text, true), ''::text))::uuid) AND (EXISTS ( SELECT 1 FROM private.platform_admins pa WHERE ((pa.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (pa.revoked_at IS NULL)))))",
       "with_check": null
     },
     {
@@ -937,6 +937,17 @@
       ],
       "cmd": "SELECT",
       "qual": "((auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (revoked_at IS NULL))",
+      "with_check": null
+    },
+    {
+      "tablename": "staff_memberships",
+      "policyname": "invitation_recipient_active_owner_select",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "SELECT",
+      "qual": "((role = 'owner'::text) AND (revoked_at IS NULL) AND (organization_id = (NULLIF(current_setting('gymtrack.invitation_organization_id'::text, true), ''::text))::uuid) AND (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text) IS NOT NULL) AND (NULLIF(current_setting('gymtrack.auth_email'::text, true), ''::text) IS NOT NULL) AND (NULLIF(current_setting('gymtrack.invitation_token_hash'::text, true), ''::text) IS NOT NULL))",
       "with_check": null
     },
     {
