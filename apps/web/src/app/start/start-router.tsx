@@ -9,6 +9,9 @@ import {
   subscribePendingInvitation,
 } from "@/lib/invitations/pending-invitation-browser";
 import { decideStartRoute, type StartRoutingContext } from "@/lib/auth/start-routing";
+import { StateCardView } from "@/components/state-card";
+import { linkAction, serviceProblemState, type StateCard } from "@/lib/ui/presentation";
+import { chooserIntro, workspaceChoices } from "@/lib/ui/workspace";
 
 /**
  * Server snapshot: pending invitation state is browser-only, so during hydration
@@ -35,9 +38,10 @@ function getServerSnapshot(): "unknown" {
  * Redirects use `router.replace`, so `/start` adds no history entry and Back
  * cannot walk a user through a chain of internal redirects.
  *
- * `/admin` is deliberately only a destination: Admin Lite UI belongs to GYM-32
- * and does not exist on this branch. No Admin page, form, or guard is
- * implemented here.
+ * `decideStartRoute` is the routing authority and is untouched. Only what each
+ * outcome looks like changed: an explicit two-card workspace chooser for an
+ * account that is both a Platform Admin and staff, and clearly separated
+ * service-problem, denied and no-access states.
  */
 export default function StartRouter({ context }: { context: StartRoutingContext }) {
   const router = useRouter();
@@ -77,79 +81,69 @@ export default function StartRouter({ context }: { context: StartRoutingContext 
   }, [decision, router]);
 
   if (decision === null) {
-    return <p className="mt-6 leading-relaxed text-slate-300">One moment…</p>;
+    return <WaitingCard />;
   }
 
   if (decision === "unavailable") {
+    // An infrastructure failure. Never an access decision, and never "no access".
+    const state: StateCard = {
+      ...serviceProblemState(
+        "workspaces",
+        "We could not load your workspaces",
+        "The Gymtrack service could not be reached. This says nothing about your access — please try again in a moment.",
+      ),
+      actions: [linkAction("/start", "Try again", "primary")],
+      logout: "secondary",
+    };
     return (
-      <section className="mt-6">
-        <h2 className="text-lg font-semibold">We could not load your workspaces</h2>
-        <p className="mt-3 leading-relaxed text-slate-300">
-          The Gymtrack service could not be reached. This says nothing about your
-          access — please try again in a moment.
-        </p>
-        <div className="mt-6 flex flex-wrap gap-4">
-          <Link
-            href="/start"
-            className="rounded-lg bg-emerald-500 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400"
-          >
-            Try again
-          </Link>
-          <form method="POST" action="/logout">
-            <button
-              type="submit"
-              className="rounded-lg border border-slate-700 px-5 py-2.5 text-sm font-semibold text-slate-200 transition hover:bg-slate-500"
-            >
-              Log out
-            </button>
-          </form>
-        </div>
-      </section>
+      <StateCardView headingId="start-state" headingLevel={2} live state={state} />
     );
   }
 
   if (decision === "forbidden") {
     return (
-      <section className="mt-6">
-        <h2 className="text-lg font-semibold">Access denied</h2>
-        <p className="mt-3 leading-relaxed text-slate-300">
-          The Gymtrack service refused this request. If you believe this is a
-          mistake, contact your organization owner.
-        </p>
-        <div className="mt-6">
-          <Link
-            href="/no-access"
-            className="rounded-lg border border-slate-700 px-5 py-2.5 text-sm font-semibold text-slate-200 transition hover:bg-slate-500"
-          >
-            Continue
-          </Link>
-        </div>
-      </section>
+      <StateCardView
+        headingId="start-state"
+        live
+        state={{
+          status: "Access denied",
+          tone: "critical",
+          title: "Gymtrack refused this request",
+          description:
+            "The Gymtrack service explicitly refused this request, so no workspace data was loaded. If you believe this is a mistake, contact your organization owner.",
+          actions: [linkAction("/no-access", "See what this means", "primary")],
+          logout: "secondary",
+        }}
+      />
     );
   }
 
   // Platform Admin with staff organizations: an explicit chooser rather than a
   // silent default, so the landing workspace is always a deliberate choice.
   if (decision === "chooser") {
+    const choices = workspaceChoices(context);
     return (
-      <section className="mt-6">
-        <h2 className="text-lg font-semibold">Choose a workspace</h2>
-        <p className="mt-3 leading-relaxed text-slate-300">
-          Your account has both administrative and organization access.
-        </p>
-        <div className="mt-6 flex flex-wrap gap-4">
-          <Link
-            href="/admin"
-            className="rounded-lg bg-emerald-500 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400"
-          >
-            Admin workspace
-          </Link>
-          <Link
-            href="/dashboard"
-            className="rounded-lg border border-slate-700 px-5 py-2.5 text-sm font-semibold text-slate-200 transition hover:bg-slate-500"
-          >
-            Staff workspace
-          </Link>
+      <section aria-labelledby="workspace-chooser">
+        <h2 className="text-lg font-semibold tracking-tight" id="workspace-chooser">
+          Choose a workspace
+        </h2>
+        <p className="mt-3 leading-relaxed text-slate-300">{chooserIntro(context)}</p>
+        <div className="mt-6 grid gap-4 sm:grid-cols-2">
+          {choices.map((choice) => (
+            <Link
+              key={choice.id}
+              className="flex flex-col rounded-2xl border border-slate-800 bg-slate-900 p-5 transition hover:border-emerald-700 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950"
+              href={choice.href}
+            >
+              <span className="text-lg font-semibold text-white">{choice.title}</span>
+              <span className="mt-2 text-sm leading-relaxed text-slate-300">
+                {choice.description}
+              </span>
+              <span className="mt-4 text-sm font-semibold text-emerald-300">
+                Open {choice.title.toLowerCase()}
+              </span>
+            </Link>
+          ))}
         </div>
       </section>
     );
@@ -157,5 +151,21 @@ export default function StartRouter({ context }: { context: StartRoutingContext 
 
   // Every remaining destination navigates; this placeholder is only seen for the
   // frame between the decision and the navigation completing.
-  return <p className="mt-6 leading-relaxed text-slate-300">One moment…</p>;
+  return <WaitingCard />;
+}
+
+function WaitingCard() {
+  return (
+    <StateCardView
+      headingId="start-waiting"
+      live
+      state={{
+        status: "Checking",
+        tone: "neutral",
+        title: "One moment…",
+        description: "Gymtrack is confirming which workspace this account can open.",
+        actions: [],
+      }}
+    />
+  );
 }

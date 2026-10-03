@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
 
+import { ActionLink, ActionRow } from "@/components/actions";
+import { AppScreen } from "@/components/app-screen";
 import { getRequestAuth } from "@/lib/api/auth";
+import { crossNavigation, pageCopyFor } from "@/lib/ui/auth";
 import SignupForm from "./signup-form";
 
 export const metadata: Metadata = {
-  title: "Create account",
+  title: "Create account · Gymtrack",
   description: "Create your Gymtrack account.",
 };
 
@@ -23,19 +26,26 @@ export const dynamic = "force-dynamic";
 
 export default async function SignupPage() {
   const { user } = await getRequestAuth();
+  const copy = pageCopyFor("signup");
+  const navigation = crossNavigation("signup");
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-950 px-6 text-white">
-      <div className="w-full max-w-md">
-        <p className="mb-4 text-sm font-semibold uppercase tracking-widest text-emerald-400">
-          Gymtrack Space
-        </p>
-        <h1 className="text-3xl font-semibold tracking-tight">Create account</h1>
-        <p className="mt-3 text-slate-300">
-          Use the email address your invitation was sent to.
-        </p>
-        <SignupForm authenticated={Boolean(user)} />
-      </div>
-    </main>
+    <AppScreen eyebrow={copy.eyebrow} lead={copy.lead} note={copy.note} title={copy.title}>
+      <SignupForm authenticated={Boolean(user)} />
+      <nav aria-label="Already have an account" className="mt-8 border-t border-slate-800 pt-6">
+        <p className="text-sm leading-relaxed text-slate-400">{navigation.prompt}</p>
+        <ActionRow>
+          {navigation.actions.map((action) => (
+            <ActionLink
+              key={`${action.emphasis}-${action.href}`}
+              emphasis={action.emphasis}
+              href={action.href}
+            >
+              {action.label}
+            </ActionLink>
+          ))}
+        </ActionRow>
+      </nav>
+    </AppScreen>
   );
 }

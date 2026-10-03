@@ -1,13 +1,26 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
+import { ActionLink } from "@/components/actions";
+import { AppScreen } from "@/components/app-screen";
+import { StateCardView } from "@/components/state-card";
+import { SectionNote, StatusPill } from "@/components/status";
 import { getMeContext } from "@/lib/api/me-context";
+import { APP_EYEBROW, serviceProblemState } from "@/lib/ui/presentation";
+import { organizationOptions, organizationPickerCopy } from "@/lib/ui/staff-shell";
 
 /**
  * Organization picker. Lists only the organizations from the
  * request-scoped `/v1/me/context` result; selection happens by linking to
  * `/dashboard?organization=<id>`, which the dashboard re-validates.
+ *
+ * Presentation only: the auth mapping and the redirect for a single
+ * organization are unchanged.
  */
+
+/** Certified outage headline; a service problem is never "no organizations". */
+const PICKER_SERVICE_PROBLEM_TITLE = "Organizations are temporarily unavailable";
+
 export const dynamic = "force-dynamic";
 
 export default async function SelectOrganizationPage() {
@@ -17,22 +30,13 @@ export default async function SelectOrganizationPage() {
     if (result.reason === "unauthenticated") redirect("/login");
     if (result.reason === "forbidden") redirect("/no-access");
     return (
-      <main className="flex min-h-screen items-center justify-center bg-slate-950 px-6 text-white">
-        <div className="w-full max-w-xl">
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Organizations are temporarily unavailable
-          </h1>
-          <p className="mt-3 leading-relaxed text-slate-300">
-            We could not reach the Gymtrack service. Your access has not
-            changed — please try again in a moment.
-          </p>
-          <div className="mt-6">
-            <Link href="/" className="text-sm font-semibold text-emerald-400 hover:text-emerald-300">
-              Back to home
-            </Link>
-          </div>
-        </div>
-      </main>
+      <AppScreen eyebrow={APP_EYEBROW} width="wide">
+        <StateCardView
+          headingId="picker-state"
+          headingLevel={1}
+          state={serviceProblemState("organizations", PICKER_SERVICE_PROBLEM_TITLE)}
+        />
+      </AppScreen>
     );
   }
 
@@ -41,39 +45,39 @@ export default async function SelectOrganizationPage() {
   // A single organization is auto-selected by the dashboard.
   if (organizations.length === 1) redirect("/dashboard");
 
+  const copy = organizationPickerCopy(organizations.length);
+  const options = organizationOptions(organizations);
+
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-950 px-6 text-white">
-      <div className="w-full max-w-xl">
-        <p className="mb-4 text-sm font-semibold uppercase tracking-widest text-emerald-400">
-          Gymtrack Space
-        </p>
-        <h1 className="text-3xl font-semibold tracking-tight">
-          Choose an organization
-        </h1>
-        <p className="mt-3 leading-relaxed text-slate-300">
-          You are staff in more than one organization. Pick where to continue.
-        </p>
-        <ul className="mt-6 space-y-3">
-          {organizations.map((org) => (
-            <li key={org.id}>
-              <Link
-                href={`/dashboard?organization=${encodeURIComponent(org.id)}`}
-                className="block rounded-lg border border-slate-800 bg-slate-900 px-4 py-3 transition hover:border-slate-600"
-              >
-                <span className="font-medium">{org.name}</span>
-                <span className="ml-3 text-sm text-slate-400">
-                  {org.role === "owner" ? "Owner" : "Manager"}
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-        <div className="mt-6">
-          <Link href="/" className="text-sm font-semibold text-emerald-400 hover:text-emerald-300">
-            Back to home
-          </Link>
-        </div>
+    <AppScreen eyebrow={copy.eyebrow} lead={copy.lead} title={copy.title} width="wide">
+      <ul className="grid gap-3 sm:grid-cols-2">
+        {options.map((option) => (
+          <li key={option.id}>
+            <Link
+              className="flex h-full flex-col rounded-2xl border border-slate-800 bg-slate-900 p-5 transition hover:border-emerald-700 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950"
+              href={option.href}
+            >
+              <span className="break-words text-base font-semibold text-white">{option.name}</span>
+              <span className="mt-3 flex flex-wrap items-center gap-2">
+                <StatusPill label={option.role.label} tone={option.role.tone} />
+                <StatusPill label={option.lifecycle.label} tone={option.lifecycle.tone} />
+              </span>
+              <span className="mt-3 text-sm text-slate-300">{option.siteSummary}</span>
+              <span className="mt-4 text-sm font-semibold text-emerald-300">
+                Open {option.name}
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+      <SectionNote>
+        Organization switching stays available from any organization&apos;s header.
+      </SectionNote>
+      <div className="mt-6">
+        <ActionLink emphasis="secondary" href="/">
+          Back to home
+        </ActionLink>
       </div>
-    </main>
+    </AppScreen>
   );
 }

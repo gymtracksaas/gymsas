@@ -73,6 +73,10 @@ export const config = {
   matcher: [
     "/start/:path*",
     "/dashboard/:path*",
+    // `/admin` is here only for the optimistic authentication hop and Supabase
+    // session refresh. Platform Admin authorization is NOT a proxy concern: it
+    // happens in `app/admin/layout.tsx` from the canonical `getMeContext()`.
+    "/admin/:path*",
     "/select-organization/:path*",
     "/no-access/:path*",
     "/no-sites/:path*",
