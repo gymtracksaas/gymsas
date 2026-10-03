@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useRef, useState } from "react";
+import type { RefObject } from "react";
 
 import {
   buildOwnerInvitationLink,
@@ -35,6 +36,9 @@ const buttonClass =
 const ghostButtonClass =
   "rounded-lg border border-slate-600 px-4 py-2 font-semibold text-white transition hover:border-slate-400 disabled:cursor-wait disabled:opacity-60";
 
+const dangerButtonClass =
+  "rounded-lg border border-rose-700 px-4 py-2 font-semibold text-rose-200 transition hover:bg-rose-950 disabled:cursor-wait disabled:opacity-60";
+
 function ActionError({ message }: { message: string | null }) {
   if (!message) return null;
   return (
@@ -44,6 +48,100 @@ function ActionError({ message }: { message: string | null }) {
     >
       {message}
     </p>
+  );
+}
+
+/**
+ * Two-step confirmation for irreversible Admin commands (GYM-32, G4).
+ *
+ * Chosen over `<dialog>` and over any dialog library because it needs no
+ * dependency, no portal, no backdrop and no focus trap: revealing the
+ * confirmation inline keeps the page's single logical tab order, so Tab moves
+ * on to the next control in document order instead of being pinned inside a
+ * modal that a screen-reader user then has to escape.
+ *
+ * Keyboard behaviour:
+ *   - step 1 is a real `<button type="button">`, so it is Tab-reachable and
+ *     activates on Enter/Space without submitting the surrounding form;
+ *   - opening the prompt moves focus to the confirm button, so a keyboard user
+ *     is never left hunting for controls that just appeared;
+ *   - Cancel restores focus to the button that opened the prompt.
+ *
+ * Intent is always stated in words — "Confirm revoke", "Confirm suspend" plus a
+ * sentence of consequence. The rose color is a redundant cue only.
+ */
+function useDestructiveConfirmation() {
+  const [confirming, setConfirming] = useState(false);
+  const confirmRef = useRef<HTMLButtonElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (confirming) confirmRef.current?.focus();
+  }, [confirming]);
+
+  return {
+    confirming,
+    confirmRef,
+    triggerRef,
+    request: () => setConfirming(true),
+    cancel: () => {
+      setConfirming(false);
+      triggerRef.current?.focus();
+    },
+  };
+}
+
+/**
+ * The revealed confirmation region. Rendered *in place of* the destructive
+ * button, so the submit button only exists after the first deliberate click.
+ */
+function ConfirmationPrompt({
+  title,
+  consequence,
+  confirmLabel,
+  confirmButtonClass,
+  pending,
+  confirmRef,
+  triggerRef,
+  onCancel,
+}: {
+  title: string;
+  consequence: string;
+  confirmLabel: string;
+  confirmButtonClass: string;
+  pending: boolean;
+  confirmRef: RefObject<HTMLButtonElement | null>;
+  triggerRef: RefObject<HTMLButtonElement | null>;
+  onCancel: () => void;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={title}
+      className="space-y-2 rounded-lg border border-rose-800 bg-rose-950/40 p-3"
+    >
+      <p className="text-sm font-semibold text-rose-100">{title}</p>
+      <p className="text-sm text-slate-200">{consequence}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          className={confirmButtonClass}
+          disabled={pending}
+          ref={confirmRef}
+          type="submit"
+        >
+          {pending ? "Working…" : confirmLabel}
+        </button>
+        <button
+          className={ghostButtonClass}
+          disabled={pending}
+          onClick={onCancel}
+          ref={triggerRef}
+          type="button"
+        >
+          Cancel
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -208,7 +306,7 @@ export function CreateSiteForm({
   return (
     <form
       action={action}
-      className="grid gap-3 rounded-xl border border-slate-800 bg-slate-900 p-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
+      className="grid gap-3 rounded-xl border border-slate-800 bg-slate-900 p-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end"
     >
       <ActionError message={state.error} />
       <label className={labelClass}>
@@ -246,7 +344,7 @@ export function UpdateSiteForm({
   return (
     <form
       action={action}
-      className="grid flex-1 gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
+      className="grid flex-1 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end"
     >
       <ActionError message={state.error} />
       <label className={labelClass}>
@@ -287,25 +385,38 @@ export function LifecycleCommandForm({
 }) {
   const run = setOrganizationLifecycleAction.bind(null, organizationId, command);
   const [state, action, pending] = useActionState(run, initialAdminActionState);
+  const confirmation = useDestructiveConfirmation();
+  const { confirming, confirmRef, triggerRef } = confirmation;
   const isSuspend = command === "suspend";
   return (
     <form action={action} className="space-y-3">
       <ActionError message={state.error} />
-      <button
-        className={
-          isSuspend
-            ? "rounded-lg border border-rose-700 px-4 py-2 font-semibold text-rose-200 transition hover:bg-rose-950 disabled:cursor-wait disabled:opacity-60"
-            : buttonClass
-        }
-        type="submit"
-        disabled={pending || disabled}
-      >
-        {pending
-          ? "Saving…"
-          : isSuspend
-            ? "Suspend organization"
-            : "Activate organization"}
-      </button>
+      {/* Activation is reversible and additive, so it stays a single step. */}
+      {!isSuspend ? (
+        <button className={buttonClass} type="submit" disabled={pending || disabled}>
+          {pending ? "Saving…" : "Activate organization"}
+        </button>
+      ) : confirming ? (
+        <ConfirmationPrompt
+          confirmButtonClass={dangerButtonClass}
+          confirmLabel="Confirm suspend"
+          confirmRef={confirmRef}
+          consequence="Suspending closes access for every member of this organization. Gymtrack keeps the data and the Owner membership, and the organization can only be activated again from provisioning or suspended."
+          onCancel={confirmation.cancel}
+          pending={pending}
+          title="Confirm suspend organization"
+          triggerRef={triggerRef}
+        />
+      ) : (
+        <button
+          className={dangerButtonClass}
+          onClick={confirmation.request}
+          ref={triggerRef}
+          type="button"
+        >
+          Suspend organization
+        </button>
+      )}
     </form>
   );
 }
@@ -319,16 +430,32 @@ export function RevokeOwnerInvitationForm({
 }) {
   const revoke = revokeOwnerInvitationAction.bind(null, organizationId, invitationId);
   const [state, action, pending] = useActionState(revoke, initialAdminActionState);
+  const confirmation = useDestructiveConfirmation();
+  const { confirming, confirmRef, triggerRef } = confirmation;
   return (
     <form action={action} className="space-y-2">
       <ActionError message={state.error} />
-      <button
-        className="rounded-lg border border-rose-700 px-3 py-1.5 text-sm font-semibold text-rose-200 transition hover:bg-rose-950 disabled:cursor-wait disabled:opacity-60"
-        type="submit"
-        disabled={pending}
-      >
-        {pending ? "Revoking…" : "Revoke"}
-      </button>
+      {confirming ? (
+        <ConfirmationPrompt
+          confirmButtonClass="rounded-lg border border-rose-700 px-3 py-1.5 text-sm font-semibold text-rose-200 transition hover:bg-rose-950 disabled:cursor-wait disabled:opacity-60"
+          confirmLabel="Confirm revoke"
+          confirmRef={confirmRef}
+          consequence="The pending invitation stops working immediately and its one-time link can no longer be used. Issue a replacement if the Owner still needs one."
+          onCancel={confirmation.cancel}
+          pending={pending}
+          title="Confirm revoke invitation"
+          triggerRef={triggerRef}
+        />
+      ) : (
+        <button
+          className="rounded-lg border border-rose-700 px-3 py-1.5 text-sm font-semibold text-rose-200 transition hover:bg-rose-950 disabled:cursor-wait disabled:opacity-60"
+          onClick={confirmation.request}
+          ref={triggerRef}
+          type="button"
+        >
+          Revoke invitation
+        </button>
+      )}
     </form>
   );
 }
@@ -356,17 +483,29 @@ export function OwnerInvitationForm({
         <input className={inputClass} name="email" required type="email" maxLength={255} />
       </label>
       {hasPendingInvitation ? (
-        <p className="text-sm text-amber-200">
-          Issuing a replacement revokes the pending invitation and produces a
-          new one-time link.
+        <p className="text-sm text-amber-200" id="owner-invitation-replacement-note">
+          <strong className="font-semibold">Replacing stops the current
+          invitation from working.</strong> Issuing this invitation revokes the
+          pending one immediately and its one-time link will no longer let the
+          Owner in. Copy the new link right away; it is not emailed and not shown
+          again.
         </p>
       ) : (
-        <p className="text-sm text-slate-400">
+        <p className="text-sm text-slate-400" id="owner-invitation-note">
           Gymtrack shows the one-time link for you to copy. Email delivery is
           not automatic.
         </p>
       )}
-      <button className={buttonClass} type="submit" disabled={pending}>
+      <button
+        aria-describedby={
+          hasPendingInvitation
+            ? "owner-invitation-replacement-note"
+            : "owner-invitation-note"
+        }
+        className={buttonClass}
+        type="submit"
+        disabled={pending}
+      >
         {pending
           ? "Issuing…"
           : hasPendingInvitation
