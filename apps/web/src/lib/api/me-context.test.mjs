@@ -127,6 +127,23 @@ test("organization lifecycle status is preserved and unknown status is rejected"
       },
     });
 
+    for (const status of ["active", "suspended"]) {
+      const lifecycle = await getMeContextForAuth(auth, async () =>
+        Response.json({
+          user: { id: "user-1", email: "owner@example.com" },
+          organizations: [{
+            id: "org-1",
+            name: "Lifecycle Gym",
+            role: "owner",
+            status,
+            sites: [],
+          }],
+        }),
+      );
+      assert.equal(lifecycle.ok, true);
+      if (lifecycle.ok) assert.equal(lifecycle.context.organizations[0]?.status, status);
+    }
+
     const unknown = await getMeContextForAuth(auth, async () =>
       Response.json({
         user: { id: "user-1", email: "owner@example.com" },

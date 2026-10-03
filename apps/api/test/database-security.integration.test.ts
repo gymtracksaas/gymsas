@@ -833,7 +833,7 @@ it('manager sees only assigned sites, and an unassigned manager retains organiza
     ),
   ).toEqual(['Atlas One']);
   expect((await me.getContext({ id: emptyManager })).organizations).toEqual([
-    { id: atlas, name: 'Atlas', role: 'manager', sites: [] },
+    { id: atlas, name: 'Atlas', role: 'manager', status: 'active', sites: [] },
   ]);
 });
 
