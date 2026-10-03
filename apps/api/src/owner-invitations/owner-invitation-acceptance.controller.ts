@@ -9,14 +9,12 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { CurrentUser } from '../auth/current-user.decorator.js';
-import { SupabaseJwtGuard } from '../auth/supabase-jwt.guard.js';
+import { extractBearerToken, SupabaseJwtGuard } from '../auth/supabase-jwt.guard.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { OwnerInvitationAcceptanceService } from './owner-invitation-acceptance.service.js';
 
 function bearerToken(request: Request): string {
-  const value = request.headers.authorization;
-  const match = typeof value === 'string' ? value.match(/^Bearer\s+(.+)$/i) : null;
-  const token = match?.[1]?.trim();
+  const token = extractBearerToken(request.headers.authorization);
   if (!token) throw new BadRequestException('Not authenticated');
   return token;
 }

@@ -70,7 +70,7 @@ describe('Owner invitation acceptance routes (e2e)', () => {
     const token = 'A'.repeat(43);
     const resolved = await request(app.getHttpServer())
       .post('/v1/staff-invitations/resolve')
-      .set('Authorization', 'Bearer invitee')
+      .set('Authorization', 'bEaReR    invitee')
       .query({ token: 'query-token-must-be-ignored' })
       .send({ token })
       .expect(201)

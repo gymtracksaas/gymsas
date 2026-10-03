@@ -4,15 +4,21 @@ import type { AuthenticatedUser } from './auth-user.js';
 
 export const REQUEST_USER_KEY = 'user';
 
-function extractBearerToken(authorization: unknown): string | null {
+export function extractBearerToken(authorization: unknown): string | null {
   if (typeof authorization !== 'string') {
     return null;
   }
-  const match = authorization.match(/^Bearer\s+(.+)$/i);
-  if (!match) {
+  if (authorization.slice(0, 6).toLowerCase() !== 'bearer') {
     return null;
   }
-  const token = match[1]?.trim();
+  let tokenStart = 6;
+  if (!authorization.charAt(tokenStart) || authorization.charAt(tokenStart).trim() !== '') {
+    return null;
+  }
+  while (tokenStart < authorization.length && authorization.charAt(tokenStart).trim() === '') {
+    tokenStart += 1;
+  }
+  const token = authorization.slice(tokenStart).trim();
   return token ? token : null;
 }
 
