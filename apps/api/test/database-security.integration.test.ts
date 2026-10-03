@@ -11,6 +11,8 @@ import { AdminAuditService } from '../src/admin-provisioning/admin-audit.service
 import { AdminProvisioningService } from '../src/admin-provisioning/admin-provisioning.service.js';
 import { AdminLifecycleService } from '../src/admin-lifecycle/admin-lifecycle.service.js';
 import { OwnerInvitationsService } from '../src/owner-invitations/owner-invitations.service.js';
+import { OwnerInvitationAcceptanceService } from '../src/owner-invitations/owner-invitation-acceptance.service.js';
+import { CurrentAuthAccountService } from '../src/owner-invitations/current-auth-account.service.js';
 import { acquireOrganizationMutex } from '../src/admin-provisioning/organization-write-lock.js';
 
 const socket = process.env.GYMTRACK_TEST_DATABASE_SOCKET;
@@ -52,6 +54,8 @@ let platformAdminGuard: PlatformAdminGuard;
 let adminProvisioning: AdminProvisioningService;
 let adminLifecycle: AdminLifecycleService;
 let ownerInvitations: OwnerInvitationsService;
+let ownerAcceptance: OwnerInvitationAcceptanceService;
+let testAuthAccounts: Map<string, { id: string; email: string; confirmed: boolean }>;
 let migrationClient: ReturnType<typeof postgres>;
 
 beforeAll(async () => {
@@ -200,6 +204,15 @@ beforeAll(async () => {
   adminProvisioning = new AdminProvisioningService(database, new AdminAuditService());
   adminLifecycle = new AdminLifecycleService(database, new AdminAuditService());
   ownerInvitations = new OwnerInvitationsService(database, new AdminAuditService());
+  testAuthAccounts = new Map();
+  const authAccount = {
+    getCurrentAccount: async (_token: string, userId: string) => {
+      const account = testAuthAccounts.get(userId);
+      if (!account) throw new Error('Unexpected synthetic Auth lookup');
+      return account;
+    },
+  } as unknown as CurrentAuthAccountService;
+  ownerAcceptance = new OwnerInvitationAcceptanceService(database, authAccount, new AdminAuditService());
 });
 
 afterAll(async () => {
@@ -523,6 +536,246 @@ it('issues, replaces, lists, and revokes first-Owner invitations with isolated R
   await admin`DELETE FROM private.staff_invitations WHERE organization_id IN (${target.id}, ${unrelated.id})`;
   await admin`DELETE FROM app.staff_memberships WHERE organization_id = ${unrelated.id}`;
   await admin`DELETE FROM app.organizations WHERE id IN (${target.id}, ${unrelated.id})`;
+});
+
+it('resolves and accepts an Owner invitation only for the confirmed invited Auth account', async () => {
+  const invitee = id(1101);
+  const wrongEmail = id(1102);
+  const unconfirmed = id(1103);
+  await admin`INSERT INTO auth.users VALUES (${invitee}), (${wrongEmail}), (${unconfirmed})`;
+  testAuthAccounts.set(invitee, { id: invitee, email: 'new.owner@example.test', confirmed: true });
+  testAuthAccounts.set(wrongEmail, { id: wrongEmail, email: 'other@example.test', confirmed: true });
+  testAuthAccounts.set(unconfirmed, { id: unconfirmed, email: 'new.owner@example.test', confirmed: false });
+
+  const organization = await adminProvisioning.createOrganization(platformAdmin, {
+    name: 'First Owner acceptance', slug: 'first-owner-acceptance',
+  });
+  const invitation = await ownerInvitations.issueOrReplace(platformAdmin, organization.id, {
+    email: 'new.owner@example.test',
+  });
+  const noAccess = await database.withIdentity(invitee, async (tx) => ({
+    organizations: await tx.execute(sql`SELECT id FROM app.organizations WHERE id = ${organization.id}`),
+    sites: await tx.execute(sql`SELECT id FROM app.sites WHERE organization_id = ${organization.id}`),
+    memberships: await tx.execute(sql`SELECT id FROM app.staff_memberships WHERE organization_id = ${organization.id}`),
+  }));
+  expect(noAccess).toEqual({ organizations: [], sites: [], memberships: [] });
+
+  const unrelatedOrg = await adminProvisioning.createOrganization(platformAdmin, {
+    name: 'Invitation RLS boundary', slug: 'invitation-rls-boundary',
+  });
+  const unrelatedInvite = await ownerInvitations.issueOrReplace(platformAdmin, unrelatedOrg.id, {
+    email: 'new.owner@example.test',
+  });
+  const unrelatedHash = createHash('sha256').update(unrelatedInvite.token).digest('hex');
+  await expect(database.withIdentityWrite(invitee, async (tx) => {
+    await tx.execute(sql`SELECT
+      set_config('gymtrack.auth_email', 'new.owner@example.test', true),
+      set_config('gymtrack.invitation_token_hash', ${unrelatedHash}, true),
+      set_config('gymtrack.invitation_organization_id', ${unrelatedOrg.id}, true)`);
+    return tx.execute(sql`UPDATE private.staff_invitations
+      SET revoked_at = now(), updated_at = now()
+      WHERE id = ${unrelatedInvite.id} RETURNING id`);
+  })).rejects.toThrow();
+  expect((await admin`SELECT revoked_at FROM private.staff_invitations WHERE id = ${unrelatedInvite.id}`)[0]?.revoked_at)
+    .toBeNull();
+
+  await expect(ownerAcceptance.resolve('synthetic-bearer', wrongEmail, invitation.token))
+    .rejects.toMatchObject({ response: { code: 'INVITATION_INVALID' } });
+  await expect(ownerAcceptance.accept('synthetic-bearer', wrongEmail, invitation.token))
+    .rejects.toMatchObject({ response: { code: 'INVITATION_INVALID' } });
+  await expect(ownerAcceptance.resolve('synthetic-bearer', invitee, 'invalid-token'))
+    .rejects.toMatchObject({ response: { code: 'INVITATION_INVALID' } });
+  await expect(ownerAcceptance.accept('synthetic-bearer', unconfirmed, invitation.token))
+    .rejects.toMatchObject({ status: 403, response: { code: 'ACCOUNT_UNCONFIRMED' } });
+  await expect(ownerAcceptance.resolve('synthetic-bearer', invitee, invitation.token))
+    .resolves.toMatchObject({
+      organization: { id: organization.id, name: 'First Owner acceptance', status: 'provisioning' },
+      targetEmail: 'new.owner@example.test', targetRole: 'owner',
+    });
+
+  const results = await Promise.allSettled([
+    ownerAcceptance.accept('synthetic-bearer', invitee, invitation.token),
+    ownerAcceptance.accept('synthetic-bearer', invitee, invitation.token),
+  ]);
+  if (!results.some((result) => result.status === 'fulfilled')) {
+    const safeReasons = results.map((result) => result.status === 'rejected'
+      ? {
+          status: result.status,
+          name: (result.reason as { name?: string }).name,
+          message: (result.reason as { message?: string }).message,
+          code: (result.reason as { response?: { code?: string }; cause?: { code?: string } }).response?.code
+            ?? (result.reason as { cause?: { code?: string } }).cause?.code
+            ?? 'UNKNOWN',
+          causeMessage: (result.reason as { cause?: { message?: string } }).cause?.message,
+        }
+      : { status: result.status });
+    throw new Error(`Synthetic concurrent acceptance failed: ${JSON.stringify(safeReasons)}`);
+  }
+  expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+  expect(results.filter((result) => result.status === 'rejected')).toHaveLength(1);
+  await expect(ownerAcceptance.accept('synthetic-bearer', invitee, invitation.token))
+    .rejects.toMatchObject({ response: { code: 'INVITATION_INVALID' } });
+  const state = await admin`SELECT
+    (SELECT count(*)::int FROM app.staff_memberships WHERE organization_id = ${organization.id}
+      AND auth_user_id = ${invitee} AND role = 'owner' AND revoked_at IS NULL) AS owners,
+    (SELECT consumed_at IS NOT NULL FROM private.staff_invitations WHERE id = ${invitation.id}) AS consumed,
+    (SELECT count(*)::int FROM private.audit_events WHERE organization_id = ${organization.id}
+      AND event_type = 'owner_invitation.accepted') AS audit_count`;
+  expect(state[0]).toMatchObject({ owners: 1, consumed: true, audit_count: 1 });
+
+  const existingOwnerOrg = await adminProvisioning.createOrganization(platformAdmin, {
+    name: 'Existing Owner guard', slug: 'existing-owner-invitation-guard',
+  });
+  const existingOwnerInvite = await ownerInvitations.issueOrReplace(platformAdmin, existingOwnerOrg.id, {
+    email: 'new.owner@example.test',
+  });
+  const existingOwnerId = id(1104);
+  await admin`INSERT INTO auth.users VALUES (${existingOwnerId})`;
+  await admin`INSERT INTO app.staff_memberships (organization_id, auth_user_id, role)
+    VALUES (${existingOwnerOrg.id}, ${existingOwnerId}, 'owner')`;
+  await expect(ownerAcceptance.accept('synthetic-bearer', invitee, existingOwnerInvite.token))
+    .rejects.toMatchObject({ response: { code: 'INVITATION_INVALID' } });
+  const existingOwnerState = await admin`SELECT
+    (SELECT count(*)::int FROM app.staff_memberships WHERE organization_id = ${existingOwnerOrg.id}
+      AND role = 'owner' AND revoked_at IS NULL) AS owners,
+    (SELECT consumed_at IS NULL FROM private.staff_invitations WHERE id = ${existingOwnerInvite.id}) AS unconsumed,
+    (SELECT count(*)::int FROM private.audit_events WHERE organization_id = ${existingOwnerOrg.id}
+      AND event_type = 'owner_invitation.accepted') AS audit_count`;
+  expect(existingOwnerState[0]).toMatchObject({ owners: 1, unconsumed: true, audit_count: 0 });
+
+  const revokedOrg = await adminProvisioning.createOrganization(platformAdmin, {
+    name: 'Revoked invite', slug: 'revoked-invite-acceptance',
+  });
+  const revokedInvite = await ownerInvitations.issueOrReplace(platformAdmin, revokedOrg.id, {
+    email: 'new.owner@example.test',
+  });
+  await ownerInvitations.revoke(platformAdmin, revokedInvite.id);
+  await expect(ownerAcceptance.accept('synthetic-bearer', invitee, revokedInvite.token))
+    .rejects.toMatchObject({ response: { code: 'INVITATION_INVALID' } });
+
+  const expiredOrg = await adminProvisioning.createOrganization(platformAdmin, {
+    name: 'Expired invite', slug: 'expired-invite-acceptance',
+  });
+  const expiredInvite = await ownerInvitations.issueOrReplace(platformAdmin, expiredOrg.id, {
+    email: 'new.owner@example.test',
+  });
+  await admin`UPDATE private.staff_invitations SET expires_at = now() - interval '1 minute' WHERE id = ${expiredInvite.id}`;
+  await expect(ownerAcceptance.accept('synthetic-bearer', invitee, expiredInvite.token))
+    .rejects.toMatchObject({ response: { code: 'INVITATION_INVALID' } });
+
+  const activeOrg = await adminProvisioning.createOrganization(platformAdmin, {
+    name: 'Active lifecycle guard', slug: 'active-owner-invitation-guard',
+  });
+  const suspendedOrg = await adminProvisioning.createOrganization(platformAdmin, {
+    name: 'Suspended lifecycle guard', slug: 'suspended-owner-invitation-guard',
+  });
+  const activeInvite = await ownerInvitations.issueOrReplace(platformAdmin, activeOrg.id, {
+    email: 'new.owner@example.test',
+  });
+  const suspendedInvite = await ownerInvitations.issueOrReplace(platformAdmin, suspendedOrg.id, {
+    email: 'new.owner@example.test',
+  });
+  await admin`UPDATE app.organizations SET status = 'active' WHERE id = ${activeOrg.id}`;
+  await admin`UPDATE app.organizations SET status = 'suspended' WHERE id = ${suspendedOrg.id}`;
+  for (const [organization, invitation] of [
+    [activeOrg, activeInvite],
+    [suspendedOrg, suspendedInvite],
+  ] as const) {
+    await expect(ownerAcceptance.accept('synthetic-bearer', invitee, invitation.token))
+      .rejects.toMatchObject({ response: { code: 'INVITATION_INVALID' } });
+    const tokenHash = createHash('sha256').update(invitation.token).digest('hex');
+    let insertFailure: unknown;
+    try {
+      await database.withIdentityWrite(invitee, async (tx) => {
+      await tx.execute(sql`SELECT
+        set_config('gymtrack.auth_email', 'new.owner@example.test', true),
+        set_config('gymtrack.invitation_token_hash', ${tokenHash}, true),
+        set_config('gymtrack.invitation_organization_id', ${organization.id}, true)`);
+      await tx.execute(sql`INSERT INTO app.staff_memberships (organization_id, auth_user_id, role)
+        VALUES (${organization.id}, ${invitee}, 'owner')`);
+      });
+    } catch (error) {
+      insertFailure = error;
+    }
+    let pgFailure = insertFailure as { cause?: unknown; code?: string; message?: string } | undefined;
+    while (pgFailure?.cause && typeof pgFailure.cause === 'object') {
+      pgFailure = pgFailure.cause as typeof pgFailure;
+    }
+    expect({ code: pgFailure?.code, message: pgFailure?.message }).toMatchObject({
+      code: '42501',
+      message: 'Owner membership requires a provisioning organization',
+    });
+  }
+  const lifecycleGuardRows = await admin`SELECT count(*)::int AS count FROM app.staff_memberships
+    WHERE organization_id IN (${activeOrg.id}, ${suspendedOrg.id}) AND auth_user_id = ${invitee}`;
+  expect(lifecycleGuardRows[0]?.count).toBe(0);
+
+  const rollbackOrg = await adminProvisioning.createOrganization(platformAdmin, {
+    name: 'Audit rollback invite', slug: 'audit-rollback-invite-acceptance',
+  });
+  const rollbackInvite = await ownerInvitations.issueOrReplace(platformAdmin, rollbackOrg.id, {
+    email: 'new.owner@example.test',
+  });
+  await admin.unsafe(`CREATE FUNCTION private.reject_invitation_accept_membership() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN RAISE EXCEPTION 'synthetic membership failure'; END $$;
+    CREATE TRIGGER reject_invitation_accept_membership BEFORE INSERT ON app.staff_memberships
+    FOR EACH ROW WHEN (NEW.organization_id = '${rollbackOrg.id}'::uuid)
+    EXECUTE FUNCTION private.reject_invitation_accept_membership()`);
+  try {
+    await expect(ownerAcceptance.accept('synthetic-bearer', invitee, rollbackInvite.token)).rejects.toThrow();
+    const [membershipFailure] = await admin`SELECT
+      (SELECT count(*)::int FROM app.staff_memberships WHERE organization_id = ${rollbackOrg.id}) AS memberships,
+      (SELECT consumed_at IS NULL FROM private.staff_invitations WHERE id = ${rollbackInvite.id}) AS unconsumed,
+      (SELECT count(*)::int FROM private.audit_events WHERE organization_id = ${rollbackOrg.id}
+        AND event_type = 'owner_invitation.accepted') AS audit_count`;
+    expect(membershipFailure).toMatchObject({ memberships: 0, unconsumed: true, audit_count: 0 });
+  } finally {
+    await admin.unsafe(`DROP TRIGGER reject_invitation_accept_membership ON app.staff_memberships;
+      DROP FUNCTION private.reject_invitation_accept_membership()`);
+  }
+
+  await admin.unsafe(`CREATE FUNCTION private.reject_invitation_consume() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN IF NEW.consumed_at IS NOT NULL THEN RAISE EXCEPTION 'synthetic consume failure'; END IF; RETURN NEW; END $$;
+    CREATE TRIGGER reject_invitation_consume BEFORE UPDATE ON private.staff_invitations
+    FOR EACH ROW WHEN (NEW.id = '${rollbackInvite.id}'::uuid)
+    EXECUTE FUNCTION private.reject_invitation_consume()`);
+  try {
+    await expect(ownerAcceptance.accept('synthetic-bearer', invitee, rollbackInvite.token)).rejects.toThrow();
+    const [consumeFailure] = await admin`SELECT
+      (SELECT count(*)::int FROM app.staff_memberships WHERE organization_id = ${rollbackOrg.id}) AS memberships,
+      (SELECT consumed_at IS NULL FROM private.staff_invitations WHERE id = ${rollbackInvite.id}) AS unconsumed,
+      (SELECT count(*)::int FROM private.audit_events WHERE organization_id = ${rollbackOrg.id}
+        AND event_type = 'owner_invitation.accepted') AS audit_count`;
+    expect(consumeFailure).toMatchObject({ memberships: 0, unconsumed: true, audit_count: 0 });
+  } finally {
+    await admin.unsafe(`DROP TRIGGER reject_invitation_consume ON private.staff_invitations;
+      DROP FUNCTION private.reject_invitation_consume()`);
+  }
+
+  await admin.unsafe(`CREATE FUNCTION private.reject_invitation_accept_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN IF NEW.event_type = 'owner_invitation.accepted' THEN RAISE EXCEPTION 'synthetic audit failure'; END IF; RETURN NEW; END $$;
+    CREATE TRIGGER reject_invitation_accept_audit BEFORE INSERT ON private.audit_events
+    FOR EACH ROW EXECUTE FUNCTION private.reject_invitation_accept_audit()`);
+  try {
+    await expect(ownerAcceptance.accept('synthetic-bearer', invitee, rollbackInvite.token)).rejects.toThrow();
+    const [rolledBack] = await admin`SELECT
+      (SELECT count(*)::int FROM app.staff_memberships WHERE organization_id = ${rollbackOrg.id}
+        AND auth_user_id = ${invitee} AND role = 'owner' AND revoked_at IS NULL) AS owners,
+      (SELECT consumed_at IS NULL FROM private.staff_invitations WHERE id = ${rollbackInvite.id}) AS unconsumed`;
+    expect(rolledBack).toMatchObject({ owners: 0, unconsumed: true });
+  } finally {
+    await admin.unsafe(`DROP TRIGGER reject_invitation_accept_audit ON private.audit_events;
+      DROP FUNCTION private.reject_invitation_accept_audit()`);
+  }
+
+  const cleanupOrganizations = [
+    organization.id, revokedOrg.id, expiredOrg.id, activeOrg.id, suspendedOrg.id, rollbackOrg.id,
+    existingOwnerOrg.id, unrelatedOrg.id,
+  ];
+  await admin`DELETE FROM private.audit_events WHERE organization_id = ANY(${cleanupOrganizations})`;
+  await admin`DELETE FROM private.staff_invitations WHERE organization_id = ANY(${cleanupOrganizations})`;
+  await admin`DELETE FROM app.staff_memberships WHERE organization_id = ANY(${cleanupOrganizations})`;
+  await admin`DELETE FROM app.organizations WHERE id = ANY(${cleanupOrganizations})`;
 });
 
 it('owner reads all own sites and cannot read Rif through a direct query', async () => {
@@ -943,6 +1196,8 @@ describe('Admin Lite reconciliation paths', () => {
 
     await transitional.unsafe(readMigration('20261002181000'));
     await transitional`INSERT INTO supabase_migrations.schema_migrations VALUES ('20261002181000')`;
+    await transitional.unsafe(readMigration('20261002182000'));
+    await transitional`INSERT INTO supabase_migrations.schema_migrations VALUES ('20261002182000')`;
     await expect(verifyAfter()).resolves.toMatchObject({ runtimeApplied: true });
 
     await expect(verifyAfter()).resolves.toMatchObject({ runtimeApplied: true });

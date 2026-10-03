@@ -26,7 +26,7 @@ const proof = () => ({
       forceRls: true, effectiveRls: true, ownsTable: false,
       select: row.select, insert: row.insert, update: row.update, delete: row.delete,
       truncate: false, references: false, trigger: false,
-      selectColumns: row.select ? columns : [], insertColumns: row.insert ? columns : [],
+      selectColumns: row.select ? columns : [], insertColumns: row.insert ? (row.insertColumns ?? columns) : (row.insertColumns ?? []),
       updateColumns: row.update ? columns : row.updateColumns, referenceColumns: [],
     };
   }).sort((a, b) => `${a.schema}.${a.name}`.localeCompare(`${b.schema}.${b.name}`)),
@@ -110,14 +110,32 @@ test('accepts only the reviewed Owner invitation runtime surface', () => {
     insert: true,
     update: false,
     delete: false,
-    updateColumns: ['revoked_at', 'updated_at'],
+    insertColumns: [
+      'id', 'organization_id', 'target_email', 'target_role', 'token_hash',
+      'issued_by_auth_user_id', 'expires_at', 'consumed_at', 'revoked_at',
+      'created_at', 'updated_at',
+    ],
+    updateColumns: ['consumed_at', 'revoked_at', 'updated_at'],
   });
+  const memberships = runtime.grants.find(row => row.name === 'staff_memberships');
+  assert.deepEqual(memberships?.insertColumns, ['organization_id', 'auth_user_id', 'role']);
   const state = proof();
   mutateTable(state, 'private', 'staff_invitations', { updateColumns: ['token_hash'] });
   assert.throws(() => verifyRuntimeProof(state));
   mutateTable(state, 'private', 'staff_invitations', { updateColumns: ['revoked_at', 'updated_at'] });
   mutateTable(state, 'private', 'staff_invitations', { delete: true });
   assert.throws(() => verifyRuntimeProof(state));
+});
+
+test('rejects extra invitation or membership insert columns', () => {
+  for (const [schema, name, insertColumns] of [
+    ['app', 'staff_memberships', ['organization_id', 'auth_user_id', 'role', 'revoked_at']],
+    ['private', 'staff_invitations', ['organization_id', 'target_email', 'target_role', 'token_hash']],
+  ]) {
+    const state = proof();
+    mutateTable(state, schema, name, { insert: true, insertColumns });
+    assert.throws(() => verifyRuntimeProof(state));
+  }
 });
 
 test('rejects unexpected tables and missing canonical tables', () => {

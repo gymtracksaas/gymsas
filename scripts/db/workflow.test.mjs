@@ -166,7 +166,7 @@ const before = { history: [{ version: '20260928225500' }], tables: [{ schema: 'p
 // in the final fixture too — only the table row decides canonical location.
 const securityOnly = { ...before, history: [...before.history, { version: '20260929120000' }], tables: [{ ...before.tables[0], schema: 'app_private', force_rls: true }], privateSchema: true, effectiveGrants: ['anon', 'authenticated', 'service_role'].map(rolname => ({ rolname, allowed: false })) };
 const foundation = { ...before, history: [...before.history, { version: '20260929120000' }, { version: '20260930120000' }], tables: [{ ...before.tables[0], schema: 'app', force_rls: true }], privateSchema: true, effectiveGrants: ['anon', 'authenticated', 'service_role'].map(rolname => ({ rolname, allowed: false })), businessTables: businessTables.map(name => ({ name, schema: 'app', owner: 'postgres', rls: name === 'organizations', force_rls: name === 'organizations' })), invalidConstraints: [], invalidIndexes: [], businessCatalog: expectedBusinessCatalog };
-const after = { ...foundation, history: [...foundation.history, { version: '20261001100914' }, { version: '20261002114404' }, { version: '20261002180000' }, { version: '20261002181000' }],
+const after = { ...foundation, history: [...foundation.history, { version: '20261001100914' }, { version: '20261002114404' }, { version: '20261002180000' }, { version: '20261002181000' }, { version: '20261002182000' }],
   policies: canonicalCatalog.policies, businessCatalog: canonicalCatalog.businessCatalog,
   adminSchema: true, adminCatalog: canonicalCatalog.adminCatalog,
   businessTables: businessTables.map(name => ({ name, schema: 'app', owner: 'postgres', rls: true, force_rls: true })),
@@ -233,6 +233,27 @@ test('runtime membership directions and PostgreSQL 16 creator grant are explicit
     roleMemberships: [creatorGrant] }));
   assert.throws(() => verifyFixtureSnapshot('after', { ...after, migrationCreator: { ...pg16Creator, serverMajor: 15 },
     roleMemberships: [creatorGrant] }));
+});
+
+test('the Owner lifecycle trigger function and binding are pinned in the catalog', () => {
+  const fn = after.adminCatalog.functions[0];
+  const trigger = after.adminCatalog.triggers[0];
+  assert.equal(fn.name, 'require_provisioning_owner_organization');
+  assert.equal(fn.security_definer, false);
+  assert.deepEqual(fn.configuration, ['search_path=pg_catalog']);
+  assert.equal(fn.runtime_owned, false);
+  assert.equal(fn.runtime_execute, false);
+  assert.equal(trigger.enabled, 'O');
+
+  const drifted = [
+    { adminCatalog: { ...after.adminCatalog, functions: [{ ...fn, source: `${fn.source}\n-- altered` }] } },
+    { adminCatalog: { ...after.adminCatalog, functions: [{ ...fn, security_definer: true }] } },
+    { adminCatalog: { ...after.adminCatalog, functions: [{ ...fn, runtime_execute: true }] } },
+    { adminCatalog: { ...after.adminCatalog, triggers: [{ ...trigger, enabled: 'D' }] } },
+    { adminCatalog: { ...after.adminCatalog, triggers: [] } },
+    { adminFunctionBroadGrants: [{ proname: fn.name }] },
+  ];
+  for (const patch of drifted) assert.throws(() => verifyFixtureSnapshot('after', { ...after, ...patch }));
 });
 
 test('operator-approved DEV creator contract validates exact identity, version, and future grant', () => {
@@ -340,7 +361,7 @@ test('the one-migration transitional Admin Lite state is accepted only before re
   // only accepted drift, and only while the reconciliation migration is next.
   const transitional = {
     ...after,
-    history: after.history.slice(0, -3),
+    history: after.history.slice(0, -4),
     policies: reconciliationCatalog.policies.filter(policy => policy.policyname.startsWith('context_')),
     businessCatalog: reconciliationCatalog.businessCatalog,
     adminCatalog: reconciliationCatalog.adminCatalog,
