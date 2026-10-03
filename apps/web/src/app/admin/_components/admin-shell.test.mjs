@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import { decideAdminAccess } from "../../../lib/api/admin-access.ts";
 import {
@@ -240,6 +241,37 @@ test("no Admin section is current outside the Admin workspace", () => {
       resolveActiveAdminDestination(pathname),
       null,
       `${pathname} is not an Admin section and must not be marked current`,
+    );
+  }
+});
+
+/**
+ * The detail page's in-page section links are the seam between the two halves of
+ * this work: A1 resolves the active destination from `usePathname()`, and A3 put
+ * four `#fragment` anchors on the detail page. `usePathname()` never includes a
+ * fragment, so jumping to `#readiness` must leave Organizations current — and
+ * must never produce a second `aria-current` from an anchor.
+ */
+test("jumping to a detail-page section leaves Organizations current, not ambiguous", () => {
+  for (const anchor of ["#overview", "#sites", "#owner-invitation", "#readiness"]) {
+    const active = resolveActiveAdminDestination(`/admin/organizations/org-1${anchor}`);
+    assert.deepEqual(active, {
+      id: "organizations",
+      label: "Organizations",
+      href: "/admin/organizations",
+      ariaCurrent: "page",
+    });
+  }
+  // Every anchor target really is on the page, so none of them is a dead link.
+  const sections = readFileSync(
+    new URL("../organizations/[organizationId]/_components/workspace-sections.ts", import.meta.url),
+    "utf8",
+  );
+  for (const anchor of ["#overview", "#sites", "#owner-invitation", "#readiness"]) {
+    const id = anchor.slice(1);
+    assert.ok(
+      sections.includes(`id: "${id}"`),
+      `${anchor} must be a declared workspace section, or the nav links nowhere`,
     );
   }
 });

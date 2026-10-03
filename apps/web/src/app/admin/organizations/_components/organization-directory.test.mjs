@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { formatAdminLifecycleStatus } from "../../../../lib/api/admin.ts";
 import {
   DIRECTORY_CELL_UNAVAILABLE,
   DIRECTORY_EMPTY_BODY,
@@ -14,7 +13,6 @@ import {
   EMPTY_ORGANIZATION_DIRECTORY_FILTERS,
   describeDirectoryResultCount,
   describeDirectoryStateCopy,
-  describeLifecycleBadge,
   filterOrganizationDirectoryRows,
   hasActiveDirectoryFilters,
   isLifecycleStatusFilter,
@@ -24,12 +22,16 @@ import {
 } from "./organization-directory.ts";
 
 /**
- * Organization directory: the load states, the lifecycle badges and the
- * client-side search/status filter.
+ * Organization directory: the load states and the client-side search/status
+ * filter.
  *
  * No network, no React: the table's decisions live in the module above so they
  * can be asserted directly. What is left in the component is rendering, and the
  * boundary rules that only a source scan can see are asserted at the bottom.
+ *
+ * The lifecycle badge is not described here any more: it is the segment-wide
+ * badge, held in `_components/admin-badge.test.mjs`. The two assertions below
+ * are only about how *this* screen reaches it.
  */
 
 const UNSAFE_MESSAGE = "Gymtrack is temporarily unavailable. Try again shortly.";
@@ -203,31 +205,30 @@ test("a failed load is not downgraded by any filter combination", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Lifecycle badges
+// The lifecycle badge is the shared one
 // ---------------------------------------------------------------------------
 
-test("each lifecycle status gets a badge whose label matches the canonical formatter", () => {
-  for (const status of ["provisioning", "active", "suspended"]) {
-    const badge = describeLifecycleBadge(status);
-    assert.equal(badge.label, formatAdminLifecycleStatus(status));
-    assert.ok(badge.description.length > 0, `${status} needs a description`);
-  }
-});
+test("this screen shows the lifecycle status through the segment-wide badge", () => {
+  const table = stripComments(readSource("organization-directory-table.tsx"));
 
-test("a lifecycle badge never relies on colour alone", () => {
-  const badges = ["provisioning", "active", "suspended"].map(describeLifecycleBadge);
-
-  for (const badge of badges) {
-    // Word, glyph and colour are three independent signals.
-    assert.ok(badge.label.length > 0, `${badge.label} must be spelled out`);
-    assert.ok(badge.icon.length > 0, `${badge.label} needs a non-colour glyph`);
-    assert.ok(badge.badgeClassName.length > 0, `${badge.label} needs its tone`);
-  }
-
-  // The three statuses must be distinguishable with the colour removed.
-  assert.equal(new Set(badges.map((badge) => badge.label)).size, 3);
-  assert.equal(new Set(badges.map((badge) => badge.icon)).size, 3);
-  assert.equal(new Set(badges.map((badge) => badge.badgeClassName)).size, 3);
+  assert.match(
+    table,
+    /<LifecycleStatusBadge status=\{row\.status\} \/>/,
+    "the list must draw the same badge the organization page draws",
+  );
+  // The badge vocabulary is not restated here; it belongs to the Admin segment.
+  assert.equal(
+    /describeLifecycleBadge|LIFECYCLE_BADGES|badgeClassName/.test(table),
+    false,
+    "the list must not keep a second lifecycle vocabulary",
+  );
+  assert.equal(
+    /describeLifecycleBadge|LIFECYCLE_BADGES|badgeClassName/.test(
+      readSource("organization-directory.ts"),
+    ),
+    false,
+    "the list's model must not keep a second lifecycle vocabulary either",
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -398,7 +399,11 @@ test("the table has no lifecycle input, so the browser cannot pick a status", ()
   const table = stripComments(readSource("organization-directory-table.tsx"));
   assert.equal(/name="status"/.test(table), false);
   assert.equal(/<form/.test(table), false, "the filters are local state, never a submission");
-  assert.match(table, /describeLifecycleBadge\(row\.status\)/, "status is displayed, not submitted");
+  assert.equal(
+    /row\.status/.test(table.replace(/<LifecycleStatusBadge status=\{row\.status\} \/>/, "")),
+    false,
+    "the status is only ever displayed, never read back as a control value",
+  );
 });
 
 test("the server projection forwards an unavailable load instead of an empty row set", () => {

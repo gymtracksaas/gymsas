@@ -8,7 +8,6 @@ import {
   formatInvitationExpiry,
 } from "@/lib/api/admin-invitation-link";
 import {
-  createOrganizationAction,
   createSiteAction,
   issueOwnerInvitationAction,
   revokeOwnerInvitationAction,
@@ -142,75 +141,6 @@ function ConfirmationPrompt({
         </button>
       </div>
     </div>
-  );
-}
-
-export function CreateOrganizationForm() {
-  const [state, action, pending] = useActionState(
-    createOrganizationAction,
-    initialAdminActionState,
-  );
-  return (
-    <form action={action} className="space-y-5">
-      <ActionError message={state.error} />
-      <label className={labelClass}>
-        Organization name
-        <input className={inputClass} name="name" required maxLength={150} />
-      </label>
-      <label className={labelClass}>
-        Slug
-        <input
-          className={inputClass}
-          name="slug"
-          required
-          maxLength={100}
-          pattern="[a-z0-9]+(?:-[a-z0-9]+)*"
-          aria-describedby="organization-slug-help"
-        />
-        <span id="organization-slug-help" className="mt-1 block text-xs text-slate-400">
-          Lowercase letters, numbers, and single hyphens. It cannot be changed
-          later.
-        </span>
-      </label>
-      <div className="grid gap-5 sm:grid-cols-2">
-        <label className={labelClass}>
-          Contact phone{" "}
-          <span className="font-normal text-slate-400">(optional)</span>
-          <input className={inputClass} name="phone" type="tel" maxLength={30} />
-        </label>
-        <label className={labelClass}>
-          Contact email{" "}
-          <span className="font-normal text-slate-400">(optional)</span>
-          <input className={inputClass} name="email" type="email" maxLength={255} />
-        </label>
-      </div>
-      <label className={labelClass}>
-        Timezone
-        <input
-          className={inputClass}
-          name="timezone"
-          required
-          defaultValue="Africa/Casablanca"
-          maxLength={50}
-          aria-describedby="organization-timezone-help"
-        />
-        <span
-          id="organization-timezone-help"
-          className="mt-1 block text-xs text-slate-400"
-        >
-          IANA timezone name, for example Africa/Casablanca. New sites inherit
-          it.
-        </span>
-      </label>
-      <p className="text-sm text-slate-400">
-        Currency is set by Gymtrack (MAD). A new organization starts in
-        provisioning and becomes active only once it has a site and exactly one
-        active Owner.
-      </p>
-      <button className={buttonClass} type="submit" disabled={pending}>
-        {pending ? "Creating…" : "Create organization"}
-      </button>
-    </form>
   );
 }
 

@@ -1,5 +1,3 @@
-import type { OrganizationStatus } from "@/lib/api/admin";
-
 /**
  * Organization directory model (GYM-32) — the part of the list screen that is
  * pure, and therefore the only part the unit-test runner can reach.
@@ -18,8 +16,12 @@ import type { OrganizationStatus } from "@/lib/api/admin";
  *    Component branch.
  *
  * Nothing here searches, paginates or invents a rule the API owns: it filters an
- * array that Gymtrack already returned.
+ * array that Gymtrack already returned. Nothing here draws a badge either — the
+ * lifecycle vocabulary is the shared `admin-badge-tone.ts`, so this screen and
+ * the organization page cannot drift apart.
  */
+
+import type { OrganizationStatus } from "@/lib/api/admin";
 
 /** Route prefix of the Admin-owned detail page. Its page is owned separately. */
 export const ORGANIZATION_DETAIL_PATH_PREFIX = "/admin/organizations";
@@ -27,56 +29,6 @@ export const ORGANIZATION_DETAIL_PATH_PREFIX = "/admin/organizations";
 /** Detail path for one organization, encoded so an id can never escape it. */
 export function organizationDetailHref(organizationId: string): string {
   return `${ORGANIZATION_DETAIL_PATH_PREFIX}/${encodeURIComponent(organizationId)}`;
-}
-
-// ---------------------------------------------------------------------------
-// Lifecycle presentation
-//
-// `describeLifecycleBadge` is the single vocabulary for a lifecycle badge on
-// this screen. A badge always carries a word **and** a glyph alongside its
-// colour, so status is never conveyed by colour alone.
-// ---------------------------------------------------------------------------
-
-export interface LifecycleBadge {
-  /** Human label, identical to `formatAdminLifecycleStatus`. */
-  readonly label: string;
-  /** Decorative glyph paired with the label so the badge is not colour-only. */
-  readonly icon: string;
-  /** Tailwind classes for the pill. Colour is a reinforcement, not the signal. */
-  readonly badgeClassName: string;
-  /** Plain-language meaning, used as the badge's accessible description. */
-  readonly description: string;
-}
-
-/**
- * Total by construction: a new lifecycle status cannot be added to the API
- * vocabulary without this file failing to compile, so a badge can never be
- * missing for a status the Admin can see.
- */
-const LIFECYCLE_BADGES: Readonly<Record<OrganizationStatus, LifecycleBadge>> = {
-  provisioning: {
-    label: "Provisioning",
-    icon: "◐",
-    badgeClassName: "border-amber-700 bg-amber-950 text-amber-100",
-    description:
-      "Onboarding in progress. Gymtrack activates it once every setup requirement is met.",
-  },
-  active: {
-    label: "Active",
-    icon: "●",
-    badgeClassName: "border-emerald-700 bg-emerald-950 text-emerald-100",
-    description: "Setup is complete and the organization is open for members.",
-  },
-  suspended: {
-    label: "Suspended",
-    icon: "■",
-    badgeClassName: "border-rose-700 bg-rose-950 text-rose-100",
-    description: "Access is closed. Data and Owner membership are kept.",
-  },
-};
-
-export function describeLifecycleBadge(status: OrganizationStatus): LifecycleBadge {
-  return LIFECYCLE_BADGES[status];
 }
 
 // ---------------------------------------------------------------------------

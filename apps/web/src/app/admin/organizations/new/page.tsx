@@ -15,8 +15,13 @@ import { CreateOrganizationForm } from "../_components/create-organization-form"
  * On success the Server Action redirects to the new organization's detail page,
  * which is where the rest of onboarding continues.
  */
+/**
+ * Relative title: the Admin layout's template supplies the `· Platform Admin`
+ * suffix. An absolute title here would silently replace it and render this page
+ * with a different product suffix from every other Admin page.
+ */
 export const metadata: Metadata = {
-  title: "New organization · Admin",
+  title: "New organization",
   description: "Create a Gymtrack organization and start onboarding a gym.",
 };
 

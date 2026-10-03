@@ -9,7 +9,6 @@ import {
   describeAdminSiteState,
   formatAdminTimestamp,
   loadAdminOrganizationWorkspace,
-  type OrganizationStatus,
 } from "@/lib/api/admin";
 import {
   CreateSiteForm,
@@ -19,7 +18,7 @@ import {
   UpdateOrganizationForm,
   UpdateSiteForm,
 } from "@/app/admin/admin-forms";
-import { LifecycleStatusBadge, ReadinessBadge } from "./_components/admin-badge";
+import { LifecycleStatusBadge, ReadinessBadge } from "../../_components/admin-badge";
 import { SectionNav } from "./_components/section-nav";
 import { WORKSPACE_SECTIONS } from "./_components/workspace-sections";
 
@@ -80,7 +79,7 @@ export default async function OrganizationDetailPage({
   const setupState = describeAdminSetupState(readiness);
   const ownerState = describeAdminOwnerState(readiness, invitations);
   const hasActiveOwner = readiness.activeOwnerCount > 0;
-  const status = organization.status as OrganizationStatus;
+  const status = organization.status;
   const commands = adminLifecycleCommands(status);
   const { overview, sites: sitesSection, ownerInvitation: ownerSection, readiness: readinessSection } =
     WORKSPACE_SECTIONS;

@@ -38,6 +38,15 @@ import { adminShellState } from "./_components/admin-shell-model";
  */
 export const dynamic = "force-dynamic";
 
+/**
+ * The product suffix for every page under `/admin`.
+ *
+ * A page title is relative, so this template is what turns `Organizations` into
+ * `Organizations · Platform Admin`. Any page that sets an absolute title
+ * silently opts out of it and renders with a different suffix from its
+ * neighbours, which is why `admin-shell-architecture.test.mjs` holds every Admin
+ * page to a relative title.
+ */
 export const metadata: Metadata = {
   title: {
     default: "Platform Admin · Gymtrack",

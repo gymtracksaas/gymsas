@@ -10,7 +10,6 @@ import {
   EMPTY_ORGANIZATION_DIRECTORY_FILTERS,
   describeDirectoryResultCount,
   describeDirectoryStateCopy,
-  describeLifecycleBadge,
   hasActiveDirectoryFilters,
   isLifecycleStatusFilter,
   organizationDetailHref,
@@ -22,7 +21,7 @@ import {
   type OrganizationDirectoryRow,
   type OrganizationDirectoryView,
 } from "./organization-directory.ts";
-import { LifecycleBadgeView } from "./lifecycle-badge";
+import { LifecycleStatusBadge } from "../../_components/admin-badge";
 
 /**
  * Organization directory table (GYM-32).
@@ -35,6 +34,11 @@ import { LifecycleBadgeView } from "./lifecycle-badge";
  * The component receives the load outcome as data and never decides whether an
  * outage is an empty workspace: `resolveOrganizationDirectory()` makes that
  * call, and the copy for each state is looked up by `kind`.
+ *
+ * The badge it draws is the segment-wide one from `_components/admin-badge.tsx`,
+ * so a lifecycle status looks the same here as it does on the organization page
+ * this row links to. That module's only dependency on the Admin API is a type,
+ * which is what keeps this file out of the server transport.
  */
 const STATUS_OPTIONS: readonly {
   readonly value: LifecycleStatusFilter;
@@ -269,7 +273,7 @@ function OrganizationRow({ row }: { row: OrganizationDirectoryRow }) {
         ) : null}
       </td>
       <td className="px-5 py-4">
-        <LifecycleBadgeView badge={describeLifecycleBadge(row.status)} />
+        <LifecycleStatusBadge status={row.status} />
       </td>
       <td className="px-5 py-4 font-mono text-xs text-slate-300">{row.timezone}</td>
       <td className="px-5 py-4">{row.sites ?? <UnavailableCell />}</td>

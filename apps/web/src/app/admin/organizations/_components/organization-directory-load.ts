@@ -21,8 +21,8 @@ import type {
  *
  * It is not directly unit-testable, because reaching the canonical helpers
  * requires the `@/lib/api/admin` module, which the Node type-stripping test
- * runner cannot resolve. `organization-directory-architecture.test.mjs` asserts
- * the two properties that matter at this boundary instead:
+ * runner cannot resolve. `organization-directory.test.mjs` asserts the two
+ * properties that matter at this boundary instead:
  *
  *   - the API's own lifecycle and readiness vocabulary is what fills a row, so
  *     no business rule is restated here;

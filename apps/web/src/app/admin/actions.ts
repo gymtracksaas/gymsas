@@ -6,7 +6,6 @@ import { redirect } from "next/navigation";
 import {
   activateAdminOrganization,
   adminApiErrorMessage,
-  createAdminOrganization,
   createAdminSite,
   isAdminSessionFailure,
   issueOwnerInvitation,
@@ -15,10 +14,17 @@ import {
   updateAdminOrganization,
   updateAdminSite,
 } from "@/lib/api/admin";
+import { organizationDetailHref } from "./organizations/_components/organization-directory.ts";
 import type { AdminActionState } from "./action-state";
 
 /**
  * Admin Lite mutations (GYM-32).
+ *
+ * These are the organization-workspace mutations, and they have exactly one
+ * consumer: the forms in `admin-forms.tsx`, which the organization detail page
+ * renders. Creating an organization is not here — it is owned by the create
+ * route next to its own form (`organizations/_actions/create-organization.ts`),
+ * so there is one action and one form per flow.
  *
  * Every action re-resolves the verified request auth through the transport
  * adapter, which in turn applies the API's `SupabaseJwtGuard` +
@@ -40,13 +46,9 @@ function optionalField(formData: FormData, name: string): string | undefined {
   return value.length > 0 ? value : undefined;
 }
 
-function organizationHref(organizationId: string): string {
-  return `/admin/organizations/${encodeURIComponent(organizationId)}`;
-}
-
 function refreshOrganization(organizationId: string): void {
   revalidatePath("/admin/organizations");
-  revalidatePath(organizationHref(organizationId));
+  revalidatePath(organizationDetailHref(organizationId));
 }
 
 /**
@@ -56,29 +58,6 @@ function refreshOrganization(organizationId: string): void {
  */
 function redirectOnSessionFailure(error: unknown): void {
   if (isAdminSessionFailure(error)) redirect("/login");
-}
-
-export async function createOrganizationAction(
-  _previousState: AdminActionState,
-  formData: FormData,
-): Promise<AdminActionState> {
-  let organizationId: string;
-  try {
-    const organization = await createAdminOrganization({
-      name: field(formData, "name"),
-      slug: field(formData, "slug"),
-      phone: optionalField(formData, "phone"),
-      email: optionalField(formData, "email"),
-      timezone: optionalField(formData, "timezone"),
-    });
-    organizationId = organization.id;
-  } catch (error) {
-    redirectOnSessionFailure(error);
-    return { error: adminApiErrorMessage(error), issuedInvitation: null };
-  }
-
-  revalidatePath("/admin/organizations");
-  redirect(organizationHref(organizationId));
 }
 
 export async function updateOrganizationAction(
@@ -100,7 +79,7 @@ export async function updateOrganizationAction(
   }
 
   refreshOrganization(organizationId);
-  redirect(organizationHref(organizationId));
+  redirect(organizationDetailHref(organizationId));
 }
 
 export async function createSiteAction(
@@ -120,7 +99,7 @@ export async function createSiteAction(
   }
 
   refreshOrganization(organizationId);
-  redirect(organizationHref(organizationId));
+  redirect(organizationDetailHref(organizationId));
 }
 
 export async function updateSiteAction(
@@ -140,7 +119,7 @@ export async function updateSiteAction(
   }
 
   refreshOrganization(organizationId);
-  redirect(organizationHref(organizationId));
+  redirect(organizationDetailHref(organizationId));
 }
 
 export async function setOrganizationLifecycleAction(
@@ -166,7 +145,7 @@ export async function setOrganizationLifecycleAction(
   }
 
   refreshOrganization(organizationId);
-  redirect(organizationHref(organizationId));
+  redirect(organizationDetailHref(organizationId));
 }
 
 /**
@@ -220,5 +199,5 @@ export async function revokeOwnerInvitationAction(
   }
 
   refreshOrganization(organizationId);
-  redirect(organizationHref(organizationId));
+  redirect(organizationDetailHref(organizationId));
 }

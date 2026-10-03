@@ -1,7 +1,18 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 
 import { loadOrganizationDirectory } from "./_components/organization-directory-load.ts";
 import { OrganizationDirectory } from "./_components/organization-directory-table";
+
+/**
+ * Relative title, so the Admin layout's template supplies the
+ * `· Platform Admin` suffix. The detail page deliberately has no title of its
+ * own: the organization name is data, not a constant, and naming it would mean
+ * resolving the workspace twice.
+ */
+export const metadata: Metadata = {
+  title: "Organizations",
+};
 
 /**
  * Organization list (GYM-32).

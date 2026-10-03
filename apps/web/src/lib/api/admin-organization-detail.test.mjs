@@ -3,12 +3,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import {
-  ADMIN_BADGE_CLASS,
-  badgeToneClassName,
-  lifecycleStatusTone,
-  readinessBadge,
-} from "../../app/admin/organizations/[organizationId]/_components/badge-tone.ts";
-import {
   WORKSPACE_SECTIONS,
   WORKSPACE_SECTION_LIST,
   workspaceSectionHref,
@@ -59,83 +53,26 @@ const FORMS = stripComments(
   readFileSync(new URL("../../app/admin/admin-forms.tsx", import.meta.url), "utf8"),
 );
 
+/**
+ * The segment-wide badge vocabulary, comment-stripped. It lives outside this
+ * route now, because both Admin surfaces render it; `admin-badge.test.mjs` next
+ * to it holds its behaviour.
+ */
+function sharedBadge() {
+  return stripComments(
+    readFileSync(new URL("../../app/admin/_components/admin-badge-tone.ts", import.meta.url), "utf8"),
+  );
+}
+
 // ---------------------------------------------------------------------------
 // G2 — lifecycle status badge
+//
+// The badge itself is the segment-wide one and is guarded where it lives, in
+// `app/admin/_components/admin-badge.test.mjs`: its vocabulary, its tones and its
+// accessibility properties. What is asserted here is that this page consumes it
+// rather than keeping a private copy — which is exactly how the list and the
+// page came to render the same status differently.
 // ---------------------------------------------------------------------------
-
-test("the lifecycle badge renders a distinct tone and a text label for all three states", () => {
-  const tones = {
-    provisioning: lifecycleStatusTone("provisioning"),
-    active: lifecycleStatusTone("active"),
-    suspended: lifecycleStatusTone("suspended"),
-  };
-
-  assert.deepEqual(tones, {
-    provisioning: "caution",
-    active: "positive",
-    suspended: "critical",
-  });
-
-  // Every state must be distinguishable without color perception: three distinct
-  // tones, each rendered next to its own status word (asserted below).
-  const classes = new Set(Object.values(tones).map(badgeToneClassName));
-  assert.equal(classes.size, 3, "each lifecycle tone needs its own visual");
-  for (const className of classes) {
-    assert.match(className, /^bg-\S+ text-\S+$/);
-  }
-  assert.match(ADMIN_BADGE_CLASS, /rounded-full/);
-
-  // A tone carries no words of its own, so nothing can render a badge that is
-  // only a color.
-  assert.equal(
-    Object.values(tones).some((tone) => /\s/.test(tone)),
-    false,
-    "a tone is not text; the label must come from somewhere",
-  );
-});
-
-test("the lifecycle badge label is the canonical status word, never a color-only cue", () => {
-  const badge = code("_components/admin-badge.tsx");
-
-  // The status word comes from the canonical formatter, for all three states,
-  // and is rendered as the badge's children rather than a CSS-only signal.
-  assert.match(
-    badge,
-    /formatAdminLifecycleStatus[\s\S]*?from "@\/lib\/api\/admin"/,
-  );
-  assert.match(badge, /<AdminBadge tone=\{lifecycleStatusTone\(status\)\}>/);
-  assert.match(badge, /\{formatAdminLifecycleStatus\(status\)\}/);
-  assert.match(badge, /<span className=\{`\$\{ADMIN_BADGE_CLASS\}/);
-
-  // The canonical label for each state, for the record.
-  for (const status of ["provisioning", "active", "suspended"]) {
-    assert.equal(
-      status.charAt(0).toUpperCase() + status.slice(1),
-      status === "provisioning"
-        ? "Provisioning"
-        : status === "active"
-          ? "Active"
-          : "Suspended",
-    );
-  }
-});
-
-test("the readiness badge keeps the same visual language as the lifecycle badge", () => {
-  assert.deepEqual(readinessBadge(true), { tone: "positive", label: "Ready" });
-  assert.deepEqual(readinessBadge(false), { tone: "caution", label: "Needs setup" });
-  assert.equal(
-    badgeToneClassName(readinessBadge(true).tone),
-    badgeToneClassName(lifecycleStatusTone("active")),
-    "a passing readiness badge and a passing status badge must look the same",
-  );
-  // Both badge components render through the same shape.
-  const badge = code("_components/admin-badge.tsx");
-  assert.equal(
-    (badge.match(/<AdminBadge /g) ?? []).length,
-    2,
-    "both badges must go through the one shared shape",
-  );
-});
 
 test("the page renders the lifecycle status through the shared badge, not bare text", () => {
   const page = code("page.tsx");
@@ -147,6 +84,45 @@ test("the page renders the lifecycle status through the shared badge, not bare t
     /formatAdminLifecycleStatus/.test(page),
     false,
     "the page must delegate the status wording to the badge, not print it inline",
+  );
+});
+
+test("the page keeps no private badge copy, and imports the segment's one", () => {
+  const page = readSource("page.tsx");
+
+  assert.match(
+    page,
+    /from "\.\.\/\.\.\/_components\/admin-badge"/,
+    "the detail route must draw the badge the Admin segment shares",
+  );
+  for (const forbidden of [
+    "ADMIN_BADGE_CLASS",
+    "badgeToneClassName",
+    "lifecycleStatusTone",
+    "readinessBadge",
+    "rounded-full",
+    "bg-emerald-950",
+    "bg-amber-950",
+    "bg-rose-950",
+  ]) {
+    assert.equal(
+      page.includes(forbidden),
+      false,
+      `the detail route must not carry its own badge vocabulary (${forbidden})`,
+    );
+  }
+});
+
+test("the page passes the API's own status through, without re-widening it", () => {
+  const page = code("page.tsx");
+
+  // The status is already `OrganizationStatus` on the API contract, so a cast
+  // here would hide a contract change instead of surfacing it.
+  assert.match(page, /const status = organization\.status;/);
+  assert.equal(
+    /organization\.status as/.test(page),
+    false,
+    "the page must not assert a type the API already guarantees",
   );
 });
 
@@ -379,7 +355,7 @@ test("replacing an invitation states the consequence before the user commits", (
 
 test("the one-time link stays a client-side fragment: no query token in the Admin UI", () => {
   const page = code("page.tsx");
-  const badge = code("_components/badge-tone.ts");
+  const badge = sharedBadge();
   const nav = code("_components/section-nav.tsx");
   const sections = code("_components/workspace-sections.ts");
 
