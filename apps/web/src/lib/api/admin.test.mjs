@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import {
   ADMIN_ORGANIZATIONS_PATH,
+  ADMIN_OVERVIEW_MAX_INFLIGHT_REQUESTS,
   AdminApiError,
   AdminContractError,
   activateAdminOrganization,
@@ -599,6 +600,221 @@ test("one organization's detail failure degrades only its own row", async () => 
     assert.equal(state.overviews[0].readiness, null);
     assert.equal(state.overviews[0].sites.length, 1);
     assert.ok(state.overviews[0].partialFailureMessage);
+  });
+});
+
+// ===========================================================================
+// DEV pool exhaustion regression (EMAXCONNSESSION)
+//
+// Hosted DEV failed with HTTP 500 on /v1/me/context and the Admin routes:
+//
+//   PostgresError: (EMAXCONNSESSION) max clients reached in session mode
+//   max clients are limited to pool_size: 15
+//
+// The Admin overview used to run 5 organizations at a time and, inside each
+// worker, three concurrent detail requests. One page load could therefore emit 15
+// simultaneous API requests, which on their own was enough to consume the whole
+// 15-session pool. These tests pin the real in-flight bound.
+// ===========================================================================
+
+/**
+ * Counts concurrent in-flight fetches and releases them only when every request
+ * that is currently waiting has arrived.
+ *
+ * This is deterministic rather than timing-based: a request parks until the
+ * gate is opened, so a test never depends on wall-clock delays or a race between
+ * an artificial sleep and the scheduler. If the implementation ever widens the
+ * fan-out, the extra requests still park at the same gate and the observed peak
+ * is genuinely larger - there is no way for a slower implementation to hide.
+ */
+function concurrencyRecorder(routes) {
+  const calls = [];
+  let inFlight = 0;
+  let peak = 0;
+  let waiting = 0;
+  let release = () => {};
+
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+
+  const fetcher = async (url, init) => {
+    calls.push({ url, init });
+    inFlight += 1;
+    peak = Math.max(peak, inFlight);
+    waiting += 1;
+    // Wait until the fan-out has settled before replying, so every request this
+    // implementation issues is observed as simultaneously in flight.
+    if (waiting > 0) await gate;
+
+    inFlight -= 1;
+    waiting -= 1;
+    const route = routes[url];
+    if (!route) throw new Error(`unexpected outbound call: ${url}`);
+    return typeof route === "function" ? route(init) : route;
+  };
+
+  return {
+    calls,
+    fetcher,
+    /** Lets every parked request proceed at once. */
+    open: () => release(),
+    peak: () => peak,
+  };
+}
+
+test("loadAdminOrganizationOverviews issues at most this many concurrent detail requests", async () => {
+  await withEnv(API_ENV, async () => {
+    // Enough organizations that the old concurrency=5 plus inner Promise.all
+    // would have produced 15 simultaneous requests; the bound is now 2.
+    const many = Array.from({ length: 12 }, (_, index) => ({
+      ...ORGANIZATION,
+      id: `org-${index + 1}`,
+      slug: `gym-${index + 1}`,
+    }));
+
+    const routes = { [`https://api.example.test${ADMIN_ORGANIZATIONS_PATH}`]: json(many) };
+    for (const organization of many) {
+      const base = `https://api.example.test${adminOrganizationPath(organization.id)}`;
+      routes[`${base}/sites`] = json([SITE]);
+      routes[`${base}/readiness`] = json(READY);
+      routes[`${base}/owner-invitations`] = json([]);
+    }
+
+    const recorder = concurrencyRecorder(routes);
+    const pending = loadAdminOrganizationOverviews({
+      fetcher: recorder.fetcher,
+      resolveAuth: async () => authenticated,
+    });
+
+    // Let the composer start, then release the parked requests.
+    await new Promise((resolve) => setImmediate(resolve));
+    recorder.open();
+
+    const state = await pending;
+    assert.equal(state.kind, "loaded");
+    assert.equal(state.overviews.length, 12, "every organization is still hydrated");
+
+    // The load is complete and correct...
+    assert.equal(state.overviews[0].sites.length, 1);
+    assert.equal(state.overviews[0].readiness.ready, true);
+    // ...but it never held more than the documented bound in flight. The list
+    // request itself is counted too, so the detail bound is peak - 1.
+    const detailRequests = recorder.calls.filter(
+      ({ url }) => url !== `https://api.example.test${ADMIN_ORGANIZATIONS_PATH}`,
+    );
+    assert.equal(
+      detailRequests.length,
+      12 * 3,
+      "every detail request is still issued; nothing is skipped to save connections",
+    );
+    assert.ok(
+      recorder.peak() <= ADMIN_OVERVIEW_MAX_INFLIGHT_REQUESTS + 1,
+      `one overview load held ${recorder.peak()} requests in flight, above the bound of ` +
+        `${ADMIN_OVERVIEW_MAX_INFLIGHT_REQUESTS} detail requests (+1 for the list request)`,
+    );
+  });
+});
+
+test("a single overview load cannot be widened back to 5 organizations x 3 requests", async () => {
+  await withEnv(API_ENV, async () => {
+    // A tighter, explicit statement of the incident: with concurrency 5 and an
+    // inner Promise.all the peak would be 16 (1 list + 15 detail). This asserts
+    // the observed peak directly against the number that caused the outage.
+    const many = Array.from({ length: 8 }, (_, index) => ({
+      ...ORGANIZATION,
+      id: `burst-org-${index + 1}`,
+      slug: `burst-${index + 1}`,
+    }));
+
+    const routes = {
+      [`https://api.example.test${ADMIN_ORGANIZATIONS_PATH}`]: json(many),
+    };
+    for (const organization of many) {
+      const base = `https://api.example.test${adminOrganizationPath(organization.id)}`;
+      routes[`${base}/sites`] = json([]);
+      routes[`${base}/readiness`] = json(NOT_READY);
+      routes[`${base}/owner-invitations`] = json([]);
+    }
+
+    const recorder = concurrencyRecorder(routes);
+    const pending = loadAdminOrganizationOverviews({
+      fetcher: recorder.fetcher,
+      resolveAuth: async () => authenticated,
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    recorder.open();
+    await pending;
+
+    assert.ok(
+      recorder.peak() < 15,
+      `peak ${recorder.peak()} is still capable of exhausting the 15-session pool`,
+    );
+    assert.ok(
+      recorder.peak() <= 3,
+      `peak in-flight was ${recorder.peak()}; the overview must stay bounded to 2 detail requests`,
+    );
+  });
+});
+
+test("a whole-directory failure stays unavailable rather than becoming empty data", async () => {
+  await withEnv(API_ENV, async () => {
+    const { fetcher } = recorder({
+      [`https://api.example.test${ADMIN_ORGANIZATIONS_PATH}`]: json(
+        { message: "max clients reached in session mode" },
+        500,
+      ),
+    });
+    const state = await loadAdminOrganizationOverviews({
+      fetcher,
+      resolveAuth: async () => authenticated,
+    });
+    // A pool exhaustion must stay a visible failure. Swallowing it into an empty
+    // organization list is exactly the "hide the error" outcome this fix must not
+    // produce.
+    assert.equal(state.kind, "unavailable");
+    assert.equal("overviews" in state, false);
+  });
+});
+
+test("sequential subrequests still isolate a failure to its own row", async () => {
+  await withEnv(API_ENV, async () => {
+    const healthy = { ...ORGANIZATION, id: "healthy-org", slug: "healthy" };
+    const broken = { ...ORGANIZATION, id: "broken-org", slug: "broken" };
+    const healthyBase = `https://api.example.test${adminOrganizationPath(healthy.id)}`;
+    const brokenBase = `https://api.example.test${adminOrganizationPath(broken.id)}`;
+
+    const { fetcher } = recorder({
+      [`https://api.example.test${ADMIN_ORGANIZATIONS_PATH}`]: json([broken, healthy]),
+      // The broken row fails its *sites* call; the sequential composer must carry
+      // on to readiness and invitations rather than abandoning the row.
+      [`${brokenBase}/sites`]: json({ message: "boom" }, 500),
+      [`${brokenBase}/readiness`]: json(NOT_READY),
+      [`${brokenBase}/owner-invitations`]: json([INVITATION]),
+      [`${healthyBase}/sites`]: json([SITE]),
+      [`${healthyBase}/readiness`]: json(READY),
+      [`${healthyBase}/owner-invitations`]: json([]),
+    });
+
+    const state = await loadAdminOrganizationOverviews({
+      fetcher,
+      resolveAuth: async () => authenticated,
+    });
+    assert.equal(state.kind, "loaded");
+    assert.equal(state.overviews.length, 2);
+
+    const [failedRow, healthyRow] = state.overviews;
+    assert.equal(failedRow.organization.id, broken.id);
+    assert.equal(failedRow.sites, null, "the failed field is null, not fake data");
+    assert.ok(failedRow.partialFailureMessage, "the row reports its partial failure");
+    // Sequential loading must not stop the row after the first failure.
+    assert.equal(failedRow.readiness.ready, false, "readiness still loaded after sites failed");
+    assert.equal(failedRow.invitations.length, 1, "invitations still loaded after sites failed");
+
+    assert.equal(healthyRow.organization.id, healthy.id);
+    assert.equal(healthyRow.sites.length, 1);
+    assert.equal(healthyRow.readiness.ready, true);
+    assert.equal(healthyRow.partialFailureMessage, null, "a healthy row is unaffected");
   });
 });
 
