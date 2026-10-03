@@ -477,3 +477,84 @@ test("the form repeats the two rules an Admin most often gets wrong", () => {
   assert.match(form, /Currency is set by Gymtrack/);
   assert.match(form, /provisioning/);
 });
+
+// The slug suggestion trims a leading and a trailing hyphen with two anchored
+// single-character replaces. `/^-+|-+$/` would be a two-alternative pattern
+// whose failure path can be super-linear (Sonar typescript:S8786). These cases
+// pin the observable behaviour so the cheaper form cannot drift from it.
+test("slugifyOrganizationName trims edge hyphens and never leaks punctuation", () => {
+  assert.equal(slugifyOrganizationName("  ---Atlas Gym---"), "atlas-gym", "leading and trailing");
+  assert.equal(slugifyOrganizationName("Atlas Gym!!!"), "atlas-gym", "trailing punctuation");
+  assert.equal(slugifyOrganizationName("A---t---l---a---s"), "a-t-l-a-s", "repeated punctuation");
+  assert.equal(slugifyOrganizationName("---///---"), "", "punctuation only yields an empty slug");
+  assert.equal(slugifyOrganizationName(""), "", "an empty name yields an empty slug");
+  assert.equal(slugifyOrganizationName("Gym 24 Seven"), "gym-24-seven", "digits are kept");
+  assert.equal(slugifyOrganizationName("Café Münchén"), "cafe-munchen", "accents are folded");
+  assert.equal(slugifyOrganizationName("atlas-gym"), "atlas-gym", "an existing slug is unchanged");
+});
+
+test("every suggested slug satisfies the API slug shape, at any input", () => {
+  const names = [
+    "  ---Atlas Gym---",
+    "Atlas Gym!!!",
+    "A---t---l---a---s",
+    "---///---",
+    "",
+    "Gym 24 Seven",
+    "Café Münchén Straße",
+    "  leading and trailing  ",
+    "Atlas Gym Downtown ".repeat(12),
+    // Long enough that the 100-character cut lands on a hyphen, which is why the
+    // trailing trim has to survive truncation.
+    "abcdefghij-klmnopqrst-uvwxyz-0123456789-abcdefghij-klmnopqrst-uvwxyz",
+    "中文 Gym 24",
+    "a",
+    "7",
+  ];
+
+  for (const name of names) {
+    const slug = slugifyOrganizationName(name);
+    // An empty suggestion is the documented outcome for a name with no usable
+    // characters; it is reported by the "Slug is required" field error, and the
+    // API slug contract is only about the shape of a *present* slug.
+    if (slug.length === 0) continue;
+    assert.equal(
+      CREATE_ORGANIZATION_SLUG_SHAPE.test(slug),
+      true,
+      `"${name}" produced "${slug}", which the Admin API would reject`,
+    );
+    assert.equal(slug.startsWith("-"), false, `"${name}" leaked a leading hyphen`);
+    assert.equal(slug.endsWith("-"), false, `"${name}" leaked a trailing hyphen`);
+    assert.ok(
+      slug.length <= CREATE_ORGANIZATION_SLUG_MAX_LENGTH,
+      `"${name}" produced a ${slug.length}-character slug`,
+    );
+  }
+});
+
+test("the suggestion never depends on a two-alternative edge pattern", () => {
+  const source = stripComments(readSource("create-organization-fields.ts"));
+
+  // Guards the Sonar finding from coming back through a refactor: the edge trim
+  // must stay single-character anchored replaces. Scan only the regex literals
+  // that actually execute. `stripComments` removes block comments but preserves
+  // the `//` inside a regex literal, so a naive text scan would also match the
+  // explanatory prose.
+  const patterns = [
+    ...source.matchAll(/\/(?:[^/\\\n]|\\.)+\/[gimsuy]*/g),
+  ].map((match) => match[0]);
+
+  assert.ok(patterns.length > 0, "the module must still contain regex literals");
+  // Match the *literal* offending shape: a `+` quantifier immediately after the
+  // hyphen inside the anchors. A looser /\^\-+/ would also match the correct
+  // `/^-/` pattern, because `\-+` is itself "zero or more hyphens".
+  assert.equal(
+    patterns.some((pattern) => /\^-\+|-(\+)\$/.test(pattern)),
+    false,
+    `a super-linear edge pattern is back: ${patterns.join(" ")}`,
+  );
+  assert.ok(patterns.includes("/^-/"), "missing the anchored leading-hyphen trim");
+  assert.ok(patterns.includes("/-$/"), "missing the anchored trailing-hyphen trim");
+  // The run-collapsing replace is what makes a single-character trim sufficient.
+  assert.ok(patterns.includes("/[^a-z0-9]+/g"), "missing the run-collapsing replace");
+});

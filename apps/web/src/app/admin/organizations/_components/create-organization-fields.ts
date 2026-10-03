@@ -199,8 +199,15 @@ export function slugifyOrganizationName(value: string): string {
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
+    // The `+` above already collapses every run of invalid characters to a single
+    // hyphen, so at most ONE hyphen can remain at each end. Trimming exactly one
+    // keeps this linear: `/^-+|-+$/` is a two-alternative pattern whose failure
+    // path can be super-linear (Sonar typescript:S8786).
+    .replace(/^-/, "")
+    .replace(/-$/, "")
     .slice(0, CREATE_ORGANIZATION_SLUG_MAX_LENGTH)
+    // Truncation can still land on a hyphen, which the length cut above can
+    // expose at the end. Still a single optional hyphen, for the same reason.
     .replace(/-$/, "");
 }
 

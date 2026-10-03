@@ -143,16 +143,20 @@ const INVITATION = {
 };
 
 const TOKEN = "kZ7Yq3nVx0LpA9rTbWm2cHdF5jNs8QgR1uEeI4oPlZ6";
-assert.ok(
-  TOKEN.length === 43,
-  `the fixture must match the documented 43-character base64url shape, got ${TOKEN.length}`,
-);
 
 const ORG_PATH = "/v1/admin/organizations/org-1";
 
 // ===========================================================================
 // Transport
 // ===========================================================================
+
+test("the invitation token fixture matches the real GYM-27 base64url length", () => {
+  assert.equal(
+    TOKEN.length,
+    43,
+    `the fixture must match the documented 43-character base64url shape, got ${TOKEN.length}`,
+  );
+});
 
 test("the transport sends a Bearer token, the server-only bypass, and no-store", async () => {
   await withEnv(API_ENV, async () => {

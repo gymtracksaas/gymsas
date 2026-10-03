@@ -224,18 +224,22 @@ function OrganizationTable({ rows }: { rows: readonly OrganizationDirectoryRow[]
         Setup and the per-row "Manage" link are to the right of it and need a
         sideways scroll.
 
-        `tabIndex={0}` makes that scroll reachable without tabbing through every
-        link in every row first: without it this container is not a tab stop at
-        all, so a keyboard user has no way to scroll the region itself and can
-        only discover the off-screen columns by tabbing onto them one by one.
         `role="region"` plus a label gives assistive technology a named place to
         jump to, and says out loud that the table is wider than the screen.
+
+        The container is deliberately NOT a tab stop. `tabIndex={0}` on a
+        non-interactive `div` adds a focus stop that does nothing on activation
+        and is reported as a non-compliant interactive element (Sonar
+        typescript:S6845). Horizontal reachability does not need it: every row
+        already exposes real `next/link` anchors, and browsers scroll a focused
+        descendant into view, so tabbing onto a row link reveals the columns to
+        its left. The links are the keyboard affordance; a fake one here would
+        only add a dead stop.
       */}
       <div
         aria-label={DIRECTORY_TABLE_REGION_LABEL}
         className="overflow-x-auto"
         role="region"
-        tabIndex={0}
       >
         <table className="w-full min-w-[980px] text-left text-sm">
           <caption className="sr-only">
