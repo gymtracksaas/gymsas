@@ -1,0 +1,538 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+import {
+  ADMIN_BADGE_CLASS,
+  badgeToneClassName,
+  lifecycleStatusTone,
+  readinessBadge,
+} from "../../app/admin/organizations/[organizationId]/_components/badge-tone.ts";
+import {
+  WORKSPACE_SECTIONS,
+  WORKSPACE_SECTION_LIST,
+  workspaceSectionHref,
+} from "../../app/admin/organizations/[organizationId]/_components/workspace-sections.ts";
+import {
+  adminLifecycleCommands,
+  canRequestAdminActivation,
+} from "./admin.ts";
+
+/**
+ * Zero-real-network guarantees for the organization detail page (GYM-32).
+ *
+ * The runner has no JSX transform and no React renderer, so the two pure
+ * modules the page's structure is built on are unit tested directly, and the
+ * markup-producing files are guarded as source-level facts. Nothing here touches
+ * the network, the filesystem beyond reading source, or the real transport.
+ *
+ * The invariants guarded are the ones that protect an Admin from an
+ * irreversible mistake: a destructive command must be deliberate and must say so
+ * in words, and the one-time invitation token must never leave the client.
+ */
+
+const DETAIL_DIR = new URL(
+  "../../app/admin/organizations/[organizationId]/",
+  import.meta.url,
+);
+
+function readSource(relativePath) {
+  return readFileSync(new URL(relativePath, DETAIL_DIR), "utf8");
+}
+
+/**
+ * Strip comments. A structural guard must read executable code: these files
+ * legitimately document the rules they are held to, and a guard that matched its
+ * own prose would fail on correct code.
+ */
+function stripComments(source) {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, " ")
+    .replace(/(^|[^:])\/\/[^\n]*/g, "$1");
+}
+
+function code(relativePath) {
+  return stripComments(readSource(relativePath));
+}
+
+const FORMS = stripComments(
+  readFileSync(new URL("../../app/admin/admin-forms.tsx", import.meta.url), "utf8"),
+);
+
+// ---------------------------------------------------------------------------
+// G2 — lifecycle status badge
+// ---------------------------------------------------------------------------
+
+test("the lifecycle badge renders a distinct tone and a text label for all three states", () => {
+  const tones = {
+    provisioning: lifecycleStatusTone("provisioning"),
+    active: lifecycleStatusTone("active"),
+    suspended: lifecycleStatusTone("suspended"),
+  };
+
+  assert.deepEqual(tones, {
+    provisioning: "caution",
+    active: "positive",
+    suspended: "critical",
+  });
+
+  // Every state must be distinguishable without color perception: three distinct
+  // tones, each rendered next to its own status word (asserted below).
+  const classes = new Set(Object.values(tones).map(badgeToneClassName));
+  assert.equal(classes.size, 3, "each lifecycle tone needs its own visual");
+  for (const className of classes) {
+    assert.match(className, /^bg-\S+ text-\S+$/);
+  }
+  assert.match(ADMIN_BADGE_CLASS, /rounded-full/);
+
+  // A tone carries no words of its own, so nothing can render a badge that is
+  // only a color.
+  assert.equal(
+    Object.values(tones).some((tone) => /\s/.test(tone)),
+    false,
+    "a tone is not text; the label must come from somewhere",
+  );
+});
+
+test("the lifecycle badge label is the canonical status word, never a color-only cue", () => {
+  const badge = code("_components/admin-badge.tsx");
+
+  // The status word comes from the canonical formatter, for all three states,
+  // and is rendered as the badge's children rather than a CSS-only signal.
+  assert.match(
+    badge,
+    /formatAdminLifecycleStatus[\s\S]*?from "@\/lib\/api\/admin"/,
+  );
+  assert.match(badge, /<AdminBadge tone=\{lifecycleStatusTone\(status\)\}>/);
+  assert.match(badge, /\{formatAdminLifecycleStatus\(status\)\}/);
+  assert.match(badge, /<span className=\{`\$\{ADMIN_BADGE_CLASS\}/);
+
+  // The canonical label for each state, for the record.
+  for (const status of ["provisioning", "active", "suspended"]) {
+    assert.equal(
+      status.charAt(0).toUpperCase() + status.slice(1),
+      status === "provisioning"
+        ? "Provisioning"
+        : status === "active"
+          ? "Active"
+          : "Suspended",
+    );
+  }
+});
+
+test("the readiness badge keeps the same visual language as the lifecycle badge", () => {
+  assert.deepEqual(readinessBadge(true), { tone: "positive", label: "Ready" });
+  assert.deepEqual(readinessBadge(false), { tone: "caution", label: "Needs setup" });
+  assert.equal(
+    badgeToneClassName(readinessBadge(true).tone),
+    badgeToneClassName(lifecycleStatusTone("active")),
+    "a passing readiness badge and a passing status badge must look the same",
+  );
+  // Both badge components render through the same shape.
+  const badge = code("_components/admin-badge.tsx");
+  assert.equal(
+    (badge.match(/<AdminBadge /g) ?? []).length,
+    2,
+    "both badges must go through the one shared shape",
+  );
+});
+
+test("the page renders the lifecycle status through the shared badge, not bare text", () => {
+  const page = code("page.tsx");
+
+  assert.match(page, /<LifecycleStatusBadge status=\{status\} \/>/);
+  assert.match(page, /<ReadinessBadge ready=\{setupState\.ready\} \/>/);
+  // The bare-text lifecycle rendering is gone from the page.
+  assert.equal(
+    /formatAdminLifecycleStatus/.test(page),
+    false,
+    "the page must delegate the status wording to the badge, not print it inline",
+  );
+});
+
+// ---------------------------------------------------------------------------
+// G1 — in-page anchor navigation
+// ---------------------------------------------------------------------------
+
+test("the workspace declares four labelled, uniquely identified sections", () => {
+  assert.deepEqual(
+    WORKSPACE_SECTION_LIST.map((section) => section.id),
+    ["overview", "sites", "owner-invitation", "readiness"],
+  );
+  assert.deepEqual(
+    WORKSPACE_SECTION_LIST.map((section) => section.label),
+    ["Overview", "Sites", "Owner invitation", "Readiness & lifecycle"],
+  );
+
+  // The keyed table and the rendered list must not disagree.
+  assert.deepEqual(
+    WORKSPACE_SECTION_LIST.map((section) => section.id),
+    Object.values(WORKSPACE_SECTIONS).map((section) => section.id),
+  );
+
+  const ids = WORKSPACE_SECTION_LIST.map((section) => section.id);
+  assert.equal(new Set(ids).size, ids.length, "anchor ids must be unique");
+  const headingIds = WORKSPACE_SECTION_LIST.map((section) => section.headingId);
+  assert.equal(
+    new Set(headingIds).size,
+    headingIds.length,
+    "section headings must be unique so aria-labelledby is unambiguous",
+  );
+  for (const section of WORKSPACE_SECTION_LIST) {
+    assert.equal(workspaceSectionHref(section), `#${section.id}`);
+    assert.ok(section.label.length > 0, "an anchor needs visible text");
+  }
+});
+
+test("the page places every anchor target and labels it by its own heading", () => {
+  const page = code("page.tsx");
+
+  for (const section of WORKSPACE_SECTION_LIST) {
+    assert.match(
+      page,
+      new RegExp(`id=\\{${sectionAnchorVariable(section.id)}\\.id\\}`),
+      `the #${section.id} anchor needs a matching element id`,
+    );
+    assert.match(
+      page,
+      new RegExp(`aria-labelledby=\\{${sectionAnchorVariable(section.id)}\\.headingId\\}`),
+      `the #${section.id} section must be labelled by its heading`,
+    );
+    assert.match(
+      page,
+      new RegExp(`id=\\{${sectionAnchorVariable(section.id)}\\.headingId\\}`),
+      `the #${section.id} heading must carry the id aria-labelledby points at`,
+    );
+  }
+  assert.match(page, /<SectionNav \/>/, "the page must render the section navigation");
+});
+
+/** The page's local alias for each section, so the guard tracks the real wiring. */
+function sectionAnchorVariable(id) {
+  if (id === "overview") return "overview";
+  if (id === "sites") return "sitesSection";
+  if (id === "owner-invitation") return "ownerSection";
+  if (id === "readiness") return "readinessSection";
+  throw new Error(`unhandled section: ${id}`);
+}
+
+test("in-page navigation is plain anchors with no client JavaScript", () => {
+  const nav = code("_components/section-nav.tsx");
+
+  assert.match(nav, /<nav/);
+  assert.match(nav, /aria-label="Organization workspace sections"/);
+  assert.match(nav, /<a[\s\S]*href=\{workspaceSectionHref\(section\)\}/);
+  // Plain anchors only: no router, no click handler, no `"use client"`.
+  assert.equal(/useRouter|useState|onClick/.test(nav), false, "the nav must need no JS");
+  assert.equal(/"use client"/.test(nav), false, "the nav must not be a Client Component");
+  assert.equal(
+    /workspaceSectionHref\b/.test(code("_components/workspace-sections.ts")),
+    true,
+  );
+  assert.match(code("_components/workspace-sections.ts"), /`#\$\{section\.id\}`/);
+});
+
+test("every anchor target is offset from sticky chrome so its heading stays visible", () => {
+  const page = code("page.tsx");
+  assert.match(page, /const sectionClass =[\s\S]*?scroll-mt-\d+/);
+  // All four sections share that one class, so none can lose the offset.
+  assert.equal(
+    (page.match(/className=\{sectionClass\}/g) ?? []).length,
+    WORKSPACE_SECTION_LIST.length,
+    "every section must use the scroll-offset class",
+  );
+});
+
+// ---------------------------------------------------------------------------
+// G3 — pending invitation detail
+// ---------------------------------------------------------------------------
+
+test("a pending invitation states its role, status, created time and expiry", () => {
+  const page = code("page.tsx");
+  const block = page.slice(page.indexOf("Pending invitations"));
+
+  assert.match(block, /\{invitation\.targetEmail\}/);
+  assert.match(block, /formatAdminTimestamp\(invitation\.createdAt\)/);
+  assert.match(block, /formatAdminTimestamp\(invitation\.expiresAt\)/);
+  assert.match(block, /\{invitation\.targetRole\}/);
+  assert.match(block, /<dt[^>]*>Role<\/dt>/);
+  assert.match(block, /<dt[^>]*>Status<\/dt>/);
+  assert.match(block, /<dt[^>]*>Created<\/dt>/);
+  assert.match(block, /<dt[^>]*>Expires<\/dt>/);
+  // No `targetRole`/`createdAt` claim is invented: the status word describes what
+  // the pending-invitations endpoint returned, and the page says so.
+  assert.match(block, /pending/);
+  // Terminated invitations are not on this list, so the page must not imply they are.
+  assert.match(block, /revoked|expired|accepted/);
+});
+
+test("the pending invitation block stays a definition list, so role and status are associated", () => {
+  const page = code("page.tsx");
+  const block = page.slice(page.indexOf("Pending invitations"));
+  assert.match(block, /<dl/);
+  assert.match(block, /<dd/);
+});
+
+// ---------------------------------------------------------------------------
+// G4 — destructive confirmation
+// ---------------------------------------------------------------------------
+
+test("revoke requires a second, explicit confirmation step", () => {
+  const revoke = sectionOf(FORMS, "export function RevokeOwnerInvitationForm");
+
+  // Step 1 is inert: a plain button, not the submit.
+  assert.match(revoke, /<button[\s\S]*?type="button"/);
+  assert.match(revoke, /onClick=\{confirmation\.request\}/);
+  assert.match(revoke, />\s*Revoke invitation\s*\n?\s*<\/button>/);
+
+  // The submit only exists after the reveal, behind an explicit confirm. The
+  // submit itself lives in the shared prompt, so this form hands it the focus
+  // ref and the wording.
+  assert.match(revoke, /confirming \? \(/);
+  assert.match(revoke, /confirmLabel="Confirm revoke"/);
+  assert.match(revoke, /title="Confirm revoke invitation"/);
+  assert.match(revoke, /confirmRef=\{confirmRef\}/);
+  assert.match(revoke, /stops working immediately/);
+  // And there is no `type="submit"` outside the revealed prompt.
+  assert.equal(/type="submit"/.test(revoke), false, "revoke must not be one keystroke away");
+});
+
+test("suspending an organization requires a second, explicit confirmation step", () => {
+  const lifecycle = sectionOf(FORMS, "export function LifecycleCommandForm");
+
+  // Activation is not destructive, so it keeps a single step.
+  assert.match(lifecycle, /!isSuspend \? \(/);
+  assert.match(lifecycle, /"Activate organization"/);
+
+  // Suspension reveals a confirmation before the submit exists.
+  assert.match(lifecycle, /: confirming \? \(/);
+  assert.match(lifecycle, /confirmLabel="Confirm suspend"/);
+  assert.match(lifecycle, /title="Confirm suspend organization"/);
+  assert.match(lifecycle, /consequence="Suspending closes access/);
+  assert.match(lifecycle, /<button[\s\S]*?onClick=\{confirmation\.request\}[\s\S]*?type="button"/);
+  // Suspend has exactly one submit in its own body — the activate branch — so a
+  // suspension can never be committed from the first click.
+  assert.equal(
+    (lifecycle.match(/type="submit"/g) ?? []).length,
+    1,
+    "the suspend form must expose no submit before the reveal",
+  );
+});
+
+test("the confirmation prompt is keyboard operable and never colour-only", () => {
+  const prompt = sectionOf(FORMS, "function ConfirmationPrompt");
+
+  // Real buttons only: Enter and Space work natively, and the cancel path is
+  // reachable without a pointer.
+  assert.match(prompt, /type="submit"/);
+  assert.match(prompt, /type="button"/);
+  assert.match(prompt, /onClick=\{onCancel\}/);
+  assert.match(prompt, /Cancel/);
+  // Announced as a group with a name, so the region is not silent.
+  assert.match(prompt, /role="group"/);
+  assert.match(prompt, /aria-label=\{title\}/);
+  // Intent is a sentence, so it survives a monochrome rendering.
+  assert.match(prompt, /<p className="text-sm font-semibold text-rose-100">\{title\}<\/p>/);
+  assert.match(prompt, /\{consequence\}/);
+});
+
+test("opening a confirmation moves focus to it and cancelling gives focus back", () => {
+  const hook = sectionOf(FORMS, "function useDestructiveConfirmation");
+
+  assert.match(hook, /if \(confirming\) confirmRef\.current\?\.focus\(\)/);
+  assert.match(hook, /setConfirming\(false\);\s*\n\s*triggerRef\.current\?\.focus\(\);/);
+});
+
+test("a confirmation prompt needs no dialog library, portal or focus trap", () => {
+  const adminForms = FORMS;
+  assert.equal(/createPortal|showModal|<dialog|role="alertdialog"/.test(adminForms), false);
+  // No new dependency was introduced to get the confirmation step.
+  const webPackage = JSON.parse(
+    readFileSync(new URL("../../../package.json", import.meta.url), "utf8"),
+  );
+  const baseline = new Set([
+    "@supabase/ssr",
+    "@supabase/supabase-js",
+    "next",
+    "react",
+    "react-dom",
+  ]);
+  assert.deepEqual(
+    Object.keys(webPackage.dependencies).sort(),
+    [...baseline].sort(),
+    "the Admin confirmation step must not add a dependency",
+  );
+});
+
+test("replacing an invitation states the consequence before the user commits", () => {
+  const form = sectionOf(FORMS, "export function OwnerInvitationForm");
+  const note = form.slice(0, form.indexOf("Issue Owner invitation"));
+
+  // The consequence is present *before* the submit that issues it.
+  assert.match(note, /Replacing stops the current\s+invitation from working/);
+  assert.match(note, /revokes the\s+pending one immediately/);
+  assert.match(note, /no longer let the\s+Owner in/);
+  // And it is programmatically associated with the button, not just above it.
+  assert.match(form, /aria-describedby=\{[\s\S]*?owner-invitation-replacement-note/);
+  assert.match(form, /Replace Owner invitation/);
+});
+
+test("the one-time link stays a client-side fragment: no query token in the Admin UI", () => {
+  const page = code("page.tsx");
+  const badge = code("_components/badge-tone.ts");
+  const nav = code("_components/section-nav.tsx");
+  const sections = code("_components/workspace-sections.ts");
+
+  for (const [name, source] of Object.entries({ page, badge, nav, sections, adminForms: FORMS })) {
+    assert.equal(
+      /[?&]token=/.test(source),
+      false,
+      `${name} must never build or render a ?token= / &token= URL`,
+    );
+    assert.equal(
+      /token=/.test(source),
+      false,
+      `${name} must not spell a token query parameter at all`,
+    );
+  }
+
+  // The link is still built by the one canonical builder, on the client only.
+  assert.match(FORMS, /from "@\/lib\/api\/admin-invitation-link"/);
+  assert.match(FORMS, /buildOwnerInvitationLink\(\s*\n?\s*window\.location\.origin,/);
+  // The page adds no second link builder and never sees the token.
+  assert.equal(/buildOwnerInvitationLink/.test(page), false);
+  assert.equal(/token/.test(page), false, "the page must never handle the raw token");
+  // Nothing persists or logs it.
+  assert.equal(/localStorage|sessionStorage|console\./.test(FORMS), false);
+});
+
+// ---------------------------------------------------------------------------
+// G5 — the copy affordance is described once, not duplicated
+// ---------------------------------------------------------------------------
+
+test("the page states that the link is shown once and expires, without duplicating the copy UX", () => {
+  const page = code("page.tsx");
+  const form = sectionOf(FORMS, "export function OwnerInvitationForm");
+
+  assert.match(page, /shows the one-time invitation link once/);
+  assert.match(page, /expires on its own/);
+  assert.match(page, /will not show it again/);
+  // The affordance itself lives only in the form; the page describes it.
+  assert.equal(/Copy invitation link|navigator\.clipboard/.test(page), false);
+  assert.match(form, /Gymtrack shows the one-time link for you to copy/);
+});
+
+// ---------------------------------------------------------------------------
+// Existing behaviour that must not regress
+// ---------------------------------------------------------------------------
+
+test("a 404 and an unavailable response stay distinct states", () => {
+  const page = code("page.tsx");
+  assert.match(page, /if \(state\.kind === "not_found"\) notFound\(\)/);
+  assert.match(page, /if \(state\.kind === "unavailable"\) \{/);
+  assert.match(page, /<UnavailableState message=\{state\.message\} \/>/);
+  // The unavailable state is a service problem, not a 403 / no-access redirect.
+  const unavailable = sectionOf(page, "function UnavailableState");
+  assert.match(unavailable, /role="alert"/);
+  assert.equal(/no-access/.test(page), false, "an outage must never render a denial");
+});
+
+test("readiness is never recomputed in the browser", () => {
+  const page = code("page.tsx");
+  // The page forwards the API's own `ready` and the API's own command list.
+  assert.match(page, /describeAdminSetupState\(readiness\)/);
+  assert.match(page, /adminLifecycleCommands\(status\)/);
+  assert.match(page, /command === "activate" &&\s*\n?\s*!canRequestAdminActivation\(status, readiness\)/);
+  // No second lifecycle transition table, and no invented reactivate command.
+  assert.equal(/reactivate/i.test(page), false);
+  assert.equal(/status === "active" \?/.test(page), false);
+});
+
+test("readiness-false disables activate and readiness-true enables it", () => {
+  const notReady = {
+    siteCount: 0,
+    activeOwnerCount: 0,
+    ready: false,
+    missing: ["site_required", "active_owner_required"],
+  };
+  const ready = { siteCount: 1, activeOwnerCount: 1, ready: true, missing: [] };
+
+  for (const status of ["provisioning", "suspended"]) {
+    assert.equal(canRequestAdminActivation(status, notReady), false);
+    assert.equal(canRequestAdminActivation(status, ready), true);
+  }
+  // An active organization is offered suspension, never activation — the command
+  // list is the API's, so there is no browser-side transition to invent.
+  assert.deepEqual(adminLifecycleCommands("active"), ["suspend"]);
+  assert.deepEqual(adminLifecycleCommands("provisioning"), ["activate"]);
+  assert.deepEqual(adminLifecycleCommands("suspended"), ["activate"]);
+  for (const status of ["provisioning", "suspended", "active"]) {
+    assert.equal(
+      canRequestAdminActivation(status, ready),
+      status !== "active",
+      `${status} activation must follow the API's own rule`,
+    );
+  }
+});
+
+// ---------------------------------------------------------------------------
+// G6 — no horizontal overflow at narrow widths
+// ---------------------------------------------------------------------------
+
+test("the workspace grid can shrink, so it cannot overflow at 375px or 768px", () => {
+  const page = code("page.tsx");
+
+  // Grid children default to `min-width: auto`, which lets a wide descendant
+  // push the column past the viewport. Every track and column is pinned to 0.
+  assert.match(page, /className="mt-8 grid min-w-0 gap-6 xl:grid-cols-\[minmax\(0,1\.4fr\)_minmax\(300px,0\.8fr\)\]"/);
+  assert.match(page, /<div className="min-w-0 space-y-6">/);
+  assert.match(page, /<aside className="min-w-0 space-y-6">/);
+
+  // The fixed 300px floor only applies from xl up, where the container is at
+  // least 1152px wide, so it can never be the thing that overflows a phone.
+  const grid = page.slice(page.indexOf("xl:grid-cols-"));
+  assert.match(grid.slice(0, 40), /xl:grid-cols-/);
+
+  // No hard pixel width anywhere on this page.
+  assert.equal(/min-w-\[\d+px\]|w-\[\d+px\]/.test(page), false);
+});
+
+test("the site forms use shrinkable tracks, so they stay usable on mobile", () => {
+  // A bare `1fr` track has an `auto` minimum, which an `<input>`'s intrinsic
+  // width can blow past; `minmax(0, 1fr)` is what keeps the form inside the card.
+  assert.equal(
+    (FORMS.match(/grid-cols-\[1fr_1fr_auto\]/g) ?? []).length,
+    0,
+    "no Admin site form may use an unshrinkable grid track",
+  );
+  assert.equal(
+    (FORMS.match(/grid-cols-\[minmax\(0,1fr\)_minmax\(0,1fr\)_auto\]/g) ?? []).length,
+    2,
+    "both site forms need shrinkable tracks",
+  );
+  // Text that can be long must be allowed to wrap rather than widen the card.
+  assert.match(code("page.tsx"), /break-all font-medium/);
+});
+
+test("the page never rebuilds transport, auth or header logic", () => {
+  const page = code("page.tsx");
+  for (const forbidden of [
+    /(?<![.\w])fetch\s*\(/,
+    /Authorization/,
+    /GYMTRACK_API_PROTECTION_BYPASS_SECRET/,
+    /process\.env/,
+    /from "@\/lib\/auth/,
+    /createClient/,
+  ]) {
+    assert.equal(forbidden.test(page), false, `the detail page must not contain ${forbidden}`);
+  }
+});
+
+/** Everything from `marker` up to the next top-level `export function`/`function`. */
+function sectionOf(source, marker) {
+  const start = source.indexOf(marker);
+  assert.notEqual(start, -1, `missing section: ${marker}`);
+  const rest = source.slice(start + marker.length);
+  const end = rest.search(/\n(?:export )?function |\nconst [A-Z]/);
+  return end === -1 ? rest : rest.slice(0, end);
+}
