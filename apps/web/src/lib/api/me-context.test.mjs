@@ -70,6 +70,7 @@ test("200 owner context is normalized without exposing the bypass value", async 
           id: "org-1",
           name: "Gymtrack DEV Test Gym",
           role: "OWNER",
+          status: "active",
           sites: [{ id: "site-1", name: "Main DEV Site" }],
         }],
       });
@@ -82,6 +83,7 @@ test("200 owner context is normalized without exposing the bypass value", async 
           id: "org-1",
           name: "Gymtrack DEV Test Gym",
           role: "owner",
+          status: "active",
           sites: [{ id: "site-1", name: "Main DEV Site", isActive: true }],
         }],
       },
@@ -92,5 +94,72 @@ test("200 owner context is normalized without exposing the bypass value", async 
     else process.env.NEXT_PUBLIC_API_URL = previousApiUrl;
     if (previousBypass === undefined) delete process.env.GYMTRACK_API_PROTECTION_BYPASS_SECRET;
     else process.env.GYMTRACK_API_PROTECTION_BYPASS_SECRET = previousBypass;
+  }
+});
+
+test("organization lifecycle status is preserved and unknown status is rejected", async () => {
+  const previousApiUrl = process.env.NEXT_PUBLIC_API_URL;
+  process.env.NEXT_PUBLIC_API_URL = "https://api.example.test";
+  try {
+    const result = await getMeContextForAuth(auth, async () =>
+      Response.json({
+        user: { id: "user-1", email: "owner@example.com" },
+        organizations: [{
+          id: "org-1",
+          name: "New Gym",
+          role: "owner",
+          status: "provisioning",
+          sites: [],
+        }],
+      }),
+    );
+    assert.deepEqual(result, {
+      ok: true,
+      context: {
+        user: { id: "user-1", email: "owner@example.com" },
+        organizations: [{
+          id: "org-1",
+          name: "New Gym",
+          role: "owner",
+          status: "provisioning",
+          sites: [],
+        }],
+      },
+    });
+
+    for (const status of ["active", "suspended"]) {
+      const lifecycle = await getMeContextForAuth(auth, async () =>
+        Response.json({
+          user: { id: "user-1", email: "owner@example.com" },
+          organizations: [{
+            id: "org-1",
+            name: "Lifecycle Gym",
+            role: "owner",
+            status,
+            sites: [],
+          }],
+        }),
+      );
+      assert.equal(lifecycle.ok, true);
+      if (lifecycle.ok) assert.equal(lifecycle.context.organizations[0]?.status, status);
+    }
+
+    const unknown = await getMeContextForAuth(auth, async () =>
+      Response.json({
+        user: { id: "user-1", email: "owner@example.com" },
+        organizations: [{
+          id: "org-2",
+          name: "Unknown State",
+          role: "owner",
+          status: "deleting",
+          sites: [],
+        }],
+      }),
+    );
+    assert.equal(unknown.ok, true);
+    if (unknown.ok) assert.deepEqual(unknown.context.organizations, []);
+  } finally {
+    if (previousApiUrl === undefined) delete process.env.NEXT_PUBLIC_API_URL;
+    else process.env.NEXT_PUBLIC_API_URL = previousApiUrl;
   }
 });

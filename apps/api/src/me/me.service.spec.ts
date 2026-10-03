@@ -48,12 +48,14 @@ describe('MeService', () => {
           organization_id: 'org-atlas',
           role: 'owner',
           organization_name: 'Atlas',
+          organization_status: 'active',
         },
         {
           membership_id: 'm-manager',
           organization_id: 'org-rif',
           role: 'manager',
           organization_name: 'Rif',
+          organization_status: 'active',
         },
       ])
       // Owner org sites.
@@ -76,6 +78,7 @@ describe('MeService', () => {
           id: 'org-atlas',
           name: 'Atlas',
           role: 'owner',
+          status: 'active',
           sites: [
             {
               id: 'site-a1',
@@ -93,6 +96,7 @@ describe('MeService', () => {
           id: 'org-rif',
           name: 'Rif',
           role: 'manager',
+          status: 'active',
           sites: [
             { id: 'site-r1', name: 'Rif One', timezone: 'Africa/Casablanca' },
           ],
@@ -111,6 +115,7 @@ describe('MeService', () => {
           organization_id: 'org-rif',
           role: 'manager',
           organization_name: 'Rif',
+          organization_status: 'active',
         },
       ])
       .mockResolvedValueOnce([]);
@@ -119,7 +124,13 @@ describe('MeService', () => {
     await expect(service.getContext({ id: 'user-1' })).resolves.toEqual({
       user: { id: 'user-1' },
       organizations: [
-        { id: 'org-rif', name: 'Rif', role: 'manager', sites: [] },
+        {
+          id: 'org-rif',
+          name: 'Rif',
+          role: 'manager',
+          status: 'active',
+          sites: [],
+        },
       ],
       platformAdmin: false,
     });
@@ -132,6 +143,7 @@ describe('MeService', () => {
         organization_id: 'org-atlas',
         role: 'superadmin',
         organization_name: 'Atlas',
+        organization_status: 'active',
       },
     ]);
     const service = createService(execute);
@@ -155,6 +167,111 @@ describe('MeService', () => {
     expect(text).toContain('revoked_at IS NULL');
     expect(text).toContain('auth_user_id');
     expect(params).toContain('jwt-user-id');
+  });
+
+  it('returns provisioning owner context without operational sites', async () => {
+    const execute = vi.fn().mockResolvedValueOnce([
+      {
+        membership_id: 'm-owner',
+        organization_id: 'org-new',
+        role: 'owner',
+        organization_name: 'New Gym',
+        organization_status: 'provisioning',
+      },
+    ]);
+    const service = createService(execute);
+
+    await expect(service.getContext({ id: 'owner-1' })).resolves.toMatchObject({
+      organizations: [
+        {
+          id: 'org-new',
+          name: 'New Gym',
+          role: 'owner',
+          status: 'provisioning',
+          sites: [],
+        },
+      ],
+    });
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  it('retains limited site read context for suspended owners', async () => {
+    const execute = vi
+      .fn()
+      .mockResolvedValueOnce([
+        {
+          membership_id: 'm-owner',
+          organization_id: 'org-paused',
+          role: 'owner',
+          organization_name: 'Paused Gym',
+          organization_status: 'suspended',
+        },
+      ])
+      .mockResolvedValueOnce([
+        { id: 'site-old', name: 'Old Site', timezone: 'UTC' },
+      ]);
+    const service = createService(execute);
+
+    await expect(service.getContext({ id: 'owner-1' })).resolves.toMatchObject({
+      organizations: [
+        {
+          id: 'org-paused',
+          name: 'Paused Gym',
+          role: 'owner',
+          status: 'suspended',
+          sites: [{ id: 'site-old', name: 'Old Site', timezone: 'UTC' }],
+        },
+      ],
+    });
+    expect(execute).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['provisioning', 'suspended'] as const)(
+    'returns no operational sites to %s managers',
+    async (organization_status) => {
+      const execute = vi.fn().mockResolvedValueOnce([
+        {
+          membership_id: 'm-manager',
+          organization_id: 'org-paused',
+          role: 'manager',
+          organization_name: 'Paused Gym',
+          organization_status,
+        },
+      ]);
+      const service = createService(execute);
+
+      await expect(
+        service.getContext({ id: 'manager-1' }),
+      ).resolves.toMatchObject({
+        organizations: [
+          {
+            id: 'org-paused',
+            role: 'manager',
+            status: organization_status,
+            sites: [],
+          },
+        ],
+      });
+      expect(execute).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('fails closed on an unknown organization status', async () => {
+    const execute = vi.fn().mockResolvedValueOnce([
+      {
+        membership_id: 'm-owner',
+        organization_id: 'org-atlas',
+        role: 'owner',
+        organization_name: 'Atlas',
+        organization_status: 'unknown',
+      },
+    ]);
+    const service = createService(execute);
+
+    expect((await service.getContext({ id: 'owner-1' })).organizations).toEqual(
+      [],
+    );
+    expect(execute).toHaveBeenCalledTimes(1);
   });
 });
 
