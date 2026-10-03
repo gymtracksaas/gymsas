@@ -100,13 +100,14 @@ const LIFECYCLE_BADGES: Readonly<Record<OrganizationStatus, LifecycleBadgeView>>
     tone: "positive",
     label: "Active",
     glyph: "●",
-    description: "Setup is complete and the organization is open for members.",
+    description: "Setup is complete and the organization is ready for normal operation.",
   },
   suspended: {
     tone: "critical",
     label: "Suspended",
     glyph: "■",
-    description: "Access is closed. Data and Owner membership are kept.",
+    description:
+      "Operational access is restricted. Owners retain limited read access.",
   },
 };
 

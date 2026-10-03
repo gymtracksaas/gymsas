@@ -260,8 +260,10 @@ export default async function OrganizationDetailPage({
               ) : null}
               {commands.includes("suspend") ? (
                 <p className="text-xs text-slate-400">
-                  Suspending keeps the organization&apos;s data and Owner
-                  membership; it only closes access.
+                  Suspending restricts operational access. Owners retain
+                  limited read access, while Managers cannot use operational
+                  sites. Gymtrack keeps the organization data and Owner
+                  membership.
                 </p>
               ) : null}
             </div>
@@ -332,9 +334,10 @@ export default async function OrganizationDetailPage({
             ) : null}
             <div className="mt-5 space-y-3 border-t border-slate-800 pt-5">
               <p className="text-sm text-slate-400">
-                Gymtrack shows the one-time invitation link once, immediately
-                after you issue it, and it expires on its own. The link is not
-                emailed and Gymtrack will not show it again — copy it then.
+                Gymtrack shows the invitation link right after you issue it, and
+                it expires on its own. The link is not emailed, and Gymtrack
+                cannot recover the raw link after you leave this page — copy it
+                before you go.
               </p>
               <OwnerInvitationForm
                 organizationId={organization.id}

@@ -11,6 +11,11 @@
  * The active state is not colour-only. It is exposed programmatically as
  * `aria-current="page"` and visibly as a left rule plus a weight and fill change,
  * so it survives a monochrome display and a screen reader alike.
+ *
+ * No `title` attribute: each label ("Organizations", "Create organization") is
+ * self-describing, so a hover tooltip would add a pointer-only channel for
+ * information a keyboard and screen-reader user cannot reach. `destination.description`
+ * stays in the model as the vocabulary of record, not as rendered-only text.
  */
 
 import Link from "next/link";
@@ -50,7 +55,6 @@ export function AdminNavigation() {
               <Link
                 href={destination.href}
                 aria-current={isCurrent ? active.ariaCurrent : undefined}
-                title={destination.description}
                 className={itemClass(isCurrent)}
               >
                 {destination.label}

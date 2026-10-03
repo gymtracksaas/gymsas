@@ -106,10 +106,22 @@ test("the layout redirects only through the shared mapping, never from a literal
   assert.match(model, /case "unavailable":\s*return \{ kind: "unavailable" \}/);
 });
 
-test("the /admin index is a redirect to a page outside /admin", () => {
+test("the /admin index redirects to the distinct child route, not to itself", () => {
   const page = code(read(INDEX_PAGE));
   assert.match(page, /redirect\(ADMIN_LANDING_PATH\)/);
   assert.equal(/</.test(page), false, "/admin must not render a second screen");
+  // The invariant is that the destination is a *different route within the Admin
+  // segment*, so re-entering the index is impossible. It is NOT that the target
+  // sits outside `/admin`: `/admin/organizations` is inside the segment.
+  // Read the constant from source - this file is a source-scanning guard and
+  // deliberately imports no product module.
+  const landing = /export const ADMIN_LANDING_PATH = "([^"]+)"/.exec(code(read(MODEL)))?.[1];
+  assert.equal(landing, "/admin/organizations");
+  assert.notEqual(landing, "/admin", "the index must not redirect to itself");
+  assert.ok(
+    landing.startsWith("/admin/"),
+    "the landing path is a child route of the Admin segment, not an exit from it",
+  );
 });
 
 // ---------------------------------------------------------------------------

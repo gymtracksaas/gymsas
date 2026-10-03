@@ -24,8 +24,10 @@
 import type { AdminAccessDecision } from "../../../lib/api/admin-access.ts";
 
 /**
- * Where `/admin` lands. Deliberately outside `/admin`, so the index redirect
- * cannot redirect to itself and the layout cannot be re-entered in a loop.
+ * Where `/admin` lands. This is a distinct child route *inside* the Admin
+ * segment, not a path outside it. The index redirect therefore targets a
+ * different route than the index itself, so it cannot redirect to itself and
+ * the layout cannot be re-entered in a loop.
  */
 export const ADMIN_LANDING_PATH = "/admin/organizations";
 

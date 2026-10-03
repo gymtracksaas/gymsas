@@ -371,7 +371,17 @@ test("suspending an organization requires a second, explicit confirmation step",
   assert.match(lifecycle, /: confirming \? \(/);
   assert.match(lifecycle, /confirmLabel="Confirm suspend"/);
   assert.match(lifecycle, /title="Confirm suspend organization"/);
-  assert.match(lifecycle, /consequence="Suspending closes access/);
+  // GYM-29 contract wording: suspension restricts *operational* access. Owners
+  // keep limited read context, so "closes access for every member" would
+  // contradict the backend.
+  assert.match(lifecycle, /consequence="Suspending restricts operational access/);
+  assert.match(lifecycle, /Owners retain limited read access/);
+  assert.match(lifecycle, /Managers cannot use operational sites/);
+  assert.equal(
+    /closes access for every member/.test(lifecycle),
+    false,
+    "suspension must not be described as closing access for every member",
+  );
   assert.match(lifecycle, /<button[\s\S]*?onClick=\{confirmation\.request\}[\s\S]*?type="button"/);
   // Suspend has exactly one submit in its own body — the activate branch — so a
   // suspension can never be committed from the first click.
@@ -518,16 +528,45 @@ test("the one-time link stays a client-side fragment: no query token in the Admi
 // G5 — the copy affordance is described once, not duplicated
 // ---------------------------------------------------------------------------
 
-test("the page states that the link is shown once and expires, without duplicating the copy UX", () => {
+test("the page states the link cannot be recovered after leaving, without duplicating the copy UX", () => {
   const page = code("page.tsx");
   const form = sectionOf(FORMS, "export function OwnerInvitationForm");
 
-  assert.match(page, /shows the one-time invitation link once/);
+  assert.match(page, /shows the invitation link right after you issue it/);
   assert.match(page, /expires on its own/);
-  assert.match(page, /will not show it again/);
+  assert.match(page, /cannot recover the raw link after you leave this page/);
+  // The hide/show control is real, so no copy may claim the link is unrecoverable
+  // while the page stays mounted.
+  assert.equal(/will not show it again|not shown again|is shown once/.test(page), false);
+  assert.equal(
+    /will not show it again|not shown again/.test(form),
+    false,
+    "the form supports Show this link again, so it must not deny that",
+  );
   // The affordance itself lives only in the form; the page describes it.
   assert.equal(/Copy invitation link|navigator\.clipboard/.test(page), false);
-  assert.match(form, /Gymtrack shows the one-time link for you to copy/);
+  assert.match(form, /Gymtrack shows the invitation link for you to copy/);
+  // The hide/show affordance lives in the result panel, not the issuing form.
+  const result = sectionOf(FORMS, "function OwnerInvitationResult");
+  assert.match(result, /Show this link again/);
+});
+
+test("the invitation panel never persists or logs the raw token", () => {
+  const result = sectionOf(FORMS, "function OwnerInvitationResult");
+  assert.equal(/localStorage|sessionStorage|indexedDB|document\.cookie/.test(result), false);
+  assert.equal(/console\.(log|warn|error|info|debug)/.test(result), false);
+  // Still a fragment on the browser origin, never a query string.
+  assert.match(
+    result,
+    /buildOwnerInvitationLink\(\s*window\.location\.origin,\s*invitation\.token/,
+  );
+  assert.equal(/[?&]token=/.test(result), false);
+  // The one builder of the link lives in the shared, dependency-free module.
+  const link = readFileSync(
+    new URL("../../lib/api/admin-invitation-link.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(link, /#token=\$\{token\}/);
 });
 
 // ---------------------------------------------------------------------------

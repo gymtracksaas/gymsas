@@ -68,11 +68,7 @@ function AdminWorkspaceHeader() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Link
-            href={SWITCH_WORKSPACE_PATH}
-            title="Leave Platform Admin and open one of your own gym workspaces."
-            className={secondaryControlClass}
-          >
+          <Link href={SWITCH_WORKSPACE_PATH} className={secondaryControlClass}>
             Switch workspace
           </Link>
           <AdminLogoutForm />

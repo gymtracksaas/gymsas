@@ -304,10 +304,16 @@ test("the two Admin sections are the whole section navigation", () => {
 // /admin index
 // ---------------------------------------------------------------------------
 
-test("the /admin landing path leaves /admin, so the index redirect cannot loop", () => {
+test("the /admin landing path is a distinct child route, so the index redirect cannot loop", () => {
   assert.equal(ADMIN_LANDING_PATH, "/admin/organizations");
+  // The real invariant: the index redirects to a *different route* of the same
+  // Admin segment. A trailing-slash or prefix test would pass by accident of the
+  // path shape and would not express why the redirect cannot loop.
   assert.notEqual(ADMIN_LANDING_PATH, "/admin");
-  assert.ok(!ADMIN_LANDING_PATH.endsWith("/admin"));
+  assert.ok(
+    ADMIN_LANDING_PATH.startsWith("/admin/"),
+    "the landing path is a child route, not an exit from the segment",
+  );
   // The landing page is a real page of the segment, so it renders with an active
   // navigation item rather than an empty header.
   assert.equal(resolveActiveAdminDestination(ADMIN_LANDING_PATH)?.id, "organizations");

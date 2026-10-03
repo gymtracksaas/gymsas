@@ -368,7 +368,7 @@ export function LifecycleCommandForm({
           confirmButtonClass={dangerButtonClass}
           confirmLabel="Confirm suspend"
           confirmRef={confirmRef}
-          consequence="Suspending closes access for every member of this organization. Gymtrack keeps the data and the Owner membership, and the organization can only be activated again from provisioning or suspended."
+          consequence="Suspending restricts operational access for this organization. Owners retain limited read access, while Managers cannot use operational sites. Gymtrack keeps the organization data and the Owner membership."
           onCancel={confirmation.cancel}
           pending={pending}
           title="Confirm suspend organization"
@@ -407,7 +407,7 @@ export function RevokeOwnerInvitationForm({
           confirmButtonClass="rounded-lg border border-rose-700 px-3 py-1.5 text-sm font-semibold text-rose-200 transition hover:bg-rose-950 disabled:cursor-wait disabled:opacity-60"
           confirmLabel="Confirm revoke"
           confirmRef={confirmRef}
-          consequence="The pending invitation stops working immediately and its one-time link can no longer be used. Issue a replacement if the Owner still needs one."
+          consequence="The pending invitation stops working immediately and its link can no longer be used. Issue a replacement if the Owner still needs one."
           onCancel={confirmation.cancel}
           pending={pending}
           title="Confirm revoke invitation"
@@ -453,13 +453,13 @@ export function OwnerInvitationForm({
         <p className="text-sm text-amber-200" id="owner-invitation-replacement-note">
           <strong className="font-semibold">Replacing stops the current
           invitation from working.</strong> Issuing this invitation revokes the
-          pending one immediately and its one-time link will no longer let the
-          Owner in. Copy the new link right away; it is not emailed and not shown
-          again.
+          pending one immediately and its link will no longer let the
+          Owner in. Copy the new link before you leave this page; it is not
+          emailed, and Gymtrack cannot recover the raw link afterwards.
         </p>
       ) : (
         <p className="text-sm text-slate-400" id="owner-invitation-note">
-          Gymtrack shows the one-time link for you to copy. Email delivery is
+          Gymtrack shows the invitation link for you to copy. Email delivery is
           not automatic.
         </p>
       )}
@@ -526,8 +526,10 @@ function OwnerInvitationResult({
           Invitation issued for {invitation.targetEmail}
         </p>
         <p className="text-sm text-slate-300">
-          The one-time link is no longer displayed. Gymtrack will not show it
-          again — revoke the invitation and issue a replacement if it is lost.
+          The invitation link is hidden from view. You can show it again while
+          this page remains open. After you leave this page, Gymtrack cannot
+          recover the raw link — revoke the invitation and issue a replacement
+          if it is lost.
         </p>
         <button
           className="rounded-lg border border-emerald-700 px-3 py-2 text-sm font-semibold text-emerald-100 hover:bg-emerald-900"
@@ -549,7 +551,9 @@ function OwnerInvitationResult({
         Invitation issued for {invitation.targetEmail}
       </p>
       <p className="text-sm text-slate-300">
-        Copy this link now. It is shown once and expires {expiryLabel}.
+        Copy this invitation link before leaving this page. Gymtrack does not
+        store the raw link once this page state is gone. It expires{" "}
+        {expiryLabel}.
       </p>
       <button
         className="rounded-lg border border-emerald-700 px-3 py-2 text-sm font-semibold text-emerald-100 hover:bg-emerald-900"
