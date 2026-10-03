@@ -2,48 +2,17 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
-const PROTECTED_PREFIXES = [
-  "/dashboard",
-  "/select-organization",
-  "/no-access",
-  "/no-sites",
-];
-
-function isProtectedPath(pathname: string) {
-  return PROTECTED_PREFIXES.some(
-    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
-  );
-}
-
-// Redirect while preserving the refreshed Supabase session state: a plain
-// NextResponse.redirect() would drop cookies (and session headers) written
-// into supabaseResponse during session refresh, losing rotated auth cookies
-// across /login -> /dashboard and protected -> /login hops. Only safe,
-// session-scoped headers are copied — never hop-by-hop headers.
-function redirectWithSession(
-  request: NextRequest,
-  supabaseResponse: NextResponse,
-  pathname: string,
-) {
-  const redirectUrl = request.nextUrl.clone();
-  redirectUrl.pathname = pathname;
-  const redirect = NextResponse.redirect(redirectUrl);
-  for (const cookie of supabaseResponse.cookies.getAll()) {
-    redirect.cookies.set(cookie.name, cookie.value, cookie);
-  }
-  for (const header of ["cache-control", "expires", "pragma"] as const) {
-    const value = supabaseResponse.headers.get(header);
-    if (value !== null) {
-      redirect.headers.set(header, value);
-    }
-  }
-  return redirect;
-}
+import { decideProxyRoute } from "@/lib/auth/proxy-routing";
+import { buildSessionRedirect } from "@/lib/auth/proxy-response";
 
 // Next 16 Proxy convention (renamed from Middleware): refreshes the Supabase
 // session cookies on matching requests and enforces optimistic route guards.
 // Full authorization still happens in Server Components / Route Handlers via
 // getVerifiedAuth() and in the NestJS API via JWT verification.
+//
+// Route policy (which paths are protected, which are public, where an
+// authenticated visitor on /login goes) lives in `@/lib/auth/proxy-routing` so
+// it can be tested without a request context.
 export default async function proxy(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request });
 
@@ -79,29 +48,39 @@ export default async function proxy(request: NextRequest) {
   const authenticated =
     typeof claims?.sub === "string" && claims.sub.length > 0;
 
-  const { pathname } = request.nextUrl;
+  const decision = decideProxyRoute({
+    pathname: request.nextUrl.pathname,
+    authenticated,
+  });
 
-  // Authenticated users never stay on /login: send them to the role shell
-  // entry point. Only redirect when authenticated to avoid loops.
-  if (authenticated && pathname === "/login") {
-    return redirectWithSession(request, supabaseResponse, "/dashboard");
-  }
-
-  // Unauthenticated requests to protected areas go to /login.
-  // Only redirect when unauthenticated to avoid loops.
-  if (!authenticated && isProtectedPath(pathname)) {
-    return redirectWithSession(request, supabaseResponse, "/login");
+  if (decision.kind === "redirect") {
+    // Redirect while preserving the refreshed Supabase session state: a plain
+    // NextResponse.redirect() would drop the cookies written into
+    // supabaseResponse during session refresh.
+    return buildSessionRedirect(request, supabaseResponse, decision.pathname);
   }
 
   return supabaseResponse;
 }
 
+/**
+ * `matcher` must be a literal array of static strings: Next.js parses it at
+ * build time and cannot follow a spread of an imported constant. The values are
+ * asserted to equal `PROXY_MATCHER` in `proxy-routing.test.mjs`, so the two
+ * copies cannot drift.
+ */
 export const config = {
   matcher: [
+    "/start/:path*",
     "/dashboard/:path*",
     "/select-organization/:path*",
     "/no-access/:path*",
     "/no-sites/:path*",
     "/login",
+    "/signup",
+    "/auth/callback",
+    // Kept in the matcher so the Supabase session is refreshed for the invite
+    // page and its POST relays too, even though nothing is redirected.
+    "/invite/:path*",
   ],
 };
