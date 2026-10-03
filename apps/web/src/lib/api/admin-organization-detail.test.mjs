@@ -113,6 +113,34 @@ test("the page keeps no private badge copy, and imports the segment's one", () =
   }
 });
 
+test("the page names the organization in the title, from one shared load", () => {
+  const page = code("page.tsx");
+
+  // Without a title of its own this page inherited "Organizations" from the list,
+  // so two open Admin tabs were named identically and neither said which gym was
+  // open. The name is data, so it comes from the API and stays relative — the
+  // layout template still appends "· Platform Admin".
+  assert.match(page, /export async function generateMetadata\(/);
+  assert.match(page, /return \{ title: state\.workspace\.organization\.name \};/);
+  // A page that cannot load still needs a title, and it must not claim to be a
+  // specific organization it never received.
+  assert.match(page, /if \(state\.kind !== "loaded"\) return \{ title: "Organization" \};/);
+  assert.equal(
+    /title:\s*`[^`]*·\s*Platform Admin`/.test(page),
+    false,
+    "the product suffix belongs to the layout template, not to this page",
+  );
+  // Both callers must share one load: the loader fans out to several
+  // sub-resources, and `cache()` is what stops the title doubling every request.
+  assert.match(page, /const loadWorkspace = cache\(loadAdminOrganizationWorkspace\)/);
+  assert.equal(
+    (page.match(/\bloadAdminOrganizationWorkspace\b/g) ?? []).length,
+    2,
+    "the loader is imported once and wrapped once; every call goes through loadWorkspace",
+  );
+  assert.equal((page.match(/\bloadWorkspace\(/g) ?? []).length, 2);
+});
+
 test("the page passes the API's own status through, without re-widening it", () => {
   const page = code("page.tsx");
 
@@ -133,11 +161,11 @@ test("the page passes the API's own status through, without re-widening it", () 
 test("the workspace declares four labelled, uniquely identified sections", () => {
   assert.deepEqual(
     WORKSPACE_SECTION_LIST.map((section) => section.id),
-    ["overview", "sites", "owner-invitation", "readiness"],
+    ["overview", "sites", "readiness", "owner-invitation"],
   );
   assert.deepEqual(
     WORKSPACE_SECTION_LIST.map((section) => section.label),
-    ["Overview", "Sites", "Owner invitation", "Readiness & lifecycle"],
+    ["Overview", "Sites", "Readiness & lifecycle", "Owner invitation"],
   );
 
   // The keyed table and the rendered list must not disagree.
@@ -191,6 +219,65 @@ function sectionAnchorVariable(id) {
   if (id === "readiness") return "readinessSection";
   throw new Error(`unhandled section: ${id}`);
 }
+
+/**
+ * The order the sections actually appear in the rendered page.
+ *
+ * Read straight out of `page.tsx` rather than restated, by taking the page's own
+ * destructuring of `WORKSPACE_SECTIONS` and then walking the source for every
+ * `id={alias.id}` anchor target in the order it is written. That is the reading
+ * order a person sees, flattened across the two columns.
+ */
+function pageSectionOrder() {
+  const page = code("page.tsx");
+
+  const declaration = page.match(
+    /const\s*\{([^}]*)\}\s*=\s*WORKSPACE_SECTIONS\s*;/,
+  );
+  assert.ok(declaration, "the page destructures WORKSPACE_SECTIONS");
+
+  /** Section key -> the local variable the page uses for it. */
+  const aliasBySectionId = new Map();
+  for (const entry of declaration[1].split(",")) {
+    const [key, localName] = entry.split(":").map((part) => part.trim());
+    if (!key) continue;
+    aliasBySectionId.set(WORKSPACE_SECTIONS[key].id, localName ?? key);
+  }
+
+  const sectionIdByAlias = new Map(
+    [...aliasBySectionId].map(([sectionId, alias]) => [alias, sectionId]),
+  );
+
+  const renderedOrder = [];
+  for (const match of page.matchAll(/\bid=\{(\w+)\.id\}/g)) {
+    const sectionId = sectionIdByAlias.get(match[1]);
+    if (sectionId !== undefined) renderedOrder.push(sectionId);
+  }
+  return renderedOrder;
+}
+
+test("the section navigation lists the sections in the page's own reading order", () => {
+  // The nav is read left to right and then the page is scrolled top to bottom, so
+  // an anchor list that runs the other way makes every click feel like it jumped
+  // backwards. This reads both orders out of the source and compares them.
+  assert.deepEqual(
+    pageSectionOrder(),
+    ["overview", "sites", "readiness", "owner-invitation"],
+    "the page renders details, sites, readiness, then the Owner invitation",
+  );
+  assert.deepEqual(
+    WORKSPACE_SECTION_LIST.map((section) => section.id),
+    pageSectionOrder(),
+    "the anchors must be offered in the order the sections are read",
+  );
+});
+
+test("every rendered section appears exactly once, so no anchor is ambiguous", () => {
+  const rendered = pageSectionOrder();
+  assert.equal(rendered.length, WORKSPACE_SECTION_LIST.length);
+  assert.equal(new Set(rendered).size, rendered.length);
+  assert.deepEqual([...rendered].sort(), WORKSPACE_SECTION_LIST.map((s) => s.id).sort());
+});
 
 test("in-page navigation is plain anchors with no client JavaScript", () => {
   const nav = code("_components/section-nav.tsx");
@@ -315,8 +402,53 @@ test("the confirmation prompt is keyboard operable and never colour-only", () =>
 test("opening a confirmation moves focus to it and cancelling gives focus back", () => {
   const hook = sectionOf(FORMS, "function useDestructiveConfirmation");
 
-  assert.match(hook, /if \(confirming\) confirmRef\.current\?\.focus\(\)/);
-  assert.match(hook, /setConfirming\(false\);\s*\n\s*triggerRef\.current\?\.focus\(\);/);
+  assert.match(hook, /if \(confirming\) \{\s*\n\s*confirmRef\.current\?\.focus\(\);/);
+
+  // Both focus moves happen in the effect, never in the click handler. The trigger
+  // is unmounted while the prompt is open, so focusing it from inside `cancel`
+  // targets a node that is being removed and left focus on `<body>` — measured in
+  // a real browser, not assumed. `cancel` records the intent; the effect runs
+  // after the commit in which the trigger exists again.
+  assert.match(hook, /restoreFocusRef = useRef\(false\)/);
+  assert.match(
+    hook,
+    /restoreFocusRef\.current = true;\s*\n\s*setConfirming\(false\);/,
+    "cancel must record the intent and let the effect do the focusing",
+  );
+  assert.match(
+    hook,
+    /if \(!restoreFocusRef\.current\) return;\s*\n\s*restoreFocusRef\.current = false;\s*\n\s*triggerRef\.current\?\.focus\(\);/,
+    "the trigger is refocused only on the commit that remounts it",
+  );
+  assert.equal(
+    /cancel:\s*\(\)\s*=>\s*\{[^}]*triggerRef\.current\?\.focus\(\)/.test(hook),
+    false,
+    "focus must never be moved from inside the cancel handler",
+  );
+});
+
+test("the confirm control is described by its consequence sentence", () => {
+  const prompt = sectionOf(FORMS, "function ConfirmationPrompt");
+
+  // The consequence must be read *with* the button, before it is activated — not
+  // merely printed somewhere above it in the same coloured box.
+  assert.match(
+    prompt,
+    /id=\{DESTRUCTIVE_CONSEQUENCE_ID\}[\s\S]*?\{consequence\}/,
+    "the sentence of consequence needs an id to be pointed at",
+  );
+  assert.match(
+    prompt,
+    /<button[\s\S]*?aria-describedby=\{DESTRUCTIVE_CONSEQUENCE_ID\}[\s\S]*?type="submit"/,
+    "the confirm button must describe itself with the consequence",
+  );
+  // One prompt is open at a time, so a single shared id is unambiguous: declared
+  // once, then used by the paragraph and pointed at by the button.
+  assert.equal(
+    (FORMS.match(/DESTRUCTIVE_CONSEQUENCE_ID/g) ?? []).length,
+    3,
+    "the id is declared once and used twice inside the shared prompt",
+  );
 });
 
 test("a confirmation prompt needs no dialog library, portal or focus trap", () => {

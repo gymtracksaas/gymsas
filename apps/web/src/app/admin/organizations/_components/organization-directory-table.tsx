@@ -7,6 +7,7 @@ import {
   DIRECTORY_CELL_UNAVAILABLE,
   DIRECTORY_CLEAR_FILTERS_LABEL,
   DIRECTORY_RETRY_LABEL,
+  DIRECTORY_TABLE_REGION_LABEL,
   EMPTY_ORGANIZATION_DIRECTORY_FILTERS,
   describeDirectoryResultCount,
   describeDirectoryStateCopy,
@@ -213,7 +214,29 @@ function DirectoryStatePanel({ view }: { view: NonResultView }) {
 function OrganizationTable({ rows }: { rows: readonly OrganizationDirectoryRow[] }) {
   return (
     <div className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">
-      <div className="overflow-x-auto">
+      {/*
+        The one horizontally scrollable region in the Admin segment.
+
+        Measured at 375px: the table is 980px wide inside a 341px viewport, so the
+        page itself does not overflow (document scrollWidth stayed 375) and the
+        Lifecycle column is still the second one on screen — the status a person
+        scans for is never the thing that got pushed off. Timezone, Sites, Owner,
+        Setup and the per-row "Manage" link are to the right of it and need a
+        sideways scroll.
+
+        `tabIndex={0}` makes that scroll reachable without tabbing through every
+        link in every row first: without it this container is not a tab stop at
+        all, so a keyboard user has no way to scroll the region itself and can
+        only discover the off-screen columns by tabbing onto them one by one.
+        `role="region"` plus a label gives assistive technology a named place to
+        jump to, and says out loud that the table is wider than the screen.
+      */}
+      <div
+        aria-label={DIRECTORY_TABLE_REGION_LABEL}
+        className="overflow-x-auto"
+        role="region"
+        tabIndex={0}
+      >
         <table className="w-full min-w-[980px] text-left text-sm">
           <caption className="sr-only">
             Organizations with their lifecycle status, setup progress and a link to

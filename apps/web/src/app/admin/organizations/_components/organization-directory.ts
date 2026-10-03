@@ -197,6 +197,16 @@ export const DIRECTORY_NO_MATCH_BODY =
 export const DIRECTORY_RETRY_LABEL = "Retry";
 export const DIRECTORY_CLEAR_FILTERS_LABEL = "Clear search and filter";
 
+/**
+ * Accessible name for the horizontally scrollable table region.
+ *
+ * It states the fact a person cannot see: the table is wider than a narrow
+ * screen and there is more to the right. Kept next to the other directory copy
+ * so the wording is one string rather than prose inside the table component.
+ */
+export const DIRECTORY_TABLE_REGION_LABEL =
+  "Organizations table. Scroll sideways for timezone, sites, owner, setup and the open link.";
+
 /** Heading and body for a non-result state, or `null` when rows are shown. */
 export function describeDirectoryStateCopy(
   view: OrganizationDirectoryView,

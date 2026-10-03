@@ -3,7 +3,19 @@
  *
  * The shell renders "Gymtrack / Platform Admin" on every authorized Admin page so
  * a person who also owns a gym can tell, before reading anything else, which
- * workspace they are in. Nested Admin pages pass a longer trail.
+ * workspace they are in.
+ *
+ * It stays a two-item trail on every page, including a organization's own page,
+ * and that is deliberate. The header answers "which workspace am I in?" — a
+ * question the whole segment shares — while "which organization am I in?" is
+ * answered by the page itself: its `h1` is the organization name and its
+ * browser/tab title is that same name. Extending the header trail with per-page
+ * data would mean either a second breadcrumb bar directly below the first or a
+ * context provider to hand the name up to a layout that cannot await its child;
+ * both cost more than they tell a person who can already read the `h1`.
+ *
+ * `items` therefore exists for the trail to grow as the segment does, not for
+ * pages to append to it today.
  *
  * Presentational and side-effect free: no request context, no client state, no
  * capability read. The current item carries `aria-current="page"`, and every

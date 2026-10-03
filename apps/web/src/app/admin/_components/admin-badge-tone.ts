@@ -35,17 +35,32 @@ export type AdminBadgeTone = "positive" | "caution" | "critical" | "neutral";
  * The border is part of the tone, not of the shape: `ADMIN_BADGE_CLASS` draws a
  * `border` and this supplies the colour for it, so a lifecycle status keeps a
  * visible outline on every surface it is rendered on.
+ *
+ * Every value here is the same one the staff surfaces use for the same meaning
+ * (`TONE_PILL_CLASS` in `components/status.tsx`). The two halves were built by
+ * different agents and had drifted one shade apart on the border and the text —
+ * `emerald-700`/`emerald-100` against `emerald-800`/`emerald-200` — so the same
+ * word ("Active") read as two different pills depending on which workspace you
+ * were in. These are now the identical triples, which makes "one product" a
+ * property of the tokens rather than a coincidence of the palette.
  */
 export function badgeToneClassName(tone: AdminBadgeTone): string {
-  if (tone === "positive") return "border-emerald-700 bg-emerald-950 text-emerald-100";
-  if (tone === "caution") return "border-amber-700 bg-amber-950 text-amber-100";
-  if (tone === "critical") return "border-rose-700 bg-rose-950 text-rose-100";
-  return "border-slate-700 bg-slate-800 text-slate-300";
+  if (tone === "positive") return "border-emerald-800 bg-emerald-950 text-emerald-200";
+  if (tone === "caution") return "border-amber-800 bg-amber-950 text-amber-200";
+  if (tone === "critical") return "border-rose-800 bg-rose-950 text-rose-200";
+  return "border-slate-700 bg-slate-800 text-slate-200";
 }
 
-/** Shared shape, so every Admin badge reads the same. */
+/**
+ * Shared shape, so every Admin badge reads the same.
+ *
+ * Identical to the staff `StatusPill` shape — same radius, same padding, same
+ * `text-xs font-semibold uppercase tracking-wide` — for the same reason as the
+ * tones: a status chip is one component of this product, not one per workspace.
+ * The only addition is the `gap-1.5` the lifecycle glyph needs.
+ */
 export const ADMIN_BADGE_CLASS =
-  "inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold";
+  "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold uppercase tracking-wide";
 
 /** Shared shape, so every badge a readiness check renders reads the same. */
 export interface AdminBadgeView {

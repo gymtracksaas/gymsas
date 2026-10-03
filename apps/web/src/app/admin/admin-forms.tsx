@@ -38,6 +38,18 @@ const ghostButtonClass =
 const dangerButtonClass =
   "rounded-lg border border-rose-700 px-4 py-2 font-semibold text-rose-200 transition hover:bg-rose-950 disabled:cursor-wait disabled:opacity-60";
 
+/**
+ * The consequence sentence of a revealed destructive confirmation.
+ *
+ * Only one confirmation is ever open at a time (each form owns its own state and
+ * the prompt replaces its trigger in place), so one shared id is unambiguous and
+ * lets the confirm button point at it with `aria-describedby`. The effect is that
+ * a screen reader announces "Confirm revoke, button, The pending invitation stops
+ * working immediately…" — the consequence is read *with* the control, before it
+ * is activated, rather than being nearby text the user has to go and find.
+ */
+const DESTRUCTIVE_CONSEQUENCE_ID = "destructive-confirmation-consequence";
+
 function ActionError({ message }: { message: string | null }) {
   if (!message) return null;
   return (
@@ -67,15 +79,37 @@ function ActionError({ message }: { message: string | null }) {
  *   - Cancel restores focus to the button that opened the prompt.
  *
  * Intent is always stated in words — "Confirm revoke", "Confirm suspend" plus a
- * sentence of consequence. The rose color is a redundant cue only.
+ * sentence of consequence. The confirm button is `aria-describedby` that sentence,
+ * so a screen reader reads the consequence together with the control, before it is
+ * activated. The rose color is a redundant cue only.
  */
 function useDestructiveConfirmation() {
   const [confirming, setConfirming] = useState(false);
   const confirmRef = useRef<HTMLButtonElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  /**
+   * Set by `cancel`, consumed by the effect below.
+   *
+   * Cancelling cannot focus the trigger from inside the handler: the trigger
+   * button is unmounted while the prompt is open, so when `cancel` runs
+   * `triggerRef` still points at the Cancel button that is about to be removed,
+   * and the trigger that replaces it is a different DOM node that does not exist
+   * yet. Measured in a browser, that inline focus landed on nothing, React then
+   * removed the Cancel button, and focus fell all the way to `<body>` — so
+   * cancelling dumped a keyboard user at the top of the page. Recording the
+   * intent here and acting on it in the effect defers the focus to the commit in
+   * which the trigger is actually mounted.
+   */
+  const restoreFocusRef = useRef(false);
 
   useEffect(() => {
-    if (confirming) confirmRef.current?.focus();
+    if (confirming) {
+      confirmRef.current?.focus();
+      return;
+    }
+    if (!restoreFocusRef.current) return;
+    restoreFocusRef.current = false;
+    triggerRef.current?.focus();
   }, [confirming]);
 
   return {
@@ -84,8 +118,8 @@ function useDestructiveConfirmation() {
     triggerRef,
     request: () => setConfirming(true),
     cancel: () => {
+      restoreFocusRef.current = true;
       setConfirming(false);
-      triggerRef.current?.focus();
     },
   };
 }
@@ -120,9 +154,12 @@ function ConfirmationPrompt({
       className="space-y-2 rounded-lg border border-rose-800 bg-rose-950/40 p-3"
     >
       <p className="text-sm font-semibold text-rose-100">{title}</p>
-      <p className="text-sm text-slate-200">{consequence}</p>
+      <p className="text-sm text-slate-200" id={DESTRUCTIVE_CONSEQUENCE_ID}>
+        {consequence}
+      </p>
       <div className="flex flex-wrap items-center gap-2">
         <button
+          aria-describedby={DESTRUCTIVE_CONSEQUENCE_ID}
           className={confirmButtonClass}
           disabled={pending}
           ref={confirmRef}

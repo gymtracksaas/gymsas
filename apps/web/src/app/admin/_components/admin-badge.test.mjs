@@ -105,7 +105,53 @@ test("each tone is a complete border/background/text triple", () => {
 test("the badge shape is shared, so the outline never shifts between surfaces", () => {
   assert.match(ADMIN_BADGE_CLASS, /rounded-full/);
   assert.match(ADMIN_BADGE_CLASS, /\bborder\b/, "the shared shape owns the border");
-  assert.match(ADMIN_BADGE_CLASS, /gap-2/, "the glyph sits beside the word");
+  assert.match(ADMIN_BADGE_CLASS, /gap-/, "the glyph sits beside the word");
+});
+
+test("an Admin badge and a staff status pill are the same component, not two", () => {
+  // The Admin and staff halves were built separately and had drifted: different
+  // padding, different letter case, and a border/text shade apart on every tone.
+  // One word for one state has to look like one word wherever it is rendered, so
+  // both halves are held to the same shape and the same palette from here on.
+  const staffPill = readFileSync(
+    fileURLToPath(new URL("../../../components/status.tsx", import.meta.url)),
+    "utf8",
+  );
+
+  const shape = staffPill.match(
+    /className=\{`inline-flex[^`]*\$\{TONE_PILL_CLASS\[tone\]\}`\}/,
+  );
+  assert.ok(shape, "the staff StatusPill draws one shared shape");
+
+  // Compare the shape tokens that decide how a pill looks, not the whole string:
+  // the Admin shape additionally carries a gap for the lifecycle glyph.
+  const tokens = (value) =>
+    value
+      .replace(/`[^`]*`|\$\{[^}]*\}|TONE_PILL_CLASS\[tone\]|tone\]/g, " ")
+      .split(/\s+/)
+      .filter(Boolean)
+      .sort();
+
+  assert.deepEqual(
+    tokens(ADMIN_BADGE_CLASS).filter((token) => !token.startsWith("gap-")),
+    tokens(shape[0].slice(shape[0].indexOf("inline-flex"), -2)).filter(
+      (token) => !token.startsWith("gap-"),
+    ),
+    "both halves must draw the same pill shape",
+  );
+
+  // And every tone a status can take must resolve to the same triple on both sides.
+  const staffTones = new Map(
+    [...staffPill.matchAll(/(\w+):\s*"(border-\S+ bg-\S+ text-\S+)"/g)].map((m) => [
+      m[1],
+      m[2],
+    ]),
+  );
+  assert.ok(staffTones.has("neutral") && staffTones.has("positive"));
+  assert.equal(badgeToneClassName("neutral"), staffTones.get("neutral"));
+  assert.equal(badgeToneClassName("positive"), staffTones.get("positive"));
+  assert.equal(badgeToneClassName("caution"), staffTones.get("caution"));
+  assert.equal(badgeToneClassName("critical"), staffTones.get("critical"));
 });
 
 test("a passing readiness badge and a passing status badge look the same", () => {
@@ -152,8 +198,27 @@ test("the word is rendered, and colour is never the only signal", () => {
   // A second, non-colour cue: a glyph, plus the plain meaning for a screen reader.
   assert.match(badge, /aria-hidden="true"/, "the glyph is a visual cue, not a third spoken word");
   assert.match(badge, /className="sr-only"/, "the meaning is spoken, not only hovered");
-  assert.match(badge, /title=\{description\}/);
   assert.match(badge, /glyph=\{badge\.glyph\} description=\{badge\.description\}/);
+});
+
+test("the badge carries one description, not a tooltip and a screen-reader copy", () => {
+  const badge = code("admin-badge.tsx");
+
+  // It used to render the same sentence twice: as a `title` tooltip for a mouse
+  // user and as `sr-only` text for a screen reader. That duplicated the sentence
+  // and still left a keyboard user — who never hovers — with only the status word.
+  assert.equal(
+    /title=\{description\}/.test(badge),
+    false,
+    "the description must not be repeated as a hover tooltip",
+  );
+  assert.equal(
+    /<span className=\{`\$\{ADMIN_BADGE_CLASS\}[^`]*`\}[^>]*\btitle=/.test(badge),
+    false,
+    "the badge element itself must carry no title",
+  );
+  // Exactly one description per badge, rendered once.
+  assert.equal((badge.match(/<span className="sr-only">/g) ?? []).length, 1);
 });
 
 test("the badge module never reaches the server transport", () => {

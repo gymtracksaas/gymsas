@@ -1,3 +1,5 @@
+import { cache } from "react";
+
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -34,6 +36,39 @@ import { WORKSPACE_SECTIONS } from "./_components/workspace-sections";
 export const dynamic = "force-dynamic";
 
 /**
+ * One workspace load per request, shared by `generateMetadata` and the page.
+ *
+ * The loader fans out to several Admin sub-resources, so calling it twice would
+ * double every request this page makes. `cache()` is React's per-request
+ * memoisation, so both callers get the same result object from a single fetch.
+ * The loader itself is untouched: this wraps it, it does not re-implement it.
+ */
+const loadWorkspace = cache(loadAdminOrganizationWorkspace);
+
+/**
+ * The organization name, as the page and tab title.
+ *
+ * The page previously set no title of its own, which meant it inherited
+ * "Organizations" from the list — so two open Admin tabs were titled
+ * identically and neither said which gym was open. The name is already the `h1`
+ * a few lines further down; this only repeats it where the browser looks.
+ *
+ * The title stays *relative*, so the layout's template still appends
+ * "· Platform Admin" and this page keeps the same product suffix as its
+ * neighbours. It is never built by concatenating a suffix here.
+ */
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ organizationId: string }>;
+}): Promise<{ title: string }> {
+  const { organizationId } = await params;
+  const state = await loadWorkspace(organizationId);
+  if (state.kind !== "loaded") return { title: "Organization" };
+  return { title: state.workspace.organization.name };
+}
+
+/**
  * Anchor target styling: `scroll-mt` keeps a jumped-to heading clear of any
  * sticky chrome, so an in-page link never hides the thing it links to.
  */
@@ -68,7 +103,7 @@ export default async function OrganizationDetailPage({
   params: Promise<{ organizationId: string }>;
 }) {
   const { organizationId } = await params;
-  const state = await loadAdminOrganizationWorkspace(organizationId);
+  const state = await loadWorkspace(organizationId);
 
   if (state.kind === "not_found") notFound();
   if (state.kind === "unavailable") {
@@ -81,7 +116,7 @@ export default async function OrganizationDetailPage({
   const hasActiveOwner = readiness.activeOwnerCount > 0;
   const status = organization.status;
   const commands = adminLifecycleCommands(status);
-  const { overview, sites: sitesSection, ownerInvitation: ownerSection, readiness: readinessSection } =
+  const { overview, sites: sitesSection, readiness: readinessSection, ownerInvitation: ownerSection } =
     WORKSPACE_SECTIONS;
 
   return (

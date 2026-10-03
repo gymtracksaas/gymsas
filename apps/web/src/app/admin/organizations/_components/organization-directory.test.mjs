@@ -8,6 +8,7 @@ import {
   DIRECTORY_EMPTY_BODY,
   DIRECTORY_EMPTY_HEADING,
   DIRECTORY_NO_MATCH_HEADING,
+  DIRECTORY_TABLE_REGION_LABEL,
   DIRECTORY_UNAVAILABLE_BODY,
   DIRECTORY_UNAVAILABLE_HEADING,
   EMPTY_ORGANIZATION_DIRECTORY_FILTERS,
@@ -365,6 +366,34 @@ function stripComments(source) {
     .replace(/\/\*[\s\S]*?\*\//g, " ")
     .replace(/(^|[^:])\/\/[^\n]*/g, "$1");
 }
+
+test("the wide table scrolls inside its own region, and that region is reachable", () => {
+  const table = stripComments(readSource("organization-directory-table.tsx"));
+
+  // Measured at 375px: the table is 980px wide in a 341px column, so the page
+  // itself does not overflow and the Lifecycle column is still the second one on
+  // screen. Timezone, Sites, Owner, Setup and the row's "Manage" link sit to the
+  // right of it.
+  assert.match(table, /className="overflow-x-auto"/, "the scroll must stay inside the card");
+  assert.match(table, /min-w-\[980px\]/, "the table keeps its desktop width");
+
+  // A scrollable region holding focusable content has to be operable by keyboard.
+  // Without `tabIndex` the container is not a tab stop at all, so the only way to
+  // reach the off-screen columns was to tab onto each link in turn — confirmed in
+  // a browser: the region was absent from the tab order entirely.
+  assert.match(
+    table,
+    /className="overflow-x-auto"\s*\n\s*role="region"\s*\n\s*tabIndex=\{0\}/,
+    "the scroll container must be a named, focusable region",
+  );
+  assert.match(
+    table,
+    /aria-label=\{DIRECTORY_TABLE_REGION_LABEL\}/,
+    "the region must say what is off screen",
+  );
+  // The label is copy, so it lives with the other directory strings.
+  assert.match(DIRECTORY_TABLE_REGION_LABEL, /scroll sideways/i);
+});
 
 test("the table renders a real anchor to the detail page for every row", () => {
   const table = stripComments(readSource("organization-directory-table.tsx"));

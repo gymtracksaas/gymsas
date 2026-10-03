@@ -29,9 +29,18 @@ import {
  * badge is a bare word plus its tone.
  *
  * Both are accessibility properties, not decoration. `description` is rendered
- * once as screen-reader text and offered as the hover title, and `glyph` is
- * marked `aria-hidden` so it is a second visual cue rather than a third spoken
- * word.
+ * once as screen-reader text, and `glyph` is marked `aria-hidden` so it is a
+ * second visual cue rather than a third spoken word.
+ *
+ * There is deliberately no `title` attribute. It used to carry the same sentence
+ * as the `sr-only` span, which meant a hover tooltip and the screen-reader text
+ * said the identical thing twice while the two audiences got different
+ * information: a mouse user saw the sentence, a keyboard user who never hovers
+ * saw only the status word. One description, available to everyone, is the
+ * coherent version: the word is always visible, the sentence is always in the
+ * accessibility tree, and neither is repeated. Measured at 375/768/1440, the
+ * visible badge is one short pill, so the sentence does not need a tooltip to be
+ * findable.
  */
 export function AdminBadge({
   tone,
@@ -45,7 +54,7 @@ export function AdminBadge({
   children: ReactNode;
 }) {
   return (
-    <span className={`${ADMIN_BADGE_CLASS} ${badgeToneClassName(tone)}`} title={description}>
+    <span className={`${ADMIN_BADGE_CLASS} ${badgeToneClassName(tone)}`}>
       {glyph === undefined ? null : <span aria-hidden="true">{glyph}</span>}
       {children}
       {description === undefined ? null : <span className="sr-only">{description}</span>}
