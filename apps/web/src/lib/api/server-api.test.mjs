@@ -1,0 +1,353 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import {
+  API_URL_UNCONFIGURED_CODE,
+  GymtrackApiError,
+  MALFORMED_RESPONSE_CODE,
+  NETWORK_FAILURE_CODE,
+  NO_SESSION_CODE,
+  sanitizeApiErrorCode,
+  tryRequestGymtrackApi,
+  VERCEL_PROTECTION_BYPASS_HEADER,
+} from "./server-api.ts";
+
+const TOKEN = "a".repeat(43);
+const BYPASS_SECRET = "vercel-bypass-sentinel-value";
+const ACCESS_TOKEN = "supabase-jwt-sentinel";
+
+async function withApiEnv(env, fn) {
+  const previousApiUrl = process.env.NEXT_PUBLIC_API_URL;
+  const previousBypass = process.env.GYMTRACK_API_PROTECTION_BYPASS_SECRET;
+  const set = (key, value) => {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  };
+  set("NEXT_PUBLIC_API_URL", env.NEXT_PUBLIC_API_URL);
+  set("GYMTRACK_API_PROTECTION_BYPASS_SECRET", env.GYMTRACK_API_PROTECTION_BYPASS_SECRET);
+  try {
+    return await fn();
+  } finally {
+    set("NEXT_PUBLIC_API_URL", previousApiUrl);
+    set("GYMTRACK_API_PROTECTION_BYPASS_SECRET", previousBypass);
+  }
+}
+
+const authenticated = async () => ({
+  user: { id: "user-1", email: "owner@example.com" },
+  accessToken: ACCESS_TOKEN,
+});
+
+/** Capture every console/stderr write made while `fn` runs. */
+async function captureOutput(fn) {
+  const captured = [];
+  const methods = ["log", "info", "warn", "error", "debug", "trace"];
+  const originals = {};
+  for (const method of methods) {
+    originals[method] = console[method];
+    console[method] = (...args) => captured.push({ method, args });
+  }
+  const originalWrite = process.stderr.write.bind(process.stderr);
+  const originalOut = process.stdout.write.bind(process.stdout);
+  process.stderr.write = (chunk, ...rest) => {
+    captured.push({ method: "stderr", args: [chunk, ...rest] });
+    return true;
+  };
+  process.stdout.write = (chunk, ...rest) => {
+    captured.push({ method: "stdout", args: [chunk, ...rest] });
+    return true;
+  };
+  try {
+    return { result: await fn(), captured };
+  } finally {
+    for (const method of methods) console[method] = originals[method];
+    process.stderr.write = originalWrite;
+    process.stdout.write = originalOut;
+  }
+}
+
+test("bearer token and server-only bypass are added; nothing else leaks into the request", async () => {
+  await withApiEnv(
+    { NEXT_PUBLIC_API_URL: "https://api.example.test", GYMTRACK_API_PROTECTION_BYPASS_SECRET: BYPASS_SECRET },
+    async () => {
+      let seen;
+      const result = await tryRequestGymtrackApi("/v1/me/context", {
+        resolveAuth: authenticated,
+        fetcher: async (url, init) => {
+          seen = { url, init };
+          return Response.json({ ok: true });
+        },
+      });
+      assert.equal(result.ok, true);
+      assert.equal(seen.url, "https://api.example.test/v1/me/context");
+      assert.equal(seen.init.method, "GET");
+      assert.equal(seen.init.cache, "no-store");
+      assert.equal(seen.init.headers.Authorization, `Bearer ${ACCESS_TOKEN}`);
+      assert.equal(seen.init.headers[VERCEL_PROTECTION_BYPASS_HEADER], BYPASS_SECRET);
+      assert.equal(seen.init.body, undefined, "GET must not carry a body");
+    },
+  );
+});
+
+test("trailing slashes in the configured base URL never leak into the request path", async () => {
+  await withApiEnv(
+    { NEXT_PUBLIC_API_URL: "https://api.example.test///" },
+    async () => {
+      let seen;
+      await tryRequestGymtrackApi("/v1/staff-invitations/resolve", {
+        resolveAuth: authenticated,
+        fetcher: async (url) => {
+          seen = url;
+          return Response.json({});
+        },
+      });
+      assert.equal(seen, "https://api.example.test/v1/staff-invitations/resolve");
+    },
+  );
+});
+
+test("the invitation token travels in the body and never in the URL", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    let seen;
+    await tryRequestGymtrackApi("/v1/staff-invitations/accept", {
+      method: "POST",
+      body: { token: TOKEN },
+      resolveAuth: authenticated,
+      fetcher: async (url, init) => {
+        seen = { url, init };
+        return Response.json({ organizationId: "org-1", membershipId: "m-1", role: "owner" });
+      },
+    });
+    assert.equal(seen.url.includes(TOKEN), false, "token must not appear in the request URL");
+    assert.equal(seen.url.includes("?"), false, "no query string may be constructed");
+    assert.deepEqual(JSON.parse(seen.init.body), { token: TOKEN });
+    assert.equal(seen.init.headers["content-type"], "application/json");
+  });
+});
+
+test("missing API configuration is a typed unconfigured outcome, distinct from unauthenticated", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: undefined }, async () => {
+    let called = false;
+    const result = await tryRequestGymtrackApi("/v1/me/context", {
+      resolveAuth: authenticated,
+      fetcher: async () => {
+        called = true;
+        return new Response("");
+      },
+    });
+    assert.equal(result.ok, false);
+    assert.equal(called, false);
+    assert.equal(result.error.kind, "unconfigured");
+    assert.equal(result.error.code, API_URL_UNCONFIGURED_CODE);
+    assert.equal(result.error.status, 503);
+    assert.notEqual(result.error.kind, "unauthenticated");
+  });
+});
+
+test("no verified session is a typed unauthenticated outcome and skips the request", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    let called = false;
+    const fetcher = async () => {
+      called = true;
+      return new Response("");
+    };
+    for (const resolveAuth of [
+      async () => ({ user: null, accessToken: null }),
+      async () => ({ user: { id: "u", email: null }, accessToken: null }),
+    ]) {
+      const result = await tryRequestGymtrackApi("/v1/me/context", { resolveAuth, fetcher });
+      assert.equal(result.ok, false);
+      assert.equal(result.error.kind, "unauthenticated");
+      assert.equal(result.error.code, NO_SESSION_CODE);
+      assert.equal(result.error.status, 401);
+    }
+    assert.equal(called, false);
+  });
+});
+
+test("an upstream 401 stays unauthenticated and preserves the status", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    const result = await tryRequestGymtrackApi("/v1/me/context", {
+      resolveAuth: authenticated,
+      fetcher: async () => new Response("", { status: 401 }),
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.error.kind, "unauthenticated");
+    assert.equal(result.error.status, 401);
+  });
+});
+
+test("sanitized application error codes are preserved; unsafe codes and messages are dropped", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    const cases = [
+      [400, "INVITATION_INVALID", "INVITATION_INVALID"],
+      [403, "ACCOUNT_UNCONFIRMED", "ACCOUNT_UNCONFIRMED"],
+      [400, "Some Exception Message", undefined],
+      [400, "lowercase_code", undefined],
+      [400, "", undefined],
+      [500, undefined, undefined],
+    ];
+    for (const [status, code, expected] of cases) {
+      const payload = code === undefined ? { message: "boom" } : { code, message: "boom" };
+      const result = await tryRequestGymtrackApi("/v1/staff-invitations/resolve", {
+        method: "POST",
+        body: { token: TOKEN },
+        resolveAuth: authenticated,
+        fetcher: async () => new Response(JSON.stringify(payload), { status }),
+      });
+      assert.equal(result.ok, false);
+      assert.equal(result.error.status, status);
+      assert.equal(result.error.code, expected, `status ${status} code ${code}`);
+      assert.equal(
+        result.error.message.includes("boom"),
+        false,
+        "backend message text must never be surfaced",
+      );
+    }
+  });
+});
+
+test("a non-JSON error body (edge protection HTML) yields no code but keeps the status", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    const result = await tryRequestGymtrackApi("/v1/me/context", {
+      resolveAuth: authenticated,
+      fetcher: async () => new Response("<html>Vercel Security Checkpoint</html>", { status: 403 }),
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.error.status, 403);
+    assert.equal(result.error.code, undefined);
+    assert.equal(result.error.kind, "unavailable");
+  });
+});
+
+test("network failure is normalized to unavailable with no HTTP status", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    const result = await tryRequestGymtrackApi("/v1/me/context", {
+      resolveAuth: authenticated,
+      fetcher: async () => {
+        const error = new Error("fetch failed");
+        error.cause = { url: "https://api.example.test/v1/me/context", headers: { Authorization: "Bearer x" } };
+        throw error;
+      },
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.error.kind, "unavailable");
+    assert.equal(result.error.status, 0);
+    assert.equal(result.error.code, NETWORK_FAILURE_CODE);
+    assert.equal(JSON.stringify(result).includes(ACCESS_TOKEN), false);
+  });
+});
+
+test("a malformed 200 body is an unavailable transport error, not a successful empty result", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    const result = await tryRequestGymtrackApi("/v1/me/context", {
+      resolveAuth: authenticated,
+      fetcher: async () => new Response("{not json", { status: 200 }),
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.error.kind, "unavailable");
+    assert.equal(result.error.code, MALFORMED_RESPONSE_CODE);
+    assert.equal(result.error.status, 502);
+  });
+});
+
+test("a JSON null body parses but is handed to the caller's normalizer as null", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    const result = await tryRequestGymtrackApi("/v1/me/context", {
+      resolveAuth: authenticated,
+      fetcher: async () => new Response("null", { status: 200 }),
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.data, null);
+  });
+});
+
+test("no secret, token, Authorization value or request body appears in any error", async () => {
+  await withApiEnv(
+    { NEXT_PUBLIC_API_URL: "https://api.example.test", GYMTRACK_API_PROTECTION_BYPASS_SECRET: BYPASS_SECRET },
+    async () => {
+      const failures = [
+        { fetcher: async () => { throw new Error(`network down for ${TOKEN}`); } },
+        { fetcher: async () => new Response("server exploded", { status: 500 }) },
+        { fetcher: async () => new Response("nope", { status: 400 }) },
+        { fetcher: async () => new Response("{{{", { status: 200 }) },
+      ];
+      for (const { fetcher } of failures) {
+        const result = await tryRequestGymtrackApi("/v1/staff-invitations/accept", {
+          method: "POST",
+          body: { token: TOKEN },
+          resolveAuth: authenticated,
+          fetcher,
+        });
+        assert.equal(result.ok, false);
+        const serialized = JSON.stringify({
+          name: result.error.name,
+          message: result.error.message,
+          status: result.error.status,
+          code: result.error.code,
+          kind: result.error.kind,
+          keys: Object.keys(result.error),
+        });
+        for (const sentinel of [TOKEN, BYPASS_SECRET, ACCESS_TOKEN, "Bearer", "token"]) {
+          assert.equal(
+            serialized.includes(sentinel),
+            false,
+            `error leaked ${sentinel}: ${serialized}`,
+          );
+        }
+        assert.deepEqual(
+          Object.keys(result.error).sort(),
+          ["code", "kind", "name", "status"],
+        );
+      }
+    },
+  );
+});
+
+test("the transport logs nothing at all on success or failure", async () => {
+  await withApiEnv(
+    { NEXT_PUBLIC_API_URL: "https://api.example.test", GYMTRACK_API_PROTECTION_BYPASS_SECRET: BYPASS_SECRET },
+    async () => {
+      const { captured } = await captureOutput(async () => {
+        await tryRequestGymtrackApi("/v1/staff-invitations/accept", {
+          method: "POST",
+          body: { token: TOKEN },
+          resolveAuth: authenticated,
+          fetcher: async () => Response.json({ organizationId: "org-1", membershipId: "m-1", role: "owner" }),
+        });
+        await tryRequestGymtrackApi("/v1/staff-invitations/accept", {
+          method: "POST",
+          body: { token: TOKEN },
+          resolveAuth: authenticated,
+          fetcher: async () => { throw new Error("network down"); },
+        });
+        await tryRequestGymtrackApi("/v1/staff-invitations/accept", {
+          method: "POST",
+          body: { token: TOKEN },
+          resolveAuth: authenticated,
+          fetcher: async () => new Response(JSON.stringify({ code: "INVITATION_INVALID" }), { status: 400 }),
+        });
+      });
+      assert.deepEqual(captured, [], `transport produced output: ${JSON.stringify(captured)}`);
+    },
+  );
+});
+
+test("sanitizeApiErrorCode keeps only short uppercase identifiers", () => {
+  assert.equal(sanitizeApiErrorCode("INVITATION_INVALID"), "INVITATION_INVALID");
+  assert.equal(sanitizeApiErrorCode("A"), "A");
+  assert.equal(sanitizeApiErrorCode("X".repeat(64)), "X".repeat(64));
+  for (const bad of ["X".repeat(65), "1BAD", "_BAD", "bad", "ACCOUNT UNCONFIRMED", "", null, undefined, 1, {}, []]) {
+    assert.equal(sanitizeApiErrorCode(bad), undefined, String(bad));
+  }
+});
+
+test("GymtrackApiError is a real Error subclass with a stable identity", () => {
+  const error = new GymtrackApiError("unavailable", "safe message", { status: 500, code: "X" });
+  assert.ok(error instanceof Error);
+  assert.ok(error instanceof GymtrackApiError);
+  assert.equal(error.name, "GymtrackApiError");
+  assert.equal(error.status, 500);
+  assert.equal(error.code, "X");
+  assert.equal(error.message, "safe message");
+});
