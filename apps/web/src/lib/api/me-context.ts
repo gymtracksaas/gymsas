@@ -1,12 +1,11 @@
 /**
- * Server-safe client for `GET /v1/me/context` (Wave 1 auth-role-dashboard).
+ * Normalizer for `GET /v1/me/context` (Wave 1 role/dashboard shell).
  *
- * Must only be imported from server components / route handlers: it relies
- * on the request-scoped Agent 3 auth helper (via `./auth`) and never touches
- * `localStorage` or other browser APIs.
+ * Must only be imported from server components / route handlers: it relies on
+ * the request-scoped Supabase auth helper and the shared Nest transport in
+ * `./server-api`, and never touches `localStorage` or other browser APIs.
  *
- * INTEGRATION ASSUMPTION (Agent 4 — API `GET /v1/me/context`):
- * Canonical response shape assumed here:
+ * Canonical response shape:
  * ```json
  * {
  *   "user": { "id": "uuid", "email": "owner@example.com" },
@@ -15,24 +14,39 @@
  *       "id": "uuid",
  *       "name": "Acme Gym",
  *       "role": "owner",
- *       "sites": [{ "id": "uuid", "name": "Downtown", "isActive": true }]
+ *       "status": "active",
+ *       "sites": [{ "id": "uuid", "name": "Downtown", "timezone": "Africa/Casablanca" }]
  *     }
- *   ]
+ *   ],
+ *   "platformAdmin": true
  * }
  * ```
- * The normalizers below also tolerate common variants
- * (`organizationId`/`organizationName`, `siteId`/`siteName`,
- * `is_active`, uppercase roles) so minor contract drift does not break
- * the shell. Reconcile field names with Agent 4's final contract at
- * integration; the narrowing behaviour below must be preserved:
- *  - 401 (or missing session/token) → `{ ok: false, reason: "unauthenticated" }`
+ *
+ * Narrowing behaviour is a security property, not a convenience:
+ *  - 401 (or no verified session/token) → `{ ok: false, reason: "unauthenticated" }`
  *  - 403 → `{ ok: false, reason: "forbidden" }`
- *  - network error, 503, or any other non-OK status → "unavailable"
- *    (never surface API downtime as "no access").
- *  - 200 with zero organizations → `ok: true` with an empty list; the
- *    pages map a *valid* zero-org user to `/no-access`, which is distinct
- *    from auth failure or API downtime.
+ *  - missing API configuration, network error, 5xx, any other non-OK status, or
+ *    an unreadable/malformed payload → `{ ok: false, reason: "unavailable" }`.
+ *    An infrastructure failure is NEVER surfaced as "no access".
+ *  - 200 with zero organizations → `ok: true` with an empty list. Pages map a
+ *    *valid* zero-org user to `/no-access`, which is distinct from both auth
+ *    failure and API downtime.
+ *  - `platformAdmin` missing or not a boolean → the whole payload is malformed
+ *    (`unavailable`). It is never defaulted to `false`, because a silent
+ *    `false` would be an authorization/routing conclusion invented by the web
+ *    layer out of bad data.
  */
+
+import {
+  buildApiHeaders,
+  tryRequestGymtrackApi,
+  type GymtrackApiFetcher,
+  type GymtrackApiFailure,
+} from "./server-api.ts";
+
+export { buildApiHeaders };
+
+export const ME_CONTEXT_PATH = "/v1/me/context";
 
 export type StaffRole = "owner" | "manager";
 export type OrganizationStatus = "provisioning" | "active" | "suspended";
@@ -60,6 +74,12 @@ export interface MeContextUser {
 export interface MeContext {
   user: MeContextUser;
   organizations: MeContextOrganization[];
+  /**
+   * Live Platform Admin capability from the API. Preserved verbatim; the web
+   * layer never derives it, never caches it, and never treats a malformed value
+   * as `false`.
+   */
+  platformAdmin: boolean;
 }
 
 export type MeContextFailureReason = "unauthenticated" | "unavailable" | "forbidden";
@@ -71,17 +91,6 @@ export type MeContextResult =
 interface RequestAuth {
   user: MeContextUser | null;
   accessToken: string | null;
-}
-
-export function buildApiHeaders(accessToken: string, bypassSecret?: string): Record<string, string> {
-  const headers: Record<string, string> = {
-    Authorization: `Bearer ${accessToken}`,
-  };
-  const normalizedBypassSecret = bypassSecret?.trim();
-  if (normalizedBypassSecret) {
-    headers["x-vercel-protection-bypass"] = normalizedBypassSecret;
-  }
-  return headers;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -160,14 +169,29 @@ function normalizeOrganization(value: unknown): MeContextOrganization | null {
   };
 }
 
-function normalizeContext(payload: unknown, fallbackUser: MeContextUser): MeContext | null {
+/**
+ * Strictly `true`/`false`, or nothing. `"true"`, `1`, `0`, `null`, objects and
+ * arrays all fail closed: returning `null` here rejects the entire context as
+ * malformed.
+ */
+export function normalizePlatformAdmin(value: unknown): boolean | null {
+  return typeof value === "boolean" ? value : null;
+}
+
+/**
+ * Returns `null` for any malformed payload. Callers must map `null` to
+ * `unavailable` — never to a zero-access / non-admin conclusion.
+ */
+export function normalizeContext(
+  payload: unknown,
+  fallbackUser: MeContextUser,
+): MeContext | null {
   const record = asRecord(payload);
   if (!record) return null;
   const rawUser = asRecord(record.user);
   const user: MeContextUser = {
     id: firstString(rawUser?.id, rawUser?.userId, rawUser?.user_id) ?? fallbackUser.id,
-    email:
-      firstString(rawUser?.email) ?? (rawUser ? fallbackUser.email : fallbackUser.email),
+    email: firstString(rawUser?.email) ?? fallbackUser.email,
   };
   const rawOrgs = Array.isArray(record.organizations)
     ? record.organizations
@@ -175,12 +199,24 @@ function normalizeContext(payload: unknown, fallbackUser: MeContextUser): MeCont
       ? record.orgs
       : null;
   if (!rawOrgs) return null;
+  const platformAdmin = normalizePlatformAdmin(record.platformAdmin);
+  if (platformAdmin === null) return null;
   return {
     user,
     organizations: rawOrgs
       .map(normalizeOrganization)
       .filter((org): org is MeContextOrganization => org !== null),
+    platformAdmin,
   };
+}
+
+/** Map a transport failure onto the MeContext reason vocabulary. */
+export function meContextReasonForFailure(failure: GymtrackApiFailure): MeContextFailureReason {
+  const { error } = failure;
+  if (error.kind === "unauthenticated" || error.status === 401) return "unauthenticated";
+  if (error.kind === "unconfigured") return "unavailable";
+  if (error.status === 403) return "forbidden";
+  return "unavailable";
 }
 
 /**
@@ -189,45 +225,22 @@ function normalizeContext(payload: unknown, fallbackUser: MeContextUser): MeCont
  */
 export async function getMeContextForAuth(
   { user, accessToken }: RequestAuth,
-  fetcher: typeof fetch = fetch,
+  fetcher?: GymtrackApiFetcher,
 ): Promise<MeContextResult> {
   if (!user || !accessToken) {
     return { ok: false, reason: "unauthenticated" };
   }
 
-  // Provided by Agent 6 (web env wiring); missing/empty base URL means the
-  // API endpoint is unreachable, which is "unavailable" — not "no access".
-  const apiBase = process.env.NEXT_PUBLIC_API_URL?.trim();
-  if (!apiBase) {
-    return { ok: false, reason: "unavailable" };
+  const result = await tryRequestGymtrackApi<unknown>(ME_CONTEXT_PATH, {
+    resolveAuth: async () => ({ user, accessToken }),
+    ...(fetcher ? { fetcher } : {}),
+  });
+
+  if (!result.ok) {
+    return { ok: false, reason: meContextReasonForFailure(result) };
   }
 
-  let response: Response;
-  try {
-    response = await fetcher(`${apiBase.replace(/\/+$/, "")}/v1/me/context`, {
-      method: "GET",
-      headers: buildApiHeaders(
-        accessToken,
-        process.env.GYMTRACK_API_PROTECTION_BYPASS_SECRET,
-      ),
-      cache: "no-store",
-    });
-  } catch {
-    return { ok: false, reason: "unavailable" };
-  }
-
-  if (response.status === 401) return { ok: false, reason: "unauthenticated" };
-  if (response.status === 403) return { ok: false, reason: "forbidden" };
-  if (!response.ok) return { ok: false, reason: "unavailable" };
-
-  let payload: unknown;
-  try {
-    payload = await response.json();
-  } catch {
-    return { ok: false, reason: "unavailable" };
-  }
-
-  const context = normalizeContext(payload, { id: user.id, email: user.email });
+  const context = normalizeContext(result.data, { id: user.id, email: user.email });
   if (!context) return { ok: false, reason: "unavailable" };
   return { ok: true, context };
 }
