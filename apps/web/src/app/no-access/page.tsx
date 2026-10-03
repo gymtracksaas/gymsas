@@ -1,13 +1,24 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 
+import { AppScreen } from "@/components/app-screen";
+import { StateCardView } from "@/components/state-card";
 import { getMeContext } from "@/lib/api/me-context";
+import { APP_EYEBROW, serviceProblemState } from "@/lib/ui/presentation";
+import { noAccessState } from "@/lib/ui/staff-shell";
 
 /**
  * Shown to authenticated users with no staff membership in any
  * organization. This is an access-scope state, not an auth failure: the
  * visitor is signed in, they simply are not staff anywhere yet.
+ *
+ * The two branches stay strictly apart. A service problem is retryable and says
+ * that access has not changed; the terminal state below is neutral-toned, says
+ * the account has no workspace, and never reads as an outage.
  */
+
+/** Certified outage headline; an outage is never rendered as "no access". */
+const NO_ACCESS_SERVICE_PROBLEM_TITLE = "Access check is temporarily unavailable";
+
 export const dynamic = "force-dynamic";
 
 export default async function NoAccessPage() {
@@ -17,57 +28,27 @@ export default async function NoAccessPage() {
     if (result.reason === "unauthenticated") redirect("/login");
     if (result.reason === "unavailable") {
       return (
-        <main className="flex min-h-screen items-center justify-center bg-slate-950 px-6 text-white">
-          <div className="w-full max-w-xl">
-            <h1 className="text-2xl font-semibold tracking-tight">
-              Access check is temporarily unavailable
-            </h1>
-            <p className="mt-3 leading-relaxed text-slate-300">
-              We could not reach the Gymtrack service. Your access has not
-              changed — please try again in a moment.
-            </p>
-            <div className="mt-6">
-              <Link href="/" className="text-sm font-semibold text-emerald-400 hover:text-emerald-300">
-                Back to home
-              </Link>
-            </div>
-          </div>
-        </main>
+        <AppScreen eyebrow={APP_EYEBROW} width="wide">
+          <StateCardView
+            headingId="no-access-state"
+            headingLevel={1}
+            state={serviceProblemState("access", NO_ACCESS_SERVICE_PROBLEM_TITLE)}
+          />
+        </AppScreen>
       );
     }
     // "forbidden" agrees with this page: no usable staff access.
   }
 
+  const screen = noAccessState();
+
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-950 px-6 text-white">
-      <div className="w-full max-w-xl">
-        <p className="mb-4 text-sm font-semibold uppercase tracking-widest text-emerald-400">
-          Gymtrack Space
-        </p>
-        <h1 className="text-3xl font-semibold tracking-tight">No staff access yet</h1>
-        <p className="mt-3 leading-relaxed text-slate-300">
-          You are signed in, but your account is not linked as staff to any
-          organization. Ask an organization owner to invite you, then return
-          here.
-        </p>
-        <div className="mt-6 flex flex-wrap items-center gap-4">
-          <Link
-            href="/"
-            className="rounded-lg bg-emerald-500 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400"
-          >
-            Back to home
-          </Link>
-          {/* POST target provided by Agent 3 (feat/auth-wave1-web-supabase). */}
-          <form method="POST" action="/logout">
-            <button
-              type="submit"
-              className="rounded-lg border border-slate-700 px-5 py-2.5 text-sm font-semibold text-slate-200 transition hover:border-slate-500 hover:text-white"
-            >
-              Log out
-            </button>
-          </form>
-        </div>
-      </div>
-    </main>
+    <AppScreen eyebrow={screen.eyebrow} lead={screen.lead} width="wide">
+      <StateCardView
+        headingId="no-access-recovery"
+        headingLevel={1}
+        state={screen.state}
+      />
+    </AppScreen>
   );
 }

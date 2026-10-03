@@ -1,12 +1,22 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 
+import { AppScreen } from "@/components/app-screen";
+import { StateCardView } from "@/components/state-card";
 import { getMeContext } from "@/lib/api/me-context";
+import { APP_EYEBROW, serviceProblemState } from "@/lib/ui/presentation";
+import { noSitesState } from "@/lib/ui/staff-shell";
 
 /**
  * Shown to managers whose membership has no active site assignments.
  * They are authenticated staff, but there is no site scope to operate in.
+ *
+ * Kept distinct from `/no-access`: this visitor DOES belong to organizations,
+ * they simply have no site to work in yet, and the copy says so.
  */
+
+/** Certified outage headline; a service problem is never "no sites". */
+const NO_SITES_SERVICE_PROBLEM_TITLE = "Site check is temporarily unavailable";
+
 export const dynamic = "force-dynamic";
 
 export default async function NoSitesPage() {
@@ -16,57 +26,23 @@ export default async function NoSitesPage() {
     if (result.reason === "unauthenticated") redirect("/login");
     if (result.reason === "forbidden") redirect("/no-access");
     return (
-      <main className="flex min-h-screen items-center justify-center bg-slate-950 px-6 text-white">
-        <div className="w-full max-w-xl">
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Site check is temporarily unavailable
-          </h1>
-          <p className="mt-3 leading-relaxed text-slate-300">
-            We could not reach the Gymtrack service. Your access has not
-            changed — please try again in a moment.
-          </p>
-          <div className="mt-6">
-            <Link href="/" className="text-sm font-semibold text-emerald-400 hover:text-emerald-300">
-              Back to home
-            </Link>
-          </div>
-        </div>
-      </main>
+      <AppScreen eyebrow={APP_EYEBROW} width="wide">
+        <StateCardView
+          headingId="no-sites-state"
+          headingLevel={1}
+          state={serviceProblemState("sites", NO_SITES_SERVICE_PROBLEM_TITLE)}
+        />
+      </AppScreen>
     );
   }
 
   if (result.context.organizations.length === 0) redirect("/no-access");
 
+  const screen = noSitesState();
+
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-950 px-6 text-white">
-      <div className="w-full max-w-xl">
-        <p className="mb-4 text-sm font-semibold uppercase tracking-widest text-emerald-400">
-          Gymtrack Space
-        </p>
-        <h1 className="text-3xl font-semibold tracking-tight">No sites assigned</h1>
-        <p className="mt-3 leading-relaxed text-slate-300">
-          You are signed in as a manager, but none of your organizations has
-          an active site assigned to you. Ask an owner to assign you to a
-          site, then try again.
-        </p>
-        <div className="mt-6 flex flex-wrap items-center gap-4">
-          <Link
-            href="/select-organization"
-            className="rounded-lg bg-emerald-500 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400"
-          >
-            Choose organization
-          </Link>
-          {/* POST target provided by Agent 3 (feat/auth-wave1-web-supabase). */}
-          <form method="POST" action="/logout">
-            <button
-              type="submit"
-              className="rounded-lg border border-slate-700 px-5 py-2.5 text-sm font-semibold text-slate-200 transition hover:border-slate-500 hover:text-white"
-            >
-              Log out
-            </button>
-          </form>
-        </div>
-      </div>
-    </main>
+    <AppScreen eyebrow={screen.eyebrow} lead={screen.lead} width="wide">
+      <StateCardView headingId="no-sites-recovery" headingLevel={1} state={screen.state} />
+    </AppScreen>
   );
 }
