@@ -147,7 +147,31 @@ export interface AdminCallOptions extends AdminRequestDependencies {
   readonly body?: unknown;
 }
 
-const ADMIN_OVERVIEW_CONCURRENCY = 5;
+/**
+ * How many organizations the Admin overview may hydrate at once.
+ *
+ * The DEV database sits behind the Supabase session-mode pooler with a project
+ * pool of 15 sessions, and the API process now holds at most one session per
+ * instance. The previous value of 5, combined with a three-way `Promise.all`
+ * inside each worker, let one page load emit up to 15 simultaneous API requests.
+ * That was enough on its own to consume the whole pool and return HTTP 500
+ * (`EMAXCONNSESSION`) to `/v1/me/context` and the Admin routes alike.
+ *
+ * Bounding this to 2 keeps one Admin overview render from being able to starve
+ * unrelated traffic. This is a capacity guard, not a correctness change: a real
+ * database outage still surfaces as a real failure and is never swallowed.
+ */
+const ADMIN_OVERVIEW_CONCURRENCY = 2;
+
+/**
+ * Upper bound on Admin *detail* requests in flight from a single overview load.
+ *
+ * Each worker loads sites, readiness and invitations strictly one after another,
+ * so the worker count is also the number of detail requests in flight. Asserted by
+ * `loadAdminOrganizationOverviews issues at most this many concurrent detail
+ * requests` in `admin.test.mjs`.
+ */
+export const ADMIN_OVERVIEW_MAX_INFLIGHT_REQUESTS = ADMIN_OVERVIEW_CONCURRENCY;
 
 /**
  * Translate a transport failure into the Admin error vocabulary.
@@ -796,11 +820,19 @@ export async function loadAdminOrganizationOverviews(
     organizations.value,
     ADMIN_OVERVIEW_CONCURRENCY,
     async (organization) => {
-      const [sites, readiness, invitations] = await Promise.all([
-        capture(() => listAdminSites(organization.id, deps)),
-        capture(() => getAdminOrganizationReadiness(organization.id, deps)),
-        capture(() => listPendingOwnerInvitations(organization.id, deps)),
-      ]);
+      // Deliberately sequential, not Promise.all. Three concurrent requests per
+      // organization multiplied the worker bound by three and was the larger half
+      // of the DEV pool exhaustion. Running them in order keeps the in-flight
+      // count equal to ADMIN_OVERVIEW_CONCURRENCY while preserving the same
+      // per-call failure isolation: `capture` still turns one failed subrequest
+      // into a null field plus a partial message instead of failing the row.
+      const sites = await capture(() => listAdminSites(organization.id, deps));
+      const readiness = await capture(() =>
+        getAdminOrganizationReadiness(organization.id, deps),
+      );
+      const invitations = await capture(() =>
+        listPendingOwnerInvitations(organization.id, deps),
+      );
       const failures = capturedFailures(sites, readiness, invitations).map(
         (failure) => failure.message,
       );
