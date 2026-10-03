@@ -88,9 +88,23 @@ export type MeContextResult =
   | { ok: true; context: MeContext }
   | { ok: false; reason: MeContextFailureReason };
 
-interface RequestAuth {
+export interface MeContextRequestAuth {
   user: MeContextUser | null;
   accessToken: string | null;
+}
+
+/** Resolves verified request auth. Injectable so pages' entry point is testable. */
+export type MeContextAuthResolver = () => Promise<MeContextRequestAuth>;
+
+export interface MeContextDependencies {
+  /**
+   * Defaults to `getRequestAuth()`. A resolver that throws is an unavailable
+   * context, never an unauthenticated one: a module-resolution or runtime fault
+   * must not be mistaken for a signed-out visitor.
+   */
+  resolveAuth?: MeContextAuthResolver;
+  /** Defaults to the global `fetch`. */
+  fetcher?: GymtrackApiFetcher;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -224,7 +238,7 @@ export function meContextReasonForFailure(failure: GymtrackApiFailure): MeContex
  * Never throws: every failure mode maps to a discriminated `reason`.
  */
 export async function getMeContextForAuth(
-  { user, accessToken }: RequestAuth,
+  { user, accessToken }: MeContextRequestAuth,
   fetcher?: GymtrackApiFetcher,
 ): Promise<MeContextResult> {
   if (!user || !accessToken) {
@@ -245,10 +259,32 @@ export async function getMeContextForAuth(
   return { ok: true, context };
 }
 
-export async function getMeContext(): Promise<MeContextResult> {
+/**
+ * Default auth resolution for the page entry point.
+ *
+ * The lazy, explicitly-extensioned specifier is deliberate: this module is
+ * imported directly by the unit-test runner, which matches relative ESM
+ * specifiers literally, so `./auth.ts` resolves there while `./auth` does not.
+ * Keeping the import lazy also means importing `me-context.ts` never pulls in
+ * `next/headers` or the `@/` alias chain — tests inject `resolveAuth` and never
+ * depend on either. Neither the resolver nor its result exposes a token beyond
+ * the single bearer value the transport already owns.
+ */
+async function defaultResolveAuth(): Promise<MeContextRequestAuth> {
+  const { getRequestAuth } = await import("./auth.ts");
+  return getRequestAuth();
+}
+
+/**
+ * Fetch the signed-in staff member's Wave 1 role context.
+ * Never throws: every failure mode maps to a discriminated `reason`.
+ */
+export async function getMeContext(
+  deps: MeContextDependencies = {},
+): Promise<MeContextResult> {
   try {
-    const { getRequestAuth } = await import("./auth");
-    return getMeContextForAuth(await getRequestAuth());
+    const resolveAuth = deps.resolveAuth ?? defaultResolveAuth;
+    return getMeContextForAuth(await resolveAuth(), deps.fetcher);
   } catch {
     return { ok: false, reason: "unavailable" };
   }

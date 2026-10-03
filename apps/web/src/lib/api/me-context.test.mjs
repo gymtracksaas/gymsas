@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   buildApiHeaders,
+  getMeContext,
   getMeContextForAuth,
   normalizeContext,
   normalizePlatformAdmin,
@@ -336,6 +337,184 @@ test("owner and manager role normalization is unchanged", () => {
 test("a 200 body that is not JSON is unavailable, not a valid context", async () => {
   await withApiEnv({ NEXT_PUBLIC_API_URL: API_URL }, async () => {
     const result = await getMeContextForAuth(auth, async () => new Response("<html>hi</html>", { status: 200 }));
+    assert.deepEqual(result, { ok: false, reason: "unavailable" });
+  });
+});
+
+/*
+ * Direct coverage of `getMeContext()` — the exact function every page calls.
+ * `getMeContextForAuth` alone left the entry point unproven: under the
+ * type-stripping runner its default auth import could not resolve, so the real
+ * function silently answered `{ reason: "unavailable" }` for reasons that had
+ * nothing to do with the visitor. The `resolveAuth`/`fetcher` seam makes that
+ * class of fault impossible to mistake for a genuine result.
+ */
+
+const platformAdminPayload = (platformAdmin) => ({
+  user: { id: "user-1", email: "owner@example.com" },
+  organizations: [
+    {
+      id: "org-1",
+      name: "Gymtrack DEV Test Gym",
+      role: "OWNER",
+      status: "active",
+      sites: [{ id: "site-1", name: "Main DEV Site" }],
+    },
+  ],
+  platformAdmin,
+});
+
+test("getMeContext with injected auth and fetcher returns the normalized context", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: API_URL }, async () => {
+    const result = await getMeContext({
+      resolveAuth: async () => auth,
+      fetcher: async (url, init) => {
+        assert.equal(url, `${API_URL}/v1/me/context`);
+        assert.equal(init.headers.Authorization, "Bearer supabase-jwt");
+        return Response.json(platformAdminPayload(false));
+      },
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.context.platformAdmin, false);
+    assert.equal(result.context.organizations.length, 1);
+    assert.equal(result.context.organizations[0].status, "active");
+  });
+});
+
+test("getMeContext preserves an authenticated Platform Admin capability", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: API_URL }, async () => {
+    const result = await getMeContext({
+      resolveAuth: async () => auth,
+      fetcher: async () => Response.json(platformAdminPayload(true)),
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.context.platformAdmin, true);
+  });
+});
+
+test("getMeContext preserves an authenticated non-Platform-Admin capability", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: API_URL }, async () => {
+    const result = await getMeContext({
+      resolveAuth: async () => auth,
+      fetcher: async () => Response.json(platformAdminPayload(false)),
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.context.platformAdmin, false);
+  });
+});
+
+test("getMeContext reports a missing session or token as unauthenticated", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: API_URL }, async () => {
+    for (const resolved of [
+      { user: null, accessToken: null },
+      { user: auth.user, accessToken: null },
+      { user: null, accessToken: "supabase-jwt" },
+    ]) {
+      let called = false;
+      const result = await getMeContext({
+        resolveAuth: async () => resolved,
+        fetcher: async () => {
+          called = true;
+          return Response.json(platformAdminPayload(false));
+        },
+      });
+      assert.deepEqual(result, { ok: false, reason: "unauthenticated" });
+      assert.equal(called, false, "an unauthenticated result must not reach the API");
+    }
+  });
+});
+
+test("a throwing auth resolver is unavailable, never unauthenticated", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: API_URL }, async () => {
+    const result = await getMeContext({
+      resolveAuth: async () => {
+        throw new Error("module resolution fault");
+      },
+      fetcher: async () => Response.json(platformAdminPayload(false)),
+    });
+    assert.deepEqual(result, { ok: false, reason: "unavailable" });
+  });
+});
+
+test("an injected API network failure is unavailable", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: API_URL }, async () => {
+    const result = await getMeContext({
+      resolveAuth: async () => auth,
+      fetcher: async () => {
+        throw new Error("network unreachable");
+      },
+    });
+    assert.deepEqual(result, { ok: false, reason: "unavailable" });
+  });
+});
+
+test("a malformed platformAdmin capability through the entry point is unavailable", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: API_URL }, async () => {
+    for (const platformAdmin of [null, "true", "false", 1, 0, {}, [], undefined]) {
+      const result = await getMeContext({
+        resolveAuth: async () => auth,
+        fetcher: async () => Response.json(platformAdminPayload(platformAdmin)),
+      });
+      assert.deepEqual(
+        result,
+        { ok: false, reason: "unavailable" },
+        `platformAdmin=${JSON.stringify(platformAdmin)} must fail closed`,
+      );
+    }
+  });
+});
+
+test("a missing platformAdmin capability is unavailable, not a non-admin conclusion", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: API_URL }, async () => {
+    const payload = platformAdminPayload(false);
+    delete payload.platformAdmin;
+    const result = await getMeContext({
+      resolveAuth: async () => auth,
+      fetcher: async () => Response.json(payload),
+    });
+    assert.deepEqual(result, { ok: false, reason: "unavailable" });
+  });
+});
+
+test("getMeContext accepts a valid 200 with zero organizations", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: API_URL }, async () => {
+    const result = await getMeContext({
+      resolveAuth: async () => auth,
+      fetcher: async () =>
+        Response.json({
+          user: { id: "user-1", email: "owner@example.com" },
+          organizations: [],
+          platformAdmin: false,
+        }),
+    });
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.context.organizations, []);
+    assert.equal(result.context.platformAdmin, false);
+  });
+});
+
+test("getMeContext maps a 403 to forbidden and a 401 to unauthenticated", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: API_URL }, async () => {
+    for (const [status, reason] of [
+      [401, "unauthenticated"],
+      [403, "forbidden"],
+      [503, "unavailable"],
+    ]) {
+      const result = await getMeContext({
+        resolveAuth: async () => auth,
+        fetcher: async () => new Response("", { status }),
+      });
+      assert.deepEqual(result, { ok: false, reason });
+    }
+  });
+});
+
+test("getMeContext is unavailable when the API base URL is not configured", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: undefined }, async () => {
+    const result = await getMeContext({
+      resolveAuth: async () => auth,
+      fetcher: async () => Response.json(platformAdminPayload(false)),
+    });
     assert.deepEqual(result, { ok: false, reason: "unavailable" });
   });
 });
