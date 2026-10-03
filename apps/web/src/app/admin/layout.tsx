@@ -1,103 +1,58 @@
-import Link from "next/link";
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { decideAdminAccess } from "@/lib/api/admin-access";
 import { getMeContext } from "@/lib/api/me-context";
+import { AdminShell, AdminUnavailableState } from "./_components/admin-shell";
+import { adminShellState } from "./_components/admin-shell-model";
 
 /**
  * Admin Lite shell (GYM-32).
  *
- * `/admin` now participates in the Next 16 proxy's protected list, so the proxy
- * refreshes the Supabase session and sends a signed-out visitor to `/login`.
- * The proxy is only an optimistic authentication hop — it performs no Platform
- * Admin authorization — so this layout remains the real authorization boundary
- * and re-checks the capability from the canonical `GET /v1/me/context` on every
- * request. `decideAdminAccess()` maps that normalized result onto four states:
+ * This layout is the ONLY Platform Admin authorization boundary. Every page under
+ * `/admin` renders inside it, so a new Admin route is protected by existing.
+ *
+ * Authorization is read from the canonical server-side `getMeContext()` and
+ * mapped by the shared `decideAdminAccess()`, which returns one of four
+ * outcomes. `adminShellState()` turns that outcome into the only three things the
+ * shell may do, and this file is the only place that acts on it:
  *
  *   - `unauthenticated` -> `/login`
- *   - `forbidden`       -> `/no-access`  (explicit denial only: a 403, or a 200
- *                         stating `platformAdmin: false`)
- *   - `unavailable`     -> render the service-problem state
- *   - `authorized`      -> render Admin Lite
+ *   - `forbidden`       -> `/no-access`  (an explicit denial only: a 403, or a
+ *                         200 stating `platformAdmin: false`)
+ *   - `unavailable`     -> render the retry state
+ *   - `authorized`      -> render the Admin workspace
  *
- * Never becomes `/no-access` on an infrastructure failure.
+ * Two properties are load-bearing:
+ *
+ *   1. No second capability parser. This file never reads the capability value,
+ *      never normalizes the context, and never authorizes from props, search
+ *      params, client state or a cookie it resolves itself.
+ *   2. An outage never becomes an access decision. The unavailable state has no
+ *      redirect target, so a service failure cannot be shown as "you do not have
+ *      access".
+ *
+ * `/admin` is in the Next proxy's protected list, so the proxy refreshes the
+ * Supabase session and sends a signed-out visitor to `/login` first. That hop is
+ * optimistic authentication only; it performs no Platform Admin authorization.
  */
 export const dynamic = "force-dynamic";
 
-export default async function AdminLayout({
-  children,
-}: LayoutProps<"/admin">) {
-  const decision = decideAdminAccess(await getMeContext());
+export const metadata: Metadata = {
+  title: {
+    default: "Platform Admin · Gymtrack",
+    template: "%s · Platform Admin",
+  },
+};
 
-  if (decision.kind === "unauthenticated") redirect("/login");
-  if (decision.kind === "forbidden") redirect("/no-access");
+export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
+  const state = adminShellState(decideAdminAccess(await getMeContext()));
 
-  if (decision.kind === "unavailable") {
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-slate-950 px-6 text-white">
-        <section className="w-full max-w-xl rounded-2xl border border-amber-900 bg-slate-900 p-8">
-          <p className="text-sm font-semibold uppercase tracking-widest text-amber-300">
-            Admin Lite
-          </p>
-          <h1 className="mt-3 text-2xl font-semibold tracking-tight">
-            Admin access check is unavailable
-          </h1>
-          <p className="mt-3 leading-relaxed text-slate-300">
-            Gymtrack could not verify your current Platform Admin access, so no
-            organization data was loaded. This is a service problem, not a
-            change to your access — please try again shortly.
-          </p>
-          <div className="mt-6 flex flex-wrap items-center gap-4">
-            <Link
-              href="/admin/organizations"
-              className="text-sm font-semibold text-emerald-400 hover:text-emerald-300"
-            >
-              Retry
-            </Link>
-            <Link
-              href="/"
-              className="text-sm font-semibold text-slate-400 hover:text-slate-200"
-            >
-              Return home
-            </Link>
-          </div>
-        </section>
-      </main>
-    );
-  }
+  if (state.kind === "redirect") redirect(state.href);
 
-  return (
-    <main className="min-h-screen bg-slate-950 px-4 py-8 text-white sm:px-6">
-      <div className="mx-auto w-full max-w-6xl">
-        <header className="mb-8 flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-5">
-          <div>
-            <Link
-              href="/admin/organizations"
-              className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-400"
-            >
-              Gymtrack · Admin Lite
-            </Link>
-            <p className="mt-1 text-sm text-slate-400">Organization onboarding</p>
-          </div>
-          <nav aria-label="Admin navigation" className="flex items-center gap-4 text-sm">
-            <Link className="text-slate-300 hover:text-white" href="/admin/organizations">
-              Organizations
-            </Link>
-            <Link className="text-slate-300 hover:text-white" href="/start">
-              Switch workspace
-            </Link>
-            <form method="POST" action="/logout">
-              <button
-                type="submit"
-                className="rounded-lg border border-slate-700 px-3 py-1.5 font-medium text-slate-200 transition hover:border-slate-500"
-              >
-                Log out
-              </button>
-            </form>
-          </nav>
-        </header>
-        {children}
-      </div>
-    </main>
+  return state.kind === "unavailable" ? (
+    <AdminUnavailableState />
+  ) : (
+    <AdminShell>{children}</AdminShell>
   );
 }

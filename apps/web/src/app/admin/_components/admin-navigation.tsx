@@ -1,0 +1,65 @@
+"use client";
+
+/**
+ * Admin section navigation (GYM-32).
+ *
+ * A Client Component for exactly one reason: `usePathname()` is how the browser
+ * knows which page it is on, and highlighting the current section is presentation
+ * only. Nothing here decides access. The Platform Admin capability is checked
+ * server-side in `app/admin/layout.tsx`, before this component is ever rendered.
+ *
+ * The active state is not colour-only. It is exposed programmatically as
+ * `aria-current="page"` and visibly as a left rule plus a weight and fill change,
+ * so it survives a monochrome display and a screen reader alike.
+ */
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+
+import { ADMIN_SECTION_DESTINATIONS, resolveActiveAdminDestination } from "./admin-shell-model";
+
+/** Shared focus treatment: every shell control shows a visible focus ring. */
+const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400";
+
+function itemClass(isCurrent: boolean): string {
+  return [
+    "flex items-center gap-2 rounded-lg border-l-4 px-3 py-2 text-sm transition",
+    // The 4px rule is always present so the marker does not shift the label.
+    isCurrent ? "border-emerald-400 bg-slate-900 font-semibold text-white" : "border-transparent text-slate-300 hover:bg-slate-900 hover:text-white",
+    FOCUS,
+  ].join(" ");
+}
+
+export function AdminNavigation() {
+  const pathname = usePathname();
+  const active = resolveActiveAdminDestination(pathname ?? "");
+
+  return (
+    <nav
+      aria-label="Platform Admin"
+      className="lg:sticky lg:top-8 lg:self-start"
+    >
+      <p className="px-3 text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">
+        Organizations
+      </p>
+      <ul className="mt-2 flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:gap-1 lg:overflow-visible lg:pb-0">
+        {ADMIN_SECTION_DESTINATIONS.map((destination) => {
+          const isCurrent = active !== null && active.id === destination.id;
+          return (
+            <li key={destination.id} className="shrink-0 lg:shrink">
+              <Link
+                href={destination.href}
+                aria-current={isCurrent ? active.ariaCurrent : undefined}
+                title={destination.description}
+                className={itemClass(isCurrent)}
+              >
+                {destination.label}
+                {isCurrent ? <span className="sr-only"> (current page)</span> : null}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}
