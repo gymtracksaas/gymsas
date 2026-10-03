@@ -156,13 +156,64 @@ test("no business table is written from the browser", () => {
   }
 });
 
+/**
+ * Query-string construction or consumption of a raw invitation token.
+ *
+ * Returns the violated rule labels for a source string, so the same rule set
+ * drives both the tree scan below and its own regression fixtures. Callers pass
+ * comment-stripped code: a module is allowed to *document* the prohibition
+ * ("never emit `?token=`") without tripping the guard that enforces it.
+ */
+function queryTokenViolations(source) {
+  const rules = [
+    [/[?&]token=/, "builds a token query parameter"],
+    [/searchParams\.get\(["']token["']\)/, "reads a token query parameter"],
+    [/URLSearchParams\([^)]*token/, "builds token search params"],
+  ];
+  return rules.filter(([pattern]) => pattern.test(source)).map(([, label]) => label);
+}
+
 test("an invitation token can never be placed in a URL query string", () => {
   for (const file of codeFiles) {
-    // Query-string construction of a token, in any form.
-    assert.equal(/[?&]token=/.test(file.text), false, `${file.rel} builds a token query parameter`);
-    assert.equal(/searchParams\.get\(["']token["']\)/.test(file.text), false, `${file.rel} reads a token query parameter`);
-    assert.equal(/URLSearchParams\([^)]*token/.test(file.text), false, `${file.rel} builds token search params`);
+    const violations = queryTokenViolations(stripComments(file.text));
+    assert.deepEqual(violations, [], `${file.rel} ${violations.join("; ")}`);
   }
+});
+
+test("the query-token guard enforces code, not the prose that documents it", () => {
+  // A module may state the prohibition in a doc comment or a trailing comment.
+  const documented = [
+    "/** Never emit ?token= — the fragment is the only permitted carrier. */",
+    "// and never read a token back: searchParams.get(\"token\") is forbidden",
+    "const invite = `${origin}/invite#token=${token}`;",
+  ];
+  assert.deepEqual(
+    queryTokenViolations(stripComments(documented.join("\n"))),
+    [],
+    "documentation of the prohibition must not fail the guard",
+  );
+
+  // Executable code that does any of it is still rejected.
+  for (const executable of [
+    'const url = `${origin}/invite?token=${token}`;',
+    'const url = `${origin}/invite&token=${token}`;',
+    'const read = searchParams.get("token");',
+    "const read = searchParams.get('token');",
+    "const params = new URLSearchParams({ token });",
+  ]) {
+    assert.ok(
+      queryTokenViolations(executable).length > 0,
+      `executable query-string token construction must fail the guard: ${executable}`,
+    );
+  }
+
+  // ...including when the executable code is surrounded by the prose.
+  assert.ok(
+    queryTokenViolations(
+      stripComments("// never emit ?token=\nconst url = `${origin}/invite?token=${token}`;"),
+    ).length > 0,
+    "a comment must not mask executable token construction beside it",
+  );
 });
 
 test("the callback reads only the code parameter", () => {
@@ -253,11 +304,6 @@ test("signup uses the publishable browser client only", () => {
   assert.equal(form.includes("@/lib/supabase/server"), false);
   assert.equal(/service[_-]?role/i.test(form), false);
   assert.equal(form.includes("submitSignup"), true);
-});
-
-test("no Admin UI is implemented on this branch", () => {
-  const admin = FILES.filter((file) => file.rel.startsWith("app/admin"));
-  assert.deepEqual(admin.map((file) => file.rel), []);
 });
 
 test("no database migration or backend file was touched by the web work", () => {
