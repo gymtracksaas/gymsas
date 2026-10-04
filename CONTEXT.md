@@ -1,42 +1,36 @@
-# Gymtrack domain and context contract
+# Gymtrack product and domain context
 
-This is the shared vocabulary for Wave 1 implementation. Wave 0 defines the contract only; it creates no identity, tenant, or business tables.
+Gymtrack helps Moroccan gym operators manage organizations, sites and gym members. Payments and reminders are a longer-term direction, not a claim of delivered functionality. The [root engineering guidance](AGENTS.md) covers how to build; this file owns business vocabulary and access intent.
 
-## Domain terms
+## People and scopes
 
-- **Organization** is the tenant and owner of its sites. Every future tenant-owned record is scoped by the canonical `organization_id`.
-- **Site** is a physical location owned by exactly one organization.
-- **Auth User** is a Supabase authentication identity. It is not a Gymtrack Member and has no business access merely because it can sign in.
-- **Platform Admin** has a separate platform capability. It may coexist with staff membership, but it does not bypass ordinary tenant authorization.
-- **Owner** and **Manager** are staff roles held through an organization staff membership. A manager sees only explicitly assigned sites.
-- **Staff membership** connects an Auth User to an Organization and carries the Owner or Manager role. A revoked membership confers no access, even while an auth token remains valid.
-- **Site assignment** connects a staff membership to a site in the same organization. It is not a tenant boundary by itself.
-- **Member** is a future gym customer concept. It is not an Auth User, staff role, or Wave 0/1 table.
+- **Supabase Auth user:** an authenticated identity, not automatically a customer or staff member.
+- **Platform administrator:** separate platform capability for narrowly defined provisioning and audit operations; no implicit customer-business access.
+- **Organization:** tenant boundary; a site belongs to exactly one organization.
+- **Owner / manager:** organization staff roles conveyed by a live staff membership. A manager's site assignments can be revoked. Revoked staff have no business access.
+- **Member:** product term for a gym customer; current SQL names the record `app.customers`. A customer need not have a Supabase Auth identity.
+- **Staff membership:** access relationship between an Auth user and an organization. **Customer membership:** commercial relationship between a customer and a plan. These are different concepts.
+- **Membership plan:** organization-scoped offer. Customers and customer memberships have site scope; a customer membership references a customer at that site and a plan in the same organization.
 
-## Customer business foundation
+The current customer, plan and membership constraints and policies are in [versioned SQL](supabase/migrations/). Do not copy schema details here as a parallel source of truth.
 
-The forward migration `20261004120849` prepares `app.customers`, `app.membership_plans` and `app.memberships` outside Wave 0/1. A customer belongs to one organization/site; a plan belongs to one organization; a customer membership references a customer at the same site and a plan in the same organization. It never replaces a staff membership or creates a Supabase Auth account.
+## Initial customer-business access contract
 
-Owners may read, create and update these records in their organization. Managers may read/create/update customers and memberships only at unrevoked assigned sites, and read organization plans without modifying them. Revoked staff have no access. Organization suspension preserves these reads but forbids all writes; writes require active status. Platform Admin has no additional customer-business access. Physical deletion is not granted. See [customer foundation review](docs/customer-business-foundation.md) for SQL, constraints and validation evidence.
+| Actor or state | Customers and customer memberships | Plans |
+|---|---|---|
+| Active owner | Read/create/update in own organization | Read/create/update in own organization |
+| Active manager | Read/create/update at unrevoked assigned sites | Read in own organization; no writes |
+| Revoked staff or missing identity | No business access | No business access |
+| Unrelated tenant | No business access | No business access |
+| Platform admin without staff membership | No implicit customer-business access | No implicit customer-business access |
+| Suspended organization | Reads under applicable staff/site rules; writes denied | Reads retained; writes denied |
 
-## Wave 1 context and no-access behavior
+No physical deletion grant is implied. This table describes customer-business policies; it does not grant platform provisioning, invitation acceptance or context site enumeration. API operations must resolve live relationships, and RLS/constraints defend row access and integrity. A client selection is a requested target, never evidence of entitlement.
 
-`GET /v1/me/context` will be a rendering summary, never a reusable authorization token. The API must verify identity and resolve current access from server-side relationships on each protected request; client-supplied role flags or organization/site IDs are requested targets, not proof of permission.
+`GET /v1/me/context` is the current API route. An authenticated person without staff access can receive an empty organization list; missing/invalid identity gets `401`. A manager with no assigned site needs an explicit no-sites journey. Context results are rendering hints and must be refreshed as access changes; they are not reusable authorization tokens. Existing context behavior for a suspended manager's site list differs from permitted customer-business reads; reconcile API/UI reachability and test the intended behavior in a separate change. The intended convention for **new application** API routes is unversioned; migration of existing `/v1` consumers needs coordinated code and tests. Supabase `/auth/v1` is a provider path and remains separate.
 
-- Missing or invalid identity returns `401`.
-- A valid identity without staff memberships receives `200`, `organizations: []`, and its platform-admin flag if applicable. The UI shows a clear no-access state; it does not infer a tenant from Auth metadata.
-- Include active memberships and only the current user's limited suspended memberships. Omit revoked memberships and unrelated organizations.
-- An active owner sees permitted organization sites. An active manager sees assigned active sites only. A manager with no assignments gets an explicit no-sites state and no site data.
-- A suspended owner has limited organization/site read access; staff mutations are denied. Suspended managers receive no site list. Revoked memberships remain denied.
-- For multiple organizations or sites, require an explicit selection and validate any persisted selection against freshly resolved context. Preselect only when there is exactly one permitted organization and site. Platform-admin access remains a separate route/context.
-- Context is private/no-store. Personalized browser caches are keyed by identity and selected organization/site and cleared on logout, account change, or access removal. Ignore late responses from an old context.
+## Product choices requiring decisions
 
-These are future API/UI semantics from the [Wave 1 implementation spec](https://app.notion.com/p/3e86fb0cea4b81e89691ea496f578ed3), not claims about existing code.
+Keep exact decimal values for current `numeric(12,2)` plan prices, and serialize them intentionally. Membership date-only fields differ from timestamps; choose business cutoffs, timezone owner and display locale explicitly before changing behavior. Renewal arithmetic, historical price/duration snapshots, payments/refunds, deletion/retention and customer identity links remain open product decisions. Do not silently decide them in engineering guidance.
 
-## Synthetic test world
-
-Use only synthetic data. **Atlas** and **Rif** are distinct fictional organizations for cross-tenant checks. Scenarios should include separate owners, a manager assigned to one site, a manager with zero sites, one identity with more than one organization, a suspended organization, and a revoked membership. Tests must assert that Atlas memberships cannot read or mutate Rif resources and vice versa.
-
-Developers may author fixtures, but shared DEV has one schema and one Auth/provider configuration. Namespace fixture records by an assigned developer/run marker when the schema exists, and clean up only records owned by that marker. Keep golden-journey fixtures stable and reserve their changes for coordinated review. There is no per-developer database; coordinate destructive acceptance scenarios during an announced DEV window. Do not import DEV records or Auth users to PROD.
-
-Do not decide member/payment behavior, membership date arithmetic, billing periods, or future customer identity rules here.
+Use synthetic cross-tenant fixtures, including two organizations, owners, assigned/unassigned managers, revoked staff and suspension. Shared DEV is one environment: coordinate fixture changes and destructive acceptance checks. See [security](docs/agents/database-security.md) and [testing](docs/agents/testing-debugging.md).
