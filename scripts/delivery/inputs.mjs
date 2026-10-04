@@ -34,8 +34,8 @@ export function assertDeliveryArguments(program, args) {
   if (program === 'sops' && args.length === 6 && command.startsWith('--decrypt --input-type dotenv --output-type dotenv ') && /^secrets\/(dev|prod)\/(web|api)\.env\.sops$/.test(args[5])) return;
   if (program === 'bash' && args.length === 3 && args[0] === 'scripts/db/migrate.sh' && args[1] === 'apply' && ['dev','prod'].includes(args[2])) return;
   if (program !== 'git') throw new Error('Unapproved delivery command.');
-  if (args.length === 2 && args[0] === 'rev-parse' && /^[a-f0-9]{40}\^\{tree\}$/.test(args[1])) return;
-  if (args.length === 4 && command.startsWith('fetch --no-tags origin ') && sha.test(args[3])) return;
+  if (args.length === 2 && args[0] === 'cat-file' && args[1] === '--batch-check=%(objectname) %(objecttype)') return;
+  if (args.length === 4 && command === 'fetch --no-tags origin refs/heads/develop') return;
   if (args.length === 3 && command.startsWith('checkout --detach ') && sha.test(args[2])) return;
   if (args.length === 4 && command.startsWith('merge-base --is-ancestor ') && sha.test(args[2]) && args[3] === 'origin/main') return;
   if (args.length === 4 && command.startsWith('clone --no-checkout https://gitlab.com/trackgym101/gymsas-config.git ') && !args[3].startsWith('-')) return;

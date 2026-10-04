@@ -31,6 +31,14 @@ function command(program,args,options={}) {
   try { return runTrustedProcess(program,args,{encoding:'utf8',stdio:['ignore','pipe','pipe'],...options}); }
   catch { throw new Error(`${program} failed; subprocess output suppressed to protect credentials.`); }
 }
+export function commitTree(sha, execute=command) {
+  const commit=checkedCommitSha(sha);
+  const result=execute('git',['cat-file','--batch-check=%(objectname) %(objecttype)'],{
+    input:`${commit}^{tree}\n`,stdio:['pipe','pipe','pipe'],
+  }).trim();
+  if (!/^[a-f0-9]{40} tree$/.test(result)) throw new Error('Expected a Git tree for the commit.');
+  return result.slice(0,40);
+}
 async function gitlab(path,{raw=false}={}) {
   const url=gitlabRequestUrl(path);
   const token=process.env.GITLAB_API_TOKEN;
@@ -71,19 +79,18 @@ export async function prepareProduction() {
   command('node',['scripts/ci/assert-current-head.mjs']);
   const project=encodeURIComponent(env.CI_PROJECT_ID);
   const configProject=encodeURIComponent('trackgym101/gymsas-config');
+  command('git',['fetch','--no-tags','origin','refs/heads/develop']);
   const jobs=await allPages(`/projects/${project}/jobs?scope[]=success`);
-  const mainTree=command('git',['rev-parse',`${env.CI_COMMIT_SHA}^{tree}`]).trim();
+  const mainTree=commitTree(env.CI_COMMIT_SHA);
   const dev=jobs.find(job=>{
     if(job.name!=='deliver_dev' || job.ref!=='develop' || job.status!=='success' || !shaPattern.test(job.commit?.id)) return false;
-    try { return command('git',['rev-parse',`${job.commit.id}^{tree}`]).trim()===mainTree; } catch { return false; }
+    try { return commitTree(job.commit.id)===mainTree; } catch { return false; }
   });
   if(!dev) throw new Error('No successful coordinated DEV delivery matches the current main source tree.');
   const accepted=JSON.parse(await gitlab(`/projects/${project}/jobs/${dev.id}/artifacts/delivery.json`,{raw:true}));
   const acceptedSha=checkedCommitSha(accepted.appSha);
   if(accepted.status!=='success' || accepted.environment!=='dev' || acceptedSha!==dev.commit?.id || accepted.releaseDigest!==candidateDigest(accepted)) throw new Error('Invalid DEV acceptance receipt.');
-  command('git',['fetch','--no-tags','origin',acceptedSha]);
-  const tree=ref=>command('git',['rev-parse',`${ref}^{tree}`]).trim();
-  if(tree(acceptedSha)!==tree(env.CI_COMMIT_SHA)) throw new Error('Main must have exactly the tested DEV source tree.');
+  if(commitTree(acceptedSha)!==mainTree) throw new Error('Main must have exactly the tested DEV source tree.');
   const mrs=await allPages(`/projects/${project}/repository/commits/${acceptedSha}/merge_requests`);
   const mr=mrs.find(mr=>mr.state==='merged' && mr.source_branch==='develop' && mr.target_branch==='main' && mr.sha===acceptedSha && (mr.merge_commit_sha===env.CI_COMMIT_SHA || mr.sha===env.CI_COMMIT_SHA));
   if(!mr) throw new Error('No exact develop-to-main release MR matches the accepted candidate.');

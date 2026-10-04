@@ -27,7 +27,7 @@ test('GitLab requests permit only the app/config projects, approved routes and q
 });
 test('delivery command arguments cannot inject Git options, arbitrary revisions or scripts', () => {
   for (const [program, args] of [
-    ['git',['rev-parse',`${sha}^{tree}`]], ['git',['fetch','--no-tags','origin',sha]],
+    ['git',['cat-file','--batch-check=%(objectname) %(objecttype)']], ['git',['fetch','--no-tags','origin','refs/heads/develop']],
     ['git',['checkout','--detach',sha]], ['git',['merge-base','--is-ancestor',sha,'origin/main']],
     ['git',['clone','--no-checkout','https://gitlab.com/trackgym101/gymsas-config.git','/tmp/config']],
     ['node',['scripts/ci/assert-current-head.mjs']],
@@ -36,7 +36,7 @@ test('delivery command arguments cannot inject Git options, arbitrary revisions 
   ]) assert.doesNotThrow(() => assertDeliveryArguments(program, args));
   for (const [program, args] of [
     ['git',['checkout','--detach','--upload-pack=evil']], ['git',['fetch','--no-tags','origin','main']],
-    ['git',['rev-parse','HEAD^{tree}']], ['node',['--eval','evil()']],
+    ['git',['rev-parse',`${sha}^{tree}`]], ['git',['rev-parse','HEAD^{tree}']], ['node',['--eval','evil()']],
     ['sops',['--decrypt','--input-type','dotenv','--output-type','dotenv','../../secret']],
     ['bash',['scripts/db/migrate.sh','apply','other']], ['sh',['-c','evil']],
   ]) assert.throws(() => assertDeliveryArguments(program, args));

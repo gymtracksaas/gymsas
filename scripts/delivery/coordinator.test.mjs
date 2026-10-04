@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { candidateDigest, assertAgreements, assertProductionOnlyConfig, checkedCommitSha } from './coordinator.mjs';
+import { candidateDigest, assertAgreements, assertProductionOnlyConfig, checkedCommitSha, commitTree } from './coordinator.mjs';
 import { assertWriteContext } from '../db/write-context.mjs';
 const candidate={appSha:'a'.repeat(40),configSha:'b'.repeat(40),migrations:{'20261001000000_fixture.sql':'c'.repeat(64)}};
 test('only an exact commit SHA from a delivery receipt can reach Git commands', () => {
@@ -9,6 +9,20 @@ test('only an exact commit SHA from a delivery receipt can reach Git commands', 
   for (const value of [null, 12, [sha], `${sha} --upload-pack=evil`, `--upload-pack=${sha}`, `${sha}\n--exec=evil`, 'g'.repeat(40), `${sha} `]) {
     assert.throws(() => checkedCommitSha(value), /full Git commit SHA/);
   }
+});
+test('GitLab commit IDs are read through stdin, never subprocess arguments', () => {
+  const sha='a'.repeat(40);
+  const tree='b'.repeat(40);
+  const execute=(program,args,options)=>{
+    assert.equal(program,'git');
+    assert.deepEqual(args,['cat-file','--batch-check=%(objectname) %(objecttype)']);
+    assert.equal(options.input,`${sha}^{tree}\n`);
+    assert.deepEqual(options.stdio,['pipe','pipe','pipe']);
+    return `${tree} tree\n`;
+  };
+  assert.equal(commitTree(sha,execute),tree);
+  assert.throws(()=>commitTree(`${sha}\n--upload-pack=evil`,execute),/full Git commit SHA/);
+  assert.throws(()=>commitTree(sha,()=>`${tree} blob\n`),/Expected a Git tree/);
 });
 test('explicit local DEV confirmation cannot authorize PROD or a CI write', () => {
   const local = { GYMTRACK_MANUAL_DEV: 'confirmed' };
