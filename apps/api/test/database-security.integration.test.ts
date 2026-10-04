@@ -1244,6 +1244,9 @@ describe('Admin Lite reconciliation paths', () => {
     await transitional`INSERT INTO supabase_migrations.schema_migrations VALUES ('20261002181000')`;
     await transitional.unsafe(readMigration('20261002182000'));
     await transitional`INSERT INTO supabase_migrations.schema_migrations VALUES ('20261002182000')`;
+    await expect(verifyBefore()).resolves.toMatchObject({ runtimeApplied: true });
+    await transitional.unsafe(readMigration('20261004120849'));
+    await transitional`INSERT INTO supabase_migrations.schema_migrations VALUES ('20261004120849')`;
     await expect(verifyAfter()).resolves.toMatchObject({ runtimeApplied: true });
 
     await expect(verifyAfter()).resolves.toMatchObject({ runtimeApplied: true });

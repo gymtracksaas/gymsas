@@ -97,6 +97,12 @@ describe('Supabase JWT authorization boundary', () => {
     expect(request['user']).toBeUndefined();
   });
 
+  it('normalizes a long trailing slash suffix without changing JWKS or issuer', async () => {
+    const token = await sign({ aud: 'authenticated', role: 'authenticated', sub: 'user-1' });
+    const normalizedService = new SupabaseJwtService(stubConfigService(baseUrl + '/'.repeat(100000)));
+    await expect(normalizedService.verify(token)).resolves.toMatchObject({ id: 'user-1' });
+  });
+
   it('C: rejects a token from the wrong issuer (401)', async () => {
     const token = await new SignJWT({
       aud: 'authenticated',

@@ -91,7 +91,7 @@ test("bearer token and server-only bypass are added; nothing else leaks into the
 
 test("trailing slashes in the configured base URL never leak into the request path", async () => {
   await withApiEnv(
-    { NEXT_PUBLIC_API_URL: "https://api.example.test///" },
+    { NEXT_PUBLIC_API_URL: "https://api.example.test" + "/".repeat(100000) },
     async () => {
       let seen;
       await tryRequestGymtrackApi("/v1/staff-invitations/resolve", {

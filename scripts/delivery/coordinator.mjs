@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -6,7 +5,15 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { assertWriteContext } from '../db/write-context.mjs';
 import { verifyLocalMigrations } from '../db/verify-state.mjs';
+import { runTrustedProcess } from '../ci/trusted-process.mjs';
+import { assertDeliveryArguments, gitlabRequestUrl } from './inputs.mjs';
 const shaPattern=/^[a-f0-9]{40}$/;
+export function checkedCommitSha(value) {
+  if (typeof value !== 'string') throw new Error('Expected a full Git commit SHA.');
+  const match = /^[a-f0-9]{40}$/.exec(value);
+  if (!match) throw new Error('Expected a full Git commit SHA.');
+  return match[0];
+}
 export function candidateDigest(candidate) {
   if (!shaPattern.test(candidate.appSha) || !shaPattern.test(candidate.configSha)) throw new Error('Candidate requires immutable app/config SHAs.');
   return createHash('sha256').update(JSON.stringify({appSha:candidate.appSha,configSha:candidate.configSha,migrations:candidate.migrations})).digest('hex');
@@ -20,15 +27,23 @@ export function assertAgreements(notes,reviewers,digest) {
   if (reviewers.some(id=>latest.get(id) !== `release-approve ${digest}`)) throw new Error('The three developers must record agreement on this exact candidate in the release MR.');
 }
 function command(program,args,options={}) {
-  try { return execFileSync(program,args,{encoding:'utf8',stdio:['ignore','pipe','pipe'],...options}); }
+  assertDeliveryArguments(program, args);
+  try { return runTrustedProcess(program,args,{encoding:'utf8',stdio:['ignore','pipe','pipe'],...options}); }
   catch { throw new Error(`${program} failed; subprocess output suppressed to protect credentials.`); }
 }
+export function commitTree(sha, execute=command) {
+  const commit=checkedCommitSha(sha);
+  const result=execute('git',['cat-file','--batch-check=%(objectname) %(objecttype)'],{
+    input:`${commit}^{tree}\n`,stdio:['pipe','pipe','pipe'],
+  }).trim();
+  if (!/^[a-f0-9]{40} tree$/.test(result)) throw new Error('Expected a Git tree for the commit.');
+  return result.slice(0,40);
+}
 async function gitlab(path,{raw=false}={}) {
-  const base=process.env.CI_API_V4_URL;
-  if (!base || new URL(base).origin !== 'https://gitlab.com') throw new Error('Unexpected GitLab API origin.');
+  const url=gitlabRequestUrl(path);
   const token=process.env.GITLAB_API_TOKEN;
   if (!token) throw new Error('Protected read-only GITLAB_API_TOKEN is required.');
-  const response=await fetch(`${base}${path}`,{headers:{'PRIVATE-TOKEN':token},signal:AbortSignal.timeout(60000)});
+  const response=await fetch(url,{headers:{'PRIVATE-TOKEN':token},redirect:'error',signal:AbortSignal.timeout(60000)});
   if (!response.ok) throw new Error(`GitLab read failed (${response.status}).`);
   return raw ? response.text() : response.json();
 }
@@ -64,25 +79,25 @@ export async function prepareProduction() {
   command('node',['scripts/ci/assert-current-head.mjs']);
   const project=encodeURIComponent(env.CI_PROJECT_ID);
   const configProject=encodeURIComponent('trackgym101/gymsas-config');
+  command('git',['fetch','--no-tags','origin','refs/heads/develop']);
   const jobs=await allPages(`/projects/${project}/jobs?scope[]=success`);
-  const mainTree=command('git',['rev-parse',`${env.CI_COMMIT_SHA}^{tree}`]).trim();
+  const mainTree=commitTree(env.CI_COMMIT_SHA);
   const dev=jobs.find(job=>{
     if(job.name!=='deliver_dev' || job.ref!=='develop' || job.status!=='success' || !shaPattern.test(job.commit?.id)) return false;
-    try { return command('git',['rev-parse',`${job.commit.id}^{tree}`]).trim()===mainTree; } catch { return false; }
+    try { return commitTree(job.commit.id)===mainTree; } catch { return false; }
   });
   if(!dev) throw new Error('No successful coordinated DEV delivery matches the current main source tree.');
   const accepted=JSON.parse(await gitlab(`/projects/${project}/jobs/${dev.id}/artifacts/delivery.json`,{raw:true}));
-  if(accepted.status!=='success' || accepted.environment!=='dev' || accepted.appSha!==dev.commit?.id || accepted.releaseDigest!==candidateDigest(accepted)) throw new Error('Invalid DEV acceptance receipt.');
-  command('git',['fetch','--no-tags','origin',accepted.appSha]);
-  const tree=ref=>command('git',['rev-parse',`${ref}^{tree}`]).trim();
-  if(tree(accepted.appSha)!==tree(env.CI_COMMIT_SHA)) throw new Error('Main must have exactly the tested DEV source tree.');
-  const mrs=await allPages(`/projects/${project}/repository/commits/${accepted.appSha}/merge_requests`);
-  const mr=mrs.find(mr=>mr.state==='merged' && mr.source_branch==='develop' && mr.target_branch==='main' && mr.sha===accepted.appSha && (mr.merge_commit_sha===env.CI_COMMIT_SHA || mr.sha===env.CI_COMMIT_SHA));
+  const acceptedSha=checkedCommitSha(accepted.appSha);
+  if(accepted.status!=='success' || accepted.environment!=='dev' || acceptedSha!==dev.commit?.id || accepted.releaseDigest!==candidateDigest(accepted)) throw new Error('Invalid DEV acceptance receipt.');
+  if(commitTree(acceptedSha)!==mainTree) throw new Error('Main must have exactly the tested DEV source tree.');
+  const mrs=await allPages(`/projects/${project}/repository/commits/${acceptedSha}/merge_requests`);
+  const mr=mrs.find(mr=>mr.state==='merged' && mr.source_branch==='develop' && mr.target_branch==='main' && mr.sha===acceptedSha && (mr.merge_commit_sha===env.CI_COMMIT_SHA || mr.sha===env.CI_COMMIT_SHA));
   if(!mr) throw new Error('No exact develop-to-main release MR matches the accepted candidate.');
   const main=await gitlab(`/projects/${configProject}/repository/branches/main`);
   if(!main.protected || !shaPattern.test(main.commit?.id) || (env.GYMTRACK_CONFIG_SHA && env.GYMTRACK_CONFIG_SHA!==main.commit.id)) throw new Error('Config target is unprotected or trigger is stale.');
   await verifyProductionOnlyConfig(configProject,accepted.configSha,main.commit.id);
-  const candidate={appSha:accepted.appSha,configSha:main.commit.id,migrations:accepted.migrations,acceptedDevJobId:dev.id,releaseMrIid:mr.iid,mainSha:env.CI_COMMIT_SHA};
+  const candidate={appSha:acceptedSha,configSha:main.commit.id,migrations:accepted.migrations,acceptedDevJobId:dev.id,releaseMrIid:mr.iid,mainSha:env.CI_COMMIT_SHA};
   candidate.releaseDigest=candidateDigest(candidate);
   writeFileSync('candidate.json',JSON.stringify(candidate,null,2)+'\n');
   console.log(`Production candidate prepared. Record three agreements in MR !${mr.iid}: release-approve ${candidate.releaseDigest}`);
@@ -137,7 +152,7 @@ export async function coordinate(environment) {
     const webText=decrypt('web');const apiText=decrypt('api');
     settings.validatePlain(environment,'web',webText);settings.validatePlain(environment,'api',apiText);
     command('node',['scripts/ci/assert-current-head.mjs']);
-    const migrate=async()=>command('./scripts/db/migrate.sh',['apply',environment],{env:{...env,GYMTRACK_TARGET_ENV:environment,GYMTRACK_RELEASE_AUTHORIZED:environment==='prod'?'true':'false'}});
+    const migrate=async()=>command('bash',['scripts/db/migrate.sh','apply',environment],{env:{...env,GYMTRACK_TARGET_ENV:environment,GYMTRACK_RELEASE_AUTHORIZED:environment==='prod'?'true':'false'}});
     const receipt=await module.deliver({environment,appSha:candidate.appSha,appProjectId:env.CI_PROJECT_ID,configSha:candidate.configSha,webText,apiText,beforeMutation:migrate});
     writeFileSync('delivery.json',JSON.stringify({...candidate,...receipt,pipelineId:env.CI_PIPELINE_ID,jobId:env.CI_JOB_ID},null,2)+'\n');
     console.log(`Delivery complete. Release agreement text: release-approve ${candidate.releaseDigest}`);

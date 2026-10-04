@@ -8,13 +8,19 @@ const EXPECTED_JWKS_PATH = '/auth/v1/.well-known/jwks.json';
 const EXPECTED_AUDIENCE = 'authenticated';
 const EXPECTED_ROLE = 'authenticated';
 
+function normalizeSupabaseUrl(supabaseUrl: string): string {
+  let end = supabaseUrl.length;
+  while (end > 0 && supabaseUrl[end - 1] === '/') end -= 1;
+  return supabaseUrl.slice(0, end);
+}
+
 function buildJwksUrl(supabaseUrl: string): URL {
-  const normalized = supabaseUrl.replace(/\/+$/, '');
+  const normalized = normalizeSupabaseUrl(supabaseUrl);
   return new URL(`${normalized}${EXPECTED_JWKS_PATH}`);
 }
 
 function expectedIssuer(supabaseUrl: string): string {
-  return `${supabaseUrl.replace(/\/+$/, '')}/auth/v1`;
+  return `${normalizeSupabaseUrl(supabaseUrl)}/auth/v1`;
 }
 
 /**

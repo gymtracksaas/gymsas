@@ -1,8 +1,38 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { candidateDigest, assertAgreements, assertProductionOnlyConfig } from './coordinator.mjs';
+import { candidateDigest, assertAgreements, assertProductionOnlyConfig, checkedCommitSha, commitTree } from './coordinator.mjs';
 import { assertWriteContext } from '../db/write-context.mjs';
 const candidate={appSha:'a'.repeat(40),configSha:'b'.repeat(40),migrations:{'20261001000000_fixture.sql':'c'.repeat(64)}};
+test('only an exact commit SHA from a delivery receipt can reach Git commands', () => {
+  const sha = 'a'.repeat(40);
+  assert.equal(checkedCommitSha(sha), sha);
+  for (const value of [null, 12, [sha], `${sha} --upload-pack=evil`, `--upload-pack=${sha}`, `${sha}\n--exec=evil`, 'g'.repeat(40), `${sha} `]) {
+    assert.throws(() => checkedCommitSha(value), /full Git commit SHA/);
+  }
+});
+test('GitLab commit IDs are read through stdin, never subprocess arguments', () => {
+  const sha='a'.repeat(40);
+  const tree='b'.repeat(40);
+  const execute=(program,args,options)=>{
+    assert.equal(program,'git');
+    assert.deepEqual(args,['cat-file','--batch-check=%(objectname) %(objecttype)']);
+    assert.equal(options.input,`${sha}^{tree}\n`);
+    assert.deepEqual(options.stdio,['pipe','pipe','pipe']);
+    return `${tree} tree\n`;
+  };
+  assert.equal(commitTree(sha,execute),tree);
+  assert.throws(()=>commitTree(`${sha}\n--upload-pack=evil`,execute),/full Git commit SHA/);
+  assert.throws(()=>commitTree(sha,()=>`${tree} blob\n`),/Expected a Git tree/);
+});
+test('explicit local DEV confirmation cannot authorize PROD or a CI write', () => {
+  const local = { GYMTRACK_MANUAL_DEV: 'confirmed' };
+  assert.doesNotThrow(() => assertWriteContext('dev', local));
+  assert.throws(() => assertWriteContext('prod', local));
+  assert.throws(() => assertWriteContext('dev', {}));
+  for (const patch of [{ CI: 'true' }, { CI: 'false' }, { CI_JOB_NAME: 'validate_application' }, { CI_PIPELINE_SOURCE: 'merge_request_event' }]) {
+    assert.throws(() => assertWriteContext('dev', { ...local, ...patch }));
+  }
+});
 test('candidate digest binds application, configuration and SQL bytes',()=>{
   const digest=candidateDigest(candidate);
   for(const patch of [{appSha:'d'.repeat(40)},{configSha:'e'.repeat(40)},{migrations:{'20261001000000_fixture.sql':'f'.repeat(64)}}]) assert.notEqual(candidateDigest({...candidate,...patch}),digest);

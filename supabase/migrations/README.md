@@ -9,6 +9,7 @@ Create timestamped migrations with `./scripts/db/supabase.sh migration new <desc
 | 20260930120000 | Reconcile organizations into app; add sites, memberships and assignments | APPLIED in supplied audit |
 | 20261001100914 | Dedicated runtime role and SELECT-only tenant/site RLS on four existing tables | APPLIED in supplied audit |
 | 20261002114404 | Reconcile/adopt the pre-applied Admin Lite foundation: `organizations.status`, `private` schema and tables, private and admin policies, narrow runtime writes | PROPOSED; clean and transitional replay verified, shared DEV not applied by this task |
+| 20261004120849 | Customers, membership plans and customer memberships; composite tenant/site FKs and staff RLS | PREPARED ONLY; no DEV/PROD application |
 
 The supplied audit was received on 2026-10-01; its capture timestamp and execution origin are unknown. It is a dated observation, not fresh API runtime evidence. Historical checksums remain unchanged in `scripts/db/verify-state.mjs`; this MR adds the new migration hash for review.
 

@@ -4,11 +4,11 @@ const directory=new URL('../../supabase/migrations/',import.meta.url);
 const file=new URL('manifest.json',directory);
 const previous=JSON.parse(readFileSync(file,'utf8'));
 const next={};
-for (const name of readdirSync(directory).filter(name=>name.endsWith('.sql')).sort()) {
+for (const name of readdirSync(directory).filter(name=>name.endsWith('.sql')).sort((a, b) => a.localeCompare(b))) {
   if (!/^\d{14}_[a-z0-9_]+\.sql$/.test(name)) throw new Error('Invalid migration filename.');
   const hash=createHash('sha256').update(readFileSync(new URL(name,directory))).digest('hex');
   if (previous[name] && previous[name] !== hash) throw new Error(`Registered migration changed: ${name}. Add a forward migration.`);
-  if (!previous[name] && name <= Object.keys(previous).sort().at(-1)) throw new Error('New migrations must follow the registered history.');
+  if (!previous[name] && name <= Object.keys(previous).sort((a, b) => a.localeCompare(b)).at(-1)) throw new Error('New migrations must follow the registered history.');
   next[name]=hash;
 }
 for (const name of Object.keys(previous)) if (!next[name]) throw new Error(`Registered migration removed: ${name}.`);
