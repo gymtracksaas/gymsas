@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -6,6 +5,8 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { assertWriteContext } from '../db/write-context.mjs';
 import { verifyLocalMigrations } from '../db/verify-state.mjs';
+import { runTrustedProcess } from '../ci/trusted-process.mjs';
+import { assertDeliveryArguments, gitlabRequestUrl } from './inputs.mjs';
 const shaPattern=/^[a-f0-9]{40}$/;
 export function candidateDigest(candidate) {
   if (!shaPattern.test(candidate.appSha) || !shaPattern.test(candidate.configSha)) throw new Error('Candidate requires immutable app/config SHAs.');
@@ -20,15 +21,15 @@ export function assertAgreements(notes,reviewers,digest) {
   if (reviewers.some(id=>latest.get(id) !== `release-approve ${digest}`)) throw new Error('The three developers must record agreement on this exact candidate in the release MR.');
 }
 function command(program,args,options={}) {
-  try { return execFileSync(program,args,{encoding:'utf8',stdio:['ignore','pipe','pipe'],...options}); }
+  assertDeliveryArguments(program, args);
+  try { return runTrustedProcess(program,args,{encoding:'utf8',stdio:['ignore','pipe','pipe'],...options}); }
   catch { throw new Error(`${program} failed; subprocess output suppressed to protect credentials.`); }
 }
 async function gitlab(path,{raw=false}={}) {
-  const base=process.env.CI_API_V4_URL;
-  if (!base || new URL(base).origin !== 'https://gitlab.com') throw new Error('Unexpected GitLab API origin.');
+  const url=gitlabRequestUrl(path);
   const token=process.env.GITLAB_API_TOKEN;
   if (!token) throw new Error('Protected read-only GITLAB_API_TOKEN is required.');
-  const response=await fetch(`${base}${path}`,{headers:{'PRIVATE-TOKEN':token},signal:AbortSignal.timeout(60000)});
+  const response=await fetch(url,{headers:{'PRIVATE-TOKEN':token},redirect:'error',signal:AbortSignal.timeout(60000)});
   if (!response.ok) throw new Error(`GitLab read failed (${response.status}).`);
   return raw ? response.text() : response.json();
 }
@@ -137,7 +138,7 @@ export async function coordinate(environment) {
     const webText=decrypt('web');const apiText=decrypt('api');
     settings.validatePlain(environment,'web',webText);settings.validatePlain(environment,'api',apiText);
     command('node',['scripts/ci/assert-current-head.mjs']);
-    const migrate=async()=>command('./scripts/db/migrate.sh',['apply',environment],{env:{...env,GYMTRACK_TARGET_ENV:environment,GYMTRACK_RELEASE_AUTHORIZED:environment==='prod'?'true':'false'}});
+    const migrate=async()=>command('bash',['scripts/db/migrate.sh','apply',environment],{env:{...env,GYMTRACK_TARGET_ENV:environment,GYMTRACK_RELEASE_AUTHORIZED:environment==='prod'?'true':'false'}});
     const receipt=await module.deliver({environment,appSha:candidate.appSha,appProjectId:env.CI_PROJECT_ID,configSha:candidate.configSha,webText,apiText,beforeMutation:migrate});
     writeFileSync('delivery.json',JSON.stringify({...candidate,...receipt,pipelineId:env.CI_PIPELINE_ID,jobId:env.CI_JOB_ID},null,2)+'\n');
     console.log(`Delivery complete. Release agreement text: release-approve ${candidate.releaseDigest}`);

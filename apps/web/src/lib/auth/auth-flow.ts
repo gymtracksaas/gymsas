@@ -44,7 +44,9 @@ export const SIGNUP_CONFIRMATION_MESSAGE = "If confirmation is required, check y
  * forwarded) and never embeds a return target.
  */
 export function signupEmailRedirectTo(origin: string): string {
-  return `${origin.replace(/\/+$/, "")}${CALLBACK_PATH}`;
+  let end = origin.length;
+  while (end > 0 && origin[end - 1] === "/") end -= 1;
+  return `${origin.slice(0, end)}${CALLBACK_PATH}`;
 }
 
 /**

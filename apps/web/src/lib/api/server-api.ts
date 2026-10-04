@@ -172,7 +172,9 @@ function resolveApiUrl(path: string): string | null {
   const base = process.env.NEXT_PUBLIC_API_URL?.trim();
   if (!base) return null;
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
-  return `${base.replace(/\/+$/, "")}${normalizedPath}`;
+  let end = base.length;
+  while (end > 0 && base[end - 1] === "/") end -= 1;
+  return `${base.slice(0, end)}${normalizedPath}`;
 }
 
 function resolveBypassSecret(): string | undefined {

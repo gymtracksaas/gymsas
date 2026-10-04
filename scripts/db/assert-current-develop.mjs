@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { runTrustedProcess } from '../ci/trusted-process.mjs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { assertCurrentHead } from '../ci/assert-current-head.mjs';
@@ -15,8 +15,8 @@ export function assertCurrentDevelop({ branchName, commitSha, checkedOutSha, dev
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
     // Fetch the fixed source branch; do not trust a cached tracking ref.
-    execFileSync('git', ['fetch', '--no-tags', 'origin', 'refs/heads/develop'], { stdio: 'inherit' });
-    const readSha = ref => execFileSync('git', ['rev-parse', ref], { encoding: 'utf8' }).trim();
+    runTrustedProcess('git', ['fetch', '--no-tags', 'origin', 'refs/heads/develop'], { stdio: 'inherit' });
+    const readSha = ref => runTrustedProcess('git', ['rev-parse', '--verify', ref], { encoding: 'utf8' }).trim();
     const sha = assertCurrentDevelop({
       branchName: process.env.CI_COMMIT_BRANCH,
       commitSha: process.env.CI_COMMIT_SHA,

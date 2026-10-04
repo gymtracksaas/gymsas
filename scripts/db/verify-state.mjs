@@ -8,7 +8,7 @@ import { verifyMigrationTarget } from './assert-target.mjs';
 
 const migrations = new URL('../../supabase/migrations/', import.meta.url);
 export const businessTables = ['organizations', 'site_assignments', 'sites', 'staff_memberships'];
-export const inspectedBusinessTables = ['customers', 'membership_plans', 'memberships', ...businessTables].sort();
+export const inspectedBusinessTables = ['customers', 'membership_plans', 'memberships', ...businessTables].sort((a, b) => a.localeCompare(b));
 export const expectedPolicies = JSON.parse(readFileSync(new URL('./context-policies.json', import.meta.url), 'utf8'));
 export const expectedBusinessCatalog = JSON.parse(readFileSync(new URL('./business-catalog.json', import.meta.url), 'utf8'));
 // Operator-supplied authorized read-only DEV audit captured 2026-10-01.
@@ -36,7 +36,7 @@ const approved = JSON.parse(readFileSync(new URL('../../supabase/migrations/mani
 const versions = Object.keys(approved).map(name => name.slice(0, 14));
 
 export function verifyLocalMigrations() {
-  assert.deepEqual(readdirSync(migrations).filter(name => name.endsWith('.sql')).sort(), Object.keys(approved));
+  assert.deepEqual(readdirSync(migrations).filter(name => name.endsWith('.sql')).sort((a, b) => a.localeCompare(b)), Object.keys(approved));
   for (const [name, hash] of Object.entries(approved)) {
     assert.equal(createHash('sha256').update(readFileSync(new URL(name, migrations))).digest('hex'), hash);
   }
@@ -193,7 +193,7 @@ export function verifySnapshot(phase, state, creatorContract = 'dev') {
     }
   }
   const adminCatalog = normalizeAdminCatalog(state.adminCatalog);
-  const expectedTables = expected ? [...new Set(expected.businessCatalog.columns.map(column => column.name))].sort() : businessTables;
+  const expectedTables = expected ? [...new Set(expected.businessCatalog.columns.map(column => column.name))].sort((a, b) => a.localeCompare(b)) : businessTables;
   if (runtimeApplied) {
     assert.deepEqual(normalizePolicies(state.policies), normalizePolicies(expected.policies));
   } else {
@@ -222,8 +222,8 @@ export function verifySnapshot(phase, state, creatorContract = 'dev') {
       rolreplication: false, rolinherit: false }]);
     const memberships = state.roleMemberships;
     for (const membership of memberships) {
-      assert.deepEqual(Object.keys(membership).sort(),
-        ['admin_option', 'grantor', 'inherit_option', 'member', 'role', 'set_option'].sort());
+      assert.deepEqual(Object.keys(membership).sort((a, b) => a.localeCompare(b)),
+        ['admin_option', 'grantor', 'inherit_option', 'member', 'role', 'set_option'].sort((a, b) => a.localeCompare(b)));
       assert.equal(typeof membership.admin_option, 'boolean');
       assert.equal(typeof membership.inherit_option, 'boolean');
       assert.equal(typeof membership.set_option, 'boolean');
@@ -275,7 +275,7 @@ export function verifySnapshot(phase, state, creatorContract = 'dev') {
   }
   if (securityApplied) {
     assert.equal(state.broadGrants.length, 0);
-    assert.deepEqual(state.effectiveGrants.map(row => row.rolname).sort(), ['anon', 'authenticated', 'service_role']);
+    assert.deepEqual(state.effectiveGrants.map(row => row.rolname).sort((a, b) => a.localeCompare(b)), ['anon', 'authenticated', 'service_role']);
     assert.equal(state.effectiveGrants.some(row => row.allowed), false);
   }
   return { history, location: `${table.schema}.organizations`, rls: table.rls, forceRls: table.force_rls,

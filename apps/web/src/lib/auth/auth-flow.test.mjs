@@ -21,6 +21,7 @@ test("emailRedirectTo points at the application callback on the given origin", (
   assert.equal(signupEmailRedirectTo("https://gymtrack.example"), "https://gymtrack.example/auth/callback");
   assert.equal(signupEmailRedirectTo("https://gymtrack.example/"), "https://gymtrack.example/auth/callback");
   assert.equal(signupEmailRedirectTo("https://gymtrack.example///"), "https://gymtrack.example/auth/callback");
+  assert.equal(signupEmailRedirectTo("https://gymtrack.example" + "/".repeat(100000)), "https://gymtrack.example/auth/callback");
 });
 
 test("emailRedirectTo never embeds an invitation token or a return target", () => {
