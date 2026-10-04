@@ -8,6 +8,12 @@ import { verifyLocalMigrations } from '../db/verify-state.mjs';
 import { runTrustedProcess } from '../ci/trusted-process.mjs';
 import { assertDeliveryArguments, gitlabRequestUrl } from './inputs.mjs';
 const shaPattern=/^[a-f0-9]{40}$/;
+export function checkedCommitSha(value) {
+  if (typeof value !== 'string') throw new Error('Expected a full Git commit SHA.');
+  const match = /^[a-f0-9]{40}$/.exec(value);
+  if (!match) throw new Error('Expected a full Git commit SHA.');
+  return match[0];
+}
 export function candidateDigest(candidate) {
   if (!shaPattern.test(candidate.appSha) || !shaPattern.test(candidate.configSha)) throw new Error('Candidate requires immutable app/config SHAs.');
   return createHash('sha256').update(JSON.stringify({appSha:candidate.appSha,configSha:candidate.configSha,migrations:candidate.migrations})).digest('hex');
@@ -73,17 +79,18 @@ export async function prepareProduction() {
   });
   if(!dev) throw new Error('No successful coordinated DEV delivery matches the current main source tree.');
   const accepted=JSON.parse(await gitlab(`/projects/${project}/jobs/${dev.id}/artifacts/delivery.json`,{raw:true}));
-  if(accepted.status!=='success' || accepted.environment!=='dev' || accepted.appSha!==dev.commit?.id || accepted.releaseDigest!==candidateDigest(accepted)) throw new Error('Invalid DEV acceptance receipt.');
-  command('git',['fetch','--no-tags','origin',accepted.appSha]);
+  const acceptedSha=checkedCommitSha(accepted.appSha);
+  if(accepted.status!=='success' || accepted.environment!=='dev' || acceptedSha!==dev.commit?.id || accepted.releaseDigest!==candidateDigest(accepted)) throw new Error('Invalid DEV acceptance receipt.');
+  command('git',['fetch','--no-tags','origin',acceptedSha]);
   const tree=ref=>command('git',['rev-parse',`${ref}^{tree}`]).trim();
-  if(tree(accepted.appSha)!==tree(env.CI_COMMIT_SHA)) throw new Error('Main must have exactly the tested DEV source tree.');
-  const mrs=await allPages(`/projects/${project}/repository/commits/${accepted.appSha}/merge_requests`);
-  const mr=mrs.find(mr=>mr.state==='merged' && mr.source_branch==='develop' && mr.target_branch==='main' && mr.sha===accepted.appSha && (mr.merge_commit_sha===env.CI_COMMIT_SHA || mr.sha===env.CI_COMMIT_SHA));
+  if(tree(acceptedSha)!==tree(env.CI_COMMIT_SHA)) throw new Error('Main must have exactly the tested DEV source tree.');
+  const mrs=await allPages(`/projects/${project}/repository/commits/${acceptedSha}/merge_requests`);
+  const mr=mrs.find(mr=>mr.state==='merged' && mr.source_branch==='develop' && mr.target_branch==='main' && mr.sha===acceptedSha && (mr.merge_commit_sha===env.CI_COMMIT_SHA || mr.sha===env.CI_COMMIT_SHA));
   if(!mr) throw new Error('No exact develop-to-main release MR matches the accepted candidate.');
   const main=await gitlab(`/projects/${configProject}/repository/branches/main`);
   if(!main.protected || !shaPattern.test(main.commit?.id) || (env.GYMTRACK_CONFIG_SHA && env.GYMTRACK_CONFIG_SHA!==main.commit.id)) throw new Error('Config target is unprotected or trigger is stale.');
   await verifyProductionOnlyConfig(configProject,accepted.configSha,main.commit.id);
-  const candidate={appSha:accepted.appSha,configSha:main.commit.id,migrations:accepted.migrations,acceptedDevJobId:dev.id,releaseMrIid:mr.iid,mainSha:env.CI_COMMIT_SHA};
+  const candidate={appSha:acceptedSha,configSha:main.commit.id,migrations:accepted.migrations,acceptedDevJobId:dev.id,releaseMrIid:mr.iid,mainSha:env.CI_COMMIT_SHA};
   candidate.releaseDigest=candidateDigest(candidate);
   writeFileSync('candidate.json',JSON.stringify(candidate,null,2)+'\n');
   console.log(`Production candidate prepared. Record three agreements in MR !${mr.iid}: release-approve ${candidate.releaseDigest}`);

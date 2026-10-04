@@ -1,8 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { candidateDigest, assertAgreements, assertProductionOnlyConfig } from './coordinator.mjs';
+import { candidateDigest, assertAgreements, assertProductionOnlyConfig, checkedCommitSha } from './coordinator.mjs';
 import { assertWriteContext } from '../db/write-context.mjs';
 const candidate={appSha:'a'.repeat(40),configSha:'b'.repeat(40),migrations:{'20261001000000_fixture.sql':'c'.repeat(64)}};
+test('only an exact commit SHA from a delivery receipt can reach Git commands', () => {
+  const sha = 'a'.repeat(40);
+  assert.equal(checkedCommitSha(sha), sha);
+  for (const value of [null, 12, [sha], `${sha} --upload-pack=evil`, `--upload-pack=${sha}`, `${sha}\n--exec=evil`, 'g'.repeat(40), `${sha} `]) {
+    assert.throws(() => checkedCommitSha(value), /full Git commit SHA/);
+  }
+});
 test('explicit local DEV confirmation cannot authorize PROD or a CI write', () => {
   const local = { GYMTRACK_MANUAL_DEV: 'confirmed' };
   assert.doesNotThrow(() => assertWriteContext('dev', local));
