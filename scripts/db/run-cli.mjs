@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { assertWriteContext } from './write-context.mjs';
 import { verifyMigrationTarget } from './assert-target.mjs';
+import { bashPath } from './bash-path.mjs';
 
 export function redactOutput(output, databaseUrl) {
   const password = new URL(databaseUrl).password;
@@ -29,7 +30,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     const databaseUrl = process.env.MIGRATION_DATABASE_URL;
     const connection = new URL(databaseUrl);
     connection.searchParams.set('sslmode', 'require');
-    const result = spawnSync('./scripts/db/supabase.sh', [...args, '--db-url', connection.toString()], {
+    const result = spawnSync(bashPath(), ['./scripts/db/supabase.sh', ...args, '--db-url', connection.toString()], {
       encoding: 'utf8', maxBuffer: 4 * 1024 * 1024, timeout: 10 * 60 * 1000,
     });
     process.stdout.write(redactOutput(result.stdout ?? '', databaseUrl));

@@ -51,3 +51,4 @@ supabase/.temp/
 # Secret-free CI receipts (artifacts, not source)
 candidate.json
 delivery.json
+migration-dev-receipt.json

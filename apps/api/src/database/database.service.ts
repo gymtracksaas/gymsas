@@ -109,15 +109,17 @@ export class DatabaseService implements OnModuleDestroy {
     const result = await this.client`
       SELECT current_user, session_user, r.rolsuper, r.rolbypassrls,
         row_security_active('app.organizations'::regclass) AS organizations_rls,
-        (SELECT count(*) = 4 AND bool_and(
+        (SELECT count(*) = 7 AND bool_and(
           c.relrowsecurity AND c.relforcerowsecurity AND row_security_active(c.oid))
          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE n.nspname = 'app' AND c.relname IN
-           ('organizations', 'sites', 'staff_memberships', 'site_assignments')
+           ('organizations', 'sites', 'staff_memberships', 'site_assignments',
+            'customers', 'membership_plans', 'memberships')
            AND c.relkind IN ('r', 'p')) AS business_rls,
         EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
           WHERE n.nspname = 'app' AND c.relname IN
-            ('organizations', 'sites', 'staff_memberships', 'site_assignments')
+            ('organizations', 'sites', 'staff_memberships', 'site_assignments',
+             'customers', 'membership_plans', 'memberships')
             AND pg_has_role(current_user, c.relowner, 'MEMBER')) AS owns_business_tables
       FROM pg_roles r WHERE r.rolname = current_user
     `;

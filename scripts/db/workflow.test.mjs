@@ -10,10 +10,11 @@ import { verifyLocalMigrations, verifySnapshot, expectedCatalogAt, loadCatalog, 
 import { redactOutput } from './run-cli.mjs';
 import { assertWriteContext } from './write-context.mjs';
 import { verifyMigrationTarget } from './assert-target.mjs';
+import { bashPath } from './bash-path.mjs';
 
 const root = new URL('../../', import.meta.url);
-const script = readFileSync(new URL('./migrate.sh', import.meta.url), 'utf8');
-const pipeline = readFileSync(new URL('../../.gitlab-ci.yml', import.meta.url), 'utf8');
+const script = readFileSync(new URL('./migrate.sh', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const pipeline = readFileSync(new URL('../../.gitlab-ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const job = pipeline.slice(pipeline.indexOf('migrate_dev:'), pipeline.indexOf('.delivery:'));
 const url = 'postgresql://postgres.hlycqcypnlycidpgkkyb:synthetic-password@aws-1-eu-west-1.pooler.supabase.com:5432/postgres';
 const registry = { dev: { verified: true, projectRef: 'hlycqcypnlycidpgkkyb', apiUrl: 'https://hlycqcypnlycidpgkkyb.supabase.co' } };
@@ -39,11 +40,12 @@ if [[ "$*" == "$FAIL_AT" ]]; then
   if [[ "$count" -ge "$FAIL_OCCURRENCE" ]]; then exit 1; fi
 fi
 `, { mode: 0o755 });
-    const env = { PATH: `${dir}/bin:${process.env.PATH}`, CALLS: join(dir, 'calls'), FAIL_AT: failAt,
+    const posixDir = process.platform === 'win32' ? dir.replace(/\\/g, '/').replace(/^([A-Za-z]):/, (_, drive) => `/${drive.toLowerCase()}`) : dir;
+    const env = { ...process.env, PATH: `${dir}/bin${process.platform === 'win32' ? ';' : ':'}${process.env.PATH}`, CALLS: `${posixDir}/calls`, FAIL_AT: failAt,
       FAIL_OCCURRENCE: String(failOccurrence), ...context, ...overrides };
-    const result = spawnSync('bash', ['-c', script, '--', 'apply', 'dev'], { cwd: root, env, encoding: 'utf8' });
+    const result = spawnSync(bashPath(), ['-c', script, '--', 'apply', 'dev'], { cwd: root, env, encoding: 'utf8' });
     let calls = '';
-    try { calls = readFileSync(env.CALLS, 'utf8'); } catch {}
+    try { calls = readFileSync(join(dir, 'calls'), 'utf8'); } catch {}
     assert.ok(!result.stdout.includes(url) && !result.stderr.includes(url));
     return { status: result.status, calls };
   } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -59,35 +61,31 @@ test('unverified explicit creator contract is rejected before apply', () => {
     history: [{ version: '20260928225500' }], tables: [{ schema: 'public', owner: 'postgres', rls: true, force_rls: false }],
     privateSchema: false, policies: [], broadGrants: [], effectiveGrants: [], runtimeRoles: [] },
   { verified: false }), /DEV creator contract unverified/);
-  const result = run({}, 'scripts/db/verify-state.mjs before');
+  const result = run({}, 'scripts/db/apply-migrations.mjs dev');
   assert.notEqual(result.status, 0);
   assert.deepEqual(result.calls.trim().split('\n'), [
     'scripts/db/write-context.mjs dev', 'scripts/ci/assert-current-head.mjs', 'scripts/db/assert-target.mjs dev',
-    'scripts/db/run-cli.mjs migration list', 'scripts/db/verify-state.mjs before',
+    'scripts/db/apply-migrations.mjs dev',
   ]);
   assert.ok(!result.calls.includes('--yes'));
-  for (const command of ['scripts/db/assert-target.mjs dev', 'scripts/db/verify-state.mjs before',
-    'scripts/db/run-cli.mjs db push --dry-run --skip-vault', 'scripts/ci/assert-current-head.mjs']) {
+  for (const command of ['scripts/db/assert-target.mjs dev', 'scripts/db/apply-migrations.mjs dev', 'scripts/ci/assert-current-head.mjs']) {
     const failed = run({}, command); assert.notEqual(failed.status, 0); assert.ok(!failed.calls.includes('--yes'));
   }
 });
 
-test('protected workflow retains successful dry-run, pre-apply, apply, and post-apply sequence', () => {
+test('protected shell delegates application to the database-lock runner after authorization', () => {
   const result = run();
   assert.equal(result.status, 0);
   assert.deepEqual(result.calls.trim().split('\n'), [
     'scripts/db/write-context.mjs dev', 'scripts/ci/assert-current-head.mjs', 'scripts/db/assert-target.mjs dev',
-    'scripts/db/run-cli.mjs migration list', 'scripts/db/verify-state.mjs before',
-    'scripts/db/run-cli.mjs db push --dry-run --skip-vault', 'scripts/db/verify-state.mjs before',
-    'scripts/ci/assert-current-head.mjs', 'scripts/db/run-cli.mjs db push --yes --skip-vault',
-    'scripts/db/run-cli.mjs migration list', 'scripts/db/verify-state.mjs after',
+    'scripts/db/apply-migrations.mjs dev',
   ]);
 });
 
-test('develop advancing after dry-run blocks the write at the second head check', () => {
-  const result = run({}, 'scripts/ci/assert-current-head.mjs', 2);
+test('a stale initial develop head blocks entry into the application runner', () => {
+  const result = run({}, 'scripts/ci/assert-current-head.mjs');
   assert.notEqual(result.status, 0);
-  assert.ok(result.calls.includes('--dry-run'));
+  assert.ok(!result.calls.includes('apply-migrations'));
   assert.ok(!result.calls.includes('--yes'));
   assert.equal(result.calls.trim().split('\n').at(-1), 'scripts/ci/assert-current-head.mjs');
 });
@@ -159,6 +157,8 @@ test('CLI output redacts connection strings and encoded/decoded passwords', () =
 
 const reconciliationCatalog = loadCatalog('20261002114404');
 const canonicalCatalog = latestRegisteredCatalog();
+const canonicalTables = [...new Set(canonicalCatalog.businessCatalog.columns.map(column => column.name))].sort();
+const registeredHistory = Object.keys(JSON.parse(readFileSync(new URL('../../supabase/migrations/manifest.json', import.meta.url)))).map(name => ({ version: name.slice(0,14) }));
 const before = { history: [{ version: '20260928225500' }], tables: [{ schema: 'public', owner: 'postgres', rls: true, force_rls: false }], privateSchema: false, adminSchema: false, adminCatalog: { tables: [], columns: [], constraints: [], indexes: [], policies: [] }, policies: [], broadGrants: [], effectiveGrants: [], runtimeRoles: [], migrationCreator: fixtureCreator };
 // Intermediate security-only state: organizations still live in app_private.
 // The app_private schema itself persists after Wave 1 (the migration moves
@@ -166,10 +166,10 @@ const before = { history: [{ version: '20260928225500' }], tables: [{ schema: 'p
 // in the final fixture too — only the table row decides canonical location.
 const securityOnly = { ...before, history: [...before.history, { version: '20260929120000' }], tables: [{ ...before.tables[0], schema: 'app_private', force_rls: true }], privateSchema: true, effectiveGrants: ['anon', 'authenticated', 'service_role'].map(rolname => ({ rolname, allowed: false })) };
 const foundation = { ...before, history: [...before.history, { version: '20260929120000' }, { version: '20260930120000' }], tables: [{ ...before.tables[0], schema: 'app', force_rls: true }], privateSchema: true, effectiveGrants: ['anon', 'authenticated', 'service_role'].map(rolname => ({ rolname, allowed: false })), businessTables: businessTables.map(name => ({ name, schema: 'app', owner: 'postgres', rls: name === 'organizations', force_rls: name === 'organizations' })), invalidConstraints: [], invalidIndexes: [], businessCatalog: expectedBusinessCatalog };
-const after = { ...foundation, history: [...foundation.history, { version: '20261001100914' }, { version: '20261002114404' }, { version: '20261002180000' }, { version: '20261002181000' }, { version: '20261002182000' }],
+const after = { ...foundation, history: registeredHistory,
   policies: canonicalCatalog.policies, businessCatalog: canonicalCatalog.businessCatalog,
   adminSchema: true, adminCatalog: canonicalCatalog.adminCatalog,
-  businessTables: businessTables.map(name => ({ name, schema: 'app', owner: 'postgres', rls: true, force_rls: true })),
+  businessTables: canonicalTables.map(name => ({ name, schema: 'app', owner: 'postgres', rls: true, force_rls: true })),
   runtimeRoles: [{ rolname: 'gymtrack_runtime', rolsuper: false, rolbypassrls: false, rolcreatedb: false, rolcreaterole: false, rolreplication: false, rolinherit: false }],
   migrationCreator: fixtureCreator,
   roleMemberships: [{ role: 'gymtrack_runtime', member: 'gymtrack_migrator', grantor: 'postgres',
@@ -178,8 +178,8 @@ const after = { ...foundation, history: [...foundation.history, { version: '2026
   runtimePrivateSchemaUsage: canonicalCatalog.runtime.privateSchemaUsage,
   runtimePrivateSchemaCreate: canonicalCatalog.runtime.privateSchemaCreate,
   adminSchemaBroadGrants: [], adminTableBroadGrants: [], adminFunctionBroadGrants: [], adminUnexpectedObjects: [],
-  extraRuntimeGrants: [], privateGrants: [], dataApiExposure: [], broadBusinessGrants: [],
-  businessEffectiveGrants: ['anon', 'authenticated', 'service_role'].flatMap(rolname => businessTables.map(name => ({ rolname, name, allowed: false }))),
+  extraRuntimeGrants: [], privateGrants: [], dataApiExposure: [], broadBusinessGrants: [], dangerousBusinessGrants: [],
+  businessEffectiveGrants: ['anon', 'authenticated', 'service_role'].flatMap(rolname => canonicalTables.map(name => ({ rolname, name, allowed: false }))),
 };
 
 test('organization location follows the three-state migration history', () => {
@@ -208,6 +208,19 @@ test('organization location follows the three-state migration history', () => {
   assert.throws(() => verifyFixtureSnapshot('after', { ...after, tables: [...after.tables, after.tables[0]] }));
   assert.throws(() => verifyFixtureSnapshot('after', { ...after, tables: [] }));
   assert.throws(() => verifyFixtureSnapshot('before', { ...before, history: [...before.history, { version: '20260930120000' }] }));
+});
+
+test('the prior eight-migration catalog remains valid before the customer migration', () => {
+  const prior = loadCatalog('20261002182000');
+  const state = { ...after, history: after.history.slice(0, 8),
+    policies: prior.policies, businessCatalog: prior.businessCatalog,
+    businessTables: after.businessTables.filter(row => businessTables.includes(row.name)),
+    businessEffectiveGrants: after.businessEffectiveGrants.filter(row => businessTables.includes(row.name)),
+    runtimePrivileges: prior.runtime.grants,
+  };
+  assert.equal(verifyFixtureSnapshot('before', state).runtimeApplied, true);
+  assert.throws(() => verifyFixtureSnapshot('after', state));
+  assert.throws(() => verifyFixtureSnapshot('before', { ...state, businessTables: after.businessTables }));
 });
 
 test('runtime membership directions and PostgreSQL 16 creator grant are explicit contracts', () => {
@@ -317,6 +330,7 @@ test('runtime catalog rejects role, grants, policy, RLS, Data API and integrity 
     { runtimePrivateSchemaUsage: false }, { adminSchema: false },
     { adminCatalog: { ...after.adminCatalog, tables: [] } },
     { extraRuntimeGrants: [{}] }, { privateGrants: [{}] }, { dataApiExposure: [{}] },
+    { dangerousBusinessGrants: [{}] },
     { broadBusinessGrants: [{}] }, { businessEffectiveGrants: [] },
     { policies: after.policies.map(row => ({ ...row, qual: 'true' })) },
     { policies: after.policies.map(row => ({ ...row, roles: ['public'] })) },
@@ -361,7 +375,9 @@ test('the one-migration transitional Admin Lite state is accepted only before re
   // only accepted drift, and only while the reconciliation migration is next.
   const transitional = {
     ...after,
-    history: after.history.slice(0, -4),
+    history: after.history.slice(0, 4),
+    businessTables: after.businessTables.filter(row => businessTables.includes(row.name)),
+    businessEffectiveGrants: after.businessEffectiveGrants.filter(row => businessTables.includes(row.name)),
     policies: reconciliationCatalog.policies.filter(policy => policy.policyname.startsWith('context_')),
     businessCatalog: reconciliationCatalog.businessCatalog,
     adminCatalog: reconciliationCatalog.adminCatalog,
@@ -427,7 +443,7 @@ test('a registered follow-up migration accepts the prior catalog before and new 
   try {
     cpSync(new URL('./',import.meta.url),join(directory,'scripts/db'),{recursive:true});
     cpSync(new URL('../../supabase/migrations/',import.meta.url),join(directory,'supabase/migrations'),{recursive:true});
-    const filename='20261002190000_add_fixture_note.sql';
+    const filename='20261005190000_add_fixture_note.sql';
     const sql='ALTER TABLE app.organizations ADD COLUMN fixture_note text;\n';
     const manifestPath=join(directory,'supabase/migrations/manifest.json');
     const manifest=JSON.parse(readFileSync(manifestPath,'utf8'));
@@ -438,11 +454,11 @@ test('a registered follow-up migration accepts the prior catalog before and new 
     const columns=catalog.columns.filter(row=>row.name==='organizations');
     catalog.columns.push({name:'organizations',position:Math.max(...columns.map(row=>row.position))+1,column:'fixture_note',type:'text',required:false,default:null});
     catalog.columns.sort((a,b)=>a.name.localeCompare(b.name)||a.position-b.position);
-    writeFileSync(join(directory,'scripts/db/catalogs/20261002190000.json'),JSON.stringify({...canonicalCatalog,businessCatalog:catalog}));
+    writeFileSync(join(directory,'scripts/db/catalogs/20261005190000.json'),JSON.stringify({...canonicalCatalog,businessCatalog:catalog}));
     const verifier=await import(pathToFileURL(join(directory,'scripts/db/verify-state.mjs')));
     verifier.verifyLocalMigrations();
     assert.equal(verifier.verifySnapshot('before',after,pg16CreatorFixture).runtimeApplied,true);
-    const updated={...after,history:[...after.history,{version:'20261002190000'}],businessCatalog:catalog};
+    const updated={...after,history:[...after.history,{version:'20261005190000'}],businessCatalog:catalog};
     assert.equal(verifier.verifySnapshot('after',updated,pg16CreatorFixture).runtimeApplied,true);
     assert.throws(()=>verifier.verifySnapshot('after',{...updated,businessCatalog:canonicalCatalog.businessCatalog},pg16CreatorFixture));
     // The one-migration exception is pinned to the reconciliation version and

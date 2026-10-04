@@ -3,6 +3,15 @@ import assert from 'node:assert/strict';
 import { candidateDigest, assertAgreements, assertProductionOnlyConfig } from './coordinator.mjs';
 import { assertWriteContext } from '../db/write-context.mjs';
 const candidate={appSha:'a'.repeat(40),configSha:'b'.repeat(40),migrations:{'20261001000000_fixture.sql':'c'.repeat(64)}};
+test('explicit local DEV confirmation cannot authorize PROD or a CI write', () => {
+  const local = { GYMTRACK_MANUAL_DEV: 'confirmed' };
+  assert.doesNotThrow(() => assertWriteContext('dev', local));
+  assert.throws(() => assertWriteContext('prod', local));
+  assert.throws(() => assertWriteContext('dev', {}));
+  for (const patch of [{ CI: 'true' }, { CI: 'false' }, { CI_JOB_NAME: 'validate_application' }, { CI_PIPELINE_SOURCE: 'merge_request_event' }]) {
+    assert.throws(() => assertWriteContext('dev', { ...local, ...patch }));
+  }
+});
 test('candidate digest binds application, configuration and SQL bytes',()=>{
   const digest=candidateDigest(candidate);
   for(const patch of [{appSha:'d'.repeat(40)},{configSha:'e'.repeat(40)},{migrations:{'20261001000000_fixture.sql':'f'.repeat(64)}}]) assert.notEqual(candidateDigest({...candidate,...patch}),digest);

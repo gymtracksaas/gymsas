@@ -19,7 +19,9 @@ if [[ "${CI_DEBUG_TRACE:-false}" == "true" || "${CI_DEBUG_SERVICES:-false}" == "
 fi
 if [[ "$mode" == "apply" ]]; then
   node scripts/db/write-context.mjs "$target"
-  node scripts/ci/assert-current-head.mjs
+  if [[ "${GYMTRACK_MANUAL_DEV:-}" != "confirmed" || -n "${CI:-}" ]]; then
+    node scripts/ci/assert-current-head.mjs
+  fi
 fi
 export GYMTRACK_TARGET_ENV="$target"
 node scripts/db/assert-target.mjs "$target"
@@ -27,13 +29,6 @@ case "$mode" in
   list) node scripts/db/run-cli.mjs migration list ;;
   dry-run) node scripts/db/run-cli.mjs db push --dry-run --skip-vault ;;
   apply)
-    node scripts/db/run-cli.mjs migration list
-    node scripts/db/verify-state.mjs before
-    node scripts/db/run-cli.mjs db push --dry-run --skip-vault
-    node scripts/db/verify-state.mjs before
-    node scripts/ci/assert-current-head.mjs
-    node scripts/db/run-cli.mjs db push --yes --skip-vault
-    node scripts/db/run-cli.mjs migration list
-    node scripts/db/verify-state.mjs after
+    node scripts/db/apply-migrations.mjs "$target"
     ;;
 esac

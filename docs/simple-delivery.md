@@ -52,3 +52,7 @@ Production's manual job is optional for overall main pipeline status. Only the `
 ## Verification and limits
 
 `pnpm check` validates web, API and delivery guards. `validate_database` adds an isolated PostgreSQL 16 security test gate in GitLab CI (no hosted credentials, no Docker requirement on developer machines). New config tests use a simulated Vercel boundary and prove preflight ordering, exact SHA checks, scope separation and no publication after failure. Live Vercel/PROD operations are not performed by this implementation MR. Real provider credentials, domain settings, production creator evidence and a first coordinated deployment remain operational acceptance requirements.
+
+## Local DEV migration testing
+
+Use `pnpm db:apply:dev` to apply registered migrations from an interactive local terminal without pushing test commits. Coordinate shared DEV changes, supply the approved migration credential outside Git, and register SQL plus expected catalogs first. See [manual DEV application](database-migrations.md#manual-dev-application). Local and CI migration applications share a database lock. Merge the exact applied files into `develop`; production continues through the authorized release job and its three recorded agreements.

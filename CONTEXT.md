@@ -13,6 +13,12 @@ This is the shared vocabulary for Wave 1 implementation. Wave 0 defines the cont
 - **Site assignment** connects a staff membership to a site in the same organization. It is not a tenant boundary by itself.
 - **Member** is a future gym customer concept. It is not an Auth User, staff role, or Wave 0/1 table.
 
+## Customer business foundation
+
+The forward migration `20261004120849` prepares `app.customers`, `app.membership_plans` and `app.memberships` outside Wave 0/1. A customer belongs to one organization/site; a plan belongs to one organization; a customer membership references a customer at the same site and a plan in the same organization. It never replaces a staff membership or creates a Supabase Auth account.
+
+Owners may read, create and update these records in their organization. Managers may read/create/update customers and memberships only at unrevoked assigned sites, and read organization plans without modifying them. Revoked staff have no access. Organization suspension preserves these reads but forbids all writes; writes require active status. Platform Admin has no additional customer-business access. Physical deletion is not granted. See [customer foundation review](docs/customer-business-foundation.md) for SQL, constraints and validation evidence.
+
 ## Wave 1 context and no-access behavior
 
 `GET /v1/me/context` will be a rendering summary, never a reusable authorization token. The API must verify identity and resolve current access from server-side relationships on each protected request; client-supplied role flags or organization/site IDs are requested targets, not proof of permission.

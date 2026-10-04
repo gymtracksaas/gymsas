@@ -25,6 +25,7 @@
     "db:new": "node scripts/db/new-migration.mjs",
     "db:register": "node scripts/db/register-migrations.mjs",
     "db:plan": "./scripts/db/migrate.sh dry-run",
+    "db:apply:dev": "node scripts/db/manual-dev.mjs",
     "test:database": "./scripts/db/test-isolated.sh"
   }
 }

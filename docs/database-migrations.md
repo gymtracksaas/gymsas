@@ -1,5 +1,21 @@
 > Current workflow: [simple delivery](simple-delivery.md). Earlier setup/status notes below are historical; machine-readable target verification remains authoritative.
 
+## Manual DEV application
+
+Developers may now test registered SQL on shared DEV without pushing a commit. From the repository root, use Node 24.18.0, pnpm 11.15.0 and Git Bash on Windows. Supply `MIGRATION_DATABASE_URL` from the approved secret source in the process environment; the command does not automatically load `.env` files.
+
+1. Create SQL with `pnpm db:new <name>`.
+2. Run `pnpm db:register`; review and update the generated expected catalog for the new migration. Registration alone does not prove the catalog is correct.
+3. Coordinate with the team: shared DEV changes affect everyone immediately.
+4. Run `pnpm db:apply:dev` and type `APPLY DEV` at the interactive prompt.
+5. Test the application, then commit the exact SQL, manifest and expected catalog in an MR to `develop`.
+
+The command verifies DEV identity, local checksums and live catalogs, dry-runs, applies pending SQL and verifies the result. Local and protected CI application acquire the same PostgreSQL session advisory lock; another application fails instead of running concurrently. Dashboard edits or external SQL clients do not participate in this lock. A successful local run writes ignored, secret-free `migration-dev-receipt.json` containing the registered checksums and completion time; it is not production approval evidence.
+
+Do not change applied SQL. Add a forward migration for corrections. Until the exact files reach `develop`, CI from an older revision may reject the newer DEV history. Coordinate that window. The local command cannot target PROD and cannot run in CI. A failed post-apply check does not undo SQL; inspect history and catalogs before retrying.
+
+The existing coordinated delivery still reconciles DEV on `develop` and automatically applies pending PROD migrations inside the authorized `deliver_prod` job before deploying. Already applied migrations are skipped. Main prepares the candidate; the production job remains manual and requires the three agreements on exact app/config SHAs and migration checksums. Production activation and verified creator evidence remain prerequisites.
+
 # SQL migration workflow
 
 The only schema history is the ordered SQL files under `supabase/migrations/` in `trackgym101/gymsas`. Drizzle or another ORM may query/map the database later but must not generate a second migration history. Wave 0 creates no business schema and does not reset or alter a remote project.

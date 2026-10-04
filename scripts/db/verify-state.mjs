@@ -8,6 +8,7 @@ import { verifyMigrationTarget } from './assert-target.mjs';
 
 const migrations = new URL('../../supabase/migrations/', import.meta.url);
 export const businessTables = ['organizations', 'site_assignments', 'sites', 'staff_memberships'];
+export const inspectedBusinessTables = ['customers', 'membership_plans', 'memberships', ...businessTables].sort();
 export const expectedPolicies = JSON.parse(readFileSync(new URL('./context-policies.json', import.meta.url), 'utf8'));
 export const expectedBusinessCatalog = JSON.parse(readFileSync(new URL('./business-catalog.json', import.meta.url), 'utf8'));
 // Operator-supplied authorized read-only DEV audit captured 2026-10-01.
@@ -192,13 +193,14 @@ export function verifySnapshot(phase, state, creatorContract = 'dev') {
     }
   }
   const adminCatalog = normalizeAdminCatalog(state.adminCatalog);
+  const expectedTables = expected ? [...new Set(expected.businessCatalog.columns.map(column => column.name))].sort() : businessTables;
   if (runtimeApplied) {
     assert.deepEqual(normalizePolicies(state.policies), normalizePolicies(expected.policies));
   } else {
     assert.equal(state.policies.length, 0);
   }
   if (authFoundationApplied) {
-    assert.deepEqual(state.businessTables, businessTables.map(name => ({
+    assert.deepEqual(state.businessTables, expectedTables.map(name => ({
       name, schema: 'app', owner: 'postgres', rls: name === 'organizations' || runtimeApplied,
       force_rls: name === 'organizations' || runtimeApplied,
     })));
@@ -262,11 +264,12 @@ export function verifySnapshot(phase, state, creatorContract = 'dev') {
       assert.deepEqual(state.runtimePrivatePrivileges, []);
     }
     assert.deepEqual(state.extraRuntimeGrants, []);
+    if (expectedTables.includes('customers')) assert.deepEqual(state.dangerousBusinessGrants, [], 'Dangerous runtime business privileges');
     assert.deepEqual(state.privateGrants, []);
     assert.deepEqual(state.dataApiExposure, []);
     assert.equal(state.broadBusinessGrants.length, 0);
     assert.deepEqual(state.businessEffectiveGrants, ['anon', 'authenticated', 'service_role'].flatMap(rolname =>
-      businessTables.map(name => ({ rolname, name, allowed: false }))));
+      expectedTables.map(name => ({ rolname, name, allowed: false }))));
   } else {
     assert.deepEqual(state.runtimeRoles, []);
   }
@@ -298,7 +301,7 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
       const [adminSchema] = await tx`SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname='private') AS present`;
       const policies = await tx`SELECT tablename, policyname, permissive, roles, cmd, qual, with_check
         FROM pg_policies WHERE schemaname IN ('public','app_private','app')
-        AND tablename = ANY(${tx.array(businessTables)}::text[]) ORDER BY tablename, policyname`;
+        AND tablename = ANY(${tx.array(inspectedBusinessTables)}::text[]) ORDER BY tablename, policyname`;
       // Grant checks follow the canonical table location derived from live
       // migration history (public -> app_private -> app). The schema and
       // qualified relation names below are bound values chosen from internal
@@ -336,32 +339,32 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
       const businessTableRows = await tx`SELECT c.relname AS name, n.nspname AS schema,
         pg_get_userbyid(c.relowner) AS owner, c.relrowsecurity AS rls, c.relforcerowsecurity AS force_rls
         FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-        WHERE n.nspname IN ('public','app','app_private') AND c.relname = ANY(${tx.array(businessTables)}::text[])
+        WHERE n.nspname IN ('public','app','app_private') AND c.relname = ANY(${tx.array(inspectedBusinessTables)}::text[])
         AND c.relkind IN ('r','p') ORDER BY c.relname`;
       const invalidConstraints = await tx`SELECT conname FROM pg_constraint
         WHERE conrelid IN (SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(businessTables)}::text[])) AND NOT convalidated`;
+          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(inspectedBusinessTables)}::text[])) AND NOT convalidated`;
       const invalidIndexes = await tx`SELECT indexrelid FROM pg_index
         WHERE indrelid IN (SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(businessTables)}::text[])) AND (NOT indisvalid OR NOT indisready)`;
+          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(inspectedBusinessTables)}::text[])) AND (NOT indisvalid OR NOT indisready)`;
       const businessCatalog = {
         columns: await tx`SELECT c.relname AS name, a.attnum AS position, a.attname AS column,
           format_type(a.atttypid,a.atttypmod) AS type, a.attnotnull AS required,
           pg_get_expr(d.adbin,d.adrelid) AS default FROM pg_attribute a
           JOIN pg_class c ON c.oid=a.attrelid JOIN pg_namespace n ON n.oid=c.relnamespace
           LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum
-          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(businessTables)}::text[])
+          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(inspectedBusinessTables)}::text[])
           AND a.attnum>0 AND NOT a.attisdropped ORDER BY c.relname,a.attnum`,
         constraints: await tx`SELECT c.relname AS name, p.conname AS constraint_name,
           pg_get_constraintdef(p.oid) AS definition FROM pg_constraint p
           JOIN pg_class c ON c.oid=p.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace
-          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(businessTables)}::text[])
+          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(inspectedBusinessTables)}::text[])
           ORDER BY c.relname,p.conname`,
         indexes: await tx`SELECT c.relname AS name, i.relname AS index_name,
           pg_get_indexdef(p.indexrelid) AS definition FROM pg_index p
           JOIN pg_class c ON c.oid=p.indrelid JOIN pg_class i ON i.oid=p.indexrelid
           JOIN pg_namespace n ON n.oid=c.relnamespace
-          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(businessTables)}::text[])
+          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(inspectedBusinessTables)}::text[])
           ORDER BY c.relname,i.relname`,
       };
       const adminCatalog = {
@@ -453,7 +456,7 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
             AND has_column_privilege('gymtrack_runtime',c.oid,a.attnum,'UPDATE')), ARRAY[]::text[]) AS "updateColumns"
           FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(businessTables)}::text[]) ORDER BY c.relname`;
+          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(inspectedBusinessTables)}::text[]) ORDER BY c.relname`;
         extras.runtimePrivatePrivileges = await tx`SELECT c.relname AS name,
           has_table_privilege('gymtrack_runtime',c.oid,'SELECT') AS select,
           has_table_privilege('gymtrack_runtime',c.oid,'INSERT') AS insert,
@@ -497,15 +500,21 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND pg_get_function_identity_arguments(p.oid) = ''
             AND p.prorettype = 'trigger'::regtype)`;
         const writePrivileges = tablePrivileges.replace('SELECT,', '');
+        const dangerousPrivileges = tablePrivileges.replace('SELECT,INSERT,UPDATE,DELETE,', '');
+        extras.dangerousBusinessGrants = await tx`SELECT c.relname FROM pg_class c
+          JOIN pg_namespace n ON n.oid=c.relnamespace
+          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(inspectedBusinessTables)}::text[])
+          AND (has_table_privilege('gymtrack_runtime',c.oid,${dangerousPrivileges})
+            OR has_any_column_privilege('gymtrack_runtime',c.oid,'REFERENCES'))`;
         extras.runtimeGrants = await tx`SELECT c.relname AS name,
           has_table_privilege('gymtrack_runtime',c.oid,'SELECT') AS select,
           (has_table_privilege('gymtrack_runtime',c.oid,${writePrivileges}) OR
            has_any_column_privilege('gymtrack_runtime',c.oid,'INSERT,UPDATE,REFERENCES')) AS writes
           FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(businessTables)}::text[]) ORDER BY c.relname`;
+          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(inspectedBusinessTables)}::text[]) ORDER BY c.relname`;
         extras.extraRuntimeGrants = await tx`SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
           WHERE n.nspname IN ('app','app_private') AND c.relkind IN ('r','p','S','v','m')
-          AND c.relname <> ALL(${tx.array(businessTables)}::text[]) AND
+          AND c.relname <> ALL(${tx.array(inspectedBusinessTables)}::text[]) AND
           CASE WHEN c.relkind='S' THEN has_sequence_privilege('gymtrack_runtime',c.oid,'USAGE,SELECT,UPDATE')
           ELSE has_table_privilege('gymtrack_runtime',c.oid,${tablePrivileges}) END
           UNION ALL SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
@@ -513,18 +522,18 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
         extras.broadBusinessGrants = await tx`SELECT c.relname, a.privilege_type FROM pg_class c
           JOIN pg_namespace n ON n.oid=c.relnamespace
           CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl,acldefault('r',c.relowner))) a
-          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(businessTables)}::text[]) AND (a.grantee=0 OR a.grantee IN
+          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(inspectedBusinessTables)}::text[]) AND (a.grantee=0 OR a.grantee IN
             (SELECT oid FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role')))
           UNION ALL SELECT c.relname, a.privilege_type FROM pg_attribute at JOIN pg_class c ON c.oid=at.attrelid
           JOIN pg_namespace n ON n.oid=c.relnamespace CROSS JOIN LATERAL aclexplode(at.attacl) a
-          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(businessTables)}::text[]) AND (a.grantee=0 OR a.grantee IN
+          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(inspectedBusinessTables)}::text[]) AND (a.grantee=0 OR a.grantee IN
             (SELECT oid FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role')))`;
         extras.businessEffectiveGrants = await tx`SELECT r.rolname, c.relname AS name,
           (has_table_privilege(r.oid,c.oid,${tablePrivileges}) OR
            has_any_column_privilege(r.oid,c.oid,'SELECT,INSERT,UPDATE,REFERENCES')) AS allowed
           FROM pg_roles r CROSS JOIN pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
           WHERE r.rolname IN ('anon','authenticated','service_role') AND n.nspname='app'
-          AND c.relname = ANY(${tx.array(businessTables)}::text[]) ORDER BY r.rolname, c.relname`;
+          AND c.relname = ANY(${tx.array(inspectedBusinessTables)}::text[]) ORDER BY r.rolname, c.relname`;
         extras.privateGrants = await tx`SELECT a.privilege_type FROM pg_namespace n
           CROSS JOIN LATERAL aclexplode(COALESCE(n.nspacl,acldefault('n',n.nspowner))) a
           WHERE n.nspname='app_private' AND (a.grantee=0 OR a.grantee IN
