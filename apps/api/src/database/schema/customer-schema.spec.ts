@@ -1,0 +1,155 @@
+import { describe, expect, it } from 'vitest';
+import { getTableConfig } from 'drizzle-orm/pg-core';
+import { customers, membershipPlans, memberships } from './index.js';
+import {
+  toMember,
+  toMembershipPlan,
+  toMembership,
+} from '../../customer-domain/contracts/resources.js';
+
+describe('canonical customer SQL mapping', () => {
+  it.each([
+    [
+      customers,
+      'customers',
+      [
+        'id',
+        'organization_id',
+        'site_id',
+        'first_name',
+        'last_name',
+        'phone',
+        'email',
+        'status',
+        'created_at',
+        'updated_at',
+      ],
+      2,
+      1,
+      3,
+    ],
+    [
+      membershipPlans,
+      'membership_plans',
+      [
+        'id',
+        'organization_id',
+        'name',
+        'description',
+        'duration_months',
+        'price',
+        'currency',
+        'is_active',
+        'created_at',
+        'updated_at',
+      ],
+      1,
+      1,
+      4,
+    ],
+    [
+      memberships,
+      'memberships',
+      [
+        'id',
+        'organization_id',
+        'site_id',
+        'customer_id',
+        'membership_plan_id',
+        'start_date',
+        'end_date',
+        'status',
+        'created_at',
+        'updated_at',
+      ],
+      4,
+      3,
+      2,
+    ],
+  ] as const)(
+    'maps %s exactly',
+    (table, name, columns, fkCount, indexCount, checkCount) => {
+      const config = getTableConfig(table);
+      expect(config.schema).toBe('app');
+      expect(config.name).toBe(name);
+      expect(config.columns.map((column) => column.name)).toEqual(columns);
+      expect(config.foreignKeys).toHaveLength(fkCount);
+      expect(config.foreignKeys[0].getName()).toBe(
+        `${name}_organization_id_fkey`,
+      );
+      expect(config.foreignKeys.every((fk) => fk.onDelete === 'restrict')).toBe(
+        true,
+      );
+      expect(config.indexes).toHaveLength(indexCount);
+      expect(config.checks).toHaveLength(checkCount);
+      expect(table.id.hasDefault).toBe(true);
+      expect(table.createdAt.getSQLType()).toBe('timestamp with time zone');
+    },
+  );
+  it('preserves numeric precision, nullability and composite foreign keys', () => {
+    expect(membershipPlans.price.getSQLType()).toBe('numeric(12, 2)');
+    expect(membershipPlans.price.mapFromDriverValue('9999999999.99')).toBe(
+      '9999999999.99',
+    );
+    expect(customers.phone.notNull).toBe(false);
+    expect(customers.email.notNull).toBe(false);
+    expect(membershipPlans.description.notNull).toBe(false);
+    expect(membershipPlans.currency.default).toBe('MAD');
+    expect(memberships.startDate.getSQLType()).toBe('date');
+    expect(
+      getTableConfig(memberships).foreignKeys.map((fk) =>
+        fk.reference().columns.map((c) => c.name),
+      ),
+    ).toEqual([
+      ['organization_id'],
+      ['organization_id', 'site_id'],
+      ['organization_id', 'site_id', 'customer_id'],
+      ['organization_id', 'membership_plan_id'],
+    ]);
+  });
+  it('maps public names and exact values without SQL aliases leaking', () => {
+    const base = {
+      id: 'synthetic',
+      organizationId: 'atlas',
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+      updatedAt: new Date('2026-01-02T00:00:00Z'),
+    };
+    expect(
+      toMember({
+        ...base,
+        siteId: 'site',
+        firstName: 'A',
+        lastName: 'B',
+        phone: null,
+        email: null,
+        status: 'active',
+      }),
+    ).toMatchObject({ phone: null, createdAt: '2026-01-01T00:00:00.000Z' });
+    expect(
+      toMembershipPlan({
+        ...base,
+        name: 'P',
+        description: null,
+        durationMonths: 1,
+        price: '250.00',
+        currency: 'MAD',
+        isActive: true,
+      }).price,
+    ).toBe('250.00');
+    const publicMembership = toMembership({
+      ...base,
+      siteId: 'site',
+      customerId: 'customer',
+      membershipPlanId: 'plan',
+      startDate: '2026-01-01',
+      endDate: '2026-01-31',
+      status: 'active',
+    });
+    expect(publicMembership).toMatchObject({
+      memberId: 'customer',
+      planId: 'plan',
+    });
+    expect(publicMembership).not.toHaveProperty('customerId');
+    expect(publicMembership).not.toHaveProperty('membershipPlanId');
+  });
+});

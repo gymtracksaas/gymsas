@@ -3,3 +3,7 @@ export * from './sites.schema.js';
 export * from './staff-memberships.schema.js';
 export * from './site-assignments.schema.js';
 export * from './audit-events.schema.js';
+export * from './customers.schema.js';
+export * from './membership-plans.schema.js';
+export * from './memberships.schema.js';
+export * from './customer-relations.js';
