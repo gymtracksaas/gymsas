@@ -1,3 +1,7 @@
+# Superseded Wave 0 checklist (historical baseline, not current backlog)
+
+> Preserved from `docs/wave-0/implementation-checklist.md` at the reviewed develop baseline. Its observations and statuses are dated; use [current guidance](../../../AGENTS.md) and [delivery](../../simple-delivery.md) for present operations.
+
 # Wave 0 implementation checklist
 
 ## Baseline recorded 2026-09-28

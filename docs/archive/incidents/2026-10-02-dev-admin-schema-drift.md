@@ -1,3 +1,7 @@
+# Historical incident record; verify current database state before acting
+
+> Preserved from `docs/incidents/2026-10-02-dev-admin-schema-drift.md` at the reviewed develop baseline. Its observations and statuses are dated; use [current guidance](../../../AGENTS.md) and [delivery](../../simple-delivery.md) for present operations.
+
 # DEV admin schema drift — 2026-10-02
 
 ## Summary
