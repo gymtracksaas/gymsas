@@ -1,7 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { sql } from 'drizzle-orm';
-import postgres from 'postgres';
 import request from 'supertest';
 import { MembersController } from '../src/members/members.controller.js';
 import { MembersReadService } from '../src/members/members-read.service.js';
@@ -19,8 +18,8 @@ import {
 
 const { atlas, rif, suspendedOrg, provisioningOrg, atlasOne, atlasTwo, rifOnly, suspendedSite } = customerFixture;
 let harness: CustomerPostgresHarness | undefined;
-let admin: ReturnType<typeof postgres>;
-let observer: ReturnType<typeof postgres>;
+let admin: CustomerPostgresHarness['admin'];
+let observer: NonNullable<CustomerPostgresHarness['observer']>;
 let database: DatabaseService;
 let app: INestApplication;
 
@@ -67,7 +66,7 @@ const api = (token = 'owner', organizationId = id(1)) => ({
     .set('Authorization', 'Bearer ' + token).set('X-Organization-Id', organizationId),
 });
 
-async function seedMemberApiFixtures(admin: ReturnType<typeof postgres>): Promise<void> {
+async function seedMemberApiFixtures(admin: CustomerPostgresHarness['admin']): Promise<void> {
   await admin.unsafe("INSERT INTO app.sites(id,organization_id,name) VALUES ('00000000-0000-4000-8000-000000000024', '00000000-0000-4000-8000-000000000001', 'Atlas Three')");
   await admin.unsafe("UPDATE app.customers SET created_at = '2026-01-01T00:00:00Z' WHERE organization_id = '00000000-0000-4000-8000-000000000001'");
   await admin.unsafe("INSERT INTO app.site_assignments(id,organization_id,staff_membership_id,site_id) VALUES ('00000000-0000-4000-8000-000000000043', '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000033', '00000000-0000-4000-8000-000000000021')");
@@ -75,7 +74,7 @@ async function seedMemberApiFixtures(admin: ReturnType<typeof postgres>): Promis
   await admin.unsafe("INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name,email,status) VALUES ('00000000-0000-4000-8000-000000000057','00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000024','EmailOnly','Literal','member-only-search@example.test','active')");
 }
 
-/**/**
+/**
  * Real-database proof that the restricted grants alone block the ungranted
  * columns. Written as raw SQL because Drizzle cannot emit a column-limited
  * INSERT: its typed `.values()` helper always names every column in the table.

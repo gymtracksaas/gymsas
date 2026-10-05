@@ -32,7 +32,7 @@ const readPlans = (tx: Parameters<Parameters<DatabaseService['withIdentity']>[1]
 const readMemberships = (tx: Parameters<Parameters<DatabaseService['withIdentity']>[1]>[0]) =>
   tx.select().from(memberships);
 
-/**/**
+/**
  * Real-database proof that the restricted grants alone block the ungranted
  * columns. Written as raw SQL because Drizzle cannot emit a column-limited
  * INSERT: its typed `.values()` helper always names every column in the table.
