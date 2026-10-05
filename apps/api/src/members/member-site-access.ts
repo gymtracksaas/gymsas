@@ -1,16 +1,11 @@
+import { and, eq } from 'drizzle-orm';
 import type { DatabaseTransaction } from '../database/database.service.js';
+import { sites } from '../database/schema/sites.schema.js';
+import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 
-/**
- * Verify that a site belongs to the selected organization without exposing
- * site details to the caller.
- */
-export async function requireMemberSite(
-  tx: DatabaseTransaction,
-  organizationId: string,
-  siteId: string,
-): Promise<void> {
-  void tx;
-  void organizationId;
-  void siteId;
-  throw new Error('Not implemented');
+export async function requireMemberSite(tx: DatabaseTransaction, organizationId: string, siteId: string): Promise<void> {
+  const [site] = await tx.select({ id: sites.id }).from(sites).where(and(
+    eq(sites.organizationId, organizationId), eq(sites.id, siteId),
+  ));
+  if (!site) throw new CustomerDomainError('FORBIDDEN');
 }
