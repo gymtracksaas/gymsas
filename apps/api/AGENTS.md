@@ -6,6 +6,21 @@ Validate unknown input, allow only intended writable fields, bound list sizes, m
 
 The existing jose verifier authenticates Supabase JWT signature, issuer and audience. Derive identity from the verified token; resolve live roles, organization state and site assignment server-side. API checks authorize operations; RLS and constraints enforce row/integrity limits. `gymtrack_runtime` is the restricted runtime role. For protected reads use `withIdentity`; for protected writes use `withIdentityWrite`. These helpers set `gymtrack.auth_user_id` through bound `set_config(..., true)` inside a transaction. Keep every related query on its transaction handle. Do not add `SET LOCAL ROLE`, `request.jwt.claims` or client-supplied org context as substitutes. Platform operations and security-definer functions need narrowly reviewed contracts. See [database security](../../docs/agents/database-security.md).
 
+The existing `AdminLifecycleService.getReadiness` shows the protected-read shape (with its operation-specific readiness setting omitted here):
+
+```ts
+return this.database.withIdentity(authUserId, async (tx) => {
+  const [organization] = await tx
+    .select({ id: organizations.id })
+    .from(organizations)
+    .where(eq(organizations.id, organizationId));
+  if (!organization) throw new NotFoundException('Organization not found');
+  // Continue protected queries on tx, within this callback.
+});
+```
+
+`DatabaseService.withIdentity` sets `gymtrack.auth_user_id` inside the transaction before calling this callback. Use `withIdentityWrite` for permitted writes, keeping any audit insert on the same `tx`. See `src/admin-lifecycle/admin-lifecycle.service.ts` and `src/database/database.service.ts` for the complete implementation.
+
 Admin Lite code builds on the canonical `20261002114404` SQL foundation. Reuse the existing platform-admin guard, provisioning/lifecycle modules and reviewed privileged operation contracts; inspect current behavior before adding a route. Do not recreate that migration or change schema in the Supabase dashboard. Keep trusted writes and business authorization in the API with row-level safeguards in PostgreSQL; ordinary runtime access must remain non-`BYPASSRLS`.
 
 Database connections use the verified session-pooler/runtime settings in `src/database/database.service.ts`; alter them only with a tested connection/hosting change. `DATABASE_URL` belongs in the API runtime, never web; migration credentials are separate. `/health` is liveness; `/health/database` checks readiness/security and should fail loudly when required tables or RLS are unavailable.
