@@ -22,6 +22,8 @@ info:
     remains valid in the resource, POST /memberships and PATCH
     /memberships/{membershipId}.
     Reject unknown and repeated query parameters and unknown body fields with 400.
+    No response ever contains SQL, a table or constraint name, a token, a
+    credential or an internal exception message.
     All responses, including errors, use Cache-Control private, no-store.
 security:
   - SupabaseBearer: []
@@ -386,15 +388,30 @@ components:
       headers: *cache
       content: *errorContent
     Conflict:
-      description: 409 ORGANIZATION_NOT_ACTIVE or BUSINESS_CONFLICT
+      description: >-
+        409 ORGANIZATION_NOT_ACTIVE or BUSINESS_CONFLICT. BUSINESS_CONFLICT is
+        raised only for expected foreign key (SQLSTATE 23503) and unique
+        (23505) integrity failures reached after the request has already passed
+        scoped lookups. Transient concurrency failures such as serialization
+        failure (40001) and deadlock (40P01) are never reported here; they are
+        503 SERVICE_UNAVAILABLE.
       headers: *cache
       content: *errorContent
     Internal:
-      description: 500 INTERNAL_ERROR; no internal diagnostic exposed
+      description: >-
+        500 INTERNAL_ERROR; no internal diagnostic exposed. Also used for a
+        check violation (23514): every CHECK on the three customer tables
+        mirrors a field this API prevalidates, so reaching one means the
+        validator and canonical SQL have drifted and must not be reported to the
+        caller as a business conflict.
       headers: *cache
       content: *errorContent
     Unavailable:
-      description: 503 SERVICE_UNAVAILABLE
+      description: >-
+        503 SERVICE_UNAVAILABLE for recognized database connectivity, pool and
+        concurrency failures: SQLSTATE class 08, 40001, 40P01, 55P03, 53300,
+        57P01, 57P02 and 57P03. An RLS or column-grant denial (42501) is 403
+        FORBIDDEN, not 503.
       headers: *cache
       content: *errorContent
   schemas:

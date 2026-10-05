@@ -8,7 +8,10 @@ import {
   CustomerDomainExceptionFilter,
   setCustomerCacheControl,
 } from './customer-domain.filter.js';
-import { translateCustomerDatabaseError } from './database-errors.js';
+import {
+  classifyCustomerDatabaseError,
+  translateCustomerDatabaseError,
+} from './database-errors.js';
 
 describe('safe domain errors and cache', () => {
   it.each(Object.keys(customerErrorDefinitions))(
@@ -42,6 +45,117 @@ describe('safe domain errors and cache', () => {
     expect(result).toMatchObject({ code: expected });
     expect(JSON.stringify(result)).not.toContain('secret');
   });
+
+  describe('deliberate SQLSTATE classification', () => {
+    // Expected integrity failures are bounded business persistence conflicts.
+    it.each(['23503', '23505'])(
+      'maps expected integrity failure %s to a business conflict',
+      (code) => {
+        expect(classifyCustomerDatabaseError({ code })).toBe('business-conflict');
+        expect(
+          translateCustomerDatabaseError({ code }).getResponse(),
+        ).toMatchObject({ statusCode: 409, code: 'BUSINESS_CONFLICT' });
+      },
+    );
+    // A check violation mirrors a field the API already prevalidates, so it is
+    // a drift signal rather than a caller error and must not be reported as a
+    // conflict.
+    it.each(['23514', '23502', '22001'])(
+      'maps prevalidated-condition failure %s to an internal error',
+      (code) => {
+        expect(classifyCustomerDatabaseError({ code })).toBe('internal');
+        expect(
+          translateCustomerDatabaseError({ code }).getResponse(),
+        ).toMatchObject({ statusCode: 500, code: 'INTERNAL_ERROR' });
+      },
+    );
+    // Serialization failure and deadlock are transient concurrency outcomes,
+    // never business conflicts.
+    it.each(['40001', '40P01', '55P03'])(
+      'maps transient concurrency failure %s to service unavailable, not a conflict',
+      (code) => {
+        expect(classifyCustomerDatabaseError({ code })).toBe('transient');
+        const response = translateCustomerDatabaseError({ code }).getResponse();
+        expect(response).toMatchObject({
+          statusCode: 503,
+          code: 'SERVICE_UNAVAILABLE',
+        });
+        expect(response).not.toMatchObject({ code: 'BUSINESS_CONFLICT' });
+      },
+    );
+    it.each(['08006', '08001', '08003', '08004', '08000', '08P01'])(
+      'maps SQLSTATE class 08 code %s to service unavailable',
+      (code) => {
+        expect(classifyCustomerDatabaseError({ code })).toBe('transient');
+      },
+    );
+    it.each([
+      '53300',
+      '57P01',
+      '57P02',
+      '57P03',
+      'ECONNREFUSED',
+      'ETIMEDOUT',
+      'EMAXCONNSESSION',
+      'EPIPE',
+      'ECONNRESET',
+      'ENOTFOUND',
+    ])('maps recognized pool or connectivity failure %s to service unavailable', (code) => {
+      expect(classifyCustomerDatabaseError({ code })).toBe('transient');
+    });
+    it('keeps an RLS or grant denial forbidden', () => {
+      expect(classifyCustomerDatabaseError({ code: '42501' })).toBe('forbidden');
+      expect(
+        translateCustomerDatabaseError({ code: '42501' }).getResponse(),
+      ).toMatchObject({ statusCode: 403, code: 'FORBIDDEN' });
+    });
+    it.each(['XX000', '0A000', '22003', '54000', '53200', 'nonsense', ''])(
+      'maps unrecognized failure %j to an internal error',
+      (code) => {
+        expect(classifyCustomerDatabaseError({ code })).toBe('internal');
+      },
+    );
+    it('never classifies a non-string code as transient', () => {
+      expect(classifyCustomerDatabaseError({ code: 40001 })).toBe('internal');
+      expect(classifyCustomerDatabaseError({ code: null })).toBe('internal');
+      expect(classifyCustomerDatabaseError({})).toBe('internal');
+      expect(classifyCustomerDatabaseError(undefined)).toBe('internal');
+    });
+    it('reads codes through nested causes like Drizzle and postgres.js', () => {
+      expect(
+        classifyCustomerDatabaseError({ cause: { cause: { code: '40P01' } } }),
+      ).toBe('transient');
+      expect(
+        classifyCustomerDatabaseError({
+          cause: { errors: [{ code: '23505' }] },
+        }),
+      ).toBe('business-conflict');
+    });
+    it('leaks no SQL, table, constraint or credential text', () => {
+      const sensitive =
+        'duplicate key value violates unique constraint "customers_org_site_id_key" ' +
+        'on relation app.customers; INSERT INTO app.customers ... password=hunter2';
+      for (const code of ['23505', '23503', '23514', '40001', '42501', '08006']) {
+        const body = JSON.stringify(
+          translateCustomerDatabaseError({ code, message: sensitive }).getResponse(),
+        );
+        for (const fragment of [
+          'customers',
+          'app.',
+          'constraint',
+          'password',
+          'hunter2',
+          'INSERT',
+          'SELECT',
+          'SQLSTATE',
+          code,
+        ]) {
+          expect(body).not.toContain(fragment);
+        }
+      }
+    });
+  });
+
   it('handles cyclic causes and preserves domain errors', () => {
     const cyclic: { cause?: unknown } = {};
     cyclic.cause = cyclic;
