@@ -2,6 +2,7 @@ import { ConfigService } from '@nestjs/config';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import postgres from 'postgres';
 import { DatabaseService } from '../../src/database/database.service.js';
 import { seedCustomerScopeFixture } from './customer-test-fixtures.js';
@@ -9,15 +10,22 @@ import { seedCustomerScopeFixture } from './customer-test-fixtures.js';
 export { customerFixture, id } from './customer-test-fixtures.js';
 export type { CustomerPostgresAdmin } from './customer-test-fixtures.js';
 
-const pgBin = process.env.GYMTRACK_CUSTOMER_TEST_PG_BIN ?? '/usr/lib/postgresql/16/bin';
+const POSTGRES_BIN = '/usr/lib/postgresql/16/bin';
+const MIGRATION_FILE = /^\d{14}_[a-z0-9_]+\.sql$/;
 const asRoot = process.platform !== 'win32' && process.getuid?.() === 0;
 
-function pgRun(name: string, args: string[]): void {
-  const program = join(pgBin, name);
+type PostgresExecutable = 'initdb' | 'pg_ctl';
+
+function postgresProgram(name: PostgresExecutable): string {
+  return join(POSTGRES_BIN, name);
+}
+
+function pgRun(name: PostgresExecutable, args: readonly string[]): void {
+  const program = postgresProgram(name);
   execFileSync(
     asRoot ? 'runuser' : program,
-    asRoot ? ['-u', 'postgres', '--', program, ...args] : args,
-    { stdio: 'ignore', timeout: 120000 },
+    asRoot ? ['-u', 'postgres', '--', program, ...args] : [...args],
+    { stdio: 'ignore', timeout: 120_000 },
   );
 }
 
@@ -66,7 +74,14 @@ export async function startCustomerPostgres(
     await Promise.allSettled(shutdowns);
     try {
       if (started) {
-        pgRun('pg_ctl', ['-D', join(directory, 'data'), '-m', 'immediate', '-w', 'stop']);
+        pgRun('pg_ctl', [
+          '-D',
+          join(directory, 'data'),
+          '-m',
+          'immediate',
+          '-w',
+          'stop',
+        ]);
       }
     } finally {
       rmSync(directory, { recursive: true, force: true });
@@ -77,32 +92,58 @@ export async function startCustomerPostgres(
     // CI runs Node as root and PostgreSQL as postgres. Give postgres ownership
     // of the temporary cluster directory before running initdb.
     if (asRoot) execFileSync('chown', ['-R', 'postgres:postgres', directory]);
-    pgRun('initdb', ['-D', join(directory, 'data'), '-U', 'postgres', '-A', 'trust', '--no-locale', '-E', 'UTF8']);
+    pgRun('initdb', [
+      '-D',
+      join(directory, 'data'),
+      '-U',
+      'postgres',
+      '-A',
+      'trust',
+      '--no-locale',
+      '-E',
+      'UTF8',
+    ]);
 
     const net = await import('node:net');
     const server = net.createServer();
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve),
+    );
     const address = server.address();
     const port = typeof address === 'object' && address ? address.port : 55441;
     await new Promise<void>((resolve, reject) => {
-      server.close((error) => error ? reject(error) : resolve());
+      server.close((error) => (error ? reject(error) : resolve()));
     });
 
     // Use a private Unix socket because /var/run/postgresql is not writable in CI.
     pgRun('pg_ctl', [
-      '-D', join(directory, 'data'),
-      '-l', join(directory, 'server.log'),
-      '-o', `-h 127.0.0.1 -p ${port} -k ${directory}`,
-      '-w', 'start',
+      '-D',
+      join(directory, 'data'),
+      '-l',
+      join(directory, 'server.log'),
+      '-o',
+      `-h 127.0.0.1 -p ${port} -k ${directory}`,
+      '-w',
+      'start',
     ]);
     started = true;
 
     admin = postgres({
-      host: '127.0.0.1', port, database: 'postgres', user: 'postgres', max: 1, onnotice: () => {},
+      host: '127.0.0.1',
+      port,
+      database: 'postgres',
+      user: 'postgres',
+      max: 1,
+      onnotice: () => {},
     });
     if (options.observer) {
       observer = postgres({
-        host: '127.0.0.1', port, database: 'postgres', user: 'postgres', max: 1, onnotice: () => {},
+        host: '127.0.0.1',
+        port,
+        database: 'postgres',
+        user: 'postgres',
+        max: 1,
+        onnotice: () => {},
       });
     }
 
@@ -110,9 +151,22 @@ export async function startCustomerPostgres(
       CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY);
       CREATE SCHEMA supabase_migrations;
       CREATE TABLE supabase_migrations.schema_migrations(version text PRIMARY KEY);`);
-    const migrationDir = new URL('../../../../supabase/migrations/', import.meta.url);
-    for (const name of readdirSync(migrationDir).filter((file) => file.endsWith('.sql')).sort()) {
-      await admin.unsafe(readFileSync(new URL(name, migrationDir), 'utf8'));
+
+    const migrationDirectory = fileURLToPath(
+      new URL('../../../../supabase/migrations/', import.meta.url),
+    );
+    const entries = readdirSync(migrationDirectory);
+    const sqlFiles = entries.filter((name) => name.endsWith('.sql'));
+    for (const name of sqlFiles) {
+      if (!MIGRATION_FILE.test(name)) {
+        throw new Error(`Unexpected migration filename: ${name}`);
+      }
+    }
+
+    for (const name of sqlFiles.sort()) {
+      await admin.unsafe(
+        readFileSync(join(migrationDirectory, name), 'utf8'),
+      );
       await admin`INSERT INTO supabase_migrations.schema_migrations VALUES (${name.slice(0, 14)})`;
     }
     // The SQL creates this role without LOGIN; enable it for the local runtime connection.
