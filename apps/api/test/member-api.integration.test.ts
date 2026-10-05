@@ -71,6 +71,7 @@ const jwtUsers: Record<string, string> = {
   zeroSiteManager: id(13),
   platformOnly: id(14),
   suspendedOwner: id(16),
+  revokedManager: id(15),
   noStaff: id(19),
 };
 const verifyJwt = async (token: string) => {
@@ -221,7 +222,7 @@ beforeAll(async () => {
 
   await admin.unsafe("INSERT INTO app.sites(id,organization_id,name) VALUES ('00000000-0000-4000-8000-000000000024', '00000000-0000-4000-8000-000000000001', 'Atlas Three')");
   await admin.unsafe("INSERT INTO app.site_assignments(id,organization_id,staff_membership_id,site_id) VALUES ('00000000-0000-4000-8000-000000000043', '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000033', '00000000-0000-4000-8000-000000000021')");
-  await admin.unsafe("INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name,phone,email,status) VALUES ('00000000-0000-4000-8000-000000000055','00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000024','Percent%Member','Literal','+212600000055',NULL,'active'), ('00000000-0000-4000-8000-000000000056','00000000-0000-4000-8000-000000000024','Under_score','Literal','+212600000056',NULL,'active')");
+  await admin.unsafe("INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name,phone,email,status) VALUES ('00000000-0000-4000-8000-000000000055','00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000024','Percent%Member','Literal','+212600000055',NULL,'active'), ('00000000-0000-4000-8000-000000000056','00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000024','Under_score','Literal','+212600000056',NULL,'active')");
   await admin.unsafe("INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name,email,status) VALUES ('00000000-0000-4000-8000-000000000057','00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000024','EmailOnly','Literal','member-only-search@example.test','active')");
 
   database = new DatabaseService(
@@ -251,6 +252,31 @@ afterAll(async () => {
 });
 
 describe('Member HTTP API through real restricted-role PostgreSQL', () => {
+  it('connects through the real restricted runtime role', async () => {
+    const roles = await database.db.execute(sql.raw('SELECT current_user, session_user'));
+    expect(roles[0]).toMatchObject({ current_user: 'gymtrack_runtime', session_user: 'gymtrack_runtime' });
+  });
+
+  it('rechecks one of two Manager assignments on the next request', async () => {
+    const before = await api('twoSiteManager').get('/members').expect(200);
+    expect(before.body.items.map((item: { id: string }) => item.id)).toContain(id(50));
+    expect(before.body.items.map((item: { id: string }) => item.id)).toContain(id(51));
+    await admin.unsafe("UPDATE app.site_assignments SET revoked_at = now() WHERE id = '00000000-0000-4000-8000-000000000042'");
+    const after = await api('twoSiteManager').get('/members').expect(200);
+    expect(after.body.items.map((item: { id: string }) => item.id)).not.toContain(id(50));
+    expect(after.body.items.map((item: { id: string }) => item.id)).toContain(id(51));
+  });
+
+  it('keeps suspended reads available while rejecting suspended and provisioning writes', async () => {
+    const read = await api('suspendedOwner', id(3)).get('/members').expect(200);
+    expect(read.body.items.map((item: { id: string }) => item.id)).toContain(id(53));
+    await api('suspendedOwner', id(3)).post('/members').send({
+      siteId: id(23), firstName: 'Suspended', lastName: 'Write',
+    }).expect(409);
+    await api('owner', id(4)).post('/members').send({
+      siteId: id(23), firstName: 'Provisioning', lastName: 'Write',
+    }).expect(409);
+  });
   it('rejects missing authentication and does not cache the error', async () => {
     await request(app.getHttpServer()).get('/members').set('X-Organization-Id', id(1))
       .expect(401).expect('Cache-Control', 'private, no-store');
@@ -281,6 +307,7 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     const empty = await api('zeroSiteManager').get('/members').expect(200);
     expect(empty.body).toEqual({ items: [], limit: 25, offset: 0, hasMore: false });
     await api('platformOnly').get('/members').expect(403);
+    await api('revokedManager').get('/members').expect(403);
     await api('noStaff').get('/members').expect(403);
   });
 
@@ -295,6 +322,10 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     expect(percent.body.items.map((item: { id: string }) => item.id)).toEqual([id(55)]);
     const underscore = await api().get('/members?q=%5F').expect(200);
     expect(underscore.body.items.map((item: { id: string }) => item.id)).toEqual([id(56)]);
+    const storedPhone = await api().get('/members?q=600000001').expect(200);
+    expect(storedPhone.body.items.map((item: { id: string }) => item.id)).toContain(id(50));
+    const unnormalizedPhone = await api().get('/members?q=0600000001').expect(200);
+    expect(unnormalizedPhone.body.items).toEqual([]);
     const emailOnly = await api().get('/members?q=member-only-search%40example.test').expect(200);
     expect(emailOnly.body.items).toEqual([]);
   });
