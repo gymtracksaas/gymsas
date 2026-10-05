@@ -81,10 +81,16 @@ const verifyJwt = async (token: string) => {
   if (!userId) throw new Error('Invalid synthetic JWT');
   return { id: userId };
 };
-const api = (token = 'owner', organizationId = id(1)) =>
-  request(app.getHttpServer())
+const api = (token = 'owner', organizationId = id(1)) => {
+  const headers = (test: request.Test) => test
     .set('Authorization', 'Bearer ' + token)
     .set('X-Organization-Id', organizationId);
+  return {
+    get: (path: string) => headers(request(app.getHttpServer()).get(path)),
+    post: (path: string) => headers(request(app.getHttpServer()).post(path)),
+    patch: (path: string) => headers(request(app.getHttpServer()).patch(path)),
+  };
+};
 let directory: string;
 let port: number;
 let started = false;
