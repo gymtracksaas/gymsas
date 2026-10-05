@@ -11,6 +11,8 @@ export { customerFixture, id } from './customer-test-fixtures.js';
 export type { CustomerPostgresAdmin } from './customer-test-fixtures.js';
 
 const POSTGRES_BIN = '/usr/lib/postgresql/16/bin';
+const CHOWN_PROGRAM = '/usr/bin/chown';
+const RUNUSER_PROGRAM = '/usr/sbin/runuser';
 const MIGRATION_FILE = /^\d{14}_[a-z0-9_]+\.sql$/;
 const asRoot = process.platform !== 'win32' && process.getuid?.() === 0;
 
@@ -23,7 +25,7 @@ function postgresProgram(name: PostgresExecutable): string {
 function pgRun(name: PostgresExecutable, args: readonly string[]): void {
   const program = postgresProgram(name);
   execFileSync(
-    asRoot ? 'runuser' : program,
+    asRoot ? RUNUSER_PROGRAM : program,
     asRoot ? ['-u', 'postgres', '--', program, ...args] : [...args],
     { stdio: 'ignore', timeout: 120_000 },
   );
@@ -57,7 +59,9 @@ export type CustomerPostgresHarness = {
 export async function startCustomerPostgres(
   options: { observer?: boolean } = {},
 ): Promise<CustomerPostgresHarness> {
-  const directory = mkdtempSync('/tmp/gymtrack-customer-scope-');
+  const directory = mkdtempSync(
+    join(process.cwd(), '.gymtrack-customer-scope-'),
+  );
   let started = false;
   let admin: ReturnType<typeof postgres> | undefined;
   let observer: ReturnType<typeof postgres> | undefined;
@@ -91,7 +95,9 @@ export async function startCustomerPostgres(
   try {
     // CI runs Node as root and PostgreSQL as postgres. Give postgres ownership
     // of the temporary cluster directory before running initdb.
-    if (asRoot) execFileSync('chown', ['-R', 'postgres:postgres', directory]);
+    if (asRoot) {
+      execFileSync(CHOWN_PROGRAM, ['-R', 'postgres:postgres', directory]);
+    }
     pgRun('initdb', [
       '-D',
       join(directory, 'data'),
