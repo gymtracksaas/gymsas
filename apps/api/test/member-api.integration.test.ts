@@ -222,6 +222,7 @@ beforeAll(async () => {
     (${id(73)},${suspendedOrg},${suspendedSite},${id(53)},${id(62)},'2026-10-01','2026-11-01')`;
 
   await admin.unsafe("INSERT INTO app.sites(id,organization_id,name) VALUES ('00000000-0000-4000-8000-000000000024', '00000000-0000-4000-8000-000000000001', 'Atlas Three')");
+  await admin.unsafe("UPDATE app.customers SET created_at = '2026-01-01T00:00:00Z' WHERE organization_id = '00000000-0000-4000-8000-000000000001'");
   await admin.unsafe("INSERT INTO app.site_assignments(id,organization_id,staff_membership_id,site_id) VALUES ('00000000-0000-4000-8000-000000000043', '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000033', '00000000-0000-4000-8000-000000000021')");
   await admin.unsafe("INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name,phone,email,status) VALUES ('00000000-0000-4000-8000-000000000055','00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000024','Percent%Member','Literal','+212600000055',NULL,'active'), ('00000000-0000-4000-8000-000000000056','00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000024','Under_score','Literal','+212600000056',NULL,'active')");
   await admin.unsafe("INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name,email,status) VALUES ('00000000-0000-4000-8000-000000000057','00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000024','EmailOnly','Literal','member-only-search@example.test','active')");
@@ -335,6 +336,10 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     const page = await api().get('/members?limit=1&offset=0').expect(200);
     expect(page.body).toMatchObject({ limit: 1, offset: 0, hasMore: true });
     expect(Object.hasOwn(page.body, 'total')).toBe(false);
+    const ordered = await api().get('/members?limit=100').expect(200);
+    const seeded = ordered.body.items.map((item: { id: string }) => item.id)
+      .filter((memberId: string) => [id(50), id(51), id(54), id(55), id(56), id(57)].includes(memberId));
+    expect(seeded).toEqual([...seeded].sort().reverse());
     const inactive = await api().get('/members?status=inactive').expect(200);
     expect(inactive.body.items.every((item: { status: string }) => item.status === 'inactive')).toBe(true);
     await api('manager', id(1)).get('/members?siteId=' + id(24)).expect(403);
@@ -356,6 +361,12 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     expect(second.body.id).not.toBe(first.body.id);
   });
 
+  it('allows an Owner to create at a foreign site only when it belongs to their org', async () => {
+    await api().post('/members').send({
+      siteId: id(22), firstName: 'Foreign', lastName: 'Site',
+    }).expect(403);
+  });
+
   it('rejects unsupported create fields and an unassigned Manager site', async () => {
     await api().post('/members').send({
       siteId: id(20), firstName: 'Bad', lastName: 'Body', organizationId: id(2),
@@ -367,9 +378,11 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
 
   it('patches allowed fields, keeps tenant/site immutable, and conceals inaccessible targets', async () => {
     await admin.unsafe("UPDATE app.customers SET updated_at = '2020-01-01T00:00:00Z' WHERE id = '00000000-0000-4000-8000-000000000050'");
+    const before = await api().get('/members/' + id(50)).expect(200);
     const updated = await api('manager').patch('/members/' + id(50)).send({ firstName: 'Updated' }).expect(200)
       .expect('Cache-Control', 'private, no-store');
     expect(updated.body.firstName).toBe('Updated');
+    expect(updated.body.createdAt).toBe(before.body.createdAt);
     expect(Date.parse(updated.body.updatedAt)).toBeGreaterThan(Date.parse('2020-01-01T00:00:00Z'));
     await api().patch('/members/' + id(50)).send({ siteId: id(24) }).expect(400);
     await api().patch('/members/' + id(50)).send({ organizationId: id(2) }).expect(400);
