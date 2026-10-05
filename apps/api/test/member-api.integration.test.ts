@@ -311,6 +311,10 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     expect(ownerIds).toContain(id(50));
     expect(ownerIds).toContain(id(51));
     expect(ownerIds).not.toContain(id(52));
+    expect(Object.keys(owner.body.items[0]).sort()).toEqual([
+      'createdAt', 'email', 'firstName', 'id', 'lastName', 'organizationId',
+      'phone', 'siteId', 'status', 'updatedAt',
+    ]);
 
     const atlas = await api('manager', id(1)).get('/members').expect(200);
     expect(atlas.body.items.map((item: { id: string }) => item.id)).toEqual([id(50)]);
@@ -319,6 +323,11 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
   });
 
   it('returns the same generic 404 for foreign-site, foreign-organization, and missing detail IDs', async () => {
+    const detail = await api().get('/members/' + id(50)).expect(200);
+    expect(Object.keys(detail.body).sort()).toEqual([
+      'createdAt', 'email', 'firstName', 'id', 'lastName', 'organizationId',
+      'phone', 'siteId', 'status', 'updatedAt',
+    ]);
     const foreignSite = await api('manager', id(1)).get('/members/' + id(51)).expect(404);
     const foreignOrg = await api('manager', id(1)).get('/members/' + id(52)).expect(404);
     const absent = await api('manager', id(1)).get('/members/' + id(999)).expect(404);
@@ -332,6 +341,10 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     await api('platformOnly').get('/members').expect(403);
     await api('revokedManager').get('/members').expect(403);
     await api('noStaff').get('/members').expect(403);
+    await api('platformOnly').post('/members').send({ siteId: id(20), firstName: 'No', lastName: 'Access' }).expect(403);
+    await api('revokedManager').post('/members').send({ siteId: id(20), firstName: 'No', lastName: 'Access' }).expect(403);
+    await api('platformOnly').patch('/members/' + id(50)).send({ status: 'inactive' }).expect(403);
+    await api('revokedManager').patch('/members/' + id(50)).send({ status: 'inactive' }).expect(403);
   });
 
   it('validates repeated and unknown query parameters and pagination bounds', async () => {
@@ -436,6 +449,7 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     await api().post('/members').send({ siteId: id(20), firstName: ' ', lastName: 'Name' }).expect(400);
     await api().post('/members').send({ siteId: id(20), firstName: 'Name', lastName: 'Person', phone: '123' }).expect(400);
     await api().post('/members').send({ siteId: id(20), firstName: 'Name', lastName: 'Person', email: 'not-an-email' }).expect(400);
+    await api().post('/members').send({ siteId: id(20), firstName: 'Name', lastName: 'Person', status: 'pending' }).expect(400);
     await api().post('/members').send({ siteId: id(20), firstName: 'Name', lastName: 'Person', notes: 'private' }).expect(400);
     await api().post('/members').send({ siteId: id(20), firstName: 'Name', lastName: 'Person', authUserId: id(11) }).expect(400);
     await api('manager').post('/members').send({
@@ -464,10 +478,14 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     expect(ownerUpdate.body.firstName).toBe('Updated');
     expect(ownerUpdate.body.phone).toBeNull();
     expect(ownerUpdate.body.email).toBeNull();
+    expect(ownerUpdate.body.status).toBe('inactive');
+    const ownerA2Update = await api().patch('/members/' + id(51)).send({ firstName: 'Owner A2 Updated' }).expect(200);
+    expect(ownerA2Update.body.firstName).toBe('Owner A2 Updated');
     await api().patch('/members/' + id(50)).send({ siteId: id(24) }).expect(400);
     await api().patch('/members/' + id(50)).send({ organizationId: id(2) }).expect(400);
     await api().patch('/members/' + id(50)).send({ id: id(99) }).expect(400);
     await api().patch('/members/' + id(50)).send({ createdAt: '2026-01-01T00:00:00Z' }).expect(400);
+    await api().patch('/members/' + id(50)).send({ status: 'pending' }).expect(400);
     await api().patch('/members/' + id(50)).send({}).expect(400);
     await api('manager').patch('/members/' + id(51)).send({ status: 'inactive' }).expect(404);
     const foreign = await api().patch('/members/' + id(52)).send({ status: 'inactive' }).expect(404);
