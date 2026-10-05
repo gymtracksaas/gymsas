@@ -16,7 +16,7 @@ import {
   type CustomerPostgresHarness,
 } from './support/customer-postgres-harness.js';
 
-const { atlas, rif, suspendedOrg, provisioningOrg, atlasOne, atlasTwo, rifOnly, suspendedSite, atlasOwner } = customerFixture;
+const { atlas, atlasOne, atlasOwner } = customerFixture;
 let harness: CustomerPostgresHarness | undefined;
 let admin: CustomerPostgresHarness['admin'];
 let observer: NonNullable<CustomerPostgresHarness['observer']>;
