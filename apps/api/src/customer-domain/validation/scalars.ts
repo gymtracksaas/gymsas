@@ -1,19 +1,41 @@
 import { invalidRequest } from '../errors/customer-domain.error.js';
 
+// Canonical hyphenated UUID with a version nibble of 1-8 and an RFC 4122
+// variant nibble of 8/9/a/b. Case-insensitive input, lowercase normalized
+// output. This is deliberately stricter than the generic 8-4-4-4-12 hex shape:
+// a random 36-character hex string is not a UUID this API accepts.
+export const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export function uuid(value: unknown): string {
-  if (
-    typeof value !== 'string' ||
-    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-      value,
-    )
-  )
-    invalidRequest();
+  if (typeof value !== 'string' || !UUID_PATTERN.test(value)) invalidRequest();
   return value.toLowerCase();
 }
 export function organizationHeader(value: unknown): string {
   return uuid(value);
 }
 
+export const MAX_SEARCH_LENGTH = 100;
+
+/**
+ * Bounded `q` search input for GET /members and GET /membership-plans.
+ *
+ * GYM-39 freezes only the executable input contract. GYM-40 and GYM-42 own the
+ * SQL: a case-insensitive literal substring over the columns each issue owns
+ * (members: firstName, lastName and stored normalized phone; plans: name), where
+ * `%` and `_` are literal user characters that the future query must escape and
+ * every value must be passed as a bound parameter. Email is never searched, and
+ * search input is never phone-normalized.
+ *
+ * Blank or whitespace-only means "no search" and normalizes to undefined so the
+ * key is omitted from the validated query entirely.
+ */
+export function searchTerm(value: unknown): string | undefined {
+  if (typeof value !== 'string') invalidRequest();
+  const result = value.trim();
+  if (result.length === 0) return undefined;
+  if (result.length > MAX_SEARCH_LENGTH) invalidRequest();
+  return result;
+}
 export function trimmedText(value: unknown, max: number): string {
   if (typeof value !== 'string') invalidRequest();
   const result = value.trim();

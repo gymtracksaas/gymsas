@@ -24,6 +24,85 @@ describe('customer scalar contracts', () => {
     'rejects invalid organization header %j',
     (value) => expect(() => scalar.organizationHeader(value)).toThrow(),
   );
+  describe('canonical UUID version and variant contract', () => {
+    const versioned = (version: string) =>
+      `aaaaaaaa-aaaa-${version}aaa-8aaa-aaaaaaaaaaaa`;
+    const variant = (nibble: string) =>
+      `aaaaaaaa-aaaa-4aaa-${nibble}aaa-aaaaaaaaaaaa`;
+    it.each(['1', '2', '3', '4', '5', '6', '7', '8'])(
+      'accepts UUID version %s',
+      (v) => {
+        const value = versioned(v);
+        expect(scalar.uuid(value)).toBe(value);
+        expect(scalar.uuid(value.toUpperCase())).toBe(value);
+      },
+    );
+    it.each(['8', '9', 'a', 'b', 'A', 'B'])(
+      'accepts RFC variant nibble %s',
+      (n) => {
+        expect(scalar.uuid(variant(n))).toBe(variant(n).toLowerCase());
+      },
+    );
+    it('normalizes uppercase input to lowercase', () => {
+      const upper = '3F2504E0-4F89-41D3-9A0C-0305E82C3301';
+      expect(scalar.uuid(upper)).toBe('3f2504e0-4f89-41d3-9a0c-0305e82c3301');
+    });
+    it.each([
+      ['version 0', versioned('0')],
+      ['version 9', versioned('9')],
+      ['version f', versioned('f')],
+      ['version F', versioned('F')],
+    ])('rejects UUID with %s', (_label, value) =>
+      expect(() => scalar.uuid(value)).toThrow(),
+    );
+    it.each([
+      ['variant 0', variant('0')],
+      ['variant 1', variant('1')],
+      ['variant 7', variant('7')],
+      ['variant c', variant('c')],
+      ['variant C', variant('C')],
+      ['variant f', variant('f')],
+      ['nil UUID', '00000000-0000-0000-0000-000000000000'],
+    ])('rejects UUID with %s', (_label, value) =>
+      expect(() => scalar.uuid(value)).toThrow(),
+    );
+    it('rejects compact, whitespace-padded and malformed-length forms', () => {
+      expect(() => scalar.uuid(id.replaceAll('-', ''))).toThrow();
+      expect(() => scalar.uuid(id.toUpperCase().replaceAll('-', ''))).toThrow();
+      expect(() => scalar.uuid(` ${id}`)).toThrow();
+      expect(() => scalar.uuid(`${id} `)).toThrow();
+      expect(() => scalar.uuid(`\t${id}\n`)).toThrow();
+      expect(() => scalar.uuid(id.slice(0, -1))).toThrow();
+      expect(() => scalar.uuid(`${id}0`)).toThrow();
+      expect(() => scalar.uuid(`${id}-${id}`)).toThrow();
+    });
+    it('rejects non-string and repeated organization header values', () => {
+      for (const value of [5, true, { id }, [[id]]]) {
+        expect(() => scalar.organizationHeader(value)).toThrow();
+      }
+      expect(() => scalar.organizationHeader(undefined)).toThrow();
+    });
+    it('keeps the exported pattern in sync with runtime behaviour', () => {
+      for (const value of [
+        versioned('1'),
+        versioned('8'),
+        variant('B'),
+        '3f2504e0-4f89-41d3-9a0c-0305e82c3301',
+        'AAAAAAAA-AAAA-1AAA-8AAA-AAAAAAAAAAAA',
+      ]) {
+        expect(scalar.UUID_PATTERN.test(value)).toBe(true);
+      }
+      for (const value of [
+        versioned('0'),
+        versioned('9'),
+        variant('c'),
+        variant('C'),
+        id.replaceAll('-', ''),
+      ]) {
+        expect(scalar.UUID_PATTERN.test(value)).toBe(false);
+      }
+    });
+  });
   it('trims bounded names', () => {
     expect(scalar.memberName(' Amina ')).toBe('Amina');
     expect(scalar.planName(' Monthly ')).toBe('Monthly');
@@ -203,8 +282,8 @@ describe('request contracts', () => {
     });
     expect(planQuery({ isActive: 'false' })).toMatchObject({ isActive: false });
     expect(
-      membershipQuery({ memberId: id, planId: id, status: 'expired' }),
-    ).toMatchObject({ memberId: id, planId: id, status: 'expired' });
+      membershipQuery({ memberId: id, status: 'expired' }),
+    ).toMatchObject({ memberId: id, status: 'expired' });
   });
   it.each([
     { limit: '0' },
@@ -221,4 +300,107 @@ describe('request contracts', () => {
     expect(() =>
       memberQuery(new URLSearchParams('limit=1&limit=2')),
     ).toThrow());
+});
+
+describe('bounded q search contract', () => {
+  const term = 'a'.repeat(100);
+  it.each([memberQuery, planQuery])(
+    'trims and preserves a normal search term',
+    (build) => {
+      expect(build({ q: '  Synthetic  ' })).toMatchObject({ q: 'Synthetic' });
+      expect(build({ q: term })).toMatchObject({ q: term });
+    },
+  );
+  it.each([memberQuery, planQuery])(
+    'treats blank and whitespace-only as no search and omits the key',
+    (build) => {
+      expect(build({ q: '' })).toEqual({ limit: 25, offset: 0 });
+      expect(build({ q: '   ' })).toEqual({ limit: 25, offset: 0 });
+      expect(build({ q: '\t\n ' })).toEqual({ limit: 25, offset: 0 });
+      expect(Object.hasOwn(build({ q: '' }), 'q')).toBe(false);
+    },
+  );
+  it.each([memberQuery, planQuery])(
+    'rejects a term longer than 100 characters after trim',
+    (build) => {
+      expect(() => build({ q: 'a'.repeat(101) })).toThrow();
+      expect(() => build({ q: `  ${'a'.repeat(101)}  ` })).toThrow();
+      // Trimming happens before the bound, so padded input is still accepted.
+      expect(build({ q: `  ${term}  ` })).toMatchObject({ q: term });
+    },
+  );
+  it.each([memberQuery, planQuery])('rejects repeated q', (build) => {
+    expect(() => build(new URLSearchParams('q=a&q=b'))).toThrow();
+    expect(() =>
+      build(rawCustomerQuery('/resource?q=Synthetic&q=Synthetic')),
+    ).toThrow();
+  });
+  it.each([memberQuery, planQuery])('rejects a non-string q', (build) => {
+    for (const value of [5, true, ['a'], { nested: 'a' }, null]) {
+      expect(() => build({ q: value })).toThrow();
+    }
+  });
+  it.each([memberQuery, planQuery])('rejects unknown query keys', (build) => {
+    expect(() => build({ search: 'a' })).toThrow();
+    expect(() => build({ query: 'a' })).toThrow();
+  });
+  it('keeps q alongside the documented member and plan filters', () => {
+    expect(
+      memberQuery({ q: 'Synthetic', siteId: id, status: 'active' }),
+    ).toEqual({
+      limit: 25,
+      offset: 0,
+      q: 'Synthetic',
+      siteId: id,
+      status: 'active',
+    });
+    expect(planQuery({ q: 'Monthly', isActive: 'true' })).toEqual({
+      limit: 25,
+      offset: 0,
+      q: 'Monthly',
+      isActive: true,
+    });
+  });
+});
+
+describe('membership list query allowlist', () => {
+  it('accepts exactly limit, offset, siteId, memberId and status', () => {
+    expect(
+      membershipQuery({
+        limit: '10',
+        offset: '5',
+        siteId: id,
+        memberId: id,
+        status: 'cancelled',
+      }),
+    ).toEqual({
+      limit: 10,
+      offset: 5,
+      siteId: id,
+      memberId: id,
+      status: 'cancelled',
+    });
+  });
+  it('rejects planId because it is not an approved membership list filter', () => {
+    expect(() => membershipQuery({ planId: id })).toThrow();
+    expect(() =>
+      membershipQuery(rawCustomerQuery(`/memberships?planId=${id}`)),
+    ).toThrow();
+    expect(() => membershipQuery({ planId: 'not-a-uuid' })).toThrow();
+  });
+  it('rejects q because membership search is not part of GYM-43', () => {
+    expect(() => membershipQuery({ q: 'a' })).toThrow();
+  });
+  it('keeps planId valid in the resource, create and patch contracts', () => {
+    expect(
+      createMembership({
+        siteId: id,
+        memberId: id,
+        planId: id,
+        startDate: '2026-01-01',
+        endDate: '2026-01-31',
+      }).planId,
+    ).toBe(id);
+    expect(patchMembership({ planId: id })).toEqual({ planId: id });
+  });
 });

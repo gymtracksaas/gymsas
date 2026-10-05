@@ -13,6 +13,14 @@ info:
     Platform Admin alone grants no access. Suspended organizations retain reads
     according to RLS; all mutations require active organization status.
     PostgreSQL RLS is the final guard. No physical deletion is supported.
+    List responses are exactly {items, limit, offset, hasMore}. There is no
+    total: hasMore is computed by fetching one extra authorized row.
+    GET /members allows only limit, offset, q, siteId, status.
+    GET /membership-plans allows only limit, offset, q, isActive.
+    GET /memberships allows only limit, offset, siteId, memberId, status;
+    planId is not a membership list filter and is rejected as 400 because it
+    remains valid in the resource, POST /memberships and PATCH
+    /memberships/{membershipId}.
     Reject unknown and repeated query parameters and unknown body fields with 400.
     All responses, including errors, use Cache-Control private, no-store.
 security:
@@ -26,6 +34,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/MemberSearch"
         - $ref: "#/components/parameters/SiteFilter"
         - name: status
           in: query
@@ -124,6 +133,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
+        - $ref: "#/components/parameters/PlanSearch"
         - name: isActive
           in: query
           schema: { type: string, enum: ["true", "false"] }
@@ -220,9 +230,6 @@ paths:
         - $ref: "#/components/parameters/Offset"
         - $ref: "#/components/parameters/SiteFilter"
         - name: memberId
-          in: query
-          schema: { $ref: "#/components/schemas/Uuid" }
-        - name: planId
           in: query
           schema: { $ref: "#/components/schemas/Uuid" }
         - name: status
@@ -335,6 +342,30 @@ components:
       name: siteId
       in: query
       schema: { $ref: "#/components/schemas/Uuid" }
+    MemberSearch:
+      name: q
+      in: query
+      description: >-
+        Optional search term owned by GYM-40. Trimmed before validation, maximum
+        100 characters after trim; blank or omitted means no search and omits the
+        filter. Search is a case-insensitive literal substring over firstName,
+        lastName and the stored normalized phone, combined with OR inside the
+        authorized organization/site predicate. Email and notes are never
+        searched, and the term is not phone-normalized. The SQL implementation
+        must treat % and _ as literal user characters by escaping LIKE wildcards
+        and must use parameterized statements only. Repeated q is 400.
+      schema: { $ref: "#/components/schemas/SearchTerm" }
+    PlanSearch:
+      name: q
+      in: query
+      description: >-
+        Optional search term owned by GYM-42. Trimmed before validation, maximum
+        100 characters after trim; blank or omitted means no search and omits the
+        filter. Search is a case-insensitive literal substring over plan name
+        only. The SQL implementation must treat % and _ as literal user
+        characters by escaping LIKE wildcards and must use parameterized
+        statements only. Repeated q is 400.
+      schema: { $ref: "#/components/schemas/SearchTerm" }
   responses:
     Validation:
       description: 400 VALIDATION_ERROR
@@ -370,8 +401,12 @@ components:
     Uuid:
       type: string
       format: uuid
-      pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
-      description: Canonical hyphenated UUID; input case-insensitive, output lowercase
+      pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+      description: >-
+        Canonical hyphenated UUID with version nibble 1-8 and RFC variant nibble
+        8/9/a/b. Input is case-insensitive and output UUIDs are normalized to
+        lowercase. Surrounding whitespace, the compact no-hyphen form, repeated
+        header values and non-canonical variants are 400.
     MemberStatus: { type: string, enum: [active, inactive], default: active }
     MembershipStatus:
       {
@@ -415,6 +450,14 @@ components:
       format: date
       pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
       description: Real calendar date YYYY-MM-DD, year 0001-9999. End date inclusive and >= start date.
+    SearchTerm:
+      type: string
+      maxLength: 100
+      description: >-
+        Trim first, then validate against maxLength. An empty or
+        whitespace-only value means no search and normalizes to the filter being
+        omitted. A longer value, a non-string value or a repeated parameter is
+        400 VALIDATION_ERROR.
     CreateMember:
       type: object
       additionalProperties: false
@@ -562,24 +605,25 @@ components:
         organizationId: { $ref: "#/components/schemas/Uuid" }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    HasMore:
+      type: boolean
+      description: >-
+        True when at least one further authorized row exists beyond limit+offset,
+        computed by fetching one extra authorized row under the same authorized
+        predicate. There is deliberately no total count in any list response.
     MemberPage:
       type: object
       additionalProperties: false
-      required: [items, limit, offset, total]
+      required: [items, limit, offset, hasMore]
       properties:
         items: { type: array, items: { $ref: "#/components/schemas/Member" } }
         limit: { type: integer, minimum: 1, maximum: 100 }
         offset: { type: integer, minimum: 0, maximum: 100000 }
-        total:
-          {
-            type: integer,
-            minimum: 0,
-            description: Count in the same authorized scope as items,
-          }
+        hasMore: { $ref: "#/components/schemas/HasMore" }
     PlanPage:
       type: object
       additionalProperties: false
-      required: [items, limit, offset, total]
+      required: [items, limit, offset, hasMore]
       properties:
         items:
           {
@@ -588,17 +632,17 @@ components:
           }
         limit: { type: integer, minimum: 1, maximum: 100 }
         offset: { type: integer, minimum: 0, maximum: 100000 }
-        total: { type: integer, minimum: 0 }
+        hasMore: { $ref: "#/components/schemas/HasMore" }
     MembershipPage:
       type: object
       additionalProperties: false
-      required: [items, limit, offset, total]
+      required: [items, limit, offset, hasMore]
       properties:
         items:
           { type: array, items: { $ref: "#/components/schemas/Membership" } }
         limit: { type: integer, minimum: 1, maximum: 100 }
         offset: { type: integer, minimum: 0, maximum: 100000 }
-        total: { type: integer, minimum: 0 }
+        hasMore: { $ref: "#/components/schemas/HasMore" }
     Error:
       type: object
       additionalProperties: false

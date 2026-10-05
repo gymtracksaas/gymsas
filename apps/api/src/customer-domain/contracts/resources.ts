@@ -20,11 +20,18 @@ export type Membership = Omit<
   keyof PublicTimestamps | 'customerId' | 'membershipPlanId'
 > &
   PublicTimestamps & { memberId: string; planId: string };
+/**
+ * Frozen list envelope for GET /members, GET /membership-plans and
+ * GET /memberships. There is deliberately no `total`: GYM-39 requires `hasMore`
+ * to be computed by fetching one extra authorized row, so an exact count is
+ * neither returned nor implied. Offset pagination is not a stable snapshot
+ * during concurrent inserts.
+ */
 export type Page<T> = {
   items: T[];
   limit: number;
   offset: number;
-  total: number;
+  hasMore: boolean;
 };
 
 export function toMember(row: typeof customers.$inferSelect): Member {

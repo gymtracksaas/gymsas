@@ -108,10 +108,25 @@ export function mergedMembershipDates(
     patch.endDate ?? existing.endDate,
   );
 }
+// An omitted key is never passed to the validator, so absence stays valid.
+function searchField(query: Record<string, string>): { q?: string } {
+  if (query.q === undefined) return {};
+  const term = scalar.searchTerm(query.q);
+  return term === undefined ? {} : { q: term };
+}
+// GYM-40 owns the member search SQL; GYM-39 freezes only these allowed keys and
+// the bounded `q` value.
 export function memberQuery(value: unknown) {
-  const query = queryRecord(value, ['limit', 'offset', 'siteId', 'status']);
+  const query = queryRecord(value, [
+    'limit',
+    'offset',
+    'q',
+    'siteId',
+    'status',
+  ]);
   return {
     ...pagination(query),
+    ...searchField(query),
     ...(query.siteId === undefined
       ? {}
       : { siteId: scalar.uuid(query.siteId) }),
@@ -120,24 +135,29 @@ export function memberQuery(value: unknown) {
       : { status: memberFields.status(query.status) }),
   };
 }
+// GYM-42 owns the plan search SQL. Plan lists are organization-scoped, so there
+// is no siteId key.
 export function planQuery(value: unknown) {
-  const query = queryRecord(value, ['limit', 'offset', 'isActive']);
+  const query = queryRecord(value, ['limit', 'offset', 'q', 'isActive']);
   const isActive =
     query.isActive === undefined
       ? undefined
       : scalar.enumValue(['true', 'false'] as const)(query.isActive) === 'true';
   return {
     ...pagination(query),
+    ...searchField(query),
     ...(isActive === undefined ? {} : { isActive }),
   };
 }
+// GYM-43 allows exactly limit, offset, siteId, memberId and status. planId is
+// deliberately not a list filter, so unknown-key rejection turns it into 400.
+// It remains valid in the resource, POST body and PATCH body.
 export function membershipQuery(value: unknown) {
   const query = queryRecord(value, [
     'limit',
     'offset',
     'siteId',
     'memberId',
-    'planId',
     'status',
   ]);
   return {
@@ -148,9 +168,6 @@ export function membershipQuery(value: unknown) {
     ...(query.memberId === undefined
       ? {}
       : { memberId: scalar.uuid(query.memberId) }),
-    ...(query.planId === undefined
-      ? {}
-      : { planId: scalar.uuid(query.planId) }),
     ...(query.status === undefined
       ? {}
       : { status: membershipFields.status(query.status) }),
