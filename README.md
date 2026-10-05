@@ -4,18 +4,15 @@ The [canonical application repository](https://gitlab.com/trackgym101/gymsas) co
 
 ## Develop locally
 
-Use Node `24.18.0` and pnpm `11.15.0` as declared by the repository. Install and use the example files for variable **names**, supplying approved DEV values through the config workflow. Never commit populated env files.
+Use Node `24.18.0` and pnpm `11.15.0` as declared by the repository. Install and consult the example files for variable **names**. For actual DEV values, clone the [config repository](https://gitlab.com/trackgym101/gymsas-config) as a sibling and follow its [SOPS local process recipe](https://gitlab.com/trackgym101/gymsas-config/-/blob/main/docs/WORKFLOW.md#developer-changes). Never commit populated env files.
 
 ```sh
 corepack enable
 corepack prepare pnpm@11.15.0 --activate
 pnpm install --frozen-lockfile
-cp apps/api/.env.example apps/api/.env
-cp apps/web/.env.example apps/web/.env.local
-pnpm dev:api
 ```
 
-Run `pnpm dev:web` in another terminal. Default local ports are API `3001` and web `3000`. Local development targets the verified shared Supabase DEV project; coordinate data changes, use synthetic fixtures and keep runtime/migration credentials separate. Consult the [environment index](docs/environments.md) before any hosted operation.
+Start `pnpm dev:api` and `pnpm dev:web` through the config recipe, each in its own terminal with its own encrypted DEV file. Default local ports are API `3001` and web `3000`. Local development targets the verified shared Supabase DEV project; coordinate data changes, use synthetic fixtures and keep runtime/migration credentials separate. Consult the [environment index](docs/environments.md) before any hosted operation.
 
 ## Validate and ship
 

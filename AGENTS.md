@@ -13,6 +13,8 @@ Gymtrack helps gym operators manage organizations, sites and member relationship
 
 `apps/web` owns presentation and session integration; `apps/api` owns domain operations and API authorization. Supabase Auth supplies identities; PostgreSQL constraints and RLS enforce row and integrity boundaries. Versioned SQL in `supabase/migrations` owns schema history; Drizzle maps schema and runs queries. `gymsas-config` owns encrypted environment values and synchronization tooling; tracked nonsecret build configuration and variable names live with their corresponding code. No shared schema package or Zod contract is installed yet.
 
+The Admin Lite database foundation is canonical in migration `20261002114404`. Platform-admin API modules and `/admin` pages exist; inspect the current feature and its tests before extending it, since database readiness does not certify every admin journey. Supabase's browser-facing roles have no direct grants on Gymtrack business tables; browser authentication is not business authorization.
+
 Never substitute a submitted organization/site ID for verified identity or live membership. Application authorization and RLS have complementary duties. Read [database security](docs/agents/database-security.md) before changing auth, grants, policies or connection behavior.
 
 ## Branches and reviews
@@ -20,5 +22,7 @@ Never substitute a submitted organization/site ID for verified identity or live 
 Start application work from updated `develop` and open an MR to `develop`. `main` is the reviewed production release branch. Branch names are `<type>/<ticket_number>-<description_with_underscores>`, with only digits in the ticket component; types are `feat`, `fix`, `refactor`, `perf`, `chore`, `ci`, `docs` or `test`. Example: `docs/24-refresh_agent_guidance` for GYM-24. Link the full ticket in the MR. Config work uses its own repository and an MR into its `main`; see [delivery](docs/simple-delivery.md). Do not apply the app branch target to config.
 
 Use Node and pnpm versions declared in the root manifest/toolchain files; install with `pnpm install --frozen-lockfile`. Run `pnpm check` for web/API/delivery checks and `pnpm test:database` when database or auth boundaries change; select narrower checks for small scoped changes. Report what ran and what did not. CI and human review each have work to do; approval on the current head is a separate gate. “Code complete,” “local checks passed,” “CI passed,” “merged,” “deployed” and “hosted acceptance passed” are distinct claims.
+
+Create SQL migrations with `pnpm db:new <name>` and register with `pnpm db:register`. Feature/MR pipelines never apply SQL to shared DEV. In coordinated mode the app's protected-develop `deliver_dev` job owns integration; its successful `delivery.json` plus target smoke is delivery evidence. Legacy mode has a separate protected manual migration job. Production stays disabled until its independent target/config/release gates are met.
 
 Proceed with authorized implementation and open an MR. Shared DEV writes, credential changes and production release follow their target checks, team coordination and [delivery runbook](docs/simple-delivery.md). Keep dated evidence in tickets/MRs or the [archive](docs/archive/README.md), not in enduring rules.
