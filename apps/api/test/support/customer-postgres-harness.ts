@@ -1,0 +1,133 @@
+import { ConfigService } from '@nestjs/config';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import postgres from 'postgres';
+import { DatabaseService } from '../../src/database/database.service.js';
+import { seedCustomerScopeFixture } from './customer-test-fixtures.js';
+
+export { customerFixture, id } from './customer-test-fixtures.js';
+export type { CustomerPostgresAdmin } from './customer-test-fixtures.js';
+
+const pgBin = process.env.GYMTRACK_CUSTOMER_TEST_PG_BIN ?? '/usr/lib/postgresql/16/bin';
+const asRoot = process.platform !== 'win32' && process.getuid?.() === 0;
+
+function pgRun(name: string, args: string[]): void {
+  const program = join(pgBin, name);
+  execFileSync(
+    asRoot ? 'runuser' : program,
+    asRoot ? ['-u', 'postgres', '--', program, ...args] : args,
+    { stdio: 'ignore', timeout: 120000 },
+  );
+}
+
+/**
+ * Drizzle may wrap a failed query; follow causes and pin the underlying SQLSTATE.
+ */
+export function expectDatabaseCode(rejected: unknown, code: string): void {
+  let current: unknown = rejected;
+  let depth = 0;
+  while (current && typeof current === 'object' && depth < 10) {
+    const candidate = current as { code?: unknown; cause?: unknown };
+    if (candidate.code === code) return;
+    current = candidate.cause;
+    depth += 1;
+  }
+  throw new Error(
+    `Expected a driver error with code ${code}, received: ${String(rejected)}`,
+  );
+}
+
+export type CustomerPostgresHarness = {
+  admin: ReturnType<typeof postgres>;
+  observer?: ReturnType<typeof postgres>;
+  database: DatabaseService;
+  close: () => Promise<void>;
+};
+
+/** Boot an isolated PostgreSQL 16 cluster, apply migrations and seed the common customer fixture. */
+export async function startCustomerPostgres(
+  options: { observer?: boolean } = {},
+): Promise<CustomerPostgresHarness> {
+  const directory = mkdtempSync('/tmp/gymtrack-customer-scope-');
+  let started = false;
+  let admin: ReturnType<typeof postgres> | undefined;
+  let observer: ReturnType<typeof postgres> | undefined;
+  let database: DatabaseService | undefined;
+  let closed = false;
+
+  const close = async (): Promise<void> => {
+    if (closed) return;
+    closed = true;
+    const shutdowns: Promise<unknown>[] = [];
+    if (database) shutdowns.push(database.onModuleDestroy());
+    if (observer) shutdowns.push(observer.end());
+    if (admin) shutdowns.push(admin.end());
+    await Promise.allSettled(shutdowns);
+    try {
+      if (started) {
+        pgRun('pg_ctl', ['-D', join(directory, 'data'), '-m', 'immediate', '-w', 'stop']);
+      }
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  };
+
+  try {
+    // CI runs Node as root and PostgreSQL as postgres. Give postgres ownership
+    // of the temporary cluster directory before running initdb.
+    if (asRoot) execFileSync('chown', ['-R', 'postgres:postgres', directory]);
+    pgRun('initdb', ['-D', join(directory, 'data'), '-U', 'postgres', '-A', 'trust', '--no-locale', '-E', 'UTF8']);
+
+    const net = await import('node:net');
+    const server = net.createServer();
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    const port = typeof address === 'object' && address ? address.port : 55441;
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => error ? reject(error) : resolve());
+    });
+
+    // Use a private Unix socket because /var/run/postgresql is not writable in CI.
+    pgRun('pg_ctl', [
+      '-D', join(directory, 'data'),
+      '-l', join(directory, 'server.log'),
+      '-o', `-h 127.0.0.1 -p ${port} -k ${directory}`,
+      '-w', 'start',
+    ]);
+    started = true;
+
+    admin = postgres({
+      host: '127.0.0.1', port, database: 'postgres', user: 'postgres', max: 1, onnotice: () => {},
+    });
+    if (options.observer) {
+      observer = postgres({
+        host: '127.0.0.1', port, database: 'postgres', user: 'postgres', max: 1, onnotice: () => {},
+      });
+    }
+
+    await admin.unsafe(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+      CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY);
+      CREATE SCHEMA supabase_migrations;
+      CREATE TABLE supabase_migrations.schema_migrations(version text PRIMARY KEY);`);
+    const migrationDir = new URL('../../../../supabase/migrations/', import.meta.url);
+    for (const name of readdirSync(migrationDir).filter((file) => file.endsWith('.sql')).sort()) {
+      await admin.unsafe(readFileSync(new URL(name, migrationDir), 'utf8'));
+      await admin`INSERT INTO supabase_migrations.schema_migrations VALUES (${name.slice(0, 14)})`;
+    }
+    // The SQL creates this role without LOGIN; enable it for the local runtime connection.
+    await admin`ALTER ROLE gymtrack_runtime LOGIN`;
+    await seedCustomerScopeFixture(admin);
+
+    database = new DatabaseService(
+      new ConfigService({
+        DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${port}/postgres?max=1`,
+      }),
+    );
+
+    return { admin, ...(observer ? { observer } : {}), database, close };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}

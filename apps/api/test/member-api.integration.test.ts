@@ -1,6 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { ConfigService } from '@nestjs/config';
 import { sql } from 'drizzle-orm';
 import postgres from 'postgres';
 import request from 'supertest';
@@ -9,57 +8,17 @@ import { MembersReadService } from '../src/members/members-read.service.js';
 import { MembersWriteService } from '../src/members/members-write.service.js';
 import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
 import { DatabaseService } from '../src/database/database.service.js';
+import {
+  customerFixture,
+  expectDatabaseCode,
+  id,
+  startCustomerPostgres,
+  type CustomerPostgresHarness,
+} from './support/customer-postgres-harness.js';
 
-/**
- * GYM-39 real-database proof of the customer scoping contract.
- *
- * This deliberately builds its own disposable loopback-only PostgreSQL cluster
- * so it can exercise the real `withCustomerRead` / `withCustomerWrite` /
- * `customerPredicate` helpers against the real restricted `gymtrack_runtime`
- * role with live RLS, instead of the mocked transactions used by the unit
- * tests. It never reads hosted credentials and never touches DEV or PROD.
- *
- * Superuser and service-role access are used only to build fixtures and to
- * assert RLS behaviour. Application authorization is proven exclusively through
- * `gymtrack_runtime`, which is NOSUPERUSER NOBYPASSRLS and owns no business
- * table.
- */
-const pgBin = process.env.GYMTRACK_CUSTOMER_TEST_PG_BIN ?? '/usr/lib/postgresql/16/bin';
-const asRoot = process.platform !== 'win32' && process.getuid?.() === 0;
-const pgRun = (name: string, args: string[]): void => {
-  const program = join(pgBin, name);
-  execFileSync(
-    asRoot ? 'runuser' : program,
-    asRoot ? ['-u', 'postgres', '--', program, ...args] : args,
-    { stdio: 'ignore', timeout: 120000 },
-  );
-};
-
-const id = (n: number) =>
-  `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-const atlas = id(1);
-const rif = id(2);
-const suspendedOrg = id(3);
-const provisioningOrg = id(4);
-
-const atlasOne = id(20);
-const atlasTwo = id(21);
-const rifOnly = id(22);
-const suspendedSite = id(23);
-
-const dualUser = id(10);
-const atlasOwner = id(11);
-const atlasManager = id(12);
-const zeroSiteManager = id(13);
-const platformOnly = id(14);
-const revokedManager = id(15);
-const suspendedOwner = id(16);
-const provisioningOwner = id(17);
-
+const { atlas, rif, suspendedOrg, provisioningOrg, atlasOne, atlasTwo, rifOnly, suspendedSite } = customerFixture;
+let harness: CustomerPostgresHarness | undefined;
 let admin: ReturnType<typeof postgres>;
 let observer: ReturnType<typeof postgres>;
 let database: DatabaseService;
@@ -81,6 +40,24 @@ const verifyJwt = async (token: string) => {
   if (!userId) throw new Error('Invalid synthetic JWT');
   return { id: userId };
 };
+const unauthenticatedBody = {
+  statusCode: 401,
+  error: 'Unauthorized',
+  code: 'UNAUTHENTICATED',
+  message: 'Not authenticated',
+};
+const validationErrorBody = {
+  statusCode: 400,
+  error: 'Bad Request',
+  code: 'VALIDATION_ERROR',
+  message: 'Invalid request',
+};
+const forbiddenBody = {
+  statusCode: 403,
+  error: 'Forbidden',
+  code: 'FORBIDDEN',
+  message: 'Access denied',
+};
 const api = (token = 'owner', organizationId = id(1)) => ({
   get: (path: string) => request(app.getHttpServer()).get(path)
     .set('Authorization', 'Bearer ' + token).set('X-Organization-Id', organizationId),
@@ -89,31 +66,16 @@ const api = (token = 'owner', organizationId = id(1)) => ({
   patch: (path: string) => request(app.getHttpServer()).patch(path)
     .set('Authorization', 'Bearer ' + token).set('X-Organization-Id', organizationId),
 });
-let directory: string;
-let port: number;
-let started = false;
 
-/**
- * Drizzle wraps a failed query in DrizzleQueryError for some paths but not for
- * others, and the postgres.js error may also surface directly or abort the
- * transaction at commit. Walk to the deepest driver error and assert its code,
- * so the test pins the SQLSTATE rather than the wrapper shape.
- */
-function expectDatabaseCode(rejected: unknown, code: string): void {
-  let current: unknown = rejected;
-  let depth = 0;
-  while (current && typeof current === 'object' && depth < 10) {
-    const candidate = current as { code?: unknown; cause?: unknown };
-    if (candidate.code === code) return;
-    current = candidate.cause;
-    depth += 1;
-  }
-  throw new Error(
-    `Expected a driver error with code ${code}, received: ${String(rejected)}`,
-  );
+async function seedMemberApiFixtures(admin: ReturnType<typeof postgres>): Promise<void> {
+  await admin.unsafe("INSERT INTO app.sites(id,organization_id,name) VALUES ('00000000-0000-4000-8000-000000000024', '00000000-0000-4000-8000-000000000001', 'Atlas Three')");
+  await admin.unsafe("UPDATE app.customers SET created_at = '2026-01-01T00:00:00Z' WHERE organization_id = '00000000-0000-4000-8000-000000000001'");
+  await admin.unsafe("INSERT INTO app.site_assignments(id,organization_id,staff_membership_id,site_id) VALUES ('00000000-0000-4000-8000-000000000043', '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000033', '00000000-0000-4000-8000-000000000021')");
+  await admin.unsafe("INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name,phone,email,status) VALUES ('00000000-0000-4000-8000-000000000055','00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000024','Percent%Member','Literal','+212600000055',NULL,'active'), ('00000000-0000-4000-8000-000000000056','00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000024','Under_score','Literal','+212600000056',NULL,'active')");
+  await admin.unsafe("INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name,email,status) VALUES ('00000000-0000-4000-8000-000000000057','00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000024','EmailOnly','Literal','member-only-search@example.test','active')");
 }
 
-/**
+/**/**
  * Real-database proof that the restricted grants alone block the ungranted
  * columns. Written as raw SQL because Drizzle cannot emit a column-limited
  * INSERT: its typed `.values()` helper always names every column in the table.
@@ -134,112 +96,12 @@ it('cannot write an ungranted generated column even with granted ones present', 
 });
 
 beforeAll(async () => {
-  directory = mkdtempSync('/tmp/gymtrack-customer-scope-');
-  // When the Node process is root but PostgreSQL runs as `postgres` (the GitLab
-  // CI container case), mkdtempSync leaves this directory root-owned and the
-  // postgres user cannot create the cluster inside it. Transfer ownership
-  // first, matching the pattern already used by scripts/db/test-isolated.sh and
-  // scripts/db/customer-database.test.mjs. A normal non-root developer already
-  // owns the directory, so this is a no-op for them.
-  if (asRoot) execFileSync('chown', ['-R', 'postgres:postgres', directory]);
-  pgRun('initdb', ['-D', join(directory, 'data'), '-U', 'postgres', '-A', 'trust', '--no-locale', '-E', 'UTF8']);
-  // Pick a free loopback port so this file can coexist with the other
-  // integration suite's cluster in the same run.
-  const probe = await import('node:net');
-  const server = probe.createServer();
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', () => done()));
-  const address = server.address();
-  port = typeof address === 'object' && address ? address.port : 55441;
-  await new Promise<void>((done) => server.close(() => done()));
-  // Keep the Unix socket inside the disposable directory. Without an explicit
-  // -k the server tries /var/run/postgresql, which is not writable here and
-  // would make startup fail for reasons unrelated to this suite.
-  pgRun('pg_ctl', [
-    '-D', join(directory, 'data'),
-    '-l', join(directory, 'server.log'),
-    '-o', `-h 127.0.0.1 -p ${port} -k ${directory}`,
-    '-w', 'start',
-  ]);
-  started = true;
+  harness = await startCustomerPostgres({ observer: true });
+  admin = harness.admin;
+  observer = harness.observer!;
+  database = harness.database;
+  await seedMemberApiFixtures(admin);
 
-  admin = postgres({
-    host: '127.0.0.1', port, database: 'postgres', user: 'postgres', max: 1, onnotice: () => {},
-  });
-  observer = postgres({
-    host: '127.0.0.1', port, database: 'postgres', user: 'postgres', max: 1, onnotice: () => {},
-  });
-  await admin.unsafe(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
-    CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY);
-    CREATE SCHEMA supabase_migrations;
-    CREATE TABLE supabase_migrations.schema_migrations(version text PRIMARY KEY);`);
-  // Resolve from this file, not the process cwd, which is apps/api under vitest.
-  const migrationDir = new URL('../../../supabase/migrations/', import.meta.url);
-  for (const name of readdirSync(migrationDir).filter((f) => f.endsWith('.sql')).sort()) {
-    await admin.unsafe(readFileSync(new URL(name, migrationDir), 'utf8'));
-    await admin`INSERT INTO supabase_migrations.schema_migrations VALUES (${name.slice(0, 14)})`;
-  }
-  // The reviewed SQL creates the role without LOGIN; grant it so the test can
-  // connect exactly as the deployed runtime does.
-  await admin`ALTER ROLE gymtrack_runtime LOGIN`;
-
-  for (const user of [dualUser, atlasOwner, atlasManager, zeroSiteManager, platformOnly,
-    revokedManager, suspendedOwner, provisioningOwner]) {
-    await admin`INSERT INTO auth.users VALUES (${user})`;
-  }
-  await admin`INSERT INTO app.organizations(id,name,slug,status) VALUES
-    (${atlas},'Atlas','atlas-scope','active'),
-    (${rif},'Rif','rif-scope','active'),
-    (${suspendedOrg},'Suspended','suspended-scope','suspended'),
-    (${provisioningOrg},'Provisioning','provisioning-scope','provisioning')`;
-  await admin`INSERT INTO app.sites(id,organization_id,name) VALUES
-    (${atlasOne},${atlas},'Atlas One'),
-    (${atlasTwo},${atlas},'Atlas Two'),
-    (${rifOnly},${rif},'Rif Only'),
-    (${suspendedSite},${suspendedOrg},'Suspended Site')`;
-  // dualUser is a manager in Atlas (site atlasOne) and a manager in Rif.
-  await admin`INSERT INTO app.staff_memberships(id,organization_id,auth_user_id,role,revoked_at) VALUES
-    (${id(30)},${atlas},${dualUser},'manager',NULL),
-    (${id(31)},${rif},${dualUser},'manager',NULL),
-    (${id(32)},${atlas},${atlasOwner},'owner',NULL),
-    (${id(33)},${atlas},${atlasManager},'manager',NULL),
-    (${id(34)},${atlas},${zeroSiteManager},'manager',NULL),
-    (${id(35)},${atlas},${revokedManager},'manager','2020-01-01T00:00:00Z'),
-    (${id(36)},${suspendedOrg},${suspendedOwner},'owner',NULL),
-    (${id(37)},${provisioningOrg},${provisioningOwner},'owner',NULL)`;
-  await admin`INSERT INTO app.site_assignments(id,organization_id,staff_membership_id,site_id) VALUES
-    (${id(40)},${atlas},${id(30)},${atlasOne}),
-    (${id(41)},${rif},${id(31)},${rifOnly}),
-    (${id(42)},${atlas},${id(33)},${atlasOne})`;
-  // Platform admin capability with no owner/manager staff membership anywhere.
-  await admin`INSERT INTO private.platform_admins(auth_user_id) VALUES (${platformOnly})`;
-
-  await admin`INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name,phone,status) VALUES
-    (${id(50)},${atlas},${atlasOne},'Atlas','One','+212600000001','active'),
-    (${id(51)},${atlas},${atlasTwo},'Atlas','Two','+212600000002','active'),
-    (${id(52)},${rif},${rifOnly},'Rif','Only','+212600000003','active'),
-    (${id(54)},${atlas},${atlasTwo},'Atlas','Inactive','+212600000004','inactive'),
-    (${id(53)},${suspendedOrg},${suspendedSite},'Suspended','Member',NULL,'inactive')`;
-  await admin`INSERT INTO app.membership_plans(id,organization_id,name,duration_months,price) VALUES
-    (${id(60)},${atlas},'Atlas Monthly',1,250),
-    (${id(61)},${rif},'Rif Monthly',1,250),
-    (${id(62)},${suspendedOrg},'Suspended Monthly',1,250)`;
-  await admin`INSERT INTO app.memberships(id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date) VALUES
-    (${id(70)},${atlas},${atlasOne},${id(50)},${id(60)},'2026-10-01','2026-11-01'),
-    (${id(71)},${atlas},${atlasTwo},${id(51)},${id(60)},'2026-10-01','2026-11-01'),
-    (${id(72)},${rif},${rifOnly},${id(52)},${id(61)},'2026-10-01','2026-11-01'),
-    (${id(73)},${suspendedOrg},${suspendedSite},${id(53)},${id(62)},'2026-10-01','2026-11-01')`;
-
-  await admin.unsafe("INSERT INTO app.sites(id,organization_id,name) VALUES ('00000000-0000-4000-8000-000000000024', '00000000-0000-4000-8000-000000000001', 'Atlas Three')");
-  await admin.unsafe("UPDATE app.customers SET created_at = '2026-01-01T00:00:00Z' WHERE organization_id = '00000000-0000-4000-8000-000000000001'");
-  await admin.unsafe("INSERT INTO app.site_assignments(id,organization_id,staff_membership_id,site_id) VALUES ('00000000-0000-4000-8000-000000000043', '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000033', '00000000-0000-4000-8000-000000000021')");
-  await admin.unsafe("INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name,phone,email,status) VALUES ('00000000-0000-4000-8000-000000000055','00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000024','Percent%Member','Literal','+212600000055',NULL,'active'), ('00000000-0000-4000-8000-000000000056','00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000024','Under_score','Literal','+212600000056',NULL,'active')");
-  await admin.unsafe("INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name,email,status) VALUES ('00000000-0000-4000-8000-000000000057','00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000024','EmailOnly','Literal','member-only-search@example.test','active')");
-
-  database = new DatabaseService(
-    new ConfigService({
-      DATABASE_URL: 'postgresql://gymtrack_runtime@127.0.0.1:' + port + '/postgres?max=1',
-    }),
-  );
   const module = await Test.createTestingModule({
     controllers: [MembersController],
     providers: [
@@ -255,11 +117,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (app) await app.close();
-  if (database) await database.onModuleDestroy();
-  if (observer) await observer.end();
-  if (admin) await admin.end();
-  if (started) pgRun('pg_ctl', ['-D', join(directory, 'data'), '-m', 'immediate', '-w', 'stop']);
-  if (directory) rmSync(directory, { recursive: true, force: true });
+  if (harness) await harness.close();
 });
 
 describe('Member HTTP API through real restricted-role PostgreSQL', () => {
@@ -289,20 +147,34 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     }).expect(409);
   });
   it('validates authentication, organization headers, member IDs, and the unversioned route', async () => {
-    await request(app.getHttpServer()).get('/members').set('X-Organization-Id', id(1))
+    const missingAuth = await request(app.getHttpServer()).get('/members').set('X-Organization-Id', id(1))
       .expect(401).expect('Cache-Control', 'private, no-store');
-    await request(app.getHttpServer()).get('/members').set('Authorization', 'Bearer invalid')
+    expect(missingAuth.body).toEqual(unauthenticatedBody);
+
+    const invalidBearer = await request(app.getHttpServer()).get('/members').set('Authorization', 'Bearer invalid')
       .set('X-Organization-Id', id(1)).expect(401).expect('Cache-Control', 'private, no-store');
-    await request(app.getHttpServer()).get('/members').set('Authorization', 'Bearer owner')
+    expect(invalidBearer.body).toEqual(unauthenticatedBody);
+
+    const missingOrganization = await request(app.getHttpServer()).get('/members').set('Authorization', 'Bearer owner')
       .expect(400).expect('Cache-Control', 'private, no-store');
-    await request(app.getHttpServer()).get('/members').set('Authorization', 'Bearer owner')
+    expect(missingOrganization.body).toEqual(validationErrorBody);
+
+    const malformedOrganization = await request(app.getHttpServer()).get('/members').set('Authorization', 'Bearer owner')
       .set('X-Organization-Id', 'not-a-uuid').expect(400).expect('Cache-Control', 'private, no-store');
-    await request(app.getHttpServer()).get('/members').set('Authorization', 'Bearer owner')
+    expect(malformedOrganization.body).toEqual(validationErrorBody);
+
+    const repeatedOrganization = await request(app.getHttpServer()).get('/members').set('Authorization', 'Bearer owner')
       .set('X-Organization-Id', [id(1), id(2)] as unknown as string)
       .expect(400).expect('Cache-Control', 'private, no-store');
-    await api().get('/members/not-a-uuid').expect(400).expect('Cache-Control', 'private, no-store');
-    await request(app.getHttpServer()).get('/v1/members').set('Authorization', 'Bearer owner')
+    expect(repeatedOrganization.body).toEqual(validationErrorBody);
+
+    const malformedMemberId = await api().get('/members/not-a-uuid')
+      .expect(400).expect('Cache-Control', 'private, no-store');
+    expect(malformedMemberId.body).toEqual(validationErrorBody);
+
+    const unversioned = await request(app.getHttpServer()).get('/v1/members').set('Authorization', 'Bearer owner')
       .set('X-Organization-Id', id(1)).expect(404);
+    expect(unversioned.body).not.toHaveProperty('code');
   });
 
   it('scopes Owner and dual-organization Manager reads to the selected tenant', async () => {
@@ -348,13 +220,18 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
   });
 
   it('validates repeated and unknown query parameters and pagination bounds', async () => {
-    await api().get('/members?status=active&status=inactive').expect(400);
-    await api().get('/members?q=Atlas&q=Rif').expect(400);
-    await api().get('/members?unknown=value').expect(400);
-    await api().get('/members?limit=0').expect(400);
-    await api().get('/members?limit=101').expect(400);
-    await api().get('/members?offset=-1').expect(400);
-    await api().get('/members?offset=100001').expect(400);
+    for (const search of [
+      'status=active&status=inactive',
+      'q=Atlas&q=Rif',
+      'unknown=value',
+      'limit=0',
+      'limit=101',
+      'offset=-1',
+      'offset=100001',
+    ]) {
+      const response = await api().get('/members?' + search).expect(400);
+      expect(response.body).toEqual(validationErrorBody);
+    }
   });
 
   it('searches first name literally, including SQL wildcards, and never searches email', async () => {
@@ -438,23 +315,28 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
   });
 
   it('rejects unsupported create fields and an unassigned Manager site', async () => {
-    await api().post('/members').send({
-      siteId: id(20), firstName: 'Bad', lastName: 'Body', organizationId: id(2),
-    }).expect(400);
-    await api().post('/members').send({
-      siteId: id(20), firstName: 'Bad', lastName: 'Body', id: id(99), createdAt: '2026-01-01T00:00:00Z',
-    }).expect(400);
-    await api().post('/members').send({ siteId: id(20) }).expect(400);
-    await api().post('/members').send({ siteId: 'bad', firstName: 'Bad', lastName: 'UUID' }).expect(400);
-    await api().post('/members').send({ siteId: id(20), firstName: ' ', lastName: 'Name' }).expect(400);
-    await api().post('/members').send({ siteId: id(20), firstName: 'Name', lastName: 'Person', phone: '123' }).expect(400);
-    await api().post('/members').send({ siteId: id(20), firstName: 'Name', lastName: 'Person', email: 'not-an-email' }).expect(400);
-    await api().post('/members').send({ siteId: id(20), firstName: 'Name', lastName: 'Person', status: 'pending' }).expect(400);
-    await api().post('/members').send({ siteId: id(20), firstName: 'Name', lastName: 'Person', notes: 'private' }).expect(400);
-    await api().post('/members').send({ siteId: id(20), firstName: 'Name', lastName: 'Person', authUserId: id(11) }).expect(400);
-    await api('manager').post('/members').send({
-      siteId: id(24), firstName: 'Denied', lastName: 'Site',
-    }).expect(403);
+    const rejectedInputs: unknown[] = [
+      { siteId: id(20), firstName: 'Bad', lastName: 'Body', organizationId: id(2) },
+      { siteId: id(20), firstName: 'Bad', lastName: 'Body', id: id(99), createdAt: '2026-01-01T00:00:00Z' },
+      { siteId: id(20) },
+      { siteId: 'bad', firstName: 'Bad', lastName: 'UUID' },
+      { siteId: id(20), firstName: ' ', lastName: 'Name' },
+      { siteId: id(20), firstName: 'Name', lastName: 'Person', phone: '123' },
+      { siteId: id(20), firstName: 'Name', lastName: 'Person', email: 'not-an-email' },
+      { siteId: id(20), firstName: 'Name', lastName: 'Person', status: 'pending' },
+      { siteId: id(20), firstName: 'Name', lastName: 'Person', notes: 'private' },
+      { siteId: id(20), firstName: 'Name', lastName: 'Person', authUserId: id(11) },
+    ];
+    for (const input of rejectedInputs) {
+      const response = await api().post('/members').send(input).expect(400);
+      expect(response.body).toEqual(validationErrorBody);
+    }
+
+    const unassigned = await api('manager')
+      .post('/members')
+      .send({ siteId: id(24), firstName: 'Denied', lastName: 'Site' })
+      .expect(403);
+    expect(unassigned.body).toEqual(forbiddenBody);
   });
 
   it('patches allowed fields, keeps tenant/site immutable, and conceals inaccessible targets', async () => {
@@ -516,9 +398,12 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
   });
 
   it('rechecks revoked staff membership on the next request', async () => {
-    await api('manager').get('/members').expect(200);
+    const allowed = await api('manager').get('/members').expect(200);
+    expect(allowed.body.items.map((item: { id: string }) => item.id)).toContain(id(50));
+
     await admin.unsafe("UPDATE app.staff_memberships SET revoked_at = now() WHERE id = '00000000-0000-4000-8000-000000000030'");
-    await api('manager').get('/members').expect(403);
+    const revoked = await api('manager').get('/members').expect(403);
+    expect(revoked.body).toEqual(forbiddenBody);
   });
 
   it('uses the shared advisory lock across independent connections before a Member write', async () => {
