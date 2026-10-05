@@ -1,4 +1,4 @@
-import { sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { customers, memberships, membershipPlans } from '../src/database/schema/index.js';
 import {
   assertCustomerPermission,
