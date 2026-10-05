@@ -18,7 +18,7 @@ export class MembersWriteService {
   async create(user: AuthenticatedUser, organizationId: string, input: CreateMember): Promise<Member> {
     try {
       return await withCustomerWrite(this.database, user, {
-        organizationHeader: organizationId, resource: 'members',
+        organizationHeader: organizationId, resource: 'members', siteId: input.siteId,
       }, async (tx, scope) => {
         await requireMemberSite(tx, scope.organizationId, input.siteId);
         const [row] = await tx.insert(customers)
