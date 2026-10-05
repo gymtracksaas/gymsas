@@ -314,7 +314,7 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
   });
 
   it('rejects unsupported create fields and an unassigned Manager site', async () => {
-    const rejectedInputs: unknown[] = [
+    const rejectedInputs: Record<string, unknown>[] = [
       { siteId: id(20), firstName: 'Bad', lastName: 'Body', organizationId: id(2) },
       { siteId: id(20), firstName: 'Bad', lastName: 'Body', id: id(99), createdAt: '2026-01-01T00:00:00Z' },
       { siteId: id(20) },
