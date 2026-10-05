@@ -9,3 +9,4 @@ export * from './validation/resources.js';
 export * from './errors/customer-domain.error.js';
 export * from './errors/customer-domain.filter.js';
 export * from './scope/customer-scope.js';
+export * from './persistence/customer-write.js';
