@@ -61,6 +61,7 @@ const suspendedOwner = id(16);
 const provisioningOwner = id(17);
 
 let admin: ReturnType<typeof postgres>;
+let observer: ReturnType<typeof postgres>;
 let database: DatabaseService;
 let app: INestApplication;
 
@@ -158,7 +159,10 @@ beforeAll(async () => {
   started = true;
 
   admin = postgres({
-    host: '127.0.0.1', port, database: 'postgres', user: 'postgres', max: 2, onnotice: () => {},
+    host: '127.0.0.1', port, database: 'postgres', user: 'postgres', max: 1, onnotice: () => {},
+  });
+  observer = postgres({
+    host: '127.0.0.1', port, database: 'postgres', user: 'postgres', max: 1, onnotice: () => {},
   });
   await admin.unsafe(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
     CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY);
@@ -248,6 +252,7 @@ beforeAll(async () => {
 afterAll(async () => {
   if (app) await app.close();
   if (database) await database.onModuleDestroy();
+  if (observer) await observer.end();
   if (admin) await admin.end();
   if (started) pgRun('pg_ctl', ['-D', join(directory, 'data'), '-m', 'immediate', '-w', 'stop']);
   if (directory) rmSync(directory, { recursive: true, force: true });
@@ -418,7 +423,7 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     }).then((response) => response, (error) => { throw error; });
     let waiting = false;
     for (let attempt = 0; attempt < 100; attempt += 1) {
-      const rows = await admin.unsafe("SELECT count(*)::int AS count FROM pg_stat_activity WHERE usename = 'gymtrack_runtime' AND wait_event_type = 'Lock' AND wait_event = 'advisory'");
+      const rows = await observer.unsafe("SELECT count(*)::int AS count FROM pg_stat_activity WHERE usename = 'gymtrack_runtime' AND wait_event_type = 'Lock' AND wait_event = 'advisory'");
       if (Number(rows[0]?.count) > 0) { waiting = true; break; }
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
