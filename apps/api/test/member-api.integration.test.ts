@@ -345,6 +345,8 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
   });
 
   it('searches first name literally, including SQL wildcards, and never searches email', async () => {
+    const firstName = await api().get('/members?q=Atlas').expect(200);
+    expect(firstName.body.items.map((item: { id: string }) => item.id)).toContain(id(50));
     const percent = await api().get('/members?q=%25').expect(200);
     expect(percent.body.items.map((item: { id: string }) => item.id)).toEqual([id(55)]);
     const underscore = await api().get('/members?q=%5F').expect(200);
@@ -375,6 +377,9 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     expect(seeded).toEqual([...seeded].sort().reverse());
     const inactive = await api().get('/members?status=inactive').expect(200);
     expect(inactive.body.items.every((item: { status: string }) => item.status === 'inactive')).toBe(true);
+    const siteOne = await api().get('/members?siteId=' + id(20)).expect(200);
+    expect(siteOne.body.items.length).toBeGreaterThan(0);
+    expect(siteOne.body.items.every((item: { siteId: string }) => item.siteId === id(20))).toBe(true);
     await api('manager', id(1)).get('/members?siteId=' + id(24)).expect(403);
     await api().get('/members?siteId=' + id(22)).expect(403);
   });
@@ -394,13 +399,18 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     ]);
     expect(typeof first.body.createdAt).toBe('string');
     const second = await api().post('/members').send({
-      siteId: id(21), firstName: 'Same', lastName: 'Member', phone: '0612345678',
+      siteId: id(20), firstName: '  Same  ', lastName: ' Member ', phone: '0612345678',
+      email: ' Member@Example.TEST ',
     }).expect(201);
-    expect(second.body.siteId).toBe(id(21));
+    expect(second.body.siteId).toBe(id(20));
     expect(second.body.id).not.toBe(first.body.id);
   });
 
-  it('allows assigned Manager sites and rejects a site from another organization', async () => {
+  it('allows Owner creation at both organization sites and Manager creation at assigned sites', async () => {
+    const ownerA2 = await api().post('/members').send({
+      siteId: id(21), firstName: 'Owner', lastName: 'Created A2',
+    }).expect(201);
+    expect(ownerA2.body.siteId).toBe(id(21));
     const managerA1 = await api('manager').post('/members').send({
       siteId: id(20), firstName: 'Manager', lastName: 'Created A1',
     }).expect(201);
@@ -426,6 +436,8 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     await api().post('/members').send({ siteId: id(20), firstName: ' ', lastName: 'Name' }).expect(400);
     await api().post('/members').send({ siteId: id(20), firstName: 'Name', lastName: 'Person', phone: '123' }).expect(400);
     await api().post('/members').send({ siteId: id(20), firstName: 'Name', lastName: 'Person', email: 'not-an-email' }).expect(400);
+    await api().post('/members').send({ siteId: id(20), firstName: 'Name', lastName: 'Person', notes: 'private' }).expect(400);
+    await api().post('/members').send({ siteId: id(20), firstName: 'Name', lastName: 'Person', authUserId: id(11) }).expect(400);
     await api('manager').post('/members').send({
       siteId: id(24), firstName: 'Denied', lastName: 'Site',
     }).expect(403);
@@ -434,13 +446,24 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
   it('patches allowed fields, keeps tenant/site immutable, and conceals inaccessible targets', async () => {
     await admin.unsafe("UPDATE app.customers SET updated_at = '2020-01-01T00:00:00Z' WHERE id = '00000000-0000-4000-8000-000000000050'");
     const before = await api().get('/members/' + id(50)).expect(200);
-    const updated = await api('manager').patch('/members/' + id(50)).send({ firstName: 'Updated' }).expect(200)
+    const updated = await api('manager').patch('/members/' + id(50))
+      .send({ firstName: 'Updated', phone: null, email: null, status: 'inactive' }).expect(200)
       .expect('Cache-Control', 'private, no-store');
     expect(updated.body.firstName).toBe('Updated');
+    expect(updated.body.phone).toBeNull();
+    expect(updated.body.email).toBeNull();
+    expect(updated.body.status).toBe('inactive');
+    expect(Object.keys(updated.body).sort()).toEqual([
+      'createdAt', 'email', 'firstName', 'id', 'lastName', 'organizationId',
+      'phone', 'siteId', 'status', 'updatedAt',
+    ]);
     expect(updated.body.createdAt).toBe(before.body.createdAt);
     expect(Date.parse(updated.body.updatedAt)).toBeGreaterThan(Date.parse('2020-01-01T00:00:00Z'));
     const ownerUpdate = await api().patch('/members/' + id(50)).send({ lastName: 'Owner Updated' }).expect(200);
     expect(ownerUpdate.body.lastName).toBe('Owner Updated');
+    expect(ownerUpdate.body.firstName).toBe('Updated');
+    expect(ownerUpdate.body.phone).toBeNull();
+    expect(ownerUpdate.body.email).toBeNull();
     await api().patch('/members/' + id(50)).send({ siteId: id(24) }).expect(400);
     await api().patch('/members/' + id(50)).send({ organizationId: id(2) }).expect(400);
     await api().patch('/members/' + id(50)).send({ id: id(99) }).expect(400);
