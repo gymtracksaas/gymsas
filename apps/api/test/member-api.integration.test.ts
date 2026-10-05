@@ -353,8 +353,8 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     expect(storedPhone.body.items.map((item: { id: string }) => item.id)).toContain(id(50));
     const unnormalizedPhone = await api().get('/members?q=0600000001').expect(200);
     expect(unnormalizedPhone.body.items).toEqual([]);
-    const lastName = await api().get('/members?q=Only').expect(200);
-    expect(lastName.body.items.map((item: { id: string }) => item.id)).toContain(id(52));
+    const lastName = await api().get('/members?q=Literal').expect(200);
+    expect(lastName.body.items.map((item: { id: string }) => item.id)).toEqual([id(56), id(55)]);
     const blank = await api().get('/members?q=%20%20').expect(200);
     const unfiltered = await api().get('/members').expect(200);
     expect(blank.body.items.map((item: { id: string }) => item.id))
