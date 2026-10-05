@@ -426,15 +426,18 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
       siteId: id(24), firstName: 'Race', lastName: 'Member',
     }).then((response) => response, (error) => { throw error; });
     let waiting = false;
-    for (let attempt = 0; attempt < 100; attempt += 1) {
-      const rows = await observer.unsafe("SELECT count(*)::int AS count FROM pg_stat_activity WHERE usename = 'gymtrack_runtime' AND wait_event_type = 'Lock' AND wait_event = 'advisory'");
-      if (Number(rows[0]?.count) > 0) { waiting = true; break; }
-      await new Promise((resolve) => setTimeout(resolve, 50));
+    try {
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        const rows = await observer.unsafe("SELECT count(*)::int AS count FROM pg_stat_activity WHERE usename = 'gymtrack_runtime' AND wait_event_type = 'Lock' AND wait_event = 'advisory'");
+        if (Number(rows[0]?.count) > 0) { waiting = true; break; }
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    } finally {
+      releaseLock();
     }
-    expect(waiting).toBe(true);
-    releaseLock();
     const response = await pendingWrite;
     await suspension;
+    expect(waiting).toBe(true);
     expect(response.status).toBe(409);
     expect(response.body.code).toBe('ORGANIZATION_NOT_ACTIVE');
     const rows = await admin.unsafe("SELECT count(*)::int AS count FROM app.customers WHERE first_name = 'Race'");
