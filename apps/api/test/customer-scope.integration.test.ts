@@ -29,7 +29,7 @@ import { CustomerDomainError } from '../src/customer-domain/errors/customer-doma
  * table.
  */
 const pgBin = process.env.GYMTRACK_CUSTOMER_TEST_PG_BIN ?? '/usr/lib/postgresql/16/bin';
-const asRoot = process.getuid?.() === 0;
+const asRoot = process.platform !== 'win32' && process.getuid?.() === 0;
 const pgRun = (name: string, args: string[]): void => {
   const program = join(pgBin, name);
   execFileSync(
@@ -115,6 +115,13 @@ it('cannot write an ungranted generated column even with granted ones present', 
 
 beforeAll(async () => {
   directory = mkdtempSync('/tmp/gymtrack-customer-scope-');
+  // When the Node process is root but PostgreSQL runs as `postgres` (the GitLab
+  // CI container case), mkdtempSync leaves this directory root-owned and the
+  // postgres user cannot create the cluster inside it. Transfer ownership
+  // first, matching the pattern already used by scripts/db/test-isolated.sh and
+  // scripts/db/customer-database.test.mjs. A normal non-root developer already
+  // owns the directory, so this is a no-op for them.
+  if (asRoot) execFileSync('chown', ['-R', 'postgres:postgres', directory]);
   pgRun('initdb', ['-D', join(directory, 'data'), '-U', 'postgres', '-A', 'trust', '--no-locale', '-E', 'UTF8']);
   // Pick a free loopback port so this file can coexist with the other
   // integration suite's cluster in the same run.
