@@ -288,9 +288,21 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
       siteId: id(23), firstName: 'Provisioning', lastName: 'Write',
     }).expect(409);
   });
-  it('rejects missing authentication and does not cache the error', async () => {
+  it('validates authentication, organization headers, member IDs, and the unversioned route', async () => {
     await request(app.getHttpServer()).get('/members').set('X-Organization-Id', id(1))
       .expect(401).expect('Cache-Control', 'private, no-store');
+    await request(app.getHttpServer()).get('/members').set('Authorization', 'Bearer invalid')
+      .set('X-Organization-Id', id(1)).expect(401).expect('Cache-Control', 'private, no-store');
+    await request(app.getHttpServer()).get('/members').set('Authorization', 'Bearer owner')
+      .expect(400).expect('Cache-Control', 'private, no-store');
+    await request(app.getHttpServer()).get('/members').set('Authorization', 'Bearer owner')
+      .set('X-Organization-Id', 'not-a-uuid').expect(400).expect('Cache-Control', 'private, no-store');
+    await request(app.getHttpServer()).get('/members').set('Authorization', 'Bearer owner')
+      .set('X-Organization-Id', [id(1), id(2)] as unknown as string)
+      .expect(400).expect('Cache-Control', 'private, no-store');
+    await api().get('/members/not-a-uuid').expect(400).expect('Cache-Control', 'private, no-store');
+    await request(app.getHttpServer()).get('/v1/members').set('Authorization', 'Bearer owner')
+      .set('X-Organization-Id', id(1)).expect(404);
   });
 
   it('scopes Owner and dual-organization Manager reads to the selected tenant', async () => {
@@ -322,10 +334,14 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     await api('noStaff').get('/members').expect(403);
   });
 
-  it('validates duplicate and unknown query parameters before database work', async () => {
+  it('validates repeated and unknown query parameters and pagination bounds', async () => {
     await api().get('/members?status=active&status=inactive').expect(400);
+    await api().get('/members?q=Atlas&q=Rif').expect(400);
     await api().get('/members?unknown=value').expect(400);
     await api().get('/members?limit=0').expect(400);
+    await api().get('/members?limit=101').expect(400);
+    await api().get('/members?offset=-1').expect(400);
+    await api().get('/members?offset=100001').expect(400);
   });
 
   it('searches first name literally, including SQL wildcards, and never searches email', async () => {
@@ -337,6 +353,12 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     expect(storedPhone.body.items.map((item: { id: string }) => item.id)).toContain(id(50));
     const unnormalizedPhone = await api().get('/members?q=0600000001').expect(200);
     expect(unnormalizedPhone.body.items).toEqual([]);
+    const lastName = await api().get('/members?q=Only').expect(200);
+    expect(lastName.body.items.map((item: { id: string }) => item.id)).toContain(id(52));
+    const blank = await api().get('/members?q=%20%20').expect(200);
+    const unfiltered = await api().get('/members').expect(200);
+    expect(blank.body.items.map((item: { id: string }) => item.id))
+      .toEqual(unfiltered.body.items.map((item: { id: string }) => item.id));
     const emailOnly = await api().get('/members?q=member-only-search%40example.test').expect(200);
     expect(emailOnly.body.items).toEqual([]);
   });
@@ -344,6 +366,8 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
   it('applies status and site filters under scope and returns limit+1 hasMore without total', async () => {
     const page = await api().get('/members?limit=1&offset=0').expect(200);
     expect(page.body).toMatchObject({ limit: 1, offset: 0, hasMore: true });
+    const exhausted = await api().get('/members?limit=1&offset=100000').expect(200);
+    expect(exhausted.body).toMatchObject({ items: [], limit: 1, offset: 100000, hasMore: false });
     expect(Object.hasOwn(page.body, 'total')).toBe(false);
     const ordered = await api().get('/members?limit=100').expect(200);
     const seeded = ordered.body.items.map((item: { id: string }) => item.id)
@@ -357,20 +381,34 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
 
   it('creates Members with defaults and normalization using only granted columns', async () => {
     const first = await api().post('/members').send({
-      siteId: id(24), firstName: '  Same  ', lastName: ' Member ', phone: '0612345678',
+      siteId: id(20), firstName: '  Same  ', lastName: ' Member ', phone: '0612345678',
+      email: ' Member@Example.TEST ',
     }).expect(201).expect('Cache-Control', 'private, no-store');
     expect(first.body).toMatchObject({
-      organizationId: id(1), siteId: id(24), firstName: 'Same', lastName: 'Member',
-      phone: '+212612345678', email: null, status: 'active',
+      organizationId: id(1), siteId: id(20), firstName: 'Same', lastName: 'Member',
+      phone: '+212612345678', email: 'Member@example.test', status: 'active',
     });
+    expect(Object.keys(first.body).sort()).toEqual([
+      'createdAt', 'email', 'firstName', 'id', 'lastName', 'organizationId',
+      'phone', 'siteId', 'status', 'updatedAt',
+    ]);
     expect(typeof first.body.createdAt).toBe('string');
     const second = await api().post('/members').send({
-      siteId: id(24), firstName: 'Same', lastName: 'Member', phone: '0612345678',
+      siteId: id(21), firstName: 'Same', lastName: 'Member', phone: '0612345678',
     }).expect(201);
+    expect(second.body.siteId).toBe(id(21));
     expect(second.body.id).not.toBe(first.body.id);
   });
 
-  it('allows an Owner to create at a foreign site only when it belongs to their org', async () => {
+  it('allows assigned Manager sites and rejects a site from another organization', async () => {
+    const managerA1 = await api('manager').post('/members').send({
+      siteId: id(20), firstName: 'Manager', lastName: 'Created A1',
+    }).expect(201);
+    expect(managerA1.body.siteId).toBe(id(20));
+    const managerA2 = await api('twoSiteManager').post('/members').send({
+      siteId: id(21), firstName: 'Manager', lastName: 'Created A2',
+    }).expect(201);
+    expect(managerA2.body.siteId).toBe(id(21));
     await api().post('/members').send({
       siteId: id(22), firstName: 'Foreign', lastName: 'Site',
     }).expect(403);
@@ -380,6 +418,14 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     await api().post('/members').send({
       siteId: id(20), firstName: 'Bad', lastName: 'Body', organizationId: id(2),
     }).expect(400);
+    await api().post('/members').send({
+      siteId: id(20), firstName: 'Bad', lastName: 'Body', id: id(99), createdAt: '2026-01-01T00:00:00Z',
+    }).expect(400);
+    await api().post('/members').send({ siteId: id(20) }).expect(400);
+    await api().post('/members').send({ siteId: 'bad', firstName: 'Bad', lastName: 'UUID' }).expect(400);
+    await api().post('/members').send({ siteId: id(20), firstName: ' ', lastName: 'Name' }).expect(400);
+    await api().post('/members').send({ siteId: id(20), firstName: 'Name', lastName: 'Person', phone: '123' }).expect(400);
+    await api().post('/members').send({ siteId: id(20), firstName: 'Name', lastName: 'Person', email: 'not-an-email' }).expect(400);
     await api('manager').post('/members').send({
       siteId: id(24), firstName: 'Denied', lastName: 'Site',
     }).expect(403);
@@ -393,10 +439,17 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     expect(updated.body.firstName).toBe('Updated');
     expect(updated.body.createdAt).toBe(before.body.createdAt);
     expect(Date.parse(updated.body.updatedAt)).toBeGreaterThan(Date.parse('2020-01-01T00:00:00Z'));
+    const ownerUpdate = await api().patch('/members/' + id(50)).send({ lastName: 'Owner Updated' }).expect(200);
+    expect(ownerUpdate.body.lastName).toBe('Owner Updated');
     await api().patch('/members/' + id(50)).send({ siteId: id(24) }).expect(400);
     await api().patch('/members/' + id(50)).send({ organizationId: id(2) }).expect(400);
+    await api().patch('/members/' + id(50)).send({ id: id(99) }).expect(400);
+    await api().patch('/members/' + id(50)).send({ createdAt: '2026-01-01T00:00:00Z' }).expect(400);
     await api().patch('/members/' + id(50)).send({}).expect(400);
     await api('manager').patch('/members/' + id(51)).send({ status: 'inactive' }).expect(404);
+    const foreign = await api().patch('/members/' + id(52)).send({ status: 'inactive' }).expect(404);
+    const absent = await api().patch('/members/' + id(999)).send({ status: 'inactive' }).expect(404);
+    expect(foreign.body).toEqual(absent.body);
   });
 
   it('rolls back an insert failure and returns no internal diagnostic', async () => {
@@ -408,6 +461,23 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     expect(JSON.stringify(response.body)).not.toContain('private trigger detail');
     const rows = await admin.unsafe("SELECT count(*)::int AS count FROM app.customers WHERE first_name = 'Rollback'");
     expect(rows[0]?.count).toBe(0);
+  });
+
+  it('distinguishes a database read failure from an empty list and restores the relation', async () => {
+    await admin.unsafe('ALTER TABLE app.customers RENAME TO customers_temporarily_unavailable');
+    try {
+      const response = await api().get('/members').expect(500).expect('Cache-Control', 'private, no-store');
+      expect(response.body.code).toBe('INTERNAL_ERROR');
+      expect(response.body).not.toHaveProperty('items', []);
+    } finally {
+      await admin.unsafe('ALTER TABLE app.customers_temporarily_unavailable RENAME TO customers');
+    }
+  });
+
+  it('rechecks revoked staff membership on the next request', async () => {
+    await api('manager').get('/members').expect(200);
+    await admin.unsafe("UPDATE app.staff_memberships SET revoked_at = now() WHERE id = '00000000-0000-4000-8000-000000000030'");
+    await api('manager').get('/members').expect(403);
   });
 
   it('uses the shared advisory lock across independent connections before a Member write', async () => {
