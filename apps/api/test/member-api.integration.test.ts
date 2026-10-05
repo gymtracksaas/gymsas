@@ -71,6 +71,7 @@ const jwtUsers: Record<string, string> = {
   zeroSiteManager: id(13),
   platformOnly: id(14),
   suspendedOwner: id(16),
+  provisioningOwner: id(17),
   revokedManager: id(15),
   noStaff: id(19),
 };
@@ -157,7 +158,7 @@ beforeAll(async () => {
   started = true;
 
   admin = postgres({
-    host: '127.0.0.1', port, database: 'postgres', user: 'postgres', max: 1, onnotice: () => {},
+    host: '127.0.0.1', port, database: 'postgres', user: 'postgres', max: 2, onnotice: () => {},
   });
   await admin.unsafe(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
     CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY);
@@ -273,7 +274,7 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     await api('suspendedOwner', id(3)).post('/members').send({
       siteId: id(23), firstName: 'Suspended', lastName: 'Write',
     }).expect(409);
-    await api('owner', id(4)).post('/members').send({
+    await api('provisioningOwner', id(4)).post('/members').send({
       siteId: id(23), firstName: 'Provisioning', lastName: 'Write',
     }).expect(409);
   });
@@ -401,7 +402,7 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     await locked;
     const pendingWrite = api().post('/members').send({
       siteId: id(24), firstName: 'Race', lastName: 'Member',
-    });
+    }).then((response) => response, (error) => { throw error; });
     let waiting = false;
     for (let attempt = 0; attempt < 100; attempt += 1) {
       const rows = await admin.unsafe("SELECT count(*)::int AS count FROM pg_stat_activity WHERE usename = 'gymtrack_runtime' AND wait_event_type = 'Lock' AND wait_event = 'advisory'");
@@ -410,8 +411,9 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     }
     expect(waiting).toBe(true);
     releaseLock();
-    const response = await pendingWrite.expect(409);
+    const response = await pendingWrite;
     await suspension;
+    expect(response.status).toBe(409);
     expect(response.body.code).toBe('ORGANIZATION_NOT_ACTIVE');
     const rows = await admin.unsafe("SELECT count(*)::int AS count FROM app.customers WHERE first_name = 'Race'");
     expect(rows[0]?.count).toBe(0);
