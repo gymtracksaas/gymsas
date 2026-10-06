@@ -4,6 +4,8 @@ Use the [branch syntax and review rule](../../AGENTS.md). Application work start
 
 App CI `check_approval` requires an independent approval later than the current MR head, and fails if pipeline SHA differs from that head. A new commit needs a fresh approval; inspect/retry the job for that head after review. `validate_application` does a frozen install, current-head checks, `pnpm check` and migration-history check. `validate_database` runs isolated PostgreSQL 16.15 tests without hosted credentials. A passing pipeline does not make missing security/design review irrelevant.
 
+Request final independent approval only after `validate_application`, `validate_database`, and `validate_sonar` pass on the intended final head; any later commit needs fresh approval. `validate_sonar` needs a read-only project token available to the MR pipeline under the project's protected-variable trust policy; never expose that token to untrusted fork or branch pipelines.
+
 ## Final-head review
 
 1. Record MR head SHA.
