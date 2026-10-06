@@ -9,6 +9,7 @@ import { AdminProvisioningModule } from './admin-provisioning/admin-provisioning
 import { AdminLifecycleModule } from './admin-lifecycle/admin-lifecycle.module.js';
 import { OwnerInvitationsModule } from './owner-invitations/owner-invitations.module.js';
 import { MembersModule } from './members/members.module.js';
+import { MembershipPlansModule } from './membership-plans/membership-plans.module.js';
 
 @Module({
   imports: [
@@ -20,6 +21,7 @@ import { MembersModule } from './members/members.module.js';
     AdminLifecycleModule,
     OwnerInvitationsModule,
     MembersModule,
+    MembershipPlansModule,
   ],
   controllers: [AppController],
   providers: [AppService],

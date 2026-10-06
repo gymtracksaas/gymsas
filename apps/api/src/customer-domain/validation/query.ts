@@ -7,6 +7,9 @@ export const PAGINATION = {
   maxOffset: 100000,
 } as const;
 export type Pagination = { limit: number; offset: number };
+export function literalSearchPattern(term: string): string {
+  return `%${term.replace(/[!%_]/g, (character) => `!${character}`)}%`;
+}
 // Use the raw Express originalUrl so a custom query parser cannot hide duplicates.
 export function rawCustomerQuery(originalUrl: string): URLSearchParams {
   const separator = originalUrl.indexOf('?');

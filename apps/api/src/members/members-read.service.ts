@@ -8,6 +8,7 @@ import { type Member, type Page, toMember } from '../customer-domain/contracts/r
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { customerPredicate, withCustomerRead } from '../customer-domain/scope/customer-scope.js';
 import { requireMemberSite } from './member-site-access.js';
+import { literalSearchPattern } from '../customer-domain/validation/query.js';
 
 @Injectable()
 export class MembersReadService {
@@ -25,8 +26,7 @@ export class MembersReadService {
       if (query.siteId !== undefined) predicates.push(eq(customers.siteId, query.siteId));
       if (query.status !== undefined) predicates.push(eq(customers.status, query.status));
       if (query.q !== undefined) {
-        const escaped = query.q.replace(/[!%_]/g, (character) => `!${character}`);
-        const pattern = `%${escaped}%`;
+        const pattern = literalSearchPattern(query.q);
         const search = or(
           sql`${customers.firstName} ILIKE ${pattern} ESCAPE '!'`,
           sql`${customers.lastName} ILIKE ${pattern} ESCAPE '!'`,
