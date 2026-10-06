@@ -1,10 +1,12 @@
 # GYM-39 customer API foundation
 
-The [OpenAPI contract](customer-domain-api-contract.yaml) freezes the future
-Members, Membership Plans and Memberships APIs for GYM-40 through GYM-43 and
-GYM-38. This MR registers **no business endpoint**: there is no customer
-controller, service or route anywhere in the tree, and the document describes
-operations that a later issue will implement.
+The [OpenAPI contract](customer-domain-api-contract.yaml) freezes the Members,
+Membership Plans and Memberships APIs for GYM-40 through GYM-43 and GYM-38.
+GYM-39 supplied the shared foundation; the Member (`src/members`) and Membership
+Plan (`src/membership-plans`) operations are implemented and wired into
+`app.module.ts`. The Membership API is **not** implemented — there is no
+`src/memberships` module, controller or service in the tree — so the frozen
+`/memberships` operations are contract, not implementation proof.
 
 ## Database and public mapping
 
@@ -38,12 +40,16 @@ membership resource, `POST /memberships` and `PATCH /memberships/:membershipId`.
 `q` is an optional trimmed term of at most 100 characters measured after
 trimming. Blank or whitespace-only means no search and the filter key is omitted
 from the validated query. A longer value, a non-string value, a repeated `q` or
-an unknown key is 400. The frozen contract records that the later SQL must be a
+an unknown key is 400. The frozen contract records that search is a
 case-insensitive literal substring over the columns each issue owns — members:
 `firstName`, `lastName` and the stored normalized phone; plans: `name` only —
-that `%` and `_` are literal user characters that the query must escape, that
+that `%` and `_` are literal user characters the query must escape, that
 email is never searched, that the term is not phone-normalized, and that all
-input is parameterized. No search SQL exists in this MR; GYM-40 and GYM-42 own it.
+input is parameterized. Members and Plans implement that literal substring search
+with the shared `literalSearchPattern` helper from
+`src/customer-domain/validation/query.ts`, wrapped in `ILIKE ... ESCAPE '!'`;
+inspect `src/members/members-read.service.ts` and
+`src/membership-plans/membership-plans-read.service.ts`.
 
 ## Validation
 
@@ -63,7 +69,7 @@ never round, and dates are real Gregorian `YYYY-MM-DD`.
 ## Restricted persistence write contracts
 
 `persistence/customer-write.ts` is the explicit write contract each table needs
-so a future service cannot hand an unrestricted inferred Drizzle insert model to
+so a service cannot hand an unrestricted inferred Drizzle insert model to
 the driver. Types are written field by field rather than derived from the table,
 and builders copy only their own allowlisted keys, so an extra property on an
 input object is dropped rather than forwarded.
@@ -91,8 +97,9 @@ This matters because the canonical SQL grants `INSERT` and `UPDATE` on named
 columns only. The integration suite proves that naming an ungranted column is
 refused with `42501` even when every granted column is supplied, and that a
 Drizzle typed `.values()` insert is therefore refused for naming the generated
-`id`/`created_at`/`updated_at`. Later services must issue an explicit
-parameterized column list, which is exactly what these builders describe.
+`id`/`created_at`/`updated_at`. The implemented Member and Plan services issue
+an explicit parameterized column list, which is exactly what these builders
+describe.
 
 ## Authorization and scoping
 
@@ -118,9 +125,12 @@ dual-organization identity legitimately passes RLS for rows in both
 organizations. The integration suite demonstrates this and then shows
 `customerPredicate` narrowing the result to the selection.
 
-Future services must check scoped member/site/plan consistency before mutations.
-For PATCH, preserve omitted fields and update updatedAt on the server. Validate
-the merged membership dates using `mergedMembershipDates` after the scoped read.
+Services must check scoped member/site/plan consistency before mutations: Member
+create and site-filtered Member list resolve the site inside the scoped
+organization, and the Membership service must resolve the member, site and plan
+the same way once it exists. For PATCH, preserve omitted fields and update
+updatedAt on the server. The Membership service must also validate the merged
+membership dates using `mergedMembershipDates` after the scoped read.
 End dates are inclusive; equal start/end dates are valid. Null clears only the
 documented nullable fields. No DELETE helper or endpoint is provided.
 
@@ -148,7 +158,10 @@ name, constraint name or credential:
 
 Every response, including errors, is `Cache-Control: private, no-store`.
 
-## Verification actually performed
+## Historical verification (GYM-39, MR !59)
+
+The numbers, commit and environment limitations below are GYM-39 evidence
+recorded at the time; they are not a claim about current `develop`.
 
 Node 24.18.0, pnpm 11.15.0, PostgreSQL 16.15 on a disposable loopback-only
 cluster. Base `develop` for MR !59 was `97b0277a4404c8105609e0d9aa421f9fd50de8b5`;

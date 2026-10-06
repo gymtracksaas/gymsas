@@ -19,6 +19,8 @@ Gymtrack helps gym operators manage organizations, sites and member relationship
 | Environment value or target | [`gymsas-config`](https://gitlab.com/trackgym101/gymsas-config) | Variable declaration, application consumer and delivery mode |
 | CI or delivery behavior | `.gitlab-ci.yml`, [delivery runbook](docs/simple-delivery.md) | Config CI/scripts and target evidence |
 
+Before schema-dependent API or frontend work, read the linked Linear issue, dependencies and active blockers. Shared Supabase DEV migration ownership, application evidence and pending unmerged SQL are recorded in Linear and the MR; follow [migration runbook](docs/database-migrations.md). Final-head review and delivery evidence follow [Git/CI](docs/agents/git-ci-shipping.md) and [delivery runbook](docs/simple-delivery.md).
+
 Before closing a change, check the affected web journey, API request/response, verified JWT and live membership, SQL/grants/RLS, config variables, tests and deployment behavior. Record which surfaces apply in the MR; do not add unrelated work just to fill a checklist.
 
 ## Ways to hurt this project
@@ -39,7 +41,7 @@ Never substitute a submitted organization/site ID for verified identity or live 
 
 Start application work from updated `develop` and open an MR to `develop`. `main` is the reviewed production release branch. Branch names are `<type>/<ticket_number>-<description_with_underscores>`, with only digits in the ticket component; types are `feat`, `fix`, `refactor`, `perf`, `chore`, `ci`, `docs` or `test`. Example: `docs/24-refresh_agent_guidance` for GYM-24. Link the full ticket in the MR. Config work uses its own repository and an MR into its `main`; see [delivery](docs/simple-delivery.md). Do not apply the app branch target to config.
 
-Use Node and pnpm versions declared in the root manifest/toolchain files; install with `pnpm install --frozen-lockfile`. Run `pnpm check` for web/API/delivery checks and `pnpm test:database` when database or auth boundaries change; select narrower checks for small scoped changes. Report what ran and what did not. CI and human review each have work to do; approval on the current head is a separate gate. “Code complete,” “local checks passed,” “CI passed,” “merged,” “deployed” and “hosted acceptance passed” are distinct claims.
+Use Node and pnpm versions declared in the root manifest/toolchain files; install with `pnpm install --frozen-lockfile`. Run `pnpm check` for web/API/delivery checks. Business-table API changes require real PostgreSQL acceptance, including when no SQL migration changes; follow [testing](docs/agents/testing-debugging.md). Select narrower checks for small scoped changes. Report what ran and what did not. CI and human review each have work to do; approval on the current head is a separate gate. “Code complete,” “local checks passed,” “CI passed,” “merged,” “deployed” and “hosted acceptance passed” are distinct claims.
 
 Create SQL migrations with `pnpm db:new <name>` and register with `pnpm db:register`. Feature/MR pipelines never apply SQL to shared DEV. In coordinated mode the app's protected-develop `deliver_dev` job owns integration; its successful `delivery.json` plus target smoke is delivery evidence. Legacy mode has a separate protected manual migration job. Production stays disabled until its independent target/config/release gates are met.
 
