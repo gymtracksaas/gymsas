@@ -24,37 +24,26 @@ import { errorMessageFor, fieldsFor, submitLabel } from "@/lib/ui/auth";
 export default function LoginForm() {
   const router = useRouter();
   const fields = fieldsFor("login");
-
-  const [values, setValues] = useState<Record<string, string>>({
-    email: "",
-    password: "",
-  });
+  const [values, setValues] = useState<Record<string, string>>({ email: "", password: "" });
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-
     if (pending) return;
-
     setError(null);
     setPending(true);
-
     try {
       const supabase = createBrowserSupabaseClient();
-
-      const { error: signInError } =
-        await supabase.auth.signInWithPassword({
-          email: values.email,
-          password: values.password,
-        });
-
+      const { error: signInError } = await supabase.auth.signInWithPassword({
+        email: values.email,
+        password: values.password,
+      });
       if (signInError) {
         setError(errorMessageFor("login"));
         setPending(false);
         return;
       }
-
       router.replace(AUTH_ENTRY_PATH);
     } catch {
       setError(errorMessageFor("login"));
@@ -69,7 +58,6 @@ export default function LoginForm() {
           {error}
         </StatusMessage>
       ) : null}
-
       {fields.map((field) => (
         <TextField
           key={field.id}
@@ -82,19 +70,13 @@ export default function LoginForm() {
           label={field.label}
           minLength={field.minLength}
           name={field.name}
-          onChange={(value) =>
-            setValues((current) => ({
-              ...current,
-              [field.name]: value,
-            }))
-          }
+          onChange={(value) => setValues((current) => ({ ...current, [field.name]: value }))}
           placeholder={field.placeholder}
           required={field.required}
           type={field.type}
           value={values[field.name] ?? ""}
         />
       ))}
-
       <button
         aria-busy={pending}
         className={FORM_SUBMIT_CLASS}
@@ -103,7 +85,6 @@ export default function LoginForm() {
       >
         {submitLabel("login", pending)}
       </button>
-
       <p aria-live="polite" className="sr-only" role="status">
         {pending ? submitLabel("login", true) : ""}
       </p>
