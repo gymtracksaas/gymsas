@@ -1,0 +1,24 @@
+version: 2.1
+jobs:
+  connection-smoke:
+    docker:
+      - image: alpine:3.20
+    resource_class: small
+    steps:
+      - run:
+          name: Install checkout tools
+          command: apk add --no-cache git openssh-client
+      - checkout
+      - run:
+          name: Verify checkout revision
+          command: |
+            set -eu
+            actual="$(git rev-parse HEAD)"
+            test -n "${CIRCLE_SHA1:-}"
+            test "$actual" = "$CIRCLE_SHA1"
+            printf 'GitLab checkout verified: %s\n' "$actual"
+
+workflows:
+  smoke:
+    jobs:
+      - connection-smoke
