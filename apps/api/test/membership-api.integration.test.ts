@@ -104,6 +104,26 @@ const api = (token = 'owner', organizationId = atlas) => ({
       .set('X-Organization-Id', organizationId),
 });
 
+type MembershipBody = {
+  siteId: string;
+  memberId: string;
+  planId: string;
+  startDate: string;
+  endDate: string;
+  status?: 'active' | 'expired' | 'cancelled' | 'suspended';
+};
+
+const membershipBody = (
+  overrides: Partial<MembershipBody> = {},
+): MembershipBody => ({
+  siteId: atlasOne,
+  memberId: id(50),
+  planId: id(60),
+  startDate: '2027-01-01',
+  endDate: '2027-01-31',
+  ...overrides,
+});
+
 async function seedMembershipApiFixtures(
   adminClient: CustomerPostgresHarness['admin'],
 ): Promise<void> {
@@ -508,13 +528,12 @@ describe('Membership HTTP API through restricted PostgreSQL role', () => {
   it('allows Owner to create an explicit-date membership', async () => {
     const response = await api()
       .post('/memberships')
-      .send({
-        siteId: atlasOne,
-        memberId: id(50),
-        planId: id(60),
-        startDate: '2027-02-01',
-        endDate: '2027-02-28',
-      })
+      .send(
+        membershipBody({
+          startDate: '2027-02-01',
+          endDate: '2027-02-28',
+        }),
+      )
       .expect(201)
       .expect('Cache-Control', 'private, no-store');
 
@@ -536,14 +555,13 @@ describe('Membership HTTP API through restricted PostgreSQL role', () => {
   it('allows Manager to create a membership at an assigned site', async () => {
     const response = await api('manager')
       .post('/memberships')
-      .send({
-        siteId: atlasOne,
-        memberId: id(50),
-        planId: id(60),
-        startDate: '2027-03-01',
-        endDate: '2027-03-31',
-        status: 'active',
-      })
+      .send(
+        membershipBody({
+          startDate: '2027-03-01',
+          endDate: '2027-03-31',
+          status: 'active',
+        }),
+      )
       .expect(201);
 
     expect(response.body).toMatchObject({
@@ -558,13 +576,14 @@ describe('Membership HTTP API through restricted PostgreSQL role', () => {
   it('rejects Manager creation at an unassigned site', async () => {
     const response = await api('manager')
       .post('/memberships')
-      .send({
-        siteId: atlasTwo,
-        memberId: id(51),
-        planId: id(60),
-        startDate: '2027-04-01',
-        endDate: '2027-04-30',
-      })
+      .send(
+        membershipBody({
+          siteId: atlasTwo,
+          memberId: id(51),
+          startDate: '2027-04-01',
+          endDate: '2027-04-30',
+        }),
+      )
       .expect(403);
 
     expect(response.body).toEqual(forbiddenBody);
@@ -573,24 +592,24 @@ describe('Membership HTTP API through restricted PostgreSQL role', () => {
   it('rejects foreign related member and plan IDs with generic 404', async () => {
     const foreignMember = await api()
       .post('/memberships')
-      .send({
-        siteId: atlasOne,
-        memberId: id(52),
-        planId: id(60),
-        startDate: '2027-05-01',
-        endDate: '2027-05-31',
-      })
+      .send(
+        membershipBody({
+          memberId: id(52),
+          startDate: '2027-05-01',
+          endDate: '2027-05-31',
+        }),
+      )
       .expect(404);
 
     const foreignPlan = await api()
       .post('/memberships')
-      .send({
-        siteId: atlasOne,
-        memberId: id(50),
-        planId: id(61),
-        startDate: '2027-05-01',
-        endDate: '2027-05-31',
-      })
+      .send(
+        membershipBody({
+          planId: id(61),
+          startDate: '2027-05-01',
+          endDate: '2027-05-31',
+        }),
+      )
       .expect(404);
 
     expect(foreignMember.body).toEqual(notFoundBody);
@@ -600,13 +619,13 @@ describe('Membership HTTP API through restricted PostgreSQL role', () => {
   it('rejects a member and requested site mismatch', async () => {
     const response = await api()
       .post('/memberships')
-      .send({
-        siteId: atlasOne,
-        memberId: id(51),
-        planId: id(60),
-        startDate: '2027-06-01',
-        endDate: '2027-06-30',
-      })
+      .send(
+        membershipBody({
+          memberId: id(51),
+          startDate: '2027-06-01',
+          endDate: '2027-06-30',
+        }),
+      )
       .expect(409);
 
     expect(response.body).toEqual(businessConflictBody);
@@ -615,24 +634,25 @@ describe('Membership HTTP API through restricted PostgreSQL role', () => {
   it('rejects inactive members and inactive plans on creation', async () => {
     const inactiveMember = await api()
       .post('/memberships')
-      .send({
-        siteId: atlasTwo,
-        memberId: id(54),
-        planId: id(60),
-        startDate: '2027-07-01',
-        endDate: '2027-07-31',
-      })
+      .send(
+        membershipBody({
+          siteId: atlasTwo,
+          memberId: id(54),
+          startDate: '2027-07-01',
+          endDate: '2027-07-31',
+        }),
+      )
       .expect(409);
 
     const inactivePlan = await api()
       .post('/memberships')
-      .send({
-        siteId: atlasOne,
-        memberId: id(50),
-        planId: id(63),
-        startDate: '2027-07-01',
-        endDate: '2027-07-31',
-      })
+      .send(
+        membershipBody({
+          planId: id(63),
+          startDate: '2027-07-01',
+          endDate: '2027-07-31',
+        }),
+      )
       .expect(409);
 
     expect(inactiveMember.body).toEqual(businessConflictBody);
@@ -642,13 +662,12 @@ describe('Membership HTTP API through restricted PostgreSQL role', () => {
   it('accepts equal start and end dates', async () => {
     const response = await api()
       .post('/memberships')
-      .send({
-        siteId: atlasOne,
-        memberId: id(50),
-        planId: id(60),
-        startDate: '2027-08-15',
-        endDate: '2027-08-15',
-      })
+      .send(
+        membershipBody({
+          startDate: '2027-08-15',
+          endDate: '2027-08-15',
+        }),
+      )
       .expect(201);
 
     expect(response.body.startDate).toBe('2027-08-15');
@@ -658,24 +677,22 @@ describe('Membership HTTP API through restricted PostgreSQL role', () => {
   it('rejects invalid calendar dates and reversed date ranges', async () => {
     const invalidCalendar = await api()
       .post('/memberships')
-      .send({
-        siteId: atlasOne,
-        memberId: id(50),
-        planId: id(60),
-        startDate: '2027-02-30',
-        endDate: '2027-03-01',
-      })
+      .send(
+        membershipBody({
+          startDate: '2027-02-30',
+          endDate: '2027-03-01',
+        }),
+      )
       .expect(400);
 
     const reversed = await api()
       .post('/memberships')
-      .send({
-        siteId: atlasOne,
-        memberId: id(50),
-        planId: id(60),
-        startDate: '2027-09-30',
-        endDate: '2027-09-01',
-      })
+      .send(
+        membershipBody({
+          startDate: '2027-09-30',
+          endDate: '2027-09-01',
+        }),
+      )
       .expect(400);
 
     expect(invalidCalendar.body).toEqual(validationErrorBody);
@@ -761,14 +778,13 @@ describe('Membership HTTP API through restricted PostgreSQL role', () => {
     for (const [index, status] of statuses.entries()) {
       const response = await api()
         .post('/memberships')
-        .send({
-          siteId: atlasOne,
-          memberId: id(50),
-          planId: id(60),
-          startDate: `2028-0${index + 1}-01`,
-          endDate: `2028-0${index + 1}-15`,
-          status,
-        })
+        .send(
+          membershipBody({
+            startDate: `2028-0${index + 1}-01`,
+            endDate: `2028-0${index + 1}-15`,
+            status,
+          }),
+        )
         .expect(201);
 
       expect(response.body.status).toBe(status);
@@ -778,24 +794,22 @@ describe('Membership HTTP API through restricted PostgreSQL role', () => {
   it('allows multiple overlapping membership records', async () => {
     const first = await api()
       .post('/memberships')
-      .send({
-        siteId: atlasOne,
-        memberId: id(50),
-        planId: id(60),
-        startDate: '2029-01-01',
-        endDate: '2029-06-30',
-      })
+      .send(
+        membershipBody({
+          startDate: '2029-01-01',
+          endDate: '2029-06-30',
+        }),
+      )
       .expect(201);
 
     const second = await api()
       .post('/memberships')
-      .send({
-        siteId: atlasOne,
-        memberId: id(50),
-        planId: id(60),
-        startDate: '2029-03-01',
-        endDate: '2029-09-30',
-      })
+      .send(
+        membershipBody({
+          startDate: '2029-03-01',
+          endDate: '2029-09-30',
+        }),
+      )
       .expect(201);
 
     expect(first.body.id).not.toBe(second.body.id);
@@ -1099,13 +1113,12 @@ describe('Membership HTTP API through restricted PostgreSQL role', () => {
     try {
       const response = await api()
         .post('/memberships')
-        .send({
-          siteId: atlasOne,
-          memberId: id(50),
-          planId: id(60),
-          startDate: '2099-01-01',
-          endDate: '2099-01-31',
-        })
+        .send(
+          membershipBody({
+            startDate: '2099-01-01',
+            endDate: '2099-01-31',
+          }),
+        )
         .expect(500)
         .expect('Cache-Control', 'private, no-store');
 
