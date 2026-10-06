@@ -253,19 +253,23 @@ describe('Membership Plans HTTP API through restricted PostgreSQL role', () => {
     ).toBe(true);
   });
 
-  it('rejects Platform Admin only, revoked staff and no-staff identities', async () => {
-    await api('platformOnly')
-      .get('/membership-plans')
-      .expect(403);
+ it('rejects Platform Admin only, revoked staff and no-staff identities', async () => {
+  const platformOnly = await api('platformOnly')
+    .get('/membership-plans')
+    .expect(403);
 
-    await api('revokedManager')
-      .get('/membership-plans')
-      .expect(403);
+  const revokedManager = await api('revokedManager')
+    .get('/membership-plans')
+    .expect(403);
 
-    await api('noStaff')
-      .get('/membership-plans')
-      .expect(403);
-  });
+  const noStaff = await api('noStaff')
+    .get('/membership-plans')
+    .expect(403);
+
+  expect(platformOnly.body).toEqual(forbiddenBody);
+  expect(revokedManager.body).toEqual(forbiddenBody);
+  expect(noStaff.body).toEqual(forbiddenBody);
+});
 
   it('supports literal q search including SQL wildcard characters', async () => {
     const normal = await api()
