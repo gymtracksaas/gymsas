@@ -20,6 +20,7 @@ import {
 
 const {
   atlas,
+  atlasOne,
   rif,
   suspendedOrg,
   atlasOwner,
@@ -778,29 +779,126 @@ describe('Membership Plans HTTP API through restricted PostgreSQL role', () => {
     expect(missing.body).toEqual(notFoundBody);
   });
 
-  it('keeps existing memberships unchanged when a plan is deactivated', async () => {
-    const before = await admin.unsafe(`
-      SELECT membership_plan_id
-      FROM app.memberships
-      WHERE id = '00000000-0000-4000-8000-000000000070'
-    `);
+  it('preserves membership plan reference and dates when a referenced plan changes and deactivates', async () => {
+    // Isolated synthetic fixtures: this scenario must not depend on the shared
+    // fixture rows or on plan mutations made by earlier tests in this suite.
+    const preservationCustomer = id(680);
+    const preservationPlan = id(681);
+    const preservationMembership = id(682);
 
-    expect(before[0]?.membership_plan_id).toBe(id(60));
+    await admin`
+      INSERT INTO app.customers (
+        id, organization_id, site_id, first_name, last_name, phone, status
+      ) VALUES (
+        ${preservationCustomer}, ${atlas}, ${atlasOne},
+        'Preservation', 'Subject', ${'+212600000099'}, 'active'
+      )
+    `;
+    await admin`
+      INSERT INTO app.membership_plans (
+        id, organization_id, name, description, duration_months, price,
+        currency, is_active, created_at
+      ) VALUES (
+        ${preservationPlan}, ${atlas}, ${'Preservation Monthly'}, ${null},
+        ${1}, ${'300.00'}, ${'MAD'}, ${true}, ${'2026-06-01T00:00:00Z'}
+      )
+    `;
+    await admin`
+      INSERT INTO app.memberships (
+        id, organization_id, site_id, customer_id, membership_plan_id,
+        start_date, end_date, status
+      ) VALUES (
+        ${preservationMembership}, ${atlas}, ${atlasOne},
+        ${preservationCustomer}, ${preservationPlan},
+        ${'2026-03-01'}, ${'2026-08-31'}, 'active'
+      )
+    `;
 
-    await api()
-      .patch(`/membership-plans/${id(60)}`)
-      .send({
-        isActive: false,
-      })
+    const readMembership = (membershipId: string) =>
+      admin`
+        SELECT
+          membership_plan_id::text AS membership_plan_id,
+          start_date::text AS start_date,
+          end_date::text AS end_date
+        FROM app.memberships
+        WHERE id = ${membershipId}
+      `;
+
+    // Premise: the referenced plan is active before anything changes.
+    const initial = await api()
+      .get(`/membership-plans/${preservationPlan}`)
       .expect(200);
 
-    const after = await admin.unsafe(`
-      SELECT membership_plan_id
-      FROM app.memberships
-      WHERE id = '00000000-0000-4000-8000-000000000070'
-    `);
+    expect(initial.body).toMatchObject({
+      id: preservationPlan,
+      organizationId: atlas,
+      durationMonths: 1,
+      isActive: true,
+    });
 
-    expect(after[0]?.membership_plan_id).toBe(id(60));
+    const before = await readMembership(preservationMembership);
+
+    expect(before).toHaveLength(1);
+    expect(before[0]).toMatchObject({
+      membership_plan_id: preservationPlan,
+      start_date: '2026-03-01',
+      end_date: '2026-08-31',
+    });
+
+    // Change the plan duration; the membership dates are not recalculated.
+    const rescheduled = await api()
+      .patch(`/membership-plans/${preservationPlan}`)
+      .send({ durationMonths: 6 })
+      .expect(200);
+
+    expect(rescheduled.body).toMatchObject({
+      id: preservationPlan,
+      durationMonths: 6,
+      isActive: true,
+    });
+
+    const afterDurationChange = await readMembership(preservationMembership);
+
+    expect(afterDurationChange).toHaveLength(1);
+    expect(afterDurationChange[0]).toMatchObject({
+      membership_plan_id: preservationPlan,
+      start_date: '2026-03-01',
+      end_date: '2026-08-31',
+    });
+
+    // Deactivate the referenced plan.
+    const deactivated = await api()
+      .patch(`/membership-plans/${preservationPlan}`)
+      .send({ isActive: false })
+      .expect(200);
+
+    expect(deactivated.body).toMatchObject({
+      id: preservationPlan,
+      durationMonths: 6,
+      isActive: false,
+    });
+
+    const afterDeactivation = await readMembership(preservationMembership);
+
+    expect(afterDeactivation).toHaveLength(1);
+    expect(afterDeactivation[0]).toMatchObject({
+      membership_plan_id: preservationPlan,
+      start_date: '2026-03-01',
+      end_date: '2026-08-31',
+    });
+
+    // The now-inactive referenced plan is still readable in the same tenant.
+    const detail = await api()
+      .get(`/membership-plans/${preservationPlan}`)
+      .expect(200)
+      .expect('Cache-Control', 'private, no-store');
+
+    expect(detail.body).toMatchObject({
+      id: preservationPlan,
+      organizationId: atlas,
+      durationMonths: 6,
+      isActive: false,
+    });
   });
 
   it('rechecks revoked membership on the next request', async () => {
