@@ -52,24 +52,6 @@ fetch() {
 # Global so the EXIT trap can always resolve it, including after `main` returns.
 download_work=''
 
-# The pinned file records the released version (what `sonar --version` prints).
-# The artifact server only publishes assets under the full build id
-# (1.9.0.15656), and the short form 1.9.0 is rejected with HTTP 403, so the pin
-# must be resolved to a build id that still belongs to the pinned release.
-resolve_build_version() {
-  local pinned="$1" candidate
-  candidate="${SONARQUBE_CLI_APPROVED_VERSION:-}"
-  if [[ -z "$candidate" ]]; then
-    candidate="$(fetch "$ARTIFACT_BASE_URL/stable.version" | tr -d '[:space:]')" \
-      || fail "could not read the released version from $ARTIFACT_BASE_URL/stable.version; cannot resolve the pinned build."
-  fi
-  [[ "$candidate" =~ ^[0-9]+(\.[0-9]+)+$ ]] \
-    || fail "resolved build version '$candidate' is not a numeric version; refusing to install."
-  [[ "$candidate" == "$pinned."* ]] \
-    || fail "released build '$candidate' is not a build of pinned release '$pinned'. Update .sonarqube-cli-version deliberately, or set SONARQUBE_CLI_APPROVED_VERSION to a '$pinned.*' build."
-  printf '%s' "$candidate"
-}
-
 installed_version() {
   [[ -x "$install_path" ]] || return 1
   "$install_path" --version 2>/dev/null | tr -d '[:space:]'
@@ -80,17 +62,18 @@ pinned_version() {
     || fail "missing $version_file; the pinned CLI release is part of the repository."
   local pinned
   pinned="$(tr -d '[:space:]' <"$version_file")"
-  [[ "$pinned" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
-    || fail ".sonarqube-cli-version holds '$pinned', which is not a released x.y.z version."
+  [[ "$pinned" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+    || fail ".sonarqube-cli-version holds '$pinned', which is not an exact x.y.z.build identifier."
   printf '%s' "$pinned"
 }
 
 main() {
-  local pinned current
+  local pinned release current
   pinned="$(pinned_version)"
+  release="${pinned%.*}"
 
-  if current="$(installed_version)" && [[ "$current" == "$pinned" ]]; then
-    printf 'SonarQube CLI %s already installed at %s\n' "$pinned" "$install_path"
+  if current="$(installed_version)" && [[ "$current" == "$release" ]]; then
+    printf 'SonarQube CLI %s (build %s) already installed at %s\n' "$release" "$pinned" "$install_path"
     printf 'Nothing to download.\n'
     return 0
   fi
@@ -100,7 +83,7 @@ main() {
   [[ -n "$platform" ]] \
     || fail "unsupported platform '$(uname -m)'. This installer supports Linux x86_64/amd64 and aarch64/arm64 only; nothing was installed."
 
-  build="$(resolve_build_version "$pinned")"
+  build="$pinned"
   asset_base="sonarqube-cli-${build}-${platform}"
   asset_url="$ARTIFACT_BASE_URL/$build/linux/$asset_base.bin"
   checksum_url="$asset_url.sha256"
@@ -129,13 +112,13 @@ main() {
   printf 'SHA256 verified against the published checksum.\n'
 
   chmod 0755 "$work/$asset_base.bin"
+  current="$("$work/$asset_base.bin" --version 2>/dev/null | tr -d '[:space:]')" \
+    || fail "downloaded binary is not runnable; the existing install was left untouched."
+  [[ "$current" == "$release" ]] \
+    || fail "downloaded binary reports release '$current' but pin '$pinned' requires '$release'; the existing install was left untouched."
   mv -f "$work/$asset_base.bin" "$install_path"
 
-  current="$(installed_version)" || fail "installed binary at $install_path is not runnable."
-  [[ "$current" == "$pinned" ]] \
-    || fail "installed binary reports version '$current' but the pin is '$pinned'. Nothing usable was installed."
-
-  printf '\nInstalled SonarQube CLI %s (build %s)\n' "$pinned" "$build"
+  printf '\nInstalled SonarQube CLI %s (build %s)\n' "$release" "$build"
   printf '  binary      %s\n' "$install_path"
   printf '  size        %s\n' "$(du -h "$install_path" | cut -f1)"
   printf '  checksum    %s (published .sha256)\n' "$actual"

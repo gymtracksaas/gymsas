@@ -15,7 +15,7 @@ function baseDeps(overrides = {}) {
       pnpmPin: '11.15.0',
       nvmrc: '24.18.0',
       supabaseCliPin: '2.118.0',
-      sonarqubeCliPin: '1.9.0',
+      sonarqubeCliPin: '1.9.0.15656',
     },
     runtime: {
       node: { present: true, version: 'v24.18.0' },
@@ -172,14 +172,23 @@ test('an absent SonarQube pin is unverified rather than an invented version', ()
 test('a SonarQube CLI that disagrees with the pin is missing', () => {
   const report = buildReport(baseDeps({ sonarCli: { path: '/home/dev/sonar', executable: true, version: '1.2.3' } }));
   assert.equal(statusOf(report, 'sonarDiagnostics'), STATUS.MISSING);
-  assert.match(detailOf(report, 'sonarDiagnostics', 'sonarqube cli').detail, /does not match the pinned 1\.9\.0/);
+  assert.match(detailOf(report, 'sonarDiagnostics', 'sonarqube cli').detail, /does not match release 1\.9\.0 from exact build pin 1\.9\.0\.15656/);
 });
 
 test('a migration credential never authorizes a DEV schema write', () => {
   const report = buildReport(baseDeps({ credentials: { MIGRATION_DATABASE_URL: 'postgres://migrator:hunter2@db.example.invalid:5432/postgres' } }));
   assert.equal(statusOf(report, 'remoteDevMigrations'), STATUS.NOT_AUTHORIZED);
-  assert.equal(detailOf(report, 'remoteDevMigrations', 'dev schema write').status, STATUS.NOT_AUTHORIZED);
-  assert.match(detailOf(report, 'remoteDevMigrations', 'dev schema write').detail, /presence alone does not authorize/);
+  assert.equal(detailOf(report, 'remoteDevMigrations', 'dev schema write authorization').status, STATUS.NOT_AUTHORIZED);
+  assert.equal(detailOf(report, 'remoteDevMigrations', 'migration credential').status, STATUS.UNVERIFIED);
+  assert.match(detailOf(report, 'remoteDevMigrations', 'dev schema write authorization').detail, /pnpm db:apply:dev/);
+});
+
+test('missing migration credentials are reported separately from operator authorization', () => {
+  const report = buildReport(baseDeps());
+  assert.equal(detailOf(report, 'remoteDevMigrations', 'migration credential').status, STATUS.MISSING);
+  assert.equal(detailOf(report, 'remoteDevMigrations', 'dev schema write authorization').status, STATUS.NOT_AUTHORIZED);
+  assert.match(detailOf(report, 'remoteDevMigrations', 'dev schema write authorization').detail, /pnpm db:apply:dev/);
+  assert.equal(report.result.exitCode, 0);
 });
 
 test('missing migration tooling outranks the authorization statement', () => {

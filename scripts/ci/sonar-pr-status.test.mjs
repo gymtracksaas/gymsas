@@ -311,6 +311,36 @@ test('revision-matched gate pass exits 0', async () => {
   assert.equal(result.report.newCodeDuplication.status, 'REPORTED');
 });
 
+test('project-level gate, issues and duplication stay project context without scope attribution', async () => {
+  const projectGate = { qualityGate: { status: 'OK', project: SONAR_PROJECT_KEY, conditions: [] } };
+  const runner = makeRunner({
+    analyses: ANALYSES_WITH_MR_HEAD,
+    gate: projectGate,
+    measures: MEASURES,
+    issues: ISSUES_WITH_FINDING,
+  });
+  const result = await runWith(runner, { fetchImpl: gitLabFetch() });
+  assert.equal(result.exitCode, 2);
+  assert.equal(result.report.verdict, UNVERIFIED);
+  assert.equal(result.report.qualityGate.attributedToMergeRequestHead, false);
+  assert.equal(result.report.newCodeFindings.status, 'PROJECT_CONTEXT');
+  assert.equal(result.report.newCodeFindings.total, 1);
+  assert.equal(result.report.newCodeDuplication.status, 'PROJECT_CONTEXT');
+  assert.equal(result.report.newCodeDuplication.percent, '1.5');
+});
+
+test('an explicitly scoped quality gate error remains a failure', async () => {
+  const runner = makeRunner({
+    analyses: ANALYSES_WITH_MR_HEAD,
+    gate: GATE_ERROR,
+    measures: MEASURES,
+    issues: ISSUES_EMPTY,
+  });
+  const result = await runWith(runner, { fetchImpl: gitLabFetch() });
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.report.verdict, 'FAIL');
+});
+
 test('revision-matched gate fail exits 1', async () => {
   const runner = makeRunner({
     analyses: ANALYSES_WITH_MR_HEAD,
@@ -452,12 +482,31 @@ test('a local mirror of the merge request ref is used but labelled non-authorita
 
   const result = await runWith(runner, { env: envWithoutGitLab() });
 
-  assert.equal(result.exitCode, 0);
+  assert.equal(result.exitCode, 2);
+  assert.equal(result.report.verdict, UNVERIFIED);
   assert.equal(result.report.expectedHead.source, 'local-mr-ref-mirror');
   assert.equal(result.report.expectedHead.authoritative, false);
   assert.match(result.report.expectedHead.note, /not the live merge request head/);
   assert.ok(runner.calls.some((call) => call.command === 'git'
     && call.args.includes('refs/remotes/origin/merge-requests/61/head')));
+});
+
+test('a GitLab API failure cannot turn a stale local MR head into pass evidence', async () => {
+  const runner = makeRunner({
+    analyses: ANALYSES_WITH_MR_HEAD,
+    gate: GATE_OK_WITH_CONDITIONS,
+    measures: MEASURES,
+    issues: ISSUES_EMPTY,
+    gitSha: ANALYZED_HEAD_SHA,
+  });
+  const result = await runWith(runner, {
+    env: baseEnv(),
+    fetchImpl: async () => { throw new Error('GitLab unavailable'); },
+  });
+  assert.equal(result.exitCode, 2);
+  assert.equal(result.report.expectedHead.source, 'local-mr-ref-mirror');
+  assert.equal(result.report.expectedHead.authoritative, false);
+  assert.equal(result.report.verdict, UNVERIFIED);
 });
 
 test('the GitLab API head wins over the local mirror when both are available', async () => {

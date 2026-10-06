@@ -38,13 +38,16 @@ function analysesPayload(entries) {
   return { paging: { pageIndex: 1, pageSize: 100, total: entries.length }, analyses: entries };
 }
 
-function projectStatus(status, conditions = []) {
+function projectStatus(status, conditions = [], overrides = {}) {
   return {
     projectStatus: {
       status,
+      analysisId: ANALYSIS_KEY,
+      pullRequest: '63',
       conditions,
       periods: [{ index: 1, mode: 'post_version' }],
       ignoredConditions: false,
+      ...overrides,
     },
   };
 }
@@ -165,7 +168,7 @@ test('revision-matched analysis with a passing quality gate passes', async () =>
     assert.equal(entry.authorization, `Bearer ${TOKEN}`);
   }
   assert.ok(urls[0].url.endsWith(analysesPath()));
-  assert.ok(urls[1].url.endsWith(projectStatusPath()));
+  assert.ok(urls[1].url.endsWith(projectStatusPath(ANALYSIS_KEY)));
 });
 
 test('revision-matched analysis with a failing quality gate fails', async () => {  const { fetchImpl } = scriptedFetch([
@@ -180,6 +183,37 @@ test('revision-matched analysis with a failing quality gate fails', async () => 
   assert.match(report.output, /quality gate\s+ERROR/);
   assert.match(report.output, /FAIL new_reliability_rating: 3 violates GT 1/);
   assert.match(report.output, /quality gate failed: ERROR/);
+});
+
+test('a newer project gate cannot replace the candidate analysis gate', async () => {
+  const { fetchImpl, urls } = scriptedFetch([
+    () => jsonResponse(analysesPayload([analysis(HEAD)])),
+    () => jsonResponse(projectStatus('OK', GATE_CONDITIONS, { analysisId: 'newer-analysis-id' })),
+  ]);
+  const report = await runGate(options(fetchImpl));
+  assert.equal(report.exitCode, EXIT.UNVERIFIED);
+  assert.match(report.output, /analysis ID and merge request scope/);
+  assert.ok(urls[1].url.endsWith(projectStatusPath(ANALYSIS_KEY)));
+});
+
+test('a quality gate without its analysis ID is unverified', async () => {
+  const { fetchImpl } = scriptedFetch([
+    () => jsonResponse(analysesPayload([analysis(HEAD)])),
+    () => jsonResponse(projectStatus('OK', GATE_CONDITIONS, { analysisId: null })),
+  ]);
+  const report = await runGate(options(fetchImpl));
+  assert.equal(report.exitCode, EXIT.UNVERIFIED);
+  assert.match(report.output, /analysis ID and merge request scope/);
+});
+
+test('a project-level SHA match without explicit merge request scope is unverified', async () => {
+  const { fetchImpl } = scriptedFetch([
+    () => jsonResponse(analysesPayload([analysis(HEAD)])),
+    () => jsonResponse(projectStatus('OK', GATE_CONDITIONS, { pullRequest: null })),
+  ]);
+  const report = await runGate(options(fetchImpl));
+  assert.equal(report.exitCode, EXIT.UNVERIFIED);
+  assert.match(report.output, /merge request scope could not both be verified/);
 });
 
 test('an analysis of another revision is stale and never passes, even with a green gate', async () => {
@@ -453,25 +487,25 @@ test('an authorization message never leaks the header it rejected', async () => 
 // ── pure units ──────────────────────────────────────────────────────────────
 
 test('decideOutcome refuses every path that is not a revision match with OK', () => {
-  const gate = normalizeProjectStatus(projectStatus('OK', GATE_CONDITIONS));
+  const gate = normalizeProjectStatus(projectStatus('OK', GATE_CONDITIONS), 63);
   const matched = { revision: HEAD, date: '2026-10-06T09:00:00+0000', key: ANALYSIS_KEY };
 
-  assert.equal(decideOutcome({ expectedRevision: HEAD, matched, gate }).exitCode, EXIT.PASS);
+  assert.equal(decideOutcome({ expectedRevision: HEAD, expectedIid: 63, matched, gate }).exitCode, EXIT.PASS);
   assert.equal(decideOutcome({ expectedRevision: HEAD, matched: null, gate }).exitCode, EXIT.UNVERIFIED);
-  assert.equal(decideOutcome({ expectedRevision: HEAD, matched, gate: normalizeProjectStatus(projectStatus('ERROR')) }).exitCode, EXIT.GATE_FAILED);
+  assert.equal(decideOutcome({ expectedRevision: HEAD, expectedIid: 63, matched, gate: normalizeProjectStatus(projectStatus('ERROR'), 63) }).exitCode, EXIT.GATE_FAILED);
   assert.equal(decideOutcome({ expectedRevision: HEAD, matched, gate: normalizeProjectStatus({}) }).exitCode, EXIT.UNVERIFIED);
   assert.equal(decideOutcome({ expectedRevision: null, matched, gate }).exitCode, EXIT.UNVERIFIED);
   assert.equal(decideOutcome({ expectedRevision: 'nope', matched, gate }).exitCode, EXIT.UNVERIFIED);
 });
 
 test('an OK with zero conditions is flagged as vacuous when a revision matched', () => {
-  const gate = normalizeProjectStatus(projectStatus('OK', []));
+  const gate = normalizeProjectStatus(projectStatus('OK', []), 63);
   assert.equal(gate.status, 'OK');
   assert.equal(gate.conditionCount, 0);
 
   const warnings = collectWarnings({ gate, revisionVerified: true });
   assert.ok(warnings.some((line) => /vacuously/.test(line)));
-  assert.ok(warnings.some((line) => /project level/.test(line)));
+  assert.ok(warnings.some((line) => /analysis ID and intended merge request/.test(line)));
   assert.deepEqual(collectWarnings({ gate, revisionVerified: false }), []);
 });
 

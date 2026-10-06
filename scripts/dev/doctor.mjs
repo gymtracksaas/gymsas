@@ -74,8 +74,8 @@ const NOTES = Object.freeze({
     [STATUS.UNVERIFIED]: 'a prerequisite exists but its usability was not proven without creating files',
   },
   remoteDevMigrations: {
-    [STATUS.MISSING]: 'the pinned Supabase CLI wrapper is unavailable, so remote migrations cannot even be planned',
-    [STATUS.UNVERIFIED]: 'migration tooling exists but a pin or file could not be read',
+    [STATUS.MISSING]: 'migration tooling or MIGRATION_DATABASE_URL is absent; ordinary development remains available and remote migration planning may be limited',
+    [STATUS.UNVERIFIED]: 'migration tooling exists but a pin or file could not be read, or credential reachability was not checked',
     [STATUS.NOT_AUTHORIZED]: 'shared DEV schema writes are not authorized from this workstation',
   },
   gitlabReview: {
@@ -250,14 +250,17 @@ function remoteDevMigrations(deps, credentials) {
     toolCheck('bash', 'bash', deps.tools.bash),
     fileCheck('migration runner', 'scripts/db/run-cli.mjs', deps.files.migrationRunner),  ];
   const authorization = check(
-    'dev schema write',
-    'shared DEV write',
+    'dev schema write authorization',
+    'shared DEV write authorization',
     STATUS.NOT_AUTHORIZED,
     credentials.MIGRATION_DATABASE_URL
-      ? 'MIGRATION_DATABASE_URL is present but never used here; credential presence alone does not authorize a shared DEV schema write (protected deliver_dev path only)'
-      : 'MIGRATION_DATABASE_URL is not set and the doctor holds no migration credential; a local DEV schema write is not authorized (protected deliver_dev path only)',
+      ? 'MIGRATION_DATABASE_URL is present but never used here; credential presence is not operator authorization. Follow docs/database-migrations.md and run pnpm db:apply:dev only after the authorized operator confirms APPLY DEV.'
+      : 'MIGRATION_DATABASE_URL is not set; use the approved secret channel, then follow docs/database-migrations.md and pnpm db:apply:dev after operator authorization.',
   );
-  const checks = [...tooling, authorization];
+  const credential = credentials.MIGRATION_DATABASE_URL
+    ? check('migration credential', 'migration credential presence', STATUS.UNVERIFIED, 'MIGRATION_DATABASE_URL is present (value never shown); the doctor does not test reachability or infer authorization')
+    : check('migration credential', 'migration credential presence', STATUS.MISSING, 'MIGRATION_DATABASE_URL is absent; ordinary local development and migration planning remain available');
+  const checks = [...tooling, credential, authorization];
   return capability(remoteStatus(tooling), checks, 'remoteDevMigrations');
 }
 
@@ -282,7 +285,7 @@ function sonarDiagnostics(deps, credentials) {
     ? 'SONARQUBE_CLI_ORG'
     : credentials.SONARQUBE_ORG ? 'SONARQUBE_ORG' : null;
   const checks = [
-    pinCheck('sonarqube pin', 'sonarqube CLI pin', deps.requirements.sonarqubeCliPin, /^\d+\.\d+(\.\d+)?$/, STATUS.UNVERIFIED),
+    pinCheck('sonarqube pin', 'sonarqube CLI pin', deps.requirements.sonarqubeCliPin, /^\d+\.\d+\.\d+\.\d+$/, STATUS.UNVERIFIED),
     sonarCliCheck(deps),
     tokenVariable
       ? check('sonarqube credential', 'sonarqube credential', STATUS.UNVERIFIED, `credential supplied by ${tokenVariable} (value never shown), ${organizationVariable ? `organisation from ${organizationVariable}` : 'no organisation variable set'}; project access unverified because the doctor never contacts SonarQube`)
@@ -375,10 +378,11 @@ function sonarCliCheck(deps) {
   if (!sonar.executable) return check('sonarqube cli', 'sonarqube CLI', STATUS.MISSING, `${sonar.path} is not executable; the official installer places the CLI here`);
   if (!sonar.version) return check('sonarqube cli', 'sonarqube CLI', STATUS.UNVERIFIED, `${sonar.path} did not report a version`);
   if (!pin) return check('sonarqube cli', 'sonarqube CLI', STATUS.UNVERIFIED, `sonar ${sonar.version} at ${sonar.path}; no pin to compare against`);
-  const satisfied = versionSatisfies(sonar.version, pin);
-  if (satisfied === null) return check('sonarqube cli', 'sonarqube CLI', STATUS.UNVERIFIED, `sonar ${sonar.version} cannot be compared with the pinned ${pin}`);
-  if (!satisfied) return check('sonarqube cli', 'sonarqube CLI', STATUS.MISSING, `sonar ${sonar.version} does not match the pinned ${pin}`);
-  return check('sonarqube cli', 'sonarqube CLI', STATUS.READY, `sonar ${sonar.version} at ${sonar.path} matches the pinned ${pin}`);
+  const release = pin.split('.').slice(0, 3).join('.');
+  const satisfied = versionSatisfies(sonar.version, release);
+  if (satisfied === null) return check('sonarqube cli', 'sonarqube CLI', STATUS.UNVERIFIED, `sonar ${sonar.version} cannot be compared with release ${release} from exact build pin ${pin}`);
+  if (!satisfied) return check('sonarqube cli', 'sonarqube CLI', STATUS.MISSING, `sonar ${sonar.version} does not match release ${release} from exact build pin ${pin}`);
+  return check('sonarqube cli', 'sonarqube CLI', STATUS.READY, `sonar ${sonar.version} at ${sonar.path} matches release ${release} from exact build pin ${pin}`);
 }
 
 function toolCheck(id, label, tool) {

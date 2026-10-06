@@ -11,15 +11,12 @@
 //   1. `pullRequest=<n>` on /api/project_analyses/search is silently ignored on
 //      this project, so the analysis list is fetched unfiltered and attributed
 //      locally by exact revision match.
-//   2. `sonar qg status --pull-request <n>` answers OK with an empty conditions
-//      array for a pull request that has never been analysed. A green gate must
-//      therefore never rest on the quality gate status: exit 0 requires an
-//      analysis whose `revision` equals CI_COMMIT_SHA, first, always.
+//   2. The gate is read by the verified analysis key. Scope is accepted only
+//      when SonarQube explicitly returns the expected pullRequest.
 //
-// Only two endpoints are read, and only because their response shapes are
-// confirmed: /api/project_analyses/search (`analyses[].revision`, a 40-hex
-// string) and /api/qualitygates/project_status (`projectStatus.status` and
-// `projectStatus.conditions[]`). No other endpoint and no other field is used.
+// Analysis history proves the revision; analysisId-bound quality gate status
+// proves the gate belongs to that analysis. The returned pullRequest proves MR
+// scope. Missing attribution is UNVERIFIED.
 //
 // The token is read from the documented headless environment variables, is sent
 // only as an `Authorization: Bearer` header (the documented SonarQube Cloud
@@ -85,8 +82,8 @@ export function analysesPath(projectKey = SONAR_PROJECT_KEY, pageSize = POLL.pag
   return `/project_analyses/search?project=${encodeURIComponent(projectKey)}&ps=${pageSize}`;
 }
 
-export function projectStatusPath(projectKey = SONAR_PROJECT_KEY) {
-  return `/qualitygates/project_status?projectKey=${encodeURIComponent(projectKey)}`;
+export function projectStatusPath(analysisId) {
+  return `/qualitygates/project_status?analysisId=${encodeURIComponent(analysisId)}`;
 }
 
 export { analysisLink };
@@ -150,13 +147,18 @@ function projectKeyLabel(pathname) {
 
 // Confirmed shape: { projectStatus: { status, conditions: [{ status, metricKey,
 // comparator, periodIndex, errorThreshold, actualValue }] } }.
-export function normalizeProjectStatus(payload) {
+export function normalizeProjectStatus(payload, expectedIid) {
   const projectStatus = payload?.projectStatus ?? null;
   const raw = typeof projectStatus?.status === 'string' ? projectStatus.status.toUpperCase() : null;
   const conditions = Array.isArray(projectStatus?.conditions) ? projectStatus.conditions : [];
+  const analysisId = typeof projectStatus?.analysisId === 'string' ? projectStatus.analysisId : null;
+  const pullRequest = projectStatus?.pullRequest == null ? null : String(projectStatus.pullRequest);
 
   return {
     status: raw === 'OK' ? 'OK' : raw === 'ERROR' ? 'ERROR' : raw,
+    analysisId,
+    pullRequest,
+    attributed: Boolean(pullRequest === String(expectedIid)),
     conditionCount: conditions.length,
     failing: conditions
       .filter((condition) => String(condition?.status ?? '').toUpperCase() === 'ERROR')
@@ -183,7 +185,7 @@ function describeNewestOnRecord(latestRecorded, recordedCount) {
 
 // Revision equality is the precondition of every outcome below, so a SonarQube
 // "OK" for a project with no analysis of this head can never reach exit 0.
-export function decideOutcome({ expectedRevision, matched, gate }) {
+export function decideOutcome({ expectedRevision, expectedIid, matched, gate }) {
   const reasons = [];
 
   if (!isCommitSha(expectedRevision)) {
@@ -205,6 +207,15 @@ export function decideOutcome({ expectedRevision, matched, gate }) {
       verdict: VERDICT.UNVERIFIED,
       revisionVerified: false,
       reasons: ['no recorded analysis has a revision equal to this pipeline head'],
+    };
+  }
+
+  if (!matched.key || gate.analysisId !== matched.key || !gate.attributed || gate.pullRequest !== String(expectedIid)) {
+    return {
+      exitCode: EXIT.UNVERIFIED,
+      verdict: VERDICT.UNVERIFIED,
+      revisionVerified: true,
+      reasons: ['the matching revision exists, but quality gate analysis ID and merge request scope could not both be verified'],
     };
   }
 
@@ -230,8 +241,7 @@ export function collectWarnings({ gate, revisionVerified }) {
   }
   if (revisionVerified) {
     warnings.push(
-      'the quality gate status is project level; the confirmed read-only endpoints do not expose ' +
-      'a per-merge-request gate, so revision equality is what makes it attributable to this head',
+      'quality gate is tied to the exact analysis ID and intended merge request',
     );
   }
   return warnings;
@@ -501,7 +511,14 @@ export async function runGate(options = {}) {
   report.analysis.date = waitResult.matched.date ?? null;
   report.analysis.key = waitResult.matched.key ?? null;
 
-  const gateRead = await readJson(projectStatusPath(projectKey), {
+  if (!waitResult.matched.key) {
+    report.exitCode = EXIT.UNVERIFIED;
+    report.reasons = ['the matching analysis has no analysis ID, so its quality gate cannot be attributed'];
+    report.output = redact(formatReport(report), secrets);
+    return report;
+  }
+
+  const gateRead = await readJson(projectStatusPath(waitResult.matched.key), {
     fetchImpl,
     token: credential.token,
     timeoutMs: requestTimeoutMs,
@@ -522,10 +539,10 @@ export async function runGate(options = {}) {
     return report;
   }
 
-  const gate = normalizeProjectStatus(gateRead.payload);
+  const gate = normalizeProjectStatus(gateRead.payload, mergeRequestIid);
   report.qualityGate = gate;
 
-  const decision = decideOutcome({ expectedRevision: expectedRevision.toLowerCase(), matched: waitResult.matched, gate });
+  const decision = decideOutcome({ expectedRevision: expectedRevision.toLowerCase(), expectedIid: mergeRequestIid, matched: waitResult.matched, gate });
   report.verdict = decision.verdict;
   report.exitCode = decision.exitCode;
   report.reasons = decision.reasons;

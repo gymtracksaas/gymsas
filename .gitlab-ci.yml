@@ -72,6 +72,9 @@ validate_sonar:
   timeout: 12m
   interruptible: true
   allow_failure: false
+  # Define SONARQUBE_CLI_TOKEN as a masked, protected CI/CD variable with read-only
+  # project access. MR pipelines from unprotected refs cannot receive protected
+  # variables; the gate fails UNVERIFIED until the project trust policy permits it.
   script:
     - node scripts/ci/sonar-gate.mjs
   rules:

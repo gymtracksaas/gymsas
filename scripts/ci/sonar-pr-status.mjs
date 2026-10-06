@@ -3,8 +3,8 @@
 //
 // `pnpm sonar:pr <iid> [--json]`
 //
-// This script NEVER writes to SonarQube. It only reads analyses, the quality
-// gate and new-code issues, and it never accepts a token on the command line:
+// This script NEVER writes to SonarQube. It reads analyses, the quality gate
+// and project-context issues/measures, and never accepts a token on the command line:
 // credentials reach the CLI through the documented headless environment
 // variables only.
 //
@@ -343,9 +343,12 @@ export function normalizeQualityGate(payload, iid) {
   const gate = payload?.qualityGate ?? null;
   const status = typeof gate?.status === 'string' ? gate.status.toUpperCase() : null;
   const conditions = Array.isArray(gate?.conditions) ? gate.conditions : [];
+  const pullRequest = gate?.pullRequest == null ? null : String(gate.pullRequest);
   return {
     status: status === 'OK' ? 'OK' : status === 'ERROR' ? 'ERROR' : status,
-    reportedFor: gate?.pullRequest != null ? `pullRequest ${gate.pullRequest}` : `pullRequest ${iid}`,
+    pullRequest,
+    attributed: pullRequest === String(iid),
+    reportedFor: pullRequest != null ? `pullRequest ${pullRequest}` : 'project context (SonarQube omitted pullRequest)',
     conditionCount: conditions.length,
     failing: conditions
       .filter((condition) => String(condition?.status ?? '').toUpperCase() === 'ERROR')
@@ -402,6 +405,13 @@ export function analysisLink(projectKey) {
 export function decideOutcome({ expectedHead, selection, gate }) {
   const reasons = [];
 
+  if (expectedHead?.authoritative !== true) {
+    reasons.push(expectedHead?.note
+      ? `expected head is provisional: ${expectedHead.note}`
+      : 'expected head is not an authoritative live GitLab merge request head');
+    return { exitCode: 2, revisionVerified: false, verdict: UNVERIFIED, reasons };
+  }
+
   if (!isCommitSha(expectedHead?.sha)) {
     reasons.push(expectedHead?.note ? `expected head ${UNVERIFIED}: ${expectedHead.note}` : `expected head ${UNVERIFIED}`);
     return { exitCode: 2, revisionVerified: false, verdict: UNVERIFIED, reasons };
@@ -413,6 +423,11 @@ export function decideOutcome({ expectedHead, selection, gate }) {
   }
 
   reasons.push(`analyzed revision ${selection.matched.revision.slice(0, 12)} matches the expected merge request head`);
+
+  if (gate.attributed !== true || gate.pullRequest == null) {
+    reasons.push('quality gate is project context because SonarQube did not confirm the merge request scope');
+    return { exitCode: 2, revisionVerified: true, verdict: UNVERIFIED, reasons };
+  }
 
   if (gate.status === 'OK') return { exitCode: 0, revisionVerified: true, verdict: 'PASS', reasons };
   if (gate.status === 'ERROR') {
@@ -443,7 +458,7 @@ export function collectWarnings({ selection, gate, gateAttributed }) {
 }
 
 export function buildReport({ iid, credential, expectedHead, selection, gate, findings, duplicationPercent }) {
-  const gateAttributed = Boolean(selection.matched);
+  const gateAttributed = Boolean(selection.matched && gate.attributed === true);
   const decision = decideOutcome({ expectedHead, selection, gate });
   const warnings = collectWarnings({ selection, gate, gateAttributed });
 
@@ -461,13 +476,14 @@ export function buildReport({ iid, credential, expectedHead, selection, gate, fi
     revisionVerified: decision.revisionVerified,
     qualityGate: {
       status: gate.status ?? UNVERIFIED,
+      pullRequest: gate.pullRequest,
       attributedToMergeRequestHead: gateAttributed,
       failingConditions: gate.failing,
     },
     newCodeFindings: {
       // Without an attributed analysis an empty list means "nothing analysed",
       // never "nothing found".
-      status: gateAttributed ? 'REPORTED' : UNVERIFIED,
+      status: gateAttributed ? 'REPORTED' : selection.matched ? 'PROJECT_CONTEXT' : UNVERIFIED,
       total: findings.length,
       items: findings,
     },
@@ -475,7 +491,7 @@ export function buildReport({ iid, credential, expectedHead, selection, gate, fi
     // merge request when an analysis of its head exists.
     newCodeDuplication: {
       percent: duplicationPercent,
-      status: gateAttributed ? 'REPORTED' : UNVERIFIED,
+      status: gateAttributed ? 'REPORTED' : selection.matched ? 'PROJECT_CONTEXT' : UNVERIFIED,
     },
     analysisLink: analysisLink(SONAR_PROJECT_KEY),
     verdict: decision.verdict,
