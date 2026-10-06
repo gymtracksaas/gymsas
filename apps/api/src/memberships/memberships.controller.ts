@@ -39,18 +39,29 @@ export class MembershipsController {
     private readonly writes: MembershipsWriteService,
   ) {}
 
+  private organizationId(rawOrganizationId: unknown): string {
+    return organizationHeader(rawOrganizationId);
+  }
+
+  private membershipId(rawMembershipId: unknown): string {
+    return uuid(rawMembershipId);
+  }
+
+  private listQuery(request: Request): MembershipQuery {
+    return membershipQuery(rawCustomerQuery(request.originalUrl));
+  }
+
   @Get()
   list(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') rawOrganizationId: unknown,
     @Req() request: Request,
   ) {
-    const organizationId = organizationHeader(rawOrganizationId);
-    const query: MembershipQuery = membershipQuery(
-      rawCustomerQuery(request.originalUrl),
+    return this.reads.list(
+      user,
+      this.organizationId(rawOrganizationId),
+      this.listQuery(request),
     );
-
-    return this.reads.list(user, organizationId, query);
   }
 
   @Get(':membershipId')
@@ -59,10 +70,11 @@ export class MembershipsController {
     @Headers('x-organization-id') rawOrganizationId: unknown,
     @Param('membershipId') rawMembershipId: unknown,
   ) {
-    const organizationId = organizationHeader(rawOrganizationId);
-    const membershipId = uuid(rawMembershipId);
-
-    return this.reads.get(user, organizationId, membershipId);
+    return this.reads.get(
+      user,
+      this.organizationId(rawOrganizationId),
+      this.membershipId(rawMembershipId),
+    );
   }
 
   @Post()
@@ -72,10 +84,12 @@ export class MembershipsController {
     @Headers('x-organization-id') rawOrganizationId: unknown,
     @Body() body: unknown,
   ) {
-    const organizationId = organizationHeader(rawOrganizationId);
     const input: CreateMembership = createMembership(body);
-
-    return this.writes.create(user, organizationId, input);
+    return this.writes.create(
+      user,
+      this.organizationId(rawOrganizationId),
+      input,
+    );
   }
 
   @Patch(':membershipId')
@@ -86,10 +100,12 @@ export class MembershipsController {
     @Param('membershipId') rawMembershipId: unknown,
     @Body() body: unknown,
   ) {
-    const organizationId = organizationHeader(rawOrganizationId);
-    const membershipId = uuid(rawMembershipId);
     const input: PatchMembership = patchMembership(body);
-
-    return this.writes.patch(user, organizationId, membershipId, input);
+    return this.writes.patch(
+      user,
+      this.organizationId(rawOrganizationId),
+      this.membershipId(rawMembershipId),
+      input,
+    );
   }
 }
