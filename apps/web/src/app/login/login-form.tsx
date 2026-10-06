@@ -7,46 +7,35 @@ import { useRouter } from "next/navigation";
 import { FORM_SUBMIT_CLASS } from "@/components/actions";
 import { StatusMessage } from "@/components/status";
 import { TextField } from "@/components/text-field";
-import { AUTH_ENTRY_PATH } from "@/lib/auth/auth-flow";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
+import { AUTH_ENTRY_PATH } from "@/lib/auth/auth-flow";
 import { errorMessageFor, fieldsFor, submitLabel } from "@/lib/ui/auth";
 
 /**
  * Sign-in form.
  *
- * Authentication is performed by Supabase in the browser.
+ * The authentication behaviour stays intentionally small:
+ * authenticate with Supabase, then converge on `/start`, which owns the
+ * post-login workspace decision.
  *
- * On success, the user is sent to the canonical `/start` route.
- * `/start` is responsible for deciding which workspace the account can open.
- *
- * Important:
- * Do not call router.refresh() after router.replace().
- *
- * Navigating to `/start` already causes Next.js to request the new Server
- * Component tree. Calling refresh immediately afterwards would trigger another
- * server render and duplicate expensive authentication/context requests.
+ * Navigation itself already causes `/start` to render with the new session,
+ * so an additional router.refresh() would duplicate that server work.
  */
 export default function LoginForm() {
   const router = useRouter();
-
   const fields = fieldsFor("login");
 
   const [values, setValues] = useState<Record<string, string>>({
     email: "",
     password: "",
   });
-
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
-  async function handleSubmit(
-    event: FormEvent<HTMLFormElement>,
-  ) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (pending) {
-      return;
-    }
+    if (pending) return;
 
     setError(null);
     setPending(true);
@@ -66,15 +55,6 @@ export default function LoginForm() {
         return;
       }
 
-      /*
-       * Replace instead of push:
-       *
-       * - navigation to `/start` already performs the required server render;
-       * - no router.refresh() is needed;
-       * - `/login` does not remain as an unnecessary history entry;
-       * - prevents the duplicated `/start?_rsc=...` request previously seen
-       *   during login.
-       */
       router.replace(AUTH_ENTRY_PATH);
     } catch {
       setError(errorMessageFor("login"));
@@ -83,16 +63,9 @@ export default function LoginForm() {
   }
 
   return (
-    <form
-      className="space-y-5"
-      onSubmit={handleSubmit}
-    >
+    <form className="space-y-5" onSubmit={handleSubmit}>
       {error ? (
-        <StatusMessage
-          id="login-error"
-          label="Sign-in failed"
-          tone="critical"
-        >
+        <StatusMessage id="login-error" label="Sign-in failed" tone="critical">
           {error}
         </StatusMessage>
       ) : null}
@@ -101,11 +74,7 @@ export default function LoginForm() {
         <TextField
           key={field.id}
           autoComplete={field.autoComplete}
-          describedBy={
-            error
-              ? "login-error"
-              : undefined
-          }
+          describedBy={error ? "login-error" : undefined}
           disabled={pending}
           hint={field.hint}
           id={field.id}
@@ -136,8 +105,8 @@ export default function LoginForm() {
       </button>
 
       <p aria-live="polite" className="sr-only" role="status">
-  {pending ? submitLabel("login", true) : ""}
-</p>
+        {pending ? submitLabel("login", true) : ""}
+      </p>
     </form>
   );
 }
