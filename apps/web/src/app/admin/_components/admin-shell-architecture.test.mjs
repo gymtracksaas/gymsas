@@ -19,7 +19,13 @@ import { fileURLToPath } from "node:url";
 
 const COMPONENTS_DIR = dirname(fileURLToPath(import.meta.url));
 const ADMIN_DIR = resolve(COMPONENTS_DIR, "..");
+function normalizePath(path) {
+  return path.replaceAll("\\", "/");
+}
 
+function relativePath(from, to) {
+  return normalizePath(relative(from, to));
+}
 function walk(dir) {
   const out = [];
   for (const entry of readdirSync(dir)) {
@@ -85,7 +91,7 @@ test("no file under /admin other than the layout decides access", () => {
     assert.equal(
       /getMeContext|decideAdminAccess/.test(source),
       false,
-      `${relative(ADMIN_DIR, path)} must not decide access; the layout owns it`,
+      `${relativePath(ADMIN_DIR, path)} must not decide access; the layout owns it`,
     );
   }
 });
@@ -184,7 +190,7 @@ test("every shell control keeps a visible focus ring", () => {
     assert.match(
       read(path),
       /focus-visible:outline-/,
-      `${relative(COMPONENTS_DIR, path)} must keep a focus-visible style`,
+      `${relativePath(COMPONENTS_DIR, path)} must keep a focus-visible style`,
     );
   }
 });
@@ -327,7 +333,9 @@ test("only the shell owns the main landmark and the page container", () => {
   // One `<main>` per rendered state (workspace, unavailable), both in the shell.
   // A page that added its own would nest two main landmarks and give a screen
   // reader two skip targets for one region.
-  const pages = ADMIN_FILES.filter((path) => /(?:^|\/)page\.tsx$/.test(path));
+  const pages = ADMIN_FILES.filter((path) =>
+  /(?:^|\/)page\.tsx$/.test(normalizePath(path)),
+);
   assert.ok(pages.length >= 4, `expected the Admin routes, found ${pages.length}`);
   for (const path of pages) {
     const source = read(path);
@@ -477,7 +485,9 @@ test("every Admin page title is relative, so the layout template always applies"
   assert.match(layout, /template: "%s · Platform Admin"/);
   assert.match(layout, /default: "Platform Admin · Gymtrack"/);
 
-  const pageFiles = ADMIN_FILES.filter((path) => /(?:^|\/)page\.tsx$/.test(path));
+  const pageFiles = ADMIN_FILES.filter((path) =>
+  /(?:^|\/)page\.tsx$/.test(normalizePath(path)),
+);
   assert.ok(pageFiles.length >= 4, `expected the Admin routes, found ${pageFiles.length}`);
   for (const path of pageFiles) {
     const rel = relative(ADMIN_DIR, path);
@@ -560,13 +570,27 @@ test("the badge is a segment primitive, not two per-route copies", () => {
 });
 
 test("the shell components are private to the admin segment, not routes", () => {
-  assert.match(COMPONENTS_DIR.split("/").pop(), /^_/, "a private folder keeps these off the router");
+  const componentFolderName =
+    normalizePath(COMPONENTS_DIR).split("/").pop();
+
+  assert.match(
+    componentFolderName,
+    /^_/,
+    "a private folder keeps these off the router",
+  );
+
   assert.ok(COMPONENT_FILES.length > 0);
+
   for (const path of COMPONENT_FILES) {
+    const rel = relativePath(
+      COMPONENTS_DIR,
+      path,
+    );
+
     assert.equal(
-      /(page|route|loading|error|not-found)\.tsx?$/.test(relative(COMPONENTS_DIR, path)),
+      /(page|route|loading|error|not-found)\.tsx?$/.test(rel),
       false,
-      `${relative(COMPONENTS_DIR, path)} must not become a route`,
+      `${rel} must not become a route`,
     );
   }
 });
