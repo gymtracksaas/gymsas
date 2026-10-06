@@ -44,7 +44,8 @@ const {
   businessConflict: businessConflictBody,
 } = customerHttpErrors;
 
-const api = customerApiClient(app, atlas);
+const api = (token = 'owner', organizationId = atlas) =>
+  customerApiClient(app, atlas)(token, organizationId);
 
 
 type MembershipBody = {
