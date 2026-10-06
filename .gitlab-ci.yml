@@ -5,7 +5,7 @@ stages: [verify, migrate, deploy]
 check_approval:
   stage: verify
   image: alpine:3.20
-  needs: [validate_application, validate_database, validate_sonar]
+  needs: [validate_application, validate_database]
   before_script:
     - apk add --no-cache curl jq
   script:
@@ -65,20 +65,6 @@ validate_application:
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '($CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "pipeline") && ($CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "develop")'
-
-validate_sonar:
-  stage: verify
-  image: node:24.18.0-bookworm
-  timeout: 12m
-  interruptible: true
-  allow_failure: false
-  # Define SONARQUBE_CLI_TOKEN as a masked, protected CI/CD variable with read-only
-  # project access. MR pipelines from unprotected refs cannot receive protected
-  # variables; the gate fails UNVERIFIED until the project trust policy permits it.
-  script:
-    - node scripts/ci/sonar-gate.mjs
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
 
 migrate_dev:
   stage: migrate

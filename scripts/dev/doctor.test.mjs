@@ -15,7 +15,6 @@ function baseDeps(overrides = {}) {
       pnpmPin: '11.15.0',
       nvmrc: '24.18.0',
       supabaseCliPin: '2.118.0',
-      sonarqubeCliPin: '1.9.0.15656',
     },
     runtime: {
       node: { present: true, version: 'v24.18.0' },
@@ -34,10 +33,11 @@ function baseDeps(overrides = {}) {
       supabaseWrapper: true,
       migrationRunner: true,
       deliveryCoordinator: true,
+      sonarDiagnosticScript: true,
+      sonarCredentialFile: false,
     },
     localEnvFiles: [{ name: '.env', present: false }],
     credentials: {},
-    sonarCli: { path: '/home/dev/.local/share/sonarqube-cli/bin/sonar', executable: true, version: '1.9.0' },
     config: {
       sibling: { path: '/workspace/gymsas-config', present: true },
       ageIdentity: { present: true, source: '~/.config/sops/age/keys.txt' },
@@ -71,7 +71,7 @@ test('a complete environment reports every capability and core passes', () => {
 test('optional tool gaps never flip application development', () => {
   const scenarios = {
     'postgres absent': { postgres: { ...baseDeps().postgres, exists: false, binaries: { initdb: false, pg_ctl: false, psql: false } } },
-    'sonar cli absent': { sonarCli: { path: '/home/dev/.local/share/sonarqube-cli/bin/sonar', executable: false, version: null } },
+    'sonar access absent': { files: { ...baseDeps().files, sonarCredentialFile: false }, credentials: {} },
     'sops and age absent': { tools: { ...baseDeps().tools, sops: absent, age: absent } },
     'config sibling absent': { config: { sibling: { path: '/workspace/gymsas-config', present: false }, ageIdentity: { present: false, source: 'SOPS_AGE_KEY_FILE' } } },
     'api dependencies absent': { files: { ...baseDeps().files, apiNodeModules: false } },
@@ -92,7 +92,7 @@ test('optional gaps are still reported honestly in their own capability', () => 
   const noSops = buildReport(baseDeps({ tools: { ...baseDeps().tools, sops: absent, age: absent } }));
   assert.equal(statusOf(noSops, 'configEditing'), STATUS.MISSING);
 
-  const noSonar = buildReport(baseDeps({ sonarCli: { path: '/home/dev/sonar', executable: false, version: null } }));
+  const noSonar = buildReport(baseDeps({ files: { ...baseDeps().files, sonarCredentialFile: false }, credentials: {} }));
   assert.equal(statusOf(noSonar, 'sonarDiagnostics'), STATUS.MISSING);
 
   const noGitlabToken = buildReport(baseDeps());
@@ -160,19 +160,13 @@ test('missing PostgreSQL binaries are missing, not silently ok', () => {
   assert.match(detailOf(partial, 'isolatedDatabaseTests', 'postgres binaries').detail, /pg_ctl/);
 });
 
-test('an absent SonarQube pin is unverified rather than an invented version', () => {
-  const report = buildReport(baseDeps({ requirements: { ...baseDeps().requirements, sonarqubeCliPin: null } }));
-  assert.equal(detailOf(report, 'sonarDiagnostics', 'sonarqube pin').status, STATUS.UNVERIFIED);
-  assert.equal(detailOf(report, 'sonarDiagnostics', 'sonarqube cli').status, STATUS.UNVERIFIED);
-  assert.match(detailOf(report, 'sonarDiagnostics', 'sonarqube cli').detail, /no pin to compare against/);
-  assert.equal(report.requirements.sonarqubeCliPin, null);
-  assert.ok(!JSON.stringify(report).includes('sonarqubeCliPin":"'));
-});
-
-test('a SonarQube CLI that disagrees with the pin is missing', () => {
-  const report = buildReport(baseDeps({ sonarCli: { path: '/home/dev/sonar', executable: true, version: '1.2.3' } }));
+test('Sonar diagnostics need the repo command and network access, never a CLI', () => {
+  const report = buildReport(baseDeps({ files: { ...baseDeps().files, sonarCredentialFile: false }, credentials: {} }));
   assert.equal(statusOf(report, 'sonarDiagnostics'), STATUS.MISSING);
-  assert.match(detailOf(report, 'sonarDiagnostics', 'sonarqube cli').detail, /does not match release 1\.9\.0 from exact build pin 1\.9\.0\.15656/);
+  assert.match(detailOf(report, 'sonarDiagnostics', 'sonar repo command').detail, /Node fetch/);
+  assert.match(detailOf(report, 'sonarDiagnostics', 'sonar repo command').detail, /no Sonar CLI/);
+  assert.match(detailOf(report, 'sonarDiagnostics', 'sonarqube credential').detail, /ignored Sonar credential file/);
+  assert.equal(statusOf(report, 'applicationDevelopment'), STATUS.READY);
 });
 
 test('a migration credential never authorizes a DEV schema write', () => {
@@ -204,10 +198,11 @@ test('an absent Supabase CLI pin is missing, not assumed', () => {
 });
 
 test('credential presence alone never reaches READY for sonar or gitlab review', () => {
-  const sonar = buildReport(baseDeps({ credentials: { SONARQUBE_CLI_TOKEN: 'sqp_2f0a', SONARQUBE_CLI_ORG: 'trackgym101' } }));
+  const sonar = buildReport(baseDeps({ files: { ...baseDeps().files, sonarCredentialFile: false }, credentials: { SONARQUBE_CLI_TOKEN: 'sqp_2f0a', SONARQUBE_CLI_ORG: 'trackgym101' } }));
   assert.equal(detailOf(sonar, 'sonarDiagnostics', 'sonarqube credential').status, STATUS.UNVERIFIED);
   assert.equal(statusOf(sonar, 'sonarDiagnostics'), STATUS.UNVERIFIED);
   assert.match(detailOf(sonar, 'sonarDiagnostics', 'sonarqube credential').detail, /SONARQUBE_CLI_TOKEN/);
+  assert.match(detailOf(sonar, 'sonarDiagnostics', 'sonar repo command').detail, /no Sonar CLI/);
 
   const legacy = buildReport(baseDeps({ credentials: { SONARQUBE_TOKEN: 'sqp_legacy', SONARQUBE_ORG: 'trackgym101' } }));
   assert.match(detailOf(legacy, 'sonarDiagnostics', 'sonarqube credential').detail, /SONARQUBE_TOKEN/);
@@ -322,6 +317,6 @@ test('the collectDeps path reports this repository without depending on runner s
   assert.equal(parsed.requirements.supabaseCliPin, '2.118.0');
   assert.match(parsed.requirements.nodeEngine, /^24\.18/);
   assert.match(parsed.requirements.pnpmPin, /^11\./);
-  assert.equal(typeof parsed.requirements.sonarqubeCliPin === 'string' || parsed.requirements.sonarqubeCliPin === null, true);
+  assert.equal(Object.hasOwn(parsed.requirements, 'sonarqubeCliPin'), false);
   for (const file of parsed.localEnvFiles) assert.deepEqual(Object.keys(file).sort(), ['name', 'present']);
 });

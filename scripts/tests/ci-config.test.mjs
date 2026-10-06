@@ -33,26 +33,18 @@ test('MR approval job rejects approvals that predate the current head commit', (
   assert.match(pipeline, /must postdate the current MR head commit/);
 });
 
-test('MR approval job requires all verify jobs including validate_sonar', () => {
-  assert.match(pipeline, /needs:\s*\[validate_application,\s*validate_database,\s*validate_sonar\]/);
+test('MR approval job depends on application and database validation, not Sonar diagnostics', () => {
+  assert.match(pipeline, /needs:\s*\[validate_application,\s*validate_database\]/);
+  assert.doesNotMatch(pipeline, /validate_sonar|sonar-gate/);
 });
 
-test('validate_sonar is MR-only, fail-closed, has no package install or delivery secrets', () => {
-  const mrJobs = pipeline.slice(pipeline.indexOf('check_approval:'), pipeline.indexOf('migrate_dev:'));
-  assert.match(mrJobs, /validate_sonar:/);
-  assert.match(mrJobs, /stage:\s*verify/);
-  assert.match(mrJobs, /image:\s*node:24\.18\.0-bookworm/);
-  assert.match(mrJobs, /timeout:\s*12m/);
-  assert.match(mrJobs, /interruptible:\s*true/);
-  assert.match(mrJobs, /allow_failure:\s*false/);
-  assert.match(mrJobs, /script:\s*\n\s*-\s*node scripts\/ci\/sonar-gate\.mjs/);
-  assert.match(mrJobs, /rules:\s*\n\s*-\s*if:\s*'\$CI_PIPELINE_SOURCE == "merge_request_event"'/);
-  assert.doesNotMatch(mrJobs, /validate_sonar:[\s\S]*?(?:pnpm install|SOPS_AGE_KEY|VERCEL_TOKEN|MIGRATION_DATABASE_URL)/);
-});
-
-test('delivery jobs never depend on MR-only validate_sonar', () => {
+test('delivery jobs and credential separation remain configured', () => {
+  assert.match(pipeline, /migrate_dev:/);
+  assert.match(pipeline, /deliver_dev:/);
+  assert.match(pipeline, /prepare_prod:/);
+  assert.match(pipeline, /deliver_prod:/);
   const deliveryJobs = pipeline.slice(pipeline.indexOf('.delivery:'));
-  assert.doesNotMatch(deliveryJobs, /validate_sonar/);
+  assert.doesNotMatch(deliveryJobs, /SONARQUBE/);
 });
 
 test('MR jobs contain no config decryption or production deployment credentials', () => {

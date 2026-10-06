@@ -84,9 +84,9 @@ const NOTES = Object.freeze({
     [STATUS.READY]: 'read-only tooling is present; token scope and API reachability stay unverified because the doctor never connects',
   },
   sonarDiagnostics: {
-    [STATUS.MISSING]: 'the SonarQube CLI, its pin or its credential is absent',
-    [STATUS.UNVERIFIED]: 'the CLI exists but the version pin, credential or project access could not be verified',
-    [STATUS.READY]: 'CLI and pin agree; project access stays unverified because the doctor never contacts SonarQube',
+    [STATUS.MISSING]: 'the repo diagnostic command, network access or credentials are unavailable; ordinary app development remains available',
+    [STATUS.UNVERIFIED]: 'the repo diagnostic command is available; network access, authentication and analysis freshness are checked only when it runs',
+    [STATUS.READY]: 'the repo diagnostic command is available; network access, authentication and analysis freshness still need live verification',
   },
   configEditing: {
     [STATUS.MISSING]: 'sops, age, an age identity or the sibling gymsas-config checkout is absent',
@@ -278,18 +278,16 @@ function gitlabReview(deps, credentials) {
 }
 
 function sonarDiagnostics(deps, credentials) {
-  const tokenVariable = credentials.SONARQUBE_CLI_TOKEN
-    ? 'SONARQUBE_CLI_TOKEN'
-    : credentials.SONARQUBE_TOKEN ? 'SONARQUBE_TOKEN' : null;
-  const organizationVariable = credentials.SONARQUBE_CLI_ORG
-    ? 'SONARQUBE_CLI_ORG'
-    : credentials.SONARQUBE_ORG ? 'SONARQUBE_ORG' : null;
+  const tokenVariable = credentials.SONARQUBE_CLI_TOKEN ? 'SONARQUBE_CLI_TOKEN'
+    : credentials.SONARQUBE_TOKEN ? 'SONARQUBE_TOKEN'
+      : deps.files.sonarCredentialFile ? '.config/sonar/sonarqube.env' : null;
   const checks = [
-    pinCheck('sonarqube pin', 'sonarqube CLI pin', deps.requirements.sonarqubeCliPin, /^\d+\.\d+\.\d+\.\d+$/, STATUS.UNVERIFIED),
-    sonarCliCheck(deps),
+    deps.files.sonarDiagnosticScript
+      ? check('sonar repo command', 'repo Sonar diagnostic', STATUS.READY, 'run pnpm sonar:pr <iid>; it uses Node fetch and needs network access; no Sonar CLI is required')
+      : check('sonar repo command', 'repo Sonar diagnostic', STATUS.MISSING, 'the repo command is unavailable; ordinary application development remains available'),
     tokenVariable
-      ? check('sonarqube credential', 'sonarqube credential', STATUS.UNVERIFIED, `credential supplied by ${tokenVariable} (value never shown), ${organizationVariable ? `organisation from ${organizationVariable}` : 'no organisation variable set'}; project access unverified because the doctor never contacts SonarQube`)
-      : check('sonarqube credential', 'sonarqube credential', STATUS.MISSING, 'neither SONARQUBE_CLI_TOKEN nor the legacy SONARQUBE_TOKEN is set'),
+      ? check('sonarqube credential', 'sonarqube credential', STATUS.UNVERIFIED, `credential available from ${tokenVariable} (value never shown); authentication and analysis freshness are unverified until pnpm sonar:pr <iid> runs`)
+      : check('sonarqube credential', 'sonarqube credential', STATUS.MISSING, 'no SONARQUBE_CLI_TOKEN / SONARQUBE_TOKEN credential is present in the process environment or ignored Sonar credential file'),
   ];
   return capability(worstStatus(checks), checks, 'sonarDiagnostics');
 }
@@ -370,19 +368,6 @@ function tempDirectoryCheck(deps) {
   if (!location.present) return check('temp directory', 'temp directory', STATUS.MISSING, `${location.path} is unusable; scripts/db/test-isolated.sh creates its cluster with mktemp -d`);
   if (!location.writable) return check('temp directory', 'temp directory', STATUS.UNVERIFIED, `${location.path} is not writable; the isolated cluster cannot be created`);
   return check('temp directory', 'temp directory', STATUS.READY, `${location.path} is readable and writable (access checks only, no file created)`);
-}
-
-function sonarCliCheck(deps) {
-  const sonar = deps.sonarCli;
-  const pin = deps.requirements.sonarqubeCliPin;
-  if (!sonar.executable) return check('sonarqube cli', 'sonarqube CLI', STATUS.MISSING, `${sonar.path} is not executable; the official installer places the CLI here`);
-  if (!sonar.version) return check('sonarqube cli', 'sonarqube CLI', STATUS.UNVERIFIED, `${sonar.path} did not report a version`);
-  if (!pin) return check('sonarqube cli', 'sonarqube CLI', STATUS.UNVERIFIED, `sonar ${sonar.version} at ${sonar.path}; no pin to compare against`);
-  const release = pin.split('.').slice(0, 3).join('.');
-  const satisfied = versionSatisfies(sonar.version, release);
-  if (satisfied === null) return check('sonarqube cli', 'sonarqube CLI', STATUS.UNVERIFIED, `sonar ${sonar.version} cannot be compared with release ${release} from exact build pin ${pin}`);
-  if (!satisfied) return check('sonarqube cli', 'sonarqube CLI', STATUS.MISSING, `sonar ${sonar.version} does not match release ${release} from exact build pin ${pin}`);
-  return check('sonarqube cli', 'sonarqube CLI', STATUS.READY, `sonar ${sonar.version} at ${sonar.path} matches release ${release} from exact build pin ${pin}`);
 }
 
 function toolCheck(id, label, tool) {
@@ -470,7 +455,6 @@ function collectDeps() {
       pnpmPin: pinnedPnpm(manifest),
       nvmrc: readPin(join(repoRoot, '.nvmrc')),
       supabaseCliPin: readPin(join(repoRoot, '.supabase-cli-version')),
-      sonarqubeCliPin: readPin(join(repoRoot, '.sonarqube-cli-version')),
     },
     runtime: {
       node: { present: true, version: process.version },
@@ -490,8 +474,10 @@ function collectDeps() {
     paths: { tmpDir: probeDirectory(tmpdir()) },
     files: probeFiles(repoRoot),
     localEnvFiles: ['.env', '.env.local', '.env.development.local'].map(name => ({ name, present: isFile(join(repoRoot, name)) })),
-    credentials: Object.fromEntries(CREDENTIAL_NAMES.map(name => [name, env[name] ?? null])),
-    sonarCli: probeSonarCli(),
+    credentials: {
+      ...Object.fromEntries(CREDENTIAL_NAMES.map(name => [name, env[name] ?? null])),
+      ...(hasSonarCredential(join(repoRoot, '.config/sonar/sonarqube.env')) ? { SONARQUBE_CLI_TOKEN: 'present' } : {}),
+    },
     config: probeConfig(repoRoot, env),
   };
 }
@@ -631,13 +617,6 @@ function probePostgres(env) {
   };
 }
 
-function probeSonarCli() {
-  const path = join(homedir(), '.local/share/sonarqube-cli/bin/sonar');
-  if (!isExecutable(path)) return { path, executable: false, version: null };
-  const result = spawnSync(path, ['--version'], { encoding: 'utf8', timeout: 20000 });
-  return { path, executable: true, version: extractVersion(firstLine(`${result.stdout ?? ''}${result.stderr ?? ''}`)) };
-}
-
 function probeConfig(repoRoot, env) {
   const keyFile = typeof env.SOPS_AGE_KEY_FILE === 'string' && env.SOPS_AGE_KEY_FILE.trim() !== '' ? env.SOPS_AGE_KEY_FILE.trim() : null;
   const source = env.SOPS_AGE_KEY
@@ -659,7 +638,15 @@ function probeFiles(repoRoot) {
     supabaseWrapper: isExecutable(join(repoRoot, 'scripts/db/supabase.sh')),
     migrationRunner: isFile(join(repoRoot, 'scripts/db/run-cli.mjs')),
     deliveryCoordinator: isFile(join(repoRoot, 'scripts/delivery/coordinator.mjs')),
+    sonarDiagnosticScript: isFile(join(repoRoot, 'scripts/ci/sonar-pr-status.mjs')),
+    sonarCredentialFile: hasSonarCredential(join(repoRoot, '.config/sonar/sonarqube.env')),
   };
+}
+
+function hasSonarCredential(path) {
+  try {
+    return readFileSync(path, 'utf8').split(/\r?\n/).some(line => /^\s*(?:export\s+)?(?:SONARQUBE_CLI_TOKEN|SONARQUBE_TOKEN)\s*=\s*\S/.test(line));
+  } catch { return false; }
 }
 
 function firstLine(text) {

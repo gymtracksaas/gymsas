@@ -13,6 +13,8 @@ Choose checks for the changed boundary. Run the repository's actual scripts, rec
 
 `pnpm check` covers web/API/delivery checks; `pnpm test:database` is separate. Mocks can check routing and response mapping but cannot establish database policy safety. CI's PostgreSQL instance is isolated, not hosted DEV/PROD proof. Use synthetic fixtures; never weaken an assertion or security grant to make a gate green. Keep a pre-existing failure distinct from a regression introduced by your diff. Add tests for a concrete bug, not a prose change that mirrors its own wording.
 
+For Sonar review, run `pnpm sonar:pr <iid>` locally, inspect MR issues and address relevant findings. After fixes, verify fresh analysis when available; report unavailable, stale or unverified scope honestly. Sonar is not a CI gate. Application/database CI and independent current-head approval remain required. See [local Sonar review](sonar-review.md).
+
 Reproduce with the exact branch/commit, selected environment, request ID, relevant role and minimal safe inputs. Form one hypothesis, inspect the nearest boundary, change the root cause, rerun the smallest relevant check, then broaden only if evidence requires it. Report what remains unverified.
 
 ## Manual branch testing on shared DEV
