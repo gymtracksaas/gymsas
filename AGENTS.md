@@ -19,6 +19,8 @@ Gymtrack helps gym operators manage organizations, sites and member relationship
 | Environment value or target | [`gymsas-config`](https://gitlab.com/trackgym101/gymsas-config) | Variable declaration, application consumer and delivery mode |
 | CI or delivery behavior | `.gitlab-ci.yml`, [delivery runbook](docs/simple-delivery.md) | Config CI/scripts and target evidence |
 
+CircleCI application/database workflows are a validation pilot only. GitLab retains required validation, independent approval and protected delivery until exact-head hosted reporting and merge enforcement are proven; see [Git/CI shipping](docs/agents/git-ci-shipping.md).
+
 Before schema-dependent API or frontend work, read the linked Linear issue, dependencies and active blockers. Shared Supabase DEV migration ownership, application evidence and pending unmerged SQL are recorded in Linear and the MR; follow [migration runbook](docs/database-migrations.md). Final-head review and delivery evidence follow [Git/CI](docs/agents/git-ci-shipping.md) and [delivery runbook](docs/simple-delivery.md).
 
 Before closing a change, check the affected web journey, API request/response, verified JWT and live membership, SQL/grants/RLS, config variables, tests and deployment behavior. Record which surfaces apply in the MR; do not add unrelated work just to fill a checklist.

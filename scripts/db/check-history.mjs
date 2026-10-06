@@ -1,7 +1,8 @@
 import { runTrustedProcess } from '../ci/trusted-process.mjs';
 import { readFileSync } from 'node:fs';
-const branch=process.env.CI_MERGE_REQUEST_TARGET_BRANCH_NAME;
-if (branch) {
+const requestedBranches=process.argv.slice(2);
+const branches=requestedBranches.length ? requestedBranches : [process.env.CI_MERGE_REQUEST_TARGET_BRANCH_NAME].filter(Boolean);
+for (const branch of [...new Set(branches)]) {
   if (!['main','develop'].includes(branch)) throw new Error('Unsupported integration branch.');
   runTrustedProcess('git',['fetch','--no-tags','origin',`refs/heads/${branch}`],{stdio:'pipe'});
   const base=runTrustedProcess('git',['merge-base','HEAD','FETCH_HEAD'],{encoding:'utf8'}).trim();

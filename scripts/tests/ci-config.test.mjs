@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const pipeline = readFileSync(new URL('../../.gitlab-ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const circle = readFileSync(new URL('../../.circleci/config.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
 test('MR application validation is frozen, current-head checked, and has no schema-write job', () => {
   assert.match(pipeline, /CI_PIPELINE_SOURCE == "merge_request_event"/);
@@ -51,4 +52,18 @@ test('MR jobs contain no config decryption or production deployment credentials'
   const mrJobs = pipeline.slice(pipeline.indexOf('check_approval:'), pipeline.indexOf('migrate_dev:'));
   assert.match(mrJobs, /validate_application:/);
   assert.doesNotMatch(mrJobs, /SOPS_AGE_KEY|VERCEL_TOKEN|PROD_/);
+});
+
+test('CircleCI pilot validates exact checkout, app and isolated database without credentials', () => {
+  assert.match(circle, /application-validation:/);
+  assert.match(circle, /database-validation:/);
+  assert.match(circle, /test "\$actual" = "\$CIRCLE_SHA1"/);
+  assert.match(circle, /pnpm install --frozen-lockfile/);
+  assert.match(circle, /pnpm check/);
+  assert.match(circle, /check-history\.mjs develop main/);
+  assert.match(circle, /postgres:16\.15-bookworm/);
+  assert.match(circle, /scripts\/db\/test-isolated\.sh/);
+  assert.match(circle, /resource_class: small/);
+  assert.match(circle, /gitlab\.type == "merge_request"/);
+  assert.doesNotMatch(circle, /GITLAB_API_TOKEN|DATABASE_URL|MIGRATION_DATABASE_URL|SOPS_AGE_KEY|VERCEL_TOKEN|SUPABASE_SERVICE_ROLE_KEY/);
 });
