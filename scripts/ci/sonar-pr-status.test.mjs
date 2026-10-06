@@ -8,8 +8,7 @@ const TOKEN = 'sqp_test_do_not_print_abc123';
 const HEAD = 'a'.repeat(40);
 const iid = 64;
 const pullRequests = { pullRequests: [{ key: '64', analysisDate: '2026-10-06T12:00:00+0000', commit: { sha: HEAD }, status: { qualityGateStatus: 'ERROR' } }] };
-const analyses = { paging: { pageIndex: 1, pageSize: 100, total: 1 }, analyses: [{ key: 'analysis-current', date: '2026-10-06T12:01:00+0000', revision: HEAD }] };
-const gitlab = { sha: HEAD };
+const gitlab = { iid, sha: HEAD, target_project_id: 86933795, target_branch: 'develop', state: 'opened' };
 const issuePayload = (page, issues, total = 1) => ({ paging: { pageIndex: page, pageSize: 1, total }, issues, components: [{ key: `${SONAR_PROJECT_KEY}:src/a.ts`, path: 'src/a.ts' }] });
 
 function fetchSequence(routes, { gitlabHead = gitlab, localRef = null } = {}) {
@@ -19,8 +18,7 @@ function fetchSequence(routes, { gitlabHead = gitlab, localRef = null } = {}) {
     calls.push({ url: parsed, options });
     if (parsed.hostname === 'gitlab.com') return gitlabHead ? response(200, gitlabHead) : response(404, {});
     if (parsed.pathname.endsWith('/api/project_pull_requests/list')) return response(200, routes.pullRequests ?? pullRequests);
-    if (parsed.pathname.endsWith('/api/project_analyses/search')) return response(200, routes.analyses ?? analyses);
-    if (parsed.pathname.endsWith('/api/qualitygates/project_status')) return response(routes.gateStatus ?? 200, routes.gate ?? { projectStatus: { status: 'OK' } });
+    if (parsed.pathname.endsWith('/api/qualitygates/project_status')) return response(200, { projectStatus: { status: 'OK' } });
     if (parsed.pathname.endsWith('/api/issues/search')) {
       const status = routes.issueStatus ?? 200;
       if (status !== 200) return response(status, { errors: [{ msg: 'denied' }] });
@@ -40,14 +38,15 @@ function invoke(routes = {}, opts = {}) {
   return main([String(iid)], { env: { SONARQUBE_CLI_TOKEN: TOKEN, SONARQUBE_CLI_ORG: 'trackgym101', GITLAB_API_TOKEN: 'glpat_test_token' }, fileValues: {}, ...mocks });
 }
 
-test('current documented MR and analysis shapes attribute the analysis gate to verified current head', async () => {
+test('same-SHA project gate OK cannot override the MR record ERROR', async () => {
   const mocks = fetchSequence({});
   const result = await main([String(iid)], { env: { SONARQUBE_CLI_TOKEN: TOKEN, SONARQUBE_CLI_ORG: 'trackgym101', GITLAB_API_TOKEN: 'glpat_test_token' }, fileValues: {}, ...mocks });
-  assert.equal(result.report.verdict, 'PASS');
+  assert.equal(result.report.verdict, 'FAIL');
   assert.equal(result.report.analysis.status, 'VERIFIED');
-  assert.equal(result.report.qualityGate.scope, 'MATCHED_ANALYSIS');
+  assert.equal(result.report.qualityGate.scope, 'MR_RECORD');
   assert.ok(result.output.includes(HEAD));
-  assert.equal(result.report.qualityGate.status, 'OK');
+  assert.equal(result.report.qualityGate.status, 'ERROR');
+  assert.ok(!mocks.calls.some(call => call.url.pathname.endsWith('/api/qualitygates/project_status')));
 });
 
 test('credential file parses data only, environment takes precedence, and aliases remain supported', () => {
@@ -78,11 +77,10 @@ for (const status of [401, 403]) test(`Sonar HTTP ${status} is clear and redacts
   assert.ok(!result.output.includes('Bearer'));
 });
 
-test('stale MR revision is shown as stale and unrelated green project history is never used', async () => {
+test('stale MR revision remains stale when unrelated project analysis is newer and green', async () => {
   const stale = 'b'.repeat(40);
   const mocks = fetchSequence({
     pullRequests: { pullRequests: [{ key: '64', analysisDate: '2026-10-01T00:00:00+0000', commit: { sha: stale }, status: { qualityGateStatus: 'ERROR' } }] },
-    analyses: { analyses: [{ key: 'newer-unrelated-green', date: '2026-10-06T14:00:00+0000', revision: 'c'.repeat(40) }, { key: 'historical', date: '2026-10-01T00:00:00+0000', revision: stale }] },
   });
   const result = await main(['64'], { env: { SONARQUBE_CLI_TOKEN: TOKEN, GITLAB_API_TOKEN: 'glpat_test_token' }, fileValues: {}, ...mocks });
   assert.equal(result.report.analysis.status, 'STALE');
@@ -101,17 +99,29 @@ test('local MR ref is provisional and cannot authorize quality-gate attribution'
   assert.match(result.report.analysis.limitation, /local refs are provisional/);
 });
 
-test('all pages of MR-filtered issues are retrieved and rendered with file, line, rule and message', async () => {
-  const result = await invoke({ issuePages: {
+test('all pages use complete project/MR scope and component metadata for readable paths', async () => {
+  const mocks = fetchSequence({ issuePages: {
     1: issuePayload(1, [{ severity: 'CRITICAL', rule: 'typescript:S123', component: `${SONAR_PROJECT_KEY}:src/a.ts`, line: 4, message: 'first issue' }], 2),
-    2: issuePayload(2, [{ severity: 'MAJOR', rule: 'typescript:S456', component: `${SONAR_PROJECT_KEY}:src/a.ts`, textRange: { startLine: 9 }, message: 'second issue' }], 2),
+    2: { ...issuePayload(2, [{ severity: 'MAJOR', rule: 'typescript:S456', component: `${SONAR_PROJECT_KEY}:src/b.ts`, textRange: { startLine: 9 }, message: 'second issue' }], 2), components: [{ key: `${SONAR_PROJECT_KEY}:src/b.ts`, longName: 'src/b.ts' }] },
   } });
+  const result = await main([String(iid)], { env: { SONARQUBE_CLI_TOKEN: TOKEN, GITLAB_API_TOKEN: 'glpat_test_token' }, fileValues: {}, ...mocks });
   assert.equal(result.report.issues.total, 2);
   assert.equal(result.report.issues.scope, 'MR_FILTERED !64 (revision freshness: VERIFIED)');
   assert.match(result.output, /src\/a\.ts:4 \| first issue/);
-  assert.match(result.output, /src\/a\.ts:9 \| second issue/);
-  const issueCalls = result.report.issues.items.length;
-  assert.equal(issueCalls, 2);
+  assert.match(result.output, /src\/b\.ts:9 \| second issue/);
+  assert.match(result.output, /src\/b\.ts:9 \| second issue/);
+  const issueRequests = mocks.calls.filter(call => call.url.pathname.endsWith('/api/issues/search'));
+  assert.equal(issueRequests.length, 2);
+  for (const call of issueRequests) {
+    assert.equal(call.url.searchParams.get('organization'), 'trackgym101');
+    assert.equal(call.url.searchParams.get('componentKeys'), SONAR_PROJECT_KEY);
+    assert.equal(call.url.searchParams.get('pullRequest'), '64');
+    assert.equal(call.url.searchParams.get('ps'), '500');
+  }
+  assert.deepEqual(issueRequests.map(call => call.url.searchParams.get('p')), ['1', '2']);
+  const scopedProject = mocks.calls.find(call => call.url.pathname.endsWith('/api/project_pull_requests/list'));
+  assert.equal(scopedProject.url.searchParams.get('project'), SONAR_PROJECT_KEY);
+  assert.ok(!mocks.calls.some(call => call.url.pathname.endsWith('/api/project_analyses/search')));
 });
 
 test('unsupported MR scope is explicit and never substitutes project-wide issues', async () => {
@@ -121,6 +131,15 @@ test('unsupported MR scope is explicit and never substitutes project-wide issues
   assert.equal(result.report.issues.total, null);
   assert.match(result.report.analysis.limitation, /no pull-request analysis record/);
   assert.ok(!mocks.calls.some(call => call.url.pathname.endsWith('/api/issues/search')));
+});
+
+test('GitLab API response for another target project cannot establish authoritative MR scope', async () => {
+  const mocks = fetchSequence({}, { gitlabHead: { ...gitlab, target_project_id: 17 } });
+  const result = await main(['64'], { env: { SONARQUBE_CLI_TOKEN: TOKEN, GITLAB_API_TOKEN: 'glpat_test_token' }, fileValues: {}, ...mocks });
+  assert.equal(result.report.currentHead.verified, false);
+  assert.equal(result.report.analysis.status, 'UNVERIFIED');
+  assert.equal(result.report.verdict, 'UNVERIFIED');
+  assert.match(result.report.analysis.limitation, /GitLab current MR head could not be verified/);
 });
 
 test('documented issue 401/403 is an error and output contains no secrets or authorization headers', async () => {

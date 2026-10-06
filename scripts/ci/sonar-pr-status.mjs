@@ -10,6 +10,7 @@ export const SONAR_ORG = 'trackgym101';
 export const SONAR_PROJECT_KEY = 'trackgym101_gymsas';
 export const SONAR_SERVER = 'https://sonarcloud.io';
 export const GITLAB_PROJECT_PATH = 'trackgym101/gymsas';
+export const GITLAB_PROJECT_ID = 86933795;
 const GITLAB_API = 'https://gitlab.com/api/v4';
 const PAGE_SIZE = 500;
 const REQUEST_TIMEOUT_MS = 30000;
@@ -59,10 +60,6 @@ export function redact(text, secrets = []) {
     .replace(/\b(token|private[-_]?token|password|secret|api[-_]?key)\b(\s*[=:]\s*)([^&\s"',}]+)/gi, '$1$2[REDACTED]');
 }
 
-export function analysisSearchUrl() {
-  return `${SONAR_SERVER}/api/project_analyses/search?project=${encodeURIComponent(SONAR_PROJECT_KEY)}&ps=${PAGE_SIZE}`;
-}
-
 export function pullRequestsUrl() {
   return `${SONAR_SERVER}/api/project_pull_requests/list?project=${encodeURIComponent(SONAR_PROJECT_KEY)}`;
 }
@@ -70,6 +67,7 @@ export function pullRequestsUrl() {
 export function issuesUrl(iid, page, organization = SONAR_ORG) {
   const query = new URLSearchParams({
     organization,
+    componentKeys: SONAR_PROJECT_KEY,
     pullRequest: String(iid),
     p: String(page),
     ps: String(PAGE_SIZE),
@@ -80,14 +78,6 @@ export function issuesUrl(iid, page, organization = SONAR_ORG) {
 export function selectPullRequest(payload, iid) {
   return (Array.isArray(payload?.pullRequests) ? payload.pullRequests : [])
     .find((entry) => String(entry?.key) === String(iid)) ?? null;
-}
-
-export function selectCurrentAnalysis(analyses, sha) {
-  if (!isSha(sha)) return null;
-  const matched = (Array.isArray(analyses) ? analyses : [])
-    .filter((entry) => isSha(entry?.revision) && entry.revision.toLowerCase() === sha.toLowerCase())
-    .sort((a, b) => String(b.date ?? '').localeCompare(String(a.date ?? '')))[0];
-  return matched ?? null;
 }
 
 export function summarizeIssues(payload, projectKey = SONAR_PROJECT_KEY) {
@@ -127,7 +117,13 @@ async function getGitLabHead(iid, env, fetchImpl) {
     const response = await fetchImpl(url, { headers: { 'PRIVATE-TOKEN': token, accept: 'application/json' }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
     if (!response.ok) return null;
     const body = await response.json();
-    return isSha(body?.sha) ? { sha: body.sha.toLowerCase(), verified: true, source: 'GitLab current MR API' } : null;
+    const inScope = Number(body?.iid) === iid
+      && Number(body?.target_project_id) === GITLAB_PROJECT_ID
+      && body?.state === 'opened'
+      && typeof body?.target_branch === 'string';
+    return isSha(body?.sha) && inScope
+      ? { sha: body.sha.toLowerCase(), verified: true, source: `GitLab current open MR API (target ${body.target_branch})` }
+      : null;
   } catch { return null; }
 }
 
@@ -150,6 +146,7 @@ async function sonarGet(url, token, fetchImpl) {
 
 async function fetchAllIssues(iid, token, fetchImpl, organization) {
   const issues = [];
+  const components = new Map();
   let page = 1;
   let totalPages = 1;
   do {
@@ -157,6 +154,9 @@ async function fetchAllIssues(iid, token, fetchImpl, organization) {
     const pageItems = Array.isArray(payload?.issues) ? payload.issues : null;
     if (!pageItems) throw new Error('SonarQube issues response did not contain the documented issues list');
     issues.push(...pageItems);
+    for (const component of Array.isArray(payload.components) ? payload.components : []) {
+      if (typeof component?.key === 'string') components.set(component.key, component);
+    }
     const paging = payload.paging;
     if (Number.isFinite(paging?.total) && Number.isFinite(paging?.pageSize) && paging.pageSize > 0) {
       totalPages = Math.ceil(paging.total / paging.pageSize);
@@ -168,14 +168,13 @@ async function fetchAllIssues(iid, token, fetchImpl, organization) {
     page += 1;
     if (page > 1000) throw new Error('SonarQube issue pagination exceeded the safety limit');
   } while (page <= totalPages);
-  return issues;
+  return { issues, components: [...components.values()] };
 }
 
-export function buildReport({ iid, credential, head, pullRequest, currentAnalysis, gate, findings, issuesError, apiError }) {
+export function buildReport({ iid, credential, head, pullRequest, findings, issuesError, apiError }) {
   const sameRevision = Boolean(head?.verified && pullRequest && isSha(pullRequest?.commit?.sha)
     && pullRequest.commit.sha.toLowerCase() === head.sha.toLowerCase());
-  const analysisMatches = Boolean(sameRevision && currentAnalysis && currentAnalysis.revision?.toLowerCase() === head.sha.toLowerCase());
-  const gateStatus = gate?.projectStatus?.status ?? pullRequest?.status?.qualityGateStatus ?? UNVERIFIED;
+  const gateStatus = pullRequest?.status?.qualityGateStatus ?? UNVERIFIED;
   let scopeStatus;
   let limitation;
   if (!head?.verified) {
@@ -190,17 +189,13 @@ export function buildReport({ iid, credential, head, pullRequest, currentAnalysi
   } else if (!sameRevision) {
     scopeStatus = 'STALE';
     limitation = `SonarQube MR analysis is for ${pullRequest.commit.sha}, while GitLab reports ${head.sha}`;
-  } else if (!currentAnalysis) {
-    scopeStatus = UNVERIFIED;
-    limitation = 'SonarQube MR record matches the GitLab head, but the corresponding project analysis revision is absent';
   } else {
     scopeStatus = 'VERIFIED';
     limitation = null;
   }
 
-  const qualityGateAttribution = analysisMatches && gate?.projectStatus?.status
-    ? 'MATCHED_ANALYSIS'
-    : pullRequest?.status?.qualityGateStatus ? (sameRevision ? 'MR_RECORD' : 'STALE_MR_RECORD') : UNVERIFIED;
+  const qualityGateAttribution = pullRequest?.status?.qualityGateStatus
+    ? (sameRevision ? 'MR_RECORD' : 'STALE_MR_RECORD') : UNVERIFIED;
   const issuesScope = findings ? `MR_FILTERED !${iid} (revision freshness: ${scopeStatus})` : UNVERIFIED;
   return {
     mergeRequestIid: iid,
@@ -210,7 +205,7 @@ export function buildReport({ iid, credential, head, pullRequest, currentAnalysi
     currentHead: { sha: head?.sha ?? null, verified: head?.verified === true, source: head?.source ?? 'unavailable' },
     analysis: {
       status: scopeStatus,
-      revision: pullRequest?.commit?.sha ?? currentAnalysis?.revision ?? null,
+      revision: pullRequest?.commit?.sha ?? null,
       date: pullRequest?.analysisDate ?? null,
       scope: pullRequest ? `SonarQube pull request !${iid}` : 'unavailable',
       limitation,
@@ -224,7 +219,7 @@ export function buildReport({ iid, credential, head, pullRequest, currentAnalysi
       analysis: `${SONAR_SERVER}/summary/new_code?id=${encodeURIComponent(SONAR_PROJECT_KEY)}&pullRequest=${encodeURIComponent(String(iid))}`,
       issues: `${SONAR_SERVER}/project/issues?id=${encodeURIComponent(SONAR_PROJECT_KEY)}&pullRequest=${encodeURIComponent(String(iid))}`,
     },
-    verdict: scopeStatus === 'VERIFIED' && qualityGateAttribution === 'MATCHED_ANALYSIS'
+    verdict: scopeStatus === 'VERIFIED' && qualityGateAttribution === 'MR_RECORD'
       ? (gateStatus === 'OK' ? 'PASS' : gateStatus === 'ERROR' ? 'FAIL' : UNVERIFIED)
       : UNVERIFIED,
     apiError: apiError ?? null,
@@ -274,45 +269,31 @@ export async function runDiagnostic(iid, deps = {}) {
 
   let remoteHead = null;
   let pullPayload = null;
-  let analysisPayload = null;
-  const [headResult, pullResult, analysisResult] = await Promise.allSettled([
+  const [headResult, pullResult] = await Promise.allSettled([
     getGitLabHead(iid, env, fetchImpl),
     sonarGet(pullRequestsUrl(), credential.token, fetchImpl),
-    sonarGet(analysisSearchUrl(), credential.token, fetchImpl),
   ]);
   if (headResult.status === 'fulfilled') remoteHead = headResult.value;
   if (pullResult.status === 'fulfilled') pullPayload = pullResult.value;
-  if (analysisResult.status === 'fulfilled') analysisPayload = analysisResult.value;
-  const requestError = [pullResult, analysisResult]
+  const requestError = [pullResult]
     .filter(result => result.status === 'rejected')
     .map(result => result.reason instanceof Error ? result.reason.message : 'SonarQube Cloud API request failed')
     .join('; ') || null;
   const head = remoteHead ?? readLocalMrRef(iid, deps.runner);
   let pullRequest = null;
-  let currentAnalysis = null;
-  let gate = null;
   let findings = null;
   let apiError = requestError;
   let issuesError = null;
   try {
     if (pullPayload) pullRequest = selectPullRequest(pullPayload, iid);
-    if (analysisPayload) {
-      const analyses = Array.isArray(analysisPayload?.analyses) ? analysisPayload.analyses : [];
-      currentAnalysis = selectCurrentAnalysis(analyses, head?.sha);
-    }
-    if (remoteHead && pullRequest && pullRequest.commit?.sha?.toLowerCase() === remoteHead.sha.toLowerCase() && currentAnalysis?.key) {
-      const url = new URL(`${SONAR_SERVER}/api/qualitygates/project_status`);
-      url.searchParams.set('analysisId', currentAnalysis.key);
-      gate = await sonarGet(url.toString(), credential.token, fetchImpl);
-    }
   } catch (caught) {
     apiError = caught instanceof Error ? caught.message : 'SonarQube Cloud API request failed';
   }
   if (pullRequest && pullPayload) {
-    try { findings = summarizeIssues({ issues: await fetchAllIssues(iid, credential.token, fetchImpl, SONAR_ORG) }); }
+    try { findings = summarizeIssues(await fetchAllIssues(iid, credential.token, fetchImpl, SONAR_ORG)); }
     catch (caught) { issuesError = caught instanceof Error ? caught.message : 'MR issue retrieval failed'; }
   }
-  const report = buildReport({ iid, credential, head, pullRequest, currentAnalysis, gate, findings, issuesError, apiError });
+  const report = buildReport({ iid, credential, head, pullRequest, findings, issuesError, apiError });
   const output = redact(formatReport(report), secrets);
   return { exitCode: report.verdict === 'PASS' ? 0 : report.verdict === 'FAIL' ? 1 : 2, report, output };
 }
