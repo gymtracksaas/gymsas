@@ -82,6 +82,11 @@ test('CircleCI pilot validates exact checkout, app and isolated database without
   assert.doesNotMatch(circle, /GITLAB_API_TOKEN|DATABASE_URL|MIGRATION_DATABASE_URL|SOPS_AGE_KEY|VERCEL_TOKEN|SUPABASE_SERVICE_ROLE_KEY/);
 });
 
+test('CircleCI database job installs checkout tools before checkout', () => {
+  const databaseJob = circle.slice(circle.indexOf('database-validation:'), circle.indexOf('\nworkflows:'));
+  assert.match(databaseJob, /steps:\n\s+- run:\n\s+name: Install checkout tools\n\s+command: \|\n\s+set -eu\n\s+apt-get update -qq\n\s+apt-get install -y -qq git openssh-client ca-certificates\n\s+- checkout\n\s+- run:\n\s+name: Verify checkout revision/);
+});
+
 test('CircleCI workflow routing covers only pilot and protected pushes', () => {
   const workflowSource = circle.slice(circle.indexOf('workflows:'));
   const pilotWorkflow = workflowSource.slice(workflowSource.indexOf('pilot-validation:'), workflowSource.indexOf('protected-branch-validation:'));

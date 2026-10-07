@@ -71,6 +71,12 @@ jobs:
       - image: postgres:16.15-bookworm
     resource_class: small
     steps:
+      - run:
+          name: Install checkout tools
+          command: |
+            set -eu
+            apt-get update -qq
+            apt-get install -y -qq git openssh-client ca-certificates
       - checkout
       - run:
           name: Verify checkout revision
