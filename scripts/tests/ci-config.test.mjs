@@ -50,7 +50,7 @@ test('delivery jobs and credential separation remain configured', () => {
   assert.doesNotMatch(deliveryJobs, /SONARQUBE/);
 });
 
-test('CircleCI caches only the pnpm store for untrusted pilot validation', () => {
+test('CircleCI caches only the pnpm store for untrusted branch validation', () => {
   assert.match(circle, /pnpm config set store-dir \/tmp\/pnpm-store/);
   assert.match(circle, /pnpm-v1-untrusted-\{\{ \.Branch \}\}-linux-\{\{ arch \}\}-node24\.18\.0-pnpm11\.15\.0-\{\{ checksum "package\.json" \}\}-\{\{ checksum "pnpm-lock\.yaml" \}\}/);
   assert.equal((circle.match(/restore_cache:/g) ?? []).length, 2);
@@ -71,7 +71,7 @@ test('MR jobs contain no config decryption or production deployment credentials'
   assert.doesNotMatch(mrJobs, /SOPS_AGE_KEY|VERCEL_TOKEN|PROD_/);
 });
 
-test('CircleCI pilot validates exact checkout, app and isolated database without credentials', () => {
+test('CircleCI validates exact checkout, app and isolated database without credentials', () => {
   assert.match(circle, /application-validation:/);
   assert.match(circle, /database-validation:/);
   assert.match(circle, /test "\$actual" = "\$CIRCLE_SHA1"/);
@@ -90,34 +90,38 @@ test('CircleCI database job installs checkout tools before checkout', () => {
   assert.match(databaseJob, /steps:\n\s+- run:\n\s+name: Install checkout tools\n\s+command: \|\n\s+set -eu\n\s+apt-get update -qq\n\s+apt-get install -y -qq git openssh-client ca-certificates\n\s+- checkout\n\s+- run:\n\s+name: Verify checkout revision/);
 });
 
-test('CircleCI workflow routing covers the observed pilot push and protected pushes once', () => {
+test('CircleCI routes branch pushes once and excludes tags', () => {
   const workflowSource = circle.slice(circle.indexOf('workflows:'));
   const pilotWorkflow = workflowSource.slice(workflowSource.indexOf('pilot-validation:'), workflowSource.indexOf('protected-branch-validation:'));
   const protectedWorkflow = workflowSource.slice(workflowSource.indexOf('protected-branch-validation:'));
 
   assert.match(pilotWorkflow, /equal: \[push, << pipeline\.trigger_parameters\.gitlab\.type >>\]/);
-  assert.match(pilotWorkflow, /- chore\/45-developer_platform_readiness_and_quality_gates\n\s+- << pipeline\.git\.branch >>/);
+  assert.match(pilotWorkflow, /equal: \['', << pipeline\.git\.tag >>\]/);
+  assert.match(pilotWorkflow, /- not:\n\s+or:\n\s+- equal: \[develop, << pipeline\.git\.branch >>\]/);
+  assert.match(pilotWorkflow, /- equal: \[main, << pipeline\.git\.branch >>\]/);
   assert.match(pilotWorkflow, /- application-validation:\n\s+untrusted_cache: true/);
   assert.match(pilotWorkflow, /- database-validation:\n\s+untrusted_cache: true/);
   assert.match(protectedWorkflow, /equal: \[push, << pipeline\.trigger_parameters\.gitlab\.type >>\]/);
+  assert.match(protectedWorkflow, /equal: \['', << pipeline\.git\.tag >>\]/);
   assert.match(protectedWorkflow, /- equal: \[develop, << pipeline\.git\.branch >>\]/);
   assert.match(protectedWorkflow, /- equal: \[main, << pipeline\.git\.branch >>\]/);
   assert.match(protectedWorkflow, /- application-validation\n\s+- database-validation/);
   assert.doesNotMatch(protectedWorkflow, /untrusted_cache: true/);
 
-  const route = (eventType, branch) => ({
-    pilot: eventType === 'push' && branch === 'chore/45-developer_platform_readiness_and_quality_gates',
-    protected: eventType === 'push' && ['develop', 'main'].includes(branch),
+  const route = (eventType, branch, tag = '') => ({
+    pilot: eventType === 'push' && tag === '' && !['develop', 'main'].includes(branch),
+    protected: eventType === 'push' && tag === '' && ['develop', 'main'].includes(branch),
   });
-  for (const [eventType, branch, expected] of [
-    ['push', 'chore/45-developer_platform_readiness_and_quality_gates', { pilot: true, protected: false }],
-    ['push', 'develop', { pilot: false, protected: true }],
-    ['push', 'main', { pilot: false, protected: true }],
-    ['push', 'feature/unrelated', { pilot: false, protected: false }],
-    ['tag', 'chore/45-developer_platform_readiness_and_quality_gates', { pilot: false, protected: false }],
-    ['tag', 'develop', { pilot: false, protected: false }],
+  for (const [eventType, branch, tag, expected] of [
+    ['push', 'chore/45-developer_platform_readiness_and_quality_gates', '', { pilot: true, protected: false }],
+    ['push', 'feature/unrelated', '', { pilot: true, protected: false }],
+    ['push', 'develop', '', { pilot: false, protected: true }],
+    ['push', 'main', '', { pilot: false, protected: true }],
+    ['tag', '', 'v1.2.3', { pilot: false, protected: false }],
+    ['tag', 'develop', 'v1.2.3', { pilot: false, protected: false }],
+    ['push', 'develop', 'v1.2.3', { pilot: false, protected: false }],
   ]) {
-    const selected = route(eventType, branch);
+    const selected = route(eventType, branch, tag);
     assert.deepEqual(selected, expected, `${eventType} on ${branch}`);
     assert.notEqual(selected.pilot && selected.protected, true, `${eventType} on ${branch} selected both workflows`);
   }
