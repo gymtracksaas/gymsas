@@ -84,6 +84,7 @@ test('CircleCI pilot validates exact checkout, app and isolated database without
 
 test('CircleCI database job installs checkout tools before checkout', () => {
   const databaseJob = circle.slice(circle.indexOf('database-validation:'), circle.indexOf('\nworkflows:'));
+  assert.match(databaseJob, /resource_class: small\n\s+working_directory: \/workspace\/gymtrack\n\s+steps:/);
   assert.match(databaseJob, /steps:\n\s+- run:\n\s+name: Install checkout tools\n\s+command: \|\n\s+set -eu\n\s+apt-get update -qq\n\s+apt-get install -y -qq git openssh-client ca-certificates\n\s+- checkout\n\s+- run:\n\s+name: Verify checkout revision/);
 });
 

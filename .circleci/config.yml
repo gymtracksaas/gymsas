@@ -70,6 +70,7 @@ jobs:
     docker:
       - image: postgres:16.15-bookworm
     resource_class: small
+    working_directory: /workspace/gymtrack
     steps:
       - run:
           name: Install checkout tools
