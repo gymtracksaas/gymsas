@@ -90,29 +90,21 @@ test('a stale initial develop head blocks entry into the application runner', ()
   assert.equal(result.calls.trim().split('\n').at(-1), 'scripts/ci/assert-current-head.mjs');
 });
 
-test('CI rules permit only protected develop push and exclude main/MR/features/tags/schedules', () => {
-  const rule = job.match(/- if: '([^']+)'/)[1];
-  const allowed = variables => Function(`return (${rule.replace(/\$([A-Z_]+)/g,
-    (_, key) => JSON.stringify(variables[key] ?? null))})`)();
-  assert.equal(allowed(context), true);
-  for (const change of [{ CI_COMMIT_BRANCH: 'main' }, { CI_COMMIT_BRANCH: 'feat/test' },
-    { CI_PIPELINE_SOURCE: 'merge_request_event' }, { CI_PIPELINE_SOURCE: 'schedule' },
-    { CI_PIPELINE_SOURCE: 'web' }, { CI_COMMIT_REF_PROTECTED: 'false' }, { CI_COMMIT_TAG: 'v1.0.0' }]) {
-    assert.equal(allowed({ ...context, ...change }), false);
-  }
+test('GitLab keeps the app migration job disabled during temporary CircleCI validation', () => {
+  assert.match(job, /rules:\n\s+- when: never/);
+  assert.doesNotMatch(job, /- if:/);
   const cli = readFileSync(new URL('./run-cli.mjs', import.meta.url), 'utf8');
   assert.match(cli, /assertWriteContext\(target\)/);
   assert.doesNotMatch(cli, /CI_COMMIT_BRANCH === 'main'/);
   assert.doesNotMatch(script, /assert-current-main/);
 });
 
-test('CI job is serialized, protected develop push only, manual, validation gated and prints no credential', () => {
+test('disabled GitLab migration job retains serialization and migration safety contracts', () => {
   assert.match(job, /resource_group: gymtrack-delivery-dev/);
   assert.match(job, /needs: \[validate_application\]/);
   assert.match(job, /interruptible: false/);
   assert.match(job, /GYMTRACK_TARGET_ENV: "dev"/);
-  assert.match(job, /CI_PIPELINE_SOURCE == "push" && \$CI_COMMIT_BRANCH == "develop" && \$CI_COMMIT_REF_PROTECTED == "true" && \$CI_COMMIT_TAG == null/);
-  assert.match(job, /when: manual\n      allow_failure: false\n    - when: never/);
+  assert.match(job, /rules:\n\s+- when: never/);
   assert.match(job, /\.\/scripts\/db\/migrate.sh apply dev/);
   assert.doesNotMatch(job, /DATABASE_URL|SERVICE_ROLE|artifacts:|echo|printenv|env\s*$/m);
   assert.doesNotMatch(script, /--include-all|db reset|migration repair|set -x/);
