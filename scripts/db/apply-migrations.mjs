@@ -1,11 +1,19 @@
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { resolve as resolvePath } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { assertWriteContext } from './write-context.mjs';
 import { verifyMigrationTarget } from './assert-target.mjs';
 import { verifyLocalMigrations } from './verify-state.mjs';
 import { applySteps } from './apply-steps.mjs';
 import { withMigrationLock } from './migration-lock.mjs';
+import { assertCandidateUnchanged, buildCandidate, readCandidateState } from './migration-candidate.mjs';
+
+export const manifestPath = 'supabase/migrations/manifest.json';
+export const receiptFile = 'migration-dev-receipt.json';
+const receiptSchemaVersion = 1;
+const utcIsoTimestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 function run(file, ...args) {
   return new Promise((resolve, reject) => {
@@ -15,34 +23,94 @@ function run(file, ...args) {
   });
 }
 
-const target = process.argv[2];
-const manual = process.env.GYMTRACK_MANUAL_DEV === 'confirmed' && !process.env.CI;
-let sql;
-try {
-  assertWriteContext(target);
-  verifyMigrationTarget(target);
-  verifyLocalMigrations();
-  const manifest = readFileSync('supabase/migrations/manifest.json', 'utf8');
-  const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
-  sql = require('postgres')(process.env.MIGRATION_DATABASE_URL, {
-    ssl: 'require', prepare: false, max: 1, connect_timeout: 15, idle_timeout: 0, onnotice: () => {},
-  });
-  // The same session holds the lock throughout local and CI application.
-  await withMigrationLock(sql, async () => {
-    await applySteps({ run, manual, verifyFiles() {
-      verifyLocalMigrations();
-      if (manifest !== readFileSync('supabase/migrations/manifest.json', 'utf8')) throw new Error('Migration set changed during preparation.');
-    } });
-    if (manual) {
-      writeFileSync('migration-dev-receipt.json', JSON.stringify({
-        environment: target, status: 'success', completedAt: new Date().toISOString(),
-        migrations: JSON.parse(manifest),
-      }, null, 2) + '\n');
-    }
-  });
-} catch {
-  console.error('Migration application failed or is locked. Inspect history and catalogs before retrying; credential details suppressed.');
-  process.exitCode = 1;
-} finally {
-  if (sql) await sql.end({ timeout: 5 });
+function readManifest(cwd) {
+  return readFileSync(resolvePath(cwd, manifestPath), 'utf8');
 }
+
+export function buildSuccessReceipt({ environment, startedAt, completedAt, candidate, manifest }) {
+  for (const [field, value] of Object.entries({ startedAt, completedAt })) {
+    if (typeof value !== 'string' || !utcIsoTimestamp.test(value) || Number.isNaN(Date.parse(value))) {
+      throw new Error(`Migration receipt ${field} must be a UTC ISO timestamp.`);
+    }
+  }
+  return {
+    schemaVersion: receiptSchemaVersion,
+    environment,
+    status: 'success',
+    startedAt,
+    completedAt,
+    candidate,
+    migrations: JSON.parse(manifest),
+  };
+}
+
+// A reader must never see a partial body: the sibling temporary file is renamed
+// into place only after the complete receipt is on disk.
+function writeSuccessReceipt(receipt, path) {
+  const temporary = `${path}.tmp`;
+  try {
+    writeFileSync(temporary, JSON.stringify(receipt, null, 2) + '\n');
+    renameSync(temporary, path);
+  } finally {
+    rmSync(temporary, { force: true });
+  }
+}
+
+export function prepareGuard({ manual, candidate, manifest, cwd = process.cwd(),
+  readCandidate = readCandidateState, verifyMigrations = verifyLocalMigrations }) {
+  return () => {
+    verifyMigrations();
+    if (manifest !== readManifest(cwd)) throw new Error('Migration set changed during preparation.');
+    if (manual) assertCandidateUnchanged(candidate, readCandidate({ cwd }));
+  };
+}
+
+export async function applyRegisteredMigrations({ environment, manual, cwd = process.cwd(), openSql,
+  run: runStep = run, now = () => new Date().toISOString(), receipt = receiptFile,
+  readCandidate = readCandidateState, verifyMigrations = verifyLocalMigrations, lock = withMigrationLock }) {
+  const receiptPath = resolvePath(cwd, receipt);
+  // Stale success evidence is destroyed before the attempt, so a later failure
+  // cannot leave an earlier run's receipt standing as current.
+  rmSync(receiptPath, { force: true });
+  const startedAt = now();
+  // A protected CI checkout legitimately carries build artifacts and report
+  // files, so candidate identity is captured only for interactive manual DEV.
+  const candidate = manual ? buildCandidate(readCandidate({ cwd })) : null;
+  verifyMigrations();
+  const manifest = readManifest(cwd);
+  const sql = openSql();
+  try {
+    // The same session holds the lock throughout local and CI application.
+    await lock(sql, async () => {
+      await applySteps({ run: runStep, manual,
+        verifyFiles: prepareGuard({ manual, candidate, manifest, cwd, readCandidate, verifyMigrations }) });
+      if (manual) {
+        writeSuccessReceipt(buildSuccessReceipt({ environment, startedAt, completedAt: now(), candidate, manifest }), receiptPath);
+      }
+    });
+  } finally {
+    await sql.end({ timeout: 5 });
+  }
+}
+
+async function main() {
+  const target = process.argv[2];
+  const manual = process.env.GYMTRACK_MANUAL_DEV === 'confirmed' && !process.env.CI;
+  try {
+    assertWriteContext(target);
+    verifyMigrationTarget(target);
+    const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
+    await applyRegisteredMigrations({
+      environment: target,
+      manual,
+      openSql: () => require('postgres')(process.env.MIGRATION_DATABASE_URL, {
+        ssl: 'require', prepare: false, max: 1, connect_timeout: 15, idle_timeout: 0, onnotice: () => {},
+      }),
+    });
+  } catch (error) {
+    console.error(error?.operatorMessage ?? 'Migration application failed or is locked. Inspect history and catalogs before retrying; credential details suppressed.');
+    process.exitCode = 1;
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolvePath(process.argv[1])).href) await main();

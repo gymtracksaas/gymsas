@@ -2,6 +2,8 @@
 
 The application repository `gymsas` owns code, SQL migrations and the coordinator; [gymsas-config](https://gitlab.com/trackgym101/gymsas-config) owns encrypted values, variable declarations, targets and synchronization/request tooling. Verify both repository CI files, target registries and current heads before documenting or changing a cross-repo workflow.
 
+CircleCI is used for application validation only; no CircleCI delivery job is enabled. The app's GitLab migration, preparation, and coordinated delivery jobs are temporarily disabled. Their credentials, scripts, receipts, locks, and recovery safeguards are retained for a later reviewed migration. Do not infer delivery from a validation pass. The separate GitHub config repository's DEV config delivery remains unchanged and does not apply app SQL or deploy the app; coordinated app delivery remains disabled. See [temporary cutover status](agents/circleci-cutover.md).
+
 | Change | Repository, review target | Delivery consequence |
 |---|---|---|
 | Web/API or SQL | app MR into `develop` | validated merge; protected develop delivery according to mode |
@@ -15,7 +17,14 @@ The application repository `gymsas` owns code, SQL migrations and the coordinato
 
 ## Which mode runs
 
-While `GYMTRACK_DELIVERY_ENABLED` is unset/false, app protected `develop` offers manual `migrate_dev` and protected config `main` can run its legacy DEV Preview sync/redeployment. The config [workflow](https://gitlab.com/trackgym101/gymsas-config/-/blob/main/docs/WORKFLOW.md) describes both modes. When the enable flag is true **in both repos** and legacy jobs are drained, a relevant config main change requests the app-owned protected pipeline; a docs-only config merge makes no delivery request. App `deliver_dev` validates exact app/config SHAs, serializes migrations/sync/build/readiness and publishes stable aliases. A successful request only proves the app pipeline was requested; verify that pipeline's `delivery.json`, live readiness/CORS and web/API aliases. Config CI never runs SQL.
+App migration and coordinated delivery are currently disabled regardless of `GYMTRACK_DELIVERY_ENABLED`; do not enable them through variable changes. The GitHub config repository's existing DEV config-only workflow is preserved and is not authorization to run app migration/deployment. Any future reactivation requires a separately reviewed migration of protected identity, exact app/config candidate pairing, shared environment lock, durable receipts, credentials, and recovery.
+
+Coordinated DEV acceptance then covers, in order:
+
+- Confirm the delivered app and config revisions match the successful delivery receipt.
+- Confirm `GET /health/database` readiness and the intended database security posture.
+- Smoke test the changed endpoint's success and denial paths with synthetic data.
+- A Vercel preview status alone does not prove coordinated DEV delivery.
 
 For production, `GYMTRACK_PROD_ENABLED` adds `prepare_prod` and manual `deliver_prod` on protected app `main`; production config-only changes can prepare a candidate without DEV deployment. Freeze app and config SHAs plus ordered SQL checksums. A reviewed release MR, successful matching DEV receipt and three authenticated developers' `release-approve <digest>` notes on that MR precede the manual job. `release-revoke <digest>` withdraws agreement. The digest binds exact revisions/checksums. A green main pipeline alone does not imply `deliver_prod` ran: inspect its successful `delivery.json` and real smoke. Production uses distinct configuration and builds, not a promoted DEV artifact.
 

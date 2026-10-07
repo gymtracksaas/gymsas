@@ -52,3 +52,6 @@ supabase/.temp/
 candidate.json
 delivery.json
 migration-dev-receipt.json
+
+# Local developer credentials (untracked by design; never source)
+.config/

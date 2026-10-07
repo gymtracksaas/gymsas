@@ -1,0 +1,141 @@
+version: 2.1
+
+jobs:
+  application-validation:
+    parameters:
+      untrusted_cache:
+        type: boolean
+        default: false
+    docker:
+      - image: node:24.18.0-bookworm
+    resource_class: small
+    steps:
+      - checkout
+      - run:
+          name: Verify checkout revision
+          command: |
+            set -eu
+            actual="$(git rev-parse HEAD)"
+            test -n "${CIRCLE_SHA1:-}"
+            test "$actual" = "$CIRCLE_SHA1"
+            printf 'CircleCI checkout verified: %s\n' "$actual"
+      - run:
+          name: Install contract validator
+          command: apt-get update -qq && apt-get install -y -qq python3-yaml
+      - run:
+          name: Install pinned application toolchain
+          command: |
+            set -eu
+            corepack enable
+            corepack prepare pnpm@11.15.0 --activate
+            test "$(pnpm --version)" = "11.15.0"
+            pnpm config set store-dir /tmp/pnpm-store
+      - when:
+          condition: << parameters.untrusted_cache >>
+          steps:
+            - restore_cache:
+                name: Restore untrusted MR pnpm store
+                keys:
+                  - pnpm-v1-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}
+      - run:
+          name: Install frozen application dependencies
+          command: pnpm install --frozen-lockfile
+      - when:
+          condition: << parameters.untrusted_cache >>
+          steps:
+            - save_cache:
+                name: Save untrusted MR pnpm store
+                key: pnpm-v1-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}
+                paths:
+                  - /tmp/pnpm-store
+      - run:
+          name: Application, delivery and script validation
+          command: pnpm check
+      - run:
+          name: Validate migration history against protected branches
+          command: |
+            set -eu
+            if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+              git fetch --no-tags --unshallow origin
+            else
+              git fetch --no-tags origin refs/heads/develop refs/heads/main
+            fi
+            node scripts/db/check-history.mjs develop main
+
+  database-validation:
+    parameters:
+      untrusted_cache:
+        type: boolean
+        default: false
+    docker:
+      - image: postgres:16.15-bookworm
+    resource_class: small
+    working_directory: /workspace/gymtrack
+    steps:
+      - run:
+          name: Install checkout tools
+          command: |
+            set -eu
+            apt-get update -qq
+            apt-get install -y -qq git openssh-client ca-certificates
+      - checkout
+      - run:
+          name: Verify checkout revision
+          command: |
+            set -eu
+            actual="$(git rev-parse HEAD)"
+            test -n "${CIRCLE_SHA1:-}"
+            test "$actual" = "$CIRCLE_SHA1"
+            printf 'CircleCI checkout verified: %s\n' "$actual"
+      - run:
+          name: Install pinned application toolchain
+          command: |
+            set -eu
+            apt-get update -qq
+            apt-get install -y -qq curl xz-utils ca-certificates
+            bash scripts/ci/install-node.sh
+            corepack enable
+            corepack prepare pnpm@11.15.0 --activate
+            test "$(pnpm --version)" = "11.15.0"
+            pnpm config set store-dir /tmp/pnpm-store
+      - when:
+          condition: << parameters.untrusted_cache >>
+          steps:
+            - restore_cache:
+                name: Restore untrusted MR pnpm store
+                keys:
+                  - pnpm-v1-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}
+      - run:
+          name: Install frozen application dependencies
+          command: pnpm install --frozen-lockfile
+      - run:
+          name: Isolated PostgreSQL acceptance
+          command: ./scripts/db/test-isolated.sh
+
+workflows:
+  pilot-validation:
+    when:
+      and:
+        - equal: [push, << pipeline.trigger_parameters.gitlab.type >>]
+        - equal: ['', << pipeline.git.tag >>]
+        - not:
+            or:
+              - equal: [develop, << pipeline.git.branch >>]
+              - equal: [main, << pipeline.git.branch >>]
+    jobs:
+      - application-validation:
+          untrusted_cache: true
+      - database-validation:
+          untrusted_cache: true
+
+  protected-branch-validation:
+    when:
+      and:
+        - equal: [push, << pipeline.trigger_parameters.gitlab.type >>]
+        - equal: ['', << pipeline.git.tag >>]
+        - or:
+            - equal: [develop, << pipeline.git.branch >>]
+            - equal: [main, << pipeline.git.branch >>]
+    jobs:
+      - application-validation
+      - database-validation
