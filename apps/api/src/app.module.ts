@@ -10,7 +10,7 @@ import { AdminLifecycleModule } from './admin-lifecycle/admin-lifecycle.module.j
 import { OwnerInvitationsModule } from './owner-invitations/owner-invitations.module.js';
 import { MembersModule } from './members/members.module.js';
 import { MembershipPlansModule } from './membership-plans/membership-plans.module.js';
-
+import { MembershipsModule } from './memberships/memberships.module.js';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
@@ -22,6 +22,7 @@ import { MembershipPlansModule } from './membership-plans/membership-plans.modul
     OwnerInvitationsModule,
     MembersModule,
     MembershipPlansModule,
+    MembershipsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

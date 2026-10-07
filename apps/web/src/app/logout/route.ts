@@ -3,6 +3,11 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
+import {
+  LOGOUT_REDIRECT_STATUS,
+  logoutRedirectDestination,
+} from "@/lib/auth/logout-flow";
+
 // Server-side sign-out: clears the Supabase session cookies, then returns to
 // the public homepage.
 //
@@ -11,13 +16,19 @@ import type { NextRequest } from "next/server";
 // remain bearer-valid until their short expiry; the NestJS API verifies
 // signature/expiry per request, which bounds the window.
 async function signOutAndRedirect(request: NextRequest) {
-  const redirectUrl = new URL("/", request.url);
+  const redirectUrl = logoutRedirectDestination(request.url);
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+
   if (!url || !publishableKey) {
-    return NextResponse.redirect(redirectUrl);
+    return NextResponse.redirect(
+      redirectUrl,
+      LOGOUT_REDIRECT_STATUS,
+    );
   }
+
   const cookieStore = await cookies();
+
   const supabase = createServerClient(url, publishableKey, {
     cookies: {
       getAll() {
@@ -30,8 +41,13 @@ async function signOutAndRedirect(request: NextRequest) {
       },
     },
   });
+
   await supabase.auth.signOut();
-  return NextResponse.redirect(redirectUrl);
+
+  return NextResponse.redirect(
+    redirectUrl,
+    LOGOUT_REDIRECT_STATUS,
+  );
 }
 
 export async function GET(request: NextRequest) {
