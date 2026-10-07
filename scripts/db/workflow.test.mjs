@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, cpSync } f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { verifyLocalMigrations, verifySnapshot, expectedCatalogAt, loadCatalog, latestRegisteredCatalog, normalizePolicies, pg16CreatorFixture, migrationCreatorContracts, businessTables, expectedPolicies, expectedBusinessCatalog } from './verify-state.mjs';
+import { verifyLocalMigrations, verifySnapshot, expectedCatalogAt, loadCatalog, latestRegisteredCatalog, normalizePolicies, pg17CreatorFixture, migrationCreatorContracts, businessTables, expectedPolicies, expectedBusinessCatalog } from './verify-state.mjs';
 import { redactOutput } from './run-cli.mjs';
 import { assertWriteContext } from './write-context.mjs';
 import { verifyMigrationTarget } from './assert-target.mjs';
@@ -20,10 +20,10 @@ const url = 'postgresql://postgres.hlycqcypnlycidpgkkyb:synthetic-password@aws-1
 const registry = { dev: { verified: true, projectRef: 'hlycqcypnlycidpgkkyb', apiUrl: 'https://hlycqcypnlycidpgkkyb.supabase.co' } };
 const context = { CI: 'true', CI_PIPELINE_SOURCE: 'push', CI_COMMIT_BRANCH: 'develop', CI_COMMIT_REF_PROTECTED: 'true', CI_JOB_NAME: 'migrate_dev', MIGRATION_DATABASE_URL: url };
 const fixtureCreator = { currentUser: 'gymtrack_migrator', sessionUser: 'gymtrack_migrator', rolname: 'gymtrack_migrator',
-  rolsuper: false, rolcreaterole: true, serverMajor: 16 };
+  rolsuper: false, rolcreaterole: true, serverMajor: 17 };
 const devCreator = { currentUser: 'postgres', sessionUser: 'postgres', rolname: 'postgres',
   rolsuper: false, rolcreaterole: true, serverMajor: 17 };
-const verifyFixtureSnapshot = (phase, state, contract = pg16CreatorFixture) =>
+const verifyFixtureSnapshot = (phase, state, contract = pg17CreatorFixture) =>
   verifySnapshot(phase, { migrationCreator: fixtureCreator, ...state }, contract);
 
 function run(overrides = {}, failAt = '', failOccurrence = 1) {
@@ -215,13 +215,13 @@ test('the prior eight-migration catalog remains valid before the customer migrat
   assert.throws(() => verifyFixtureSnapshot('before', { ...state, businessTables: after.businessTables }));
 });
 
-test('runtime membership directions and PostgreSQL 16 creator grant are explicit contracts', () => {
+test('runtime membership directions and PostgreSQL 17 creator grant are explicit contracts', () => {
   const creatorGrant = {
     role: 'gymtrack_runtime', member: 'gymtrack_migrator', grantor: 'postgres',
     admin_option: true, inherit_option: false, set_option: false,
   };
-  const pg16Creator = fixtureCreator;
-  assert.equal(verifyFixtureSnapshot('after', { ...after, migrationCreator: pg16Creator,
+  const pg17Creator = fixtureCreator;
+  assert.equal(verifyFixtureSnapshot('after', { ...after, migrationCreator: pg17Creator,
     roleMemberships: [creatorGrant] }).runtimeApplied, true);
   for (const membership of [
     { ...creatorGrant, member: 'authenticated', grantor: 'postgres' },
@@ -229,14 +229,14 @@ test('runtime membership directions and PostgreSQL 16 creator grant are explicit
     { ...creatorGrant, admin_option: false },
     { ...creatorGrant, inherit_option: true },
     { ...creatorGrant, set_option: true },
-  ]) assert.throws(() => verifyFixtureSnapshot('after', { ...after, migrationCreator: pg16Creator,
+  ]) assert.throws(() => verifyFixtureSnapshot('after', { ...after, migrationCreator: pg17Creator,
     roleMemberships: [membership] }));
   assert.throws(() => verifyFixtureSnapshot('after', { ...after,
     roleMemberships: [{ role: 'service_role', member: 'gymtrack_runtime', grantor: 'postgres',
       admin_option: false, inherit_option: false, set_option: false }] }));
-  assert.throws(() => verifySnapshot('after', { ...after, migrationCreator: pg16Creator,
+  assert.throws(() => verifySnapshot('after', { ...after, migrationCreator: pg17Creator,
     roleMemberships: [creatorGrant] }));
-  assert.throws(() => verifyFixtureSnapshot('after', { ...after, migrationCreator: { ...pg16Creator, serverMajor: 15 },
+  assert.throws(() => verifyFixtureSnapshot('after', { ...after, migrationCreator: { ...pg17Creator, serverMajor: 15 },
     roleMemberships: [creatorGrant] }));
 });
 
@@ -298,7 +298,7 @@ test('creator prerequisites apply at every historical prefix and fail closed on 
       migrationCreator: { ...fixtureCreator, ...patch } }));
   }
   assert.throws(() => verifyFixtureSnapshot('before', before,
-    { ...pg16CreatorFixture, grantor: undefined }));
+    { ...pg17CreatorFixture, grantor: undefined }));
 });
 
 test('reviewed migration bytes/order and live before/after proofs fail closed on drift', () => {
@@ -449,16 +449,19 @@ test('a registered follow-up migration accepts the prior catalog before and new 
     writeFileSync(join(directory,'scripts/db/catalogs/20261005190000.json'),JSON.stringify({...canonicalCatalog,businessCatalog:catalog}));
     const verifier=await import(pathToFileURL(join(directory,'scripts/db/verify-state.mjs')));
     verifier.verifyLocalMigrations();
-    assert.equal(verifier.verifySnapshot('before',after,pg16CreatorFixture).runtimeApplied,true);
+    assert.equal(verifier.verifySnapshot('before',after,pg17CreatorFixture).runtimeApplied,true);
     const updated={...after,history:[...after.history,{version:'20261005190000'}],businessCatalog:catalog};
-    assert.equal(verifier.verifySnapshot('after',updated,pg16CreatorFixture).runtimeApplied,true);
-    assert.throws(()=>verifier.verifySnapshot('after',{...updated,businessCatalog:canonicalCatalog.businessCatalog},pg16CreatorFixture));
+    assert.equal(verifier.verifySnapshot('after',updated,pg17CreatorFixture).runtimeApplied,true);
+    assert.throws(()=>verifier.verifySnapshot('after',{...updated,history:updated.history.slice(0,-1)},pg17CreatorFixture));
+    const reordered={...updated,history:[...updated.history.slice(0,-2),updated.history.at(-1),updated.history.at(-2)]};
+    assert.throws(()=>verifier.verifySnapshot('after',reordered,pg17CreatorFixture));
+    assert.throws(()=>verifier.verifySnapshot('after',{...updated,businessCatalog:canonicalCatalog.businessCatalog},pg17CreatorFixture));
     // The one-migration exception is pinned to the reconciliation version and
     // must not migrate to a later migration. At the reconciliation-applied
     // prefix, a canonical-minus-admin policy set is plain drift, not the
     // transitional state.
     const reconciliationPrefix={...after,history:after.history,
       policies:reconciliationCatalog.policies.filter(policy=>policy.policyname.startsWith('context_'))};
-    assert.throws(()=>verifier.verifySnapshot('before',reconciliationPrefix,pg16CreatorFixture));
+    assert.throws(()=>verifier.verifySnapshot('before',reconciliationPrefix,pg17CreatorFixture));
   } finally {rmSync(directory,{recursive:true,force:true});}
 });

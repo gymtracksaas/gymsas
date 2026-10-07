@@ -13,6 +13,21 @@ Choose checks for the changed boundary. Run the repository's actual scripts, rec
 
 `pnpm check` covers web/API/delivery checks; `pnpm test:database` is separate. Mocks can check routing and response mapping but cannot establish database policy safety. CI's PostgreSQL instance is isolated, not hosted DEV/PROD proof. Use synthetic fixtures; never weaken an assertion or security grant to make a gate green. Keep a pre-existing failure distinct from a regression introduced by your diff. Add tests for a concrete bug, not a prose change that mirrors its own wording.
 
+## Command matrix
+
+| Command | Needs a server/database? | Data target and use |
+|---|---|---|
+| `pnpm check:web`, `pnpm check:api`, `pnpm check` | No hosted server; unit/HTTP tests use mocks or in-process app setup. `pnpm check` also includes delivery/script tests. | Local code and synthetic in-memory fixtures. |
+| `pnpm test:e2e:api` | No database server; the `*.e2e-spec.ts` Vitest config runs the API HTTP test harness. | Local process only; not deployed or hosted acceptance. |
+| `pnpm dev:api` + `pnpm dev:web` | Yes, network access to shared Supabase DEV Auth/PostgreSQL. No local DB/Supabase/Docker. | Real DEV Auth and restricted `gymtrack_runtime`; use owned synthetic fixtures only. |
+| `GET /health/database` or protected request from local app | Yes, shared DEV. | Readiness or real identity/membership behavior; record environment and test identity without exposing tokens. |
+| `pnpm test:database` | Yes, disposable local PostgreSQL 17 binaries; starts loopback-only clusters. Optional developer capability, required in CI. | Isolated schema/security acceptance only. Never point its socket/credentials at DEV or PROD. |
+| `pnpm test:delivery` | No server required; some optional database tests self-skip unless the isolated harness explicitly enables them. | Script, workflow, safety and doctor regressions; skipped DB tests are not database acceptance. |
+
+Shared DEV tests must use fixtures owned by the tester, record their IDs, assert the fixture exists before a transition, and clean up only those owned rows. Include positive and foreign-tenant/site denial cases; for preservation assertions capture actual pre-change values and compare them after the operation. Never run shared reset, truncate or fixture-repurposing paths against DEV.
+
+CircleCI runs `application-validation` (`pnpm check` plus migration history) and `database-validation` (`scripts/db/test-isolated.sh`) as separate jobs. Both use the exact checkout SHA and disposable PG 17.11. Neither accesses hosted DEV/PROD. Local application startup and protected-request testing against DEV remain a separate manual acceptance step.
+
 CircleCI application and isolated database validation run on non-protected branch pushes through the untrusted workflow; develop/main pushes use a separate protected workflow; tags are excluded. GitLab MR runner jobs are temporarily suppressed. Require independent review of the exact final SHA manually; automatic approval enforcement is deferred. Keep “Pipelines must succeed” enabled and verify each CircleCI result’s SHA/ref/MR-pipeline association. Only untrusted jobs opt into lockfile/toolchain/platform-keyed pnpm-store caching. Previous pilot evidence is historical and does not validate a later commit. App migrations/coordinated delivery are disabled; GitHub config DEV delivery remains separate. See [CI and shipping](git-ci-shipping.md) and [cutover status](circleci-cutover.md).
 
 For Sonar review, run `pnpm sonar:pr <iid>` locally, inspect MR issues and address relevant findings. After fixes, verify fresh analysis when available; report unavailable, stale or unverified scope honestly. Sonar is not a CI gate. Application/database CI and independent current-head approval remain required. See [local Sonar review](sonar-review.md).

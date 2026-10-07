@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # Disposable loopback-only PostgreSQL; never reads hosted credentials.
-pg_bin="${GYMTRACK_TEST_PG_BIN:-/usr/lib/postgresql/16/bin}"
+pg_bin="${GYMTRACK_TEST_PG_BIN:-/usr/lib/postgresql/17/bin}"
 for command in initdb pg_ctl; do
   if [[ ! -x "$pg_bin/$command" ]]; then
     printf '%s\n' 'Isolated PostgreSQL binaries unavailable; real DB gate pending.' >&2
@@ -22,5 +22,6 @@ trap cleanup EXIT
 # vitest.config.database.ts includes every test/*.integration.test.ts file, so
 # this also runs the customer-domain scope suite, which builds its own
 # disposable loopback cluster on a separate free port and needs no shared socket.
+export GYMTRACK_TEST_PG_BIN="$pg_bin"
 GYMTRACK_TEST_DATABASE_SOCKET="$cluster" pnpm --filter api exec vitest run --config vitest.config.database.ts
 GYMTRACK_CUSTOMER_TEST_PG_BIN="$pg_bin" node --test scripts/db/customer-database.test.mjs

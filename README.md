@@ -4,7 +4,7 @@ The [canonical application repository](https://gitlab.com/trackgym101/gymsas) co
 
 ## Develop locally
 
-Use Node `24.18.0` and pnpm `11.15.0` as declared by the repository. Install and consult the example files for variable **names**. For actual DEV values, clone the [config repository](https://gitlab.com/trackgym101/gymsas-config) as a sibling and follow its [SOPS local process recipe](https://gitlab.com/trackgym101/gymsas-config/-/blob/main/docs/WORKFLOW.md#developer-changes). Never commit populated env files.
+Use Node `24.18.0` and pnpm `11.15.0` as declared by the repository. Install and consult `apps/api/.env.example` and `apps/web/.env.example` for variable names. Put approved DEV runtime values in ignored `apps/api/.env` and `apps/web/.env.local`, using the config team's [SOPS local process recipe](https://gitlab.com/trackgym101/gymsas-config/-/blob/main/docs/WORKFLOW.md#developer-changes) or approved secret channel. The ordinary API runtime file contains only restricted `gymtrack_runtime` `DATABASE_URL` and Auth settings; migration credentials are separate and never belong in runtime env. Never commit populated env files.
 
 ```sh
 corepack enable
@@ -12,11 +12,11 @@ corepack prepare pnpm@11.15.0 --activate
 pnpm install --frozen-lockfile
 ```
 
-Start `pnpm dev:api` and `pnpm dev:web` through the config recipe, each in its own terminal with its own encrypted DEV file. Default local ports are API `3001` and web `3000`. Local development targets the verified shared Supabase DEV project; coordinate data changes, use synthetic fixtures and keep runtime/migration credentials separate. Consult the [environment index](docs/environments.md) before any hosted operation.
+Start `pnpm dev:api` and `pnpm dev:web` in separate terminals. API is `http://localhost:3001`; web is `http://localhost:3000`. Set web `NEXT_PUBLIC_API_URL` to the local API URL, API `CORS_ALLOWED_ORIGINS` to the local web origin, and allow `http://localhost:3000/auth/callback` in the existing DEV Supabase Auth redirect configuration. Both apps use shared Supabase DEV Auth; API uses shared DEV PostgreSQL through `gymtrack_runtime`. No local PostgreSQL, local Supabase or Docker is required. Coordinate shared data changes and use owned synthetic fixtures. See [local setup and migration workflow](docs/database-migrations.md#local-application-development) and the [environment index](docs/environments.md).
 
 ## Validate and ship
 
-`pnpm check` covers web lint/types/tests/build, API lint/types/unit/HTTP tests/build and delivery tests. `pnpm test:database` runs the separate isolated PostgreSQL/RLS gate. `pnpm db:new <name>` and `pnpm db:register` manage append-only SQL; [migration workflow](docs/database-migrations.md) explains authorized application. Application changes branch from and target `develop`; config changes target that repo's `main`. Delivery modes, activation gates and production approvals are in [delivery](docs/simple-delivery.md).
+`pnpm check` covers web lint/types/tests/build, API lint/types/unit/HTTP tests/build and delivery tests. `pnpm test:database` runs separate disposable PostgreSQL 17/RLS acceptance in CI (or optionally on a workstation with its binaries); it is not required for app startup. `pnpm db:new <name>` and `pnpm db:register` manage append-only SQL; the [migration workflow](docs/database-migrations.md) explains authorized local DEV application. Application changes branch from and target `develop`; config changes target that repo's `main`. Active and disabled delivery machinery is described in [delivery](docs/simple-delivery.md).
 
 CircleCI runs application, isolated database, and migration-history validation on branch pushes. GitLab MR runner jobs and develop-push jobs are suppressed; main-push validators remain unchanged. Independent review of the final SHA is a manual team requirement, and automatic approval enforcement is deferred. GitLab “Pipelines must succeed” remains enabled, so verify the CircleCI status is associated with the MR candidate. App migration/coordinated delivery remains disabled; the separate GitHub config DEV delivery is unchanged. See [CI and shipping](docs/agents/git-ci-shipping.md).
 

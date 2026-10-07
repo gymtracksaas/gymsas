@@ -14,6 +14,8 @@ Gymtrack helps Moroccan gym operators manage organizations, sites and gym member
 
 The current customer, plan and membership constraints and policies are in [versioned SQL](supabase/migrations/). Do not copy schema details here as a parallel source of truth.
 
+For local development, web and API use shared Supabase DEV Auth/database; PostgreSQL/Docker are optional for disposable automated acceptance only. See [local setup and migration workflow](docs/database-migrations.md#local-application-development).
+
 ## Initial customer-business access contract
 
 | Actor or state | Customers and customer memberships | Plans |

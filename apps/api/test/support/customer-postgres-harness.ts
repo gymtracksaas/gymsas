@@ -10,7 +10,7 @@ import { seedCustomerScopeFixture } from './customer-test-fixtures.js';
 export { customerFixture, id } from './customer-test-fixtures.js';
 export type { CustomerPostgresAdmin } from './customer-test-fixtures.js';
 
-const POSTGRES_BIN = '/usr/lib/postgresql/16/bin';
+const POSTGRES_BIN = process.env.GYMTRACK_TEST_PG_BIN ?? '/usr/lib/postgresql/17/bin';
 const CHOWN_PROGRAM = '/usr/bin/chown';
 const RUNUSER_PROGRAM = '/usr/sbin/runuser';
 const MIGRATION_FILE = /^\d{14}_[a-z0-9_]+\.sql$/;
@@ -55,7 +55,7 @@ export type CustomerPostgresHarness = {
   close: () => Promise<void>;
 };
 
-/** Boot an isolated PostgreSQL 16 cluster, apply migrations and seed the common customer fixture. */
+/** Boot an isolated PostgreSQL 17 cluster, apply migrations and seed the common customer fixture. */
 export async function startCustomerPostgres(
   options: { observer?: boolean } = {},
 ): Promise<CustomerPostgresHarness> {

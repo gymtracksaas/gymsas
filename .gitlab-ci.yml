@@ -118,7 +118,7 @@ migrate_dev:
 
 validate_database:
   stage: verify
-  image: postgres:16.15-bookworm
+  image: postgres:17.11-bookworm
   timeout: 20m
   before_script:
     - apt-get update -qq && apt-get install -y -qq curl xz-utils ca-certificates

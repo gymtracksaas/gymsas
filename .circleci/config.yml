@@ -68,7 +68,7 @@ jobs:
         type: boolean
         default: false
     docker:
-      - image: postgres:16.15-bookworm
+      - image: postgres:17.11-bookworm
     resource_class: small
     working_directory: /workspace/gymtrack
     steps:

@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { createServer } from 'node:net';
-import { inspectCatalog, pg16CreatorFixture } from './verify-state.mjs';
+import { inspectCatalog, pg17CreatorFixture, registeredMigrationVersions } from './verify-state.mjs';
 
 const binaries = process.env.GYMTRACK_CUSTOMER_TEST_PG_BIN;
 const enabled = Boolean(binaries);
@@ -75,7 +75,7 @@ const asUser = (user, action) => runtime.begin(async tx => {
 const check = (name, fn) => test(name, { skip: !enabled }, fn);
 
 check('catalog records three protected tables, nine policies and restricted column grants', async () => {
-  const snapshot = await sql.begin('read only', tx => inspectCatalog(tx, pg16CreatorFixture));
+  const snapshot = await sql.begin('read only', tx => inspectCatalog(tx, pg17CreatorFixture));
   const expected = JSON.parse(readFileSync(`scripts/db/catalogs/${migration}.json`, 'utf8'));
   for (const key of ['columns', 'constraints', 'indexes']) {
     assert.deepEqual(JSON.parse(JSON.stringify(snapshot.businessCatalog[key].filter(row => names.includes(row.name)))), expected.businessCatalog[key].filter(row => names.includes(row.name)));
@@ -87,7 +87,8 @@ check('catalog records three protected tables, nine policies and restricted colu
   assert.equal(snapshot.runtimeRoles[0].rolsuper, false);
   assert.equal(snapshot.runtimeRoles[0].rolbypassrls, false);
   assert.equal(snapshot.runtimeRoles[0].rolcreaterole, false);
-  assert.equal(snapshot.history.at(-1).version, migration);
+  assert.ok(snapshot.history.some(row => row.version === migration), 'the historical customer migration must remain in current history');
+  assert.deepEqual(snapshot.history.map(row => row.version), registeredMigrationVersions());
   for (const name of names) {
     assert.deepEqual(snapshot.businessTables.find(row => row.name === name), { name, schema: 'app', owner: 'postgres', rls: true, force_rls: true });
     assert.equal(snapshot.policies.filter(row => row.tablename === name).length, 3);

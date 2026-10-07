@@ -17,8 +17,8 @@ export const migrationCreatorContracts = {
   dev: { verified: true, name: 'postgres', kind: 'createrole16', grantor: 'supabase_admin', serverMajor: 17 },
   prod: JSON.parse(readFileSync(new URL('./prod-creator.json', import.meta.url), 'utf8')),
 };
-export const pg16CreatorFixture = Object.freeze({ verified: true, name: 'gymtrack_migrator', kind: 'createrole16',
-  grantor: 'postgres', serverMajor: 16 });
+export const pg17CreatorFixture = Object.freeze({ verified: true, name: 'gymtrack_migrator', kind: 'createrole16',
+  grantor: 'postgres', serverMajor: 17 });
 
 export function verifyCreatorPrerequisites(state, contract) {
   assert.ok(contract?.verified, 'DEV creator contract unverified');
@@ -34,6 +34,7 @@ export function verifyCreatorPrerequisites(state, contract) {
 }
 const approved = JSON.parse(readFileSync(new URL('../../supabase/migrations/manifest.json', import.meta.url), 'utf8'));
 const versions = Object.keys(approved).map(name => name.slice(0, 14));
+export function registeredMigrationVersions() { return [...versions]; }
 
 export function verifyLocalMigrations() {
   assert.deepEqual(readdirSync(migrations).filter(name => name.endsWith('.sql')).sort((a, b) => a.localeCompare(b)), Object.keys(approved));
