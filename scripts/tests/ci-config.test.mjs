@@ -50,7 +50,7 @@ test('delivery jobs and credential separation remain configured', () => {
   assert.doesNotMatch(deliveryJobs, /SONARQUBE/);
 });
 
-test('CircleCI caches only the pnpm store for the untrusted pilot workflow', () => {
+test('CircleCI caches only the pnpm store for untrusted pilot validation', () => {
   assert.match(circle, /pnpm config set store-dir \/tmp\/pnpm-store/);
   assert.match(circle, /pnpm-v1-untrusted-\{\{ \.Branch \}\}-linux-\{\{ arch \}\}-node24\.18\.0-pnpm11\.15\.0-\{\{ checksum "package\.json" \}\}-\{\{ checksum "pnpm-lock\.yaml" \}\}/);
   assert.equal((circle.match(/restore_cache:/g) ?? []).length, 2);
@@ -90,7 +90,7 @@ test('CircleCI database job installs checkout tools before checkout', () => {
   assert.match(databaseJob, /steps:\n\s+- run:\n\s+name: Install checkout tools\n\s+command: \|\n\s+set -eu\n\s+apt-get update -qq\n\s+apt-get install -y -qq git openssh-client ca-certificates\n\s+- checkout\n\s+- run:\n\s+name: Verify checkout revision/);
 });
 
-test('CircleCI workflow routing covers only pilot and protected pushes', () => {
+test('CircleCI workflow routing covers the observed pilot push and protected pushes once', () => {
   const workflowSource = circle.slice(circle.indexOf('workflows:'));
   const pilotWorkflow = workflowSource.slice(workflowSource.indexOf('pilot-validation:'), workflowSource.indexOf('protected-branch-validation:'));
   const protectedWorkflow = workflowSource.slice(workflowSource.indexOf('protected-branch-validation:'));
