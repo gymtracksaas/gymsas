@@ -48,6 +48,18 @@ test('delivery jobs and credential separation remain configured', () => {
   assert.doesNotMatch(deliveryJobs, /SONARQUBE/);
 });
 
+test('CircleCI caches only the pnpm store for untrusted MR workflows', () => {
+  assert.match(circle, /pnpm config set store-dir \/tmp\/pnpm-store/);
+  assert.match(circle, /pnpm-v1-untrusted-\{\{ \.Branch \}\}-linux-\{\{ arch \}\}-node24\.18\.0-pnpm11\.15\.0-\{\{ checksum "package\.json" \}\}-\{\{ checksum "pnpm-lock\.yaml" \}\}/);
+  assert.equal((circle.match(/restore_cache:/g) ?? []).length, 2);
+  assert.equal((circle.match(/save_cache:/g) ?? []).length, 1);
+  const protectedWorkflow = circle.slice(circle.indexOf('protected-branch-validation:'));
+  assert.doesNotMatch(protectedWorkflow, /untrusted_cache: true/);
+  assert.doesNotMatch(circle, /node_modules/);
+  assert.match(circle, /when:\n\s+condition: << parameters\.untrusted_cache >>\n\s+steps:\n\s+- restore_cache:/);
+  assert.match(circle, /when:\n\s+condition: << parameters\.untrusted_cache >>\n\s+steps:\n\s+- save_cache:/);
+});
+
 test('MR jobs contain no config decryption or production deployment credentials', () => {
   const mrJobs = pipeline.slice(pipeline.indexOf('check_approval:'), pipeline.indexOf('migrate_dev:'));
   assert.match(mrJobs, /validate_application:/);

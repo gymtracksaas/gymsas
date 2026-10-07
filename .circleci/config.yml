@@ -2,6 +2,10 @@ version: 2.1
 
 jobs:
   application-validation:
+    parameters:
+      untrusted_cache:
+        type: boolean
+        default: false
     docker:
       - image: node:24.18.0-bookworm
     resource_class: small
@@ -25,7 +29,25 @@ jobs:
             corepack enable
             corepack prepare pnpm@11.15.0 --activate
             test "$(pnpm --version)" = "11.15.0"
-            pnpm install --frozen-lockfile
+            pnpm config set store-dir /tmp/pnpm-store
+      - when:
+          condition: << parameters.untrusted_cache >>
+          steps:
+            - restore_cache:
+                name: Restore untrusted MR pnpm store
+                keys:
+                  - pnpm-v1-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}
+      - run:
+          name: Install frozen application dependencies
+          command: pnpm install --frozen-lockfile
+      - when:
+          condition: << parameters.untrusted_cache >>
+          steps:
+            - save_cache:
+                name: Save untrusted MR pnpm store
+                key: pnpm-v1-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}
+                paths:
+                  - /tmp/pnpm-store
       - run:
           name: Application, delivery and script validation
           command: pnpm check
@@ -41,6 +63,10 @@ jobs:
             node scripts/db/check-history.mjs develop main
 
   database-validation:
+    parameters:
+      untrusted_cache:
+        type: boolean
+        default: false
     docker:
       - image: postgres:16.15-bookworm
     resource_class: small
@@ -64,7 +90,17 @@ jobs:
             corepack enable
             corepack prepare pnpm@11.15.0 --activate
             test "$(pnpm --version)" = "11.15.0"
-            pnpm install --frozen-lockfile
+            pnpm config set store-dir /tmp/pnpm-store
+      - when:
+          condition: << parameters.untrusted_cache >>
+          steps:
+            - restore_cache:
+                name: Restore untrusted MR pnpm store
+                keys:
+                  - pnpm-v1-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}
+      - run:
+          name: Install frozen application dependencies
+          command: pnpm install --frozen-lockfile
       - run:
           name: Isolated PostgreSQL acceptance
           command: ./scripts/db/test-isolated.sh
@@ -73,8 +109,10 @@ workflows:
   merge-request-validation:
     when: << pipeline.trigger_parameters.gitlab.type == "merge_request" >>
     jobs:
-      - application-validation
-      - database-validation
+      - application-validation:
+          untrusted_cache: true
+      - database-validation:
+          untrusted_cache: true
   protected-branch-validation:
     when:
       and:
