@@ -14,15 +14,12 @@ import { errorMessageFor, fieldsFor, submitLabel } from "@/lib/ui/auth";
 /**
  * Sign-in form.
  *
- * The authentication behaviour is unchanged and is not this component's to
- * decide: `signInWithPassword` on the publishable browser client, one fixed
- * error string for every failure, and — on success — convergence on `/start`,
- * which owns the choice of destination.
+ * The authentication behaviour stays intentionally small:
+ * authenticate with Supabase, then converge on `/start`, which owns the
+ * post-login workspace decision.
  *
- * What changed is presentation: field metadata (labels, hints, autocomplete) and
- * every string come from `@/lib/ui/auth`, the error is announced from the top of
- * the form, and a submit in flight is announced rather than only disabling the
- * button.
+ * Navigation itself already causes `/start` to render with the new session,
+ * so an additional router.refresh() would duplicate that server work.
  */
 export default function LoginForm() {
   const router = useRouter();
@@ -33,6 +30,7 @@ export default function LoginForm() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending) return;
     setError(null);
     setPending(true);
     try {
@@ -42,18 +40,13 @@ export default function LoginForm() {
         password: values.password,
       });
       if (signInError) {
-        // Intentionally generic: never surface provider details.
         setError(errorMessageFor("login"));
+        setPending(false);
         return;
       }
-      // Converge on the canonical decision route rather than picking a
-      // destination here: `/start` checks for a pending invitation first, and
-      // duplicating that check inside login would let the two drift apart.
-      router.push(AUTH_ENTRY_PATH);
-      router.refresh();
+      router.replace(AUTH_ENTRY_PATH);
     } catch {
       setError(errorMessageFor("login"));
-    } finally {
       setPending(false);
     }
   }

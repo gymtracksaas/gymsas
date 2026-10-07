@@ -60,28 +60,54 @@ export async function createServerSupabaseClient(adapter?: SupabaseCookieAdapter
   return createServerClient(url, publishableKey, { cookies: cookiesAdapter });
 }
 
-// Identity must be established with verified claims: supabase.auth.getUser()
-// validates the JWT with the Auth server. getSession() alone only reads
-// local cookies and must never be trusted for identity. Only after getUser()
-// succeeds do we read getSession() to obtain the raw access token forwarded
-// to NestJS as the Authorization Bearer header.
+/**
+ * Resolve the verified request identity and the raw bearer token.
+ *
+ * `getClaims()` verifies the access-token signature and expiry. With
+ * asymmetric JWT signing keys this can use the cached JWKS instead of making
+ * the Auth-server round trip performed by `getUser()`.
+ *
+ * `getSession()` is used only after that verification to obtain the raw access
+ * token forwarded to the NestJS API. The session's embedded user object is
+ * never trusted for identity.
+ */
 export async function getVerifiedAuth(): Promise<VerifiedAuth | null> {
   const supabase = await createServerSupabaseClient();
+
   const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) {
+    data: claimsData,
+    error: claimsError,
+  } = await supabase.auth.getClaims();
+
+  if (claimsError || !claimsData?.claims) {
     return null;
   }
+
+  const { claims } = claimsData;
+
+  const userId = claims.sub;
+
+  if (typeof userId !== "string" || userId.length === 0) {
+    return null;
+  }
+
   const {
     data: { session },
   } = await supabase.auth.getSession();
+
   if (!session?.access_token) {
     return null;
   }
+
+  const email =
+    typeof claims.email === "string" &&
+    claims.email.length > 0
+      ? claims.email
+      : undefined;
+
   return {
-    userId: user.id,
-    ...(user.email ? { email: user.email } : {}),
+    userId,
+    ...(email ? { email } : {}),
     accessToken: session.access_token,
   };
 }
