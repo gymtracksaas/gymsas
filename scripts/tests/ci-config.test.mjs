@@ -22,16 +22,18 @@ test('MR approval job requires one reviewer other than author on current head an
   assert.doesNotMatch(pipeline, /cat response\.json|Token present:|echo "API response/);
 });
 
-test('MR approval job rejects approvals that predate the current head commit', () => {
-  // A green check_approval must not bless a stale approval from before the
-  // latest commit. The job compares each independent approver's approved_at
-  // against CI_COMMIT_TIMESTAMP and fails closed when none postdate it.
+test('MR approval timestamp check is documented as insufficient revision evidence', () => {
+  // approved_at > CI_COMMIT_TIMESTAMP is only a heuristic because the commit
+  // timestamp is author-controlled and the approval API does not bind it to
+  // this SHA. Keep the limitation visible until a trusted controller replaces it.
   assert.match(pipeline, /commit_epoch=/);
   assert.match(pipeline, /CI_COMMIT_TIMESTAMP/);
   assert.match(pipeline, /fromdateiso8601/);
   assert.match(pipeline, /\.approved_at != null/);
   assert.match(pipeline, /fresh_approval_count/);
-  assert.match(pipeline, /must postdate the current MR head commit/);
+  const shipping = readFileSync(new URL('../../docs/agents/git-ci-shipping.md', import.meta.url), 'utf8');
+  assert.match(shipping, /commit timestamps are author-controlled and do not bind approval to a revision/);
+  assert.doesNotMatch(pipeline, /approved_sha|approval_commit_sha/);
 });
 
 test('MR approval job depends on application and database validation, not Sonar diagnostics', () => {

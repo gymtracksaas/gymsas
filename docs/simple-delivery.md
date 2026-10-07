@@ -2,6 +2,8 @@
 
 The application repository `gymsas` owns code, SQL migrations and the coordinator; [gymsas-config](https://gitlab.com/trackgym101/gymsas-config) owns encrypted values, variable declarations, targets and synchronization/request tooling. Verify both repository CI files, target registries and current heads before documenting or changing a cross-repo workflow.
 
+CircleCI is currently a validation pilot only. No CircleCI delivery job is enabled. GitLab protected jobs, credentials, receipts and per-project resource groups remain the active delivery path until an exact-candidate CircleCI adapter, protected contexts, durable receipts and a shared cross-repository lock are tested. The proposed shared lock uses CircleCI `serial-group` only if both projects are confirmed in the same organization; the current GitLab app/config resource groups are different and do not serialize each other. See [controller and cutover proof](agents/circleci-cutover.md).
+
 | Change | Repository, review target | Delivery consequence |
 |---|---|---|
 | Web/API or SQL | app MR into `develop` | validated merge; protected develop delivery according to mode |
