@@ -8,7 +8,8 @@ const circle = readFileSync(new URL('../../.circleci/config.yml', import.meta.ur
 test('GitLab creates no MR pipeline or runner work for app merge requests', () => {
   const workflow = pipeline.slice(pipeline.indexOf('workflow:'), pipeline.indexOf('\ncheck_approval:'));
   assert.match(workflow, /CI_PIPELINE_SOURCE == "merge_request_event"[\s\S]*?when: never/);
-  assert.match(workflow, /CI_COMMIT_BRANCH == "main" \|\| \$CI_COMMIT_BRANCH == "develop"/);
+  assert.match(workflow, /CI_COMMIT_BRANCH == "main"/);
+  assert.doesNotMatch(workflow, /CI_COMMIT_BRANCH == "develop"/);
   assert.match(workflow, /- when: never/);
   assert.equal((pipeline.match(/merge_request_event/g) ?? []).length, 1);
 
@@ -17,14 +18,21 @@ test('GitLab creates no MR pipeline or runner work for app merge requests', () =
   assert.match(approval, /needs: \[validate_application, validate_database\]/);
 });
 
-test('GitLab native validators remain on protected branches only', () => {
+test('GitLab native validators run on main only; develop is CircleCI-only', () => {
   for (const name of ['validate_application', 'validate_database']) {
     const start = pipeline.indexOf(`${name}:`);
     const next = pipeline.indexOf('\n\n', start);
     const job = pipeline.slice(start, next < 0 ? undefined : next);
-    assert.match(job, /CI_COMMIT_BRANCH == "(?:main|develop)"/);
+    assert.match(job, /CI_COMMIT_BRANCH == "main"/);
+    assert.doesNotMatch(job, /CI_COMMIT_BRANCH == "develop"/);
     assert.doesNotMatch(job, /merge_request_event/);
   }
+
+  const gitlabRunsValidation = (source, branch) =>
+    ['push', 'pipeline'].includes(source) && branch === 'main';
+  assert.equal(gitlabRunsValidation('push', 'develop'), false);
+  assert.equal(gitlabRunsValidation('push', 'main'), true);
+  assert.equal(gitlabRunsValidation('merge_request_event', 'develop'), false);
 });
 
 test('delivery jobs and credential separation remain configured', () => {

@@ -2,7 +2,7 @@
 
 ## Application validation and review
 
-CircleCI is the application MR validator. GitLab MR pipelines are suppressed to avoid duplicate runner work. A source branch push runs `application-validation` and `database-validation` once in the untrusted `pilot-validation` workflow; pushes to `develop` or `main` use `protected-branch-validation`. Tags select neither workflow. The application job checks out the exact `CIRCLE_SHA1`, uses Node 24.18.0 and pnpm 11.15.0, runs `pnpm check`, then checks migration history against `develop` and `main`. The database job also checks the exact revision and runs isolated PostgreSQL 16.15 acceptance. Only untrusted jobs use a pnpm-store cache; protected jobs do not restore or save it. No delivery/runtime/database or GitLab write credentials belong in validation.
+CircleCI runs application, isolated database, and migration-history validation on source-branch pushes. GitLab MR pipelines are suppressed. Pushes to `develop` use CircleCI's `protected-branch-validation` without any GitLab runner work; `main` remains unchanged and retains its GitLab application/database validators as well as CircleCI protected validation. Tags select neither CircleCI workflow. The application job checks out the exact `CIRCLE_SHA1`, uses Node 24.18.0 and pnpm 11.15.0, runs `pnpm check`, then checks migration history against `develop` and `main`. The database job also checks the exact revision and runs isolated PostgreSQL 16.15 acceptance. Only untrusted jobs use a pnpm-store cache; protected jobs do not restore or save it. No delivery/runtime/database or GitLab write credentials belong in validation.
 
 For each MR, inspect the current source SHA and verify CircleCI's config revision, workflow, both job results, and checkout SHA. Verify the GitLab external CircleCI status is associated with the MR's current head pipeline and ref. A green branch pipeline, Vercel result, or earlier SHA is not sufficient. GitLab's “Pipelines must succeed” stays enabled. If the external status is not associated with the selected MR candidate pipeline, merging must remain blocked and the team must restore a supported pipeline association before proceeding.
 
@@ -10,7 +10,7 @@ Independent review and approval of the exact final SHA is temporarily a manual t
 
 ## GitLab job policy and delivery limits
 
-GitLab native application/database/approval jobs do not run for MR events. Protected `develop`/`main` pushes retain native application/database validators. App migration, production preparation, and coordinated delivery jobs are disabled in `.gitlab-ci.yml`; their scripts, locks, candidate checks, and receipts are retained for a future reviewed migration. No app migration or deployment is part of this temporary cutover. The separate GitHub `gymsas-config` DEV config delivery remains unchanged; it is a config-only path and rejects coordinated app delivery mode while that mode is disabled.
+GitLab native application/database/approval jobs do not run for MR events. Develop pushes have no GitLab pipeline or runner work; main pushes retain native application/database validators. App migration, production preparation, and coordinated delivery jobs are disabled in `.gitlab-ci.yml`; their scripts, locks, candidate checks, and receipts are retained for a future reviewed migration. No app migration or deployment is part of this temporary cutover. The separate GitHub `gymsas-config` DEV config delivery remains unchanged; it is a config-only path and rejects coordinated app delivery mode while that mode is disabled.
 
 ## Evidence and rollback
 

@@ -3,13 +3,13 @@
 stages: [verify, migrate, deploy]
 
 # Application MR execution is handled by CircleCI. Keep native GitLab runner
-# pipelines only for protected branch validation; CircleCI's external status
+# pipelines only for main validation; CircleCI's external status
 # must be visible to GitLab's merge check for an MR to become eligible.
 workflow:
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       when: never
-    - if: '($CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "pipeline") && ($CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "develop")'
+    - if: '($CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "pipeline") && $CI_COMMIT_BRANCH == "main"'
     - when: never
 
 check_approval:
@@ -73,7 +73,7 @@ validate_application:
     - node scripts/db/check-history.mjs
     - node scripts/ci/assert-current-head.mjs
   rules:
-    - if: '($CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "pipeline") && ($CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "develop")'
+    - if: '($CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "pipeline") && $CI_COMMIT_BRANCH == "main"'
 
 migrate_dev:
   stage: migrate
@@ -129,7 +129,7 @@ validate_database:
   script:
     - ./scripts/db/test-isolated.sh
   rules:
-    - if: '($CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "pipeline") && ($CI_COMMIT_BRANCH == "develop" || $CI_COMMIT_BRANCH == "main")'
+    - if: '($CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "pipeline") && $CI_COMMIT_BRANCH == "main"'
 
 deliver_dev:
   extends: .delivery
