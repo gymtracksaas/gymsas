@@ -48,11 +48,14 @@ test('delivery jobs and credential separation remain configured', () => {
   assert.doesNotMatch(deliveryJobs, /SONARQUBE/);
 });
 
-test('CircleCI caches only the pnpm store for untrusted MR workflows', () => {
+test('CircleCI caches only the pnpm store for the untrusted pilot workflow', () => {
   assert.match(circle, /pnpm config set store-dir \/tmp\/pnpm-store/);
   assert.match(circle, /pnpm-v1-untrusted-\{\{ \.Branch \}\}-linux-\{\{ arch \}\}-node24\.18\.0-pnpm11\.15\.0-\{\{ checksum "package\.json" \}\}-\{\{ checksum "pnpm-lock\.yaml" \}\}/);
   assert.equal((circle.match(/restore_cache:/g) ?? []).length, 2);
   assert.equal((circle.match(/save_cache:/g) ?? []).length, 1);
+  const pilotWorkflow = circle.slice(circle.indexOf('pilot-validation:'), circle.indexOf('protected-branch-validation:'));
+  assert.match(pilotWorkflow, /application-validation:[\s\S]*?untrusted_cache: true/);
+  assert.match(pilotWorkflow, /database-validation:[\s\S]*?untrusted_cache: true/);
   const protectedWorkflow = circle.slice(circle.indexOf('protected-branch-validation:'));
   assert.doesNotMatch(protectedWorkflow, /untrusted_cache: true/);
   assert.doesNotMatch(circle, /node_modules/);
@@ -76,6 +79,38 @@ test('CircleCI pilot validates exact checkout, app and isolated database without
   assert.match(circle, /postgres:16\.15-bookworm/);
   assert.match(circle, /scripts\/db\/test-isolated\.sh/);
   assert.match(circle, /resource_class: small/);
-  assert.match(circle, /gitlab\.type == "merge_request"/);
   assert.doesNotMatch(circle, /GITLAB_API_TOKEN|DATABASE_URL|MIGRATION_DATABASE_URL|SOPS_AGE_KEY|VERCEL_TOKEN|SUPABASE_SERVICE_ROLE_KEY/);
+});
+
+test('CircleCI workflow routing covers only pilot and protected pushes', () => {
+  const workflowSource = circle.slice(circle.indexOf('workflows:'));
+  const pilotWorkflow = workflowSource.slice(workflowSource.indexOf('pilot-validation:'), workflowSource.indexOf('protected-branch-validation:'));
+  const protectedWorkflow = workflowSource.slice(workflowSource.indexOf('protected-branch-validation:'));
+
+  assert.match(pilotWorkflow, /equal: \[push, << pipeline\.trigger_parameters\.gitlab\.type >>\]/);
+  assert.match(pilotWorkflow, /- chore\/45-developer_platform_readiness_and_quality_gates\n\s+- << pipeline\.git\.branch >>/);
+  assert.match(pilotWorkflow, /- application-validation:\n\s+untrusted_cache: true/);
+  assert.match(pilotWorkflow, /- database-validation:\n\s+untrusted_cache: true/);
+  assert.match(protectedWorkflow, /equal: \[push, << pipeline\.trigger_parameters\.gitlab\.type >>\]/);
+  assert.match(protectedWorkflow, /- equal: \[develop, << pipeline\.git\.branch >>\]/);
+  assert.match(protectedWorkflow, /- equal: \[main, << pipeline\.git\.branch >>\]/);
+  assert.match(protectedWorkflow, /- application-validation\n\s+- database-validation/);
+  assert.doesNotMatch(protectedWorkflow, /untrusted_cache: true/);
+
+  const route = (eventType, branch) => ({
+    pilot: eventType === 'push' && branch === 'chore/45-developer_platform_readiness_and_quality_gates',
+    protected: eventType === 'push' && ['develop', 'main'].includes(branch),
+  });
+  for (const [eventType, branch, expected] of [
+    ['push', 'chore/45-developer_platform_readiness_and_quality_gates', { pilot: true, protected: false }],
+    ['push', 'develop', { pilot: false, protected: true }],
+    ['push', 'main', { pilot: false, protected: true }],
+    ['push', 'feature/unrelated', { pilot: false, protected: false }],
+    ['tag', 'chore/45-developer_platform_readiness_and_quality_gates', { pilot: false, protected: false }],
+    ['tag', 'develop', { pilot: false, protected: false }],
+  ]) {
+    const selected = route(eventType, branch);
+    assert.deepEqual(selected, expected, `${eventType} on ${branch}`);
+    assert.notEqual(selected.pilot && selected.protected, true, `${eventType} on ${branch} selected both workflows`);
+  }
 });

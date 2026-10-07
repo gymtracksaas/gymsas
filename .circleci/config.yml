@@ -106,13 +106,19 @@ jobs:
           command: ./scripts/db/test-isolated.sh
 
 workflows:
-  merge-request-validation:
-    when: << pipeline.trigger_parameters.gitlab.type == "merge_request" >>
+  pilot-validation:
+    when:
+      and:
+        - equal: [push, << pipeline.trigger_parameters.gitlab.type >>]
+        - equal:
+            - chore/45-developer_platform_readiness_and_quality_gates
+            - << pipeline.git.branch >>
     jobs:
       - application-validation:
           untrusted_cache: true
       - database-validation:
           untrusted_cache: true
+
   protected-branch-validation:
     when:
       and:
