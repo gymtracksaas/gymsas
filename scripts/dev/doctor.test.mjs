@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CAPABILITIES, STATUS, buildReport, formatJson, formatText, parseArguments, run, versionSatisfies } from './doctor.mjs';
+import { CAPABILITIES, STATUS, buildReport, formatJson, formatText, localEnvironmentFilePresence, parseArguments, run, versionSatisfies } from './doctor.mjs';
 
 const full = { present: true, version: '1.0.0', path: '/usr/bin/tool' };
 
@@ -23,7 +23,7 @@ function baseDeps(overrides = {}) {
     },
     tools: { bash: full, curl: full, jq: full, python3: full, sops: full, age: full },
     pythonYaml: { present: true, version: '6.0.3' },
-    postgres: { binDir: '/usr/lib/postgresql/16/bin', override: false, exists: true, binaries: { initdb: true, pg_ctl: true, psql: true } },
+    postgres: { binDir: '/usr/lib/postgresql/17/bin', override: false, exists: true, binaries: { initdb: true, pg_ctl: true, psql: true } },
     paths: { tmpDir: { path: '/tmp', present: true, writable: true } },
     files: {
       packageJson: true,
@@ -36,7 +36,7 @@ function baseDeps(overrides = {}) {
       sonarDiagnosticScript: true,
       sonarCredentialFile: false,
     },
-    localEnvFiles: [{ name: '.env', present: false }],
+    localEnvFiles: [{ name: 'apps/api/.env', present: false }, { name: 'apps/web/.env.local', present: false }],
     credentials: {},
     config: {
       sibling: { path: '/workspace/gymsas-config', present: true },
@@ -45,6 +45,19 @@ function baseDeps(overrides = {}) {
     ...overrides,
   };
 }
+
+test('doctor reports the API and web env file paths without reading their contents', () => {
+  const checked = [];
+  const files = localEnvironmentFilePresence('/checkout', path => {
+    checked.push(path);
+    return path.endsWith('apps/api/.env');
+  });
+  assert.deepEqual(files, [
+    { name: 'apps/api/.env', present: true },
+    { name: 'apps/web/.env.local', present: false },
+  ]);
+  assert.deepEqual(checked, ['/checkout/apps/api/.env', '/checkout/apps/web/.env.local']);
+});
 
 const absent = { present: false, version: null, path: null };
 
@@ -101,10 +114,10 @@ test('optional gaps are still reported honestly in their own capability', () => 
 
 test('GYMTRACK_TEST_PG_BIN overrides the default PostgreSQL binary directory', () => {
   const report = buildReport(baseDeps({
-    postgres: { binDir: '/opt/pg16/bin', override: true, exists: true, binaries: { initdb: true, pg_ctl: true, psql: true } },
+    postgres: { binDir: '/opt/pg17/bin', override: true, exists: true, binaries: { initdb: true, pg_ctl: true, psql: true } },
   }));
   const detail = detailOf(report, 'isolatedDatabaseTests', 'postgres binaries').detail;
-  assert.match(detail, /\/opt\/pg16\/bin/);
+  assert.match(detail, /\/opt\/pg17\/bin/);
   assert.match(detail, /GYMTRACK_TEST_PG_BIN/);
 });
 
@@ -155,7 +168,7 @@ test('an absent temp directory is missing and an unwritable one is unverified', 
 });
 
 test('missing PostgreSQL binaries are missing, not silently ok', () => {
-  const partial = buildReport(baseDeps({ postgres: { binDir: '/usr/lib/postgresql/16/bin', override: false, exists: true, binaries: { initdb: true, pg_ctl: false, psql: true } } }));
+  const partial = buildReport(baseDeps({ postgres: { binDir: '/usr/lib/postgresql/17/bin', override: false, exists: true, binaries: { initdb: true, pg_ctl: false, psql: true } } }));
   assert.equal(statusOf(partial, 'isolatedDatabaseTests'), STATUS.MISSING);
   assert.match(detailOf(partial, 'isolatedDatabaseTests', 'postgres binaries').detail, /pg_ctl/);
 });

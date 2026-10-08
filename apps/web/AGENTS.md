@@ -12,6 +12,8 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 Read [root guidance](../../AGENTS.md) and [domain context](../../CONTEXT.md). Use Server Components by default and Client Components for interaction/browser APIs. Follow the installed Next.js documentation in the generated block above.
 
+For local app development, use `apps/web/.env.local` with the shared Supabase DEV URL/publishable key and `NEXT_PUBLIC_API_URL=http://localhost:3001`; run `pnpm dev:web` at `http://localhost:3000`. Configure the local origin and `/auth/callback` in the DEV Auth URL allow-list and API `CORS_ALLOWED_ORIGINS`. Do not use local Supabase, Docker or direct browser database access. See [local setup](../../docs/database-migrations.md#local-application-development).
+
 Supabase SSR/client helpers handle authentication. Send business operations through the NestJS API using established session/API helpers; do not make browser database queries or import server-only modules into client bundles. Only publish intended values through `NEXT_PUBLIC_*`; never publish credentials or the API protection bypass secret.
 
 Use `/dashboard` for the current owner/manager staff entry and `/admin` for the separate platform-admin space. The server-side `src/lib/api/server-api.ts` transport sends the verified Supabase bearer to NestJS. For a protected API Preview it also sends a distinct Vercel bypass header using the server-only `GYMTRACK_API_PROTECTION_BYPASS_SECRET`. Do not move that transport to a Client Component or publish the bypass through `NEXT_PUBLIC_*`; do not substitute the bypass for Gymtrack identity/authorization.

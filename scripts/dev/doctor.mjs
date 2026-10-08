@@ -70,7 +70,7 @@ const NOTES = Object.freeze({
   },
   isolatedDatabaseTests: {
     [STATUS.READY]: 'runs scripts/db/test-isolated.sh against a disposable loopback cluster; no hosted credentials',
-    [STATUS.MISSING]: 'the disposable PostgreSQL 16 toolchain or its driver script is unavailable',
+    [STATUS.MISSING]: 'the disposable PostgreSQL 17 toolchain or its driver script is unavailable',
     [STATUS.UNVERIFIED]: 'a prerequisite exists but its usability was not proven without creating files',
   },
   remoteDevMigrations: {
@@ -356,11 +356,11 @@ function repositoryCheck(deps) {
 
 function postgresCheck(deps) {
   const postgres = deps.postgres;
-  const origin = postgres.override ? 'from GYMTRACK_TEST_PG_BIN' : 'default Debian/Ubuntu PostgreSQL 16 path';
+  const origin = postgres.override ? 'from GYMTRACK_TEST_PG_BIN' : 'default Debian/Ubuntu PostgreSQL 17 path';
   const absent = ['initdb', 'pg_ctl', 'psql'].filter(name => !postgres.binaries[name]);
-  if (!postgres.exists) return check('postgres binaries', 'postgres 16 binaries', STATUS.MISSING, `${postgres.binDir} has no binaries ${origin}; scripts/db/test-isolated.sh needs initdb, pg_ctl and psql`);
-  if (absent.length > 0) return check('postgres binaries', 'postgres 16 binaries', STATUS.MISSING, `${postgres.binDir} is missing ${absent.join(', ')} ${origin}`);
-  return check('postgres binaries', 'postgres 16 binaries', STATUS.READY, `${postgres.binDir} provides initdb, pg_ctl and psql ${origin}`);
+  if (!postgres.exists) return check('postgres binaries', 'postgres 17 binaries', STATUS.MISSING, `${postgres.binDir} has no binaries ${origin}; scripts/db/test-isolated.sh needs initdb, pg_ctl and psql`);
+  if (absent.length > 0) return check('postgres binaries', 'postgres 17 binaries', STATUS.MISSING, `${postgres.binDir} is missing ${absent.join(', ')} ${origin}`);
+  return check('postgres binaries', 'postgres 17 binaries', STATUS.READY, `${postgres.binDir} provides initdb, pg_ctl and psql ${origin}`);
 }
 
 function tempDirectoryCheck(deps) {
@@ -473,13 +473,18 @@ function collectDeps() {
     postgres: probePostgres(env),
     paths: { tmpDir: probeDirectory(tmpdir()) },
     files: probeFiles(repoRoot),
-    localEnvFiles: ['.env', '.env.local', '.env.development.local'].map(name => ({ name, present: isFile(join(repoRoot, name)) })),
+    localEnvFiles: localEnvironmentFilePresence(repoRoot),
     credentials: {
       ...Object.fromEntries(CREDENTIAL_NAMES.map(name => [name, env[name] ?? null])),
       ...(hasSonarCredential(join(repoRoot, '.config/sonar/sonarqube.env')) ? { SONARQUBE_CLI_TOKEN: 'present' } : {}),
     },
     config: probeConfig(repoRoot, env),
   };
+}
+
+export function localEnvironmentFilePresence(repoRoot, fileExists = isFile) {
+  return ['apps/api/.env', 'apps/web/.env.local']
+    .map(name => ({ name, present: fileExists(join(repoRoot, name)) }));
 }
 
 function pinnedPnpm(manifest) {
@@ -604,7 +609,7 @@ function gitOutput(repoRoot, args, env) {
 
 function probePostgres(env) {
   const override = typeof env.GYMTRACK_TEST_PG_BIN === 'string' && env.GYMTRACK_TEST_PG_BIN.trim() !== '';
-  const binDirectory = override ? env.GYMTRACK_TEST_PG_BIN.trim() : '/usr/lib/postgresql/16/bin';
+  const binDirectory = override ? env.GYMTRACK_TEST_PG_BIN.trim() : '/usr/lib/postgresql/17/bin';
   return {
     binDir: binDirectory,
     override,

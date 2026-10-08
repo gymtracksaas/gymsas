@@ -33,7 +33,7 @@ const migrationDir = new URL('../../../supabase/migrations/', import.meta.url);
 const { inspectCatalog, verifySnapshot, verifyLocalMigrations } = await import(
   new URL('../../../scripts/db/verify-state.mjs', import.meta.url).href
 );
-const { pg16CreatorFixture } = await import(new URL('../../../scripts/db/verify-state.mjs', import.meta.url).href);
+const { pg17CreatorFixture } = await import(new URL('../../../scripts/db/verify-state.mjs', import.meta.url).href);
 const id = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const atlas = id(1),
@@ -89,8 +89,8 @@ beforeAll(async () => {
         GRANT USAGE ON SCHEMA app TO gymtrack_migrator;
       END IF;
     END $$`);
-    const state = await migrationClient.begin('read only', (tx) => inspectCatalog(tx, pg16CreatorFixture));
-    verifySnapshot('before', state, pg16CreatorFixture);
+    const state = await migrationClient.begin('read only', (tx) => inspectCatalog(tx, pg17CreatorFixture));
+    verifySnapshot('before', state, pg17CreatorFixture);
   }
   for (const user of [
     owner,
@@ -152,10 +152,10 @@ beforeAll(async () => {
     ALTER SCHEMA app OWNER TO postgres; ALTER SCHEMA app_private OWNER TO postgres;`);
   await admin`GRANT USAGE ON SCHEMA app, app_private TO gymtrack_migrator`;
   await admin`INSERT INTO supabase_migrations.schema_migrations VALUES ('20261001100914')`;
-  const readCatalog = () => migrationClient.begin('read only', (tx) => inspectCatalog(tx, pg16CreatorFixture));
+  const readCatalog = () => migrationClient.begin('read only', (tx) => inspectCatalog(tx, pg17CreatorFixture));
   // Clean pre-apply state (no Admin Lite objects) must be accepted before the
   // reconciliation migration runs; the same state must also reject admin drift.
-  await verifySnapshot('before', await readCatalog(), pg16CreatorFixture);
+  await verifySnapshot('before', await readCatalog(), pg17CreatorFixture);
   // Later reviewed migrations run after the security foundation so live history
   // stays a strict prefix of the registered order.
   for (const name of readdirSync(migrationDir)
@@ -165,9 +165,9 @@ beforeAll(async () => {
     await admin`INSERT INTO supabase_migrations.schema_migrations VALUES (${name.slice(0, 14)})`;
   }
   const verifyAppliedCatalog = async () =>
-    verifySnapshot('after', await readCatalog(), pg16CreatorFixture);
+    verifySnapshot('after', await readCatalog(), pg17CreatorFixture);
   const appliedCatalog = await readCatalog();
-  await verifySnapshot('after', appliedCatalog, pg16CreatorFixture);
+  await verifySnapshot('after', appliedCatalog, pg17CreatorFixture);
   await admin`INSERT INTO private.platform_admins (auth_user_id, revoked_at)
     VALUES (${platformAdmin}, NULL), (${revokedPlatformAdmin}, now())`;
   await admin`GRANT authenticated TO gymtrack_runtime`;
@@ -1059,12 +1059,12 @@ describe('Admin Lite reconciliation paths', () => {
   let transitionalClient: ReturnType<typeof postgres>;
   const readTransitional = () =>
     transitionalClient.begin('read only', (tx) =>
-      inspectCatalog(tx, pg16CreatorFixture),
+      inspectCatalog(tx, pg17CreatorFixture),
     );
   const verifyBefore = async () =>
-    verifySnapshot('before', await readTransitional(), pg16CreatorFixture);
+    verifySnapshot('before', await readTransitional(), pg17CreatorFixture);
   const verifyAfter = async () =>
-    verifySnapshot('after', await readTransitional(), pg16CreatorFixture);
+    verifySnapshot('after', await readTransitional(), pg17CreatorFixture);
 
   beforeAll(async () => {
     await admin.unsafe(`DROP DATABASE IF EXISTS ${transitionalDatabase}`);

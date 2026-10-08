@@ -2,6 +2,18 @@
 
 The only schema history is the ordered SQL under [supabase/migrations](../supabase/migrations/). Inspect existing migrations, `manifest.json`, `scripts/db/catalogs` and [environment targets](environments.md) before authoring. Drizzle maps and queries runtime data; it does not create another migration history. The Admin Lite reconciliation `20261002114404` is part of canonical registered history; extend it with new forward SQL rather than recreating or modifying it.
 
+## Local application development
+
+Local web and API development use shared Supabase DEV Auth and PostgreSQL. No developer-local PostgreSQL, local Supabase stack or Docker is needed to start the application. API runs at `http://localhost:3001`; web runs at `http://localhost:3000`.
+
+1. Install with the pinned Node/pnpm versions and `pnpm install --frozen-lockfile`.
+2. Populate `apps/api/.env` from `apps/api/.env.example` with the DEV `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and `DATABASE_URL` for restricted `gymtrack_runtime`; use `PORT=3001` and `CORS_ALLOWED_ORIGINS=http://localhost:3000`.
+3. Populate `apps/web/.env.local` from `apps/web/.env.example` with the same DEV Supabase URL/publishable key and `NEXT_PUBLIC_API_URL=http://localhost:3001`. Keep `GYMTRACK_API_PROTECTION_BYPASS_SECRET` server-only and only use it where the API deployment requires Vercel Preview bypass.
+4. In the existing DEV Supabase Auth URL configuration, allow the local site URL `http://localhost:3000` and callback `http://localhost:3000/auth/callback` (plus the actual email/OAuth provider callback requirements). Do not change hosted settings as part of routine feature work; request the environment owner if this allow-list is missing.
+5. Start `pnpm dev:api` and `pnpm dev:web` in separate terminals. Sign in through the DEV Auth project and make a protected API request through the web/API flow. API CORS must allow the exact browser origin. Never call business tables from the browser.
+
+Copy approved runtime values from the config team's secret channel into ignored app-specific files. The doctor reports whether these files exist; it never reads their contents or probes hosted connectivity. `DATABASE_URL` stays API-only and uses `gymtrack_runtime`. Do not put `MIGRATION_DATABASE_URL` in `.env`, `.env.local`, web config, or persistent shell profiles; migration credentials are a separate operator capability.
+
 ## Author and apply
 
 1. Read the Linear issue, dependencies and active shared-DEV blockers.
@@ -11,18 +23,18 @@ The only schema history is the ordered SQL under [supabase/migrations](../supaba
 5. Write backward-compatible SQL and update corresponding Drizzle mappings.
 6. Run `pnpm db:register`.
 7. Review/update the generated `scripts/db/catalogs/<version>.json`. Registration copies prior expectations; it does not infer the new schema.
-8. Run relevant checks and commit the candidate.
-9. Supply approved DEV `MIGRATION_DATABASE_URL` separately from runtime env.
-10. Inspect: `bash scripts/db/migrate.sh list dev` and `bash scripts/db/migrate.sh dry-run dev`.
-11. Apply: `pnpm db:apply:dev`. The authorized operator confirms `APPLY DEV` in an interactive terminal.
-12. Inspect successful post-verification and `migration-dev-receipt.json`.
-13. Run the branch API against DEV with restricted runtime credentials.
-14. Test changed behavior and compatibility with the deployed API.
-15. Record evidence in Linear/MR and merge promptly after review.
+8. Run the relevant local checks, review SQL/catalog/checksums, and create a clean commit containing the migration candidate. Routine compatible migrations do not wait for feature-branch CI before authorized application; exceptional or risky SQL still needs its specified review/validation first.
+9. Coordinate the owner and reviewer in Linear; verify the candidate commit is current, clean, committed, and is the only applied-but-unmerged candidate. Inject approved DEV `MIGRATION_DATABASE_URL` into the current operator process from the approved secret channel, separately from runtime env.
+10. Inspect target and pending state: `bash scripts/db/migrate.sh list dev` and `bash scripts/db/migrate.sh dry-run dev`. Confirm project target, ordered versions, checksums, and expected pending SQL before proceeding.
+11. Apply: `pnpm db:apply:dev`. The authorized operator explicitly confirms `APPLY DEV` in an interactive terminal. The wrapper verifies target, checksums, shared lock, pre/post state and creator contract.
+12. Inspect successful post-verification and ignored `migration-dev-receipt.json`; capture apply commit SHA, versions/checksums, DEV target, verification output and receipt identity without copying credentials. Stop on any failed or partial result; inspect live history/catalog before recovery and do not rewrite or reapply SQL.
+13. Run the branch API against DEV with restricted runtime credentials; verify `/health/database` and targeted behavior.
+14. Test the old deployed API's compatibility with the new schema, and check intended success and denial behavior using owned synthetic fixtures.
+15. Push the already-applied candidate promptly and include receipt/checksum evidence in the MR. If merge strategy changes the commit SHA, map the applied commit and receipt to the exact final MR SHA while confirming the registered SQL bytes/checksums are unchanged. Record ordered versions and checksums across applied, final-MR, merged and deployed revisions; record that DEV is ahead of `develop` until merge. Keep exactly one applied-but-unmerged candidate; coordinate handoff/abandonment and reconcile the receipt rather than reapplying.
 
 Carry compatibility/integrity constraints, reviewed grants and policies in the SQL itself; avoid destructive changes during overlapping app revisions without a dedicated procedure. Registration records checksums and copies the prior catalog; review the registered checksums and the expected catalog/policy snapshot, because registration does not prove correctness. Never rewrite an applied SQL file or bless an unexpected catalog.
 
-Step 8 means `pnpm test:database` for real isolated PostgreSQL/RLS checks and `pnpm check` for affected application/delivery behavior. On Windows use the repository's Git Bash path for shell wrappers and check script prerequisites rather than assuming shell parity. CI checks historical SQL bytes and current-head history.
+Step 8 means `pnpm check` for application, delivery/script and contract checks. Disposable PostgreSQL/RLS acceptance is `pnpm test:database`, run in CircleCI or optionally on a workstation that already has PostgreSQL 17 binaries; it is not required for application development. See the [test command matrix](agents/testing-debugging.md#command-matrix). On Windows use the repository's Git Bash path for shell wrappers and check script prerequisites rather than assuming shell parity. CI checks historical SQL bytes and current-head history.
 
 Steps 9-12 use the authorized migration credential from the approved secret channel, not an app env file or chat. The wrapper accepts `list|dry-run|apply`; `pnpm db:plan` is the dry-run alias. The interactive command verifies the DEV target and registered checksums, dry-runs, locks, applies and verifies. The ignored secret-free `migration-dev-receipt.json` is local evidence, not production approval.
 
@@ -44,10 +56,10 @@ Step 13 uses the restricted API `DATABASE_URL`; `node scripts/db/verify-api-runt
 
 ## Local tooling
 
-- Running the app needs the installed workspace plus a runtime env file built from the committed `*.env.example` names (`apps/api/.env`; the web app's `.env.local`).
+- Running the app needs only the installed workspace and app runtime env files (`apps/api/.env`; `apps/web/.env.local`) with hosted DEV Auth/API values; it does not need local PostgreSQL, Supabase CLI, or Docker.
 - Migration scripts read `MIGRATION_DATABASE_URL` from the process environment and reject it when it equals the runtime `DATABASE_URL`.
 - The pinned Supabase CLI is invoked by the repo: `scripts/db/supabase.sh` runs `pnpm dlx supabase@<.supabase-cli-version>` (currently 2.118.0). A global CLI install and a local Supabase/Docker stack are not required for this remote procedure.
-- `pnpm test:database` still needs PostgreSQL binaries for its disposable cluster (`scripts/db/test-isolated.sh`, `GYMTRACK_TEST_PG_BIN`); the `validate_database` job runs that script on `postgres:16.15-bookworm`.
+- `pnpm test:database` is separate acceptance and needs PostgreSQL 17 binaries for its disposable cluster (`scripts/db/test-isolated.sh`, optional `GYMTRACK_TEST_PG_BIN`); the CircleCI `database-validation` job uses disposable `postgres:17.11-bookworm`. It never connects to hosted DEV/PROD.
 
 ## Security and recovery
 

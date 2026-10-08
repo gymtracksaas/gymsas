@@ -77,7 +77,8 @@ test('CircleCI validates exact checkout, app and isolated database without crede
   assert.match(circle, /pnpm install --frozen-lockfile/);
   assert.match(circle, /pnpm check/);
   assert.match(circle, /check-history\.mjs develop main/);
-  assert.match(circle, /postgres:16\.15-bookworm/);
+  assert.match(circle, /postgres:17\.11-bookworm/);
+  assert.match(pipeline, /postgres:17\.11-bookworm/);
   assert.match(circle, /scripts\/db\/test-isolated\.sh/);
   assert.match(circle, /resource_class: small/);
   assert.doesNotMatch(circle, /GITLAB_API_TOKEN|DATABASE_URL|MIGRATION_DATABASE_URL|SOPS_AGE_KEY|VERCEL_TOKEN|SUPABASE_SERVICE_ROLE_KEY/);
