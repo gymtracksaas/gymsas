@@ -7,3 +7,8 @@ export * from './customers.schema.js';
 export * from './membership-plans.schema.js';
 export * from './memberships.schema.js';
 export * from './customer-relations.js';
+export * from './membership-periods.schema.js';
+export * from './payments.schema.js';
+export * from './period-settlements.schema.js';
+export * from './payment-reversals.schema.js';
+export * from './idempotency-requests.schema.js';
