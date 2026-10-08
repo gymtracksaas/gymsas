@@ -206,9 +206,11 @@ test('the prior eight-migration catalog remains valid before the customer migrat
   const prior = loadCatalog('20261002182000');
   const state = { ...after, history: after.history.slice(0, 8),
     policies: prior.policies, businessCatalog: prior.businessCatalog,
+    adminCatalog: prior.adminCatalog,
     businessTables: after.businessTables.filter(row => businessTables.includes(row.name)),
     businessEffectiveGrants: after.businessEffectiveGrants.filter(row => businessTables.includes(row.name)),
     runtimePrivileges: prior.runtime.grants,
+    runtimePrivatePrivileges: prior.runtime.privatePrivileges,
   };
   assert.equal(verifyFixtureSnapshot('before', state).runtimeApplied, true);
   assert.throws(() => verifyFixtureSnapshot('after', state));
@@ -241,8 +243,8 @@ test('runtime membership directions and PostgreSQL 17 creator grant are explicit
 });
 
 test('the Owner lifecycle trigger function and binding are pinned in the catalog', () => {
-  const fn = after.adminCatalog.functions[0];
-  const trigger = after.adminCatalog.triggers[0];
+  const fn = after.adminCatalog.functions.find(f => f.name === 'require_provisioning_owner_organization');
+  const trigger = after.adminCatalog.triggers.find(t => t.name === 'require_provisioning_owner_organization');
   assert.equal(fn.name, 'require_provisioning_owner_organization');
   assert.equal(fn.security_definer, false);
   assert.deepEqual(fn.configuration, ['search_path=pg_catalog']);
@@ -251,11 +253,11 @@ test('the Owner lifecycle trigger function and binding are pinned in the catalog
   assert.equal(trigger.enabled, 'O');
 
   const drifted = [
-    { adminCatalog: { ...after.adminCatalog, functions: [{ ...fn, source: `${fn.source}\n-- altered` }] } },
-    { adminCatalog: { ...after.adminCatalog, functions: [{ ...fn, security_definer: true }] } },
-    { adminCatalog: { ...after.adminCatalog, functions: [{ ...fn, runtime_execute: true }] } },
-    { adminCatalog: { ...after.adminCatalog, triggers: [{ ...trigger, enabled: 'D' }] } },
-    { adminCatalog: { ...after.adminCatalog, triggers: [] } },
+    { adminCatalog: { ...after.adminCatalog, functions: after.adminCatalog.functions.map(f => f.name === fn.name ? { ...f, source: `${f.source}\n-- altered` } : f) } },
+    { adminCatalog: { ...after.adminCatalog, functions: after.adminCatalog.functions.map(f => f.name === fn.name ? { ...f, security_definer: true } : f) } },
+    { adminCatalog: { ...after.adminCatalog, functions: after.adminCatalog.functions.map(f => f.name === fn.name ? { ...f, runtime_execute: true } : f) } },
+    { adminCatalog: { ...after.adminCatalog, triggers: after.adminCatalog.triggers.map(t => t.name === trigger.name ? { ...t, enabled: 'D' } : t) } },
+    { adminCatalog: { ...after.adminCatalog, triggers: after.adminCatalog.triggers.filter(t => t.name !== trigger.name) } },
     { adminFunctionBroadGrants: [{ proname: fn.name }] },
   ];
   for (const patch of drifted) assert.throws(() => verifyFixtureSnapshot('after', { ...after, ...patch }));
@@ -435,7 +437,7 @@ test('a registered follow-up migration accepts the prior catalog before and new 
   try {
     cpSync(new URL('./',import.meta.url),join(directory,'scripts/db'),{recursive:true});
     cpSync(new URL('../../supabase/migrations/',import.meta.url),join(directory,'supabase/migrations'),{recursive:true});
-    const filename='20261005190000_add_fixture_note.sql';
+    const filename='20261009190000_add_fixture_note.sql';
     const sql='ALTER TABLE app.organizations ADD COLUMN fixture_note text;\n';
     const manifestPath=join(directory,'supabase/migrations/manifest.json');
     const manifest=JSON.parse(readFileSync(manifestPath,'utf8'));
@@ -446,11 +448,11 @@ test('a registered follow-up migration accepts the prior catalog before and new 
     const columns=catalog.columns.filter(row=>row.name==='organizations');
     catalog.columns.push({name:'organizations',position:Math.max(...columns.map(row=>row.position))+1,column:'fixture_note',type:'text',required:false,default:null});
     catalog.columns.sort((a,b)=>a.name.localeCompare(b.name)||a.position-b.position);
-    writeFileSync(join(directory,'scripts/db/catalogs/20261005190000.json'),JSON.stringify({...canonicalCatalog,businessCatalog:catalog}));
+    writeFileSync(join(directory,'scripts/db/catalogs/20261009190000.json'),JSON.stringify({...canonicalCatalog,businessCatalog:catalog}));
     const verifier=await import(pathToFileURL(join(directory,'scripts/db/verify-state.mjs')));
     verifier.verifyLocalMigrations();
     assert.equal(verifier.verifySnapshot('before',after,pg17CreatorFixture).runtimeApplied,true);
-    const updated={...after,history:[...after.history,{version:'20261005190000'}],businessCatalog:catalog};
+    const updated={...after,history:[...after.history,{version:'20261009190000'}],businessCatalog:catalog};
     assert.equal(verifier.verifySnapshot('after',updated,pg17CreatorFixture).runtimeApplied,true);
     assert.throws(()=>verifier.verifySnapshot('after',{...updated,history:updated.history.slice(0,-1)},pg17CreatorFixture));
     const reordered={...updated,history:[...updated.history.slice(0,-2),updated.history.at(-1),updated.history.at(-2)]};
