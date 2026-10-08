@@ -26,6 +26,9 @@ export const membershipPlans = pgSchema('app').table(
     price: numeric('price', { precision: 12, scale: 2 }).notNull(),
     currency: varchar('currency', { length: 3 }).notNull().default('MAD'),
     isActive: boolean('is_active').notNull().default(true),
+    calendarRuleId: text('calendar_rule_id')
+      .notNull()
+      .default('calendar_anniversary_v1'),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -50,6 +53,10 @@ export const membershipPlans = pgSchema('app').table(
       sql`${t.price} >= 0 AND ${t.price} <> 'NaN'::numeric`,
     ),
     check('membership_plans_currency_check', sql`${t.currency} ~ '^[A-Z]{3}$'`),
+    check(
+      'membership_plans_calendar_rule_check',
+      sql`${t.calendarRuleId} = 'calendar_anniversary_v1'`,
+    ),
     index('membership_plans_org_active_idx').on(t.organizationId, t.isActive),
   ],
 );

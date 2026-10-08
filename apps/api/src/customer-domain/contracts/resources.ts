@@ -12,14 +12,22 @@ export type Member = Omit<
   PublicTimestamps;
 export type MembershipPlan = Omit<
   typeof membershipPlans.$inferSelect,
-  keyof PublicTimestamps
+  keyof PublicTimestamps | 'calendarRuleId'
 > &
   PublicTimestamps;
 export type Membership = Omit<
   typeof memberships.$inferSelect,
-  keyof PublicTimestamps | 'customerId' | 'membershipPlanId'
+  | keyof PublicTimestamps
+  | 'customerId'
+  | 'membershipPlanId'
+  | 'priceMinor'
+  | 'intervalMonths'
+  | 'calendarRuleId'
 > &
-  PublicTimestamps & { memberId: string; planId: string };
+  PublicTimestamps & {
+    memberId: string;
+    planId: string;
+  };
 /**
  * Frozen list envelope for GET /members, GET /membership-plans and
  * GET /memberships. There is deliberately no `total`: GYM-39 requires `hasMore`
@@ -44,14 +52,15 @@ export function toMember(row: typeof customers.$inferSelect): Member {
 export function toMembershipPlan(
   row: typeof membershipPlans.$inferSelect,
 ): MembershipPlan {
+  const { calendarRuleId, ...rest } = row;
   return {
-    ...row,
+    ...rest,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
 }
 export function toMembership(row: typeof memberships.$inferSelect): Membership {
-  const { customerId, membershipPlanId, ...rest } = row;
+  const { customerId, membershipPlanId, priceMinor, intervalMonths, calendarRuleId, ...rest } = row;
   return {
     ...rest,
     memberId: customerId,

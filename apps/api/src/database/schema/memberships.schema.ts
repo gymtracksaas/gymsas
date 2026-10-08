@@ -8,6 +8,9 @@ import {
   text,
   timestamp,
   uuid,
+  bigint,
+  integer,
+  unique,
 } from 'drizzle-orm/pg-core';
 import { organizations } from './organizations.schema.js';
 import { sites } from './sites.schema.js';
@@ -30,6 +33,9 @@ export const memberships = pgSchema('app').table(
     membershipPlanId: uuid('membership_plan_id').notNull(),
     startDate: date('start_date', { mode: 'string' }).notNull(),
     endDate: date('end_date', { mode: 'string' }).notNull(),
+    priceMinor: bigint('price_minor', { mode: 'number' }).notNull(),
+    intervalMonths: integer('interval_months').notNull(),
+    calendarRuleId: text('calendar_rule_id').notNull(),
     status: text('status')
       .$type<(typeof membershipStatuses)[number]>()
       .notNull()
@@ -70,6 +76,24 @@ export const memberships = pgSchema('app').table(
     check(
       'memberships_status_check',
       sql`${t.status} IN ('active', 'expired', 'cancelled', 'suspended')`,
+    ),
+    unique('memberships_org_site_customer_id_key').on(
+      t.organizationId,
+      t.siteId,
+      t.customerId,
+      t.id,
+    ),
+    check(
+      'memberships_price_minor_check',
+      sql`${t.priceMinor} >= 0`,
+    ),
+    check(
+      'memberships_interval_months_check',
+      sql`${t.intervalMonths} > 0`,
+    ),
+    check(
+      'memberships_calendar_rule_check',
+      sql`${t.calendarRuleId} = 'calendar_anniversary_v1'`,
     ),
     index('memberships_org_site_status_idx').on(
       t.organizationId,
