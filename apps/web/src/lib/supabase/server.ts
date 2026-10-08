@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import type { CookieOptions } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import { cache } from "react";
 
 export interface VerifiedAuth {
   userId: string;
@@ -70,8 +71,11 @@ export async function createServerSupabaseClient(adapter?: SupabaseCookieAdapter
  * `getSession()` is used only after that verification to obtain the raw access
  * token forwarded to the NestJS API. The session's embedded user object is
  * never trusted for identity.
+ *
+ * This is the un-memoized resolver. `getVerifiedAuth` below is the entry
+ * point callers should use.
  */
-export async function getVerifiedAuth(): Promise<VerifiedAuth | null> {
+async function resolveVerifiedAuth(): Promise<VerifiedAuth | null> {
   const supabase = await createServerSupabaseClient();
 
   const {
@@ -111,3 +115,36 @@ export async function getVerifiedAuth(): Promise<VerifiedAuth | null> {
     accessToken: session.access_token,
   };
 }
+
+/**
+ * Request-scoped verified authentication.
+ *
+ * A single Admin Server Component render issues many outbound API calls, and
+ * each one reached the API transport's auth resolver independently. That
+ * re-created the Supabase SSR client, re-read `cookies()`, and re-verified the
+ * access token once per outbound request, for one identity per render.
+ * Wrapping the resolver in React `cache()` collapses that to a single
+ * resolution per render.
+ *
+ * This is memoization only; it does not change what is verified.
+ * `resolveVerifiedAuth` still runs `getClaims()` (signature + expiry) before
+ * `getSession()`, still trusts `claims.sub` over any session user object, and
+ * still returns `null` for every unauthenticated, malformed or missing-token
+ * case, so at least one full verification happens per request.
+ *
+ * Scope is the React Server render, never the process:
+ *
+ *   - The memo store lives on React's per-request async dispatcher, so it is
+ *     discarded with the render. One user's verified token cannot be observed
+ *     by another user's request.
+ *   - Outside a React Server render there is no dispatcher, so `cache()` is a
+ *     direct passthrough. Route Handlers keep resolving on every call exactly
+ *     as before, and gain no shared state.
+ *
+ * `null` is memoized like any other result. That is correct rather than
+ * convenient: within one request the identity does not change, so repeated
+ * lookups must agree. Callers that need a fresh read after mutating cookies
+ * should build a new request (a redirect, or a server action that calls
+ * `router.refresh()`), not call this again.
+ */
+export const getVerifiedAuth = cache(resolveVerifiedAuth);
