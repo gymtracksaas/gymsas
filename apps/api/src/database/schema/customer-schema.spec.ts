@@ -141,6 +141,19 @@ describe('canonical customer SQL mapping', () => {
         calendarRuleId: 'calendar_anniversary_v1',
       }).price,
     ).toBe('250.00');
+
+    const publicPlan = toMembershipPlan({
+      ...base,
+      name: 'P',
+      description: null,
+      durationMonths: 1,
+      price: '250.00',
+      currency: 'MAD',
+      isActive: true,
+      calendarRuleId: 'calendar_anniversary_v1',
+    });
+    expect(publicPlan).not.toHaveProperty('calendarRuleId');
+
     const publicMembership = toMembership({
       ...base,
       siteId: 'site',
@@ -159,5 +172,8 @@ describe('canonical customer SQL mapping', () => {
     });
     expect(publicMembership).not.toHaveProperty('customerId');
     expect(publicMembership).not.toHaveProperty('membershipPlanId');
+    expect(publicMembership).not.toHaveProperty('priceMinor');
+    expect(publicMembership).not.toHaveProperty('intervalMonths');
+    expect(publicMembership).not.toHaveProperty('calendarRuleId');
   });
 });

@@ -52,7 +52,7 @@ export function toMember(row: typeof customers.$inferSelect): Member {
 export function toMembershipPlan(
   row: typeof membershipPlans.$inferSelect,
 ): MembershipPlan {
-  const { calendarRuleId, ...rest } = row;
+  const { calendarRuleId: _calendarRuleId, ...rest } = row;
   return {
     ...rest,
     createdAt: row.createdAt.toISOString(),
@@ -60,7 +60,14 @@ export function toMembershipPlan(
   };
 }
 export function toMembership(row: typeof memberships.$inferSelect): Membership {
-  const { customerId, membershipPlanId, priceMinor, intervalMonths, calendarRuleId, ...rest } = row;
+  const {
+    customerId,
+    membershipPlanId,
+    priceMinor: _priceMinor,
+    intervalMonths: _intervalMonths,
+    calendarRuleId: _calendarRuleId,
+    ...rest
+  } = row;
   return {
     ...rest,
     memberId: customerId,
