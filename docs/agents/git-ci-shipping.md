@@ -12,7 +12,7 @@ Independent review and approval of the exact final SHA is temporarily a manual t
 
 ## GitLab job policy and delivery limits
 
-GitLab native application/database/approval jobs do not run for MR events. Develop pushes have no GitLab pipeline or runner work; main pushes retain native application/database validators. App migration, production preparation, and coordinated delivery jobs are disabled in `.gitlab-ci.yml`; their scripts, locks, candidate checks, and receipts are retained for a future reviewed migration. No app migration or deployment is part of this temporary cutover. The separate GitHub `gymsas-config` DEV config delivery remains unchanged; it is a config-only path and rejects coordinated app delivery mode while that mode is disabled.
+GitLab native application/database/approval jobs do not run for MR events. Develop pushes have no GitLab pipeline or runner work; main pushes retain native application/database validators. App migration, production preparation, and coordinated delivery jobs are disabled in `.gitlab-ci.yml`; their scripts, locks, candidate checks, and receipts are retained machinery, not the active delivery workflow. The retained app coordinator contains a legacy GitLab config API integration. GitHub Actions owns CI/CD for the active configuration repository [`trackgym101/-gymsas-config`](https://github.com/trackgym101/-gymsas-config), with target `main`; its config-only DEV delivery workflow is gated off pending GYM-48 and rejects coordinated app delivery mode while that mode is disabled. No app migration or deployment is part of this temporary cutover.
 
 ## Evidence and rollback
 

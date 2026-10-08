@@ -6,7 +6,7 @@ GitLab MR runner jobs are suppressed to avoid duplicate/quota-failing native job
 
 Independent review of the final exact SHA is a manual team requirement. The reviewer must not be the author; any subsequent push requires a new review. No deployed approval/status controller currently enforces this procedure. Manual process is not automatic merge enforcement. If GitLab does not accept the CircleCI status on the MR candidate pipeline, stop and restore a supported pipeline association before considering a merge.
 
-App migration and coordinated delivery jobs are disabled in GitLab and no CircleCI delivery path is enabled. The underlying scripts and safeguards remain. The separate GitHub `trackgym101/-gymsas-config` DEV config delivery is preserved and remains config-only; coordinated app delivery stays disabled. Sonar remains a local HTTP diagnostic, not a CI gate.
+App migration and coordinated delivery jobs are disabled in GitLab and no CircleCI delivery path is enabled. The underlying scripts and safeguards remain. GitHub Actions owns CI/CD for the active GitHub [`trackgym101/-gymsas-config`](https://github.com/trackgym101/-gymsas-config) repository. Its config-only DEV delivery workflow is currently gated off pending GYM-48; it never applies app SQL. The GitLab config repository is historical. Sonar remains a local HTTP diagnostic, not a CI gate.
 
 ## Rollback
 
