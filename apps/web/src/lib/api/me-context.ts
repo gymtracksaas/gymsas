@@ -54,8 +54,8 @@ export type OrganizationStatus = "provisioning" | "active" | "suspended";
 export interface MeContextSite {
   id: string;
   name: string;
-  /** Inactive assignments do not count as usable sites for managers. */
-  isActive: boolean;
+  /** Timezone returned by the staff-context API for this site. */
+  timezone: string;
 }
 
 export interface MeContextOrganization {
@@ -108,13 +108,13 @@ export interface MeContextDependencies {
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === "object" && value !== null
+  return typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
 }
 
 function asString(value: unknown): string | null {
-  return typeof value === "string" && value.length > 0 ? value : null;
+  return typeof value === "string" && value.trim().length > 0 ? value : null;
 }
 
 function firstString(...values: unknown[]): string | null {
@@ -140,47 +140,54 @@ function normalizeOrganizationStatus(value: unknown): OrganizationStatus | null 
   return null;
 }
 
+/**
+ * Supported timezone rule: a non-empty, whitespace-free named IANA timezone
+ * that Intl.DateTimeFormat resolves (including UTC). Raw numeric offsets are
+ * not accepted as site timezone identifiers. Neither missing nor malformed
+ * timezone data may be turned into a usable site.
+ */
+export function isSupportedSiteTimezone(value: unknown): value is string {
+  if (typeof value !== "string" || value.length === 0 || value !== value.trim()) {
+    return false;
+  }
+  if (/^[+-]\d{2}(?::?\d{2})?$/.test(value)) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function normalizeSite(value: unknown): MeContextSite | null {
   const record = asRecord(value);
   if (!record) return null;
-  const id = firstString(record.id, record.siteId, record.site_id);
-  if (!id) return null;
-  const isActive =
-    typeof record.isActive === "boolean"
-      ? record.isActive
-      : typeof record.is_active === "boolean"
-        ? record.is_active
-        : true;
-  return {
-    id,
-    name: firstString(record.name, record.siteName, record.site_name) ?? "Unnamed site",
-    isActive,
-  };
+  const id = asString(record.id);
+  const name = asString(record.name);
+  const timezone = record.timezone;
+  if (!id || !name || !isSupportedSiteTimezone(timezone)) return null;
+  return { id, name, timezone };
 }
 
 function normalizeOrganization(value: unknown): MeContextOrganization | null {
   const record = asRecord(value);
   if (!record) return null;
-  const id = firstString(
-    record.id,
-    record.organizationId,
-    record.organization_id,
-  );
-  const role = normalizeRole(firstString(record.role, record.staffRole, record.staff_role));
+  const id = asString(record.id);
+  const name = asString(record.name);
+  const role = normalizeRole(record.role);
   const status = normalizeOrganizationStatus(record.status);
-  if (!id || !role || !status) return null;
-  const rawSites = Array.isArray(record.sites) ? record.sites : [];
-  return {
-    id,
-    name:
-      firstString(record.name, record.organizationName, record.organization_name) ??
-      "Unnamed organization",
-    role,
-    status,
-    sites: rawSites
-      .map(normalizeSite)
-      .filter((site): site is MeContextSite => site !== null),
-  };
+  if (!id || !name || !role || !status || !Array.isArray(record.sites)) return null;
+
+  const sites: MeContextSite[] = [];
+  const siteIds = new Set<string>();
+  for (const rawSite of record.sites) {
+    const site = normalizeSite(rawSite);
+    if (!site || siteIds.has(site.id)) return null;
+    siteIds.add(site.id);
+    sites.push(site);
+  }
+
+  return { id, name, role, status, sites };
 }
 
 /**
@@ -207,21 +214,21 @@ export function normalizeContext(
     id: firstString(rawUser?.id, rawUser?.userId, rawUser?.user_id) ?? fallbackUser.id,
     email: firstString(rawUser?.email) ?? fallbackUser.email,
   };
-  const rawOrgs = Array.isArray(record.organizations)
-    ? record.organizations
-    : Array.isArray(record.orgs)
-      ? record.orgs
-      : null;
-  if (!rawOrgs) return null;
+  // Only the canonical public `organizations` collection is supported.
+  // A bad entry invalidates the whole context; dropping entries would invent
+  // revoked memberships or a false zero-organization / zero-site result.
+  if (!Array.isArray(record.organizations)) return null;
   const platformAdmin = normalizePlatformAdmin(record.platformAdmin);
   if (platformAdmin === null) return null;
-  return {
-    user,
-    organizations: rawOrgs
-      .map(normalizeOrganization)
-      .filter((org): org is MeContextOrganization => org !== null),
-    platformAdmin,
-  };
+  const organizations: MeContextOrganization[] = [];
+  const organizationIds = new Set<string>();
+  for (const rawOrg of record.organizations) {
+    const organization = normalizeOrganization(rawOrg);
+    if (!organization || organizationIds.has(organization.id)) return null;
+    organizationIds.add(organization.id);
+    organizations.push(organization);
+  }
+  return { user, organizations, platformAdmin };
 }
 
 /** Map a transport failure onto the MeContext reason vocabulary. */
