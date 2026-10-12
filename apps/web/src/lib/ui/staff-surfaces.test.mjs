@@ -93,6 +93,16 @@ test("every owned route declares exactly one page heading", () => {
   }
 });
 
+test("dashboard links to memberships with the selected organization", () => {
+  const dashboard = code("app/dashboard/page.tsx");
+  const expectedHref =
+    "href={`/dashboard/memberships?organization=${encodeURIComponent(organization.id)}`}";
+  assert.ok(
+    dashboard.includes(expectedHref) && dashboard.includes("Memberships"),
+    "Memberships must preserve the verified organization selection",
+  );
+});
+
 test("every input on an owned surface goes through the one labelled field component", () => {
   for (const file of OWNED) {
     const source = code(file);
