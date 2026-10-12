@@ -37,7 +37,7 @@ export default async function NewMembershipPage({ searchParams }: { searchParams
   if (membersResult.organizationId !== plansResult.organizationId || membersResult.data.items.some((item) => item.organizationId.toLowerCase() !== organizationId.toLowerCase() || item.status !== "active") || plansResult.data.items.some((item) => item.organizationId.toLowerCase() !== organizationId.toLowerCase() || !item.isActive)) return <MembershipFailure failure="contract-error" />;
   const organization = membersResult.organization;
   const sites = organization.sites;
-  if (organization.status !== "active") return <MembershipShell organizationId={organizationId} title="Create membership"><p className="rounded-lg border border-amber-800 bg-amber-950/40 p-4 text-sm text-amber-100">This organization is read-only while suspended.</p></MembershipShell>;
+  if (organization.status !== "active") return <MembershipShell organizationId={organizationId} title="Create membership"><p className="rounded-lg border border-amber-800 bg-amber-950/40 p-4 text-sm text-amber-100">This organization is read-only while it is in the {organization.status} state.</p></MembershipShell>;
   const selectedSite = sites.find((site) => site.id.toLowerCase() === siteId.toLowerCase());
   const members = membersResult.data.items.filter((member) => !siteId || member.siteId.toLowerCase() === siteId.toLowerCase()).map((member) => ({ id: member.id, name: `${member.firstName} ${member.lastName}` }));
   const plans = plansResult.data.items.map((plan) => ({ id: plan.id, name: plan.name, price: plan.price, currency: plan.currency, isActive: plan.isActive }));

@@ -53,6 +53,13 @@ test("membership detail and edit pages reject a response for a different route i
   assert.match(edit, /isActive: "true"/);
 });
 
+test("non-active provisioning and suspended organizations receive accurate read-only wording", () => {
+  const list = readFileSync(new URL("./page.tsx", import.meta.url), "utf8");
+  const create = readFileSync(new URL("./new/page.tsx", import.meta.url), "utf8");
+  assert.match(list, /Membership changes are unavailable while this organization is in the \{organization\.status\} state/);
+  assert.match(create, /This organization is read-only while it is in the \{organization\.status\} state/);
+});
+
 test("historical suspended Manager memberships remain visible while active scope stays site-bound", () => {
   const manager = { role: "manager", status: "suspended", sites: [] };
   assert.equal(canDisplayMembershipSite(manager, membership.siteId), true);
