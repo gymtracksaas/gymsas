@@ -47,7 +47,7 @@ export default async function NoSitesPage({
   const organization = requestedOrganization
     ? result.context.organizations.find((item) => item.id.toLowerCase() === requestedOrganization.toLowerCase())
     : result.context.organizations.length === 1 ? result.context.organizations[0] : undefined;
-  const canReadPlans = organization?.role === "manager" && !organization.sites.some((site) => site.isActive);
+  const canReadPlans = organization?.role === "manager" && organization.sites.length === 0;
   const plansHref = canReadPlans
     ? `/dashboard/plans?organization=${encodeURIComponent(organization.id)}`
     : undefined;

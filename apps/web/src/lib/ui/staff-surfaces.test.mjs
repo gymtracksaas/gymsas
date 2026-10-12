@@ -273,6 +273,8 @@ test("the recovery screens keep their certified outage wording and stay apart", 
 
   const noSites = code("app/no-sites/page.tsx");
   assert.match(noSites, /Site check is temporarily unavailable/);
+  assert.match(noSites, /organization\.sites\.length === 0/);
+  assert.equal(noSites.includes("site.isActive"), false);
   assert.match(noSites, /noSitesState\(plansHref\)/);
 
   const picker = code("app/select-organization/page.tsx");

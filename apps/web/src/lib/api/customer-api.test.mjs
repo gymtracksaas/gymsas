@@ -236,7 +236,7 @@ test("feature authorization denial stops before customer dispatch", async () => 
       path: "/members",
       organizationId: ORG_A,
       validateResponse: (value) => value,
-      authorizeOrganization: (organization) => organization.status === "active" && organization.sites.some((site) => site.id === "site-a" && site.isActive),
+      authorizeOrganization: (organization) => organization.status === "active" && organization.role === "owner",
     }, {
       resolveAuth: async () => auth,
       fetcher: async (url) => {
