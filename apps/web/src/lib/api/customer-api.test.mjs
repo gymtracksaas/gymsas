@@ -496,6 +496,28 @@ test("validators reject malformed read data and mutation data without fabricatin
   });
 });
 
+test("object response validators reject null, arrays, and incorrect resource envelopes", async () => {
+  await withApiEnv(async () => {
+    for (const payload of [null, [], { member: { id: "wrong-envelope" } }]) {
+      const result = await requestCustomerApi({
+        path: "/members",
+        organizationId: ORG_A,
+        validateResponse: (value) => {
+          if (typeof value !== "object" || value === null || Array.isArray(value) || !Array.isArray(value.items)) {
+            throw new Error("invalid response envelope");
+          }
+          return value;
+        },
+      }, {
+        resolveAuth: async () => auth,
+        fetcher: async (url) => url.endsWith("/v1/me/context") ? context() : Response.json(payload),
+      });
+      assert.equal(result.ok, false);
+      if (!result.ok) assert.equal(result.failure, "contract-error");
+    }
+  });
+});
+
 test("unconfigured transport and unauthenticated auth never dispatch the customer mutation", async () => {
   const previousUrl = process.env.NEXT_PUBLIC_API_URL;
   delete process.env.NEXT_PUBLIC_API_URL;
