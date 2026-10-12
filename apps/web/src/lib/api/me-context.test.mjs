@@ -345,6 +345,14 @@ test("site timezone and malformed organization/site data fail closed", async () 
   assert.deepEqual(normalizeContext(payload([{ ...validOrg, sites: [{ ...validSite, timezone: "UTC" }] }]), fallbackUser)?.organizations[0]?.sites,
     [{ ...validSite, timezone: "UTC" }]);
 
+  const paddedNames = normalizeContext(payload([{
+    ...validOrg,
+    name: " Gym ",
+    sites: [{ ...validSite, name: " Rabat " }],
+  }]), fallbackUser);
+  assert.equal(paddedNames?.organizations[0]?.name, " Gym ");
+  assert.equal(paddedNames?.organizations[0]?.sites[0]?.name, " Rabat ");
+
   const badSites = [
     { id: "site-1", name: "Rabat" },
     { id: "site-1", name: "Rabat", timezone: "" },
@@ -353,7 +361,6 @@ test("site timezone and malformed organization/site data fail closed", async () 
     { id: "site-1", name: "Rabat", timezone: " Africa/Casablanca " },
     { id: "", name: "Rabat", timezone: "UTC" },
     { id: " site-1", name: "Rabat", timezone: "UTC" },
-    { id: "site-1", name: " Rabat", timezone: "UTC" },
     { id: "site-1", name: "", timezone: "UTC" },
     null,
     [],
@@ -370,7 +377,6 @@ test("site timezone and malformed organization/site data fail closed", async () 
     { ...validOrg, status: "removed" },
     { ...validOrg, role: "admin" },
     { ...validOrg, name: "" },
-    { ...validOrg, name: " Gym " },
     { ...validOrg, id: "" },
     { ...validOrg, id: " org-1" },
     null,

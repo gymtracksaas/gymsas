@@ -119,6 +119,10 @@ function asString(value: unknown): string | null {
     : null;
 }
 
+function asNonBlankText(value: unknown): string | null {
+  return typeof value === "string" && value.trim().length > 0 ? value : null;
+}
+
 function firstString(...values: unknown[]): string | null {
   for (const value of values) {
     const str = asString(value);
@@ -165,7 +169,7 @@ function normalizeSite(value: unknown): MeContextSite | null {
   const record = asRecord(value);
   if (!record) return null;
   const id = asString(record.id);
-  const name = asString(record.name);
+  const name = asNonBlankText(record.name);
   const timezone = record.timezone;
   if (!id || !name || !isSupportedSiteTimezone(timezone)) return null;
   return { id, name, timezone };
@@ -175,7 +179,7 @@ function normalizeOrganization(value: unknown): MeContextOrganization | null {
   const record = asRecord(value);
   if (!record) return null;
   const id = asString(record.id);
-  const name = asString(record.name);
+  const name = asNonBlankText(record.name);
   const role = normalizeRole(record.role);
   const status = normalizeOrganizationStatus(record.status);
   if (!id || !name || !role || !status || !Array.isArray(record.sites)) return null;
