@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ActionLink } from "@/components/actions";
 import { requestCustomerApi } from "@/lib/api/customer-api";
 import { MembershipFailure, MembershipShell } from "./_components/membership-state";
-import { validateMembershipPage, validUuid, type Membership, type Page, MEMBERSHIP_STATUSES } from "./contracts";
+import { canDisplayMembershipSite, validateMembershipPage, validUuid, type Membership, type Page, MEMBERSHIP_STATUSES } from "./contracts";
 import { selectedOrganization } from "./workspace";
 
 export const dynamic = "force-dynamic";
@@ -38,12 +38,12 @@ export default async function MembershipsPage({ searchParams }: { searchParams: 
     path: `/memberships?${query.toString()}`,
     organizationId,
     validateResponse: (value) => validateMembershipPage(value, { limit: LIMIT, offset }),
-    ...(siteId ? { authorizeOrganization: (organization) => organization.sites.some((site) => site.id.toLowerCase() === siteId.toLowerCase()) } : {}),
+    ...(siteId ? { authorizeOrganization: (organization) => organization.status === "suspended" && organization.role === "manager" || organization.sites.some((site) => site.id.toLowerCase() === siteId.toLowerCase()) } : {}),
   });
   if (!result.ok) return <MembershipFailure failure={result.failure} />;
   const { organization } = result;
   if (result.data.items.some((membership) => membership.organizationId.toLowerCase() !== result.organizationId ||
-      (organization.role === "manager" && !organization.sites.some((site) => site.id.toLowerCase() === membership.siteId.toLowerCase())))) {
+      (organization.role === "manager" && !canDisplayMembershipSite(organization, membership.siteId)))) {
     return <MembershipFailure failure="contract-error" />;
   }
   const canWrite = organization.status === "active" && organization.sites.length > 0;

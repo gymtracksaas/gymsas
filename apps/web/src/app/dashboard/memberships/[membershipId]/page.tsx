@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ActionLink } from "@/components/actions";
 import { requestCustomerApi } from "@/lib/api/customer-api";
 import { MembershipFailure, MembershipShell } from "../_components/membership-state";
-import { validateMember, validateMembership, validatePlan, validUuid } from "../contracts";
+import { membershipRelationsMatch, validateMember, validateMembership, validatePlan, validUuid } from "../contracts";
 import { selectedOrganization } from "../workspace";
 
 export const dynamic = "force-dynamic";
@@ -22,8 +22,7 @@ export default async function MembershipDetailPage({ params, searchParams }: { p
   ]);
   if (!memberResult.ok) return <MembershipFailure failure={memberResult.failure} />;
   if (!planResult.ok) return <MembershipFailure failure={planResult.failure} />;
-  if (membership.organizationId.toLowerCase() !== membershipResult.organizationId || memberResult.data.organizationId.toLowerCase() !== membershipResult.organizationId ||
-      memberResult.data.siteId.toLowerCase() !== membership.siteId.toLowerCase() || planResult.data.organizationId.toLowerCase() !== membershipResult.organizationId) return <MembershipFailure failure="contract-error" />;
+  if (!membershipRelationsMatch(membership, memberResult.data, planResult.data, membershipResult.organizationId)) return <MembershipFailure failure="contract-error" />;
   const site = membershipResult.organization.sites.find((item) => item.id.toLowerCase() === membership.siteId.toLowerCase());
   const canWrite = membershipResult.organization.status === "active" && Boolean(site);
   return <MembershipShell organizationId={membershipResult.organizationId} title="Membership details">

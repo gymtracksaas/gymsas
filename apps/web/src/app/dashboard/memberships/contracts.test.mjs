@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { validateMembership, validateMembershipPage, validatePlan, validMembershipDate } from "./contracts.ts";
+import { readFileSync } from "node:fs";
+import { canDisplayMembershipSite, membershipRelationsMatch, validateMembership, validateMembershipPage, validatePlan, validMembershipDate } from "./contracts.ts";
+
+const createAction = readFileSync(new URL("./actions.ts", import.meta.url), "utf8");
+const form = readFileSync(new URL("./_components/membership-form.tsx", import.meta.url), "utf8");
 
 const ORG = "00000000-0000-4000-8000-000000000001";
 const membership = {
@@ -32,4 +36,25 @@ test("plan validator preserves decimal strings without numeric conversion", () =
   const plan = { id: "00000000-0000-4000-8000-000000000006", organizationId: ORG, name: "Annual", price: "300.00", currency: "MAD", durationMonths: 12, isActive: true };
   assert.deepEqual(validatePlan({ ...plan, internal: true }), plan);
   assert.throws(() => validatePlan({ ...plan, price: 300 }));
+});
+
+test("historical suspended Manager memberships remain visible while active scope stays site-bound", () => {
+  const manager = { role: "manager", status: "suspended", sites: [] };
+  assert.equal(canDisplayMembershipSite(manager, membership.siteId), true);
+  assert.equal(canDisplayMembershipSite({ ...manager, status: "active" }, membership.siteId), false);
+});
+
+test("membership detail rejects unrelated Member or Plan responses", () => {
+  const member = { id: membership.memberId, organizationId: ORG, siteId: membership.siteId, firstName: "A", lastName: "B", status: "active" };
+  const plan = { id: membership.planId, organizationId: ORG, name: "Monthly", price: "30.00", currency: "MAD", durationMonths: 1, isActive: true };
+  assert.equal(membershipRelationsMatch(membership, member, plan, ORG), true);
+  assert.equal(membershipRelationsMatch(membership, { ...member, id: "00000000-0000-4000-8000-000000000006" }, plan, ORG), false);
+  assert.equal(membershipRelationsMatch(membership, member, { ...plan, id: "00000000-0000-4000-8000-000000000007" }, ORG), false);
+});
+
+test("an unknown create outcome blocks a second submission until the list is checked", () => {
+  assert.match(createAction, /if \(state\.outcomeUnknown\) return state/);
+  assert.match(createAction, /result\.failure === "uncertain-mutation" \? \{ outcomeUnknown: true \}/);
+  assert.match(form, /disabled=\{Boolean\(state\.outcomeUnknown\)\}/);
+  assert.match(form, /Check memberships/);
 });

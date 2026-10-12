@@ -29,7 +29,7 @@ export default async function EditMembershipPage({ params, searchParams }: { par
   if (!plans.some((plan) => plan.id.toLowerCase() === membership.planId.toLowerCase())) {
     const currentPlan = await requestCustomerApi({ path: `/membership-plans/${membership.planId}`, organizationId: membershipResult.organizationId, validateResponse: validatePlan });
     if (!currentPlan.ok) return <MembershipFailure failure={currentPlan.failure} />;
-    if (currentPlan.data.organizationId.toLowerCase() !== membershipResult.organizationId) return <MembershipFailure failure="contract-error" />;
+    if (currentPlan.data.id.toLowerCase() !== membership.planId.toLowerCase() || currentPlan.data.organizationId.toLowerCase() !== membershipResult.organizationId) return <MembershipFailure failure="contract-error" />;
     plans = [currentPlan.data, ...plans];
   }
   if (membership.organizationId.toLowerCase() !== membershipResult.organizationId || plans.some((plan) => plan.organizationId.toLowerCase() !== membershipResult.organizationId)) return <MembershipFailure failure="contract-error" />;

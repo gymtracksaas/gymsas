@@ -111,6 +111,21 @@ export function canManageMembershipSite(organization: MeContextOrganization, sit
   return organization.status === "active" && organization.sites.some((site) => site.id.toLowerCase() === siteId.toLowerCase());
 }
 
+export function canDisplayMembershipSite(organization: MeContextOrganization, siteId: string): boolean {
+  return (organization.status === "suspended" && organization.role === "manager") ||
+    organization.sites.some((site) => site.id.toLowerCase() === siteId.toLowerCase());
+}
+
+export function membershipRelationsMatch(membership: Membership, member: Member, plan: Plan, organizationId: string): boolean {
+  const organization = organizationId.toLowerCase();
+  return membership.organizationId.toLowerCase() === organization &&
+    member.id.toLowerCase() === membership.memberId.toLowerCase() &&
+    member.organizationId.toLowerCase() === organization &&
+    member.siteId.toLowerCase() === membership.siteId.toLowerCase() &&
+    plan.id.toLowerCase() === membership.planId.toLowerCase() &&
+    plan.organizationId.toLowerCase() === organization;
+}
+
 export function membershipFailureMessage(failure: CustomerFailure): string {
   switch (failure) {
     case "unauthenticated": return "Your session has ended. Sign in again.";

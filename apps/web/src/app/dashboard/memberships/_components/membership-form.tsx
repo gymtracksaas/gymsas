@@ -3,6 +3,7 @@
 import { useActionState } from "react";
 import { useFormStatus } from "react-dom";
 import { FORM_SUBMIT_CLASS } from "@/components/actions";
+import Link from "next/link";
 import type { MembershipFormAction } from "../actions";
 import type { Membership } from "../contracts";
 
@@ -25,6 +26,8 @@ export function MembershipForm({ action, organizationId, siteId, sites, members,
 }) {
   const [state, formAction] = useActionState(action, { message: null });
   return <form action={formAction} className="space-y-5">
+    {state.outcomeUnknown ? <p aria-live="polite" className="rounded-lg border border-amber-800 bg-amber-950/50 px-4 py-3 text-sm text-amber-100" role="status">{state.message} Check the membership list before starting another create request.</p> : null}
+    <fieldset className="space-y-5" disabled={Boolean(state.outcomeUnknown)}>
     <input name="organizationId" type="hidden" value={organizationId} />
     {membership ? <input name="membershipId" type="hidden" value={membership.id} /> : <input name="siteId" type="hidden" value={siteId ?? ""} />}
     {!membership && siteId && sites ? <p className="rounded-lg border border-slate-800 bg-slate-900 px-4 py-3 text-sm text-slate-300">Site: {sites.find((site) => site.id === siteId)?.name ?? "Authorized site"}.</p> : null}
@@ -33,7 +36,9 @@ export function MembershipForm({ action, organizationId, siteId, sites, members,
     <div><label className="block text-sm font-medium text-slate-200" htmlFor="startDate">Start date</label><input className={INPUT} defaultValue={membership?.startDate ?? ""} id="startDate" name="startDate" required type="date" /></div>
     <div><label className="block text-sm font-medium text-slate-200" htmlFor="endDate">End date</label><input className={INPUT} defaultValue={membership?.endDate ?? ""} id="endDate" name="endDate" required type="date" /></div>
     <div><label className="block text-sm font-medium text-slate-200" htmlFor="status">Status</label><select className={INPUT} defaultValue={membership?.status ?? "active"} id="status" name="status">{STATUSES.map((status) => <option key={status} value={status}>{status[0].toUpperCase() + status.slice(1)}</option>)}</select></div>
-    {state.message ? <p aria-live="polite" className="rounded-lg border border-rose-800 bg-rose-950/50 px-4 py-3 text-sm text-rose-100" role="alert">{state.message}</p> : null}
+    {state.message && !state.outcomeUnknown ? <p aria-live="polite" className="rounded-lg border border-rose-800 bg-rose-950/50 px-4 py-3 text-sm text-rose-100" role="alert">{state.message}</p> : null}
     <Submit editing={Boolean(membership)} />
+    </fieldset>
+    {state.outcomeUnknown ? <Link className="inline-block text-sm font-semibold text-emerald-300 underline" href={`/dashboard/memberships?organization=${encodeURIComponent(organizationId)}`}>Check memberships</Link> : null}
   </form>;
 }

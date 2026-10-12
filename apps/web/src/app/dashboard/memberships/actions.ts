@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { requestCustomerApi } from "@/lib/api/customer-api";
 import { canManageMembershipSite, membershipFailureMessage, validateMembership, validMembershipDate, type Membership, type MembershipStatus } from "./contracts";
 
-export interface MembershipFormState { message: string | null }
+export interface MembershipFormState { message: string | null; outcomeUnknown?: boolean }
 export type MembershipFormAction = (state: MembershipFormState, data: FormData) => Promise<MembershipFormState>;
 const EMPTY: MembershipFormState = { message: null };
 const value = (data: FormData, key: string): string => {
@@ -23,7 +23,8 @@ function membershipFields(data: FormData) {
   return { planId, startDate, endDate, status };
 }
 
-export async function createMembershipAction(_state: MembershipFormState, data: FormData): Promise<MembershipFormState> {
+export async function createMembershipAction(state: MembershipFormState, data: FormData): Promise<MembershipFormState> {
+  if (state.outcomeUnknown) return state;
   const organizationId = value(data, "organizationId");
   const siteId = value(data, "siteId");
   const memberId = value(data, "memberId");
@@ -34,7 +35,7 @@ export async function createMembershipAction(_state: MembershipFormState, data: 
     body: { siteId, memberId, ...fields }, validateResponse: validateMembership,
     authorizeOrganization: (organization) => canManageMembershipSite(organization, siteId),
   });
-  if (!result.ok) return { ...EMPTY, message: membershipFailureMessage(result.failure) };
+  if (!result.ok) return { ...EMPTY, message: membershipFailureMessage(result.failure), ...(result.failure === "uncertain-mutation" ? { outcomeUnknown: true } : {}) };
   revalidatePath("/dashboard/memberships");
   redirect(`/dashboard/memberships/${encodeURIComponent(result.data.id)}?organization=${encodeURIComponent(result.organizationId)}`);
 }
