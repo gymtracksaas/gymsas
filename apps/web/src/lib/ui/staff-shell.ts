@@ -260,7 +260,7 @@ export function noAccessState(): RecoveryScreen {
 export function noSitesState(): RecoveryScreen {
   return {
     eyebrow: "Gymtrack Space",
-    lead: "You are a Manager, and none of your organizations currently has an active site assigned to you.",
+    lead: "You are a Manager, and this organization has no active site assigned to you.",
     state: {
       status: "No site scope",
       tone: "caution",
@@ -268,9 +268,9 @@ export function noSitesState(): RecoveryScreen {
       description:
         "A Manager works inside the sites assigned to them, so there is nothing to open until an owner activates a site and assigns it. You still belong to your organizations — this is about site scope, not about your account.",
       steps: [
-        "Ask an owner to activate a site in your organization.",
-        "Ask that owner to assign you to the site.",
-        "Return to your workspace; the site appears as soon as the assignment is active.",
+        "Ask an owner to activate a site in this organization.",
+        "Ask that owner to assign you to a site in this organization.",
+        "Return to this organization workspace; the site appears as soon as the assignment is active.",
       ],
       actions: [
         linkAction("/select-organization", "Choose another organization", "primary"),

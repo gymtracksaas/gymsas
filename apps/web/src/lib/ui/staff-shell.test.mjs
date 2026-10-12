@@ -205,10 +205,13 @@ test("no access offers the two real recovery paths, including sign-out", () => {
 
 test("no sites is a different state from no access, and says so", () => {
   const access = noAccessState().state;
-  const sites = noSitesState().state;
+  const noSites = noSitesState();
+  const sites = noSites.state;
 
   assert.notEqual(access.status, sites.status);
   assert.notEqual(access.title, sites.title);
+  assert.match(noSites.lead, /this organization has no active site assigned/i);
+  assert.doesNotMatch(noSites.lead, /none of your organizations/i);
   assert.match(sites.title, /not assigned to an active site/i);
   assert.match(sites.description, /site scope, not about your account/i);
   assert.equal(sites.actions[0].href, "/select-organization");
