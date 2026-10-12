@@ -22,16 +22,35 @@ export interface MembershipPlanPage {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const PRICE = /^(?:0|[1-9][0-9]{0,9})\.[0-9]{2}$/;
+const DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 const isString = (value: unknown): value is string => typeof value === "string";
+
+function isDateTime(value: unknown): value is string {
+  if (!isString(value)) return false;
+  const match = DATE_TIME.exec(value);
+  if (!match || !Number.isFinite(Date.parse(value))) return false;
+  const [, yearText, monthText, dayText, hourText, minuteText, secondText] = match;
+  const year = Number(yearText);
+  const month = Number(monthText);
+  const day = Number(dayText);
+  const hour = Number(hourText);
+  const minute = Number(minuteText);
+  const second = Number(secondText);
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const days = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return year > 0 && month >= 1 && month <= 12 && day >= 1 && day <= days[month - 1] &&
+    hour <= 23 && minute <= 59 && second <= 59;
+}
 
 export const validateMembershipPlan: ResponseValidator<MembershipPlan> = (value) => {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid membership plan");
   const record = value as Record<string, unknown>;
   if (!isString(record.id) || !UUID.test(record.id) || !isString(record.organizationId) || !UUID.test(record.organizationId) ||
-      !isString(record.name) || !(record.description === null || isString(record.description)) ||
-      typeof record.durationMonths !== "number" || !Number.isSafeInteger(record.durationMonths) || record.durationMonths < 1 ||
+      !isString(record.name) || record.name.trim().length < 1 || record.name.length > 150 ||
+      !(record.description === null || (isString(record.description) && record.description.length <= 2000)) ||
+      typeof record.durationMonths !== "number" || !Number.isInteger(record.durationMonths) || record.durationMonths < 1 || record.durationMonths > 2147483647 ||
       !isString(record.price) || !PRICE.test(record.price) || !isString(record.currency) || !/^[A-Z]{3}$/.test(record.currency) ||
-      typeof record.isActive !== "boolean" || !isString(record.createdAt) || !isString(record.updatedAt)) {
+      typeof record.isActive !== "boolean" || !isDateTime(record.createdAt) || !isDateTime(record.updatedAt)) {
     throw new Error("Invalid membership plan");
   }
   return {

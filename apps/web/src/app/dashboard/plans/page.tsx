@@ -8,6 +8,7 @@ import { ensurePlanSelection } from "./workspace";
 
 export const dynamic = "force-dynamic";
 const LIMIT = 25;
+const MAX_OFFSET = 100000;
 
 interface SearchParams {
   organization?: string | string[];
@@ -31,7 +32,7 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
       (params.status !== undefined && typeof params.status !== "string") ||
       (params.offset !== undefined && typeof params.offset !== "string") || q.length > 100 ||
       (status !== "" && status !== "active" && status !== "inactive") ||
-      !Number.isSafeInteger(offset) || offset < 0 || offset > 100000) {
+      !Number.isSafeInteger(offset) || offset < 0 || offset > MAX_OFFSET) {
     return <PlanFailure failure="validation" />;
   }
 
@@ -49,7 +50,7 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
   }
 
   const canWrite = result.organization.role === "owner" && result.organization.status === "active";
-  const next = result.data.hasMore ? planPageHref(result.organizationId, offset + LIMIT, q, status) : null;
+  const next = result.data.hasMore && offset <= MAX_OFFSET - LIMIT ? planPageHref(result.organizationId, offset + LIMIT, q, status) : null;
   const previous = offset > 0 ? planPageHref(result.organizationId, Math.max(0, offset - LIMIT), q, status) : null;
 
   return (

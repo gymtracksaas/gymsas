@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 import { parsePlanForm, validateMembershipPlan, validateMembershipPlanPage } from "./contracts.ts";
@@ -24,6 +25,17 @@ test("validates exact decimal plan responses without converting price", () => {
   }
 });
 
+test("rejects plan values outside the resource contract", () => {
+  for (const malformed of [
+    { ...plan, name: " " },
+    { ...plan, name: "x".repeat(151) },
+    { ...plan, description: "x".repeat(2001) },
+    { ...plan, durationMonths: 2147483648 },
+    { ...plan, createdAt: "not-a-date" },
+    { ...plan, updatedAt: "2026-02-30T12:00:00.000Z" },
+  ]) assert.throws(() => validateMembershipPlan(malformed));
+});
+
 test("validates bounded list response and each plan", () => {
   const response = validateMembershipPlanPage({ items: [{ ...plan, secret: "not forwarded" }], limit: 25, offset: 0, hasMore: false }, { limit: 25, offset: 0 });
   assert.deepEqual(response.items, [plan]);
@@ -31,6 +43,11 @@ test("validates bounded list response and each plan", () => {
   assert.throws(() => validateMembershipPlanPage({ items: [plan], limit: 101, offset: 0, hasMore: false }, { limit: 25, offset: 0 }));
   assert.throws(() => validateMembershipPlanPage({ items: Array(26).fill(plan), limit: 25, offset: 0, hasMore: false }, { limit: 25, offset: 0 }));
   assert.throws(() => validateMembershipPlanPage({ items: [plan], limit: 25, offset: 1, hasMore: false }, { limit: 25, offset: 0 }));
+});
+
+test("does not emit a next-page link beyond the supported offset boundary", async () => {
+  const source = await readFile(new URL("./page.tsx", import.meta.url), "utf8");
+  assert.match(source, /result\.data\.hasMore\s*&&\s*offset\s*<=\s*MAX_OFFSET\s*-\s*LIMIT/);
 });
 
 test("builds allowlisted plan fields and keeps price as an exact string", () => {
