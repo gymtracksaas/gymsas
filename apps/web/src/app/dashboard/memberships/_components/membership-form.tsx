@@ -1,0 +1,39 @@
+"use client";
+
+import { useActionState } from "react";
+import { useFormStatus } from "react-dom";
+import { FORM_SUBMIT_CLASS } from "@/components/actions";
+import type { MembershipFormAction } from "../actions";
+import type { Membership } from "../contracts";
+
+const INPUT = "mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-base text-white focus:border-emerald-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 sm:text-sm";
+const STATUSES = ["active", "expired", "cancelled", "suspended"] as const;
+
+function Submit({ editing }: { editing: boolean }) {
+  const { pending } = useFormStatus();
+  return <button className={FORM_SUBMIT_CLASS} disabled={pending} type="submit">{pending ? "Saving…" : editing ? "Save membership" : "Create membership"}</button>;
+}
+
+export function MembershipForm({ action, organizationId, siteId, sites, members, plans, membership }: {
+  action: MembershipFormAction;
+  organizationId: string;
+  siteId?: string;
+  sites?: Array<{ id: string; name: string }>;
+  members?: Array<{ id: string; name: string }>;
+  plans: Array<{ id: string; name: string; price: string; currency: string; isActive: boolean }>;
+  membership?: Membership;
+}) {
+  const [state, formAction] = useActionState(action, { message: null });
+  return <form action={formAction} className="space-y-5">
+    <input name="organizationId" type="hidden" value={organizationId} />
+    {membership ? <input name="membershipId" type="hidden" value={membership.id} /> : <input name="siteId" type="hidden" value={siteId ?? ""} />}
+    {!membership && siteId && sites ? <p className="rounded-lg border border-slate-800 bg-slate-900 px-4 py-3 text-sm text-slate-300">Site: {sites.find((site) => site.id === siteId)?.name ?? "Authorized site"}.</p> : null}
+    {!membership && members ? <div><label className="block text-sm font-medium text-slate-200" htmlFor="memberId">Active member</label><select className={INPUT} defaultValue="" id="memberId" name="memberId" required><option disabled value="">Choose a member</option>{members.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}</select></div> : null}
+    <div><label className="block text-sm font-medium text-slate-200" htmlFor="planId">Plan</label><select className={INPUT} defaultValue={membership?.planId ?? ""} id="planId" name="planId" required><option disabled value="">Choose a plan</option>{plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.name} · {plan.price} {plan.currency}{plan.isActive ? "" : " · inactive"}</option>)}</select></div>
+    <div><label className="block text-sm font-medium text-slate-200" htmlFor="startDate">Start date</label><input className={INPUT} defaultValue={membership?.startDate ?? ""} id="startDate" name="startDate" required type="date" /></div>
+    <div><label className="block text-sm font-medium text-slate-200" htmlFor="endDate">End date</label><input className={INPUT} defaultValue={membership?.endDate ?? ""} id="endDate" name="endDate" required type="date" /></div>
+    <div><label className="block text-sm font-medium text-slate-200" htmlFor="status">Status</label><select className={INPUT} defaultValue={membership?.status ?? "active"} id="status" name="status">{STATUSES.map((status) => <option key={status} value={status}>{status[0].toUpperCase() + status.slice(1)}</option>)}</select></div>
+    {state.message ? <p aria-live="polite" className="rounded-lg border border-rose-800 bg-rose-950/50 px-4 py-3 text-sm text-rose-100" role="alert">{state.message}</p> : null}
+    <Submit editing={Boolean(membership)} />
+  </form>;
+}

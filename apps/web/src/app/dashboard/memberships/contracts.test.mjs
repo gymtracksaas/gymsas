@@ -1,0 +1,35 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { validateMembership, validateMembershipPage, validatePlan, validMembershipDate } from "./contracts.ts";
+
+const ORG = "00000000-0000-4000-8000-000000000001";
+const membership = {
+  id: "00000000-0000-4000-8000-000000000002", organizationId: ORG,
+  siteId: "00000000-0000-4000-8000-000000000003", memberId: "00000000-0000-4000-8000-000000000004",
+  planId: "00000000-0000-4000-8000-000000000005", startDate: "2026-10-31", endDate: "2027-01-31",
+  status: "active", createdAt: "2026-10-12T12:00:00.000Z", updatedAt: "2026-10-12T12:00:00.000Z",
+};
+
+test("membership validator preserves date-only values and strips uncontracted fields", () => {
+  assert.deepEqual(validateMembership({ ...membership, internal: "ignored" }), membership);
+  assert.deepEqual(validateMembershipPage({ items: [membership], limit: 25, offset: 50, hasMore: true }, { limit: 25, offset: 50 }), {
+    items: [membership], limit: 25, offset: 50, hasMore: true,
+  });
+});
+
+test("membership validators reject mismatched pagination, bad states, and invalid dates", () => {
+  assert.throws(() => validateMembershipPage({ items: [], limit: 25, offset: 0, hasMore: false }, { limit: 25, offset: 25 }));
+  for (const invalid of [
+    { ...membership, status: "pending" }, { ...membership, startDate: "2026-02-29" },
+    { ...membership, endDate: "2026-01-01" }, { ...membership, siteId: "foreign" },
+  ]) assert.throws(() => validateMembership(invalid));
+  assert.equal(validMembershipDate("2024-02-29"), true);
+  assert.equal(validMembershipDate("2025-02-29"), false);
+  assert.equal(validMembershipDate("2025-1-09"), false);
+});
+
+test("plan validator preserves decimal strings without numeric conversion", () => {
+  const plan = { id: "00000000-0000-4000-8000-000000000006", organizationId: ORG, name: "Annual", price: "300.00", currency: "MAD", durationMonths: 12, isActive: true };
+  assert.deepEqual(validatePlan({ ...plan, internal: true }), plan);
+  assert.throws(() => validatePlan({ ...plan, price: 300 }));
+});
