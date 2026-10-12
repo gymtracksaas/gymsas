@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requestCustomerApi } from "@/lib/api/customer-api";
-import { canManageMembershipSite, membershipFailureMessage, validateMembership, validMembershipDate, type Membership, type MembershipStatus } from "./contracts";
+import { canManageMembershipSite, membershipFailureMessage, membershipMutationMatches, validateMembership, validMembershipDate, type Membership, type MembershipStatus } from "./contracts";
 
 export interface MembershipFormState { message: string | null; outcomeUnknown?: boolean }
 export type MembershipFormAction = (state: MembershipFormState, data: FormData) => Promise<MembershipFormState>;
@@ -36,11 +36,15 @@ export async function createMembershipAction(state: MembershipFormState, data: F
     authorizeOrganization: (organization) => canManageMembershipSite(organization, siteId),
   });
   if (!result.ok) return { ...EMPTY, message: membershipFailureMessage(result.failure), ...(result.failure === "uncertain-mutation" ? { outcomeUnknown: true } : {}) };
+  if (!membershipMutationMatches(result.data, { organizationId: result.organizationId, siteId, memberId, ...fields })) {
+    return { message: membershipFailureMessage("uncertain-mutation"), outcomeUnknown: true };
+  }
   revalidatePath("/dashboard/memberships");
   redirect(`/dashboard/memberships/${encodeURIComponent(result.data.id)}?organization=${encodeURIComponent(result.organizationId)}`);
 }
 
-export async function updateMembershipAction(_state: MembershipFormState, data: FormData): Promise<MembershipFormState> {
+export async function updateMembershipAction(state: MembershipFormState, data: FormData): Promise<MembershipFormState> {
+  if (state.outcomeUnknown) return state;
   const organizationId = value(data, "organizationId");
   const membershipId = value(data, "membershipId");
   const fields = membershipFields(data);
@@ -48,6 +52,9 @@ export async function updateMembershipAction(_state: MembershipFormState, data: 
 
   const current = await requestCustomerApi<Membership>({ path: `/memberships/${membershipId}`, organizationId, validateResponse: validateMembership });
   if (!current.ok) return { ...EMPTY, message: membershipFailureMessage(current.failure) };
+  if (current.data.id.toLowerCase() !== membershipId.toLowerCase() || current.data.organizationId.toLowerCase() !== current.organizationId.toLowerCase()) {
+    return { message: membershipFailureMessage("contract-error") };
+  }
   if (!canManageMembershipSite(current.organization, current.data.siteId)) return { ...EMPTY, message: "You cannot edit memberships at this site." };
 
   const result = await requestCustomerApi<Membership>({
@@ -60,7 +67,11 @@ export async function updateMembershipAction(_state: MembershipFormState, data: 
     }, validateResponse: validateMembership,
     authorizeOrganization: (organization) => canManageMembershipSite(organization, current.data.siteId),
   });
-  if (!result.ok) return { ...EMPTY, message: membershipFailureMessage(result.failure) };
+  if (!result.ok) return { ...EMPTY, message: membershipFailureMessage(result.failure), ...(result.failure === "uncertain-mutation" ? { outcomeUnknown: true } : {}) };
+  if (!membershipMutationMatches(result.data, {
+    id: membershipId, organizationId: current.organizationId, siteId: current.data.siteId,
+    memberId: current.data.memberId, planId: fields.planId, startDate: fields.startDate, endDate: fields.endDate, status: fields.status,
+  })) return { message: membershipFailureMessage("uncertain-mutation"), outcomeUnknown: true };
   revalidatePath("/dashboard/memberships");
   revalidatePath(`/dashboard/memberships/${membershipId}`);
   redirect(`/dashboard/memberships/${encodeURIComponent(membershipId)}?organization=${encodeURIComponent(result.organizationId)}`);

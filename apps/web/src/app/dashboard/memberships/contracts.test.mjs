@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { canDisplayMembershipSite, membershipRelationsMatch, validateMembership, validateMembershipPage, validatePlan, validMembershipDate } from "./contracts.ts";
+import { canDisplayMembershipSite, membershipMutationMatches, membershipRelationsMatch, validateMembership, validateMembershipPage, validatePlan, validMembershipDate } from "./contracts.ts";
 
 const createAction = readFileSync(new URL("./actions.ts", import.meta.url), "utf8");
 const form = readFileSync(new URL("./_components/membership-form.tsx", import.meta.url), "utf8");
@@ -52,9 +52,23 @@ test("membership detail rejects unrelated Member or Plan responses", () => {
   assert.equal(membershipRelationsMatch(membership, member, { ...plan, id: "00000000-0000-4000-8000-000000000007" }, ORG), false);
 });
 
+test("mutation response must match the requested membership identity and fields", () => {
+  const expected = {
+    organizationId: ORG, siteId: membership.siteId, memberId: membership.memberId, planId: membership.planId,
+    startDate: membership.startDate, endDate: membership.endDate, status: membership.status,
+  };
+  assert.equal(membershipMutationMatches(membership, expected), true);
+  assert.equal(membershipMutationMatches({ ...membership, organizationId: membership.siteId }, expected), false);
+  assert.equal(membershipMutationMatches(membership, { ...expected, siteId: membership.organizationId }), false);
+  assert.equal(membershipMutationMatches(membership, { ...expected, planId: membership.organizationId }), false);
+  assert.equal(membershipMutationMatches(membership, { ...expected, id: membership.siteId }), false);
+});
+
 test("an unknown create outcome blocks a second submission until the list is checked", () => {
   assert.match(createAction, /if \(state\.outcomeUnknown\) return state/);
   assert.match(createAction, /result\.failure === "uncertain-mutation" \? \{ outcomeUnknown: true \}/);
+  assert.match(createAction, /membershipMutationMatches\(result\.data/);
+  assert.match(createAction, /membershipMutationMatches/);
   assert.match(form, /disabled=\{Boolean\(state\.outcomeUnknown\)\}/);
-  assert.match(form, /Check memberships/);
+  assert.match(form, /Check the membership record/);
 });

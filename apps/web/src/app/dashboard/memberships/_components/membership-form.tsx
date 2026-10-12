@@ -26,7 +26,7 @@ export function MembershipForm({ action, organizationId, siteId, sites, members,
 }) {
   const [state, formAction] = useActionState(action, { message: null });
   return <form action={formAction} className="space-y-5">
-    {state.outcomeUnknown ? <p aria-live="polite" className="rounded-lg border border-amber-800 bg-amber-950/50 px-4 py-3 text-sm text-amber-100" role="status">{state.message} Check the membership list before starting another create request.</p> : null}
+    {state.outcomeUnknown ? <p aria-live="polite" className="rounded-lg border border-amber-800 bg-amber-950/50 px-4 py-3 text-sm text-amber-100" role="status">{state.message} Check the membership record before trying again.</p> : null}
     <fieldset className="space-y-5" disabled={Boolean(state.outcomeUnknown)}>
     <input name="organizationId" type="hidden" value={organizationId} />
     {membership ? <input name="membershipId" type="hidden" value={membership.id} /> : <input name="siteId" type="hidden" value={siteId ?? ""} />}

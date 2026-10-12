@@ -17,6 +17,8 @@ export interface Membership {
   updatedAt: string;
 }
 
+export type MembershipMutationExpectation = Omit<Membership, "id" | "createdAt" | "updatedAt"> & { id?: string };
+
 export interface Member {
   id: string;
   organizationId: string;
@@ -124,6 +126,15 @@ export function membershipRelationsMatch(membership: Membership, member: Member,
     member.siteId.toLowerCase() === membership.siteId.toLowerCase() &&
     plan.id.toLowerCase() === membership.planId.toLowerCase() &&
     plan.organizationId.toLowerCase() === organization;
+}
+
+export function membershipMutationMatches(membership: Membership, expected: MembershipMutationExpectation): boolean {
+  return (!expected.id || membership.id.toLowerCase() === expected.id.toLowerCase()) &&
+    membership.organizationId.toLowerCase() === expected.organizationId.toLowerCase() &&
+    membership.siteId.toLowerCase() === expected.siteId.toLowerCase() &&
+    membership.memberId.toLowerCase() === expected.memberId.toLowerCase() &&
+    membership.planId.toLowerCase() === expected.planId.toLowerCase() &&
+    membership.startDate === expected.startDate && membership.endDate === expected.endDate && membership.status === expected.status;
 }
 
 export function membershipFailureMessage(failure: CustomerFailure): string {
