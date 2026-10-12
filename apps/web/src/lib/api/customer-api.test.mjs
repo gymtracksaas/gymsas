@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { requestCustomerApi } from "./customer-api.ts";
+import { isCurrentCustomerApiResult, requestCustomerApi } from "./customer-api.ts";
 
 const API_URL = "https://api.example.test";
 const USER_ID = "00000000-0000-4000-8000-000000000010";
@@ -176,6 +176,47 @@ test("explicit multi-organization selection changes per request and fresh revoca
     const revoked = await perform(ORG_B);
     assert.deepEqual(sentOrganizations, [ORG_A, ORG_B]);
     assert.deepEqual(revoked, { ok: false, failure: "forbidden", requestGeneration: undefined });
+  });
+});
+
+test("late organization A results cannot commit after switching to B or logging out", async () => {
+  await withApiEnv(async () => {
+    let customerDispatches = 0;
+    let resolveBothDispatches;
+    const bothDispatched = new Promise((resolve) => { resolveBothDispatches = resolve; });
+    const pendingResponses = new Map();
+    const fetcher = async (url, init) => {
+      if (url.endsWith("/v1/me/context")) return context();
+      const organizationId = init.headers["x-organization-id"];
+      return new Promise((resolve) => {
+        pendingResponses.set(organizationId, resolve);
+        customerDispatches += 1;
+        if (customerDispatches === 2) resolveBothDispatches();
+      });
+    };
+    const makeRequest = (organizationId, requestGeneration) => requestCustomerApi({
+      path: "/members",
+      organizationId,
+      requestGeneration,
+      validateResponse: (value) => value,
+    }, { resolveAuth: async () => auth, fetcher });
+
+    const requestA = makeRequest(ORG_A, 1);
+    const requestB = makeRequest(ORG_B, 2);
+    await bothDispatched;
+    pendingResponses.get(ORG_B)(customerResponse({ items: ["B"] }));
+    const resultB = await requestB;
+    const selectedB = { identityId: USER_ID, organizationId: ORG_B, requestGeneration: 2 };
+    assert.equal(isCurrentCustomerApiResult(resultB, selectedB), true);
+
+    pendingResponses.get(ORG_A)(customerResponse({ items: ["A"] }));
+    const lateResultA = await requestA;
+    assert.equal(isCurrentCustomerApiResult(lateResultA, selectedB), false);
+    assert.equal(isCurrentCustomerApiResult(lateResultA, {
+      identityId: null,
+      organizationId: null,
+      requestGeneration: 3,
+    }), false);
   });
 });
 

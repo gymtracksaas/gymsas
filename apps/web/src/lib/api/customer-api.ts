@@ -65,6 +65,30 @@ export interface CustomerApiDependencies {
   fetcher?: GymtrackApiFetcher;
 }
 
+export interface CurrentCustomerRequest {
+  identityId: string | null;
+  organizationId: string | null;
+  requestGeneration: string | number;
+}
+
+/** Gate an async result against the caller's current identity, selection, and generation. */
+export function isCurrentCustomerApiResult<T>(
+  result: CustomerApiResult<T>,
+  current: CurrentCustomerRequest,
+): boolean {
+  if (result.requestGeneration !== current.requestGeneration) return false;
+  if (result.ok) {
+    return current.identityId !== null &&
+      current.organizationId !== null &&
+      result.identityId.toLowerCase() === current.identityId.toLowerCase() &&
+      result.organizationId === current.organizationId.toLowerCase();
+  }
+  if (result.correlationKey && current.identityId && current.organizationId) {
+    return result.correlationKey === `${current.identityId.toLowerCase()}:${current.organizationId.toLowerCase()}`;
+  }
+  return true;
+}
+
 function failure(
   reason: CustomerFailure,
   options: {
