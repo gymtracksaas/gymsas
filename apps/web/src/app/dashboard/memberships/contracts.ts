@@ -137,6 +137,10 @@ export function membershipMutationMatches(membership: Membership, expected: Memb
     membership.startDate === expected.startDate && membership.endDate === expected.endDate && membership.status === expected.status;
 }
 
+export function membershipPlanOptions(plans: Plan[], currentPlanId: string): Plan[] {
+  return plans.filter((plan) => plan.isActive || plan.id.toLowerCase() === currentPlanId.toLowerCase());
+}
+
 export function membershipFailureMessage(failure: CustomerFailure): string {
   switch (failure) {
     case "unauthenticated": return "Your session has ended. Sign in again.";

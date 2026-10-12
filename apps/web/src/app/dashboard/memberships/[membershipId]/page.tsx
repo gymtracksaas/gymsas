@@ -15,6 +15,7 @@ export default async function MembershipDetailPage({ params, searchParams }: { p
   if (typeof organizationId !== "string" || !validUuid(organizationId) || !validUuid(membershipId)) return <MembershipFailure failure="validation" />;
   const membershipResult = await requestCustomerApi({ path: `/memberships/${membershipId}`, organizationId, validateResponse: validateMembership });
   if (!membershipResult.ok) return <MembershipFailure failure={membershipResult.failure} />;
+  if (membershipResult.data.id.toLowerCase() !== membershipId.toLowerCase()) return <MembershipFailure failure="contract-error" />;
   const membership = membershipResult.data;
   const [memberResult, planResult] = await Promise.all([
     requestCustomerApi({ path: `/members/${membership.memberId}`, organizationId: membershipResult.organizationId, validateResponse: validateMember }),

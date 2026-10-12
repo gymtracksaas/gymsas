@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { canDisplayMembershipSite, membershipMutationMatches, membershipRelationsMatch, validateMembership, validateMembershipPage, validatePlan, validMembershipDate } from "./contracts.ts";
+import { canDisplayMembershipSite, membershipMutationMatches, membershipPlanOptions, membershipRelationsMatch, validateMembership, validateMembershipPage, validatePlan, validMembershipDate } from "./contracts.ts";
 
 const createAction = readFileSync(new URL("./actions.ts", import.meta.url), "utf8");
 const form = readFileSync(new URL("./_components/membership-form.tsx", import.meta.url), "utf8");
@@ -36,6 +36,21 @@ test("plan validator preserves decimal strings without numeric conversion", () =
   const plan = { id: "00000000-0000-4000-8000-000000000006", organizationId: ORG, name: "Annual", price: "300.00", currency: "MAD", durationMonths: 12, isActive: true };
   assert.deepEqual(validatePlan({ ...plan, internal: true }), plan);
   assert.throws(() => validatePlan({ ...plan, price: 300 }));
+});
+
+test("membership plan choices allow active plans and only the current inactive plan", () => {
+  const activePlan = { id: "00000000-0000-4000-8000-000000000006", organizationId: ORG, name: "Monthly", price: "30.00", currency: "MAD", durationMonths: 1, isActive: true };
+  const currentInactivePlan = { ...activePlan, id: "00000000-0000-4000-8000-000000000007", isActive: false };
+  const unrelatedInactivePlan = { ...activePlan, id: "00000000-0000-4000-8000-000000000008", isActive: false };
+  assert.deepEqual(membershipPlanOptions([activePlan, currentInactivePlan, unrelatedInactivePlan], currentInactivePlan.id), [activePlan, currentInactivePlan]);
+});
+
+test("membership detail and edit pages reject a response for a different route id", () => {
+  const detail = readFileSync(new URL("./[membershipId]/page.tsx", import.meta.url), "utf8");
+  const edit = readFileSync(new URL("./[membershipId]/edit/page.tsx", import.meta.url), "utf8");
+  assert.match(detail, /data\.id\.toLowerCase\(\) !== membershipId\.toLowerCase\(\)/);
+  assert.match(edit, /data\.id\.toLowerCase\(\) !== membershipId\.toLowerCase\(\)/);
+  assert.match(edit, /isActive: "true"/);
 });
 
 test("historical suspended Manager memberships remain visible while active scope stays site-bound", () => {

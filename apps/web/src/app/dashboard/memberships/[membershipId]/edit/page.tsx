@@ -3,7 +3,7 @@ import { requestCustomerApi } from "@/lib/api/customer-api";
 import { MembershipFailure, MembershipShell } from "../../_components/membership-state";
 import { MembershipForm } from "../../_components/membership-form";
 import { updateMembershipAction } from "../../actions";
-import { validateMembership, validatePlan, validatePlanPage, validUuid, type Page, type Plan } from "../../contracts";
+import { membershipPlanOptions, validateMembership, validatePlan, validatePlanPage, validUuid, type Page, type Plan } from "../../contracts";
 import { selectedOrganization } from "../../workspace";
 
 export const dynamic = "force-dynamic";
@@ -20,8 +20,9 @@ export default async function EditMembershipPage({ params, searchParams }: { par
 
   const membershipResult = await requestCustomerApi({ path: `/memberships/${membershipId}`, organizationId, validateResponse: validateMembership });
   if (!membershipResult.ok) return <MembershipFailure failure={membershipResult.failure} />;
+  if (membershipResult.data.id.toLowerCase() !== membershipId.toLowerCase()) return <MembershipFailure failure="contract-error" />;
   const membership = membershipResult.data;
-  const plansQuery = new URLSearchParams({ limit: String(LIMIT), offset: "0" });
+  const plansQuery = new URLSearchParams({ limit: String(LIMIT), offset: "0", isActive: "true" });
   if (planQ) plansQuery.set("q", planQ);
   const plansResult = await requestCustomerApi<Page<Plan>>({ path: `/membership-plans?${plansQuery}`, organizationId: membershipResult.organizationId, validateResponse: (value) => validatePlanPage(value, { limit: LIMIT, offset: 0 }) });
   if (!plansResult.ok) return <MembershipFailure failure={plansResult.failure} />;
@@ -33,6 +34,7 @@ export default async function EditMembershipPage({ params, searchParams }: { par
     plans = [currentPlan.data, ...plans];
   }
   if (membership.organizationId.toLowerCase() !== membershipResult.organizationId || plans.some((plan) => plan.organizationId.toLowerCase() !== membershipResult.organizationId)) return <MembershipFailure failure="contract-error" />;
+  plans = membershipPlanOptions(plans, membership.planId);
   const site = membershipResult.organization.sites.find((item) => item.id.toLowerCase() === membership.siteId.toLowerCase());
   if (membershipResult.organization.status !== "active" || !site) return <MembershipShell organizationId={membershipResult.organizationId} title="Edit membership"><p className="rounded-lg border border-amber-800 bg-amber-950/40 p-4 text-sm text-amber-100">Memberships at this organization or site are read-only.</p></MembershipShell>;
   return <MembershipShell organizationId={membershipResult.organizationId} title="Edit membership">
