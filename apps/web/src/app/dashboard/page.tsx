@@ -123,6 +123,12 @@ export default async function DashboardPage({
                 Platform administration
               </Link>
             ) : null}
+            <Link
+              className={SECONDARY_ACTION_CLASS}
+              href={`/dashboard/plans?organization=${encodeURIComponent(organization.id)}`}
+            >
+              Membership plans
+            </Link>
             {/* POST target provided by Agent 3 (feat/auth-wave1-web-supabase). */}
             <LogoutForm />
           </nav>
