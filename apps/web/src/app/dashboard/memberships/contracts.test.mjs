@@ -53,6 +53,15 @@ test("membership detail and edit pages reject a response for a different route i
   assert.match(edit, /isActive: "true"/);
 });
 
+test("membership list supports the API member filter, preserves it on pagination, and rejects invalid IDs", () => {
+  const list = readFileSync(new URL("./page.tsx", import.meta.url), "utf8");
+  assert.match(list, /memberId\?: string \| string\[\]/);
+  assert.match(list, /memberId && !validUuid\(memberId\)/);
+  assert.match(list, /query\.set\("memberId", memberId\.toLowerCase\(\)\)/);
+  assert.match(list, /params\.set\("memberId", memberId\.toLowerCase\(\)\)/);
+  assert.doesNotMatch(list, /query\.set\("planId"/);
+});
+
 test("non-active provisioning and suspended organizations receive accurate read-only wording", () => {
   const list = readFileSync(new URL("./page.tsx", import.meta.url), "utf8");
   const create = readFileSync(new URL("./new/page.tsx", import.meta.url), "utf8");
