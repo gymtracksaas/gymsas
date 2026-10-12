@@ -252,12 +252,12 @@ test("the workspace chooser renders both workspaces explicitly", () => {
   assert.match(router, /status: "Access denied"/);
 });
 
-test("the dashboard keeps its certified failure mapping and site filter", () => {
+test("the dashboard keeps its certified failure mapping and workspace for zero-site Managers", () => {
   const page = code("app/dashboard/page.tsx");
   assert.match(page, /reason === "unauthenticated"\) redirect\("\/login"\)/);
   assert.match(page, /reason === "forbidden"\) redirect\("\/no-access"\)/);
   assert.equal(page.includes('reason === "unavailable"'), false);
-  assert.match(page, /redirect\("\/no-sites"\)/);
+  assert.doesNotMatch(page, /redirect\("\/no-sites"\)/);
   assert.match(page, /redirect\("\/select-organization"\)/);
   assert.match(page, /Dashboard is temporarily unavailable/);
   // The empty-owner copy is asserted in staff-shell.test.mjs; here we only check

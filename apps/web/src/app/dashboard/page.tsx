@@ -73,13 +73,6 @@ export default async function DashboardPage({
 
   if (!organization) redirect("/select-organization");
 
-  const activeSites = organization.sites.filter((site) => site.isActive);
-  // Managers act only through active site assignments; owners keep the
-  // shell even with no sites yet.
-  if (organization.role === "manager" && activeSites.length === 0) {
-    redirect("/no-sites");
-  }
-
   const view = dashboardViewFor({
     organization,
     signedInEmail: result.context.user.email,
