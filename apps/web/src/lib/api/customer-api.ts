@@ -53,6 +53,8 @@ export interface CustomerApiRequest<T = unknown> {
   method?: "GET" | "POST" | "PATCH";
   body?: unknown;
   validateResponse: ResponseValidator<T>;
+  /** Optional feature rule checked against fresh context before any dispatch. */
+  authorizeOrganization?: (organization: MeContextOrganization) => boolean;
   requestGeneration?: string | number;
 }
 export interface CustomerApiDependencies {
@@ -138,6 +140,15 @@ export async function requestCustomerApi<T>(
   );
   if (!organization) {
     return failure("forbidden", { requestGeneration: request.requestGeneration });
+  }
+  if (request.authorizeOrganization) {
+    try {
+      if (!request.authorizeOrganization(organization)) {
+        return failure("forbidden", { requestGeneration: request.requestGeneration });
+      }
+    } catch {
+      return failure("unavailable", { requestGeneration: request.requestGeneration });
+    }
   }
   const correlationKey = `${auth.user.id.toLowerCase()}:${organizationId}`;
   const result = await tryRequestGymtrackApi<unknown>(request.path, {

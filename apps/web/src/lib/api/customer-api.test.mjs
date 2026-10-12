@@ -229,6 +229,29 @@ test("suspended and provisioning organizations with no operational sites remain 
   });
 });
 
+test("feature authorization denial stops before customer dispatch", async () => {
+  await withApiEnv(async () => {
+    let customerCalls = 0;
+    const result = await requestCustomerApi({
+      path: "/members",
+      organizationId: ORG_A,
+      validateResponse: (value) => value,
+      authorizeOrganization: (organization) => organization.status === "active" && organization.sites.some((site) => site.id === "site-a" && site.isActive),
+    }, {
+      resolveAuth: async () => auth,
+      fetcher: async (url) => {
+        if (url.endsWith("/v1/me/context")) {
+          return context([{ id: ORG_A, name: "A", role: "manager", status: "active", sites: [] }]);
+        }
+        customerCalls += 1;
+        return customerResponse();
+      },
+    });
+    assert.deepEqual(result, { ok: false, failure: "forbidden", requestGeneration: undefined });
+    assert.equal(customerCalls, 0);
+  });
+});
+
 test("context denial, malformed proof, and unavailable context stop before customer dispatch", async () => {
   await withApiEnv(async () => {
     for (const contextResponse of [
