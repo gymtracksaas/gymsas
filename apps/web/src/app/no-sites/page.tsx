@@ -19,7 +19,11 @@ const NO_SITES_SERVICE_PROBLEM_TITLE = "Site check is temporarily unavailable";
 
 export const dynamic = "force-dynamic";
 
-export default async function NoSitesPage() {
+export default async function NoSitesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ organization?: string | string[] }>;
+}) {
   const result = await getMeContext();
 
   if (!result.ok) {
@@ -38,7 +42,16 @@ export default async function NoSitesPage() {
 
   if (result.context.organizations.length === 0) redirect("/no-access");
 
-  const screen = noSitesState();
+  const params = await searchParams;
+  const requestedOrganization = typeof params.organization === "string" ? params.organization : undefined;
+  const organization = requestedOrganization
+    ? result.context.organizations.find((item) => item.id.toLowerCase() === requestedOrganization.toLowerCase())
+    : result.context.organizations.length === 1 ? result.context.organizations[0] : undefined;
+  const canReadPlans = organization?.role === "manager" && !organization.sites.some((site) => site.isActive);
+  const plansHref = canReadPlans
+    ? `/dashboard/plans?organization=${encodeURIComponent(organization.id)}`
+    : undefined;
+  const screen = noSitesState(plansHref);
 
   return (
     <AppScreen eyebrow={screen.eyebrow} lead={screen.lead} width="wide">

@@ -235,7 +235,7 @@ export function noAccessState(): RecoveryScreen {
  * The difference from `/no-access` is deliberate: they DO belong to
  * organizations, they just have no site scope to operate in yet.
  */
-export function noSitesState(): RecoveryScreen {
+export function noSitesState(plansHref?: string): RecoveryScreen {
   return {
     eyebrow: "Gymtrack Space",
     lead: "You are a Manager, and none of your organizations currently has an active site assigned to you.",
@@ -252,6 +252,7 @@ export function noSitesState(): RecoveryScreen {
       ],
       actions: [
         linkAction("/select-organization", "Choose another organization", "primary"),
+        ...(plansHref ? [linkAction(plansHref, "View membership plans")] : []),
         linkAction("/", "Back to home"),
       ],
       logout: "secondary",

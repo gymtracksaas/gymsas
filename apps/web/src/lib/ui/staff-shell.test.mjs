@@ -200,6 +200,13 @@ test("no sites is a different state from no access, and says so", () => {
   assert.equal(sites.logout, "secondary");
 });
 
+test("a zero-site Manager can discover organization-scoped read-only plans", () => {
+  const state = noSitesState("/dashboard/plans?organization=org-1").state;
+  assert.ok(state.actions.some((action) =>
+    action.href === "/dashboard/plans?organization=org-1" && action.label === "View membership plans",
+  ));
+});
+
 test("both recovery screens state a next step rather than a dead end", () => {
   for (const state of [noAccessState().state, noSitesState().state]) {
     assert.ok(state.steps.length >= 3, state.status);

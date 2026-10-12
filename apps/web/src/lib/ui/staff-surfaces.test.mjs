@@ -257,7 +257,7 @@ test("the dashboard keeps its certified failure mapping and site filter", () => 
   assert.match(page, /reason === "unauthenticated"\) redirect\("\/login"\)/);
   assert.match(page, /reason === "forbidden"\) redirect\("\/no-access"\)/);
   assert.equal(page.includes('reason === "unavailable"'), false);
-  assert.match(page, /redirect\("\/no-sites"\)/);
+  assert.match(page, /redirect\(`\/no-sites\?organization=\$\{encodeURIComponent\(organization\.id\)\}`\)/);
   assert.match(page, /redirect\("\/select-organization"\)/);
   assert.match(page, /Dashboard is temporarily unavailable/);
   // The empty-owner copy is asserted in staff-shell.test.mjs; here we only check
@@ -273,7 +273,7 @@ test("the recovery screens keep their certified outage wording and stay apart", 
 
   const noSites = code("app/no-sites/page.tsx");
   assert.match(noSites, /Site check is temporarily unavailable/);
-  assert.match(noSites, /noSitesState\(\)/);
+  assert.match(noSites, /noSitesState\(plansHref\)/);
 
   const picker = code("app/select-organization/page.tsx");
   assert.match(picker, /Organizations are temporarily unavailable/);
