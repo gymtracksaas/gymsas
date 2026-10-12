@@ -82,6 +82,13 @@ test("uses one verified auth snapshot for fresh context proof and exact customer
     assert.equal(requests[1].init.signal instanceof AbortSignal, true);
     if (result.ok) {
       assert.equal(result.organizationId, ORG_B);
+      assert.deepEqual(result.organization, {
+        id: ORG_B,
+        name: "B",
+        role: "manager",
+        status: "suspended",
+        sites: [],
+      });
       assert.equal(result.correlationKey, `${USER_ID}:${ORG_B}`);
       assert.equal(result.requestGeneration, 7);
     }

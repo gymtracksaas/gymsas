@@ -5,7 +5,11 @@ import {
   type GymtrackApiAuth,
   type GymtrackApiFetcher,
 } from "./server-api.ts";
-import { getMeContextForAuth, type MeContextRequestAuth } from "./me-context.ts";
+import {
+  getMeContextForAuth,
+  type MeContextOrganization,
+  type MeContextRequestAuth,
+} from "./me-context.ts";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -29,6 +33,8 @@ export type CustomerApiResult<T> =
       status: number;
       identityId: string;
       organizationId: string;
+      /** Fresh, verified context for the selected organization; presentation only. */
+      organization: MeContextOrganization;
       correlationKey: string;
       requestGeneration?: string | number;
     }
@@ -127,7 +133,10 @@ export async function requestCustomerApi<T>(
   if (!auth.user) return failure("unauthenticated", { requestGeneration: request.requestGeneration });
 
   const organizationId = selection.toLowerCase();
-  if (!context.context.organizations.some((organization) => organization.id.toLowerCase() === organizationId)) {
+  const organization = context.context.organizations.find(
+    (candidate) => candidate.id.toLowerCase() === organizationId,
+  );
+  if (!organization) {
     return failure("forbidden", { requestGeneration: request.requestGeneration });
   }
   const correlationKey = `${auth.user.id.toLowerCase()}:${organizationId}`;
@@ -165,6 +174,7 @@ export async function requestCustomerApi<T>(
       status: result.status,
       identityId: auth.user.id,
       organizationId,
+      organization,
       correlationKey,
       requestGeneration: request.requestGeneration,
     };
