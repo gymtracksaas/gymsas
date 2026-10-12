@@ -43,6 +43,8 @@ test("validates bounded list response and each plan", () => {
   assert.throws(() => validateMembershipPlanPage({ items: [plan], limit: 101, offset: 0, hasMore: false }, { limit: 25, offset: 0 }));
   assert.throws(() => validateMembershipPlanPage({ items: Array(26).fill(plan), limit: 25, offset: 0, hasMore: false }, { limit: 25, offset: 0 }));
   assert.throws(() => validateMembershipPlanPage({ items: [plan], limit: 25, offset: 1, hasMore: false }, { limit: 25, offset: 0 }));
+  assert.throws(() => validateMembershipPlanPage({ items: [plan], limit: 25, offset: 0, hasMore: true }, { limit: 25, offset: 0 }));
+  assert.throws(() => validateMembershipPlanPage({ items: [], limit: 25, offset: 0, hasMore: true }, { limit: 25, offset: 0 }));
 });
 
 test("does not emit a next-page link beyond the supported offset boundary", async () => {

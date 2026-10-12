@@ -252,12 +252,13 @@ test("the workspace chooser renders both workspaces explicitly", () => {
   assert.match(router, /status: "Access denied"/);
 });
 
-test("the dashboard keeps its certified failure mapping and site filter", () => {
+test("the dashboard keeps its certified failure mapping and lifecycle-aware site recovery", () => {
   const page = code("app/dashboard/page.tsx");
   assert.match(page, /reason === "unauthenticated"\) redirect\("\/login"\)/);
   assert.match(page, /reason === "forbidden"\) redirect\("\/no-access"\)/);
   assert.equal(page.includes('reason === "unavailable"'), false);
   assert.match(page, /redirect\(`\/no-sites\?organization=\$\{encodeURIComponent\(organization\.id\)\}`\)/);
+  assert.match(page, /shouldShowNoSitesRecovery\(organization\)/);
   assert.match(page, /redirect\("\/select-organization"\)/);
   assert.match(page, /Dashboard is temporarily unavailable/);
   // The empty-owner copy is asserted in staff-shell.test.mjs; here we only check
@@ -273,7 +274,8 @@ test("the recovery screens keep their certified outage wording and stay apart", 
 
   const noSites = code("app/no-sites/page.tsx");
   assert.match(noSites, /Site check is temporarily unavailable/);
-  assert.match(noSites, /organization\.sites\.length === 0/);
+  assert.match(noSites, /shouldShowNoSitesRecovery\(organization\)/);
+  assert.match(noSites, /redirect\(`\/dashboard\?organization=/);
   assert.equal(noSites.includes("site.isActive"), false);
   assert.match(noSites, /noSitesState\(plansHref\)/);
 

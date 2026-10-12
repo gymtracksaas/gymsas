@@ -77,7 +77,7 @@ export const validateMembershipPlanPage = (
       record.limit < 1 || record.limit > 100 || record.limit !== expected.limit ||
       typeof record.offset !== "number" || !Number.isInteger(record.offset) || record.offset < 0 ||
       record.offset > 100000 || record.offset !== expected.offset || record.items.length > record.limit ||
-      typeof record.hasMore !== "boolean") {
+      typeof record.hasMore !== "boolean" || (record.hasMore && record.items.length !== record.limit)) {
     throw new Error("Invalid membership plan page");
   }
   return { items: record.items.map(validateMembershipPlan), limit: record.limit, offset: record.offset, hasMore: record.hasMore };

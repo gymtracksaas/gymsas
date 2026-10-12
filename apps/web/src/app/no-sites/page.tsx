@@ -4,10 +4,10 @@ import { AppScreen } from "@/components/app-screen";
 import { StateCardView } from "@/components/state-card";
 import { getMeContext } from "@/lib/api/me-context";
 import { APP_EYEBROW, serviceProblemState } from "@/lib/ui/presentation";
-import { noSitesState } from "@/lib/ui/staff-shell";
+import { noSitesState, shouldShowNoSitesRecovery } from "@/lib/ui/staff-shell";
 
 /**
- * Shown to managers whose membership has no active site assignments.
+ * Shown only to active managers whose context contains no site assignments.
  * They are authenticated staff, but there is no site scope to operate in.
  *
  * Kept distinct from `/no-access`: this visitor DOES belong to organizations,
@@ -47,10 +47,11 @@ export default async function NoSitesPage({
   const organization = requestedOrganization
     ? result.context.organizations.find((item) => item.id.toLowerCase() === requestedOrganization.toLowerCase())
     : result.context.organizations.length === 1 ? result.context.organizations[0] : undefined;
-  const canReadPlans = organization?.role === "manager" && organization.sites.length === 0;
-  const plansHref = canReadPlans
-    ? `/dashboard/plans?organization=${encodeURIComponent(organization.id)}`
-    : undefined;
+  if (!organization) redirect("/select-organization");
+  if (!shouldShowNoSitesRecovery(organization)) {
+    redirect(`/dashboard?organization=${encodeURIComponent(organization.id)}`);
+  }
+  const plansHref = `/dashboard/plans?organization=${encodeURIComponent(organization.id)}`;
   const screen = noSitesState(plansHref);
 
   return (

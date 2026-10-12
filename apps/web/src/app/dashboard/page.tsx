@@ -8,7 +8,7 @@ import { StateCardView } from "@/components/state-card";
 import { SectionNote, StatusPill } from "@/components/status";
 import { getMeContext } from "@/lib/api/me-context";
 import { APP_EYEBROW, serviceProblemState } from "@/lib/ui/presentation";
-import { DASHBOARD_EYEBROW, dashboardViewFor } from "@/lib/ui/staff-shell";
+import { DASHBOARD_EYEBROW, dashboardViewFor, shouldShowNoSitesRecovery } from "@/lib/ui/staff-shell";
 
 /**
  * Owner / manager application shell (Wave 1).
@@ -73,10 +73,9 @@ export default async function DashboardPage({
 
   if (!organization) redirect("/select-organization");
 
-  const activeSites = organization.sites.filter((site) => site.isActive);
-  // Managers act only through active site assignments; owners keep the
-  // shell even with no sites yet.
-  if (organization.role === "manager" && activeSites.length === 0) {
+  // Context sites are operational choices already scoped by the API. Empty
+  // lists for suspended/provisioning managers do not prove no assignments.
+  if (shouldShowNoSitesRecovery(organization)) {
     redirect(`/no-sites?organization=${encodeURIComponent(organization.id)}`);
   }
 
