@@ -91,7 +91,10 @@ export type MeContextResult =
 export interface MeContextRequestAuth {
   user: MeContextUser | null;
   accessToken: string | null;
+  failure?: "unavailable";
 }
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 /** Resolves verified request auth. Injectable so pages' entry point is testable. */
 export type MeContextAuthResolver = () => Promise<MeContextRequestAuth>;
@@ -168,7 +171,7 @@ function normalizeOrganization(value: unknown): MeContextOrganization | null {
   );
   const role = normalizeRole(firstString(record.role, record.staffRole, record.staff_role));
   const status = normalizeOrganizationStatus(record.status);
-  if (!id || !role || !status) return null;
+  if (!id || !UUID_PATTERN.test(id) || !role || !status) return null;
   const rawSites = Array.isArray(record.sites) ? record.sites : [];
   return {
     id,
@@ -203,23 +206,20 @@ export function normalizeContext(
   const record = asRecord(payload);
   if (!record) return null;
   const rawUser = asRecord(record.user);
+  if (rawUser?.id !== fallbackUser.id) return null;
   const user: MeContextUser = {
-    id: firstString(rawUser?.id, rawUser?.userId, rawUser?.user_id) ?? fallbackUser.id,
+    id: fallbackUser.id,
     email: firstString(rawUser?.email) ?? fallbackUser.email,
   };
-  const rawOrgs = Array.isArray(record.organizations)
-    ? record.organizations
-    : Array.isArray(record.orgs)
-      ? record.orgs
-      : null;
+  const rawOrgs = Array.isArray(record.organizations) ? record.organizations : null;
   if (!rawOrgs) return null;
+  const organizations = rawOrgs.map(normalizeOrganization);
+  if (organizations.some((organization) => organization === null)) return null;
   const platformAdmin = normalizePlatformAdmin(record.platformAdmin);
   if (platformAdmin === null) return null;
   return {
     user,
-    organizations: rawOrgs
-      .map(normalizeOrganization)
-      .filter((org): org is MeContextOrganization => org !== null),
+    organizations: organizations as MeContextOrganization[],
     platformAdmin,
   };
 }
@@ -238,9 +238,10 @@ export function meContextReasonForFailure(failure: GymtrackApiFailure): MeContex
  * Never throws: every failure mode maps to a discriminated `reason`.
  */
 export async function getMeContextForAuth(
-  { user, accessToken }: MeContextRequestAuth,
+  { user, accessToken, failure }: MeContextRequestAuth,
   fetcher?: GymtrackApiFetcher,
 ): Promise<MeContextResult> {
+  if (failure === "unavailable") return { ok: false, reason: "unavailable" };
   if (!user || !accessToken) {
     return { ok: false, reason: "unauthenticated" };
   }

@@ -1,0 +1,358 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { requestCustomerApi } from "./customer-api.ts";
+
+const API_URL = "https://api.example.test";
+const USER_ID = "00000000-0000-4000-8000-000000000010";
+const ORG_A = "00000000-0000-4000-8000-000000000001";
+const ORG_B = "00000000-0000-4000-8000-000000000002";
+const TOKEN_A = "verified-token-a";
+
+async function withApiEnv(fn, bypass) {
+  const previousUrl = process.env.NEXT_PUBLIC_API_URL;
+  const previousBypass = process.env.GYMTRACK_API_PROTECTION_BYPASS_SECRET;
+  process.env.NEXT_PUBLIC_API_URL = API_URL;
+  if (bypass === undefined) delete process.env.GYMTRACK_API_PROTECTION_BYPASS_SECRET;
+  else process.env.GYMTRACK_API_PROTECTION_BYPASS_SECRET = bypass;
+  try {
+    return await fn();
+  } finally {
+    if (previousUrl === undefined) delete process.env.NEXT_PUBLIC_API_URL;
+    else process.env.NEXT_PUBLIC_API_URL = previousUrl;
+    if (previousBypass === undefined) delete process.env.GYMTRACK_API_PROTECTION_BYPASS_SECRET;
+    else process.env.GYMTRACK_API_PROTECTION_BYPASS_SECRET = previousBypass;
+  }
+}
+
+const auth = {
+  user: { id: USER_ID, email: "owner@example.test" },
+  accessToken: TOKEN_A,
+};
+
+function context(organizations = [
+  { id: ORG_A, name: "A", role: "owner", status: "active", sites: [] },
+  { id: ORG_B, name: "B", role: "manager", status: "suspended", sites: [] },
+]) {
+  return Response.json({
+    user: { id: USER_ID, email: "owner@example.test" },
+    organizations,
+    platformAdmin: false,
+  });
+}
+
+function customerResponse(body = { items: [] }, status = 200) {
+  return Response.json(body, { status });
+}
+
+test("uses one verified auth snapshot for fresh context proof and exact customer headers", async () => {
+  await withApiEnv(async () => {
+    let authResolutions = 0;
+    const requests = [];
+    const result = await requestCustomerApi({
+      path: "/members",
+      organizationId: ORG_B.toUpperCase(),
+      requestGeneration: 7,
+      validateResponse: (value) => {
+        if (typeof value !== "object" || value === null || !Array.isArray(value.items)) throw new Error("shape");
+        return value;
+      },
+    }, {
+      resolveAuth: async () => {
+        authResolutions += 1;
+        return auth;
+      },
+      fetcher: async (url, init) => {
+        requests.push({ url, init });
+        return url.endsWith("/v1/me/context") ? context() : customerResponse({ items: [] });
+      },
+    });
+
+    assert.equal(result.ok, true);
+    assert.equal(authResolutions, 1);
+    assert.equal(requests.length, 2);
+    assert.equal(requests[0].url, `${API_URL}/v1/me/context`);
+    assert.deepEqual(requests[0].init.headers, { Authorization: `Bearer ${TOKEN_A}` });
+    assert.equal(requests[1].url, `${API_URL}/members`);
+    assert.deepEqual(requests[1].init.headers, {
+      Authorization: `Bearer ${TOKEN_A}`,
+      "x-organization-id": ORG_B,
+    });
+    assert.equal(requests[1].init.cache, "no-store");
+    assert.equal(requests[1].init.signal instanceof AbortSignal, true);
+    if (result.ok) {
+      assert.equal(result.organizationId, ORG_B);
+      assert.equal(result.correlationKey, `${USER_ID}:${ORG_B}`);
+      assert.equal(result.requestGeneration, 7);
+    }
+  });
+});
+
+test("adds only the server protection bypass when configured", async () => {
+  await withApiEnv(async () => {
+    const result = await requestCustomerApi({
+      path: "/membership-plans",
+      organizationId: ORG_A,
+      validateResponse: (value) => value,
+    }, {
+      resolveAuth: async () => auth,
+      fetcher: async (url, init) => {
+        if (url.endsWith("/v1/me/context")) return context();
+        assert.deepEqual(init.headers, {
+          Authorization: `Bearer ${TOKEN_A}`,
+          "x-vercel-protection-bypass": "server-only-bypass",
+          "x-organization-id": ORG_A,
+        });
+        return customerResponse({ price: "300.00", currency: "MAD", endDate: "2026-12-31" });
+      },
+    });
+    assert.equal(result.ok, true);
+  }, "server-only-bypass");
+});
+
+test("customer adapter rejects context, Admin, and external paths before dispatch", async () => {
+  await withApiEnv(async () => {
+    let fetchCalls = 0;
+    for (const path of [
+      "/v1/me/context",
+      "/admin/organizations",
+      "https://other.example/members",
+      "//other.example/members",
+      "/members/../admin/organizations",
+      "/members/%2e%2e/admin/organizations",
+      "/members/%252e%252e/admin/organizations",
+      "/members\\..\\admin\\organizations",
+      "/members/%2f..%2fadmin/organizations",
+    ]) {
+      const result = await requestCustomerApi({
+        path,
+        organizationId: ORG_A,
+        validateResponse: (value) => value,
+      }, {
+        resolveAuth: async () => auth,
+        fetcher: async () => {
+          fetchCalls += 1;
+          return context();
+        },
+      });
+      assert.equal(result.ok, false);
+      if (!result.ok) assert.equal(result.failure, "validation");
+    }
+    assert.equal(fetchCalls, 0);
+  });
+});
+
+test("explicit multi-organization selection changes per request and fresh revocation denies dispatch", async () => {
+  await withApiEnv(async () => {
+    const sentOrganizations = [];
+    let hasAccess = true;
+    const perform = (organizationId) => requestCustomerApi({
+      path: "/members",
+      organizationId,
+      validateResponse: (value) => value,
+    }, {
+      resolveAuth: async () => auth,
+      fetcher: async (url, init) => {
+        if (url.endsWith("/v1/me/context")) {
+          return context(hasAccess ? [
+            { id: ORG_A, name: "A", role: "owner", status: "active", sites: [] },
+            { id: ORG_B, name: "B", role: "manager", status: "active", sites: [] },
+          ] : [{ id: ORG_A, name: "A", role: "owner", status: "active", sites: [] }]);
+        }
+        sentOrganizations.push(init.headers["x-organization-id"]);
+        return customerResponse();
+      },
+    });
+    assert.equal((await perform(ORG_A)).ok, true);
+    assert.equal((await perform(ORG_B)).ok, true);
+    hasAccess = false;
+    const revoked = await perform(ORG_B);
+    assert.deepEqual(sentOrganizations, [ORG_A, ORG_B]);
+    assert.deepEqual(revoked, { ok: false, failure: "forbidden", requestGeneration: undefined });
+  });
+});
+
+test("missing, repeated, whitespace, malformed and unauthorized selections never dispatch customer data", async () => {
+  await withApiEnv(async () => {
+    let contextCalls = 0;
+    let customerCalls = 0;
+    const fetcher = async (url) => {
+      if (url.endsWith("/v1/me/context")) {
+        contextCalls += 1;
+        return context();
+      }
+      customerCalls += 1;
+      return customerResponse();
+    };
+    for (const organizationId of [undefined, [ORG_A], [ORG_A, ORG_A], ` ${ORG_A}`, "not-a-uuid", "00000000-0000-0000-0000-000000000000"]) {
+      const result = await requestCustomerApi({
+        path: "/members",
+        organizationId,
+        validateResponse: (value) => value,
+      }, { resolveAuth: async () => auth, fetcher });
+      assert.equal(result.ok, false);
+    }
+    const unauthorized = await requestCustomerApi({
+      path: "/members",
+      organizationId: "00000000-0000-4000-8000-000000000099",
+      validateResponse: (value) => value,
+    }, { resolveAuth: async () => auth, fetcher });
+    assert.equal(unauthorized.ok, false);
+    if (!unauthorized.ok) assert.equal(unauthorized.failure, "forbidden");
+    assert.equal(customerCalls, 0);
+    assert.equal(contextCalls, 1);
+  });
+});
+
+test("suspended and provisioning organizations with no operational sites remain readable by the adapter", async () => {
+  await withApiEnv(async () => {
+    for (const status of ["suspended", "provisioning"]) {
+      const result = await requestCustomerApi({
+        path: "/members",
+        organizationId: ORG_A,
+        validateResponse: (value) => value,
+      }, {
+        resolveAuth: async () => auth,
+        fetcher: async (url) => url.endsWith("/v1/me/context")
+          ? context([{ id: ORG_A, name: "A", role: "manager", status, sites: [] }])
+          : customerResponse(),
+      });
+      assert.equal(result.ok, true, `${status} read should reach NestJS`);
+    }
+  });
+});
+
+test("context denial, malformed proof, and unavailable context stop before customer dispatch", async () => {
+  await withApiEnv(async () => {
+    for (const contextResponse of [
+      new Response("", { status: 401 }),
+      new Response("", { status: 403 }),
+      new Response("", { status: 503 }),
+      new Response("<html />", { status: 200 }),
+      Response.json({ user: { id: USER_ID }, organizations: [{ id: "bad", role: "owner", status: "active" }], platformAdmin: false }),
+    ]) {
+      let customerCalls = 0;
+      const result = await requestCustomerApi({
+        path: "/members",
+        organizationId: ORG_A,
+        validateResponse: (value) => value,
+      }, {
+        resolveAuth: async () => auth,
+        fetcher: async (url) => {
+          if (url.endsWith("/v1/me/context")) return contextResponse;
+          customerCalls += 1;
+          return customerResponse();
+        },
+      });
+      assert.equal(result.ok, false);
+      assert.equal(customerCalls, 0);
+    }
+  });
+});
+
+test("status and matching application code map safely; mismatched codes fall back to status", async () => {
+  await withApiEnv(async () => {
+    const cases = [
+      [400, "VALIDATION_ERROR", "validation"],
+      [401, "UNAUTHENTICATED", "unauthenticated"],
+      [403, "FORBIDDEN", "forbidden"],
+      [404, "NOT_FOUND", "not-found"],
+      [409, "ORGANIZATION_NOT_ACTIVE", "organization-inactive"],
+      [409, "BUSINESS_CONFLICT", "conflict"],
+      [409, "UNEXPECTED_CODE", "conflict"],
+      [500, "INTERNAL_ERROR", "unavailable"],
+      [503, "SERVICE_UNAVAILABLE", "unavailable"],
+      [503, "FORBIDDEN", "unavailable"],
+      [403, "ORGANIZATION_NOT_ACTIVE", "forbidden"],
+      [418, "NOT_FOUND", "unavailable"],
+    ];
+    for (const [status, code, expected] of cases) {
+      const result = await requestCustomerApi({
+        path: "/members",
+        organizationId: ORG_A,
+        validateResponse: (value) => value,
+      }, {
+        resolveAuth: async () => auth,
+        fetcher: async (url) => url.endsWith("/v1/me/context")
+          ? context()
+          : Response.json({ code, message: "provider or private backend detail" }, { status }),
+      });
+      assert.equal(result.ok, false);
+      if (!result.ok) {
+        assert.equal(result.failure, expected, `${status} ${code}`);
+        assert.equal(JSON.stringify(result).includes("provider or private"), false);
+      }
+    }
+  });
+});
+
+test("mutations are dispatched once and network, server, or malformed success is uncertain", async () => {
+  await withApiEnv(async () => {
+    for (const response of [
+      new Response("", { status: 500 }),
+      new Response("", { status: 503 }),
+      new Response("not-json", { status: 200 }),
+      null,
+    ]) {
+      let customerCalls = 0;
+      const result = await requestCustomerApi({
+        path: "/members",
+        method: "POST",
+        body: { firstName: "A", phone: null, omitted: undefined },
+        organizationId: ORG_A,
+        validateResponse: (value) => value,
+      }, {
+        resolveAuth: async () => auth,
+        fetcher: async (url, init) => {
+          if (url.endsWith("/v1/me/context")) return context();
+          customerCalls += 1;
+          assert.deepEqual(JSON.parse(init.body), { firstName: "A", phone: null });
+          if (response === null) throw new Error("network failure with private detail");
+          return response;
+        },
+      });
+      assert.equal(customerCalls, 1);
+      assert.equal(result.ok, false);
+      if (!result.ok) assert.equal(result.failure, "uncertain-mutation");
+    }
+  });
+});
+
+test("validators reject malformed read data and mutation data without fabricating success", async () => {
+  await withApiEnv(async () => {
+    for (const method of ["GET", "POST"]) {
+      const result = await requestCustomerApi({
+        path: "/members",
+        method,
+        ...(method === "POST" ? { body: { firstName: "A" } } : {}),
+        organizationId: ORG_A,
+        validateResponse: () => { throw new Error("validator detail"); },
+      }, {
+        resolveAuth: async () => auth,
+        fetcher: async (url) => url.endsWith("/v1/me/context") ? context() : customerResponse({ arbitrary: true }),
+      });
+      assert.equal(result.ok, false);
+      if (!result.ok) assert.equal(result.failure, method === "POST" ? "uncertain-mutation" : "contract-error");
+    }
+  });
+});
+
+test("unconfigured transport and unauthenticated auth never dispatch the customer mutation", async () => {
+  const previousUrl = process.env.NEXT_PUBLIC_API_URL;
+  delete process.env.NEXT_PUBLIC_API_URL;
+  try {
+    let calls = 0;
+    const missingConfig = await requestCustomerApi({
+      path: "/members",
+      method: "POST",
+      body: {},
+      organizationId: ORG_A,
+      validateResponse: (value) => value,
+    }, { resolveAuth: async () => auth, fetcher: async () => { calls += 1; return customerResponse(); } });
+    assert.deepEqual(missingConfig, { ok: false, failure: "unavailable", requestGeneration: undefined });
+    assert.equal(calls, 0);
+  } finally {
+    if (previousUrl === undefined) delete process.env.NEXT_PUBLIC_API_URL;
+    else process.env.NEXT_PUBLIC_API_URL = previousUrl;
+  }
+});

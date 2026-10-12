@@ -17,25 +17,32 @@ export interface VerifiedAuthUser {
 export interface VerifiedAuth {
   user: VerifiedAuthUser | null;
   accessToken: string | null;
+  failure?: "unavailable";
 }
 
 /**
  * Resolve verified auth for the current request.
- * Never throws: returns `{ user: null, accessToken: null }` when the
- * server helper reports no session or the token is missing.
+ * Never throws. A missing/invalid session is unauthenticated; an unexpected
+ * resolver failure remains unavailable so callers do not report a false
+ * signed-out state.
  */
 export async function getRequestAuth(): Promise<VerifiedAuth> {
-  const unauthenticated: VerifiedAuth = { user: null, accessToken: null };
+  return resolveRequestAuth(getVerifiedAuth);
+}
+
+export async function resolveRequestAuth(
+  resolve: typeof getVerifiedAuth,
+): Promise<VerifiedAuth> {
   try {
-    const auth = await getVerifiedAuth();
-    if (!auth) return unauthenticated;
+    const auth = await resolve();
+    if (!auth) return { user: null, accessToken: null };
     if (
       typeof auth.userId !== "string" ||
       auth.userId.length === 0 ||
       typeof auth.accessToken !== "string" ||
       auth.accessToken.length === 0
     ) {
-      return unauthenticated;
+      return { user: null, accessToken: null };
     }
     return {
       user: {
@@ -45,6 +52,6 @@ export async function getRequestAuth(): Promise<VerifiedAuth> {
       accessToken: auth.accessToken,
     };
   } catch {
-    return unauthenticated;
+    return { user: null, accessToken: null, failure: "unavailable" };
   }
 }
