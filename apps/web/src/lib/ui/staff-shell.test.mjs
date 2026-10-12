@@ -19,7 +19,7 @@ import {
  * recovery screens differ from each other and from an outage.
  */
 
-const site = (id, name, isActive = true) => ({ id, name, isActive });
+const site = (id, name) => ({ id, name, timezone: "Africa/Casablanca" });
 
 const organization = (overrides = {}) => ({
   id: "org-1",
@@ -39,48 +39,35 @@ const view = (org, extra = {}) =>
     ...extra,
   });
 
-test("a provisioning Owner keeps the certified empty-sites wording", () => {
+test("a provisioning Owner sees the empty context-site wording", () => {
   const sites = dashboardSitesView(organization({ status: "provisioning" }));
   assert.equal(sites.kind, "empty");
   assert.equal(sites.summary, NO_ACTIVE_SITES_SUMMARY);
-  assert.equal(sites.summary, "No active sites in this organization yet.");
+  assert.equal(sites.summary, "No sites are available in this organization yet.");
   assert.equal(sites.headline, NO_ACTIVE_SITES_SUMMARY);
-  assert.match(sites.explanation, /site and exactly one active Owner/i);
+  assert.match(sites.explanation, /current organization context/i);
 });
 
-test("an Owner with no active sites is an onboarding state, not an error", () => {
-  // Inactive sites are still not usable, so the summary stays the same.
-  const sites = dashboardSitesView(
-    organization({ status: "provisioning", sites: [site("s1", "Closed branch", false)] }),
-  );
-  assert.equal(sites.kind, "empty");
-  assert.equal(sites.summary, NO_ACTIVE_SITES_SUMMARY);
-});
-
-test("an active Owner sees every active site, with a count it can verify", () => {
+test("an Owner sees the canonical site context without an activity flag", () => {
   const sites = dashboardSitesView(
     organization({
-      sites: [site("s1", "Casablanca Centre"), site("s2", "Rabat Agdal"), site("s3", "Old", false)],
+      sites: [site("s1", "Casablanca Centre"), site("s2", "Rabat Agdal")],
     }),
   );
   assert.equal(sites.kind, "list");
-  assert.equal(sites.summary, "2 active sites");
+  assert.equal(sites.summary, "2 sites");
   assert.deepEqual(
     sites.sites.map((entry) => entry.name),
     ["Casablanca Centre", "Rabat Agdal"],
   );
-  assert.equal(sites.siteCaption, "Active site");
-  assert.match(sites.hiddenInactiveNote, /1 site in this organization is inactive/);
-  // The section reads as one sentence, not two run together.
-  assert.equal(
-    sites.headline,
-    "2 active sites. 1 site in this organization is inactive and is not listed here.",
-  );
+  assert.equal(sites.siteCaption, "Site");
+  assert.equal(sites.hiddenInactiveNote, undefined);
+  assert.equal(sites.headline, "2 sites");
 });
 
-test("a single active site is described in the singular", () => {
+test("a single site is described in the singular", () => {
   const sites = dashboardSitesView(organization({ sites: [site("s1", "Casablanca Centre")] }));
-  assert.equal(sites.summary, "1 active site");
+  assert.equal(sites.summary, "1 site");
   assert.equal(sites.hiddenInactiveNote, undefined);
 });
 
@@ -88,7 +75,7 @@ test("a Manager sees only the sites assigned to them, never the whole organizati
   const sites = dashboardSitesView(
     organization({
       role: "manager",
-      sites: [site("s1", "Casablanca Centre"), site("s2", "Marrakech", false)],
+      sites: [site("s1", "Casablanca Centre")],
     }),
   );
   assert.equal(sites.kind, "list");
@@ -101,12 +88,18 @@ test("a Manager sees only the sites assigned to them, never the whole organizati
   assert.match(sites.explanation, /only in the sites listed here/i);
 });
 
-test("a Manager with no active assignment gets a site-scope message, not an access one", () => {
-  const sites = dashboardSitesView(organization({ role: "manager", sites: [site("s1", "Old", false)] }));
+test("a Manager with no operational assignment gets a site-scope message", () => {
+  const sites = dashboardSitesView(organization({ role: "manager", sites: [] }));
   assert.equal(sites.kind, "empty");
   assert.equal(sites.summary, "No sites are assigned to you yet.");
   assert.notEqual(sites.summary, NO_ACTIVE_SITES_SUMMARY);
   assert.match(sites.explanation, /ask an owner/i);
+});
+
+test("a suspended Manager with no operational sites is told reads use customer API authorization", () => {
+  const sites = dashboardSitesView(organization({ role: "manager", status: "suspended", sites: [] }));
+  assert.equal(sites.kind, "empty");
+  assert.match(sites.explanation, /customer API's current authorization/i);
 });
 
 test("the dashboard header carries organization, role and lifecycle", () => {
@@ -137,7 +130,7 @@ test("the organization picker links to the validated dashboard route", () => {
       name: "Rif Gym",
       role: "manager",
       status: "active",
-      sites: [site("s1", "Tangier"), site("s2", "Old", false)],
+      sites: [site("s1", "Tangier")],
     }),
   ]);
   assert.deepEqual(
@@ -145,9 +138,9 @@ test("the organization picker links to the validated dashboard route", () => {
     ["/dashboard?organization=org-1", "/dashboard?organization=org-2"],
   );
   assert.equal(options[0].lifecycle.label, "Provisioning");
-  assert.equal(options[0].siteSummary, "No active sites");
+  assert.equal(options[0].siteSummary, "No sites in context");
   assert.equal(options[1].role.label, "Manager");
-  assert.equal(options[1].siteSummary, "1 active site");
+  assert.equal(options[1].siteSummary, "1 site");
 });
 
 test("the picker says how many organizations there are to choose from", () => {

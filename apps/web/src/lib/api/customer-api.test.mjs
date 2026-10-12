@@ -7,6 +7,7 @@ const API_URL = "https://api.example.test";
 const USER_ID = "00000000-0000-4000-8000-000000000010";
 const ORG_A = "00000000-0000-4000-8000-000000000001";
 const ORG_B = "00000000-0000-4000-8000-000000000002";
+const SITE_A = "00000000-0000-4000-8000-000000000021";
 const TOKEN_A = "verified-token-a";
 
 async function withApiEnv(fn, bypass) {
@@ -236,12 +237,12 @@ test("feature authorization denial stops before customer dispatch", async () => 
       path: "/members",
       organizationId: ORG_A,
       validateResponse: (value) => value,
-      authorizeOrganization: (organization) => organization.status === "active" && organization.sites.some((site) => site.id === "site-a" && site.isActive),
+      authorizeOrganization: () => false,
     }, {
       resolveAuth: async () => auth,
       fetcher: async (url) => {
         if (url.endsWith("/v1/me/context")) {
-          return context([{ id: ORG_A, name: "A", role: "manager", status: "active", sites: [] }]);
+          return context([{ id: ORG_A, name: "A", role: "manager", status: "active", sites: [{ id: SITE_A, name: "A site", timezone: "Africa/Casablanca" }] }]);
         }
         customerCalls += 1;
         return customerResponse();

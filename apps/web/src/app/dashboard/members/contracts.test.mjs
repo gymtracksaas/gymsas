@@ -1,7 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { canManageMemberSite, validateMember, validateMemberPage } from "./contracts.ts";
+import {
+  canManageMemberSite,
+  memberDetailHref,
+  memberPageResponseValidator,
+  memberResponseValidator,
+  validateMember,
+  validateMemberPage,
+} from "./contracts.ts";
 
 const ORG = "00000000-0000-4000-8000-000000000001";
 const SITE_A = "00000000-0000-4000-8000-000000000021";
@@ -25,6 +32,34 @@ test("member validators accept canonical resource and bounded page contract", ()
   });
 });
 
+test("member responses bind organization and identity and return only allowlisted fields", () => {
+  const response = { ...MEMBER, internalNote: "must not reach the UI" };
+  assert.deepEqual(memberResponseValidator(ORG, MEMBER.id)(response), MEMBER);
+  assert.throws(() => memberResponseValidator("00000000-0000-4000-8000-000000000002")(MEMBER));
+  assert.throws(() => memberResponseValidator(ORG, "00000000-0000-4000-8000-000000000056")(MEMBER));
+  assert.throws(() => memberResponseValidator(ORG, MEMBER.id, "00000000-0000-4000-8000-000000000022")(MEMBER));
+});
+
+test("member page response enforces requested page bounds and organization per item", () => {
+  const validate = memberPageResponseValidator(ORG, 25, 0);
+  assert.deepEqual(validate({ items: [MEMBER], limit: 25, offset: 0, hasMore: false }), {
+    items: [MEMBER], limit: 25, offset: 0, hasMore: false,
+  });
+  assert.throws(() => validate({ items: [MEMBER], limit: 50, offset: 0, hasMore: false }));
+  assert.throws(() => validate({ items: [MEMBER], limit: 25, offset: 25, hasMore: false }));
+  assert.throws(() => validate({ items: Array(26).fill(MEMBER), limit: 25, offset: 0, hasMore: false }));
+  assert.throws(() => validate({
+    items: [{ ...MEMBER, organizationId: "00000000-0000-4000-8000-000000000002" }],
+    limit: 25,
+    offset: 0,
+    hasMore: false,
+  }));
+});
+
+test("member detail destination carries only organization context, never fake mutation success", () => {
+  assert.equal(memberDetailHref(MEMBER.id, ORG), `/dashboard/members/${MEMBER.id}?organization=${ORG}`);
+});
+
 test("member validators reject malformed ids, statuses, contacts, and page envelopes", () => {
   for (const invalid of [
     { ...MEMBER, organizationId: "foreign" },
@@ -36,13 +71,13 @@ test("member validators reject malformed ids, statuses, contacts, and page envel
   assert.throws(() => validateMemberPage({ items: [], limit: 1000000, offset: 0, hasMore: "no" }));
 });
 
-test("only active assigned sites in active organizations can mutate members", () => {
-  const activeOwner = { id: ORG, name: "Gym", role: "owner", status: "active", sites: [{ id: SITE_A, name: "A", isActive: true }] };
+test("context-assigned sites in active organizations can mutate members", () => {
+  const activeOwner = { id: ORG, name: "Gym", role: "owner", status: "active", sites: [{ id: SITE_A, name: "A", timezone: "Africa/Casablanca" }] };
   const activeManager = { ...activeOwner, role: "manager" };
   assert.equal(canManageMemberSite(activeOwner, SITE_A), true);
   assert.equal(canManageMemberSite(activeManager, SITE_A), true);
   assert.equal(canManageMemberSite(activeManager, "00000000-0000-4000-8000-000000000022"), false);
-  assert.equal(canManageMemberSite({ ...activeManager, sites: [{ ...activeManager.sites[0], isActive: false }] }, SITE_A), false);
+  assert.equal(canManageMemberSite({ ...activeManager, sites: [] }, SITE_A), false);
   assert.equal(canManageMemberSite({ ...activeManager, status: "suspended", sites: [] }, SITE_A), false);
   assert.equal(canManageMemberSite({ ...activeOwner, status: "provisioning" }, SITE_A), false);
 });

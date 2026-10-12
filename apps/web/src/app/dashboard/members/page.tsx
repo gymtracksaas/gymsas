@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ActionLink } from "@/components/actions";
 import { MemberFailure, MemberShell } from "./_components/member-state";
 import { requestCustomerApi } from "@/lib/api/customer-api";
-import { validateMemberPage, validUuid, type MemberPage } from "./contracts";
+import { memberPageResponseValidator, validUuid, type MemberPage } from "./contracts";
 import { selectedOrganization } from "./workspace";
 
 export const dynamic = "force-dynamic";
@@ -14,13 +14,13 @@ interface SearchParams {
   siteId?: string | string[];
   status?: string | string[];
   offset?: string | string[];
-  created?: string;
 }
 
 export default async function MembersPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
   const selection = await selectedOrganization(params.organization, "/dashboard/members");
   if ("failure" in selection) return <MemberFailure failure={selection.failure} />;
+  if (typeof selection.organizationId !== "string") return <MemberFailure failure="validation" />;
 
   const q = typeof params.q === "string" ? params.q.trim() : "";
   const siteId = typeof params.siteId === "string" ? params.siteId : "";
@@ -41,17 +41,12 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   const result = await requestCustomerApi<MemberPage>({
     path: `/members?${query.toString()}`,
     organizationId: selection.organizationId,
-    validateResponse: validateMemberPage,
-    ...(siteId ? {
-      authorizeOrganization: (organization) => organization.sites.some(
-        (site) => site.isActive && site.id.toLowerCase() === siteId.toLowerCase(),
-      ),
-    } : {}),
+    validateResponse: memberPageResponseValidator(selection.organizationId, LIMIT, offset),
   });
   if (!result.ok) return <MemberFailure failure={result.failure} />;
   const organization = result.organization;
   const readOnly = organization.status !== "active";
-  const sites = organization.sites.filter((site) => site.isActive);
+  const sites = organization.sites;
   const canCreate = !readOnly && sites.length > 0;
   const next = result.data.hasMore ? `/dashboard/members?organization=${encodeURIComponent(result.organizationId)}&offset=${offset + LIMIT}${q ? `&q=${encodeURIComponent(q)}` : ""}${siteId ? `&siteId=${encodeURIComponent(siteId)}` : ""}${status ? `&status=${status}` : ""}` : null;
   const previous = offset > 0 ? `/dashboard/members?organization=${encodeURIComponent(result.organizationId)}&offset=${Math.max(0, offset - LIMIT)}${q ? `&q=${encodeURIComponent(q)}` : ""}${siteId ? `&siteId=${encodeURIComponent(siteId)}` : ""}${status ? `&status=${status}` : ""}` : null;
@@ -64,8 +59,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
         </p>
         {canCreate ? <ActionLink emphasis="primary" href={`/dashboard/members/new?organization=${encodeURIComponent(result.organizationId)}`}>Add member</ActionLink> : null}
       </div>
-      {params.created === "1" ? <p className="rounded-lg border border-emerald-800 bg-emerald-950/40 p-4 text-sm text-emerald-100" role="status">Member created successfully.</p> : null}
-      {!readOnly && sites.length === 0 ? <p className="rounded-xl border border-slate-800 bg-slate-900 p-4 text-sm text-slate-300">No active site access is available for member creation. Existing members can still be viewed when authorized.</p> : null}
+      {!readOnly && sites.length === 0 ? <p className="rounded-xl border border-slate-800 bg-slate-900 p-4 text-sm text-slate-300">No site access is available in the current context for member creation. Existing members can still be viewed when authorized.</p> : null}
       <form className="grid gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-4 sm:grid-cols-4" method="GET">
         <input name="organization" type="hidden" value={result.organizationId} />
         <label className="text-sm text-slate-200 sm:col-span-2">Search members

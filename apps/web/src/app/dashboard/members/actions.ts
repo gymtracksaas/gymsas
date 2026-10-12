@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { requestCustomerApi } from "@/lib/api/customer-api";
-import { canManageMemberSite, memberListHref, validateMember, type Member } from "./contracts";
+import { canManageMemberSite, memberDetailHref, memberResponseValidator, type Member } from "./contracts";
 
 export interface MemberFormState {
   message: string | null;
@@ -53,14 +53,14 @@ export async function createMemberAction(_state: MemberFormState, data: FormData
     organizationId,
     method: "POST",
     body: { siteId, ...payload },
-    validateResponse: validateMember,
+    validateResponse: memberResponseValidator(organizationId, undefined, siteId),
     authorizeOrganization: (organization) => canManageMemberSite(organization, siteId),
   });
   if (!result.ok) return { ...EMPTY_STATE, message: failureMessage(result.failure) };
 
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/members");
-  redirect(memberListHref(result.organizationId, "&created=1"));
+  redirect(memberDetailHref(result.data.id, result.organizationId));
 }
 
 export async function updateMemberAction(_state: MemberFormState, data: FormData): Promise<MemberFormState> {
@@ -72,7 +72,7 @@ export async function updateMemberAction(_state: MemberFormState, data: FormData
   const current = await requestCustomerApi<Member>({
     path: `/members/${memberId}`,
     organizationId,
-    validateResponse: validateMember,
+    validateResponse: memberResponseValidator(organizationId, memberId),
   });
   if (!current.ok) return { ...EMPTY_STATE, message: failureMessage(current.failure) };
   if (!canManageMemberSite(current.organization, current.data.siteId)) {
@@ -84,7 +84,7 @@ export async function updateMemberAction(_state: MemberFormState, data: FormData
     organizationId: current.organizationId,
     method: "PATCH",
     body: payload,
-    validateResponse: validateMember,
+    validateResponse: memberResponseValidator(current.organizationId, memberId),
     authorizeOrganization: (organization) => canManageMemberSite(organization, current.data.siteId),
   });
   if (!updated.ok) return { ...EMPTY_STATE, message: failureMessage(updated.failure) };
@@ -92,5 +92,5 @@ export async function updateMemberAction(_state: MemberFormState, data: FormData
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/members");
   revalidatePath(`/dashboard/members/${memberId}`);
-  redirect(`/dashboard/members/${encodeURIComponent(memberId)}?organization=${encodeURIComponent(updated.organizationId)}&updated=1`);
+  redirect(memberDetailHref(updated.data.id, updated.organizationId));
 }

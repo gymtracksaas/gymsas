@@ -54,8 +54,7 @@ export type OrganizationStatus = "provisioning" | "active" | "suspended";
 export interface MeContextSite {
   id: string;
   name: string;
-  /** Inactive assignments do not count as usable sites for managers. */
-  isActive: boolean;
+  timezone: string;
 }
 
 export interface MeContextOrganization {
@@ -146,19 +145,17 @@ function normalizeOrganizationStatus(value: unknown): OrganizationStatus | null 
 function normalizeSite(value: unknown): MeContextSite | null {
   const record = asRecord(value);
   if (!record) return null;
-  const id = firstString(record.id, record.siteId, record.site_id);
-  if (!id) return null;
-  const isActive =
-    typeof record.isActive === "boolean"
-      ? record.isActive
-      : typeof record.is_active === "boolean"
-        ? record.is_active
-        : true;
-  return {
-    id,
-    name: firstString(record.name, record.siteName, record.site_name) ?? "Unnamed site",
-    isActive,
-  };
+  const id = record.id;
+  const name = record.name;
+  const timezone = record.timezone;
+  if (typeof id !== "string" || !UUID_PATTERN.test(id) || typeof name !== "string" || !name.trim() ||
+      typeof timezone !== "string" || !timezone.trim()) return null;
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: timezone }).format();
+  } catch {
+    return null;
+  }
+  return { id, name, timezone };
 }
 
 function normalizeOrganization(value: unknown): MeContextOrganization | null {
@@ -172,7 +169,9 @@ function normalizeOrganization(value: unknown): MeContextOrganization | null {
   const role = normalizeRole(firstString(record.role, record.staffRole, record.staff_role));
   const status = normalizeOrganizationStatus(record.status);
   if (!id || !UUID_PATTERN.test(id) || !role || !status) return null;
-  const rawSites = Array.isArray(record.sites) ? record.sites : [];
+  if (!Array.isArray(record.sites)) return null;
+  const sites = record.sites.map(normalizeSite);
+  if (sites.some((site) => site === null)) return null;
   return {
     id,
     name:
@@ -180,9 +179,7 @@ function normalizeOrganization(value: unknown): MeContextOrganization | null {
       "Unnamed organization",
     role,
     status,
-    sites: rawSites
-      .map(normalizeSite)
-      .filter((site): site is MeContextSite => site !== null),
+    sites: sites as MeContextSite[],
   };
 }
 

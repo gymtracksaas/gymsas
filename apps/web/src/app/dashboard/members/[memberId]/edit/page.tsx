@@ -7,7 +7,7 @@ import { APP_EYEBROW } from "@/lib/ui/presentation";
 import { updateMemberAction } from "../../actions";
 import { MemberForm } from "../../_components/member-form";
 import { MemberFailure, MemberShell } from "../../_components/member-state";
-import { canManageMemberSite, validateMember, validUuid, type Member } from "../../contracts";
+import { canManageMemberSite, memberResponseValidator, validUuid, type Member } from "../../contracts";
 import { selectedOrganization } from "../../workspace";
 
 export const dynamic = "force-dynamic";
@@ -24,7 +24,7 @@ export default async function EditMemberPage({ params, searchParams }: {
   const current = await requestCustomerApi<Member>({
     path: `/members/${memberId.toLowerCase()}`,
     organizationId: selection.organizationId,
-    validateResponse: validateMember,
+    validateResponse: memberResponseValidator(selection.organizationId, memberId),
   });
   if (!current.ok) return <MemberFailure failure={current.failure} />;
   const member = current.data;
@@ -34,7 +34,7 @@ export default async function EditMemberPage({ params, searchParams }: {
     <ActionLink emphasis="secondary" href={`/dashboard/members/${member.id}?organization=${encodeURIComponent(current.organizationId)}`}>View member</ActionLink>
   </AppScreen>;
 
-  const sites = organization.sites.filter((site) => site.isActive);
+  const sites = organization.sites;
 
   return <MemberShell organizationId={current.organizationId} title="Edit member">
     <div className="max-w-2xl rounded-2xl border border-slate-800 bg-slate-900 p-5 sm:p-7">

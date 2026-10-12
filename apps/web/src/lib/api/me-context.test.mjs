@@ -125,7 +125,7 @@ test("200 owner context is normalized without exposing the bypass value", async 
             name: "Gymtrack DEV Test Gym",
             role: "OWNER",
             status: "active",
-            sites: [{ id: "site-1", name: "Main DEV Site" }],
+            sites: [{ id: "00000000-0000-4000-8000-000000000021", name: "Main DEV Site", timezone: "Africa/Casablanca" }],
           }],
           platformAdmin: false,
         });
@@ -139,7 +139,7 @@ test("200 owner context is normalized without exposing the bypass value", async 
             name: "Gymtrack DEV Test Gym",
             role: "owner",
             status: "active",
-            sites: [{ id: "site-1", name: "Main DEV Site", isActive: true }],
+            sites: [{ id: "00000000-0000-4000-8000-000000000021", name: "Main DEV Site", timezone: "Africa/Casablanca" }],
           }],
           platformAdmin: false,
         },
@@ -325,6 +325,22 @@ test("owner and manager role normalization is unchanged", () => {
   assert.equal(context, null, "unknown staff roles invalidate the proof instead of disappearing");
 });
 
+test("site context requires and preserves the canonical timezone shape", () => {
+  const fallbackUser = { id: "user-1", email: "owner@example.com" };
+  const payload = platformAdminPayload(false);
+  assert.deepEqual(
+    normalizeContext(payload, fallbackUser).organizations[0].sites[0],
+    { id: "00000000-0000-4000-8000-000000000021", name: "Main DEV Site", timezone: "Africa/Casablanca" },
+  );
+  for (const site of [
+    { id: "00000000-0000-4000-8000-000000000021", name: "Main DEV Site" },
+    { id: "00000000-0000-4000-8000-000000000021", name: "Main DEV Site", timezone: "not/a-zone" },
+  ]) {
+    payload.organizations[0].sites = [site];
+    assert.equal(normalizeContext(payload, fallbackUser), null);
+  }
+});
+
 test("a 200 body that is not JSON is unavailable, not a valid context", async () => {
   await withApiEnv({ NEXT_PUBLIC_API_URL: API_URL }, async () => {
     const result = await getMeContextForAuth(auth, async () => new Response("<html>hi</html>", { status: 200 }));
@@ -349,7 +365,7 @@ const platformAdminPayload = (platformAdmin) => ({
       name: "Gymtrack DEV Test Gym",
       role: "OWNER",
       status: "active",
-      sites: [{ id: "site-1", name: "Main DEV Site" }],
+      sites: [{ id: "00000000-0000-4000-8000-000000000021", name: "Main DEV Site", timezone: "Africa/Casablanca" }],
     },
   ],
   platformAdmin,

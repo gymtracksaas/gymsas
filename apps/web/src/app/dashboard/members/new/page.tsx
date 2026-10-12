@@ -27,7 +27,7 @@ export default async function NewMemberPage({ searchParams }: { searchParams: Pr
   }
   const organization = result.context.organizations.find((item) => item.id.toLowerCase() === organizationId.toLowerCase());
   if (!organization) return <MemberFailure failure="forbidden" />;
-  const sites = organization.sites.filter((site) => site.isActive);
+  const sites = organization.sites;
   if (organization.status !== "active" || sites.length === 0) {
     return <AppScreen eyebrow={APP_EYEBROW} title="Member creation is unavailable" lead={organization.status !== "active" ? "This organization is read-only while it is not active." : "No active authorized site is available for member creation."} width="wide">
       <ActionLink emphasis="secondary" href={`/dashboard/members?organization=${encodeURIComponent(organization.id)}`}>Back to Members</ActionLink>

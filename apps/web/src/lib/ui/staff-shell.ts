@@ -4,7 +4,7 @@
  *
  * Everything here is derived from the canonical `getMeContext()` result the page
  * already resolved. No screen invents a fact: an owner with no sites reports
- * exactly that, a manager sees only the active sites assigned to them, and a
+ * exactly that, a manager sees only the sites assigned to them, and a
  * signed-in account with no organizations reports no workspace rather than a
  * service problem.
  *
@@ -33,7 +33,7 @@ export interface DashboardSite {
 }
 
 export type DashboardSitesView =
-  /** Owner, nothing active yet: onboarding is still incomplete. */
+/** Owner, no sites in the current context. */
   | {
       readonly kind: "empty";
       /** Certified owner copy, rendered as the prominent line. */
@@ -66,64 +66,61 @@ export interface DashboardView {
  * Certified owner copy. Kept verbatim: "no sites" for an Owner is an onboarding
  * state, not a permission problem, and the wording must not drift.
  */
-export const NO_ACTIVE_SITES_SUMMARY = "No active sites in this organization yet.";
+export const NO_ACTIVE_SITES_SUMMARY = "No sites are available in this organization yet.";
 
-function activeSites(organization: MeContextOrganization): MeContextOrganization["sites"] {
-  return organization.sites.filter((site) => site.isActive);
+function availableSites(organization: MeContextOrganization): MeContextOrganization["sites"] {
+  return organization.sites;
 }
 
 export function dashboardSitesView(
   organization: MeContextOrganization,
 ): DashboardSitesView {
-  const active = activeSites(organization);
-  const inactive = organization.sites.length - active.length;
-  const hiddenInactiveNote =
-    inactive > 0
-      ? `${formatCount(inactive, "site")} in this organization ${inactive === 1 ? "is" : "are"} inactive and ${inactive === 1 ? "is" : "are"} not listed here.`
-      : undefined;
+  const sites = availableSites(organization);
 
-  if (active.length === 0) {
+  if (sites.length === 0) {
     if (organization.role === "owner") {
       return {
         kind: "empty",
         summary: NO_ACTIVE_SITES_SUMMARY,
         headline: NO_ACTIVE_SITES_SUMMARY,
-        explanation:
-          "An organization becomes active once it has a site and exactly one active Owner. Sites appear here as soon as they are set up and activated.",
+        explanation: "Sites appear here when they are included in your current organization context.",
       };
     }
     return {
       kind: "empty",
-      summary: "No sites are assigned to you yet.",
-      headline: "No sites are assigned to you yet.",
-      explanation:
-        "Inactive sites do not count. Ask an owner to activate a site and assign it to you, then return to your workspace.",
+      summary: organization.status === "suspended"
+        ? "Operational site choices are unavailable while this organization is suspended."
+        : "No sites are assigned to you yet.",
+      headline: organization.status === "suspended"
+        ? "Operational site choices are unavailable while this organization is suspended."
+        : "No sites are assigned to you yet.",
+      explanation: organization.status === "suspended"
+        ? "Member reads remain subject to the customer API's current authorization."
+        : "Ask an owner to assign a site to you, then return to your workspace.",
     };
   }
 
   if (organization.role === "manager") {
-    const summary = `${formatCount(active.length, "site")} assigned to you`;
+    const summary = `${formatCount(sites.length, "site")} assigned to you`;
     return {
       kind: "list",
       summary,
-      headline: [summary, hiddenInactiveNote].filter(Boolean).join(". "),
+      headline: summary,
       explanation:
         "You can act only in the sites listed here. If a site you expect is missing, ask an owner to assign it.",
       siteCaption: "Assigned to you",
-      sites: active.map((site) => ({ id: site.id, name: site.name })),
-      ...(hiddenInactiveNote ? { hiddenInactiveNote } : {}),
+      sites: sites.map((site) => ({ id: site.id, name: site.name })),
     };
   }
 
-  const summary = formatCount(active.length, "active site");
+  const summary = formatCount(sites.length, "site");
   return {
     kind: "list",
     summary,
-    headline: [summary, hiddenInactiveNote].filter(Boolean).join(". "),
-    explanation: "You can act in every active site of this organization.",
-    siteCaption: "Active site",
-    sites: active.map((site) => ({ id: site.id, name: site.name })),
-    ...(hiddenInactiveNote ? { hiddenInactiveNote } : {}),
+    headline: summary,
+    explanation: "These are the sites included in your current organization context.",
+    siteCaption: "Site",
+    sites: sites.map((site) => ({ id: site.id, name: site.name })),
   };
 }
 
@@ -171,17 +168,14 @@ export function organizationOptions(
   organizations: readonly MeContextOrganization[],
 ): OrganizationOption[] {
   return organizations.map((organization) => {
-    const active = activeSites(organization).length;
+    const available = availableSites(organization).length;
     return {
       id: organization.id,
       href: organizationHref(organization.id),
       name: organization.name,
       role: staffRoleStatus(organization.role),
       lifecycle: organizationLifecycle(organization.status),
-      siteSummary:
-        active === 0
-          ? "No active sites"
-          : `${formatCount(active, "active site")}`,
+      siteSummary: available === 0 ? "No sites in context" : `${formatCount(available, "site")}`,
     };
   });
 }

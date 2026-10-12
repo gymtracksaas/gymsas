@@ -1,14 +1,12 @@
 "use client";
 
 import { useActionState } from "react";
-import { useFormStatus } from "react-dom";
 
 import { FORM_SUBMIT_CLASS } from "@/components/actions";
 import type { MemberFormAction } from "../actions";
 import type { Member } from "../contracts";
 
-function SubmitButton({ label }: { label: string }) {
-  const { pending } = useFormStatus();
+function SubmitButton({ label, pending }: { label: string; pending: boolean }) {
   return <button className={FORM_SUBMIT_CLASS} disabled={pending} type="submit">{pending ? "Saving…" : label}</button>;
 }
 
@@ -25,11 +23,12 @@ export function MemberForm({
   sites: Array<{ id: string; name: string }>;
   member?: Member;
 }) {
-  const [state, formAction] = useActionState(action, { message: null });
+  const [state, formAction, pending] = useActionState(action, { message: null });
   return (
-    <form action={formAction} className="space-y-5">
+    <form action={formAction} aria-busy={pending} className="space-y-5">
       <input name="organizationId" type="hidden" value={organizationId} />
       {member ? <input name="memberId" type="hidden" value={member.id} /> : null}
+      <fieldset className="space-y-5 disabled:opacity-70" disabled={pending}>
       {member ? (
         <p className="rounded-lg border border-slate-800 bg-slate-900 px-4 py-3 text-sm text-slate-300">
           Site: {sites.find((site) => site.id === member.siteId)?.name ?? "Assigned site"}. Member site and organization cannot be changed here.
@@ -67,7 +66,8 @@ export function MemberForm({
         </select>
       </div>
       {state.message ? <p aria-live="polite" className="rounded-lg border border-rose-800 bg-rose-950/50 px-4 py-3 text-sm text-rose-100" role="alert">{state.message}</p> : null}
-      <SubmitButton label={member ? "Save member" : "Create member"} />
+      <SubmitButton label={member ? "Save member" : "Create member"} pending={pending} />
+      </fieldset>
     </form>
   );
 }
