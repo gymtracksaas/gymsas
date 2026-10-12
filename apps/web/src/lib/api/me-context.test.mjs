@@ -352,6 +352,8 @@ test("site timezone and malformed organization/site data fail closed", async () 
     { id: "site-1", name: "Rabat", timezone: "+01:00" },
     { id: "site-1", name: "Rabat", timezone: " Africa/Casablanca " },
     { id: "", name: "Rabat", timezone: "UTC" },
+    { id: " site-1", name: "Rabat", timezone: "UTC" },
+    { id: "site-1", name: " Rabat", timezone: "UTC" },
     { id: "site-1", name: "", timezone: "UTC" },
     null,
     [],
@@ -368,7 +370,9 @@ test("site timezone and malformed organization/site data fail closed", async () 
     { ...validOrg, status: "removed" },
     { ...validOrg, role: "admin" },
     { ...validOrg, name: "" },
+    { ...validOrg, name: " Gym " },
     { ...validOrg, id: "" },
+    { ...validOrg, id: " org-1" },
     null,
     [],
   ];
@@ -453,6 +457,63 @@ test("getMeContext preserves an authenticated non-Platform-Admin capability", as
     });
     assert.equal(result.ok, true);
     assert.equal(result.context.platformAdmin, false);
+  });
+});
+
+test("each fresh context request reflects assignment and staff-membership changes", async () => {
+  const responses = [
+    {
+      organizations: [{
+        id: "org-1", name: "Gym", role: "manager", status: "active",
+        sites: [{ id: "site-1", name: "Rabat", timezone: "Africa/Casablanca" }],
+      }],
+    },
+    {
+      organizations: [{
+        id: "org-1", name: "Gym", role: "manager", status: "suspended", sites: [],
+      }],
+    },
+    {
+      organizations: [{
+        id: "org-1", name: "Gym", role: "manager", status: "active",
+        sites: [{ id: "site-1", name: "Rabat", timezone: "Africa/Casablanca" }],
+      }],
+    },
+    { organizations: [] },
+  ];
+  let requestCount = 0;
+
+  await withApiEnv({ NEXT_PUBLIC_API_URL: API_URL }, async () => {
+    const readContext = () => getMeContext({
+      resolveAuth: async () => auth,
+      fetcher: async () => {
+        const response = responses[requestCount++];
+        assert.ok(response, "the test should issue exactly four context requests");
+        return Response.json({
+          user: { id: "user-1", email: "owner@example.com" },
+          ...response,
+          platformAdmin: false,
+        });
+      },
+    });
+
+    const assigned = await readContext();
+    const suspended = await readContext();
+    const restored = await readContext();
+    const revoked = await readContext();
+
+    assert.equal(assigned.ok, true);
+    if (assigned.ok) assert.deepEqual(assigned.context.organizations[0]?.sites.map(({ id }) => id), ["site-1"]);
+    assert.equal(suspended.ok, true);
+    if (suspended.ok) {
+      assert.equal(suspended.context.organizations[0]?.status, "suspended");
+      assert.deepEqual(suspended.context.organizations[0]?.sites, []);
+    }
+    assert.equal(restored.ok, true);
+    if (restored.ok) assert.deepEqual(restored.context.organizations[0]?.sites.map(({ id }) => id), ["site-1"]);
+    assert.equal(revoked.ok, true);
+    if (revoked.ok) assert.deepEqual(revoked.context.organizations, []);
+    assert.equal(requestCount, responses.length);
   });
 });
 

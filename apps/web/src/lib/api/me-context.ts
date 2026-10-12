@@ -114,7 +114,9 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 }
 
 function asString(value: unknown): string | null {
-  return typeof value === "string" && value.trim().length > 0 ? value : null;
+  return typeof value === "string" && value.length > 0 && value === value.trim()
+    ? value
+    : null;
 }
 
 function firstString(...values: unknown[]): string | null {
