@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 
 export default async function PlanDetailPage({ params, searchParams }: {
   params: Promise<{ planId: string }>;
-  searchParams: Promise<{ organization?: string | string[]; created?: string; updated?: string }>;
+  searchParams: Promise<{ organization?: string | string[] }>;
 }) {
   const [{ planId }, query] = await Promise.all([params, searchParams]);
   const selection = await ensurePlanSelection(query.organization, `/dashboard/plans/${encodeURIComponent(planId)}`);
@@ -31,8 +31,6 @@ export default async function PlanDetailPage({ params, searchParams }: {
   const canWrite = result.organization.role === "owner" && result.organization.status === "active";
 
   return <PlanShell organizationId={result.organizationId} title={plan.name}>
-    {query.created === "1" ? <p className="rounded-lg border border-emerald-800 bg-emerald-950/40 p-4 text-sm text-emerald-100" role="status">Plan created successfully.</p> : null}
-    {query.updated === "1" ? <p className="rounded-lg border border-emerald-800 bg-emerald-950/40 p-4 text-sm text-emerald-100" role="status">Plan updated successfully.</p> : null}
     {result.organization.status !== "active" ? <p className="rounded-lg border border-amber-800 bg-amber-950/40 p-4 text-sm text-amber-100">This organization is read-only. Plans remain visible where your access permits.</p> : null}
     <section className="rounded-2xl border border-slate-800 bg-slate-900 p-5 sm:p-7">
       <dl className="grid gap-5 sm:grid-cols-2">

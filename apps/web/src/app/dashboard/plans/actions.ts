@@ -47,7 +47,7 @@ export async function createPlanAction(_state: PlanFormState, data: FormData): P
   }
 
   revalidatePath("/dashboard/plans");
-  redirect(`/dashboard/plans/${encodeURIComponent(result.data.id)}?organization=${encodeURIComponent(result.organizationId)}&created=1`);
+  redirect(`/dashboard/plans/${encodeURIComponent(result.data.id)}?organization=${encodeURIComponent(result.organizationId)}`);
 }
 
 export async function updatePlanAction(_state: PlanFormState, data: FormData): Promise<PlanFormState> {
@@ -71,5 +71,5 @@ export async function updatePlanAction(_state: PlanFormState, data: FormData): P
 
   revalidatePath("/dashboard/plans");
   revalidatePath(`/dashboard/plans/${planId}`);
-  redirect(`/dashboard/plans/${encodeURIComponent(result.data.id)}?organization=${encodeURIComponent(result.organizationId)}&updated=1`);
+  redirect(`/dashboard/plans/${encodeURIComponent(result.data.id)}?organization=${encodeURIComponent(result.organizationId)}`);
 }

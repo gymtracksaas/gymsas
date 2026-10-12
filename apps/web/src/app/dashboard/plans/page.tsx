@@ -14,7 +14,6 @@ interface SearchParams {
   q?: string | string[];
   status?: string | string[];
   offset?: string | string[];
-  created?: string;
 }
 
 export default async function PlansPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
@@ -63,7 +62,6 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
         </p>
         {canWrite ? <ActionLink emphasis="primary" href={`/dashboard/plans/new?organization=${encodeURIComponent(result.organizationId)}`}>Add plan</ActionLink> : null}
       </div>
-      {params.created === "1" ? <p className="rounded-lg border border-emerald-800 bg-emerald-950/40 p-4 text-sm text-emerald-100" role="status">Plan created successfully.</p> : null}
       <form className="grid gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-4 sm:grid-cols-[1fr_12rem_auto_auto] sm:items-end" method="GET">
         <input name="organization" type="hidden" value={result.organizationId} />
         <label className="text-sm text-slate-200" htmlFor="q">Search plans
