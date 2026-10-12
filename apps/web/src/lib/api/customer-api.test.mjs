@@ -273,12 +273,17 @@ test("feature authorization accepts the canonical site shape without an isActive
 
 test("context denial, malformed proof, and unavailable context stop before customer dispatch", async () => {
   await withApiEnv(async () => {
-    for (const contextResponse of [
-      new Response("", { status: 401 }),
-      new Response("", { status: 403 }),
-      new Response("", { status: 503 }),
-      new Response("<html />", { status: 200 }),
-      Response.json({ user: { id: USER_ID }, organizations: [{ id: "bad", role: "owner", status: "active" }], platformAdmin: false }),
+    const invalidOrganization = { id: ORG_A, name: "A", role: "owner", status: "active", sites: [] };
+    for (const [contextResponse, expectedFailure] of [
+      [new Response("", { status: 401 }), "unauthenticated"],
+      [new Response("", { status: 403 }), "forbidden"],
+      [new Response("", { status: 503 }), "unavailable"],
+      [new Response("<html />", { status: 200 }), "unavailable"],
+      [Response.json({ user: { id: USER_ID }, organizations: [{ ...invalidOrganization, id: "bad" }], platformAdmin: false }), "unavailable"],
+      [Response.json({ user: { id: "00000000-0000-4000-8000-000000000099" }, organizations: [invalidOrganization], platformAdmin: false }), "unavailable"],
+      [Response.json({ user: { id: USER_ID }, organizations: [{ ...invalidOrganization, role: "platform-admin" }], platformAdmin: false }), "unavailable"],
+      [Response.json({ user: { id: USER_ID }, organizations: [{ ...invalidOrganization, status: "unknown" }], platformAdmin: false }), "unavailable"],
+      [Response.json({ user: { id: USER_ID }, organizations: [invalidOrganization, null], platformAdmin: false }), "unavailable"],
     ]) {
       let customerCalls = 0;
       const result = await requestCustomerApi({
@@ -294,6 +299,7 @@ test("context denial, malformed proof, and unavailable context stop before custo
         },
       });
       assert.equal(result.ok, false);
+      if (!result.ok) assert.equal(result.failure, expectedFailure);
       assert.equal(customerCalls, 0);
     }
   });
