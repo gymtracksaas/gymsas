@@ -34,14 +34,31 @@ export const validateMembershipPlan: ResponseValidator<MembershipPlan> = (value)
       typeof record.isActive !== "boolean" || !isString(record.createdAt) || !isString(record.updatedAt)) {
     throw new Error("Invalid membership plan");
   }
-  return record as unknown as MembershipPlan;
+  return {
+    id: record.id,
+    organizationId: record.organizationId,
+    name: record.name,
+    description: record.description,
+    durationMonths: record.durationMonths,
+    price: record.price,
+    currency: record.currency,
+    isActive: record.isActive,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  };
 };
 
-export const validateMembershipPlanPage: ResponseValidator<MembershipPlanPage> = (value) => {
+export const validateMembershipPlanPage = (
+  value: unknown,
+  expected: { limit: number; offset: number },
+): MembershipPlanPage => {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid membership plan page");
   const record = value as Record<string, unknown>;
   if (!Array.isArray(record.items) || typeof record.limit !== "number" || !Number.isInteger(record.limit) ||
-      typeof record.offset !== "number" || !Number.isInteger(record.offset) || typeof record.hasMore !== "boolean") {
+      record.limit < 1 || record.limit > 100 || record.limit !== expected.limit ||
+      typeof record.offset !== "number" || !Number.isInteger(record.offset) || record.offset < 0 ||
+      record.offset > 100000 || record.offset !== expected.offset || record.items.length > record.limit ||
+      typeof record.hasMore !== "boolean") {
     throw new Error("Invalid membership plan page");
   }
   return { items: record.items.map(validateMembershipPlan), limit: record.limit, offset: record.offset, hasMore: record.hasMore };

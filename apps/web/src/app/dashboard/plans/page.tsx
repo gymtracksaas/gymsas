@@ -42,7 +42,7 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
   const result = await requestCustomerApi<MembershipPlanPage>({
     path: `/membership-plans?${query.toString()}`,
     organizationId,
-    validateResponse: validateMembershipPlanPage,
+    validateResponse: (value) => validateMembershipPlanPage(value, { limit: LIMIT, offset }),
   });
   if (!result.ok) return <PlanFailure failure={result.failure} />;
   if (result.data.items.some((plan) => plan.organizationId.toLowerCase() !== result.organizationId)) {

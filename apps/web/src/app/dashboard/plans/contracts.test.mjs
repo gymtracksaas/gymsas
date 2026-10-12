@@ -25,8 +25,12 @@ test("validates exact decimal plan responses without converting price", () => {
 });
 
 test("validates bounded list response and each plan", () => {
-  assert.deepEqual(validateMembershipPlanPage({ items: [plan], limit: 25, offset: 0, hasMore: false }).items, [plan]);
-  assert.throws(() => validateMembershipPlanPage({ items: [{ ...plan, price: 300 }], limit: 25, offset: 0, hasMore: false }));
+  const response = validateMembershipPlanPage({ items: [{ ...plan, secret: "not forwarded" }], limit: 25, offset: 0, hasMore: false }, { limit: 25, offset: 0 });
+  assert.deepEqual(response.items, [plan]);
+  assert.throws(() => validateMembershipPlanPage({ items: [{ ...plan, price: 300 }], limit: 25, offset: 0, hasMore: false }, { limit: 25, offset: 0 }));
+  assert.throws(() => validateMembershipPlanPage({ items: [plan], limit: 101, offset: 0, hasMore: false }, { limit: 25, offset: 0 }));
+  assert.throws(() => validateMembershipPlanPage({ items: Array(26).fill(plan), limit: 25, offset: 0, hasMore: false }, { limit: 25, offset: 0 }));
+  assert.throws(() => validateMembershipPlanPage({ items: [plan], limit: 25, offset: 1, hasMore: false }, { limit: 25, offset: 0 }));
 });
 
 test("builds allowlisted plan fields and keeps price as an exact string", () => {
