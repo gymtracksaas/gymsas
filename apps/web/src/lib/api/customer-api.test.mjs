@@ -236,7 +236,7 @@ test("feature authorization denial stops before customer dispatch", async () => 
       path: "/members",
       organizationId: ORG_A,
       validateResponse: (value) => value,
-      authorizeOrganization: (organization) => organization.status === "active" && organization.sites.some((site) => site.id === "site-a" && site.isActive),
+      authorizeOrganization: (organization) => organization.status === "active" && organization.sites.some((site) => site.id === "site-a"),
     }, {
       resolveAuth: async () => auth,
       fetcher: async (url) => {
@@ -249,6 +249,25 @@ test("feature authorization denial stops before customer dispatch", async () => 
     });
     assert.deepEqual(result, { ok: false, failure: "forbidden", requestGeneration: undefined });
     assert.equal(customerCalls, 0);
+  });
+});
+
+test("feature authorization accepts the canonical site shape without an isActive field", async () => {
+  await withApiEnv(async () => {
+    let customerCalls = 0;
+    const result = await requestCustomerApi({
+      path: "/members",
+      organizationId: ORG_A,
+      validateResponse: (value) => value,
+      authorizeOrganization: (organization) => organization.sites.some((site) => site.id === "site-a"),
+    }, {
+      resolveAuth: async () => auth,
+      fetcher: async (url) => url.endsWith("/v1/me/context")
+        ? context([{ id: ORG_A, name: "A", role: "manager", status: "active", sites: [{ id: "site-a", name: "Main", timezone: "Africa/Casablanca" }] }])
+        : (customerCalls += 1, customerResponse()),
+    });
+    assert.equal(result.ok, true);
+    assert.equal(customerCalls, 1);
   });
 });
 
@@ -343,7 +362,65 @@ test("mutations are dispatched once and network, server, or malformed success is
       });
       assert.equal(customerCalls, 1);
       assert.equal(result.ok, false);
-      if (!result.ok) assert.equal(result.failure, "uncertain-mutation");
+      if (!result.ok) {
+        assert.equal(result.failure, "uncertain-mutation");
+        assert.equal(result.mutationOutcome, "uncertain");
+      }
+    }
+  });
+});
+
+test("mutation serialization failures are not dispatched or reported as uncertain", async () => {
+  await withApiEnv(async () => {
+    let customerCalls = 0;
+    const circular = {};
+    circular.self = circular;
+    const result = await requestCustomerApi({
+      path: "/members",
+      method: "POST",
+      body: circular,
+      organizationId: ORG_A,
+      validateResponse: (value) => value,
+    }, {
+      resolveAuth: async () => auth,
+      fetcher: async (url) => {
+        if (url.endsWith("/v1/me/context")) return context();
+        customerCalls += 1;
+        return customerResponse();
+      },
+    });
+    assert.equal(customerCalls, 0);
+    assert.equal(result.ok, false);
+    if (!result.ok) {
+      assert.equal(result.failure, "validation");
+      assert.equal(result.code, "REQUEST_SERIALIZATION_FAILED");
+      assert.equal(result.mutationOutcome, "not-dispatched");
+    }
+  });
+});
+
+test("a trustworthy mutation conflict is rejected after one customer dispatch", async () => {
+  await withApiEnv(async () => {
+    let customerCalls = 0;
+    const result = await requestCustomerApi({
+      path: "/members",
+      method: "PATCH",
+      body: { firstName: "Updated" },
+      organizationId: ORG_A,
+      validateResponse: (value) => value,
+    }, {
+      resolveAuth: async () => auth,
+      fetcher: async (url) => {
+        if (url.endsWith("/v1/me/context")) return context();
+        customerCalls += 1;
+        return Response.json({ code: "BUSINESS_CONFLICT" }, { status: 409 });
+      },
+    });
+    assert.equal(customerCalls, 1);
+    assert.equal(result.ok, false);
+    if (!result.ok) {
+      assert.equal(result.failure, "conflict");
+      assert.equal(result.mutationOutcome, "rejected");
     }
   });
 });
@@ -379,7 +456,12 @@ test("unconfigured transport and unauthenticated auth never dispatch the custome
       organizationId: ORG_A,
       validateResponse: (value) => value,
     }, { resolveAuth: async () => auth, fetcher: async () => { calls += 1; return customerResponse(); } });
-    assert.deepEqual(missingConfig, { ok: false, failure: "unavailable", requestGeneration: undefined });
+    assert.deepEqual(missingConfig, {
+      ok: false,
+      failure: "unavailable",
+      requestGeneration: undefined,
+      mutationOutcome: "not-dispatched",
+    });
     assert.equal(calls, 0);
   } finally {
     if (previousUrl === undefined) delete process.env.NEXT_PUBLIC_API_URL;
