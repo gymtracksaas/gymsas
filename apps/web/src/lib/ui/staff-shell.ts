@@ -26,10 +26,12 @@ import {
   type StateCard,
   type StatusCopy,
 } from "./presentation.ts";
+import { staffWorkspaceStateFor, type StaffWorkspaceState } from "./staff-workspace-state.ts";
 
 export interface DashboardSite {
   readonly id: string;
   readonly name: string;
+  readonly timezone: string;
 }
 
 export type DashboardSitesView =
@@ -59,6 +61,7 @@ export interface DashboardView {
   readonly organizationCount: number;
   readonly platformAdmin: boolean;
   readonly sites: DashboardSitesView;
+  readonly workspace: StaffWorkspaceState;
 }
 
 /**
@@ -70,15 +73,35 @@ export const NO_SITES_SUMMARY = "No sites in this organization yet.";
 export function dashboardSitesView(
   organization: MeContextOrganization,
 ): DashboardSitesView {
-  const sites = organization.sites;
+  const { role, status, sites } = organization;
+
+  if (status === "suspended" && role === "manager") {
+    const summary = "Operational site choices are unavailable while this organization is suspended.";
+    return {
+      kind: "empty",
+      summary,
+      headline: summary,
+      explanation: "This does not determine whether previous assignments or records are readable. The relevant domain API decides authorized reads.",
+    };
+  }
+
+  if (status === "provisioning") {
+    const summary = "Awaiting organization activation.";
+    return {
+      kind: "empty",
+      summary,
+      headline: summary,
+      explanation: "Operational site choices and changes are unavailable until the organization is activated.",
+    };
+  }
 
   if (sites.length === 0) {
-    if (organization.role === "owner") {
+    if (role === "owner") {
       return {
         kind: "empty",
         summary: NO_SITES_SUMMARY,
         headline: NO_SITES_SUMMARY,
-        explanation: "Sites appear here as they become available in this organization.",
+        explanation: "You can use the organization workspace and manage organization-level Plans. Site-scoped changes require a site.",
       };
     }
     return {
@@ -86,20 +109,22 @@ export function dashboardSitesView(
       summary: "No sites are assigned to you yet.",
       headline: "No sites are assigned to you yet.",
       explanation:
-        "This workspace remains available for organization-level information. Site-scoped actions require a site returned for your assignment.",
+        "You can use the organization workspace and organization-wide read features. Site-scoped changes require an actual assignment.",
     };
   }
 
-  if (organization.role === "manager") {
+  const readOnly = status === "suspended";
+  if (role === "manager") {
     const summary = `${formatCount(sites.length, "site")} assigned to you`;
     return {
       kind: "list",
       summary,
       headline: summary,
-      explanation:
-        "You can act only in the sites listed here. If a site you expect is missing, ask an owner to assign it.",
-      siteCaption: "Assigned to you",
-      sites: sites.map((site) => ({ id: site.id, name: site.name })),
+      explanation: readOnly
+        ? "This organization is suspended: changes are unavailable. The returned sites are read context only; domain APIs determine accessible records."
+        : "You can work only within the assigned sites returned for this organization.",
+      siteCaption: readOnly ? "Read-only site context" : "Assigned to you",
+      sites: sites.map((site) => ({ id: site.id, name: site.name, timezone: site.timezone })),
     };
   }
 
@@ -108,9 +133,11 @@ export function dashboardSitesView(
     kind: "list",
     summary,
     headline: summary,
-    explanation: "These are the operational sites available in this organization.",
-    siteCaption: "Organization site",
-    sites: sites.map((site) => ({ id: site.id, name: site.name })),
+    explanation: readOnly
+      ? "This organization is suspended: changes are unavailable. The returned sites are read context only; domain APIs determine accessible records."
+      : "These are the sites returned for your organization.",
+    siteCaption: readOnly ? "Read-only site context" : "Organization site",
+    sites: sites.map((site) => ({ id: site.id, name: site.name, timezone: site.timezone })),
   };
 }
 
@@ -129,6 +156,7 @@ export function dashboardViewFor(input: {
     organizationCount: input.organizationCount,
     platformAdmin: input.platformAdmin,
     sites: dashboardSitesView(organization),
+    workspace: staffWorkspaceStateFor(organization),
   };
 }
 
@@ -158,15 +186,24 @@ export function organizationOptions(
   organizations: readonly MeContextOrganization[],
 ): OrganizationOption[] {
   return organizations.map((organization) => {
-    const siteCount = organization.sites.length;
+    const siteSummary = organization.status === "provisioning"
+      ? "Awaiting activation"
+      : organization.status === "suspended" && organization.role === "manager"
+        ? "Read-only — operational sites unavailable"
+        : organization.status === "suspended"
+          ? `${formatCount(organization.sites.length, "site")} in read context`
+          : organization.sites.length === 0
+            ? organization.role === "owner" ? "No sites set up" : "No assigned site scope"
+            : organization.role === "manager"
+              ? `${formatCount(organization.sites.length, "assigned site")}`
+              : `${formatCount(organization.sites.length, "site")} returned`;
     return {
       id: organization.id,
       href: organizationHref(organization.id),
       name: organization.name,
       role: staffRoleStatus(organization.role),
       lifecycle: organizationLifecycle(organization.status),
-      siteSummary:
-        siteCount === 0 ? "No operational sites" : `${formatCount(siteCount, "site")}`,
+      siteSummary,
     };
   });
 }

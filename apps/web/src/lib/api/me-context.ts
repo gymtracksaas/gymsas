@@ -228,8 +228,8 @@ export function normalizeContext(
   const organizationIds = new Set<string>();
   for (const rawOrganization of record.organizations) {
     const organization = normalizeOrganization(rawOrganization);
-    if (!organization || organizationIds.has(organization.id)) return null;
-    organizationIds.add(organization.id);
+    if (!organization || organizationIds.has(organization.id.toLowerCase())) return null;
+    organizationIds.add(organization.id.toLowerCase());
     organizations.push(organization);
   }
   const platformAdmin = normalizePlatformAdmin(record.platformAdmin);

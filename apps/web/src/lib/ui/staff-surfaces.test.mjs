@@ -259,6 +259,9 @@ test("the dashboard keeps its certified failure mapping and workspace for zero-s
   assert.equal(page.includes('reason === "unavailable"'), false);
   assert.doesNotMatch(page, /redirect\("\/no-sites"\)/);
   assert.match(page, /redirect\("\/select-organization"\)/);
+  assert.match(page, /resolveStaffOrganization\(/);
+  assert.match(page, /view\.workspace\.mode !== "operational"/);
+  assert.match(page, /site\.timezone/);
   assert.match(page, /Dashboard is temporarily unavailable/);
   // The empty-owner copy is asserted in staff-shell.test.mjs; here we only check
   // the page renders it from the view model rather than re-inventing it.
@@ -274,6 +277,8 @@ test("the recovery screens keep their certified outage wording and stay apart", 
   const noSites = code("app/no-sites/page.tsx");
   assert.match(noSites, /Site check is temporarily unavailable/);
   assert.match(noSites, /noSitesState\(\)/);
+  assert.match(noSites, /resolveStaffOrganization\(/);
+  assert.match(noSites, /isGenuinelyUnassignedActiveManager\(organization\)/);
 
   const picker = code("app/select-organization/page.tsx");
   assert.match(picker, /Organizations are temporarily unavailable/);

@@ -39,13 +39,16 @@ const view = (org, extra = {}) =>
     ...extra,
   });
 
-test("a provisioning Owner keeps the empty-sites wording", () => {
+test("provisioning workspaces await activation and expose no operational sites", () => {
   const sites = dashboardSitesView(organization({ status: "provisioning" }));
   assert.equal(sites.kind, "empty");
-  assert.equal(sites.summary, NO_SITES_SUMMARY);
-  assert.equal(sites.summary, "No sites in this organization yet.");
-  assert.equal(sites.headline, NO_SITES_SUMMARY);
-  assert.match(sites.explanation, /available in this organization/i);
+  assert.match(sites.summary, /awaiting organization activation/i);
+  assert.match(sites.explanation, /unavailable until the organization is activated/i);
+  const workspace = view(organization({ status: "provisioning", sites: [site("s1", "Site")] })).workspace;
+  assert.equal(workspace.mode, "awaiting-activation");
+  assert.deepEqual(workspace.operationalSiteChoices, []);
+  assert.equal(workspace.mayOfferSiteScopedWrites, false);
+  assert.equal(workspace.mayOfferPlanWrites, false);
 });
 
 test("an Owner sees every operational site returned by context", () => {
@@ -62,6 +65,7 @@ test("an Owner sees every operational site returned by context", () => {
   );
   assert.equal(sites.siteCaption, "Organization site");
   assert.equal(sites.headline, "2 sites in this organization");
+  assert.equal(sites.sites[0].timezone, "Africa/Casablanca");
 });
 
 test("a single operational site is described in the singular", () => {
@@ -83,7 +87,7 @@ test("a Manager sees the operational sites returned for their assignment", () =>
     sites.sites.map((entry) => entry.name),
     ["Casablanca Centre", "Marrakech"],
   );
-  assert.match(sites.explanation, /only in the sites listed here/i);
+  assert.match(sites.explanation, /only within the assigned sites/i);
 });
 
 test("a zero-site Manager retains the workspace with a site-scope message", () => {
@@ -91,7 +95,33 @@ test("a zero-site Manager retains the workspace with a site-scope message", () =
   assert.equal(sites.kind, "empty");
   assert.equal(sites.summary, "No sites are assigned to you yet.");
   assert.notEqual(sites.summary, NO_SITES_SUMMARY);
-  assert.match(sites.explanation, /site-scoped actions require a site/i);
+  assert.match(sites.explanation, /site-scoped changes require an actual assignment/i);
+  assert.equal(view(organization({ role: "manager", sites: [] })).workspace.mode, "no-site-scope");
+});
+
+test("suspended Managers keep the workspace but site choices are unavailable", () => {
+  const org = organization({ role: "manager", status: "suspended", sites: [] });
+  const sites = dashboardSitesView(org);
+  const workspace = view(org).workspace;
+  assert.equal(sites.kind, "empty");
+  assert.match(sites.summary, /operational site choices are unavailable/i);
+  assert.match(sites.explanation, /previous assignments or records are readable/i);
+  assert.equal(workspace.mode, "read-only");
+  assert.deepEqual(workspace.operationalSiteChoices, []);
+  assert.equal(workspace.mayOfferSiteScopedWrites, false);
+  assert.equal(workspace.mayOfferOrganizationPlanReads, true);
+});
+
+test("suspended Owners show returned sites as read context only", () => {
+  const org = organization({ status: "suspended", sites: [site("s1", "Casablanca")] });
+  const sites = dashboardSitesView(org);
+  const workspace = view(org).workspace;
+  assert.equal(sites.kind, "list");
+  assert.equal(sites.siteCaption, "Read-only site context");
+  assert.match(sites.explanation, /changes are unavailable/i);
+  assert.deepEqual(workspace.operationalSiteChoices, []);
+  assert.deepEqual(workspace.readContextSites, org.sites);
+  assert.equal(workspace.mayOfferPlanWrites, false);
 });
 
 test("the dashboard header carries organization, role and lifecycle", () => {
@@ -130,9 +160,9 @@ test("the organization picker links to the validated dashboard route", () => {
     ["/dashboard?organization=org-1", "/dashboard?organization=org-2"],
   );
   assert.equal(options[0].lifecycle.label, "Provisioning");
-  assert.equal(options[0].siteSummary, "No operational sites");
+  assert.equal(options[0].siteSummary, "Awaiting activation");
   assert.equal(options[1].role.label, "Manager");
-  assert.equal(options[1].siteSummary, "2 sites");
+  assert.equal(options[1].siteSummary, "2 assigned sites");
 });
 
 test("the picker says how many organizations there are to choose from", () => {

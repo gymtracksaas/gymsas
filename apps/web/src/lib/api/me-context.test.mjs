@@ -493,6 +493,12 @@ test("site context requires a valid timezone and complete, unique site collectio
     normalizeContext(payload([validSite]), fallbackUser)?.organizations[0]?.sites,
     [validSite],
   );
+  assert.equal(
+    normalizeContext(payload([{ ...validSite, id: "site-from-context-dto" }]), fallbackUser)
+      ?.organizations[0]?.sites[0]?.id,
+    "site-from-context-dto",
+    "the API DTO defines site IDs as nonempty strings",
+  );
   for (const sites of [
     [{ id: "site-1", name: "Rabat" }],
     [{ ...validSite, timezone: "Mars/Olympus" }],

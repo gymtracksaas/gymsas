@@ -9,6 +9,7 @@ import { SectionNote, StatusPill } from "@/components/status";
 import { getMeContext } from "@/lib/api/me-context";
 import { APP_EYEBROW, serviceProblemState } from "@/lib/ui/presentation";
 import { DASHBOARD_EYEBROW, dashboardViewFor } from "@/lib/ui/staff-shell";
+import { resolveStaffOrganization } from "@/lib/ui/staff-workspace-routing";
 
 /**
  * Owner / manager application shell (Wave 1).
@@ -17,11 +18,8 @@ import { DASHBOARD_EYEBROW, dashboardViewFor } from "@/lib/ui/staff-shell";
  * its own — it is validated against the request-scoped `/v1/me/context`
  * result on every request. No analytics, memberships, or payments here.
  *
- * Presentation only: every failure mapping, redirect and site filter below is
- * unchanged from the certified GYM-31 shell. What this page now adds is a
- * hierarchy a staff member can act on — organization, role, lifecycle, and the
- * sites that role can actually reach — plus a discovery path to organization
- * switching when there is more than one organization.
+ * Presentation only: fresh context drives lifecycle-specific workspace and
+ * site copy; query parameters only select among organizations in that context.
  */
 
 /** Certified outage headline. A service problem is never phrased as no access. */
@@ -59,19 +57,17 @@ export default async function DashboardPage({
   }
 
   const organizations = result.context.organizations;
-  if (organizations.length === 0) redirect("/no-access");
-
-  let organization = organizations.length === 1 ? organizations[0] : null;
-  if (organizations.length > 1) {
-    const params = await searchParams;
-    const requested = Array.isArray(params.organization)
-      ? params.organization[0]
-      : params.organization;
-    organization = organizations.find((org) => org.id === requested) ?? null;
-    if (!organization) redirect("/select-organization");
+  const selection = resolveStaffOrganization(
+    organizations,
+    (await searchParams).organization,
+  );
+  if (selection.kind === "no-membership") redirect("/no-access");
+  if (selection.kind === "choose") redirect("/select-organization");
+  if (selection.kind === "invalid") {
+    if (organizations.length > 1) redirect("/select-organization");
+    redirect("/dashboard");
   }
-
-  if (!organization) redirect("/select-organization");
+  const organization = selection.organization;
 
   const view = dashboardViewFor({
     organization,
@@ -121,6 +117,20 @@ export default async function DashboardPage({
           </nav>
         </header>
 
+        {view.workspace.mode !== "operational" ? (
+          <section
+            aria-labelledby="workspace-state-heading"
+            className="rounded-2xl border border-slate-700 bg-slate-900 px-4 py-4 sm:px-5"
+          >
+            <h2 className="text-lg font-semibold" id="workspace-state-heading">
+              {view.workspace.title}
+            </h2>
+            <p className="mt-2 leading-relaxed text-slate-300">
+              {view.workspace.description}
+            </p>
+          </section>
+        ) : null}
+
         <section aria-labelledby="sites-heading">
           <h2 className="text-lg font-semibold tracking-tight" id="sites-heading">
             Sites
@@ -143,7 +153,7 @@ export default async function DashboardPage({
                   >
                     <span className="block break-words font-medium text-white">{site.name}</span>
                     <span className="mt-1 block text-xs uppercase tracking-wide text-slate-400">
-                      {sites.siteCaption}
+                      {sites.siteCaption} · {site.timezone}
                     </span>
                   </li>
                 ))}
