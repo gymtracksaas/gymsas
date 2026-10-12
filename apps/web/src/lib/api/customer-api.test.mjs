@@ -217,6 +217,11 @@ test("late organization A results cannot commit after switching to B or logging 
       organizationId: null,
       requestGeneration: 3,
     }), false);
+    assert.equal(isCurrentCustomerApiResult(lateResultA, {
+      identityId: "00000000-0000-4000-8000-000000000099",
+      organizationId: ORG_B,
+      requestGeneration: 3,
+    }), false);
   });
 });
 
