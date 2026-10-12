@@ -266,10 +266,9 @@ export function noSitesState(): RecoveryScreen {
       tone: "caution",
       title: "You are not assigned to an active site yet",
       description:
-        "A Manager works inside the sites assigned to them, so there is nothing to open until an owner activates a site and assigns it. You still belong to your organizations — this is about site scope, not about your account.",
+        "Managers use site-scoped tools through their active site assignments. Ask an owner to assign you to an active site in this organization. Your organization membership remains active.",
       steps: [
-        "Ask an owner to activate a site in this organization.",
-        "Ask that owner to assign you to a site in this organization.",
+        "Ask an owner to assign you to an active site in this organization.",
         "Return to this organization workspace; the site appears as soon as the assignment is active.",
       ],
       actions: [

@@ -212,15 +212,17 @@ test("no sites is a different state from no access, and says so", () => {
   assert.notEqual(access.title, sites.title);
   assert.match(noSites.lead, /this organization has no active site assigned/i);
   assert.doesNotMatch(noSites.lead, /none of your organizations/i);
+  assert.match(sites.description, /assign you to an active site in this organization/i);
+  assert.doesNotMatch(sites.description, /activate a site/i);
   assert.match(sites.title, /not assigned to an active site/i);
-  assert.match(sites.description, /site scope, not about your account/i);
+  assert.match(sites.description, /organization membership remains active/i);
   assert.equal(sites.actions[0].href, "/select-organization");
   assert.equal(sites.logout, "secondary");
 });
 
 test("both recovery screens state a next step rather than a dead end", () => {
   for (const state of [noAccessState().state, noSitesState().state]) {
-    assert.ok(state.steps.length >= 3, state.status);
+    assert.ok(state.steps.length >= 2, state.status);
     assert.ok(state.actions.length >= 2, state.status);
     // Every action is a real destination of this application.
     for (const action of state.actions) {
