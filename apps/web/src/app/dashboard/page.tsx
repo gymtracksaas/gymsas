@@ -110,6 +110,12 @@ export default async function DashboardPage({
             aria-label="Workspace actions"
             className="flex flex-col gap-3 sm:max-w-[15rem] sm:items-stretch"
           >
+            <Link
+              className={SECONDARY_ACTION_CLASS}
+              href={`/dashboard/members?organization=${encodeURIComponent(organization.id)}`}
+            >
+              Members
+            </Link>
             {view.organizationCount > 1 ? (
               <Link
                 className={SECONDARY_ACTION_CLASS}
