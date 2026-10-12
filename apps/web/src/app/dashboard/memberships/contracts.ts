@@ -79,7 +79,7 @@ export const validateMembership: ResponseValidator<Membership> = (value) => {
 
 function page<T>(value: unknown, validateItem: ResponseValidator<T>, expected: { limit: number; offset: number }): Page<T> {
   const result = record(value);
-  if (!Array.isArray(result.items) || result.limit !== expected.limit || result.offset !== expected.offset || typeof result.hasMore !== "boolean") {
+  if (!Array.isArray(result.items) || result.items.length > expected.limit || result.limit !== expected.limit || result.offset !== expected.offset || typeof result.hasMore !== "boolean") {
     throw new Error("Invalid page");
   }
   return { items: result.items.map(validateItem), limit: result.limit, offset: result.offset, hasMore: result.hasMore };

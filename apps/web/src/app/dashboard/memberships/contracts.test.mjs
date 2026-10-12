@@ -21,8 +21,9 @@ test("membership validator preserves date-only values and strips uncontracted fi
   });
 });
 
-test("membership validators reject mismatched pagination, bad states, and invalid dates", () => {
+test("membership validators reject mismatched pagination, oversized pages, bad states, and invalid dates", () => {
   assert.throws(() => validateMembershipPage({ items: [], limit: 25, offset: 0, hasMore: false }, { limit: 25, offset: 25 }));
+  assert.throws(() => validateMembershipPage({ items: Array(2).fill(membership), limit: 1, offset: 0, hasMore: true }, { limit: 1, offset: 0 }));
   for (const invalid of [
     { ...membership, status: "pending" }, { ...membership, startDate: "2026-02-29" },
     { ...membership, endDate: "2026-01-01" }, { ...membership, siteId: "foreign" },
