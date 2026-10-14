@@ -262,17 +262,20 @@ test("the workspace chooser renders both workspaces explicitly", () => {
   assert.match(router, /status: "Access denied"/);
 });
 
-test("the dashboard keeps its certified failure mapping and site filter", () => {
+test("the dashboard keeps failure mapping and never denies an entire workspace for no sites", () => {
   const page = code("app/dashboard/page.tsx");
   assert.match(page, /reason === "unauthenticated"\) redirect\("\/login"\)/);
   assert.match(page, /reason === "forbidden"\) redirect\("\/no-access"\)/);
   assert.equal(page.includes('reason === "unavailable"'), false);
-  assert.match(page, /redirect\("\/no-sites"\)/);
+  assert.doesNotMatch(page, /redirect\("\/no-sites"\)/);
+  assert.match(page, /resolveStaffOrganization\(/);
   assert.match(page, /redirect\("\/select-organization"\)/);
   assert.match(page, /Dashboard is temporarily unavailable/);
   // The empty-owner copy is asserted in staff-shell.test.mjs; here we only check
   // the page renders it from the view model rather than re-inventing it.
   assert.match(page, /sites\.summary/);
+  assert.match(page, /view\.workspace\.mode/);
+  assert.match(page, /view\.workspace\.description/);
 });
 
 test("the recovery screens keep their certified outage wording and stay apart", () => {
@@ -284,6 +287,9 @@ test("the recovery screens keep their certified outage wording and stay apart", 
   const noSites = code("app/no-sites/page.tsx");
   assert.match(noSites, /Site check is temporarily unavailable/);
   assert.match(noSites, /noSitesState\(\)/);
+  assert.match(noSites, /resolveStaffOrganization\(/);
+  assert.match(noSites, /isGenuinelyUnassignedActiveManager\(/);
+  assert.match(noSites, /redirect\(organizationHref\(organization\.id\)\)/);
 
   const picker = code("app/select-organization/page.tsx");
   assert.match(picker, /Organizations are temporarily unavailable/);

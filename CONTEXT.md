@@ -29,7 +29,12 @@ For local development, web and API use shared Supabase DEV Auth/database; Postgr
 
 No physical deletion grant is implied. This table describes customer-business policies; it does not grant platform provisioning, invitation acceptance or context site enumeration. API operations must resolve live relationships, and RLS/constraints defend row access and integrity. A client selection is a requested target, never evidence of entitlement.
 
-`GET /v1/me/context` is the current API route. An authenticated person without staff access can receive an empty organization list; missing/invalid identity gets `401`. A manager with no assigned site needs an explicit no-sites journey. Context results are rendering hints and must be refreshed as access changes; they are not reusable authorization tokens. Existing context behavior for a suspended manager's site list differs from permitted customer-business reads; reconcile API/UI reachability and test the intended behavior in a separate change. The intended convention for **new application** API routes is unversioned; migration of existing `/v1` consumers needs coordinated code and tests. Supabase `/auth/v1` is a provider path and remains separate.
+`GET /v1/me/context` is the current API route. An authenticated person without staff access can receive an empty organization list; missing/invalid identity gets `401`. An active Manager without assigned operational sites can still enter the
+organization workspace; site-scoped features show a genuine no-site state.
+`/no-sites` is an optional validated recovery journey, not a whole-workspace
+access denial. Suspended Managers can receive an empty operational site list
+while still being eligible for historical reads determined by customer APIs.
+Context results are rendering hints and must be refreshed as access changes; they are not reusable authorization tokens. Existing context behavior for a suspended manager's site list differs from permitted customer-business reads; reconcile API/UI reachability and test the intended behavior in a separate change. The intended convention for **new application** API routes is unversioned; migration of existing `/v1` consumers needs coordinated code and tests. Supabase `/auth/v1` is a provider path and remains separate.
 
 ## Product choices requiring decisions
 
