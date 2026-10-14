@@ -93,14 +93,18 @@ test("every owned route declares exactly one page heading", () => {
   }
 });
 
-test("dashboard links to memberships with the selected organization", () => {
+test("dashboard links to Members and Plans with the verified organization", () => {
   const dashboard = code("app/dashboard/page.tsx");
-  const expectedHref =
-    "href={`/dashboard/memberships?organization=${encodeURIComponent(organization.id)}`}";
-  assert.ok(
-    dashboard.includes(expectedHref) && dashboard.includes("Memberships"),
-    "Memberships must preserve the verified organization selection",
-  );
+  assert.match(dashboard, /resolveStaffOrganization\(/);
+  assert.match(dashboard, /const organization = selection\.organization/);
+  for (const [feature, label] of [["members", "Members"], ["plans", "Plans"]]) {
+    const expectedHref =
+      `href={\`/dashboard/${feature}?organization=\${encodeURIComponent(organization.id)}\`}`;
+    assert.ok(
+      dashboard.includes(expectedHref) && dashboard.includes(label),
+      `${label} must preserve the verified organization selection`,
+    );
+  }
 });
 
 test("every input on an owned surface goes through the one labelled field component", () => {
@@ -300,7 +304,7 @@ test("multi-organization navigation stays discoverable from the dashboard", () =
   const page = code("app/dashboard/page.tsx");
   assert.match(page, /view\.organizationCount > 1/);
   assert.match(page, /href="\/select-organization"/);
-  for (const feature of ["members", "plans", "memberships"]) {
+  for (const feature of ["members", "plans"]) {
     assert.match(
       page,
       new RegExp(`href=\\{\x60/dashboard/${feature}\\?organization=\\$\\{encodeURIComponent\\(organization\\.id\\)\\}\\x60\\}`),
