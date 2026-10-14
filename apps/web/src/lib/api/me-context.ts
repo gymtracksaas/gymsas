@@ -91,7 +91,10 @@ export type MeContextResult =
 export interface MeContextRequestAuth {
   user: MeContextUser | null;
   accessToken: string | null;
+  failure?: "unavailable";
 }
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 /** Resolves verified request auth. Injectable so pages' entry point is testable. */
 export type MeContextAuthResolver = () => Promise<MeContextRequestAuth>;
@@ -147,10 +150,9 @@ function normalizeOrganizationStatus(value: unknown): OrganizationStatus | null 
 }
 
 /**
- * Supported timezone rule: a non-empty, whitespace-free named IANA timezone
- * that Intl.DateTimeFormat resolves (including UTC). Raw numeric offsets are
- * not accepted as site timezone identifiers. Neither missing nor malformed
- * timezone data may be turned into a usable site.
+ * A supported timezone is a non-empty, whitespace-free named IANA identifier
+ * accepted by Intl.DateTimeFormat (including UTC). Numeric offsets are not
+ * accepted, and missing or malformed timezone data invalidates the context.
  */
 export function isSupportedSiteTimezone(value: unknown): value is string {
   if (typeof value !== "string" || value.length === 0 || value !== value.trim()) {
@@ -182,8 +184,7 @@ function normalizeOrganization(value: unknown): MeContextOrganization | null {
   const name = asNonBlankText(record.name);
   const role = normalizeRole(record.role);
   const status = normalizeOrganizationStatus(record.status);
-  if (!id || !name || !role || !status || !Array.isArray(record.sites)) return null;
-
+  if (!id || !UUID_PATTERN.test(id) || !name || !role || !status || !Array.isArray(record.sites)) return null;
   const sites: MeContextSite[] = [];
   const siteIds = new Set<string>();
   for (const rawSite of record.sites) {
@@ -192,8 +193,13 @@ function normalizeOrganization(value: unknown): MeContextOrganization | null {
     siteIds.add(site.id);
     sites.push(site);
   }
-
-  return { id, name, role, status, sites };
+  return {
+    id,
+    name,
+    role,
+    status,
+    sites,
+  };
 }
 
 /**
@@ -216,25 +222,27 @@ export function normalizeContext(
   const record = asRecord(payload);
   if (!record) return null;
   const rawUser = asRecord(record.user);
+  if (rawUser?.id !== fallbackUser.id) return null;
   const user: MeContextUser = {
-    id: firstString(rawUser?.id, rawUser?.userId, rawUser?.user_id) ?? fallbackUser.id,
+    id: fallbackUser.id,
     email: firstString(rawUser?.email) ?? fallbackUser.email,
   };
-  // Only the canonical public `organizations` collection is supported.
-  // A bad entry invalidates the whole context; dropping entries would invent
-  // revoked memberships or a false zero-organization / zero-site result.
   if (!Array.isArray(record.organizations)) return null;
-  const platformAdmin = normalizePlatformAdmin(record.platformAdmin);
-  if (platformAdmin === null) return null;
   const organizations: MeContextOrganization[] = [];
   const organizationIds = new Set<string>();
-  for (const rawOrg of record.organizations) {
-    const organization = normalizeOrganization(rawOrg);
-    if (!organization || organizationIds.has(organization.id)) return null;
-    organizationIds.add(organization.id);
+  for (const rawOrganization of record.organizations) {
+    const organization = normalizeOrganization(rawOrganization);
+    if (!organization || organizationIds.has(organization.id.toLowerCase())) return null;
+    organizationIds.add(organization.id.toLowerCase());
     organizations.push(organization);
   }
-  return { user, organizations, platformAdmin };
+  const platformAdmin = normalizePlatformAdmin(record.platformAdmin);
+  if (platformAdmin === null) return null;
+  return {
+    user,
+    organizations,
+    platformAdmin,
+  };
 }
 
 /** Map a transport failure onto the MeContext reason vocabulary. */
@@ -251,9 +259,10 @@ export function meContextReasonForFailure(failure: GymtrackApiFailure): MeContex
  * Never throws: every failure mode maps to a discriminated `reason`.
  */
 export async function getMeContextForAuth(
-  { user, accessToken }: MeContextRequestAuth,
+  { user, accessToken, failure }: MeContextRequestAuth,
   fetcher?: GymtrackApiFetcher,
 ): Promise<MeContextResult> {
+  if (failure === "unavailable") return { ok: false, reason: "unavailable" };
   if (!user || !accessToken) {
     return { ok: false, reason: "unauthenticated" };
   }
