@@ -109,6 +109,12 @@ export default async function DashboardPage({
           >
             <Link
               className={SECONDARY_ACTION_CLASS}
+              href={`/dashboard/members?organization=${encodeURIComponent(organization.id)}`}
+            >
+              Members
+            </Link>
+            <Link
+              className={SECONDARY_ACTION_CLASS}
               href={`/dashboard/plans?organization=${encodeURIComponent(organization.id)}`}
             >
               Plans
