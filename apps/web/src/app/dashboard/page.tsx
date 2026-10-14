@@ -127,6 +127,12 @@ export default async function DashboardPage({
                 Switch organization ({view.organizationCount})
               </Link>
             ) : null}
+            <Link
+              className={SECONDARY_ACTION_CLASS}
+              href={`/dashboard/memberships?organization=${encodeURIComponent(organization.id)}`}
+            >
+              Memberships
+            </Link>
             {view.platformAdmin ? (
               <Link className={SECONDARY_ACTION_CLASS} href="/admin">
                 Platform administration
