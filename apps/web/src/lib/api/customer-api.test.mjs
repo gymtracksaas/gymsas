@@ -111,6 +111,14 @@ test("request-local requester reduces context reads from four to three and six t
     assert.equal(requests.length, 4, "two independent resource reads verify context independently");
 
     requests.length = 0;
+    await requestCustomerApi(makeRequest("/memberships/00000000-0000-4000-8000-000000000012"), { resolveAuth: async () => auth, fetcher });
+    await Promise.all([
+      requestCustomerApi(makeRequest("/members/00000000-0000-4000-8000-000000000011"), { resolveAuth: async () => auth, fetcher }),
+      requestCustomerApi(makeRequest("/membership-plans/00000000-0000-4000-8000-000000000013"), { resolveAuth: async () => auth, fetcher }),
+    ]);
+    assert.equal(requests.length, 6, "three independent detail lookups verify context independently");
+
+    requests.length = 0;
     const request = createCustomerApiRequester({ resolveAuth: async () => auth, fetcher });
     const [members, plans] = await Promise.all([
       request(makeRequest("/members")),
@@ -197,9 +205,9 @@ test("separate requesters keep identity and bearer token snapshots isolated", as
 
 test("factory rejects malformed identity and timezone proof before resource dispatch", async () => {
   await withApiEnv(async () => {
-    for (const malformed of [
-      Response.json({ user: { id: "00000000-0000-4000-8000-000000000099" }, organizations: [{ id: ORG_A, name: "A", role: "owner", status: "active", sites: [] }], platformAdmin: false }),
-      Response.json({ user: { id: USER_ID, email: "owner@example.test" }, organizations: [{ id: ORG_A, name: "A", role: "owner", status: "active", sites: [{ id: "site-a", name: "A", timezone: "+02:00" }] }], platformAdmin: false }),
+    for (const [malformed, expectedFailure] of [
+      [Response.json({ user: { id: "00000000-0000-4000-8000-000000000099", email: "owner@example.test" }, organizations: [{ id: ORG_A, name: "A", role: "owner", status: "active", sites: [] }], platformAdmin: false }), "unavailable"],
+      [Response.json({ user: { id: USER_ID, email: "owner@example.test" }, organizations: [{ id: ORG_A, name: "A", role: "owner", status: "active", sites: [{ id: "00000000-0000-4000-8000-000000000021", name: "A", timezone: "+02:00" }] }], platformAdmin: false }), "unavailable"],
     ]) {
       let contextCalls = 0;
       let resourceCalls = 0;
@@ -220,6 +228,8 @@ test("factory rejects malformed identity and timezone proof before resource disp
       ]);
       assert.equal(first.ok, false);
       assert.equal(second.ok, false);
+      if (!first.ok) assert.equal(first.failure, expectedFailure);
+      if (!second.ok) assert.equal(second.failure, expectedFailure);
       assert.equal(contextCalls, 1);
       assert.equal(resourceCalls, 0);
     }
