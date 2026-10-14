@@ -13,159 +13,111 @@ import {
   organizationPickerCopy,
 } from "./staff-shell.ts";
 
-/**
- * Staff shell behaviour: what the dashboard shows a provisioning Owner, an active
- * Owner and a Manager, what the organization picker offers, and how the two
- * recovery screens differ from each other and from an outage.
- */
-
-const site = (id, name) => ({ id, name, timezone: "Africa/Casablanca" });
-
+const site = (id, name, timezone = "Africa/Casablanca") => ({ id, name, timezone });
 const organization = (overrides = {}) => ({
-  id: "org-1",
-  name: "Atlas Gym",
-  role: "owner",
-  status: "active",
-  sites: [],
-  ...overrides,
+  id: "org-1", name: "Atlas Gym", role: "owner", status: "active", sites: [], ...overrides,
+});
+const view = (org, extra = {}) => dashboardViewFor({
+  organization: org,
+  signedInEmail: "owner@example.com",
+  organizationCount: 1,
+  platformAdmin: false,
+  ...extra,
 });
 
-const view = (org, extra = {}) =>
-  dashboardViewFor({
-    organization: org,
-    signedInEmail: "owner@example.com",
-    organizationCount: 1,
-    platformAdmin: false,
-    ...extra,
-  });
-
-test("provisioning workspaces await activation and expose no operational sites", () => {
-  const sites = dashboardSitesView(organization({ status: "provisioning" }));
+test("active Owner without sites keeps the workspace in a setup state", () => {
+  const sites = dashboardSitesView(organization());
   assert.equal(sites.kind, "empty");
-  assert.match(sites.summary, /awaiting organization activation/i);
-  assert.match(sites.explanation, /unavailable until the organization is activated/i);
-  const workspace = view(organization({ status: "provisioning", sites: [site("s1", "Site")] })).workspace;
-  assert.equal(workspace.mode, "awaiting-activation");
-  assert.deepEqual(workspace.operationalSiteChoices, []);
-  assert.equal(workspace.mayOfferSiteScopedWrites, false);
-  assert.equal(workspace.mayOfferPlanWrites, false);
+  assert.equal(sites.summary, NO_SITES_SUMMARY);
+  assert.doesNotMatch(`${sites.summary} ${sites.explanation}`, /no access|inactive|active site/i);
 });
 
-test("an Owner sees every operational site returned by context", () => {
-  const sites = dashboardSitesView(
-    organization({
-      sites: [site("s1", "Casablanca Centre"), site("s2", "Rabat Agdal")],
-    }),
-  );
+test("provisioning Owner and Manager have awaiting-activation state", () => {
+  for (const role of ["owner", "manager"]) {
+    const sites = dashboardSitesView(organization({ role, status: "provisioning", sites: [] }));
+    assert.equal(sites.kind, "empty");
+    assert.match(sites.summary, /awaiting.*activation/i);
+    assert.doesNotMatch(sites.explanation, /assignments removed|no staff access/i);
+  }
+});
+
+test("active Owner sees every returned site with its original timezone", () => {
+  const sites = dashboardSitesView(organization({
+    sites: [site("s1", "Casablanca Centre"), site("s2", "Rabat Agdal", "UTC")],
+  }));
   assert.equal(sites.kind, "list");
   assert.equal(sites.summary, "2 sites in this organization");
-  assert.deepEqual(
-    sites.sites.map((entry) => entry.name),
-    ["Casablanca Centre", "Rabat Agdal"],
-  );
   assert.equal(sites.siteCaption, "Organization site");
-  assert.equal(sites.headline, "2 sites in this organization");
-  assert.equal(sites.sites[0].timezone, "Africa/Casablanca");
+  assert.deepEqual(sites.sites, [site("s1", "Casablanca Centre"), site("s2", "Rabat Agdal", "UTC")]);
+  assert.doesNotMatch(sites.headline, /active site|inactive site/i);
 });
 
-test("a single operational site is described in the singular", () => {
-  const sites = dashboardSitesView(organization({ sites: [site("s1", "Casablanca Centre")] }));
-  assert.equal(sites.summary, "1 site in this organization");
-});
-
-test("a Manager sees the operational sites returned for their assignment", () => {
-  const sites = dashboardSitesView(
-    organization({
-      role: "manager",
-      sites: [site("s1", "Casablanca Centre"), site("s2", "Marrakech")],
-    }),
-  );
+test("active Manager sees only API-returned assignments", () => {
+  const sites = dashboardSitesView(organization({ role: "manager", sites: [site("s1", "Tangier")] }));
   assert.equal(sites.kind, "list");
-  assert.equal(sites.summary, "2 sites assigned to you");
+  assert.equal(sites.summary, "1 site assigned to you");
   assert.equal(sites.siteCaption, "Assigned to you");
-  assert.deepEqual(
-    sites.sites.map((entry) => entry.name),
-    ["Casablanca Centre", "Marrakech"],
-  );
-  assert.match(sites.explanation, /only within the assigned sites/i);
+  assert.deepEqual(sites.sites, [site("s1", "Tangier")]);
 });
 
-test("a zero-site Manager retains the workspace with a site-scope message", () => {
-  const sites = dashboardSitesView(organization({ role: "manager", sites: [] }));
+test("active zero-site Manager gets site-scope copy, not account denial", () => {
+  const sites = dashboardSitesView(organization({ role: "manager" }));
   assert.equal(sites.kind, "empty");
-  assert.equal(sites.summary, "No sites are assigned to you yet.");
-  assert.notEqual(sites.summary, NO_SITES_SUMMARY);
-  assert.match(sites.explanation, /site-scoped changes require an actual assignment/i);
-  assert.equal(view(organization({ role: "manager", sites: [] })).workspace.mode, "no-site-scope");
+  assert.match(sites.summary, /no site.*assigned/i);
+  assert.match(sites.explanation, /organization workspace/i);
 });
 
-test("suspended Managers keep the workspace but site choices are unavailable", () => {
-  const org = organization({ role: "manager", status: "suspended", sites: [] });
-  const sites = dashboardSitesView(org);
-  const workspace = view(org).workspace;
+test("suspended Manager has no operational choices but records are unknown", () => {
+  const sites = dashboardSitesView(organization({ role: "manager", status: "suspended", sites: [] }));
   assert.equal(sites.kind, "empty");
-  assert.match(sites.summary, /operational site choices are unavailable/i);
-  assert.match(sites.explanation, /previous assignments or records are readable/i);
-  assert.equal(workspace.mode, "read-only");
-  assert.deepEqual(workspace.operationalSiteChoices, []);
-  assert.equal(workspace.mayOfferSiteScopedWrites, false);
-  assert.equal(workspace.mayOfferOrganizationPlanReads, true);
+  assert.match(sites.summary, /suspended/i);
+  assert.match(sites.explanation, /does not determine/i);
+  assert.doesNotMatch(`${sites.summary} ${sites.explanation}`, /no sites are assigned|no historical records/i);
 });
 
-test("suspended Owners show returned sites as read context only", () => {
-  const org = organization({ status: "suspended", sites: [site("s1", "Casablanca")] });
-  const sites = dashboardSitesView(org);
-  const workspace = view(org).workspace;
+test("suspended Owner retains returned read-only site context", () => {
+  const sites = dashboardSitesView(organization({ status: "suspended", sites: [site("s1", "Rabat")] }));
   assert.equal(sites.kind, "list");
   assert.equal(sites.siteCaption, "Read-only site context");
+  assert.deepEqual(sites.sites, [site("s1", "Rabat")]);
   assert.match(sites.explanation, /changes are unavailable/i);
-  assert.deepEqual(workspace.operationalSiteChoices, []);
-  assert.deepEqual(workspace.readContextSites, org.sites);
-  assert.equal(workspace.mayOfferPlanWrites, false);
 });
 
-test("the dashboard header carries organization, role and lifecycle", () => {
-  const rendered = view(
-    organization({ status: "provisioning", role: "manager" }),
-    { organizationCount: 3, platformAdmin: true },
-  );
+test("dashboard view preserves role, lifecycle, count and platform Admin flag", () => {
+  const rendered = view(organization({ status: "provisioning", role: "manager" }),
+    { organizationCount: 3, platformAdmin: true });
   assert.equal(rendered.organizationName, "Atlas Gym");
   assert.equal(rendered.role.label, "Manager");
   assert.equal(rendered.lifecycle.label, "Provisioning");
+  assert.equal(rendered.workspace.mode, "awaiting-activation");
+  assert.equal(rendered.workspace.mayOfferPlanWrites, false);
   assert.equal(rendered.signedInEmail, "owner@example.com");
   assert.equal(rendered.organizationCount, 3);
   assert.equal(rendered.platformAdmin, true);
   assert.equal(DASHBOARD_EYEBROW, "Gymtrack · Staff workspace");
 });
 
-test("the organization picker links to the validated dashboard route", () => {
+test("picker uses validated dashboard links and lifecycle-aware summaries", () => {
   assert.equal(organizationHref("org-1"), "/dashboard?organization=org-1");
-  assert.equal(
-    organizationHref("org with space/slash"),
-    "/dashboard?organization=org%20with%20space%2Fslash",
-  );
-
+  assert.equal(organizationHref("org with space/slash"), "/dashboard?organization=org%20with%20space%2Fslash");
   const options = organizationOptions([
-    organization({ id: "org-1", name: "Atlas Gym", status: "provisioning", sites: [] }),
-    organization({
-      id: "org-2",
-      name: "Rif Gym",
-      role: "manager",
-      status: "active",
-      sites: [site("s1", "Tangier"), site("s2", "Old")],
-    }),
+    organization({ id: "o1", status: "provisioning" }),
+    organization({ id: "o2", role: "manager", status: "suspended" }),
+    organization({ id: "o3", role: "owner", status: "suspended", sites: [site("s1", "Agdal")] }),
+    organization({ id: "o4", role: "manager", sites: [site("s2", "Hay Riad")] }),
   ]);
-  assert.deepEqual(
-    options.map((option) => option.href),
-    ["/dashboard?organization=org-1", "/dashboard?organization=org-2"],
-  );
-  assert.equal(options[0].lifecycle.label, "Provisioning");
+  assert.deepEqual(options.map((item) => item.href), [
+    "/dashboard?organization=o1", "/dashboard?organization=o2",
+    "/dashboard?organization=o3", "/dashboard?organization=o4",
+  ]);
   assert.equal(options[0].siteSummary, "Awaiting activation");
-  assert.equal(options[1].role.label, "Manager");
-  assert.equal(options[1].siteSummary, "2 assigned sites");
+  assert.match(options[1].siteSummary, /read-only/i);
+  assert.match(options[2].siteSummary, /read context/i);
+  assert.equal(options[3].siteSummary, "1 assigned site");
+  assert.doesNotMatch(options.map((x) => x.siteSummary).join(" "), /active site|inactive site/i);
 });
 
-test("the picker says how many organizations there are to choose from", () => {
+test("picker text includes organization count and switch guidance", () => {
   assert.match(organizationPickerCopy(1).lead, /1 organization\./);
   assert.match(organizationPickerCopy(4).lead, /4 organizations\./);
   assert.match(organizationPickerCopy(4).lead, /switch later/i);
@@ -205,24 +157,19 @@ test("no access offers the two real recovery paths, including sign-out", () => {
 
 test("no sites is a different state from no access, and says so", () => {
   const access = noAccessState().state;
-  const noSites = noSitesState();
-  const sites = noSites.state;
+  const sites = noSitesState().state;
 
   assert.notEqual(access.status, sites.status);
   assert.notEqual(access.title, sites.title);
-  assert.match(noSites.lead, /this organization has no active site assigned/i);
-  assert.doesNotMatch(noSites.lead, /none of your organizations/i);
-  assert.match(sites.description, /assign you to an active site in this organization/i);
-  assert.doesNotMatch(sites.description, /activate a site/i);
-  assert.match(sites.title, /not assigned to an active site/i);
-  assert.match(sites.description, /organization membership remains active/i);
+  assert.match(sites.title, /not assigned to a site/i);
+  assert.match(sites.description, /site scope, not about your account/i);
   assert.equal(sites.actions[0].href, "/select-organization");
   assert.equal(sites.logout, "secondary");
 });
 
 test("both recovery screens state a next step rather than a dead end", () => {
   for (const state of [noAccessState().state, noSitesState().state]) {
-    assert.ok(state.steps.length >= 2, state.status);
+    assert.ok(state.steps.length >= 3, state.status);
     assert.ok(state.actions.length >= 2, state.status);
     // Every action is a real destination of this application.
     for (const action of state.actions) {

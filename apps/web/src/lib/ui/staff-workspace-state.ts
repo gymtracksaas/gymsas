@@ -1,4 +1,16 @@
-/** Presentation state derived from a fresh, verified staff context. */
+/**
+ * GYM-59 — Staff workspace presentation, derived from the selected organization
+ * returned by fresh, verified GET /v1/me/context.
+ *
+ * This model is NOT authorization. Readable historical records remain unknown
+ * until the relevant NestJS domain API answers; client-provided IDs and roles
+ * cannot extend access. RLS and the API enforce all read/write permissions.
+ *
+ * The context's sites are operational choices for ACTIVE organizations only.
+ * For suspended Owners, returned sites can provide read context. For suspended
+ * Managers, empty operational sites do NOT establish that assignments or
+ * historical records are absent.
+ */
 import type { MeContextOrganization, MeContextSite } from "../api/me-context.ts";
 
 export type StaffWorkspaceMode =
@@ -12,10 +24,15 @@ export interface StaffWorkspaceState {
   readonly mode: StaffWorkspaceMode;
   readonly title: string;
   readonly description: string;
+  /** Sites returned by context for current operational selection; not a grant. */
   readonly operationalSiteChoices: readonly MeContextSite[];
+  /** Suspended Owners' API-returned sites; not writable operational choices. */
   readonly readContextSites: readonly MeContextSite[];
+  /** UI may offer Member/Membership changes only where a real site is present. */
   readonly mayOfferSiteScopedWrites: boolean;
+  /** Plans are organization-scoped. Only active Owners may get write controls. */
   readonly mayOfferPlanWrites: boolean;
+  /** Future Plan reading can have an organization-level entry for active staff. */
   readonly mayOfferOrganizationPlanReads: boolean;
 }
 
@@ -25,11 +42,16 @@ export function staffWorkspaceStateFor(
   const active = organization.status === "active";
   const owner = organization.role === "owner";
   const sites = organization.sites;
+  const operationalSiteChoices = active ? sites : [];
+  const readContextSites = organization.status === "suspended" && owner ? sites : [];
+
   const capabilities = {
-    operationalSiteChoices: active ? sites : [],
-    readContextSites: organization.status === "suspended" && owner ? sites : [],
+    operationalSiteChoices,
+    readContextSites,
     mayOfferSiteScopedWrites: active && sites.length > 0,
     mayOfferPlanWrites: active && owner,
+    // This signals navigation eligibility, not the existence of rows or
+    // successful API authorization. Provisioning stays activation-first.
     mayOfferOrganizationPlanReads: organization.status !== "provisioning",
   };
 
@@ -58,7 +80,7 @@ export function staffWorkspaceStateFor(
       ...capabilities,
       mode: "no-site-scope",
       title: "No assigned site scope",
-      description: "You can use the organization workspace and organization-wide read features. Site-scoped changes require an actual assignment.",
+      description: "You can use the organization workspace and future organization-wide Plan reads. Site-scoped Member and Membership changes require an actual assignment.",
     };
   }
 
@@ -67,7 +89,7 @@ export function staffWorkspaceStateFor(
       ...capabilities,
       mode: "site-setup",
       title: "Site setup needed",
-      description: "You can use the organization workspace and manage organization-level Plans. Site-scoped changes require a site.",
+      description: "You can use the organization workspace and manage organization-level Plans. Site-scoped Member and Membership changes require a site.",
     };
   }
 

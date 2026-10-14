@@ -18,8 +18,11 @@ import { resolveStaffOrganization } from "@/lib/ui/staff-workspace-routing";
  * its own — it is validated against the request-scoped `/v1/me/context`
  * result on every request. No analytics, memberships, or payments here.
  *
- * Presentation only: fresh context drives lifecycle-specific workspace and
- * site copy; query parameters only select among organizations in that context.
+ * Presentation only: every failure mapping, redirect and site filter below is
+ * unchanged from the certified GYM-31 shell. What this page now adds is a
+ * hierarchy a staff member can act on — organization, role, lifecycle, and the
+ * sites that role can actually reach — plus a discovery path to organization
+ * switching when there is more than one organization.
  */
 
 /** Certified outage headline. A service problem is never phrased as no access. */
@@ -56,23 +59,28 @@ export default async function DashboardPage({
     );
   }
 
-  const organizations = result.context.organizations;
   const selection = resolveStaffOrganization(
-    organizations,
+    result.context.organizations,
     (await searchParams).organization,
   );
   if (selection.kind === "no-membership") redirect("/no-access");
   if (selection.kind === "choose") redirect("/select-organization");
   if (selection.kind === "invalid") {
-    if (organizations.length > 1) redirect("/select-organization");
+    // A single organization can recover to its implicit, verified selection.
+    // Multiple organizations must be explicitly selected at the chooser.
+    if (result.context.organizations.length > 1) redirect("/select-organization");
     redirect("/dashboard");
   }
   const organization = selection.organization;
 
+  // Never redirect the whole workspace for an empty operational site list.
+  // Its meaning depends on the selected organization's lifecycle and role;
+  // shared staff-shell presentation describes the correct state.
+
   const view = dashboardViewFor({
     organization,
     signedInEmail: result.context.user.email,
-    organizationCount: organizations.length,
+    organizationCount: result.context.organizations.length,
     platformAdmin: result.context.platformAdmin,
   });
   const sites = view.sites;

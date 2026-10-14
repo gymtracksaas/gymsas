@@ -149,7 +149,11 @@ function normalizeOrganizationStatus(value: unknown): OrganizationStatus | null 
   return null;
 }
 
-/** Site timezones must be supported named IANA identifiers, not offsets. */
+/**
+ * A supported timezone is a non-empty, whitespace-free named IANA identifier
+ * accepted by Intl.DateTimeFormat (including UTC). Numeric offsets are not
+ * accepted, and missing or malformed timezone data invalidates the context.
+ */
 export function isSupportedSiteTimezone(value: unknown): value is string {
   if (typeof value !== "string" || value.length === 0 || value !== value.trim()) {
     return false;

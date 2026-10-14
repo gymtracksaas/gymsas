@@ -12,14 +12,11 @@ import {
 } from "@/lib/ui/staff-workspace-routing";
 
 /**
- * Shown to managers whose membership has no active site assignments.
- * They are authenticated staff, but there is no site scope to operate in.
- *
- * Kept distinct from `/no-access`: this visitor DOES belong to organizations,
- * they simply have no site to work in yet, and the copy says so.
+ * A recovery page only for genuinely unassigned active Managers.
+ * A suspended Manager's empty operational list is NOT evidence that their
+ * historical records, membership or assignments are missing.
+ * Every direct visit resolves fresh authenticated organization context.
  */
-
-/** Certified outage headline; a service problem is never "no sites". */
 const NO_SITES_SERVICE_PROBLEM_TITLE = "Site check is temporarily unavailable";
 
 export const dynamic = "force-dynamic";
@@ -49,12 +46,14 @@ export default async function NoSitesPage({
     );
   }
 
-  const organizations = result.context.organizations;
-  const selection = resolveStaffOrganization(organizations, (await searchParams).organization);
+  const selection = resolveStaffOrganization(
+    result.context.organizations,
+    (await searchParams).organization,
+  );
   if (selection.kind === "no-membership") redirect("/no-access");
   if (selection.kind === "choose") redirect("/select-organization");
   if (selection.kind === "invalid") {
-    if (organizations.length > 1) redirect("/select-organization");
+    if (result.context.organizations.length > 1) redirect("/select-organization");
     redirect("/dashboard");
   }
 
@@ -64,7 +63,6 @@ export default async function NoSitesPage({
   }
 
   const screen = noSitesState();
-
   return (
     <AppScreen eyebrow={screen.eyebrow} lead={screen.lead} width="wide">
       <StateCardView headingId="no-sites-recovery" headingLevel={1} state={screen.state} />
