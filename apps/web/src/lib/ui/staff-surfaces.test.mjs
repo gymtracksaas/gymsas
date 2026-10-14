@@ -300,6 +300,12 @@ test("multi-organization navigation stays discoverable from the dashboard", () =
   const page = code("app/dashboard/page.tsx");
   assert.match(page, /view\.organizationCount > 1/);
   assert.match(page, /href="\/select-organization"/);
+  for (const feature of ["members", "plans", "memberships"]) {
+    assert.match(
+      page,
+      new RegExp(`href=\\{\x60/dashboard/${feature}\\?organization=\\$\\{encodeURIComponent\\(organization\\.id\\)\\}\\x60\\}`),
+    );
+  }
   // Platform administration is offered only when the canonical context says the
   // account has it; the Admin layout re-authorizes independently.
   assert.match(page, /view\.platformAdmin \?/);
