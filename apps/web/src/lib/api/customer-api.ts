@@ -6,6 +6,7 @@ import {
   type GymtrackApiFetcher,
 } from "./server-api.ts";
 import {
+  type MeContext,
   getMeContextForAuth,
   type MeContextOrganization,
   type MeContextRequestAuth,
@@ -64,6 +65,10 @@ export interface CustomerApiDependencies {
   resolveAuth?: () => Promise<GymtrackApiAuth>;
   fetcher?: GymtrackApiFetcher;
 }
+
+export type CustomerApiRequester = <T>(
+  request: CustomerApiRequest<T>,
+) => Promise<CustomerApiResult<T>>;
 
 export interface CurrentCustomerRequest {
   identityId: string | null;
@@ -136,108 +141,142 @@ async function defaultResolveAuth(): Promise<GymtrackApiAuth> {
   return getRequestAuth();
 }
 
+type VerifiedRequestContext =
+  | { ok: true; auth: GymtrackApiAuth; context: MeContext }
+  | { ok: false; reason: "unauthenticated" | "unavailable" | "forbidden" };
+
+/**
+ * Create a request-local customer API requester. Resource operations in one
+ * page or action invocation share its verified auth/context snapshot. Create a
+ * new requester for each invocation; the backend still authorizes each resource
+ * operation independently.
+ */
+export function createCustomerApiRequester(
+  deps: CustomerApiDependencies = {},
+): CustomerApiRequester {
+  let verifiedContextPromise: Promise<VerifiedRequestContext> | undefined;
+
+  const getVerifiedContext = (): Promise<VerifiedRequestContext> => {
+    if (!verifiedContextPromise) {
+      verifiedContextPromise = (async (): Promise<VerifiedRequestContext> => {
+        let auth: GymtrackApiAuth;
+        try {
+          auth = await (deps.resolveAuth ?? defaultResolveAuth)();
+        } catch {
+          return { ok: false, reason: "unavailable" };
+        }
+        const authForContext: MeContextRequestAuth = {
+          user: auth.user,
+          accessToken: auth.accessToken,
+          ...(auth.failure ? { failure: auth.failure } : {}),
+        };
+        const context = await getMeContextForAuth(authForContext, deps.fetcher);
+        if (!context.ok) return context;
+        return { ok: true, auth, context: context.context };
+      })();
+    }
+    return verifiedContextPromise;
+  };
+
+  return async function requestCustomerApiWithVerifiedContext<T>(
+    request: CustomerApiRequest<T>,
+  ): Promise<CustomerApiResult<T>> {
+    const method = request.method ?? "GET";
+    const mutation = method === "POST" || method === "PATCH";
+    const preDispatchFailure = (reason: CustomerFailure): CustomerApiResult<never> => failure(reason, {
+      requestGeneration: request.requestGeneration,
+      ...(mutation ? { mutationOutcome: "not-dispatched" as const } : {}),
+    });
+    const selection = request.organizationId;
+    if (!isCustomerPath(request.path)) {
+      return preDispatchFailure("validation");
+    }
+    if (typeof selection !== "string" || !UUID_PATTERN.test(selection)) {
+      return preDispatchFailure("validation");
+    }
+
+    const verified = await getVerifiedContext();
+    if (!verified.ok) return preDispatchFailure(verified.reason);
+    const { auth, context } = verified;
+    if (!auth.user) return preDispatchFailure("unauthenticated");
+
+    const organizationId = selection.toLowerCase();
+    const organization = context.organizations.find(
+      (candidate) => candidate.id.toLowerCase() === organizationId,
+    );
+    if (!organization) {
+      return preDispatchFailure("forbidden");
+    }
+    if (request.authorizeOrganization) {
+      try {
+        if (!request.authorizeOrganization(organization)) {
+          return preDispatchFailure("forbidden");
+        }
+      } catch {
+        return preDispatchFailure("unavailable");
+      }
+    }
+    const correlationKey = `${auth.user.id.toLowerCase()}:${organizationId}`;
+    const result = await tryRequestGymtrackApi<unknown>(request.path, {
+      method,
+      ...(request.body !== undefined ? { body: request.body } : {}),
+      organizationId,
+      resolveAuth: async () => auth,
+      ...(deps.fetcher ? { fetcher: deps.fetcher } : {}),
+    });
+    if (!result.ok) {
+      const { error } = result;
+      const isUncertainMutation = mutation && (
+        error.status >= 500 ||
+        error.code === "NETWORK_FAILURE" ||
+        error.code === "MALFORMED_RESPONSE"
+      );
+      const mapped = error.kind === "validation"
+        ? "validation"
+        : error.kind === "unconfigured"
+          ? "unavailable"
+          : mapHttpFailure(error.status, error.code);
+      return failure(isUncertainMutation ? "uncertain-mutation" : mapped, {
+        status: error.status,
+        ...(error.code ? { code: error.code } : {}),
+        correlationKey,
+        requestGeneration: request.requestGeneration,
+        ...(mutation ? {
+          mutationOutcome: isUncertainMutation
+            ? "uncertain"
+            : error.kind === "unconfigured" || error.code === "REQUEST_SERIALIZATION_FAILED"
+              ? "not-dispatched"
+              : "rejected",
+        } : {}),
+      });
+    }
+
+    try {
+      return {
+        ok: true,
+        data: request.validateResponse(result.data),
+        status: result.status,
+        identityId: auth.user.id,
+        organizationId,
+        organization,
+        correlationKey,
+        requestGeneration: request.requestGeneration,
+      };
+    } catch {
+      return failure(mutation ? "uncertain-mutation" : "contract-error", {
+        status: result.status,
+        correlationKey,
+        requestGeneration: request.requestGeneration,
+        ...(mutation ? { mutationOutcome: "uncertain" } : {}),
+      });
+    }
+  };
+}
+
 /** Validate fresh staff context before dispatch, then use that exact auth snapshot. */
 export async function requestCustomerApi<T>(
   request: CustomerApiRequest<T>,
   deps: CustomerApiDependencies = {},
 ): Promise<CustomerApiResult<T>> {
-  const method = request.method ?? "GET";
-  const mutation = method === "POST" || method === "PATCH";
-  const preDispatchFailure = (reason: CustomerFailure): CustomerApiResult<never> => failure(reason, {
-    requestGeneration: request.requestGeneration,
-    ...(mutation ? { mutationOutcome: "not-dispatched" as const } : {}),
-  });
-  const selection = request.organizationId;
-  if (!isCustomerPath(request.path)) {
-    return preDispatchFailure("validation");
-  }
-  if (typeof selection !== "string" || !UUID_PATTERN.test(selection)) {
-    return preDispatchFailure("validation");
-  }
-
-  let auth: GymtrackApiAuth;
-  try {
-    auth = await (deps.resolveAuth ?? defaultResolveAuth)();
-  } catch {
-    return preDispatchFailure("unavailable");
-  }
-  const authForContext: MeContextRequestAuth = {
-    user: auth.user,
-    accessToken: auth.accessToken,
-    ...(auth.failure ? { failure: auth.failure } : {}),
-  };
-  const context = await getMeContextForAuth(authForContext, deps.fetcher);
-  if (!context.ok) return preDispatchFailure(context.reason);
-  if (!auth.user) return preDispatchFailure("unauthenticated");
-
-  const organizationId = selection.toLowerCase();
-  const organization = context.context.organizations.find(
-    (candidate) => candidate.id.toLowerCase() === organizationId,
-  );
-  if (!organization) {
-    return preDispatchFailure("forbidden");
-  }
-  if (request.authorizeOrganization) {
-    try {
-      if (!request.authorizeOrganization(organization)) {
-        return preDispatchFailure("forbidden");
-      }
-    } catch {
-      return preDispatchFailure("unavailable");
-    }
-  }
-  const correlationKey = `${auth.user.id.toLowerCase()}:${organizationId}`;
-  const result = await tryRequestGymtrackApi<unknown>(request.path, {
-    method,
-    ...(request.body !== undefined ? { body: request.body } : {}),
-    organizationId,
-    resolveAuth: async () => auth,
-    ...(deps.fetcher ? { fetcher: deps.fetcher } : {}),
-  });
-  if (!result.ok) {
-    const { error } = result;
-    const isUncertainMutation = mutation && (
-      error.status >= 500 ||
-      error.code === "NETWORK_FAILURE" ||
-      error.code === "MALFORMED_RESPONSE"
-    );
-    const mapped = error.kind === "validation"
-      ? "validation"
-      : error.kind === "unconfigured"
-        ? "unavailable"
-        : mapHttpFailure(error.status, error.code);
-    return failure(isUncertainMutation ? "uncertain-mutation" : mapped, {
-      status: error.status,
-      ...(error.code ? { code: error.code } : {}),
-      correlationKey,
-      requestGeneration: request.requestGeneration,
-      ...(mutation ? {
-        mutationOutcome: isUncertainMutation
-          ? "uncertain"
-          : error.kind === "unconfigured" || error.code === "REQUEST_SERIALIZATION_FAILED"
-            ? "not-dispatched"
-            : "rejected",
-      } : {}),
-    });
-  }
-
-  try {
-    return {
-      ok: true,
-      data: request.validateResponse(result.data),
-      status: result.status,
-      identityId: auth.user.id,
-      organizationId,
-      organization,
-      correlationKey,
-      requestGeneration: request.requestGeneration,
-    };
-  } catch {
-    return failure(mutation ? "uncertain-mutation" : "contract-error", {
-      status: result.status,
-      correlationKey,
-      requestGeneration: request.requestGeneration,
-      ...(mutation ? { mutationOutcome: "uncertain" } : {}),
-    });
-  }
+  return createCustomerApiRequester(deps)(request);
 }
