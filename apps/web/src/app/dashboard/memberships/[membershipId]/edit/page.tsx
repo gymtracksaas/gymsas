@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { requestCustomerApi } from "@/lib/api/customer-api";
+import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { MembershipFailure, MembershipShell } from "../../_components/membership-state";
 import { MembershipForm } from "../../_components/membership-form";
 import { updateMembershipAction } from "../../actions";
@@ -18,6 +18,7 @@ export default async function EditMembershipPage({ params, searchParams }: { par
   if (typeof organizationId !== "string" || !validUuid(organizationId) || !validUuid(membershipId) ||
       (query.planQ !== undefined && typeof query.planQ !== "string") || planQ.length > 100) return <MembershipFailure failure="validation" />;
 
+  const requestCustomerApi = createCustomerApiRequester();
   const membershipResult = await requestCustomerApi({ path: `/memberships/${membershipId}`, organizationId, validateResponse: validateMembership });
   if (!membershipResult.ok) return <MembershipFailure failure={membershipResult.failure} />;
   if (membershipResult.data.id.toLowerCase() !== membershipId.toLowerCase()) return <MembershipFailure failure="contract-error" />;
