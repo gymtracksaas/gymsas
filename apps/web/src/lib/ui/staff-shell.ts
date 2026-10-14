@@ -3,9 +3,9 @@
  * two recovery screens (`/no-access`, `/no-sites`).
  *
  * Everything here is derived from the canonical `getMeContext()` result the page
- * already resolved. No screen invents a fact: each role sees only the sites
- * returned for that context, and a signed-in account with no organizations
- * reports no workspace rather than a
+ * already resolved. No screen invents a fact: an owner with no sites reports
+ * exactly that, a manager sees only the operational sites returned by the API, and a
+ * signed-in account with no organizations reports no workspace rather than a
  * service problem.
  *
  * The distinction that matters most is between an *access fact* and a *service
@@ -26,17 +26,19 @@ import {
   type StateCard,
   type StatusCopy,
 } from "./presentation.ts";
+import { staffWorkspaceStateFor, type StaffWorkspaceState } from "./staff-workspace-state.ts";
 
 export interface DashboardSite {
   readonly id: string;
   readonly name: string;
+  readonly timezone: string;
 }
 
 export type DashboardSitesView =
-  /** Owner, nothing active yet: onboarding is still incomplete. */
+  /** No operational choices; copy depends on role and lifecycle. */
   | {
       readonly kind: "empty";
-      /** Certified owner copy, rendered as the prominent line. */
+      /** Human-readable state summary. */
       readonly summary: string;
       /** One sentence for the whole section, summary included. */
       readonly headline: string;
@@ -59,59 +61,68 @@ export interface DashboardView {
   readonly organizationCount: number;
   readonly platformAdmin: boolean;
   readonly sites: DashboardSitesView;
+  readonly workspace: StaffWorkspaceState;
 }
+
+/** Actual site collection is operational/read context, not a site activation fact. */
+export const NO_SITES_SUMMARY = "No sites in this organization yet.";
 
 export function dashboardSitesView(
   organization: MeContextOrganization,
 ): DashboardSitesView {
-  const sites = organization.sites;
+  const { role, status, sites } = organization;
 
-  if (sites.length === 0) {
-    if (organization.role === "owner") {
-      return {
-        kind: "empty",
-        summary: "No sites are currently available in this workspace.",
-        headline: "No sites are currently available in this workspace.",
-        explanation: "Site details appear here when they are available for this organization.",
-      };
-    }
-    if (organization.status !== "active") {
-      return {
-        kind: "empty",
-        summary: "Site details are not available for this organization right now.",
-        headline: "Site details are not available for this organization right now.",
-        explanation: "Membership plans remain available from the workspace actions when the API permits access.",
-      };
-    }
+  // A suspended Manager has no operational site choices by API contract; this
+  // does NOT prove there are no assigned sites or authorized historical reads.
+  if (status === "suspended" && role === "manager") {
+    const summary = "Operational site choices are unavailable while this organization is suspended.";
     return {
       kind: "empty",
-      summary: "No sites are assigned to you yet.",
-      headline: "No sites are assigned to you yet.",
-      explanation: "Site scoped work appears here when an owner assigns sites to you.",
-    };
-  }
-
-  if (organization.role === "manager") {
-    const summary = `${formatCount(sites.length, "site")} assigned to you`;
-    return {
-      kind: "list",
       summary,
       headline: summary,
-      explanation:
-        "You can act only in the sites listed here. If a site you expect is missing, ask an owner to assign it.",
-      siteCaption: "Assigned to you",
-      sites: sites.map((site) => ({ id: site.id, name: site.name })),
+      explanation: "This does not determine whether previous assignments or records are readable. The relevant domain API decides authorized reads.",
     };
   }
 
-  const summary = formatCount(sites.length, "site");
+  if (status === "provisioning") {
+    const summary = "Awaiting organization activation.";
+    return {
+      kind: "empty",
+      summary,
+      headline: summary,
+      explanation: "Operational site choices and changes are unavailable until the organization is activated.",
+    };
+  }
+
+  if (sites.length === 0) {
+    const summary = role === "owner"
+      ? NO_SITES_SUMMARY
+      : "No site is currently assigned to you.";
+    return {
+      kind: "empty",
+      summary,
+      headline: summary,
+      explanation: role === "owner"
+        ? "You can continue using the organization workspace while site setup is incomplete."
+        : "You can still open the organization workspace. Ask an Owner for a site assignment to use site-scoped features.",
+    };
+  }
+
+  const readOnly = status === "suspended";
+  const summary = role === "manager"
+    ? `${formatCount(sites.length, "site")} assigned to you`
+    : `${formatCount(sites.length, "site")} in this organization`;
   return {
     kind: "list",
     summary,
     headline: summary,
-    explanation: "You can act in every site listed here.",
-    siteCaption: "Site",
-    sites: sites.map((site) => ({ id: site.id, name: site.name })),
+    explanation: readOnly
+      ? "This organization is suspended: site context is readable, but changes are unavailable."
+      : role === "manager"
+        ? "You can work only within the assigned sites returned for this organization."
+        : "These are the sites returned for your organization.",
+    siteCaption: readOnly ? "Read-only site context" : role === "manager" ? "Assigned to you" : "Organization site",
+    sites: sites.map((site) => ({ id: site.id, name: site.name, timezone: site.timezone })),
   };
 }
 
@@ -130,6 +141,7 @@ export function dashboardViewFor(input: {
     organizationCount: input.organizationCount,
     platformAdmin: input.platformAdmin,
     sites: dashboardSitesView(organization),
+    workspace: staffWorkspaceStateFor(organization),
   };
 }
 
@@ -159,14 +171,24 @@ export function organizationOptions(
   organizations: readonly MeContextOrganization[],
 ): OrganizationOption[] {
   return organizations.map((organization) => {
-    const siteCount = organization.sites.length;
+    const siteSummary = organization.status === "provisioning"
+      ? "Awaiting activation"
+      : organization.status === "suspended" && organization.role === "manager"
+        ? "Read-only — operational sites unavailable"
+        : organization.status === "suspended"
+          ? `${formatCount(organization.sites.length, "site")} in read context`
+          : organization.sites.length === 0
+            ? organization.role === "owner" ? "No sites set up" : "No assigned site scope"
+            : organization.role === "manager"
+              ? `${formatCount(organization.sites.length, "assigned site")}`
+              : `${formatCount(organization.sites.length, "site")} returned`;
     return {
       id: organization.id,
       href: organizationHref(organization.id),
       name: organization.name,
       role: staffRoleStatus(organization.role),
       lifecycle: organizationLifecycle(organization.status),
-      siteSummary: siteCount === 0 ? "No sites available" : formatCount(siteCount, "site"),
+      siteSummary,
     };
   });
 }
@@ -216,35 +238,30 @@ export function noAccessState(): RecoveryScreen {
 }
 
 /**
- * An authenticated active Manager whose context has no site assignments.
+ * A genuinely unassigned active Manager's site-scope recovery state.
  * The difference from `/no-access` is deliberate: they DO belong to
  * organizations, they just have no site scope to operate in yet.
  */
-export function noSitesState(plansHref?: string): RecoveryScreen {
+export function noSitesState(): RecoveryScreen {
   return {
     eyebrow: "Gymtrack Space",
-    lead: "You are a Manager, and this organization has no site assigned to you yet.",
+    lead: "You are a Manager without an operational site assignment in the selected organization.",
     state: {
       status: "No site scope",
       tone: "caution",
       title: "You are not assigned to a site yet",
       description:
-        "A Manager works inside assigned sites, so there is nothing site scoped to open yet. You still belong to this organization — this is about site scope, not about your account.",
+        "Site-scoped operations require an assignment, but organization-wide read-only features can still be available. This is about site scope, not about your account.",
       steps: [
-        "Ask an owner to assign you to a site in this organization.",
-        "Return to your workspace after the assignment is available.",
-        "Open organization-wide work from your workspace actions while you wait.",
+        "Open the selected organization workspace for organization-wide features.",
+        "Ask an Owner to assign you to an operational site.",
+        "Return to the workspace after the assignment is updated.",
       ],
       actions: [
         linkAction("/select-organization", "Choose another organization", "primary"),
-        ...(plansHref ? [linkAction(plansHref, "View membership plans")] : []),
         linkAction("/", "Back to home"),
       ],
       logout: "secondary",
     },
   };
-}
-
-export function shouldShowNoSitesRecovery(organization: MeContextOrganization): boolean {
-  return organization.role === "manager" && organization.status === "active" && organization.sites.length === 0;
 }

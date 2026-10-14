@@ -272,7 +272,16 @@ async function performGymtrackApiRequest<T>(
   };
   if (init.body !== undefined) {
     headers["content-type"] = "application/json";
-    requestInit.body = JSON.stringify(init.body);
+    try {
+      const body = JSON.stringify(init.body);
+      if (body === undefined) throw new Error("Request body is not JSON serializable.");
+      requestInit.body = body;
+    } catch {
+      throw new GymtrackApiError("validation", "Gymtrack request body is invalid.", {
+        status: 400,
+        code: "REQUEST_SERIALIZATION_FAILED",
+      });
+    }
   }
 
   const fetcher: GymtrackApiFetcher = init.fetcher ?? fetch;

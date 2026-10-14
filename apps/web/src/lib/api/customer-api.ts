@@ -25,6 +25,7 @@ export type CustomerFailure =
   | "uncertain-mutation";
 
 export type ResponseValidator<T> = (value: unknown) => T;
+export type CustomerMutationOutcome = "not-dispatched" | "rejected" | "uncertain";
 
 export type CustomerApiResult<T> =
   | {
@@ -45,6 +46,7 @@ export type CustomerApiResult<T> =
       code?: string;
       correlationKey?: string;
       requestGeneration?: string | number;
+      mutationOutcome?: CustomerMutationOutcome;
     };
 
 export interface CustomerApiRequest<T = unknown> {
@@ -63,9 +65,39 @@ export interface CustomerApiDependencies {
   fetcher?: GymtrackApiFetcher;
 }
 
+export interface CurrentCustomerRequest {
+  identityId: string | null;
+  organizationId: string | null;
+  requestGeneration: string | number;
+}
+
+/** Gate an async result against the caller's current identity, selection, and generation. */
+export function isCurrentCustomerApiResult<T>(
+  result: CustomerApiResult<T>,
+  current: CurrentCustomerRequest,
+): boolean {
+  if (result.requestGeneration !== current.requestGeneration) return false;
+  if (result.ok) {
+    return current.identityId !== null &&
+      current.organizationId !== null &&
+      result.identityId.toLowerCase() === current.identityId.toLowerCase() &&
+      result.organizationId === current.organizationId.toLowerCase();
+  }
+  if (result.correlationKey && current.identityId && current.organizationId) {
+    return result.correlationKey === `${current.identityId.toLowerCase()}:${current.organizationId.toLowerCase()}`;
+  }
+  return true;
+}
+
 function failure(
   reason: CustomerFailure,
-  options: { status?: number; code?: string; correlationKey?: string; requestGeneration?: string | number } = {},
+  options: {
+    status?: number;
+    code?: string;
+    correlationKey?: string;
+    requestGeneration?: string | number;
+    mutationOutcome?: CustomerMutationOutcome;
+  } = {},
 ): CustomerApiResult<never> {
   return { ok: false, failure: reason, ...options };
 }
@@ -111,19 +143,23 @@ export async function requestCustomerApi<T>(
 ): Promise<CustomerApiResult<T>> {
   const method = request.method ?? "GET";
   const mutation = method === "POST" || method === "PATCH";
+  const preDispatchFailure = (reason: CustomerFailure): CustomerApiResult<never> => failure(reason, {
+    requestGeneration: request.requestGeneration,
+    ...(mutation ? { mutationOutcome: "not-dispatched" as const } : {}),
+  });
   const selection = request.organizationId;
   if (!isCustomerPath(request.path)) {
-    return failure("validation", { requestGeneration: request.requestGeneration });
+    return preDispatchFailure("validation");
   }
   if (typeof selection !== "string" || !UUID_PATTERN.test(selection)) {
-    return failure("validation", { requestGeneration: request.requestGeneration });
+    return preDispatchFailure("validation");
   }
 
   let auth: GymtrackApiAuth;
   try {
     auth = await (deps.resolveAuth ?? defaultResolveAuth)();
   } catch {
-    return failure("unavailable", { requestGeneration: request.requestGeneration });
+    return preDispatchFailure("unavailable");
   }
   const authForContext: MeContextRequestAuth = {
     user: auth.user,
@@ -131,23 +167,23 @@ export async function requestCustomerApi<T>(
     ...(auth.failure ? { failure: auth.failure } : {}),
   };
   const context = await getMeContextForAuth(authForContext, deps.fetcher);
-  if (!context.ok) return failure(context.reason, { requestGeneration: request.requestGeneration });
-  if (!auth.user) return failure("unauthenticated", { requestGeneration: request.requestGeneration });
+  if (!context.ok) return preDispatchFailure(context.reason);
+  if (!auth.user) return preDispatchFailure("unauthenticated");
 
   const organizationId = selection.toLowerCase();
   const organization = context.context.organizations.find(
     (candidate) => candidate.id.toLowerCase() === organizationId,
   );
   if (!organization) {
-    return failure("forbidden", { requestGeneration: request.requestGeneration });
+    return preDispatchFailure("forbidden");
   }
   if (request.authorizeOrganization) {
     try {
       if (!request.authorizeOrganization(organization)) {
-        return failure("forbidden", { requestGeneration: request.requestGeneration });
+        return preDispatchFailure("forbidden");
       }
     } catch {
-      return failure("unavailable", { requestGeneration: request.requestGeneration });
+      return preDispatchFailure("unavailable");
     }
   }
   const correlationKey = `${auth.user.id.toLowerCase()}:${organizationId}`;
@@ -175,6 +211,13 @@ export async function requestCustomerApi<T>(
       ...(error.code ? { code: error.code } : {}),
       correlationKey,
       requestGeneration: request.requestGeneration,
+      ...(mutation ? {
+        mutationOutcome: isUncertainMutation
+          ? "uncertain"
+          : error.kind === "unconfigured" || error.code === "REQUEST_SERIALIZATION_FAILED"
+            ? "not-dispatched"
+            : "rejected",
+      } : {}),
     });
   }
 
@@ -194,6 +237,7 @@ export async function requestCustomerApi<T>(
       status: result.status,
       correlationKey,
       requestGeneration: request.requestGeneration,
+      ...(mutation ? { mutationOutcome: "uncertain" } : {}),
     });
   }
 }

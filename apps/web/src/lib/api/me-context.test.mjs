@@ -125,7 +125,7 @@ test("200 owner context is normalized without exposing the bypass value", async 
             name: "Gymtrack DEV Test Gym",
             role: "OWNER",
             status: "active",
-            sites: [{ id: "site-1", name: "Main DEV Site", timezone: "Africa/Casablanca", isActive: false }],
+            sites: [{ id: "site-1", name: "Main DEV Site", timezone: "Africa/Casablanca" }],
           }],
           platformAdmin: false,
         });
@@ -147,34 +147,6 @@ test("200 owner context is normalized without exposing the bypass value", async 
       assert.equal(JSON.stringify(result).includes(secret), false);
     },
   );
-});
-
-test("malformed canonical site context is unavailable instead of becoming an empty site list", async () => {
-  await withApiEnv({ NEXT_PUBLIC_API_URL: API_URL }, async () => {
-    const base = {
-      user: { id: "user-1", email: "owner@example.com" },
-      organizations: [{
-        id: "00000000-0000-4000-8000-000000000001",
-        name: "Gym",
-        role: "owner",
-        status: "active",
-        sites: [],
-      }],
-      platformAdmin: false,
-    };
-    for (const sites of [
-      null,
-      [{ id: "site-1", name: "No timezone" }],
-      [{ id: "site-1", name: "Bad timezone", timezone: "Mars/Olympus" }],
-      [{ id: "site-1", timezone: "UTC" }],
-      [null],
-    ]) {
-      const result = await getMeContextForAuth(auth, async () =>
-        Response.json({ ...base, organizations: [{ ...base.organizations[0], sites }] }),
-      );
-      assert.deepEqual(result, { ok: false, reason: "unavailable" });
-    }
-  });
 });
 
 test("platformAdmin true is preserved verbatim", async () => {
@@ -498,6 +470,46 @@ test("malformed organization collections and entries fail closed", () => {
       organizations,
       platformAdmin: false,
     }, fallbackUser), null);
+  }
+});
+
+test("site context requires a valid timezone and complete, unique site collection", () => {
+  const fallbackUser = { id: "user-1", email: "owner@example.com" };
+  const validSite = { id: "site-1", name: "Rabat", timezone: "Africa/Casablanca" };
+  const organization = {
+    id: "00000000-0000-4000-8000-000000000001",
+    name: "Gym",
+    role: "manager",
+    status: "active",
+    sites: [validSite],
+  };
+  const payload = (sites) => ({
+    user: fallbackUser,
+    organizations: [{ ...organization, sites }],
+    platformAdmin: false,
+  });
+
+  assert.deepEqual(
+    normalizeContext(payload([validSite]), fallbackUser)?.organizations[0]?.sites,
+    [validSite],
+  );
+  assert.equal(
+    normalizeContext(payload([{ ...validSite, id: "site-from-context-dto" }]), fallbackUser)
+      ?.organizations[0]?.sites[0]?.id,
+    "site-from-context-dto",
+    "the API DTO defines site IDs as nonempty strings",
+  );
+  for (const sites of [
+    [{ id: "site-1", name: "Rabat" }],
+    [{ ...validSite, timezone: "Mars/Olympus" }],
+    [{ ...validSite, timezone: "+01:00" }],
+    [{ ...validSite, timezone: " Africa/Casablanca " }],
+    [validSite, validSite],
+    null,
+    {},
+  ]) {
+    assert.equal(normalizeContext(payload(sites), fallbackUser), null,
+      `malformed site collection must invalidate context: ${JSON.stringify(sites)}`);
   }
 });
 
