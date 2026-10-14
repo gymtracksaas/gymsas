@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requestCustomerApi } from "@/lib/api/customer-api";
+import { createCustomerApiRequester, requestCustomerApi } from "@/lib/api/customer-api";
 import { canManageMembershipSite, membershipFailureMessage, membershipMutationMatches, validateMembership, validMembershipDate, type Membership, type MembershipStatus } from "./contracts";
 
 export interface MembershipFormState { message: string | null; outcomeUnknown?: boolean }
@@ -50,14 +50,15 @@ export async function updateMembershipAction(state: MembershipFormState, data: F
   const fields = membershipFields(data);
   if (!fields || !membershipId) return { message: "Check the membership details and try again." };
 
-  const current = await requestCustomerApi<Membership>({ path: `/memberships/${membershipId}`, organizationId, validateResponse: validateMembership });
+  const requestInAction = createCustomerApiRequester();
+  const current = await requestInAction<Membership>({ path: `/memberships/${membershipId}`, organizationId, validateResponse: validateMembership });
   if (!current.ok) return { ...EMPTY, message: membershipFailureMessage(current.failure) };
   if (current.data.id.toLowerCase() !== membershipId.toLowerCase() || current.data.organizationId.toLowerCase() !== current.organizationId.toLowerCase()) {
     return { message: membershipFailureMessage("contract-error") };
   }
   if (!canManageMembershipSite(current.organization, current.data.siteId)) return { ...EMPTY, message: "You cannot edit memberships at this site." };
 
-  const result = await requestCustomerApi<Membership>({
+  const result = await requestInAction<Membership>({
     path: `/memberships/${membershipId}`, organizationId: current.organizationId, method: "PATCH",
     body: {
       ...(fields.planId.toLowerCase() !== current.data.planId.toLowerCase() ? { planId: fields.planId } : {}),

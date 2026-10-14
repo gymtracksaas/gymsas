@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { requestCustomerApi } from "@/lib/api/customer-api";
+import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { MembershipFailure, MembershipShell } from "../_components/membership-state";
 import { MembershipForm } from "../_components/membership-form";
 import { createMembershipAction } from "../actions";
@@ -28,6 +28,7 @@ export default async function NewMembershipPage({ searchParams }: { searchParams
   if (memberQ) membersQuery.set("q", memberQ);
   const plansQuery = new URLSearchParams({ limit: String(LIMIT), offset: "0", isActive: "true" });
   if (planQ) plansQuery.set("q", planQ);
+  const requestCustomerApi = createCustomerApiRequester();
   const [membersResult, plansResult] = await Promise.all([
     requestCustomerApi<Page<Member>>({ path: `/members?${membersQuery}`, organizationId, validateResponse: (value) => validateMemberPage(value, { limit: LIMIT, offset: 0 }), ...(siteId ? { authorizeOrganization: (organization) => organization.sites.some((site) => site.id.toLowerCase() === siteId.toLowerCase()) } : {}) }),
     requestCustomerApi<Page<Plan>>({ path: `/membership-plans?${plansQuery}`, organizationId, validateResponse: (value) => validatePlanPage(value, { limit: LIMIT, offset: 0 }) }),
