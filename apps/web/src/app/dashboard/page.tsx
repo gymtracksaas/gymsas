@@ -113,6 +113,12 @@ export default async function DashboardPage({
             >
               Members
             </Link>
+            <Link
+              className={SECONDARY_ACTION_CLASS}
+              href={`/dashboard/plans?organization=${encodeURIComponent(organization.id)}`}
+            >
+              Plans
+            </Link>
             {view.organizationCount > 1 ? (
               <Link
                 className={SECONDARY_ACTION_CLASS}
