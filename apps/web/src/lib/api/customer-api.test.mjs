@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { isCurrentCustomerApiResult, requestCustomerApi } from "./customer-api.ts";
+import { createCustomerApiRequester, isCurrentCustomerApiResult, requestCustomerApi } from "./customer-api.ts";
 
 const API_URL = "https://api.example.test";
 const USER_ID = "00000000-0000-4000-8000-000000000010";
@@ -91,6 +91,147 @@ test("uses one verified auth snapshot for fresh context proof and exact customer
       });
       assert.equal(result.correlationKey, `${USER_ID}:${ORG_B}`);
       assert.equal(result.requestGeneration, 7);
+    }
+  });
+});
+
+test("request-local requester reduces context reads from four to three and six to four", async () => {
+  await withApiEnv(async () => {
+    const requests = [];
+    const fetcher = async (url, init) => {
+      requests.push({ url, init });
+      return url.endsWith("/v1/me/context") ? context() : customerResponse();
+    };
+    const makeRequest = (path) => ({ path, organizationId: ORG_A, validateResponse: (value) => value });
+
+    await Promise.all([
+      requestCustomerApi(makeRequest("/members"), { resolveAuth: async () => auth, fetcher }),
+      requestCustomerApi(makeRequest("/membership-plans"), { resolveAuth: async () => auth, fetcher }),
+    ]);
+    assert.equal(requests.length, 4, "two independent resource reads verify context independently");
+
+    requests.length = 0;
+    await requestCustomerApi(makeRequest("/memberships/00000000-0000-4000-8000-000000000012"), { resolveAuth: async () => auth, fetcher });
+    await Promise.all([
+      requestCustomerApi(makeRequest("/members/00000000-0000-4000-8000-000000000011"), { resolveAuth: async () => auth, fetcher }),
+      requestCustomerApi(makeRequest("/membership-plans/00000000-0000-4000-8000-000000000013"), { resolveAuth: async () => auth, fetcher }),
+    ]);
+    assert.equal(requests.length, 6, "three independent detail lookups verify context independently");
+
+    requests.length = 0;
+    const request = createCustomerApiRequester({ resolveAuth: async () => auth, fetcher });
+    const [members, plans] = await Promise.all([
+      request(makeRequest("/members")),
+      request(makeRequest("/membership-plans")),
+    ]);
+    assert.equal(members.ok, true);
+    assert.equal(plans.ok, true);
+    assert.equal(requests.length, 3, "concurrent reads share one in-flight context verification");
+    assert.equal(requests.filter(({ url }) => url.endsWith("/v1/me/context")).length, 1);
+
+    requests.length = 0;
+    const detailRequest = createCustomerApiRequester({ resolveAuth: async () => auth, fetcher });
+    const details = await Promise.all([
+      detailRequest(makeRequest("/members/00000000-0000-4000-8000-000000000011")),
+      detailRequest(makeRequest("/memberships/00000000-0000-4000-8000-000000000012")),
+      detailRequest(makeRequest("/membership-plans/00000000-0000-4000-8000-000000000013")),
+    ]);
+    assert.equal(details.every((result) => result.ok), true);
+    assert.equal(requests.length, 4, "three resource reads share one verified context");
+    assert.equal(requests.filter(({ url }) => url.endsWith("/v1/me/context")).length, 1);
+  });
+});
+
+test("a new requester observes revoked organization access", async () => {
+  await withApiEnv(async () => {
+    let permitted = true;
+    let contextCalls = 0;
+    let customerCalls = 0;
+    const fetcher = async (url) => {
+      if (url.endsWith("/v1/me/context")) {
+        contextCalls += 1;
+        return context(permitted
+          ? [{ id: ORG_A, name: "A", role: "owner", status: "active", sites: [] }, { id: ORG_B, name: "B", role: "manager", status: "active", sites: [] }]
+          : [{ id: ORG_A, name: "A", role: "owner", status: "active", sites: [] }]);
+      }
+      customerCalls += 1;
+      return customerResponse();
+    };
+    const makeRequester = () => createCustomerApiRequester({ resolveAuth: async () => auth, fetcher });
+    const request = { path: "/members", organizationId: ORG_B, validateResponse: (value) => value };
+
+    assert.equal((await makeRequester()(request)).ok, true);
+    permitted = false;
+    const revoked = await makeRequester()(request);
+    assert.deepEqual(revoked, { ok: false, failure: "forbidden", requestGeneration: undefined });
+    assert.equal(contextCalls, 2, "each page/action invocation verifies its own current context");
+    assert.equal(customerCalls, 1, "revoked access stops before resource dispatch");
+  });
+});
+
+test("separate requesters keep identity and bearer token snapshots isolated", async () => {
+  await withApiEnv(async () => {
+    const otherUserId = "00000000-0000-4000-8000-000000000099";
+    const seen = [];
+    const fetcher = async (url, init) => {
+      seen.push({ url, authorization: init.headers.Authorization });
+      const isOther = init.headers.Authorization === "Bearer verified-token-b";
+      return url.endsWith("/v1/me/context")
+        ? Response.json({
+            user: { id: isOther ? otherUserId : USER_ID, email: "owner@example.test" },
+            organizations: [{ id: ORG_A, name: "A", role: "owner", status: "active", sites: [] }],
+            platformAdmin: false,
+          })
+        : customerResponse();
+    };
+    const request = { path: "/members", organizationId: ORG_A, validateResponse: (value) => value };
+    const first = await createCustomerApiRequester({ resolveAuth: async () => auth, fetcher })(request);
+    const second = await createCustomerApiRequester({
+      resolveAuth: async () => ({ user: { id: otherUserId, email: "other@example.test" }, accessToken: "verified-token-b" }),
+      fetcher,
+    })(request);
+
+    assert.equal(first.ok, true);
+    assert.equal(second.ok, true);
+    if (first.ok && second.ok) {
+      assert.equal(first.identityId, USER_ID);
+      assert.equal(second.identityId, otherUserId);
+    }
+    assert.deepEqual(seen.map((call) => call.authorization), [
+      `Bearer ${TOKEN_A}`, `Bearer ${TOKEN_A}`, "Bearer verified-token-b", "Bearer verified-token-b",
+    ]);
+  });
+});
+
+test("factory rejects malformed identity and timezone proof before resource dispatch", async () => {
+  await withApiEnv(async () => {
+    for (const [malformed, expectedFailure] of [
+      [Response.json({ user: { id: "00000000-0000-4000-8000-000000000099", email: "owner@example.test" }, organizations: [{ id: ORG_A, name: "A", role: "owner", status: "active", sites: [] }], platformAdmin: false }), "unavailable"],
+      [Response.json({ user: { id: USER_ID, email: "owner@example.test" }, organizations: [{ id: ORG_A, name: "A", role: "owner", status: "active", sites: [{ id: "00000000-0000-4000-8000-000000000021", name: "A", timezone: "+02:00" }] }], platformAdmin: false }), "unavailable"],
+    ]) {
+      let contextCalls = 0;
+      let resourceCalls = 0;
+      const request = createCustomerApiRequester({
+        resolveAuth: async () => auth,
+        fetcher: async (url) => {
+          if (url.endsWith("/v1/me/context")) {
+            contextCalls += 1;
+            return malformed;
+          }
+          resourceCalls += 1;
+          return customerResponse();
+        },
+      });
+      const [first, second] = await Promise.all([
+        request({ path: "/members", organizationId: ORG_A, validateResponse: (value) => value }),
+        request({ path: "/membership-plans", organizationId: ORG_A, validateResponse: (value) => value }),
+      ]);
+      assert.equal(first.ok, false);
+      assert.equal(second.ok, false);
+      if (!first.ok) assert.equal(first.failure, expectedFailure);
+      if (!second.ok) assert.equal(second.failure, expectedFailure);
+      assert.equal(contextCalls, 1);
+      assert.equal(resourceCalls, 0);
     }
   });
 });
