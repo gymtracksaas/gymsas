@@ -346,7 +346,7 @@ test("no render in progress resolves on every call and leaks nothing", async () 
 });
 
 test("an unauthenticated request resolves to null once per render", async () => {
-  probe.claims = () => ({ data: null, error: new Error("invalid claim") });
+  probe.claims = () => ({ data: null, error: Object.assign(new Error("invalid claim"), { name: "AuthInvalidJwtError" }) });
   const endRender = beginRender();
 
   const results = await Promise.all([
@@ -362,7 +362,7 @@ test("an unauthenticated request resolves to null once per render", async () => 
 });
 
 test("an expired or signature-invalid token resolves to null", async () => {
-  probe.claims = () => ({ data: null, error: new Error("jwt expired") });
+  probe.claims = () => ({ data: null, error: Object.assign(new Error("jwt expired"), { name: "AuthInvalidJwtError" }) });
   const endRender = beginRender();
 
   assert.equal(await getVerifiedAuth(), null);
@@ -518,8 +518,19 @@ test("getRequestAuth maps the memoized identity without re-resolving it", async 
   assert.deepEqual(second, first);
 });
 
+test("getRequestAuth preserves unexpected Auth infrastructure failures as unavailable", async () => {
+  probe.claims = () => ({ data: null, error: new Error("temporary Auth network failure") });
+  const endRender = beginRender();
+  assert.deepEqual(await getRequestAuth(), {
+    user: null,
+    accessToken: null,
+    failure: "unavailable",
+  });
+  endRender();
+});
+
 test("an unauthenticated render makes the transport report no session", async () => {
-  probe.claims = () => ({ data: null, error: new Error("invalid claim") });
+  probe.claims = () => ({ data: null, error: Object.assign(new Error("invalid claim"), { name: "AuthInvalidJwtError" }) });
   const endRender = beginRender();
 
   await assert.rejects(requestGymtrackApi("/v1/admin/organizations"), (error) => {

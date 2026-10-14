@@ -83,7 +83,13 @@ async function resolveVerifiedAuth(): Promise<VerifiedAuth | null> {
     error: claimsError,
   } = await supabase.auth.getClaims();
 
-  if (claimsError || !claimsData?.claims) {
+  if (claimsError) {
+    if (claimsError.name === "AuthInvalidJwtError" || claimsError.code === "bad_jwt") {
+      return null;
+    }
+    throw claimsError;
+  }
+  if (!claimsData?.claims) {
     return null;
   }
 
@@ -95,9 +101,9 @@ async function resolveVerifiedAuth(): Promise<VerifiedAuth | null> {
     return null;
   }
 
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
+  const { data, error: sessionError } = await supabase.auth.getSession();
+  if (sessionError) throw sessionError;
+  const { session } = data;
 
   if (!session?.access_token) {
     return null;
