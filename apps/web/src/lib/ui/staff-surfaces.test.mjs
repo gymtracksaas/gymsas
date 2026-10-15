@@ -93,6 +93,20 @@ test("every owned route declares exactly one page heading", () => {
   }
 });
 
+test("dashboard links to Members and Plans with the verified organization", () => {
+  const dashboard = code("app/dashboard/page.tsx");
+  assert.match(dashboard, /resolveStaffOrganization\(/);
+  assert.match(dashboard, /const organization = selection\.organization/);
+  for (const [feature, label] of [["members", "Members"], ["plans", "Plans"]]) {
+    const expectedHref =
+      `href={\`/dashboard/${feature}?organization=\${encodeURIComponent(organization.id)}\`}`;
+    assert.ok(
+      dashboard.includes(expectedHref) && dashboard.includes(label),
+      `${label} must preserve the verified organization selection`,
+    );
+  }
+});
+
 test("every input on an owned surface goes through the one labelled field component", () => {
   for (const file of OWNED) {
     const source = code(file);
@@ -290,6 +304,12 @@ test("multi-organization navigation stays discoverable from the dashboard", () =
   const page = code("app/dashboard/page.tsx");
   assert.match(page, /view\.organizationCount > 1/);
   assert.match(page, /href="\/select-organization"/);
+  for (const feature of ["members", "plans"]) {
+    assert.match(
+      page,
+      new RegExp(`href=\\{\x60/dashboard/${feature}\\?organization=\\$\\{encodeURIComponent\\(organization\\.id\\)\\}\\x60\\}`),
+    );
+  }
   // Platform administration is offered only when the canonical context says the
   // account has it; the Admin layout re-authorizes independently.
   assert.match(page, /view\.platformAdmin \?/);
