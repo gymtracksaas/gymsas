@@ -16,7 +16,7 @@ import { resolveStaffOrganization } from "@/lib/ui/staff-workspace-routing";
  *
  * Server component; the `?organization=` query value is never trusted on
  * its own — it is validated against the request-scoped `/v1/me/context`
- * result on every request. No analytics, memberships, or payments here.
+ * result on every request. Membership and plan tools live in their own routes.
  *
  * Presentation only: every failure mapping, redirect and site filter below is
  * unchanged from the certified GYM-31 shell. What this page now adds is a
@@ -127,6 +127,12 @@ export default async function DashboardPage({
                 Switch organization ({view.organizationCount})
               </Link>
             ) : null}
+            <Link
+              className={SECONDARY_ACTION_CLASS}
+              href={`/dashboard/memberships?organization=${encodeURIComponent(organization.id)}`}
+            >
+              Memberships
+            </Link>
             {view.platformAdmin ? (
               <Link className={SECONDARY_ACTION_CLASS} href="/admin">
                 Platform administration

@@ -93,11 +93,15 @@ test("every owned route declares exactly one page heading", () => {
   }
 });
 
-test("dashboard links to Members and Plans with the verified organization", () => {
+test("dashboard links to Members, Plans and Memberships with the verified organization", () => {
   const dashboard = code("app/dashboard/page.tsx");
   assert.match(dashboard, /resolveStaffOrganization\(/);
   assert.match(dashboard, /const organization = selection\.organization/);
-  for (const [feature, label] of [["members", "Members"], ["plans", "Plans"]]) {
+  for (const [feature, label] of [
+    ["members", "Members"],
+    ["plans", "Plans"],
+    ["memberships", "Memberships"],
+  ]) {
     const expectedHref =
       `href={\`/dashboard/${feature}?organization=\${encodeURIComponent(organization.id)}\`}`;
     assert.ok(
@@ -304,7 +308,7 @@ test("multi-organization navigation stays discoverable from the dashboard", () =
   const page = code("app/dashboard/page.tsx");
   assert.match(page, /view\.organizationCount > 1/);
   assert.match(page, /href="\/select-organization"/);
-  for (const feature of ["members", "plans"]) {
+  for (const feature of ["members", "plans", "memberships"]) {
     assert.match(
       page,
       new RegExp(`href=\\{\x60/dashboard/${feature}\\?organization=\\$\\{encodeURIComponent\\(organization\\.id\\)\\}\\x60\\}`),
