@@ -3,8 +3,11 @@ import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { MembershipFailure, MembershipShell } from "../../_components/membership-state";
 import { MembershipForm } from "../../_components/membership-form";
 import { updateMembershipAction } from "../../actions";
-import { membershipPlanOptions, validateMembership, validatePlan, validatePlanPage, validUuid, type Page, type Plan } from "../../contracts";
+import { membershipPlanOptions, validatePlan, validatePlanPage, validUuid, type Page, type Plan } from "../../contracts";
+import { validateMembershipRead } from "../../validity";
+import { MembershipValidityView } from "../../_components/membership-validity";
 import { selectedOrganization } from "../../workspace";
+import { searchText } from "../../navigation";
 
 export const dynamic = "force-dynamic";
 const LIMIT = 100;
@@ -14,12 +17,13 @@ export default async function EditMembershipPage({ params, searchParams }: { par
   const selected = await selectedOrganization(query.organization, `/dashboard/memberships/${encodeURIComponent(membershipId)}/edit`);
   if ("failure" in selected) return <MembershipFailure failure={selected.failure} />;
   const organizationId = selected.organizationId;
-  const planQ = typeof query.planQ === "string" ? query.planQ.trim() : "";
-  if (typeof organizationId !== "string" || !validUuid(organizationId) || !validUuid(membershipId) ||
-      (query.planQ !== undefined && typeof query.planQ !== "string") || planQ.length > 100) return <MembershipFailure failure="validation" />;
+  let planQ: string;
+  try { planQ = searchText(query.planQ); }
+  catch { return <MembershipFailure failure="validation" />; }
+  if (typeof organizationId !== "string" || !validUuid(organizationId) || !validUuid(membershipId)) return <MembershipFailure failure="validation" />;
 
   const requestCustomerApi = createCustomerApiRequester();
-  const membershipResult = await requestCustomerApi({ path: `/memberships/${membershipId}`, organizationId, validateResponse: validateMembership });
+  const membershipResult = await requestCustomerApi({ path: `/memberships/${membershipId}`, organizationId, validateResponse: validateMembershipRead });
   if (!membershipResult.ok) return <MembershipFailure failure={membershipResult.failure} />;
   if (membershipResult.data.id.toLowerCase() !== membershipId.toLowerCase()) return <MembershipFailure failure="contract-error" />;
   const membership = membershipResult.data;
@@ -39,6 +43,7 @@ export default async function EditMembershipPage({ params, searchParams }: { par
   const site = membershipResult.organization.sites.find((item) => item.id.toLowerCase() === membership.siteId.toLowerCase());
   if (membershipResult.organization.status !== "active" || !site) return <MembershipShell organizationId={membershipResult.organizationId} title="Edit membership"><p className="rounded-lg border border-amber-800 bg-amber-950/40 p-4 text-sm text-amber-100">Memberships at this organization or site are read-only.</p></MembershipShell>;
   return <MembershipShell organizationId={membershipResult.organizationId} title="Edit membership">
+    <MembershipValidityView membership={membership} />
     <p className="text-sm text-slate-300">Member, site, and organization are fixed. Dates remain exact calendar dates, and plan duration does not change them.</p>
     <section className="rounded-2xl border border-slate-800 bg-slate-900 p-5 sm:p-7">
       <MembershipForm action={updateMembershipAction} organizationId={membershipResult.organizationId} membership={membership} plans={plans.map((plan) => ({ id: plan.id, name: plan.name, price: plan.price, currency: plan.currency, isActive: plan.isActive }))} />

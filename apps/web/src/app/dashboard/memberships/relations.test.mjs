@@ -9,6 +9,7 @@ const organizationId = id(1);
 const member = { id: id(3), organizationId, siteId: id(2), firstName: "Sam", lastName: "Test", phone: "+212600000001", email: null, status: "active", createdAt: "2026-10-16T00:00:00Z", updatedAt: "2026-10-16T00:00:00Z" };
 const plan = { id: id(4), organizationId, name: "Monthly", price: "300.00", currency: "MAD", durationMonths: 1, isActive: true };
 const membership = { id: id(5), organizationId, siteId: id(2), memberId: member.id, planId: plan.id, startDate: "2026-10-16", endDate: "2026-11-15", status: "active", createdAt: member.createdAt, updatedAt: member.updatedAt, member: { id: member.id, firstName: member.firstName, lastName: member.lastName }, plan: { id: plan.id, name: plan.name } };
+membership.validity = { status: "active", localDate: "2026-10-16", timezone: "UTC", evaluatedAt: "2026-10-16T12:00:00.000Z" };
 const organization = { id: organizationId, role: "owner", status: "active", sites: [{ id: id(2), name: "Centre" }] };
 
 test("expanded membership validates names, relation identities, and nullable unreadable relations", () => {

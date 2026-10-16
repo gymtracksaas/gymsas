@@ -5,6 +5,7 @@ import {
 import { bodyRecord, required, validatedFields } from './body.js';
 import * as scalar from './scalars.js';
 import { pagination, queryRecord } from './query.js';
+import { effectiveMembershipStatuses } from '../contracts/membership-validity.js';
 
 const memberFields = {
   firstName: scalar.memberName,
@@ -158,12 +159,16 @@ export function membershipQuery(value: unknown) {
     'memberId',
     'status',
     'include',
+    'effectiveStatus',
   ]);
   return {
     ...pagination(query),
     ...(query.include === undefined
       ? {}
       : { include: scalar.enumValue(['relations'] as const)(query.include) }),
+    ...(query.effectiveStatus === undefined
+      ? {}
+      : { effectiveStatus: scalar.enumValue(effectiveMembershipStatuses)(query.effectiveStatus) }),
     ...(query.siteId === undefined
       ? {}
       : { siteId: scalar.uuid(query.siteId) }),

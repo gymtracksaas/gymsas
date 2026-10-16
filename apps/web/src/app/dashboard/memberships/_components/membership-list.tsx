@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { MembershipWithRelations } from "../relations";
 import { MAX_OFFSET, workspaceHref } from "../navigation";
+import { membershipStatusLabel } from "../validity";
 
 export const MEMBERSHIP_LINK = "text-sm font-semibold text-emerald-300 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-300";
 
@@ -17,7 +18,7 @@ export function MembershipList({ items, organizationId }: {
         <p>{membership.plan ? <Link className={MEMBERSHIP_LINK} href={workspaceHref(`/dashboard/plans/${membership.planId}`, organizationId)}>
           {membership.plan.name}
         </Link> : <span className="text-slate-400">Plan unavailable</span>}</p>
-        <p className="text-sm text-slate-300">{membership.startDate} – {membership.endDate} · {membership.status}</p>
+        <p className="text-sm text-slate-300">{membership.startDate} – {membership.endDate} · {membershipStatusLabel(membership.validity.status)}</p>
       </div>
       <Link aria-label={`View membership: ${membership.plan?.name ?? "unavailable plan"}, ${membership.startDate}`} className={MEMBERSHIP_LINK}
         href={workspaceHref(`/dashboard/memberships/${membership.id}`, organizationId)}>View membership</Link>

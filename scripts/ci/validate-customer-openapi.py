@@ -95,7 +95,7 @@ check(params("/members", "get") == ["limit", "offset", "q", "siteId", "status"],
       f"member list query keys: {params('/members', 'get')}")
 check(params("/membership-plans", "get") == ["isActive", "limit", "offset", "q"],
       f"plan list query keys: {params('/membership-plans', 'get')}")
-check(params("/memberships", "get") == ["include", "limit", "memberId", "offset", "siteId", "status"],
+check(params("/memberships", "get") == ["effectiveStatus", "include", "limit", "memberId", "offset", "siteId", "status"],
       f"membership list query keys: {params('/memberships', 'get')}")
 membership_params = doc["paths"]["/memberships"]["get"]["parameters"]
 include = next(resolve(item) for item in membership_params if resolve(item)["name"] == "include")
@@ -106,6 +106,14 @@ check("member" in relations["required"] and "plan" in relations["required"],
       "expanded memberships require both relation summaries")
 check("member" not in doc["components"]["schemas"]["Membership"]["properties"],
       "default membership contract must remain unchanged")
+schemas = doc["components"]["schemas"]
+check("validity" in schemas["MembershipRead"]["required"], "membership reads require validity")
+check("validity" in schemas["MembershipWithRelations"]["required"], "expanded membership reads require validity")
+check(schemas["EffectiveMembershipStatus"]["enum"] == ["scheduled", "active", "expired", "cancelled", "suspended"],
+      "effective statuses must distinguish upcoming from stored status and exclude payment states")
+check("validity" not in schemas["Membership"]["properties"], "mutation response must retain stored status only")
+for mutation in ("CreateMembership", "PatchMembership"):
+    check("validity" not in schemas[mutation]["properties"], f"{mutation} cannot accept derived validity")
 
 # --- defaults and bounds --------------------------------------------------------
 p = doc["components"]["parameters"]

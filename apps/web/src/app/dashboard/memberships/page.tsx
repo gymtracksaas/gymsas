@@ -6,7 +6,8 @@ import type { MeContextOrganization } from "@/lib/api/me-context";
 import { MembershipFailure, MembershipShell } from "./_components/membership-state";
 import { MembershipList, MembershipPagination } from "./_components/membership-list";
 import { MemberFilter } from "./_components/member-filter";
-import { canDisplayMembershipSite, MEMBERSHIP_STATUSES } from "./contracts";
+import { canDisplayMembershipSite } from "./contracts";
+import { EFFECTIVE_MEMBERSHIP_STATUSES, membershipStatusLabel } from "./validity";
 import { membershipRelationsPageValidator } from "./relations";
 import { membershipFilters, MEMBERSHIP_PAGE_SIZE, workspaceHref, type SearchValues } from "./navigation";
 import { selectedOrganization } from "./workspace";
@@ -27,7 +28,7 @@ export default async function MembershipsPage({ searchParams }: { searchParams: 
   const query = new URLSearchParams({ limit: String(MEMBERSHIP_PAGE_SIZE), offset: String(offset), include: "relations" });
   if (siteId) query.set("siteId", siteId);
   if (memberId) query.set("memberId", memberId);
-  if (status) query.set("status", status);
+  if (status) query.set("effectiveStatus", status);
   const request = createCustomerApiRequester();
   const result = await request({
     path: `/memberships?${query}`, organizationId,
@@ -65,10 +66,10 @@ function ListFilters({ organization, filters }: { organization: MeContextOrganiz
         {organization.sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}
       </select>
     </label>
-    <label className="text-sm text-slate-200" htmlFor="status">Status
+    <label className="text-sm text-slate-200" htmlFor="status">Current status
       <select className="mt-1.5 block rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" defaultValue={filters.status} id="status" name="status">
         <option value="">All statuses</option>
-        {MEMBERSHIP_STATUSES.map((value) => <option key={value} value={value}>{value}</option>)}
+        {EFFECTIVE_MEMBERSHIP_STATUSES.map((value) => <option key={value} value={value}>{membershipStatusLabel(value)}</option>)}
       </select>
     </label>
     <button className="rounded-lg bg-emerald-500 px-4 py-2.5 font-semibold text-slate-950" type="submit">Apply</button>
