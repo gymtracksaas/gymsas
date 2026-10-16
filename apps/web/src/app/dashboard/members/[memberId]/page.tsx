@@ -1,15 +1,18 @@
 import Link from "next/link";
+import { Suspense } from "react";
 
 import { requestCustomerApi } from "@/lib/api/customer-api";
 import { canManageMemberSite, memberResponseValidator, memberEditHref, validUuid, type Member } from "../contracts";
 import { MemberFailure, MemberShell } from "../_components/member-state";
 import { selectedOrganization } from "../workspace";
+import { MemberMemberships } from "../_components/member-memberships";
+import { workspaceHref } from "../../memberships/navigation";
 
 export const dynamic = "force-dynamic";
 
 export default async function MemberDetailPage({ params, searchParams }: {
   params: Promise<{ memberId: string }>;
-  searchParams: Promise<{ organization?: string | string[] }>;
+  searchParams: Promise<{ organization?: string | string[]; membershipOffset?: string | string[] }>;
 }) {
   const [{ memberId }, query] = await Promise.all([params, searchParams]);
   const selection = await selectedOrganization(query.organization, `/dashboard/members/${encodeURIComponent(memberId)}`);
@@ -46,6 +49,16 @@ export default async function MemberDetailPage({ params, searchParams }: {
         <Link className="rounded-lg border border-slate-700 px-4 py-2.5" href={`/dashboard/members?organization=${encodeURIComponent(result.organizationId)}`}>Back to Members</Link>
       </div>
     </div>
+    <section aria-labelledby="member-memberships-title" className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h2 className="text-xl font-semibold" id="member-memberships-title">Memberships</h2>
+        {canEdit && member.status === "active" ? <Link className="rounded-lg bg-emerald-500 px-4 py-2.5 font-semibold text-slate-950"
+          href={workspaceHref("/dashboard/memberships/new", result.organizationId, { memberId: member.id })}>Create membership</Link> : null}
+      </div>
+      <Suspense fallback={<p role="status">Loading memberships…</p>}>
+        <MemberMemberships organizationId={result.organizationId} memberId={member.id} offsetValue={query.membershipOffset} />
+      </Suspense>
+    </section>
   </MemberShell>;
 }
 

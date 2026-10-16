@@ -12,10 +12,11 @@ const STATUSES = ["active", "expired", "cancelled", "suspended"] as const;
 
 function Submit({ editing }: { editing: boolean }) {
   const { pending } = useFormStatus();
-  return <button className={FORM_SUBMIT_CLASS} disabled={pending} type="submit">{pending ? "Saving…" : editing ? "Save membership" : "Create membership"}</button>;
+  const idleLabel = editing ? "Save membership" : "Create membership";
+  return <button className={FORM_SUBMIT_CLASS} disabled={pending} type="submit">{pending ? "Saving…" : idleLabel}</button>;
 }
 
-export function MembershipForm({ action, organizationId, siteId, sites, members, plans, membership }: {
+export function MembershipForm({ action, organizationId, siteId, sites, members, plans, membership, selectedMember }: {
   action: MembershipFormAction;
   organizationId: string;
   siteId?: string;
@@ -23,12 +24,14 @@ export function MembershipForm({ action, organizationId, siteId, sites, members,
   members?: Array<{ id: string; name: string }>;
   plans: Array<{ id: string; name: string; price: string; currency: string; isActive: boolean }>;
   membership?: Membership;
+  selectedMember?: { id: string; name: string };
 }) {
   const [state, formAction] = useActionState(action, { message: null });
   return <form action={formAction} className="space-y-5">
     {state.outcomeUnknown ? <p aria-live="polite" className="rounded-lg border border-amber-800 bg-amber-950/50 px-4 py-3 text-sm text-amber-100" role="status">{state.message} Check the membership record before trying again.</p> : null}
     <fieldset className="space-y-5" disabled={Boolean(state.outcomeUnknown)}>
     <input name="organizationId" type="hidden" value={organizationId} />
+    {selectedMember ? <div><input name="memberId" type="hidden" value={selectedMember.id} /><p className="text-sm text-slate-200">Member: {selectedMember.name}</p></div> : null}
     {membership ? <input name="membershipId" type="hidden" value={membership.id} /> : <input name="siteId" type="hidden" value={siteId ?? ""} />}
     {!membership && siteId && sites ? <p className="rounded-lg border border-slate-800 bg-slate-900 px-4 py-3 text-sm text-slate-300">Site: {sites.find((site) => site.id === siteId)?.name ?? "Authorized site"}.</p> : null}
     {!membership && members ? <div><label className="block text-sm font-medium text-slate-200" htmlFor="memberId">Active member</label><select className={INPUT} defaultValue="" id="memberId" name="memberId" required><option disabled value="">Choose a member</option>{members.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}</select></div> : null}

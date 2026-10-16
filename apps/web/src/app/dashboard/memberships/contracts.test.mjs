@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { canDisplayMembershipSite, membershipMutationMatches, membershipPlanOptions, membershipRelationsMatch, validateMembership, validateMembershipPage, validatePlan, validMembershipDate } from "./contracts.ts";
+import { membershipFilters, workspaceHref } from "./navigation.ts";
 
 const createAction = readFileSync(new URL("./actions.ts", import.meta.url), "utf8");
 const form = readFileSync(new URL("./_components/membership-form.tsx", import.meta.url), "utf8");
@@ -55,12 +56,14 @@ test("membership detail and edit pages reject a response for a different route i
 });
 
 test("membership list supports the API member filter, preserves it on pagination, and rejects invalid IDs", () => {
-  const list = readFileSync(new URL("./page.tsx", import.meta.url), "utf8");
-  assert.match(list, /memberId\?: string \| string\[\]/);
-  assert.match(list, /memberId && !validUuid\(memberId\)/);
-  assert.match(list, /query\.set\("memberId", memberId\.toLowerCase\(\)\)/);
-  assert.match(list, /params\.set\("memberId", memberId\.toLowerCase\(\)\)/);
-  assert.doesNotMatch(list, /query\.set\("planId"/);
+  const filters = membershipFilters({ memberId: membership.memberId.toUpperCase(), status: "active", offset: "25" });
+  assert.equal(filters.memberId, membership.memberId);
+  const next = new URL(workspaceHref("/dashboard/memberships", ORG, { ...filters, offset: 50 }), "https://test.invalid");
+  assert.equal(next.searchParams.get("memberId"), membership.memberId);
+  assert.equal(next.searchParams.get("offset"), "50");
+  assert.equal(next.searchParams.get("organization"), ORG);
+  assert.throws(() => membershipFilters({ memberId: "foreign" }));
+  assert.throws(() => membershipFilters({ memberId: [membership.memberId] }));
 });
 
 test("non-active provisioning and suspended organizations receive accurate read-only wording", () => {

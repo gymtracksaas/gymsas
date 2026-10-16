@@ -95,8 +95,17 @@ check(params("/members", "get") == ["limit", "offset", "q", "siteId", "status"],
       f"member list query keys: {params('/members', 'get')}")
 check(params("/membership-plans", "get") == ["isActive", "limit", "offset", "q"],
       f"plan list query keys: {params('/membership-plans', 'get')}")
-check(params("/memberships", "get") == ["limit", "memberId", "offset", "siteId", "status"],
+check(params("/memberships", "get") == ["include", "limit", "memberId", "offset", "siteId", "status"],
       f"membership list query keys: {params('/memberships', 'get')}")
+membership_params = doc["paths"]["/memberships"]["get"]["parameters"]
+include = next(resolve(item) for item in membership_params if resolve(item)["name"] == "include")
+check(include["schema"] == {"type": "string", "enum": ["relations"]},
+      "membership include must be an explicit relations opt-in")
+relations = doc["components"]["schemas"]["MembershipWithRelations"]
+check("member" in relations["required"] and "plan" in relations["required"],
+      "expanded memberships require both relation summaries")
+check("member" not in doc["components"]["schemas"]["Membership"]["properties"],
+      "default membership contract must remain unchanged")
 
 # --- defaults and bounds --------------------------------------------------------
 p = doc["components"]["parameters"]

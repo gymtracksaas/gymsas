@@ -4,6 +4,8 @@ import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { MembershipFailure, MembershipShell } from "../_components/membership-state";
 import { membershipRelationsMatch, validateMember, validateMembership, validatePlan, validUuid } from "../contracts";
 import { selectedOrganization } from "../workspace";
+import { workspaceHref } from "../navigation";
+import { MEMBERSHIP_LINK } from "../_components/membership-list";
 
 export const dynamic = "force-dynamic";
 
@@ -30,8 +32,8 @@ export default async function MembershipDetailPage({ params, searchParams }: { p
   return <MembershipShell organizationId={membershipResult.organizationId} title="Membership details">
     {membershipResult.organization.status !== "active" ? <p className="rounded-lg border border-amber-800 bg-amber-950/40 p-4 text-sm text-amber-100">This organization is read-only. Historical memberships remain visible where your access permits.</p> : null}
     <section className="rounded-2xl border border-slate-800 bg-slate-900 p-5 sm:p-7"><dl className="grid gap-5 sm:grid-cols-2">
-      <Detail label="Member">{memberResult.data.firstName} {memberResult.data.lastName}</Detail>
-      <Detail label="Plan">{planResult.data.name} · {planResult.data.price} {planResult.data.currency}</Detail>
+      <Detail label="Member"><Link className={MEMBERSHIP_LINK} href={workspaceHref(`/dashboard/members/${membership.memberId}`, membershipResult.organizationId)}>{memberResult.data.firstName} {memberResult.data.lastName}</Link></Detail>
+      <Detail label="Plan"><Link className={MEMBERSHIP_LINK} href={workspaceHref(`/dashboard/plans/${membership.planId}`, membershipResult.organizationId)}>{planResult.data.name}</Link> · {planResult.data.price} {planResult.data.currency}</Detail>
       <Detail label="Site">{site?.name ?? "Authorized site"}</Detail>
       <Detail label="Status">{membership.status[0].toUpperCase() + membership.status.slice(1)}</Detail>
       <Detail label="Start date">{membership.startDate}</Detail><Detail label="End date">{membership.endDate}</Detail>
