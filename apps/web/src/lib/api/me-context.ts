@@ -54,8 +54,8 @@ export type OrganizationStatus = "provisioning" | "active" | "suspended";
 export interface MeContextSite {
   id: string;
   name: string;
-  /** Inactive assignments do not count as usable sites for managers. */
-  isActive: boolean;
+  /** Timezone returned by the staff-context API for this site. */
+  timezone: string;
 }
 
 export interface MeContextOrganization {
@@ -91,7 +91,10 @@ export type MeContextResult =
 export interface MeContextRequestAuth {
   user: MeContextUser | null;
   accessToken: string | null;
+  failure?: "unavailable";
 }
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 /** Resolves verified request auth. Injectable so pages' entry point is testable. */
 export type MeContextAuthResolver = () => Promise<MeContextRequestAuth>;
@@ -108,13 +111,19 @@ export interface MeContextDependencies {
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === "object" && value !== null
+  return typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
 }
 
 function asString(value: unknown): string | null {
-  return typeof value === "string" && value.length > 0 ? value : null;
+  return typeof value === "string" && value.length > 0 && value === value.trim()
+    ? value
+    : null;
+}
+
+function asNonBlankText(value: unknown): string | null {
+  return typeof value === "string" && value.trim().length > 0 ? value : null;
 }
 
 function firstString(...values: unknown[]): string | null {
@@ -140,46 +149,56 @@ function normalizeOrganizationStatus(value: unknown): OrganizationStatus | null 
   return null;
 }
 
+/**
+ * A supported timezone is a non-empty, whitespace-free named IANA identifier
+ * accepted by Intl.DateTimeFormat (including UTC). Numeric offsets are not
+ * accepted, and missing or malformed timezone data invalidates the context.
+ */
+export function isSupportedSiteTimezone(value: unknown): value is string {
+  if (typeof value !== "string" || value.length === 0 || value !== value.trim()) {
+    return false;
+  }
+  if (/^[+-]\d{2}(?::?\d{2})?$/.test(value)) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function normalizeSite(value: unknown): MeContextSite | null {
   const record = asRecord(value);
   if (!record) return null;
-  const id = firstString(record.id, record.siteId, record.site_id);
-  if (!id) return null;
-  const isActive =
-    typeof record.isActive === "boolean"
-      ? record.isActive
-      : typeof record.is_active === "boolean"
-        ? record.is_active
-        : true;
-  return {
-    id,
-    name: firstString(record.name, record.siteName, record.site_name) ?? "Unnamed site",
-    isActive,
-  };
+  const id = asString(record.id);
+  const name = asNonBlankText(record.name);
+  const timezone = record.timezone;
+  if (!id || !name || !isSupportedSiteTimezone(timezone)) return null;
+  return { id, name, timezone };
 }
 
 function normalizeOrganization(value: unknown): MeContextOrganization | null {
   const record = asRecord(value);
   if (!record) return null;
-  const id = firstString(
-    record.id,
-    record.organizationId,
-    record.organization_id,
-  );
-  const role = normalizeRole(firstString(record.role, record.staffRole, record.staff_role));
+  const id = asString(record.id);
+  const name = asNonBlankText(record.name);
+  const role = normalizeRole(record.role);
   const status = normalizeOrganizationStatus(record.status);
-  if (!id || !role || !status) return null;
-  const rawSites = Array.isArray(record.sites) ? record.sites : [];
+  if (!id || !UUID_PATTERN.test(id) || !name || !role || !status || !Array.isArray(record.sites)) return null;
+  const sites: MeContextSite[] = [];
+  const siteIds = new Set<string>();
+  for (const rawSite of record.sites) {
+    const site = normalizeSite(rawSite);
+    if (!site || siteIds.has(site.id)) return null;
+    siteIds.add(site.id);
+    sites.push(site);
+  }
   return {
     id,
-    name:
-      firstString(record.name, record.organizationName, record.organization_name) ??
-      "Unnamed organization",
+    name,
     role,
     status,
-    sites: rawSites
-      .map(normalizeSite)
-      .filter((site): site is MeContextSite => site !== null),
+    sites,
   };
 }
 
@@ -203,23 +222,25 @@ export function normalizeContext(
   const record = asRecord(payload);
   if (!record) return null;
   const rawUser = asRecord(record.user);
+  if (rawUser?.id !== fallbackUser.id) return null;
   const user: MeContextUser = {
-    id: firstString(rawUser?.id, rawUser?.userId, rawUser?.user_id) ?? fallbackUser.id,
+    id: fallbackUser.id,
     email: firstString(rawUser?.email) ?? fallbackUser.email,
   };
-  const rawOrgs = Array.isArray(record.organizations)
-    ? record.organizations
-    : Array.isArray(record.orgs)
-      ? record.orgs
-      : null;
-  if (!rawOrgs) return null;
+  if (!Array.isArray(record.organizations)) return null;
+  const organizations: MeContextOrganization[] = [];
+  const organizationIds = new Set<string>();
+  for (const rawOrganization of record.organizations) {
+    const organization = normalizeOrganization(rawOrganization);
+    if (!organization || organizationIds.has(organization.id.toLowerCase())) return null;
+    organizationIds.add(organization.id.toLowerCase());
+    organizations.push(organization);
+  }
   const platformAdmin = normalizePlatformAdmin(record.platformAdmin);
   if (platformAdmin === null) return null;
   return {
     user,
-    organizations: rawOrgs
-      .map(normalizeOrganization)
-      .filter((org): org is MeContextOrganization => org !== null),
+    organizations,
     platformAdmin,
   };
 }
@@ -238,9 +259,10 @@ export function meContextReasonForFailure(failure: GymtrackApiFailure): MeContex
  * Never throws: every failure mode maps to a discriminated `reason`.
  */
 export async function getMeContextForAuth(
-  { user, accessToken }: MeContextRequestAuth,
+  { user, accessToken, failure }: MeContextRequestAuth,
   fetcher?: GymtrackApiFetcher,
 ): Promise<MeContextResult> {
+  if (failure === "unavailable") return { ok: false, reason: "unavailable" };
   if (!user || !accessToken) {
     return { ok: false, reason: "unauthenticated" };
   }

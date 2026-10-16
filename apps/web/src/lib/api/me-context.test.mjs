@@ -121,11 +121,11 @@ test("200 owner context is normalized without exposing the bypass value", async 
         return Response.json({
           user: { id: "user-1", email: "owner@example.com" },
           organizations: [{
-            id: "org-1",
+            id: "00000000-0000-4000-8000-000000000001",
             name: "Gymtrack DEV Test Gym",
             role: "OWNER",
             status: "active",
-            sites: [{ id: "site-1", name: "Main DEV Site" }],
+            sites: [{ id: "site-1", name: "Main DEV Site", timezone: "Africa/Casablanca" }],
           }],
           platformAdmin: false,
         });
@@ -135,11 +135,11 @@ test("200 owner context is normalized without exposing the bypass value", async 
         context: {
           user: { id: "user-1", email: "owner@example.com" },
           organizations: [{
-            id: "org-1",
+            id: "00000000-0000-4000-8000-000000000001",
             name: "Gymtrack DEV Test Gym",
             role: "owner",
             status: "active",
-            sites: [{ id: "site-1", name: "Main DEV Site", isActive: true }],
+            sites: [{ id: "site-1", name: "Main DEV Site", timezone: "Africa/Casablanca" }],
           }],
           platformAdmin: false,
         },
@@ -194,7 +194,7 @@ test("missing or non-boolean platformAdmin fails closed as malformed, never as f
       const payload = {
         user: { id: "user-1", email: "owner@example.com" },
         organizations: [{
-          id: "org-1",
+          id: "00000000-0000-4000-8000-000000000001",
           name: "Gym",
           role: "owner",
           status: "active",
@@ -249,7 +249,7 @@ test("organization lifecycle status is preserved and unknown status is rejected"
       Response.json({
         user: { id: "user-1", email: "owner@example.com" },
         organizations: [{
-          id: "org-1",
+          id: "00000000-0000-4000-8000-000000000001",
           name: "New Gym",
           role: "owner",
           status: "provisioning",
@@ -263,7 +263,7 @@ test("organization lifecycle status is preserved and unknown status is rejected"
       context: {
         user: { id: "user-1", email: "owner@example.com" },
         organizations: [{
-          id: "org-1",
+          id: "00000000-0000-4000-8000-000000000001",
           name: "New Gym",
           role: "owner",
           status: "provisioning",
@@ -278,7 +278,7 @@ test("organization lifecycle status is preserved and unknown status is rejected"
         Response.json({
           user: { id: "user-1", email: "owner@example.com" },
           organizations: [{
-            id: "org-1",
+            id: "00000000-0000-4000-8000-000000000001",
             name: "Lifecycle Gym",
             role: "owner",
             status,
@@ -295,7 +295,7 @@ test("organization lifecycle status is preserved and unknown status is rejected"
       Response.json({
         user: { id: "user-1", email: "owner@example.com" },
         organizations: [{
-          id: "org-2",
+          id: "00000000-0000-4000-8000-000000000002",
           name: "Unknown State",
           role: "owner",
           status: "deleting",
@@ -304,8 +304,7 @@ test("organization lifecycle status is preserved and unknown status is rejected"
         platformAdmin: false,
       }),
     );
-    assert.equal(unknown.ok, true);
-    if (unknown.ok) assert.deepEqual(unknown.context.organizations, []);
+    assert.deepEqual(unknown, { ok: false, reason: "unavailable" });
   });
 });
 
@@ -315,23 +314,15 @@ test("owner and manager role normalization is unchanged", () => {
     {
       user: { id: "user-1", email: "owner@example.com" },
       organizations: [
-        { id: "org-1", name: "Owned", role: "OWNER", status: "active", sites: [] },
-        { id: "org-2", name: "Managed", role: "Manager", status: "active", sites: [] },
-        { id: "org-3", name: "Bad role", role: "admin", status: "active", sites: [] },
+        { id: "00000000-0000-4000-8000-000000000001", name: "Owned", role: "OWNER", status: "active", sites: [] },
+        { id: "00000000-0000-4000-8000-000000000002", name: "Managed", role: "Manager", status: "active", sites: [] },
+        { id: "00000000-0000-4000-8000-000000000003", name: "Bad role", role: "admin", status: "active", sites: [] },
       ],
       platformAdmin: true,
     },
     fallbackUser,
   );
-  assert.equal(context.platformAdmin, true);
-  assert.deepEqual(
-    context.organizations.map((org) => org.role),
-    ["owner", "manager"],
-  );
-  assert.deepEqual(
-    context.organizations.map((org) => org.name),
-    ["Owned", "Managed"],
-  );
+  assert.equal(context, null, "unknown staff roles invalidate the proof instead of disappearing");
 });
 
 test("a 200 body that is not JSON is unavailable, not a valid context", async () => {
@@ -354,11 +345,11 @@ const platformAdminPayload = (platformAdmin) => ({
   user: { id: "user-1", email: "owner@example.com" },
   organizations: [
     {
-      id: "org-1",
+      id: "00000000-0000-4000-8000-000000000001",
       name: "Gymtrack DEV Test Gym",
       role: "OWNER",
       status: "active",
-      sites: [{ id: "site-1", name: "Main DEV Site" }],
+      sites: [{ id: "site-1", name: "Main DEV Site", timezone: "Africa/Casablanca" }],
     },
   ],
   platformAdmin,
@@ -434,6 +425,92 @@ test("a throwing auth resolver is unavailable, never unauthenticated", async () 
     });
     assert.deepEqual(result, { ok: false, reason: "unavailable" });
   });
+});
+
+test("an unavailable auth snapshot stays unavailable through the context entry point", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: API_URL }, async () => {
+    let called = false;
+    const result = await getMeContext({
+      resolveAuth: async () => ({ user: null, accessToken: null, failure: "unavailable" }),
+      fetcher: async () => {
+        called = true;
+        return Response.json(platformAdminPayload(false));
+      },
+    });
+    assert.deepEqual(result, { ok: false, reason: "unavailable" });
+    assert.equal(called, false);
+  });
+});
+
+test("context identity must match the verified session identity", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: API_URL }, async () => {
+    const result = await getMeContext({
+      resolveAuth: async () => auth,
+      fetcher: async () => Response.json({
+        ...platformAdminPayload(false),
+        user: { id: "00000000-0000-4000-8000-000000000099", email: "owner@example.com" },
+      }),
+    });
+    assert.deepEqual(result, { ok: false, reason: "unavailable" });
+  });
+});
+
+test("malformed organization collections and entries fail closed", () => {
+  const fallbackUser = { id: "user-1", email: "owner@example.com" };
+  for (const organizations of [
+    undefined,
+    {},
+    [null],
+    [{ id: "bad-uuid", role: "owner", status: "active", sites: [] }],
+    [{ id: "00000000-0000-4000-8000-000000000001", role: "admin", status: "active", sites: [] }],
+    [{ id: "00000000-0000-4000-8000-000000000001", role: "owner", status: "unknown", sites: [] }],
+  ]) {
+    assert.equal(normalizeContext({
+      user: fallbackUser,
+      organizations,
+      platformAdmin: false,
+    }, fallbackUser), null);
+  }
+});
+
+test("site context requires a valid timezone and complete, unique site collection", () => {
+  const fallbackUser = { id: "user-1", email: "owner@example.com" };
+  const validSite = { id: "site-1", name: "Rabat", timezone: "Africa/Casablanca" };
+  const organization = {
+    id: "00000000-0000-4000-8000-000000000001",
+    name: "Gym",
+    role: "manager",
+    status: "active",
+    sites: [validSite],
+  };
+  const payload = (sites) => ({
+    user: fallbackUser,
+    organizations: [{ ...organization, sites }],
+    platformAdmin: false,
+  });
+
+  assert.deepEqual(
+    normalizeContext(payload([validSite]), fallbackUser)?.organizations[0]?.sites,
+    [validSite],
+  );
+  assert.equal(
+    normalizeContext(payload([{ ...validSite, id: "site-from-context-dto" }]), fallbackUser)
+      ?.organizations[0]?.sites[0]?.id,
+    "site-from-context-dto",
+    "the API DTO defines site IDs as nonempty strings",
+  );
+  for (const sites of [
+    [{ id: "site-1", name: "Rabat" }],
+    [{ ...validSite, timezone: "Mars/Olympus" }],
+    [{ ...validSite, timezone: "+01:00" }],
+    [{ ...validSite, timezone: " Africa/Casablanca " }],
+    [validSite, validSite],
+    null,
+    {},
+  ]) {
+    assert.equal(normalizeContext(payload(sites), fallbackUser), null,
+      `malformed site collection must invalidate context: ${JSON.stringify(sites)}`);
+  }
 });
 
 test("an injected API network failure is unavailable", async () => {

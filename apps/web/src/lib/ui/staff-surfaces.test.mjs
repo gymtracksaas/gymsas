@@ -93,6 +93,24 @@ test("every owned route declares exactly one page heading", () => {
   }
 });
 
+test("dashboard links to Members, Plans and Memberships with the verified organization", () => {
+  const dashboard = code("app/dashboard/page.tsx");
+  assert.match(dashboard, /resolveStaffOrganization\(/);
+  assert.match(dashboard, /const organization = selection\.organization/);
+  for (const [feature, label] of [
+    ["members", "Members"],
+    ["plans", "Plans"],
+    ["memberships", "Memberships"],
+  ]) {
+    const expectedHref =
+      `href={\`/dashboard/${feature}?organization=\${encodeURIComponent(organization.id)}\`}`;
+    assert.ok(
+      dashboard.includes(expectedHref) && dashboard.includes(label),
+      `${label} must preserve the verified organization selection`,
+    );
+  }
+});
+
 test("every input on an owned surface goes through the one labelled field component", () => {
   for (const file of OWNED) {
     const source = code(file);
@@ -252,17 +270,20 @@ test("the workspace chooser renders both workspaces explicitly", () => {
   assert.match(router, /status: "Access denied"/);
 });
 
-test("the dashboard keeps its certified failure mapping and site filter", () => {
+test("the dashboard keeps failure mapping and never denies an entire workspace for no sites", () => {
   const page = code("app/dashboard/page.tsx");
   assert.match(page, /reason === "unauthenticated"\) redirect\("\/login"\)/);
   assert.match(page, /reason === "forbidden"\) redirect\("\/no-access"\)/);
   assert.equal(page.includes('reason === "unavailable"'), false);
-  assert.match(page, /redirect\("\/no-sites"\)/);
+  assert.doesNotMatch(page, /redirect\("\/no-sites"\)/);
+  assert.match(page, /resolveStaffOrganization\(/);
   assert.match(page, /redirect\("\/select-organization"\)/);
   assert.match(page, /Dashboard is temporarily unavailable/);
   // The empty-owner copy is asserted in staff-shell.test.mjs; here we only check
   // the page renders it from the view model rather than re-inventing it.
   assert.match(page, /sites\.summary/);
+  assert.match(page, /view\.workspace\.mode/);
+  assert.match(page, /view\.workspace\.description/);
 });
 
 test("the recovery screens keep their certified outage wording and stay apart", () => {
@@ -274,6 +295,9 @@ test("the recovery screens keep their certified outage wording and stay apart", 
   const noSites = code("app/no-sites/page.tsx");
   assert.match(noSites, /Site check is temporarily unavailable/);
   assert.match(noSites, /noSitesState\(\)/);
+  assert.match(noSites, /resolveStaffOrganization\(/);
+  assert.match(noSites, /isGenuinelyUnassignedActiveManager\(/);
+  assert.match(noSites, /redirect\(organizationHref\(organization\.id\)\)/);
 
   const picker = code("app/select-organization/page.tsx");
   assert.match(picker, /Organizations are temporarily unavailable/);
@@ -284,6 +308,12 @@ test("multi-organization navigation stays discoverable from the dashboard", () =
   const page = code("app/dashboard/page.tsx");
   assert.match(page, /view\.organizationCount > 1/);
   assert.match(page, /href="\/select-organization"/);
+  for (const feature of ["members", "plans", "memberships"]) {
+    assert.match(
+      page,
+      new RegExp(`href=\\{\x60/dashboard/${feature}\\?organization=\\$\\{encodeURIComponent\\(organization\\.id\\)\\}\\x60\\}`),
+    );
+  }
   // Platform administration is offered only when the canonical context says the
   // account has it; the Admin layout re-authorizes independently.
   assert.match(page, /view\.platformAdmin \?/);

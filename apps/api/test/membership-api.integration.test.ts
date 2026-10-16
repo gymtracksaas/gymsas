@@ -3,7 +3,7 @@ import { Test } from '@nestjs/testing';
 import { sql } from 'drizzle-orm';
 import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
-import { DatabaseService } from '../src/database/database.service.js';
+import { DatabaseService, type DatabaseTransaction } from '../src/database/database.service.js';
 import { MembershipsController } from '../src/memberships/memberships.controller.js';
 import { MembershipsReadService } from '../src/memberships/memberships-read.service.js';
 import { MembershipsWriteService } from '../src/memberships/memberships-write.service.js';
@@ -189,6 +189,70 @@ afterAll(async () => {
 });
 
 describe('Membership HTTP API through restricted PostgreSQL role', () => {
+  it('uses a fixed number of selects for expanded pages regardless of their size', async () => {
+    const original = database.withIdentity.bind(database);
+    const counts: number[] = [];
+    const identity = vi.spyOn(database, 'withIdentity').mockImplementation(
+      async <T>(authUserId: string, work: (tx: DatabaseTransaction) => Promise<T>): Promise<T> =>
+        original(authUserId, async (tx) => {
+          const select = vi.spyOn(tx, 'select');
+          try { return await work(tx); }
+          finally { counts.push(select.mock.calls.length); select.mockRestore(); }
+        }),
+    );
+    try {
+      const small = await api('manager').get('/memberships?include=relations&limit=1').expect(200);
+      const large = await api('manager').get('/memberships?include=relations&limit=100').expect(200);
+      expect(small.body.items).toHaveLength(1);
+      expect(large.body.items.length).toBeGreaterThan(1);
+      // Three live scope reads plus one joined membership page, never per-row reads.
+      expect(counts).toEqual([4, 4]);
+    } finally { identity.mockRestore(); }
+  });
+
+  it('expands minimal authorized names while preserving default responses', async () => {
+    const expanded = await api().get(`/memberships?include=relations&memberId=${id(50)}&limit=1`).expect(200);
+    expect(expanded.body.hasMore).toBe(true);
+    expect(expanded.body.items).toHaveLength(1);
+    expect(expanded.body.items[0].member).toEqual({ id: id(50), firstName: 'Atlas', lastName: 'One' });
+    expect(expanded.body.items[0].plan).toEqual({ id: id(60), name: 'Atlas Monthly' });
+    const plain = await api().get('/memberships?limit=1').expect(200);
+    expect(plain.body.items[0]).not.toHaveProperty('member');
+    expect(plain.body.items[0]).not.toHaveProperty('plan');
+  });
+
+  it('keeps expanded names within selected tenant and assigned sites', async () => {
+    const manager = await api('manager').get('/memberships?include=relations').expect(200);
+    expect(manager.body.items.length).toBeGreaterThan(0);
+    for (const item of manager.body.items) {
+      expect(item.siteId).toBe(atlasOne);
+      expect(item.member).toEqual({ id: id(50), firstName: 'Atlas', lastName: 'One' });
+    }
+    const rifResult = await api('dualManager', rif).get('/memberships?include=relations').expect(200);
+    expect(rifResult.body.items).toHaveLength(1);
+    expect(rifResult.body.items[0].member).toEqual({ id: id(52), firstName: 'Rif', lastName: 'Only' });
+    expect(rifResult.body.items[0].plan).toEqual({ id: id(61), name: 'Rif Monthly' });
+    await api().get(`/memberships?include=relations&memberId=${id(52)}`).expect(404);
+    await api('manager').get(`/memberships?include=relations&memberId=${id(51)}`).expect(404);
+    await api('revokedManager').get('/memberships?include=relations').expect(403);
+    const empty = await api('zeroSiteManager').get('/memberships?include=relations').expect(200);
+    expect(empty.body.items).toEqual([]);
+  });
+
+  it('retains authorized historical names for suspended organizations', async () => {
+    const response = await api('suspendedOwner', suspendedOrg).get('/memberships?include=relations').expect(200);
+    expect(response.body.items).toHaveLength(1);
+    expect(response.body.items[0].member).toEqual({ id: id(53), firstName: 'Suspended', lastName: 'Member' });
+    expect(response.body.items[0].plan).toEqual({ id: id(62), name: 'Suspended Monthly' });
+  });
+
+  it.each(['include=all', 'include=', 'include=relations&include=relations'])(
+    'rejects invalid expansion query %s', async (query) => {
+      const response = await api().get(`/memberships?${query}`).expect(400);
+      expect(response.body).toEqual(validationErrorBody);
+    },
+  );
+
   it('uses the restricted gymtrack_runtime database role', async () => {
     const roles = await database.db.execute(
       sql.raw('SELECT current_user, session_user'),

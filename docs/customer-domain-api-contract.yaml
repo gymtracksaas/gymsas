@@ -227,6 +227,12 @@ paths:
       - $ref: "#/components/parameters/Organization"
     get:
       operationId: listMemberships
+      description: >-
+        include=relations adds minimal authorized member and plan summaries to
+        each item. All reads include site-date validity; status remains the
+        recorded value. effectiveStatus filters validity before pagination,
+        independently of the existing recorded-status filter.
+        Unreadable related records are null; pagination still counts memberships.
       parameters:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
@@ -234,6 +240,13 @@ paths:
         - name: memberId
           in: query
           schema: { $ref: "#/components/schemas/Uuid" }
+        - name: include
+          in: query
+          schema: { type: string, enum: [relations] }
+        - name: effectiveStatus
+          in: query
+          description: Current validity in each site's timezone; never a payment state
+          schema: { $ref: "#/components/schemas/EffectiveMembershipStatus" }
         - name: status
           in: query
           schema: { $ref: "#/components/schemas/MembershipStatus" }
@@ -243,7 +256,10 @@ paths:
           headers: *cache
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/MembershipPage" }
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/MembershipPage"
+                  - $ref: "#/components/schemas/MembershipRelationsPage"
         "400": *bad
         "401": *unauth
         "403": *forbidden
@@ -289,11 +305,11 @@ paths:
       operationId: getMembership
       responses:
         "200":
-          description: Scoped membership
+          description: Scoped membership with current site-date validity
           headers: *cache
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Membership" }
+              schema: { $ref: "#/components/schemas/MembershipRead" }
         "400": *bad
         "401": *unauth
         "403": *forbidden
@@ -611,7 +627,7 @@ components:
           createdAt,
           updatedAt,
         ]
-      properties:
+      properties: &membershipProperties
         siteId: { $ref: "#/components/schemas/Uuid" }
         memberId: { $ref: "#/components/schemas/Uuid" }
         planId: { $ref: "#/components/schemas/Uuid" }
@@ -622,6 +638,62 @@ components:
         organizationId: { $ref: "#/components/schemas/Uuid" }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    EffectiveMembershipStatus:
+      type: string
+      enum: [scheduled, active, expired, cancelled, suspended]
+    MembershipValidity:
+      type: object
+      additionalProperties: false
+      required: [status, localDate, timezone, evaluatedAt]
+      description: >-
+        Evaluated at one server instant using the current site timezone.
+        Non-active recorded statuses take precedence. Active records are
+        scheduled before startDate, expired after endDate, and active on both
+        boundary dates. Reads never update stored status or history.
+      properties:
+        status: { $ref: "#/components/schemas/EffectiveMembershipStatus" }
+        localDate: { $ref: "#/components/schemas/Date" }
+        timezone: { type: string, description: Named site timezone }
+        evaluatedAt: { type: string, format: date-time }
+    MembershipRead:
+      type: object
+      additionalProperties: false
+      required: [id, organizationId, siteId, memberId, planId, startDate, endDate, status, createdAt, updatedAt, validity]
+      properties: &membershipReadProperties
+        <<: *membershipProperties
+        validity: { $ref: "#/components/schemas/MembershipValidity" }
+    MembershipWithRelations:
+      type: object
+      additionalProperties: false
+      required: [id, organizationId, siteId, memberId, planId, startDate, endDate, status, createdAt, updatedAt, validity, member, plan]
+      properties:
+        <<: *membershipReadProperties
+        member:
+          type: [object, "null"]
+          additionalProperties: false
+          required: [id, firstName, lastName]
+          properties:
+            id: { $ref: "#/components/schemas/Uuid" }
+            firstName: { type: string }
+            lastName: { type: string }
+        plan:
+          type: [object, "null"]
+          additionalProperties: false
+          required: [id, name]
+          properties:
+            id: { $ref: "#/components/schemas/Uuid" }
+            name: { type: string }
+    MembershipRelationsPage:
+      type: object
+      additionalProperties: false
+      required: [items, limit, offset, hasMore]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/MembershipWithRelations" }
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        offset: { type: integer, minimum: 0, maximum: 100000 }
+        hasMore: { $ref: "#/components/schemas/HasMore" }
     HasMore:
       type: boolean
       description: >-
@@ -656,7 +728,7 @@ components:
       required: [items, limit, offset, hasMore]
       properties:
         items:
-          { type: array, items: { $ref: "#/components/schemas/Membership" } }
+          { type: array, items: { $ref: "#/components/schemas/MembershipRead" } }
         limit: { type: integer, minimum: 1, maximum: 100 }
         offset: { type: integer, minimum: 0, maximum: 100000 }
         hasMore: { $ref: "#/components/schemas/HasMore" }

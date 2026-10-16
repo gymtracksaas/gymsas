@@ -24,10 +24,12 @@ export type Membership = Omit<
   | 'intervalMonths'
   | 'calendarRuleId'
 > &
-  PublicTimestamps & {
-    memberId: string;
-    planId: string;
-  };
+  PublicTimestamps & { memberId: string; planId: string };
+
+export type MembershipWithRelations = Membership & {
+  member: { id: string; firstName: string; lastName: string } | null;
+  plan: { id: string; name: string } | null;
+};
 /**
  * Frozen list envelope for GET /members, GET /membership-plans and
  * GET /memberships. There is deliberately no `total`: GYM-39 requires `hasMore`
@@ -42,22 +44,20 @@ export type Page<T> = {
   hasMore: boolean;
 };
 
-export function toMember(row: typeof customers.$inferSelect): Member {
+function withPublicTimestamps<T extends { createdAt: Date; updatedAt: Date }>(
+  row: T,
+): Omit<T, keyof PublicTimestamps> & PublicTimestamps {
+  const { createdAt, updatedAt, ...fields } = row;
   return {
-    ...row,
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
+    ...fields,
+    createdAt: createdAt.toISOString(),
+    updatedAt: updatedAt.toISOString(),
   };
 }
-export function toMembershipPlan(
-  row: typeof membershipPlans.$inferSelect,
-): MembershipPlan {
-  const { calendarRuleId: _calendarRuleId, ...rest } = row;
-  return {
-    ...rest,
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
-  };
+export const toMember = withPublicTimestamps<typeof customers.$inferSelect>;
+export function toMembershipPlan(row: typeof membershipPlans.$inferSelect): MembershipPlan {
+  const { calendarRuleId: _calendarRuleId, ...fields } = row;
+  return withPublicTimestamps(fields);
 }
 export function toMembership(row: typeof memberships.$inferSelect): Membership {
   const {

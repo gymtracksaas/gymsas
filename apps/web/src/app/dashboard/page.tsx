@@ -9,13 +9,14 @@ import { SectionNote, StatusPill } from "@/components/status";
 import { getMeContext } from "@/lib/api/me-context";
 import { APP_EYEBROW, serviceProblemState } from "@/lib/ui/presentation";
 import { DASHBOARD_EYEBROW, dashboardViewFor } from "@/lib/ui/staff-shell";
+import { resolveStaffOrganization } from "@/lib/ui/staff-workspace-routing";
 
 /**
  * Owner / manager application shell (Wave 1).
  *
  * Server component; the `?organization=` query value is never trusted on
  * its own — it is validated against the request-scoped `/v1/me/context`
- * result on every request. No analytics, memberships, or payments here.
+ * result on every request. Membership and plan tools live in their own routes.
  *
  * Presentation only: every failure mapping, redirect and site filter below is
  * unchanged from the certified GYM-31 shell. What this page now adds is a
@@ -58,32 +59,28 @@ export default async function DashboardPage({
     );
   }
 
-  const organizations = result.context.organizations;
-  if (organizations.length === 0) redirect("/no-access");
-
-  let organization = organizations.length === 1 ? organizations[0] : null;
-  if (organizations.length > 1) {
-    const params = await searchParams;
-    const requested = Array.isArray(params.organization)
-      ? params.organization[0]
-      : params.organization;
-    organization = organizations.find((org) => org.id === requested) ?? null;
-    if (!organization) redirect("/select-organization");
+  const selection = resolveStaffOrganization(
+    result.context.organizations,
+    (await searchParams).organization,
+  );
+  if (selection.kind === "no-membership") redirect("/no-access");
+  if (selection.kind === "choose") redirect("/select-organization");
+  if (selection.kind === "invalid") {
+    // A single organization can recover to its implicit, verified selection.
+    // Multiple organizations must be explicitly selected at the chooser.
+    if (result.context.organizations.length > 1) redirect("/select-organization");
+    redirect("/dashboard");
   }
+  const organization = selection.organization;
 
-  if (!organization) redirect("/select-organization");
-
-  const activeSites = organization.sites.filter((site) => site.isActive);
-  // Managers act only through active site assignments; owners keep the
-  // shell even with no sites yet.
-  if (organization.role === "manager" && activeSites.length === 0) {
-    redirect("/no-sites");
-  }
+  // Never redirect the whole workspace for an empty operational site list.
+  // Its meaning depends on the selected organization's lifecycle and role;
+  // shared staff-shell presentation describes the correct state.
 
   const view = dashboardViewFor({
     organization,
     signedInEmail: result.context.user.email,
-    organizationCount: organizations.length,
+    organizationCount: result.context.organizations.length,
     platformAdmin: result.context.platformAdmin,
   });
   const sites = view.sites;
@@ -110,6 +107,18 @@ export default async function DashboardPage({
             aria-label="Workspace actions"
             className="flex flex-col gap-3 sm:max-w-[15rem] sm:items-stretch"
           >
+            <Link
+              className={SECONDARY_ACTION_CLASS}
+              href={`/dashboard/members?organization=${encodeURIComponent(organization.id)}`}
+            >
+              Members
+            </Link>
+            <Link
+              className={SECONDARY_ACTION_CLASS}
+              href={`/dashboard/plans?organization=${encodeURIComponent(organization.id)}`}
+            >
+              Plans
+            </Link>
             {view.organizationCount > 1 ? (
               <Link
                 className={SECONDARY_ACTION_CLASS}
@@ -118,6 +127,12 @@ export default async function DashboardPage({
                 Switch organization ({view.organizationCount})
               </Link>
             ) : null}
+            <Link
+              className={SECONDARY_ACTION_CLASS}
+              href={`/dashboard/memberships?organization=${encodeURIComponent(organization.id)}`}
+            >
+              Memberships
+            </Link>
             {view.platformAdmin ? (
               <Link className={SECONDARY_ACTION_CLASS} href="/admin">
                 Platform administration
@@ -127,6 +142,20 @@ export default async function DashboardPage({
             <LogoutForm />
           </nav>
         </header>
+
+        {view.workspace.mode !== "operational" ? (
+          <section
+            aria-labelledby="workspace-state-heading"
+            className="rounded-2xl border border-slate-700 bg-slate-900 px-4 py-4 sm:px-5"
+          >
+            <h2 className="text-lg font-semibold" id="workspace-state-heading">
+              {view.workspace.title}
+            </h2>
+            <p className="mt-2 leading-relaxed text-slate-300">
+              {view.workspace.description}
+            </p>
+          </section>
+        ) : null}
 
         <section aria-labelledby="sites-heading">
           <h2 className="text-lg font-semibold tracking-tight" id="sites-heading">
@@ -150,7 +179,7 @@ export default async function DashboardPage({
                   >
                     <span className="block break-words font-medium text-white">{site.name}</span>
                     <span className="mt-1 block text-xs uppercase tracking-wide text-slate-400">
-                      {sites.siteCaption}
+                      {sites.siteCaption} · {site.timezone}
                     </span>
                   </li>
                 ))}

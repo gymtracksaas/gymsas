@@ -5,6 +5,7 @@ import {
 import { bodyRecord, required, validatedFields } from './body.js';
 import * as scalar from './scalars.js';
 import { pagination, queryRecord } from './query.js';
+import { effectiveMembershipStatuses } from '../contracts/membership-validity.js';
 
 const memberFields = {
   firstName: scalar.memberName,
@@ -149,9 +150,7 @@ export function planQuery(value: unknown) {
     ...(isActive === undefined ? {} : { isActive }),
   };
 }
-// GYM-43 allows exactly limit, offset, siteId, memberId and status. planId is
-// deliberately not a list filter, so unknown-key rejection turns it into 400.
-// It remains valid in the resource, POST body and PATCH body.
+// Relations are an opt-in read projection. Mutation contracts stay separate.
 export function membershipQuery(value: unknown) {
   const query = queryRecord(value, [
     'limit',
@@ -159,9 +158,17 @@ export function membershipQuery(value: unknown) {
     'siteId',
     'memberId',
     'status',
+    'include',
+    'effectiveStatus',
   ]);
   return {
     ...pagination(query),
+    ...(query.include === undefined
+      ? {}
+      : { include: scalar.enumValue(['relations'] as const)(query.include) }),
+    ...(query.effectiveStatus === undefined
+      ? {}
+      : { effectiveStatus: scalar.enumValue(effectiveMembershipStatuses)(query.effectiveStatus) }),
     ...(query.siteId === undefined
       ? {}
       : { siteId: scalar.uuid(query.siteId) }),

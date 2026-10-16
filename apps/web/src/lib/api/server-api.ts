@@ -58,6 +58,8 @@ export type GymtrackApiFailureKind =
   | "unauthenticated"
   /** The runtime is missing `NEXT_PUBLIC_API_URL`. */
   | "unconfigured"
+  /** Locally rejected request input before dispatch. */
+  | "validation"
   /** Network failure, 5xx, any other non-OK status, or a malformed payload. */
   | "unavailable";
 
@@ -106,6 +108,7 @@ export function toGymtrackApiError(error: unknown): GymtrackApiError {
 export interface GymtrackApiAuth {
   user: { id: string; email: string | null } | null;
   accessToken: string | null;
+  failure?: "unavailable";
 }
 
 export type GymtrackApiAuthResolver = () => Promise<GymtrackApiAuth>;
@@ -115,6 +118,8 @@ export interface GymtrackApiRequestInit {
   method?: string;
   /** JSON request body. Callers must never place secrets in a URL instead. */
   body?: unknown;
+  /** Validated customer organization selection; never caller-controlled headers. */
+  organizationId?: string;
   /** Defaults to the global `fetch`. */
   fetcher?: GymtrackApiFetcher;
   /** Defaults to `getRequestAuth()` (request-scoped verified Supabase session). */
@@ -157,6 +162,15 @@ export function buildApiHeaders(
 
 /** Backend codes are SCREAMING_SNAKE_CASE; anything else is dropped. */
 const SAFE_CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function requiresOrganization(path: string): boolean {
+  const pathname = path.split(/[?#]/, 1)[0] ?? path;
+  const normalized = pathname.startsWith("/") ? pathname : `/${pathname}`;
+  return ["/members", "/membership-plans", "/memberships"].some(
+    (prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`),
+  );
+}
 
 /**
  * Keep an upstream application error code only when it is a short, uppercase
@@ -220,6 +234,12 @@ async function performGymtrackApiRequest<T>(
 
   const resolveAuth = init.resolveAuth ?? defaultResolveAuth;
   const auth = await resolveAuth();
+  if (auth.failure === "unavailable") {
+    throw new GymtrackApiError("unavailable", "Gymtrack authentication is unavailable.", {
+      status: NO_RESPONSE_STATUS,
+      code: NETWORK_FAILURE_CODE,
+    });
+  }
   if (!auth.user || !auth.accessToken) {
     throw new GymtrackApiError(
       "unauthenticated",
@@ -229,14 +249,39 @@ async function performGymtrackApiRequest<T>(
   }
 
   const headers = buildApiHeaders(auth.accessToken, resolveBypassSecret());
+  if (requiresOrganization(path) && init.organizationId === undefined) {
+    throw new GymtrackApiError("validation", "Gymtrack organization selection is required.", {
+      status: 400,
+      code: "ORGANIZATION_SELECTION_REQUIRED",
+    });
+  }
+  if (init.organizationId !== undefined) {
+    if (!UUID_PATTERN.test(init.organizationId)) {
+      throw new GymtrackApiError("validation", "Gymtrack organization selection is invalid.", {
+        status: 400,
+        code: "INVALID_ORGANIZATION_ID",
+      });
+    }
+    headers["x-organization-id"] = init.organizationId.toLowerCase();
+  }
   const requestInit: RequestInit = {
     method: init.method ?? "GET",
     headers,
     cache: "no-store",
+    signal: AbortSignal.timeout(10_000),
   };
   if (init.body !== undefined) {
     headers["content-type"] = "application/json";
-    requestInit.body = JSON.stringify(init.body);
+    try {
+      const body = JSON.stringify(init.body);
+      if (body === undefined) throw new Error("Request body is not JSON serializable.");
+      requestInit.body = body;
+    } catch {
+      throw new GymtrackApiError("validation", "Gymtrack request body is invalid.", {
+        status: 400,
+        code: "REQUEST_SERIALIZATION_FAILED",
+      });
+    }
   }
 
   const fetcher: GymtrackApiFetcher = init.fetcher ?? fetch;

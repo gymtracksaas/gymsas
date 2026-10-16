@@ -165,6 +165,25 @@ test("no verified session is a typed unauthenticated outcome and skips the reque
   });
 });
 
+test("customer resource transport requires a valid organization even with query parameters", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    let called = false;
+    for (const init of [{}, { organizationId: "bad-id" }]) {
+      const result = await tryRequestGymtrackApi("/members?limit=25", {
+        resolveAuth: authenticated,
+        fetcher: async () => {
+          called = true;
+          return Response.json({ items: [] });
+        },
+        ...init,
+      });
+      assert.equal(result.ok, false);
+      if (!result.ok) assert.equal(result.error.kind, "validation");
+    }
+    assert.equal(called, false);
+  });
+});
+
 test("an upstream 401 stays unauthenticated and preserves the status", async () => {
   await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
     const result = await tryRequestGymtrackApi("/v1/me/context", {

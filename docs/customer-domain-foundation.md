@@ -2,11 +2,13 @@
 
 The [OpenAPI contract](customer-domain-api-contract.yaml) freezes the Members,
 Membership Plans and Memberships APIs for GYM-40 through GYM-43 and GYM-38.
-GYM-39 supplied the shared foundation; the Member (`src/members`) and Membership
-Plan (`src/membership-plans`) operations are implemented and wired into
-`app.module.ts`. The Membership API is **not** implemented — there is no
-`src/memberships` module, controller or service in the tree — so the frozen
-`/memberships` operations are contract, not implementation proof.
+GYM-39 supplied the shared foundation. The Member (`src/members`), Membership
+Plan (`src/membership-plans`), and Membership (`src/memberships`) API modules,
+controllers/services are now implemented and wired into `app.module.ts` on the
+reviewed `develop` baseline for GYM-59 (`02ce38bfc885f32e5f8e72e4c3f072d10f7e8ead`,
+8 October 2026). This document originated as GYM-39 foundation evidence;
+its historical verification section below is not current release or hosted
+acceptance evidence. The customer-domain web CRUD screens are separate work.
 
 ## Database and public mapping
 
@@ -31,7 +33,15 @@ Query keys are exact and anything else is 400:
 
 - `GET /members` allows `limit`, `offset`, `q`, `siteId`, `status`.
 - `GET /membership-plans` allows `limit`, `offset`, `q`, `isActive`.
-- `GET /memberships` allows `limit`, `offset`, `siteId`, `memberId`, `status`.
+- `GET /memberships` allows `limit`, `offset`, `siteId`, `memberId`, `status`,
+  `effectiveStatus`, and the optional `include=relations` projection (GYM-69). The projection adds
+  minimal authorized `member` and `plan` summaries through scoped left joins;
+  unreadable relations are null. Every read also includes `validity` (GYM-67),
+  calculated in the site's timezone. `status` filters stored values;
+  `effectiveStatus` filters current validity before pagination. Mutation resource
+  shapes stay unchanged. No per-row requests or unbounded relation loads are needed.
+
+See [membership validity](membership-validity.md) for date boundaries and tests.
 
 `planId` is deliberately **not** a membership list filter, because GYM-43 does
 not authorize one, so it is rejected as an unknown key. It remains valid in the
@@ -127,8 +137,8 @@ organizations. The integration suite demonstrates this and then shows
 
 Services must check scoped member/site/plan consistency before mutations: Member
 create and site-filtered Member list resolve the site inside the scoped
-organization, and the Membership service must resolve the member, site and plan
-the same way once it exists. For PATCH, preserve omitted fields and update
+organization, and the Membership service resolves the member, site and plan
+through the same scoped authorization contract. For PATCH, preserve omitted fields and update
 updatedAt on the server. The Membership service must also validate the merged
 membership dates using `mergedMembershipDates` after the scoped read.
 End dates are inclusive; equal start/end dates are valid. Null clears only the
