@@ -1,0 +1,43 @@
+# Agent task workflow
+
+## 1. Establish the outcome and current phase
+
+Read root/app guidance and `CONTEXT.md`, then the linked issue, acceptance criteria and blockers. Inspect git status, the target branch, affected code, tests and contracts. Resume an existing authorized branch without discarding unrelated edits. For new application work start from updated `develop`; config work belongs in the active GitHub config repo targeting `main`.
+
+State the user-visible outcome, affected boundaries and smallest useful verification. Resolve unknown behavior from code and official version-matched docs. Ask about an unresolved product decision only when it changes correctness; continue independent authorized work. Do not infer feature completeness from an existing table, route or page.
+
+| Surface or phase | What it means here | Why it matters |
+|---|---|---|
+| Product/domain | Organizations, staff/site access, members, plans and memberships; inspect current implementation/tests | Financial/calendar features and other journeys need their own implementation evidence; undecided behavior must not be invented |
+| Local implementation | Local Next.js and NestJS against shared DEV for real journeys | No local DB setup prerequisite, but DEV writes affect others |
+| Isolated validation | Unit/HTTP checks and disposable PostgreSQL acceptance | Repeatable permission/constraint testing without changing hosted data |
+| Shared DEV schema | Authorized owner applies versioned SQL and records receipt before integration | DEV may temporarily be ahead of `develop`; compatibility is required |
+| MR/integration | Current-source CI plus independent review; protected validation after merge | Source checks do not prove the eventual merged revision |
+| Deployment/acceptance | Actual deployed revision, environment and smoke evidence | Preview success and green CI do not prove a coordinated DEV release |
+
+## 2. Implement a small complete slice
+
+Trace the changed journey through UI, API, verified identity, database and config as applicable. Preserve the existing API transport, validators, transaction helpers and error contracts. Prefer explicit types and small domain functions; avoid speculative abstractions, broad formatting changes or dependency upgrades. Change callers and contracts together. Add behavior tests for meaningful logic or a regression, including denial cases when access changes.
+
+Before any SQL or business-table change, read [database security](database-security.md) and [migrations](../database-migrations.md). Claim migration ownership in the issue/MR, check pending DEV candidates, and classify risk. Risky SQL requires passing isolated CI for the exact SQL/catalog before authorized DEV apply. Follow the runbook for clean-commit apply, receipt, old-API compatibility and abandonment recovery; do not reconstruct migration commands from memory. A schema task does not implicitly authorize a hosted write.
+
+## 3. Verify the boundary that changed
+
+Use pinned toolchain declarations and frozen installs. Follow the [command matrix](testing-debugging.md#command-matrix): focused tests while iterating, affected app checks before handoff, and `pnpm check` for cross-app or delivery changes. Business-table access and SQL/auth/RLS changes need isolated real PostgreSQL acceptance, even without a migration. Browser evidence is required for changed critical web journeys. Docs-only changes need link, command and consistency checks rather than a full build.
+
+Record command, revision, environment, outcome and meaningful skips. A mocked HTTP test is not real database proof; a skipped PostgreSQL test is not a pass. Keep unrelated baseline failures separate. If access/tooling is unavailable, complete the safe work and report the exact missing evidence; do not weaken checks or claim success.
+
+## 4. Review and decide merge readiness
+
+Self-review the diff for acceptance criteria, unauthorized fields, tenant/site denial, secrets, compatibility, unrelated changes and stale docs. Open/update the MR description with outcome, scope, test evidence and remaining blockers. Use the repository MR template when available; its addition is proposed separately in MR !80. Use [Git/CI shipping](git-ci-shipping.md) as the canonical merge gate:
+
+- Both CircleCI jobs succeed for the final source SHA, with correct workflow/config and MR pipeline/ref association. Vercel-only success is insufficient.
+- An independent reviewer reviews that exact final SHA; every later push needs fresh CI and review. Self-review is not independent approval.
+- Applicable migration ownership, checksum/receipt, compatibility and DEV-ahead evidence is complete; unresolved acceptance or activation blockers keep the MR draft.
+- Merge conflicts and blocking discussions are resolved. Recheck the current head and gates immediately before any authorized merge.
+
+Ready for review, merge-ready and permission to merge are separate. Do not merge or release without task authorization. Post-merge protected validation and actual release/hosted acceptance follow [delivery](../simple-delivery.md); this documentation change does not enable CI-gated DEV releases.
+
+## 5. Handoff without losing state
+
+Report the branch/MR and exact commit, what changed and why, checks passed/failed/skipped, and the next concrete blocker or action. Distinguish code complete, CI passed, reviewed, merged, deployed and hosted acceptance passed. Preserve safe evidence in the MR/issue so another agent can resume; omit tokens, credentials and private fixture data.

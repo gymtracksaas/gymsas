@@ -1,0 +1,47 @@
+# Official documentation for agents
+
+## Resolve the installed version first
+
+Read the app manifests and lockfile; use `pnpm --filter web list next react --depth 0` and `pnpm --filter api list @nestjs/core @nestjs/common --depth 0` after installation when needed. Web and API have different TypeScript configurations. Latest online docs can describe APIs newer than the installed packages. Never upgrade a dependency merely to make an example compile.
+
+For Next.js, read only the relevant pages under `apps/web/node_modules/next/dist/docs/` first. Discover filenames with `rg --files apps/web/node_modules/next/dist/docs`; the bundled docs match the installed release. Preserve the framework-managed block in `apps/web/AGENTS.md`. For NestJS, check the official guide against installed package exports/types and existing implementation before introducing an API. The application uses custom validators, jose and Vitest; tutorial examples using different libraries are optional patterns, not installation instructions.
+
+## Next.js: direct official URLs
+
+| Topic | URL |
+|---|---|
+| App Router | https://nextjs.org/docs/app |
+| Agent documentation discovery | https://nextjs.org/docs/app/guides/ai-agents |
+| Plain-text index | https://nextjs.org/docs/llms.txt |
+| Server/client boundaries | https://nextjs.org/docs/app/getting-started/server-and-client-components |
+| Data fetching | https://nextjs.org/docs/app/getting-started/fetching-data |
+| Data security | https://nextjs.org/docs/app/guides/data-security |
+| Error states | https://nextjs.org/docs/app/getting-started/error-handling |
+
+Next.js documents plain Markdown by appending `.md` to documentation URLs, for example https://nextjs.org/docs/app/guides/ai-agents.md. If that representation is unavailable, use bundled docs or the canonical HTML page. Upstream raw source: https://raw.githubusercontent.com/vercel/next.js/canary/docs/01-app/02-guides/ai-agents.mdx. The `canary` source is moving and can describe unreleased behavior; it is not the installed-version contract. Do not load the full documentation corpus for a small task.
+
+## NestJS: direct official URLs
+
+| Topic | URL |
+|---|---|
+| Documentation home | https://docs.nestjs.com/ |
+| Module boundaries | https://docs.nestjs.com/modules |
+| Dependency injection/providers | https://docs.nestjs.com/providers |
+| Input validation | https://docs.nestjs.com/techniques/validation |
+| Authentication concepts | https://docs.nestjs.com/security/authentication |
+| Authorization concepts | https://docs.nestjs.com/security/authorization |
+| Exception handling | https://docs.nestjs.com/exception-filters |
+| Testing and provider overrides | https://docs.nestjs.com/fundamentals/testing |
+
+Use each page's **Copy markdown** or **Edit on GitHub** link for its current source. The validation page currently points to `content/application/validation.md`; raw source: https://raw.githubusercontent.com/nestjs/docs.nestjs.com/master/content/application/validation.md. The source branch moves; follow the page's edit link if paths change. Do not guess a NestJS `llms.txt` endpoint or a source path from the public URL.
+
+## Instructions and delivery
+
+- AGENTS.md format and nested guidance: https://agents.md/
+- CircleCI GitLab triggers: https://circleci.com/docs/guides/orchestrate/gitlab-trigger-options/
+- CircleCI caches: https://circleci.com/docs/guides/optimize/caching/
+- GitLab external status association: https://docs.gitlab.com/ci/ci_cd_for_external_repos/external_commit_statuses/
+- Repository workflow and merge evidence: [task workflow](task-workflow.md) and [Git/CI shipping](git-ci-shipping.md).
+- Shared DEV SQL procedure: [migration runbook](../database-migrations.md).
+
+The framework sources explain supported mechanics; local app guidance owns Gymtrack architecture and security constraints. Summarize the relevant conclusion in a change's evidence when framework behavior affects the implementation. Keep sources linked instead of copying large documentation excerpts into instructions.
