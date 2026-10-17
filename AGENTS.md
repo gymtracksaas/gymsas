@@ -34,6 +34,7 @@ Use [focused checks and prerequisites](docs/agents/testing-debugging.md#focused-
 | Schema, grants, RLS or connection behavior | [Security](docs/agents/database-security.md), [migrations](docs/database-migrations.md) |
 | Tests or debugging | [Testing matrix](docs/agents/testing-debugging.md) |
 | CI, review or release | [Git/CI shipping](docs/agents/git-ci-shipping.md), [delivery](docs/simple-delivery.md) |
+| Architecture, patterns or performance | [Design and optimization rules](docs/agents/architecture-and-design.md) |
 | Dependency/API behavior | [Stack ownership](docs/agents/dependencies-stack.md), [official references](docs/agents/official-documentation.md) |
 | Environment values | [Active GitHub config repo](https://github.com/trackgym101/-gymsas-config), target `main`; its [workflow](https://github.com/trackgym101/-gymsas-config/blob/main/docs/WORKFLOW.md) owns config delivery |
 
@@ -48,7 +49,7 @@ Use [focused checks and prerequisites](docs/agents/testing-debugging.md#focused-
 
 ## Keep changes and instructions reviewable
 
-Use clear domain names, typed boundaries and focused diffs. Explain new dependencies/architecture; do not introduce a framework, generic abstraction or broad cleanup for an unrelated feature. Match local import/format conventions rather than imposing another repository's style. Comments explain non-obvious constraints, not the code's steps.
+Use YAGNI, KISS and DRY with the [project-specific design rules](docs/agents/architecture-and-design.md#principles-applied-to-real-changes): solve accepted needs, keep flows explicit, and share stable business meaning rather than similar-looking fields. Use clear domain names, typed boundaries and focused diffs. Explain new dependencies/architecture; do not introduce a framework, generic abstraction or broad cleanup for an unrelated feature. Match local import/format conventions rather than imposing another repository's style. Comments explain non-obvious constraints, not the code's steps.
 
 Branch convention: `<type>/<ticket_number>-<description_with_underscores>`; example `docs/24-refresh_agent_guidance` for GYM-24. Link the real issue when one exists; never invent a ticket number. Config changes use their own repository/target.
 

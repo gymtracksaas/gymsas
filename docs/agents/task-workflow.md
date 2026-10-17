@@ -17,7 +17,7 @@ State the user-visible outcome, affected boundaries and smallest useful verifica
 
 ## 2. Implement a small complete slice
 
-Trace the changed journey through UI, API, verified identity, database and config as applicable. Preserve the existing API transport, validators, transaction helpers and error contracts. Prefer explicit types and small domain functions; avoid speculative abstractions, broad formatting changes or dependency upgrades. Change callers and contracts together. Add behavior tests for meaningful logic or a regression, including denial cases when access changes.
+Trace the changed journey through UI, API, verified identity, database and config as applicable. For architectural or performance work, follow [design and optimization rules](architecture-and-design.md) and name the current constraint, alternatives and observable target before implementing machinery. Preserve the existing API transport, validators, transaction helpers and error contracts. Prefer explicit types and small domain functions; avoid speculative abstractions, broad formatting changes or dependency upgrades. Change callers and contracts together. Add behavior tests for meaningful logic or a regression, including denial cases when access changes.
 
 Before calling a feature complete, record only the applicable coverage in the MR:
 

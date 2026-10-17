@@ -37,3 +37,5 @@ Use approved `apps/web/.env.local` for shared DEV and `NEXT_PUBLIC_API_URL=http:
 The web tests are `*.test.mjs` using Node's test runner and type stripping, not Vitest/Jest/Playwright. Pure modules use explicit `.ts` imports where required by Node; app aliases follow `tsconfig.json`. Use [focused checks](../../docs/agents/testing-debugging.md#focused-checks), then `pnpm check:web` for an app change. Do not edit `.next`/generated route types to fix source errors.
 
 For changed critical journeys, test a real browser with owned synthetic fixtures: direct navigation and refresh, relevant Owner/Manager/site states, stale responses and denied/error paths. Unit tests/builds alone are not browser or hosted acceptance. Report what remains unverified and follow the [task workflow](../../docs/agents/task-workflow.md) for CI/review.
+
+For module boundaries, new patterns or a performance task, use [architecture and design](../../docs/agents/architecture-and-design.md); record the actual constraint before adding abstractions or scaling infrastructure.

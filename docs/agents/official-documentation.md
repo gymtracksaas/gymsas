@@ -48,6 +48,8 @@ Use each page's **Copy markdown** or **Edit on GitHub** link for its current sou
 
 The framework sources explain supported mechanics; local app guidance owns Gymtrack architecture and security constraints. Summarize the relevant conclusion in a change's evidence when framework behavior affects the implementation. Keep sources linked instead of copying large documentation excerpts into instructions.
 
+For YAGNI/KISS/DRY, architectural patterns, scaling and measurement, use the [design guide and primary references](architecture-and-design.md#primary-references).
+
 ## Maintaining the agent instructions
 
 Use these sources to review instruction design, not as instructions to change Gymtrack's stack:
