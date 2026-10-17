@@ -1,128 +1,115 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 
-const pipeline = readFileSync(new URL('../../.gitlab-ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-const circle = readFileSync(new URL('../../.circleci/config.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+// Parse the actual configuration; do not duplicate its routing conditions in tests.
+function yaml(path) {
+  return JSON.parse(execFileSync('python3', ['-c',
+    'import json,sys,yaml; print(json.dumps(yaml.safe_load(sys.stdin.read())))',
+  ], { input: readFileSync(new URL(path, import.meta.url), 'utf8'), encoding: 'utf8' }));
+}
+const gitlab = yaml('../../.gitlab-ci.yml');
+const circle = yaml('../../.circleci/config.yml');
 
-test('GitLab creates no MR pipeline or runner work for app merge requests', () => {
-  const workflow = pipeline.slice(pipeline.indexOf('workflow:'), pipeline.indexOf('\ncheck_approval:'));
-  assert.match(workflow, /CI_PIPELINE_SOURCE == "merge_request_event"[\s\S]*?when: never/);
-  assert.match(workflow, /CI_COMMIT_BRANCH == "main"/);
-  assert.doesNotMatch(workflow, /CI_COMMIT_BRANCH == "develop"/);
-  assert.match(workflow, /- when: never/);
-  assert.equal((pipeline.match(/merge_request_event/g) ?? []).length, 1);
-
-  const approval = pipeline.slice(pipeline.indexOf('check_approval:'), pipeline.indexOf('\nvalidate_application:'));
-  assert.match(approval, /rules:\n\s+- when: never/);
-  assert.match(approval, /needs: \[validate_application, validate_database\]/);
-});
-
-test('GitLab native validators run on main only; develop is CircleCI-only', () => {
-  for (const name of ['validate_application', 'validate_database']) {
-    const start = pipeline.indexOf(`${name}:`);
-    const next = pipeline.indexOf('\n\n', start);
-    const job = pipeline.slice(start, next < 0 ? undefined : next);
-    assert.match(job, /CI_COMMIT_BRANCH == "main"/);
-    assert.doesNotMatch(job, /CI_COMMIT_BRANCH == "develop"/);
-    assert.doesNotMatch(job, /merge_request_event/);
+function evaluate(condition, values) {
+  if (typeof condition === 'boolean') return condition;
+  assert.equal(Object.keys(condition).length, 1);
+  const [operator, operands] = Object.entries(condition)[0];
+  const resolve = value => {
+    if (typeof value !== 'string' || !value.startsWith('<< ')) return value;
+    const key = value.slice(3, -3);
+    assert.ok(Object.hasOwn(values, key), `Missing fixture for ${key}`);
+    return values[key];
+  };
+  switch (operator) {
+    case 'equal': return resolve(operands[0]) === resolve(operands[1]);
+    case 'and': return operands.every(value => evaluate(value, values));
+    case 'or': return operands.some(value => evaluate(value, values));
+    case 'not': return !evaluate(operands, values);
+    default: throw new Error(`Unsupported workflow condition: ${operator}`);
   }
+}
 
-  const gitlabRunsValidation = (source, branch) =>
-    ['push', 'pipeline'].includes(source) && branch === 'main';
-  assert.equal(gitlabRunsValidation('push', 'develop'), false);
-  assert.equal(gitlabRunsValidation('push', 'main'), true);
-  assert.equal(gitlabRunsValidation('merge_request_event', 'develop'), false);
+test('native GitLab execution stays disabled for every event', () => {
+  assert.deepEqual(gitlab.workflow.rules, [{ when: 'never' }]);
+  const jobs = Object.entries(gitlab).filter(([name]) => name !== 'workflow');
+  assert.equal(jobs.length, 1, 'keep only the nonexecuting external CI marker');
+  for (const [, job] of jobs) assert.deepEqual(job.rules, [{ when: 'never' }]);
 });
 
-test('delivery jobs and credential separation remain configured', () => {
-  assert.match(pipeline, /migrate_dev:/);
-  assert.match(pipeline, /deliver_dev:/);
-  assert.match(pipeline, /prepare_prod:/);
-  assert.match(pipeline, /deliver_prod:/);
-  for (const name of ['migrate_dev', 'deliver_dev', 'prepare_prod', 'deliver_prod']) {
-    const start = pipeline.indexOf(`${name}:`);
-    const next = pipeline.indexOf('\n\n', start);
-    const job = pipeline.slice(start, next < 0 ? undefined : next);
-    assert.match(job, /rules:\n\s+- when: never/, `${name} must stay disabled during temporary cutover`);
-  }
-  const deliveryJobs = pipeline.slice(pipeline.indexOf('.delivery:'));
-  assert.doesNotMatch(deliveryJobs, /SONARQUBE/);
-});
-
-test('CircleCI caches only the pnpm store for untrusted branch validation', () => {
-  assert.match(circle, /pnpm config set store-dir \/tmp\/pnpm-store/);
-  assert.match(circle, /pnpm-v1-untrusted-\{\{ \.Branch \}\}-linux-\{\{ arch \}\}-node24\.18\.0-pnpm11\.15\.0-\{\{ checksum "package\.json" \}\}-\{\{ checksum "pnpm-lock\.yaml" \}\}/);
-  assert.equal((circle.match(/restore_cache:/g) ?? []).length, 2);
-  assert.equal((circle.match(/save_cache:/g) ?? []).length, 1);
-  const pilotWorkflow = circle.slice(circle.indexOf('pilot-validation:'), circle.indexOf('protected-branch-validation:'));
-  assert.match(pilotWorkflow, /application-validation:[\s\S]*?untrusted_cache: true/);
-  assert.match(pilotWorkflow, /database-validation:[\s\S]*?untrusted_cache: true/);
-  const protectedWorkflow = circle.slice(circle.indexOf('protected-branch-validation:'));
-  assert.doesNotMatch(protectedWorkflow, /untrusted_cache: true/);
-  assert.doesNotMatch(circle, /node_modules/);
-  assert.match(circle, /when:\n\s+condition: << parameters\.untrusted_cache >>\n\s+steps:\n\s+- restore_cache:/);
-  assert.match(circle, /when:\n\s+condition: << parameters\.untrusted_cache >>\n\s+steps:\n\s+- save_cache:/);
-});
-
-test('MR jobs contain no config decryption or production deployment credentials', () => {
-  const mrValidation = circle.slice(circle.indexOf('application-validation:'), circle.indexOf('workflows:'));
-  assert.doesNotMatch(mrValidation, /GITLAB_API_TOKEN|SOPS_AGE_KEY|VERCEL_TOKEN|PROD_|DATABASE_URL|MIGRATION_DATABASE_URL/);
-});
-
-test('CircleCI validates exact checkout, app and isolated database without credentials', () => {
-  assert.match(circle, /application-validation:/);
-  assert.match(circle, /database-validation:/);
-  assert.match(circle, /test "\$actual" = "\$CIRCLE_SHA1"/);
-  assert.match(circle, /pnpm install --frozen-lockfile/);
-  assert.match(circle, /pnpm check/);
-  assert.match(circle, /check-history\.mjs develop main/);
-  assert.match(circle, /postgres:17\.11-bookworm/);
-  assert.match(pipeline, /postgres:17\.11-bookworm/);
-  assert.match(circle, /scripts\/db\/test-isolated\.sh/);
-  assert.match(circle, /resource_class: small/);
-  assert.doesNotMatch(circle, /GITLAB_API_TOKEN|DATABASE_URL|MIGRATION_DATABASE_URL|SOPS_AGE_KEY|VERCEL_TOKEN|SUPABASE_SERVICE_ROLE_KEY/);
-});
-
-test('CircleCI database job installs checkout tools before checkout', () => {
-  const databaseJob = circle.slice(circle.indexOf('database-validation:'), circle.indexOf('\nworkflows:'));
-  assert.match(databaseJob, /resource_class: small\n\s+working_directory: \/workspace\/gymtrack\n\s+steps:/);
-  assert.match(databaseJob, /steps:\n\s+- run:\n\s+name: Install checkout tools\n\s+command: \|\n\s+set -eu\n\s+apt-get update -qq\n\s+apt-get install -y -qq git openssh-client ca-certificates\n\s+- checkout\n\s+- run:\n\s+name: Verify checkout revision/);
-});
-
-test('CircleCI routes branch pushes once and excludes tags', () => {
-  const workflowSource = circle.slice(circle.indexOf('workflows:'));
-  const pilotWorkflow = workflowSource.slice(workflowSource.indexOf('pilot-validation:'), workflowSource.indexOf('protected-branch-validation:'));
-  const protectedWorkflow = workflowSource.slice(workflowSource.indexOf('protected-branch-validation:'));
-
-  assert.match(pilotWorkflow, /equal: \[push, << pipeline\.trigger_parameters\.gitlab\.type >>\]/);
-  assert.match(pilotWorkflow, /equal: \['', << pipeline\.git\.tag >>\]/);
-  assert.match(pilotWorkflow, /- not:\n\s+or:\n\s+- equal: \[develop, << pipeline\.git\.branch >>\]/);
-  assert.match(pilotWorkflow, /- equal: \[main, << pipeline\.git\.branch >>\]/);
-  assert.match(pilotWorkflow, /- application-validation:\n\s+untrusted_cache: true/);
-  assert.match(pilotWorkflow, /- database-validation:\n\s+untrusted_cache: true/);
-  assert.match(protectedWorkflow, /equal: \[push, << pipeline\.trigger_parameters\.gitlab\.type >>\]/);
-  assert.match(protectedWorkflow, /equal: \['', << pipeline\.git\.tag >>\]/);
-  assert.match(protectedWorkflow, /- equal: \[develop, << pipeline\.git\.branch >>\]/);
-  assert.match(protectedWorkflow, /- equal: \[main, << pipeline\.git\.branch >>\]/);
-  assert.match(protectedWorkflow, /- application-validation\n\s+- database-validation/);
-  assert.doesNotMatch(protectedWorkflow, /untrusted_cache: true/);
-
-  const route = (eventType, branch, tag = '') => ({
-    pilot: eventType === 'push' && tag === '' && !['develop', 'main'].includes(branch),
-    protected: eventType === 'push' && tag === '' && ['develop', 'main'].includes(branch),
-  });
-  for (const [eventType, branch, tag, expected] of [
-    ['push', 'chore/45-developer_platform_readiness_and_quality_gates', '', { pilot: true, protected: false }],
-    ['push', 'feature/unrelated', '', { pilot: true, protected: false }],
-    ['push', 'develop', '', { pilot: false, protected: true }],
-    ['push', 'main', '', { pilot: false, protected: true }],
-    ['tag', '', 'v1.2.3', { pilot: false, protected: false }],
-    ['tag', 'develop', 'v1.2.3', { pilot: false, protected: false }],
-    ['push', 'develop', 'v1.2.3', { pilot: false, protected: false }],
+test('actual CircleCI conditions select one full workflow per supported event', () => {
+  for (const [event, branch, tag, expected] of [
+    ['push', 'feat/123-example', '', []],
+    ['merge_request', 'feat/123-example', '', ['merge-request-validation']],
+    ['merge_request', 'develop', '', ['merge-request-validation']],
+    ['merge_request', 'main', '', ['merge-request-validation']],
+    ['push', 'develop', '', ['protected-branch-validation']],
+    ['push', 'main', '', ['protected-branch-validation']],
+    ['tag_push', 'develop', 'v1', []],
+    ['push', 'develop', 'v1', []],
+    ['merge_request', 'feat/123-example', 'v1', []],
+    ['api', 'develop', '', []],
   ]) {
-    const selected = route(eventType, branch, tag);
-    assert.deepEqual(selected, expected, `${eventType} on ${branch}`);
-    assert.notEqual(selected.pilot && selected.protected, true, `${eventType} on ${branch} selected both workflows`);
+    const values = {
+      'pipeline.trigger_parameters.gitlab.type': event,
+      'pipeline.git.branch': branch,
+      'pipeline.git.tag': tag,
+    };
+    const selected = Object.entries(circle.workflows)
+      .filter(([, workflow]) => evaluate(workflow.when, values)).map(([name]) => name);
+    assert.deepEqual(selected, expected, `${event}: ${branch} ${tag}`);
   }
+});
+
+test('every selected workflow requires both jobs with the appropriate cache scope', () => {
+  for (const [name, workflow] of Object.entries(circle.workflows)) {
+    assert.deepEqual(workflow.jobs.map(job => Object.keys(job)[0]),
+      ['application-validation', 'database-validation']);
+    for (const job of workflow.jobs) {
+      const parameters = Object.values(job)[0];
+      assert.equal(parameters.cache_scope,
+        name === 'protected-branch-validation' ? 'protected' : 'untrusted');
+      assert.equal(parameters.context, undefined);
+    }
+  }
+});
+
+test('validation preserves exact checkout, frozen install, full app and database checks', () => {
+  for (const job of Object.values(circle.jobs)) {
+    assert.equal(job.resource_class, 'small');
+    const commands = job.steps.filter(step => step.run).map(step => step.run.command).join('\n');
+    assert.match(commands, /test "\$actual" = "\$CIRCLE_SHA1"/);
+    assert.match(commands, /pnpm install --frozen-lockfile/);
+    assert.doesNotMatch(JSON.stringify(job), /GITLAB_API_TOKEN|DATABASE_URL|MIGRATION_DATABASE_URL|SOPS_AGE_KEY|VERCEL_TOKEN|SUPABASE_SERVICE_ROLE_KEY/);
+  }
+  const app = circle.jobs['application-validation'];
+  const appCommands = app.steps.filter(step => step.run).map(step => step.run.command).join('\n');
+  assert.match(appCommands, /pnpm check/);
+  assert.match(appCommands, /check-history\.mjs develop main/);
+  const db = circle.jobs['database-validation'];
+  assert.equal(db.docker[0].image, 'postgres:17.11-bookworm');
+  assert.ok(db.steps.some(step => step.run?.command === './scripts/db/test-isolated.sh'));
+  assert.ok(db.steps.findIndex(step => step.run?.command.includes('git openssh-client')) < db.steps.indexOf('checkout'));
+});
+
+test('cache restores precede frozen installs and protected keys cannot fall back to untrusted keys', () => {
+  for (const job of Object.values(circle.jobs)) {
+    assert.deepEqual(job.parameters.cache_scope.enum, ['untrusted', 'protected']);
+    assert.equal(job.parameters.cache_scope.default, 'untrusted');
+    const restoreIndex = job.steps.findIndex(step => step.restore_cache);
+    const installIndex = job.steps.findIndex(step => step.run?.command === 'pnpm install --frozen-lockfile');
+    assert.ok(restoreIndex >= 0 && restoreIndex < installIndex);
+    const keys = job.steps[restoreIndex].restore_cache.keys;
+    assert.equal(keys.length, 1, 'no cross-scope fallback');
+    assert.match(keys[0], /<< parameters.cache_scope >>-\{\{ \.Branch \}\}/);
+    assert.match(keys[0], /checksum "pnpm-lock.yaml"/);
+    assert.match(keys[0], /\{\{ arch \}\}/);
+    for (const step of job.steps.filter(step => step.save_cache)) {
+      assert.ok(job.steps.indexOf(step) > installIndex);
+      assert.equal(step.save_cache.key, keys[0]);
+      assert.deepEqual(step.save_cache.paths, ['/tmp/pnpm-store']);
+    }
+  }
+  assert.equal(Object.values(circle.jobs).flatMap(job => job.steps).filter(step => step.save_cache).length, 1);
 });

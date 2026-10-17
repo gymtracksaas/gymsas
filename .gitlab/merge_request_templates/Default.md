@@ -1,0 +1,36 @@
+## Outcome
+
+<!-- Link the issue. Explain the user-visible result and affected surfaces. -->
+
+## Validation and review
+
+- Final source SHA:
+- CircleCI workflow/config revision and application/database job links:
+- GitLab current-head pipeline/ref association:
+- Independent reviewer and reviewed SHA (renew after any push):
+- Local checks and checks not run:
+
+## Database migration
+
+<!-- Write "No schema change" for API/web-only work. Otherwise complete these fields. Never paste credentials. -->
+
+- Migration owner and coordinating Linear issue:
+- Risk: routine compatible / risky (grants, RLS, destructive changes, data rewrite or potentially blocking DDL):
+- SQL reviewer and reviewed commit:
+- Ordered versions and registered checksums:
+- Risky change: successful isolated database CI link for the exact SQL/catalog candidate BEFORE applying:
+- Shared DEV status: not applied / applied, ahead of develop / merged and reconciled:
+- Other applied-but-unmerged candidate: none / blocker link (do not apply while blocked):
+- Applied commit and secret-free `migration-dev-receipt.json` evidence:
+- Restricted-runtime health + affected success/denial checks:
+- Existing deployed API compatibility result:
+- Applied → final MR → merged SHA/checksum mapping:
+- Forward correction or abandonment owner if this cannot merge promptly:
+
+## Delivery evidence
+
+<!-- CI success is not deployment proof. Use "Not deployed" when appropriate. -->
+
+- Target, deployed SHA and deployment URL:
+- Post-merge CI and hosted smoke result:
+- Remaining activation requirements or blockers:

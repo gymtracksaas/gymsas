@@ -1,11 +1,14 @@
 version: 2.1
 
+# Feature validation is driven by GitLab merge-request events. Keep the
+# protected push trigger as well; see docs/agents/circleci-cutover.md.
 jobs:
   application-validation:
     parameters:
-      untrusted_cache:
-        type: boolean
-        default: false
+      cache_scope:
+        type: enum
+        enum: [untrusted, protected]
+        default: untrusted
     docker:
       - image: node:24.18.0-bookworm
     resource_class: small
@@ -30,24 +33,18 @@ jobs:
             corepack prepare pnpm@11.15.0 --activate
             test "$(pnpm --version)" = "11.15.0"
             pnpm config set store-dir /tmp/pnpm-store
-      - when:
-          condition: << parameters.untrusted_cache >>
-          steps:
-            - restore_cache:
-                name: Restore untrusted MR pnpm store
-                keys:
-                  - pnpm-v1-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}
+      - restore_cache:
+          name: Restore pnpm store
+          keys:
+            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}
       - run:
           name: Install frozen application dependencies
           command: pnpm install --frozen-lockfile
-      - when:
-          condition: << parameters.untrusted_cache >>
-          steps:
-            - save_cache:
-                name: Save untrusted MR pnpm store
-                key: pnpm-v1-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}
-                paths:
-                  - /tmp/pnpm-store
+      - save_cache:
+          name: Save pnpm store
+          key: pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}
+          paths:
+            - /tmp/pnpm-store
       - run:
           name: Application, delivery and script validation
           command: pnpm check
@@ -64,9 +61,10 @@ jobs:
 
   database-validation:
     parameters:
-      untrusted_cache:
-        type: boolean
-        default: false
+      cache_scope:
+        type: enum
+        enum: [untrusted, protected]
+        default: untrusted
     docker:
       - image: postgres:17.11-bookworm
     resource_class: small
@@ -98,13 +96,10 @@ jobs:
             corepack prepare pnpm@11.15.0 --activate
             test "$(pnpm --version)" = "11.15.0"
             pnpm config set store-dir /tmp/pnpm-store
-      - when:
-          condition: << parameters.untrusted_cache >>
-          steps:
-            - restore_cache:
-                name: Restore untrusted MR pnpm store
-                keys:
-                  - pnpm-v1-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}
+      - restore_cache:
+          name: Restore pnpm store
+          keys:
+            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}
       - run:
           name: Install frozen application dependencies
           command: pnpm install --frozen-lockfile
@@ -113,20 +108,18 @@ jobs:
           command: ./scripts/db/test-isolated.sh
 
 workflows:
-  pilot-validation:
+  merge-request-validation:
     when:
       and:
-        - equal: [push, << pipeline.trigger_parameters.gitlab.type >>]
+        - equal: [merge_request, << pipeline.trigger_parameters.gitlab.type >>]
         - equal: ['', << pipeline.git.tag >>]
-        - not:
-            or:
-              - equal: [develop, << pipeline.git.branch >>]
-              - equal: [main, << pipeline.git.branch >>]
+        # A release MR may have develop as its source. It still uses the
+        # untrusted cache; only push events use protected validation.
     jobs:
       - application-validation:
-          untrusted_cache: true
+          cache_scope: untrusted
       - database-validation:
-          untrusted_cache: true
+          cache_scope: untrusted
 
   protected-branch-validation:
     when:
@@ -137,5 +130,7 @@ workflows:
             - equal: [develop, << pipeline.git.branch >>]
             - equal: [main, << pipeline.git.branch >>]
     jobs:
-      - application-validation
-      - database-validation
+      - application-validation:
+          cache_scope: protected
+      - database-validation:
+          cache_scope: protected
