@@ -13,6 +13,26 @@ Choose checks for the changed boundary. Run the repository's actual scripts, rec
 
 `pnpm check` covers web/API/delivery checks; `pnpm test:database` is separate. Mocks can check routing and response mapping but cannot establish database policy safety. CI's PostgreSQL instance is isolated, not hosted DEV/PROD proof. Use synthetic fixtures; never weaken an assertion or security grant to make a gate green. Keep a pre-existing failure distinct from a regression introduced by your diff. Add tests for a concrete bug, not a prose change that mirrors its own wording.
 
+## Focused checks
+
+Run these from the repository root while iterating; replace the example file with an existing file in the changed feature. Use the declared toolchain. These commands select existing runners/configs; they do not install a new test framework.
+
+| Boundary | Example |
+|---|---|
+| Web transport unit behavior | `node --experimental-strip-types --test apps/web/src/lib/api/server-api.test.mjs` |
+| API JWT unit behavior | `pnpm --filter api exec vitest run src/auth/supabase-jwt.spec.ts` |
+| API in-process HTTP | `pnpm --filter api exec vitest run --config vitest.config.e2e.ts test/app.e2e-spec.ts` |
+
+Check the actual filename before running a targeted command; an empty test selection is not a pass. The web runner is Node `--test`, API units/HTTP use Vitest, and isolated database tests use a third Vitest config behind the guarded `pnpm test:database` harness. Do not run an integration-test file against shared DEV or use mocks as its replacement.
+
+After behavior is verified, run the affected app's `check:web`/`check:api` or broader checks from the command matrix as applicable. Add regression coverage for observable behavior; avoid tests that merely search source text for your own implementation unless an existing architectural contract specifically requires that proof. For async behavior await the observable event/result rather than adding arbitrary sleeps. Final candidate CI still runs the required full jobs.
+
+## Command ownership and interpretation
+
+Root scripts in `package.json` are the command source of truth. There is no root `test`, `build` or `lint` script: choose the web/API script or workspace filter, not a guessed command. `pnpm test:delivery` tests scripts and safety contracts; it does not deploy anything. `pnpm check:contract` structurally checks only the customer-domain OpenAPI file. `pnpm db:plan` lists pending SQL under the migration procedure; it does not execute or prove that SQL. `pnpm db:apply:dev` is a separately authorized hosted write, never a test or setup shortcut.
+
+When changing a script, update its owning command reference and CI callers together, use the existing pinned toolchain, and document prerequisites/target. Do not add a convenience alias unless it removes a repeated real workflow problem; avoid a second orchestration layer around existing scripts.
+
 ## Command matrix
 
 | Command | Needs a server/database? | Data target and use |
