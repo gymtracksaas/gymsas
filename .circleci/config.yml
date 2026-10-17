@@ -1,7 +1,7 @@
 version: 2.1
 
-# Feature validation is driven by GitLab merge-request events. Keep the
-# protected push trigger as well; see docs/agents/circleci-cutover.md.
+# Validation uses GitLab branch pushes. MR-only trigger filtering is deferred;
+# preserve protected push coverage. See docs/agents/circleci-cutover.md.
 jobs:
   application-validation:
     parameters:
