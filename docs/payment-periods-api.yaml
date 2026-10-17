@@ -1,0 +1,174 @@
+openapi: 3.1.0
+info:
+  title: Gymtrack payment-period preparation
+  version: 0.1.0
+  description: |
+    Implemented period generation and financial reads for GYM-56.
+    Cash recording and reversal commands are not implemented in this candidate.
+    All responses use Cache-Control private, no-store. Money uses integer strings.
+    List dates select intersecting coverage, including for receipt lists.
+security: [{bearerAuth: []}]
+paths:
+  /membership-periods:
+    parameters: [{$ref: '#/components/parameters/Organization'}]
+    get:
+      operationId: listMembershipPeriods
+      parameters: &listParameters
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 25}}
+        - {in: query, name: offset, schema: {type: integer, minimum: 0, maximum: 100000, default: 0}}
+        - {in: query, name: siteId, schema: {type: string, format: uuid}}
+        - {in: query, name: memberId, schema: {type: string, format: uuid}}
+        - {in: query, name: membershipId, schema: {type: string, format: uuid}}
+        - {in: query, name: periodId, schema: {type: string, format: uuid}}
+        - {in: query, name: state, schema: {$ref: '#/components/schemas/State'}}
+        - {in: query, name: dateFrom, schema: {type: string, format: date}}
+        - {in: query, name: dateTo, schema: {type: string, format: date}}
+      responses:
+        '200':
+          description: Authorized periods, ordered by start date and ID descending.
+          headers: &cacheHeaders
+            Cache-Control: {schema: {type: string, const: 'private, no-store'}}
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Page'}
+                  - {properties: {items: {type: array, items: {$ref: '#/components/schemas/Period'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      operationId: createMembershipPeriod
+      parameters:
+        - {$ref: '#/components/parameters/RetryKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [membershipId, periodIndex]
+              properties:
+                membershipId: {type: string, format: uuid}
+                periodIndex: {type: integer, minimum: 0, maximum: 10000}
+                exemptReason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '201':
+          description: Created period or replay of the same actor/key/body; live scope rechecked.
+          headers: *cacheHeaders
+          content: {application/json: {schema: {$ref: '#/components/schemas/Period'}}}
+        default: {$ref: '#/components/responses/Error'}
+  /membership-periods/{id}:
+    parameters: &detailParameters
+      - {$ref: '#/components/parameters/Organization'}
+      - {$ref: '#/components/parameters/ResourceId'}
+    get:
+      operationId: getMembershipPeriod
+      responses:
+        '200':
+          description: Authorized period and current settlement state.
+          headers: *cacheHeaders
+          content: {application/json: {schema: {$ref: '#/components/schemas/Period'}}}
+        default: {$ref: '#/components/responses/Error'}
+  /payments:
+    parameters: [{$ref: '#/components/parameters/Organization'}]
+    get:
+      operationId: listPayments
+      parameters: *listParameters
+      responses:
+        '200':
+          description: Authorized receipts, ordered by recording time and ID descending.
+          headers: *cacheHeaders
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Page'}
+                  - {properties: {items: {type: array, items: {$ref: '#/components/schemas/Receipt'}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /payments/{id}:
+    parameters: *detailParameters
+    get:
+      operationId: getPayment
+      responses:
+        '200':
+          description: Immutable receipt and optional reversal; periodState describes its period now.
+          headers: *cacheHeaders
+          content: {application/json: {schema: {$ref: '#/components/schemas/Receipt'}}}
+        default: {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    Organization: {in: header, name: X-Organization-Id, required: true, schema: {type: string, format: uuid}}
+    ResourceId: {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+    RetryKey: {in: header, name: Idempotency-Key, required: true, schema: {type: string, pattern: '^[A-Za-z0-9_-]{16,200}$'}}
+  responses:
+    Error:
+      description: |
+        400 invalid input; 401 missing/invalid JWT; 403 no live staff rights;
+        404 absent or inaccessible resource; 409 inactive organization or business conflict;
+        503 transient database failure; 500 unexpected failure. Unknown/repeated queries rejected.
+      headers: *cacheHeaders
+      content: {application/json: {schema: {$ref: './customer-domain-api-contract.yaml#/components/schemas/Error'}}}
+  schemas:
+    State: {type: string, enum: [paid, unpaid, overdue, exempt, cancelled]}
+    MinorUnits: {type: string, pattern: '^(0|[1-9][0-9]{0,18})$'}
+    Page:
+      type: object
+      required: [items, limit, offset, hasMore]
+      properties:
+        items: {type: array}
+        limit: {type: integer}
+        offset: {type: integer}
+        hasMore: {type: boolean}
+    Period:
+      type: object
+      additionalProperties: false
+      required: [id, organizationId, siteId, memberId, membershipId, startsOn, endsOnExclusive, dueDate, priceMinor, status, exemptReason, createdAt, state, paymentId, timezone, localDate]
+      properties:
+        id: {type: string, format: uuid}
+        organizationId: {type: string, format: uuid}
+        siteId: {type: string, format: uuid}
+        memberId: {type: string, format: uuid}
+        membershipId: {type: string, format: uuid}
+        startsOn: {type: string, format: date}
+        endsOnExclusive: {type: string, format: date}
+        dueDate: {type: string, format: date}
+        priceMinor: {$ref: '#/components/schemas/MinorUnits'}
+        status: {type: string, enum: [expected, exempt, cancelled]}
+        exemptReason: {type: [string, 'null']}
+        createdAt: {type: string, format: date-time}
+        state: {$ref: '#/components/schemas/State'}
+        paymentId: {type: [string, 'null'], format: uuid}
+        timezone: {type: string}
+        localDate: {type: string, format: date}
+    Receipt:
+      type: object
+      additionalProperties: false
+      required: [id, organizationId, membershipPeriodId, amountMinor, currency, method, receivedAt, recordedAt, recordedByAuthUserId, collectedSiteId, backdateReason, siteId, memberId, membershipId, periodState, reversal]
+      properties:
+        id: {type: string, format: uuid}
+        organizationId: {type: string, format: uuid}
+        membershipPeriodId: {type: string, format: uuid}
+        amountMinor: {$ref: '#/components/schemas/MinorUnits'}
+        currency: {type: string, const: MAD}
+        method: {type: string, const: cash}
+        receivedAt: {type: string, format: date-time}
+        recordedAt: {type: string, format: date-time}
+        recordedByAuthUserId: {type: string, format: uuid}
+        collectedSiteId: {type: string, format: uuid}
+        backdateReason: {type: [string, 'null']}
+        siteId: {type: string, format: uuid}
+        memberId: {type: string, format: uuid}
+        membershipId: {type: string, format: uuid}
+        periodState: {$ref: '#/components/schemas/State'}
+        reversal:
+          type: [object, 'null']
+          required: [id, organizationId, paymentId, reversedByAuthUserId, reason, reversedAt]
+          properties:
+            id: {type: string, format: uuid}
+            organizationId: {type: string, format: uuid}
+            paymentId: {type: string, format: uuid}
+            reversedByAuthUserId: {type: string, format: uuid}
+            reason: {type: string}
+            reversedAt: {type: string, format: date-time}

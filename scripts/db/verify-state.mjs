@@ -8,7 +8,7 @@ import { verifyMigrationTarget } from './assert-target.mjs';
 
 const migrations = new URL('../../supabase/migrations/', import.meta.url);
 export const businessTables = ['organizations', 'site_assignments', 'sites', 'staff_memberships'];
-export const inspectedBusinessTables = ['customers', 'membership_plans', 'memberships', ...businessTables].sort((a, b) => a.localeCompare(b));
+export const inspectedBusinessTables = ['customers', 'membership_periods', 'membership_plans', 'memberships', 'payment_reversals', 'payments', 'period_settlements', ...businessTables].sort((a, b) => a.localeCompare(b));
 export const expectedPolicies = JSON.parse(readFileSync(new URL('./context-policies.json', import.meta.url), 'utf8'));
 export const expectedBusinessCatalog = JSON.parse(readFileSync(new URL('./business-catalog.json', import.meta.url), 'utf8'));
 // Operator-supplied authorized read-only DEV audit captured 2026-10-01.
@@ -411,7 +411,9 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
           FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid
           JOIN pg_namespace n ON n.oid=c.relnamespace
           JOIN pg_proc p ON p.oid=t.tgfoid
-          WHERE n.nspname='app' AND c.relname='staff_memberships' AND NOT t.tgisinternal
+          WHERE n.nspname IN ('app', 'private')
+          AND p.pronamespace = (SELECT oid FROM pg_namespace WHERE nspname='private')
+          AND NOT t.tgisinternal
           ORDER BY t.tgname`,
         policies: await tx`SELECT tablename, policyname, permissive, roles, cmd, qual, with_check
           FROM pg_policies WHERE schemaname='private' ORDER BY tablename, policyname`,
@@ -497,7 +499,14 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
           AND c.relkind IN ('S','v','m','f')
           UNION ALL SELECT p.proname, 'f' FROM pg_proc p
           JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='private'
-          AND NOT (p.proname = 'require_provisioning_owner_organization'
+          AND NOT (p.proname IN (
+            'require_provisioning_owner_organization',
+            'sync_membership_payment_snapshot',
+            'validate_period_settlement',
+            'apply_payment_reversal',
+            'reject_financial_history_mutation',
+            'validate_membership_period'
+          )
             AND pg_get_function_identity_arguments(p.oid) = ''
             AND p.prorettype = 'trigger'::regtype)`;
         const writePrivileges = tablePrivileges.replace('SELECT,', '');

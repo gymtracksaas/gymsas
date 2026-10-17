@@ -21,12 +21,41 @@ import {
   withCustomerWrite,
 } from '../customer-domain/scope/customer-scope.js';
 import { mergedMembershipDates } from '../customer-domain/validation/resources.js';
-import { DatabaseService } from '../database/database.service.js';
+import {
+  DatabaseService,
+  type DatabaseTransaction,
+} from '../database/database.service.js';
 import {
   customers,
   membershipPlans,
+  membershipPeriods,
   memberships,
 } from '../database/schema/index.js';
+
+async function assertAgreementCorrection(
+  tx: DatabaseTransaction,
+  organizationId: string,
+  membershipId: string,
+  current: { planId: string; startDate: string; endDate: string },
+  patch: PatchMembership,
+): Promise<void> {
+  const changesAgreement =
+    (patch.planId !== undefined && patch.planId !== current.planId) ||
+    (patch.startDate !== undefined && patch.startDate !== current.startDate) ||
+    (patch.endDate !== undefined && patch.endDate !== current.endDate);
+  if (!changesAgreement) return;
+  const [period] = await tx
+    .select({ id: membershipPeriods.id })
+    .from(membershipPeriods)
+    .where(
+      and(
+        eq(membershipPeriods.organizationId, organizationId),
+        eq(membershipPeriods.membershipId, membershipId),
+      ),
+    )
+    .limit(1);
+  if (period) throw new CustomerDomainError('BUSINESS_CONFLICT');
+}
 
 @Injectable()
 export class MembershipsWriteService {
@@ -191,19 +220,18 @@ export class MembershipsWriteService {
             throw new CustomerDomainError('INTERNAL_ERROR');
           }
 
-          if (
-            scope.role === 'manager' &&
-            !scope.siteIds.includes(siteId)
-          ) {
+          if (scope.role === 'manager' && !scope.siteIds.includes(siteId)) {
             throw new CustomerDomainError('NOT_FOUND');
           }
 
           const startDate = locked['start_date'];
           const endDate = locked['end_date'];
+          const planId = locked['membership_plan_id'];
 
           if (
             typeof startDate !== 'string' ||
-            typeof endDate !== 'string'
+            typeof endDate !== 'string' ||
+            typeof planId !== 'string'
           ) {
             throw new CustomerDomainError('INTERNAL_ERROR');
           }
@@ -238,6 +266,14 @@ export class MembershipsWriteService {
               throw new CustomerDomainError('BUSINESS_CONFLICT');
             }
           }
+
+          await assertAgreementCorrection(
+            tx,
+            scope.organizationId,
+            membershipId,
+            { planId, startDate, endDate },
+            patch,
+          );
 
           const [updated] = await tx
             .update(memberships)

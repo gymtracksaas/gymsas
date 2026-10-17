@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { createServer } from 'node:net';
-import { inspectCatalog, pg17CreatorFixture, registeredMigrationVersions } from './verify-state.mjs';
+import { inspectCatalog, latestRegisteredCatalog, pg17CreatorFixture, registeredMigrationVersions } from './verify-state.mjs';
 
 const binaries = process.env.GYMTRACK_CUSTOMER_TEST_PG_BIN;
 const enabled = Boolean(binaries);
@@ -76,7 +76,7 @@ const check = (name, fn) => test(name, { skip: !enabled }, fn);
 
 check('catalog records three protected tables, nine policies and restricted column grants', async () => {
   const snapshot = await sql.begin('read only', tx => inspectCatalog(tx, pg17CreatorFixture));
-  const expected = JSON.parse(readFileSync(`scripts/db/catalogs/${migration}.json`, 'utf8'));
+  const expected = latestRegisteredCatalog();
   for (const key of ['columns', 'constraints', 'indexes']) {
     assert.deepEqual(JSON.parse(JSON.stringify(snapshot.businessCatalog[key].filter(row => names.includes(row.name)))), expected.businessCatalog[key].filter(row => names.includes(row.name)));
   }

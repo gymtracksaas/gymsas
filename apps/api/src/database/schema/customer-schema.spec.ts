@@ -40,12 +40,13 @@ describe('canonical customer SQL mapping', () => {
         'price',
         'currency',
         'is_active',
+        'calendar_rule_id',
         'created_at',
         'updated_at',
       ],
       1,
       1,
-      4,
+      5,
     ],
     [
       memberships,
@@ -58,13 +59,17 @@ describe('canonical customer SQL mapping', () => {
         'membership_plan_id',
         'start_date',
         'end_date',
+        'price_minor',
+        'interval_months',
+        'calendar_rule_id',
+        'currency',
         'status',
         'created_at',
         'updated_at',
       ],
       4,
       3,
-      2,
+      6,
     ],
   ] as const)(
     'maps %s exactly',
@@ -134,8 +139,22 @@ describe('canonical customer SQL mapping', () => {
         price: '250.00',
         currency: 'MAD',
         isActive: true,
+        calendarRuleId: 'calendar_anniversary_v1',
       }).price,
     ).toBe('250.00');
+
+    const publicPlan = toMembershipPlan({
+      ...base,
+      name: 'P',
+      description: null,
+      durationMonths: 1,
+      price: '250.00',
+      currency: 'MAD',
+      isActive: true,
+      calendarRuleId: 'calendar_anniversary_v1',
+    });
+    expect(publicPlan).not.toHaveProperty('calendarRuleId');
+
     const publicMembership = toMembership({
       ...base,
       siteId: 'site',
@@ -143,6 +162,10 @@ describe('canonical customer SQL mapping', () => {
       membershipPlanId: 'plan',
       startDate: '2026-01-01',
       endDate: '2026-01-31',
+      priceMinor: 25000n,
+      intervalMonths: 1,
+      currency: 'MAD',
+      calendarRuleId: 'calendar_anniversary_v1',
       status: 'active',
     });
     expect(publicMembership).toMatchObject({
@@ -151,5 +174,9 @@ describe('canonical customer SQL mapping', () => {
     });
     expect(publicMembership).not.toHaveProperty('customerId');
     expect(publicMembership).not.toHaveProperty('membershipPlanId');
+    expect(publicMembership).not.toHaveProperty('priceMinor');
+    expect(publicMembership).not.toHaveProperty('intervalMonths');
+    expect(publicMembership).not.toHaveProperty('calendarRuleId');
+    expect(publicMembership).not.toHaveProperty('currency');
   });
 });

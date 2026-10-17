@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import { CAPABILITIES, STATUS, buildReport, formatJson, formatText, localEnvironmentFilePresence, parseArguments, run, versionSatisfies } from './doctor.mjs';
 
 const full = { present: true, version: '1.0.0', path: '/usr/bin/tool' };
@@ -50,13 +51,16 @@ test('doctor reports the API and web env file paths without reading their conten
   const checked = [];
   const files = localEnvironmentFilePresence('/checkout', path => {
     checked.push(path);
-    return path.endsWith('apps/api/.env');
+    return path.endsWith(join('apps', 'api', '.env'));
   });
   assert.deepEqual(files, [
     { name: 'apps/api/.env', present: true },
     { name: 'apps/web/.env.local', present: false },
   ]);
-  assert.deepEqual(checked, ['/checkout/apps/api/.env', '/checkout/apps/web/.env.local']);
+  assert.deepEqual(checked, [
+    join('/checkout', 'apps/api/.env'),
+    join('/checkout', 'apps/web/.env.local'),
+  ]);
 });
 
 const absent = { present: false, version: null, path: null };
