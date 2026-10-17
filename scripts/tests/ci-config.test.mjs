@@ -40,14 +40,16 @@ test('native GitLab execution stays disabled for every event', () => {
 
 test('actual CircleCI conditions select one full workflow per supported event', () => {
   for (const [event, branch, tag, expected] of [
-    ['push', 'feat/123-example', '', []],
-    ['merge_request', 'feat/123-example', '', ['merge-request-validation']],
-    ['merge_request', 'develop', '', ['merge-request-validation']],
-    ['merge_request', 'main', '', ['merge-request-validation']],
+    ['push', 'feat/123-example', '', ['pilot-validation']],
+    ['push', 'ci/20261017-simplify_ci_database_workflow', '', ['pilot-validation']],
+    ['merge_request', 'feat/123-example', '', []],
+    ['merge_request', 'develop', '', []],
+    ['merge_request', 'main', '', []],
     ['push', 'develop', '', ['protected-branch-validation']],
     ['push', 'main', '', ['protected-branch-validation']],
     ['tag_push', 'develop', 'v1', []],
     ['push', 'develop', 'v1', []],
+    ['push', 'feat/123-example', 'v1', []],
     ['merge_request', 'feat/123-example', 'v1', []],
     ['api', 'develop', '', []],
   ]) {

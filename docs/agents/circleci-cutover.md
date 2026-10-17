@@ -1,32 +1,33 @@
-# CircleCI routing activation
+# CircleCI routing and service checks
 
 ## Repository policy
 
 | Event | Workflow | Checks |
 |---|---|---|
-| Feature push without MR event | None | Local checks |
-| MR opened or updated, including release MRs | `merge-request-validation` | Full application + isolated database |
+| Push to a feature branch, with or without an open MR | `pilot-validation` | Full application + isolated database |
 | Push to `develop` or `main` | `protected-branch-validation` | Full application + isolated database |
-| Tag or unsupported event | None | No release implied |
+| MR event, tag or unsupported event | None | No release implied |
 
-The YAML routes on GitLab's event type, not an API lookup or a credential-bearing preflight job. Both validation jobs check the exact revision. Native GitLab runner work is disabled, while external status integration and **Pipelines must succeed** remain required.
+Both validation jobs check the exact revision. Native GitLab runner work is disabled, while external status integration and **Pipelines must succeed** remain required. The workflow names retain the existing branch-push status names.
 
-## Service settings and acceptance before merge
+MR-only filtering is deferred. The optimization candidate previously excluded feature pushes and depended on `merge_request` events. CircleCI pipelines #86 and #87 received pushes for that branch but selected no workflows. A no-workflow pipeline does not validate a candidate. The corrected YAML preserves the known branch-push path and ignores separate MR events, so one delivered push selects exactly one workflow.
 
-These are activation requirements, not claims that settings have already been changed. Keep the optimization MR draft until the current candidate is validated.
+CircleCI documents **Only Merge Requests** as filtering pushes to branches with an open MR; the preset name does not guarantee a `merge_request` runtime event. Do not reintroduce event filtering based on that assumption. This repository cannot deduplicate multiple service triggers for the same push.
 
-1. In CircleCI Project Settings > Triggers, inspect the existing trigger and its config/checkout source. Ensure it delivers GitLab MR creation/update events plus pushes to `develop` and `main`. A custom filter can select `EventType = Merge Request` OR (`EventType = Push` AND `Branch matches ^(develop|main)$`). If the UI cannot express that grouping, use the documented broad **Build Push and Merge Requests** trigger and let YAML select workflows. Do not add overlapping triggers. The standalone **Only Merge Requests** preset is insufficient if it removes protected push coverage; verify the actual emitted event type rather than assuming its name matches the YAML.
-2. Enable **Auto-cancel redundant workflows** in CircleCI's Advanced settings. GitLab's own cancellation setting does not configure CircleCI. Confirm it cancels an older feature/MR run after a new push. CircleCI excludes the default branch (`main`); `develop` validation can be superseded. Never extend this cancellation policy to hosted schema writes or release operations.
-3. Open an MR and push a second commit. Confirm both events produce one intended validation workflow for the current SHA, and that the GitLab MR head pipeline includes the CircleCI result. Confirm a feature push without an MR does not execute either expensive job. A pipeline object with no workflow is not evidence of successful validation.
-4. Verify pending/failed/canceled/missing CircleCI validation cannot be mistaken for merge readiness, including when Vercel reports success. Do not forge statuses. Use separately coordinated disposable candidates for negative-case certification. Manual final-head review remains required; no automatic approval controller is installed.
-5. Check protected push routing on the reviewed integration candidate, including `main` before relying on the removal of its native validators. The YAML change on `develop` does not alter the existing config on `main` until a release carries it there.
-6. Record workflow/config revision, checkout SHA, both job URLs, MR pipeline/ref, trigger configuration and cancellation evidence. Update the workflow/status name wherever the project explicitly requires the former `pilot-validation` status.
+## Service checks
 
-Do not merge through an absent workflow or a Vercel-only green pipeline. Restore supported trigger/status association first. The YAML tests validate routing logic, not account settings or provider event delivery.
+1. In CircleCI Project Settings > Triggers, inspect the existing trigger and its config/checkout source. Preserve branch-push delivery, including `develop` and `main`. The documented **Build Push and Merge Requests** preset supports branch pushes; do not add an overlapping trigger. Verify actual delivery before changing a working setting. Do not use **Only Merge Requests** if it removes protected push coverage.
+2. Enable **Auto-cancel redundant workflows** in CircleCI's Advanced settings. GitLab's own cancellation setting does not configure CircleCI. Confirm an older feature run is canceled after a new push. CircleCI excludes the default branch (`main`); `develop` validation can be superseded. Never extend cancellation to hosted schema writes or releases. Account settings remain unverified until recorded from the service.
+3. Push the candidate and confirm one intended workflow for the current SHA, both successful jobs and the CircleCI result in the GitLab MR head pipeline. Opening an MR alone is not a guaranteed validation trigger; require a matching successful source-SHA result. Do not merge through a Vercel-only green pipeline.
+4. Keep missing/pending/failed/canceled/stale CircleCI validation merge-negative, including when Vercel reports success. Manual final-head review remains required; no automatic approval controller is installed. Certify service enforcement with separately coordinated disposable candidates; do not forge statuses or weaken protections.
+5. Confirm post-merge protected validation on `develop`. Before releasing this config to `main`, certify its push coverage and status association before relying on removal of native main validators. The YAML on `develop` does not alter `main` until a release carries it there.
+6. Record workflow/config revision, checkout SHA, both job URLs, MR pipeline/ref, trigger and cancellation evidence. YAML tests establish the routing matrix, not account settings or provider delivery.
 
-## Usage measurement
+## Usage measurement and later optimization
 
-Compare workflow counts, total credits, job setup/install time, cache hit/restore time and failures per merged MR over comparable periods. The changes reduce feature-push executions and allow protected dependency reuse; no percentage saving is claimed. Keep the two small parallel jobs; custom images, setup jobs and test splitting need measured benefit first.
+Compare workflow counts, total credits, job setup/install time, cache hit/restore time and failures per merged MR over comparable periods. This change removes duplicate native validators on branches where they were still active and allows protected dependency reuse; it does not reduce feature-push executions or claim a percentage saving. Keep the two small parallel jobs; custom images, setup jobs and test splitting need measured benefit first.
+
+A later MR-only optimization needs observed event values, one validation per candidate and protected push coverage, plus verified status association and cancellation. Until then, retain branch-push validation.
 
 ## Recovery
 

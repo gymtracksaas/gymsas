@@ -108,13 +108,17 @@ jobs:
           command: ./scripts/db/test-isolated.sh
 
 workflows:
-  merge-request-validation:
+  pilot-validation:
     when:
       and:
-        - equal: [merge_request, << pipeline.trigger_parameters.gitlab.type >>]
+        # Keep the observed GitLab push path until MR-only trigger filtering
+        # is certified in the CircleCI account. Do not also run on MR events.
+        - equal: [push, << pipeline.trigger_parameters.gitlab.type >>]
         - equal: ['', << pipeline.git.tag >>]
-        # A release MR may have develop as its source. It still uses the
-        # untrusted cache; only push events use protected validation.
+        - not:
+            or:
+              - equal: [develop, << pipeline.git.branch >>]
+              - equal: [main, << pipeline.git.branch >>]
     jobs:
       - application-validation:
           cache_scope: untrusted
