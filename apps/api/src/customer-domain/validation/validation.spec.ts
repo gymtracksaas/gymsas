@@ -300,6 +300,15 @@ describe('request contracts', () => {
     expect(() =>
       memberQuery(new URLSearchParams('limit=1&limit=2')),
     ).toThrow());
+  it('allows only an explicit membership relations include', () => {
+    expect(membershipQuery({ include: 'relations' })).toEqual({ limit: 25, offset: 0, include: 'relations' });
+    expect(membershipQuery({})).not.toHaveProperty('include');
+    for (const include of ['', 'all', 'Relations', ['relations']]) {
+      expect(() => membershipQuery({ include })).toThrow();
+    }
+    expect(() => membershipQuery(new URLSearchParams('include=relations&include=relations'))).toThrow();
+    expect(() => createMembership({ siteId: id, memberId: id, planId: id, startDate: '2026-01-01', endDate: '2026-02-01', include: 'relations' })).toThrow();
+  });
 });
 
 describe('bounded q search contract', () => {

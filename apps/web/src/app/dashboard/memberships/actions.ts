@@ -40,6 +40,7 @@ export async function createMembershipAction(state: MembershipFormState, data: F
     return { message: membershipFailureMessage("uncertain-mutation"), outcomeUnknown: true };
   }
   revalidatePath("/dashboard/memberships");
+  revalidatePath(`/dashboard/members/${result.data.memberId}`);
   redirect(`/dashboard/memberships/${encodeURIComponent(result.data.id)}?organization=${encodeURIComponent(result.organizationId)}`);
 }
 
@@ -75,5 +76,6 @@ export async function updateMembershipAction(state: MembershipFormState, data: F
   })) return { message: membershipFailureMessage("uncertain-mutation"), outcomeUnknown: true };
   revalidatePath("/dashboard/memberships");
   revalidatePath(`/dashboard/memberships/${membershipId}`);
+  revalidatePath(`/dashboard/members/${result.data.memberId}`);
   redirect(`/dashboard/memberships/${encodeURIComponent(membershipId)}?organization=${encodeURIComponent(result.organizationId)}`);
 }

@@ -33,7 +33,11 @@ Query keys are exact and anything else is 400:
 
 - `GET /members` allows `limit`, `offset`, `q`, `siteId`, `status`.
 - `GET /membership-plans` allows `limit`, `offset`, `q`, `isActive`.
-- `GET /memberships` allows `limit`, `offset`, `siteId`, `memberId`, `status`.
+- `GET /memberships` allows `limit`, `offset`, `siteId`, `memberId`, `status`,
+  and the optional `include=relations` projection (GYM-69). The projection adds
+  minimal authorized `member` and `plan` summaries through scoped left joins;
+  unreadable relations are null. The default and mutation resource shapes stay
+  unchanged. No per-row requests or unbounded relation loads are needed.
 
 `planId` is deliberately **not** a membership list filter, because GYM-43 does
 not authorize one, so it is rejected as an unknown key. It remains valid in the
