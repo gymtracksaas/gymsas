@@ -8,7 +8,7 @@ Application code and SQL live here; target `develop`. Encrypted config and its G
 
 Run from the repository root with the Node/pnpm versions declared in `package.json`:
 
-- Install: `pnpm install --frozen-lockfile`.
+- Install: `pnpm install --frozen-lockfile`; diagnose prerequisites with `pnpm doctor`.
 - Local app: `pnpm dev:api` and `pnpm dev:web`, using approved shared DEV env.
 - Affected app: `pnpm check:api` or `pnpm check:web`.
 - Cross-app/delivery: `pnpm check`. Real database acceptance is separate: `pnpm test:database`.

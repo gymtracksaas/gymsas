@@ -2,7 +2,7 @@
 
 ## 1. Establish the outcome and current phase
 
-Read root/app guidance and `CONTEXT.md`, then the linked issue, acceptance criteria and blockers. Inspect git status, the target branch, affected code, tests and contracts. Resume an existing authorized branch without discarding unrelated edits. For new application work start from updated `develop`; config work belongs in the active GitHub config repo targeting `main`.
+Read root/app guidance and `CONTEXT.md`, then the linked issue, acceptance criteria and blockers. Inspect git status, the target branch, affected code, tests and contracts. Use `pnpm doctor` for local prerequisite diagnosis; it does not connect to services or establish hosted readiness. Resume an existing authorized branch without discarding unrelated edits. For new application work start from updated `develop`; config work belongs in the active GitHub config repo targeting `main`.
 
 State the user-visible outcome, affected boundaries and smallest useful verification. Resolve unknown behavior from code and official version-matched docs. Ask about an unresolved product decision only when it changes correctness; continue independent authorized work. Do not infer feature completeness from an existing table, route or page.
 
@@ -30,7 +30,7 @@ Before calling a feature complete, record only the applicable coverage in the MR
 
 This is a change-impact check, not a request to add new product behavior. If reversal semantics are undecided, surface that decision instead of inventing them.
 
-Before any SQL or business-table change, read [database security](database-security.md) and [migrations](../database-migrations.md). Claim migration ownership in the issue/MR, check pending DEV candidates, and classify risk. Risky SQL requires passing isolated CI for the exact SQL/catalog before authorized DEV apply. Follow the runbook for clean-commit apply, receipt, old-API compatibility and abandonment recovery; do not reconstruct migration commands from memory. A schema task does not implicitly authorize a hosted write.
+For all business-table access changes, read [database security](database-security.md) and require isolated PostgreSQL acceptance. API-only work using existing schema does not require SQL application or a migration-ownership claim. If schema/grants/RLS change, follow [migrations](../database-migrations.md): claim SQL ownership, check pending DEV candidates and apply the risk-specific review/validation required by the runbook and issue. Follow its clean-commit apply, receipt, old-API compatibility and abandonment recovery procedure; do not reconstruct migration commands from memory. A schema task does not implicitly authorize a hosted write.
 
 ## 3. Verify the boundary that changed
 
@@ -42,7 +42,7 @@ Wait for the actual command to finish and inspect its exit/result; starting a ch
 
 Self-review the diff for acceptance criteria, unauthorized fields, tenant/site denial, secrets, compatibility, unrelated changes and stale docs. Open/update the MR description with outcome, scope, test evidence and remaining blockers. Use the repository MR template when available. Use [Git/CI shipping](git-ci-shipping.md) as the canonical merge gate:
 
-- Both CircleCI jobs succeed for the final source SHA, with correct workflow/config and MR pipeline/ref association. Vercel-only success is insufficient.
+- All applicable required checks in the candidate's CI configuration succeed, including both CircleCI jobs for the final source SHA, with correct workflow/config and MR pipeline/ref association. Vercel-only success is insufficient.
 - An independent reviewer reviews that exact final SHA; every later push needs fresh CI and review. Self-review is not independent approval.
 - Applicable migration ownership, checksum/receipt, compatibility and DEV-ahead evidence is complete; unresolved acceptance or activation blockers keep the MR draft.
 - Merge conflicts and blocking discussions are resolved. Recheck the current head and gates immediately before any authorized merge.
