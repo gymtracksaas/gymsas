@@ -28,14 +28,3 @@ Database connections use the verified shared Supabase DEV session-pooler/runtime
 Customer APIs: start with `src/customer-domain` and [the customer-domain API contract](../../docs/customer-domain-api-contract.yaml). Reuse `withCustomerRead`, `withCustomerWrite` and `customerPredicate`. Real PostgreSQL acceptance reuses `test/support/customer-postgres-harness.ts` and `test/support/customer-test-fixtures.ts`.
 
 Current `MeController` serves `GET /v1/me/context`. New application API routes are intended to omit `/v1`, but migrating existing routes requires changing clients and tests together. Supabase provider `/auth/v1` is unrelated. Test input/error contracts, JWT failures, denied tenant/site access and real PostgreSQL/RLS behavior when touching these boundaries. `pnpm check:api` and `pnpm test:e2e:api` are local app checks; `pnpm test:database` requires optional local PostgreSQL 17 binaries or runs in CircleCI, and is not a local app-start prerequisite. See the [testing matrix](../../docs/agents/testing-debugging.md#command-matrix).
-
-## Implementation and verification
-
-- Keep controllers thin, domain behavior in injectable services and module exports explicit. Reuse existing providers; avoid circular module dependencies and global mutable identity/request state. Singleton providers must not retain a caller's tenant or token.
-- TypeScript types do not validate network input. Extend `src/customer-domain/validation` and the feature's established validators; check body/query/path values, unknown writable fields, bounds and explicit coercion. Do not add a global ValidationPipe, class-validator, Zod or a new auth stack by copying a tutorial into this app.
-- Preserve the domain error filter and deliberate response shapes. Translate known database conflicts consistently; never return SQL details, connection strings or raw provider errors. Do not catch failures and report successful writes.
-- Keep atomic writes and audit records on the same identity transaction. Use constraints and affected-row checks for races; test conflicts and rollback where changed. Do not replace row policies with controller-only checks.
-- Keep the customer OpenAPI contract, validators, response mapping and web callers consistent. Run `pnpm check:contract` for contract edits as well as affected API checks. Preserve NodeNext `.js` import conventions and actual provider wiring.
-- Use the existing Vitest/Nest testing setup for service and HTTP contracts. Exercise invalid input, missing/invalid identity, denied tenant/site and success cases. For business-table changes, require isolated PostgreSQL/RLS acceptance; mocks and `test:e2e:api` alone cannot certify it.
-
-Read the relevant [official NestJS references](../../docs/agents/official-documentation.md#nestjs-direct-official-urls), checking installed APIs before using current online examples. Follow the [task workflow](../../docs/agents/task-workflow.md) for migration evidence and merge readiness.
