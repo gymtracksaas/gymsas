@@ -1245,8 +1245,15 @@ describe('Admin Lite reconciliation paths', () => {
     await transitional.unsafe(readMigration('20261002182000'));
     await transitional`INSERT INTO supabase_migrations.schema_migrations VALUES ('20261002182000')`;
     await expect(verifyBefore()).resolves.toMatchObject({ runtimeApplied: true });
-    await transitional.unsafe(readMigration('20261004120849'));
-    await transitional`INSERT INTO supabase_migrations.schema_migrations VALUES ('20261004120849')`;
+    // A valid historical prefix is not a complete post-migration state.
+    await expect(verifyAfter()).rejects.toThrow();
+    for (const name of readdirSync(migrationDir)
+      .filter((entry) => entry.endsWith('.sql') && entry.slice(0, 14) > '20261002182000')
+      .sort()) {
+      await transitional.unsafe(readFileSync(new URL(name, migrationDir), 'utf8'));
+      await transitional`INSERT INTO supabase_migrations.schema_migrations VALUES (${name.slice(0, 14)})`;
+      await expect(verifyBefore()).resolves.toMatchObject({ runtimeApplied: true });
+    }
     await expect(verifyAfter()).resolves.toMatchObject({ runtimeApplied: true });
 
     await expect(verifyAfter()).resolves.toMatchObject({ runtimeApplied: true });
