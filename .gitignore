@@ -18,6 +18,7 @@ coverage/
 .env.*
 !.env.example
 !**/.env.example
+!.env.qa.example
 
 # Vercel
 .vercel/
@@ -55,3 +56,9 @@ migration-dev-receipt.json
 
 # Local developer credentials (untracked by design; never source)
 .config/
+
+# Browser QA artifacts and session material (never source)
+playwright-report/
+test-results/
+.auth/
+qa-publish/
