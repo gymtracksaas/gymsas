@@ -23,7 +23,7 @@ Copy approved runtime values from the config team's secret channel into ignored 
 5. Write backward-compatible SQL and update corresponding Drizzle mappings.
 6. Run `pnpm db:register`.
 7. Review/update the generated `scripts/db/catalogs/<version>.json`. Registration copies prior expectations; it does not infer the new schema.
-8. Run the relevant local checks, review SQL/catalog/checksums, and create a clean commit containing the migration candidate. Routine compatible migrations do not wait for feature-branch CI before authorized application; exceptional or risky SQL still needs its specified review/validation first.
+8. Run the relevant local checks, review SQL/catalog/checksums, and create a clean commit containing the migration candidate. Routine compatible migrations may be applied before CI after SQL review and authorization. Risky changes require successful isolated database CI for the exact SQL/catalog candidate before application; see the risk policy below. Open a draft MR to obtain that CI, then record the later apply receipt in the same MR.
 9. Coordinate the owner and reviewer in Linear; verify the candidate commit is current, clean, committed, and is the only applied-but-unmerged candidate. Inject approved DEV `MIGRATION_DATABASE_URL` into the current operator process from the approved secret channel, separately from runtime env.
 10. Inspect target and pending state: `bash scripts/db/migrate.sh list dev` and `bash scripts/db/migrate.sh dry-run dev`. Confirm project target, ordered versions, checksums, and expected pending SQL before proceeding.
 11. Apply: `pnpm db:apply:dev`. The authorized operator explicitly confirms `APPLY DEV` in an interactive terminal. The wrapper verifies target, checksums, shared lock, pre/post state and creator contract.
@@ -38,7 +38,19 @@ Step 8 means `pnpm check` for application, delivery/script and contract checks. 
 
 Steps 9-12 use the authorized migration credential from the approved secret channel, not an app env file or chat. The wrapper accepts `list|dry-run|apply`; `pnpm db:plan` is the dry-run alias. The interactive command verifies the DEV target and registered checksums, dry-runs, locks, applies and verifies. The ignored secret-free `migration-dev-receipt.json` is local evidence, not production approval.
 
-Step 13 uses the restricted API `DATABASE_URL`; `node scripts/db/verify-api-runtime.mjs` reports that login's identity proof. Merge the exact applied SQL, manifest and catalog promptly into `develop`: until then older CI can reject newer DEV history. During the temporary CircleCI validation phase, app `migrate_dev` and coordinated delivery are disabled in GitLab and no CircleCI migration workflow exists. Feature/MR jobs and previews never write hosted schemas. Do not apply hosted SQL as part of validation.
+Step 13 uses the restricted API `DATABASE_URL`; `node scripts/db/verify-api-runtime.mjs` reports that login's identity proof. Merge the exact applied SQL, manifest and catalog promptly into `develop`: until then older CI can reject newer DEV history. Active GitLab YAML contains no migration or delivery jobs, and no CircleCI migration workflow exists. Feature/MR jobs and previews never write hosted schemas. Do not apply hosted SQL as part of validation.
+
+## Risk policy and MR evidence
+
+Use the [standard MR template](../.gitlab/merge_request_templates/Default.md) for migration ownership, versions/checksums, receipt and compatibility evidence. This is a team review policy; the CLI cannot infer SQL risk or enforce a remote CI approval. Do not claim otherwise.
+
+- **Routine compatible:** small additive changes reviewed to preserve the existing deployed API. Use the existing clean-commit → authorized DEV apply → runtime/compatibility tests → prompt push/MR sequence. It deliberately permits shared DEV writes before CI.
+- **Risky:** grants/RLS changes, destructive schema changes, data rewrites, or DDL with potentially material locks. Push the committed candidate in a draft MR first, obtain successful isolated database CI and SQL review, then apply under the agreed compatibility/recovery plan. A new SQL/catalog revision invalidates that evidence. Passing CI alone does not authorize destructive shared-DEV writes.
+- **No SQL change:** API/web-only work does not apply migrations. Business-table API changes still require database acceptance in CI.
+
+Keep one applied-but-unmerged migration candidate at a time. The owner claims that slot in Linear before application, records the secret-free receipt promptly, and clears the blocker only after the exact SQL/checksums are merged and reconciled. The advisory lock only serializes execution; it does not enforce this team ownership policy. If work is abandoned or CI fails after an apply, the owner remains responsible for a reviewed forward correction or completing the merge. Never delete the applied history, reset shared DEV or reapply SQL blindly.
+
+A merge into `develop` records the already-applied migration; it does not apply it again. CI validates disposable PostgreSQL and repository history only. Verify deployed application compatibility separately.
 
 ## Shared DEV coordination
 
@@ -52,7 +64,7 @@ Step 13 uses the restricted API `DATABASE_URL`; `node scripts/db/verify-api-runt
 - A migration lock serializes execution, not compatibility decisions.
 - Dry-run lists pending work; it does not execute or validate SQL behavior.
 - Post-application failure can follow successful SQL writes. Inspect history/catalog before retrying.
-- PROD follows the existing reviewed release procedure.
+- PROD automation remains disabled; a separate reviewed release procedure is required before any PROD application.
 
 ## Local tooling
 
@@ -65,6 +77,6 @@ Step 13 uses the restricted API `DATABASE_URL`; `node scripts/db/verify-api-runt
 
 Target identity alone is not write authorization. SQL creation of restrictions and a login's password provisioning are separate. API `DATABASE_URL` is the restricted runtime credential; migration credentials never enter ordinary API/web runtime. A failed post-apply check may follow a successful SQL write. Inspect the live migration history, catalog and last step before retrying; use a new forward migration or reviewed recovery, never history rewrite, guard bypass or shared DEV reset. Database rollback is not implied by a failed deployment.
 
-The interactive local command shares a PostgreSQL advisory lock with CI, but dashboard edits or other SQL clients do not acquire that lock. Its receipt confirms that command's result, not every web/API acceptance journey. App GitLab migration/delivery jobs are currently disabled; retained scripts are not evidence that a hosted migration ran. PROD SQL application remains disabled for this temporary cutover; never point the DEV local command at PROD.
+The interactive local command shares a PostgreSQL advisory lock with CI, but dashboard edits or other SQL clients do not acquire that lock. Its receipt confirms that command's result, not every web/API acceptance journey. App GitLab migration/delivery jobs are absent from active YAML; retained scripts are not evidence that a hosted migration ran. PROD SQL application remains disabled for this temporary cutover; never point the DEV local command at PROD.
 
 See [security](agents/database-security.md), [delivery](simple-delivery.md), and [historical DEV admin incident](archive/incidents/2026-10-02-dev-admin-schema-drift.md). Verify the actual hosted PostgreSQL version/creator and target at execution time; CI's PostgreSQL version does not establish hosted version.

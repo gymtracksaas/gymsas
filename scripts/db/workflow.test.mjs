@@ -15,7 +15,6 @@ import { bashPath } from './bash-path.mjs';
 const root = new URL('../../', import.meta.url);
 const script = readFileSync(new URL('./migrate.sh', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const pipeline = readFileSync(new URL('../../.gitlab-ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-const job = pipeline.slice(pipeline.indexOf('migrate_dev:'), pipeline.indexOf('.delivery:'));
 const url = 'postgresql://postgres.hlycqcypnlycidpgkkyb:synthetic-password@aws-1-eu-west-1.pooler.supabase.com:5432/postgres';
 const registry = { dev: { verified: true, projectRef: 'hlycqcypnlycidpgkkyb', apiUrl: 'https://hlycqcypnlycidpgkkyb.supabase.co' } };
 const context = { CI: 'true', CI_PIPELINE_SOURCE: 'push', CI_COMMIT_BRANCH: 'develop', CI_COMMIT_REF_PROTECTED: 'true', CI_JOB_NAME: 'migrate_dev', MIGRATION_DATABASE_URL: url };
@@ -90,24 +89,14 @@ test('a stale initial develop head blocks entry into the application runner', ()
   assert.equal(result.calls.trim().split('\n').at(-1), 'scripts/ci/assert-current-head.mjs');
 });
 
-test('GitLab keeps the app migration job disabled during temporary CircleCI validation', () => {
-  assert.match(job, /rules:\n\s+- when: never/);
-  assert.doesNotMatch(job, /- if:/);
+test('CI exposes no hosted migration or deployment job; local guards remain intact', () => {
+  assert.doesNotMatch(pipeline, /migrate_dev:|deliver_dev:|deliver_prod:|prepare_prod:/);
+  const circle = readFileSync(new URL('../../.circleci/config.yml', import.meta.url), 'utf8');
+  assert.doesNotMatch(circle, /migrate\.sh apply|db:apply:dev|MIGRATION_DATABASE_URL/);
   const cli = readFileSync(new URL('./run-cli.mjs', import.meta.url), 'utf8');
   assert.match(cli, /assertWriteContext\(target\)/);
   assert.doesNotMatch(cli, /CI_COMMIT_BRANCH === 'main'/);
-  assert.doesNotMatch(script, /assert-current-main/);
-});
-
-test('disabled GitLab migration job retains serialization and migration safety contracts', () => {
-  assert.match(job, /resource_group: gymtrack-delivery-dev/);
-  assert.match(job, /needs: \[validate_application\]/);
-  assert.match(job, /interruptible: false/);
-  assert.match(job, /GYMTRACK_TARGET_ENV: "dev"/);
-  assert.match(job, /rules:\n\s+- when: never/);
-  assert.match(job, /\.\/scripts\/db\/migrate.sh apply dev/);
-  assert.doesNotMatch(job, /DATABASE_URL|SERVICE_ROLE|artifacts:|echo|printenv|env\s*$/m);
-  assert.doesNotMatch(script, /--include-all|db reset|migration repair|set -x/);
+  assert.doesNotMatch(script, /assert-current-main|--include-all|db reset|migration repair|set -x/);
 });
 
 test('target rejects changed DEV registry, wrong/PROD pooler identity, non-DEV marker, and missing secret', () => {
