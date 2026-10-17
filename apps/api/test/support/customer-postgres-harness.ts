@@ -57,7 +57,7 @@ export type CustomerPostgresHarness = {
 
 /** Boot an isolated PostgreSQL 17 cluster, apply migrations and seed the common customer fixture. */
 export async function startCustomerPostgres(
-  options: { observer?: boolean } = {},
+  options: { observer?: boolean; throughVersion?: string } = {},
 ): Promise<CustomerPostgresHarness> {
   const directory = mkdtempSync(
     join(process.cwd(), '.gymtrack-customer-scope-'),
@@ -169,7 +169,11 @@ export async function startCustomerPostgres(
       }
     }
 
-    for (const name of sqlFiles.sort()) {
+    if (options.throughVersion !== undefined && !sqlFiles.some(name => name.slice(0, 14) === options.throughVersion)) {
+      throw new Error('Unknown isolated migration boundary');
+    }
+    const selected = sqlFiles.filter(name => options.throughVersion === undefined || name.slice(0, 14) <= options.throughVersion);
+    for (const name of selected.sort()) {
       await admin.unsafe(
         readFileSync(join(migrationDirectory, name), 'utf8'),
       );

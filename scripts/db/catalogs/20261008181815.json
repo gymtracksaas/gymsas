@@ -829,12 +829,7 @@
       {
         "name": "membership_periods",
         "constraint_name": "membership_periods_no_overlap",
-        "definition": "EXCLUDE USING gist (organization_id WITH =, membership_id WITH =, daterange(starts_on, ends_on_exclusive) WITH &&)"
-      },
-      {
-        "name": "membership_periods",
-        "constraint_name": "membership_periods_org_id_key",
-        "definition": "UNIQUE (organization_id, id)"
+        "definition": "EXCLUDE USING gist (organization_id WITH =, customer_id WITH =, daterange(starts_on, ends_on_exclusive, '[)'::text) WITH &&) WHERE ((status <> 'cancelled'::text))"
       },
       {
         "name": "membership_periods",
@@ -963,11 +958,6 @@
       },
       {
         "name": "payment_reversals",
-        "constraint_name": "payment_reversals_auth_fkey",
-        "definition": "FOREIGN KEY (reversed_by_auth_user_id) REFERENCES auth.users(id) ON DELETE RESTRICT"
-      },
-      {
-        "name": "payment_reversals",
         "constraint_name": "payment_reversals_payment_fkey",
         "definition": "FOREIGN KEY (organization_id, payment_id) REFERENCES app.payments(organization_id, id) ON DELETE RESTRICT"
       },
@@ -987,14 +977,14 @@
         "definition": "CHECK ((btrim(reason) <> ''::text))"
       },
       {
-        "name": "payments",
-        "constraint_name": "payments_amount_check",
-        "definition": "CHECK ((amount_minor > 0))"
+        "name": "payment_reversals",
+        "constraint_name": "payment_reversals_reversed_by_auth_user_id_fkey",
+        "definition": "FOREIGN KEY (reversed_by_auth_user_id) REFERENCES auth.users(id) ON DELETE RESTRICT"
       },
       {
         "name": "payments",
-        "constraint_name": "payments_auth_fkey",
-        "definition": "FOREIGN KEY (recorded_by_auth_user_id) REFERENCES auth.users(id) ON DELETE RESTRICT"
+        "constraint_name": "payments_amount_check",
+        "definition": "CHECK ((amount_minor > 0))"
       },
       {
         "name": "payments",
@@ -1035,6 +1025,11 @@
         "name": "payments",
         "constraint_name": "payments_pkey",
         "definition": "PRIMARY KEY (id)"
+      },
+      {
+        "name": "payments",
+        "constraint_name": "payments_recorded_by_auth_user_id_fkey",
+        "definition": "FOREIGN KEY (recorded_by_auth_user_id) REFERENCES auth.users(id) ON DELETE RESTRICT"
       },
       {
         "name": "period_settlements",
@@ -1141,7 +1136,7 @@
       {
         "name": "membership_periods",
         "index_name": "membership_periods_no_overlap",
-        "definition": "CREATE INDEX membership_periods_no_overlap ON app.membership_periods USING gist (organization_id, membership_id, daterange(starts_on, ends_on_exclusive))"
+        "definition": "CREATE INDEX membership_periods_no_overlap ON app.membership_periods USING gist (organization_id, customer_id, daterange(starts_on, ends_on_exclusive, '[)'::text)) WHERE (status <> 'cancelled'::text)"
       },
       {
         "name": "membership_periods",
@@ -1635,7 +1630,7 @@
       },
       {
         "name": "idempotency_requests",
-        "constraint_name": "idempotency_requests_auth_fkey",
+        "constraint_name": "idempotency_requests_actor_auth_user_id_fkey",
         "definition": "FOREIGN KEY (actor_auth_user_id) REFERENCES auth.users(id) ON DELETE RESTRICT"
       },
       {
@@ -1786,6 +1781,163 @@
         "definition": "CREATE UNIQUE INDEX staff_invitations_token_hash_uidx ON private.staff_invitations USING btree (token_hash)"
       }
     ],
+    "functions": [
+      {
+        "name": "apply_payment_reversal",
+        "arguments": "",
+        "returns": "trigger",
+        "source": "\nDECLARE\n  settlement_id uuid;\nBEGIN\n  SELECT s.id\n  INTO settlement_id\n  FROM app.period_settlements s\n  WHERE s.organization_id = NEW.organization_id\n    AND s.payment_id = NEW.payment_id\n  FOR UPDATE;\n\n  IF settlement_id IS NULL THEN\n    RAISE EXCEPTION 'payment has no current settlement'\n      USING ERRCODE = '23514';\n  END IF;\n\n  DELETE FROM app.period_settlements\n  WHERE id = settlement_id;\n\n  RETURN NEW;\nEND\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": false
+      },
+      {
+        "name": "reject_financial_history_mutation",
+        "arguments": "",
+        "returns": "trigger",
+        "source": "\nBEGIN\n  RAISE EXCEPTION 'financial history is append-only'\n    USING ERRCODE = '55000';\nEND\n",
+        "language": "plpgsql",
+        "security_definer": false,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": false
+      },
+      {
+        "name": "require_provisioning_owner_organization",
+        "arguments": "",
+        "returns": "trigger",
+        "source": "\nDECLARE organization_status text;\nBEGIN\n  IF current_user = 'gymtrack_runtime'\n    AND NEW.role = 'owner'\n    AND NEW.revoked_at IS NULL THEN\n    SELECT organization.status INTO organization_status\n      FROM app.organizations AS organization\n      WHERE organization.id = NEW.organization_id;\n    IF organization_status IS DISTINCT FROM 'provisioning' THEN\n      RAISE EXCEPTION 'Owner membership requires a provisioning organization'\n        USING ERRCODE = '42501';\n    END IF;\n  END IF;\n  RETURN NEW;\nEND;\n",
+        "language": "plpgsql",
+        "security_definer": false,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": false
+      },
+      {
+        "name": "sync_membership_payment_snapshot",
+        "arguments": "",
+        "returns": "trigger",
+        "source": "\nDECLARE\n  plan_price_minor bigint;\n  plan_interval_months integer;\n  plan_calendar_rule_id text;\n  has_period boolean;\nBEGIN\n  IF TG_OP = 'UPDATE' THEN\n    SELECT EXISTS (\n      SELECT 1\n      FROM app.membership_periods p\n      WHERE p.organization_id = OLD.organization_id\n        AND p.membership_id = OLD.id\n    )\n    INTO has_period;\n\n    IF has_period AND (\n      NEW.membership_plan_id IS DISTINCT FROM OLD.membership_plan_id\n      OR NEW.start_date IS DISTINCT FROM OLD.start_date\n      OR NEW.end_date IS DISTINCT FROM OLD.end_date\n      OR NEW.price_minor IS DISTINCT FROM OLD.price_minor\n      OR NEW.interval_months IS DISTINCT FROM OLD.interval_months\n      OR NEW.calendar_rule_id IS DISTINCT FROM OLD.calendar_rule_id\n    ) THEN\n      RAISE EXCEPTION\n        'membership financial snapshot is immutable after period creation'\n        USING ERRCODE = '23514';\n    END IF;\n  END IF;\n\n  IF TG_OP = 'INSERT'\n     OR NEW.membership_plan_id IS DISTINCT FROM OLD.membership_plan_id\n  THEN\n    SELECT\n      round(p.price * 100)::bigint,\n      p.duration_months,\n      p.calendar_rule_id\n    INTO\n      plan_price_minor,\n      plan_interval_months,\n      plan_calendar_rule_id\n    FROM app.membership_plans p\n    WHERE p.organization_id = NEW.organization_id\n      AND p.id = NEW.membership_plan_id;\n\n    IF NOT FOUND THEN\n      RAISE EXCEPTION 'membership plan not found'\n        USING ERRCODE = '23503';\n    END IF;\n\n    NEW.price_minor := plan_price_minor;\n    NEW.interval_months := plan_interval_months;\n    NEW.calendar_rule_id := plan_calendar_rule_id;\n\n  ELSIF TG_OP = 'UPDATE' AND (\n    NEW.price_minor IS DISTINCT FROM OLD.price_minor\n    OR NEW.interval_months IS DISTINCT FROM OLD.interval_months\n    OR NEW.calendar_rule_id IS DISTINCT FROM OLD.calendar_rule_id\n  ) THEN\n    RAISE EXCEPTION\n      'membership financial snapshot cannot be edited directly'\n      USING ERRCODE = '23514';\n  END IF;\n\n  RETURN NEW;\nEND\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": false
+      },
+      {
+        "name": "validate_period_settlement",
+        "arguments": "",
+        "returns": "trigger",
+        "source": "\nDECLARE\n  period_status text;\n  period_price bigint;\n\n  payment_period_id uuid;\n  payment_amount bigint;\nBEGIN\n  SELECT\n    p.status,\n    p.price_minor\n  INTO\n    period_status,\n    period_price\n  FROM app.membership_periods p\n  WHERE p.organization_id = NEW.organization_id\n    AND p.id = NEW.membership_period_id\n  FOR UPDATE;\n\n  IF NOT FOUND THEN\n    RAISE EXCEPTION 'membership period not found'\n      USING ERRCODE = '23503';\n  END IF;\n\n  IF period_status <> 'expected' THEN\n    RAISE EXCEPTION 'period cannot be settled'\n      USING ERRCODE = '23514';\n  END IF;\n\n  SELECT\n    p.membership_period_id,\n    p.amount_minor\n  INTO\n    payment_period_id,\n    payment_amount\n  FROM app.payments p\n  WHERE p.organization_id = NEW.organization_id\n    AND p.id = NEW.payment_id;\n\n  IF NOT FOUND THEN\n    RAISE EXCEPTION 'payment not found'\n      USING ERRCODE = '23503';\n  END IF;\n\n  IF payment_period_id <> NEW.membership_period_id THEN\n    RAISE EXCEPTION 'payment belongs to another period'\n      USING ERRCODE = '23514';\n  END IF;\n\n  IF payment_amount <> period_price THEN\n    RAISE EXCEPTION 'payment amount must equal period price'\n      USING ERRCODE = '23514';\n  END IF;\n\n  RETURN NEW;\nEND\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": false
+      }
+    ],
+    "triggers": [
+      {
+        "schema": "private",
+        "table": "idempotency_requests",
+        "name": "idempotency_requests_append_only_trigger",
+        "function": "reject_financial_history_mutation",
+        "before": true,
+        "row_level": true,
+        "on_insert": false,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER idempotency_requests_append_only_trigger BEFORE DELETE OR UPDATE ON private.idempotency_requests FOR EACH ROW EXECUTE FUNCTION private.reject_financial_history_mutation()"
+      },
+      {
+        "schema": "app",
+        "table": "memberships",
+        "name": "memberships_payment_snapshot_trigger",
+        "function": "sync_membership_payment_snapshot",
+        "before": true,
+        "row_level": true,
+        "on_insert": true,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER memberships_payment_snapshot_trigger BEFORE INSERT OR UPDATE OF membership_plan_id, start_date, end_date, price_minor, interval_months, calendar_rule_id ON app.memberships FOR EACH ROW EXECUTE FUNCTION private.sync_membership_payment_snapshot()"
+      },
+      {
+        "schema": "app",
+        "table": "payment_reversals",
+        "name": "payment_reversals_append_only_trigger",
+        "function": "reject_financial_history_mutation",
+        "before": true,
+        "row_level": true,
+        "on_insert": false,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER payment_reversals_append_only_trigger BEFORE DELETE OR UPDATE ON app.payment_reversals FOR EACH ROW EXECUTE FUNCTION private.reject_financial_history_mutation()"
+      },
+      {
+        "schema": "app",
+        "table": "payment_reversals",
+        "name": "payment_reversals_apply_trigger",
+        "function": "apply_payment_reversal",
+        "before": true,
+        "row_level": true,
+        "on_insert": true,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER payment_reversals_apply_trigger BEFORE INSERT ON app.payment_reversals FOR EACH ROW EXECUTE FUNCTION private.apply_payment_reversal()"
+      },
+      {
+        "schema": "app",
+        "table": "payments",
+        "name": "payments_append_only_trigger",
+        "function": "reject_financial_history_mutation",
+        "before": true,
+        "row_level": true,
+        "on_insert": false,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER payments_append_only_trigger BEFORE DELETE OR UPDATE ON app.payments FOR EACH ROW EXECUTE FUNCTION private.reject_financial_history_mutation()"
+      },
+      {
+        "schema": "app",
+        "table": "period_settlements",
+        "name": "period_settlements_no_update_trigger",
+        "function": "reject_financial_history_mutation",
+        "before": true,
+        "row_level": true,
+        "on_insert": false,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER period_settlements_no_update_trigger BEFORE UPDATE ON app.period_settlements FOR EACH ROW EXECUTE FUNCTION private.reject_financial_history_mutation()"
+      },
+      {
+        "schema": "app",
+        "table": "period_settlements",
+        "name": "period_settlements_validate_trigger",
+        "function": "validate_period_settlement",
+        "before": true,
+        "row_level": true,
+        "on_insert": true,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER period_settlements_validate_trigger BEFORE INSERT ON app.period_settlements FOR EACH ROW EXECUTE FUNCTION private.validate_period_settlement()"
+      },
+      {
+        "schema": "app",
+        "table": "staff_memberships",
+        "name": "require_provisioning_owner_organization",
+        "function": "require_provisioning_owner_organization",
+        "before": true,
+        "row_level": true,
+        "on_insert": true,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER require_provisioning_owner_organization BEFORE INSERT ON app.staff_memberships FOR EACH ROW EXECUTE FUNCTION private.require_provisioning_owner_organization()"
+      }
+    ],
     "policies": [
       {
         "tablename": "audit_events",
@@ -1797,6 +1949,28 @@
         "cmd": "INSERT",
         "qual": null,
         "with_check": "(actor_auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid)"
+      },
+      {
+        "tablename": "idempotency_requests",
+        "policyname": "idempotency_requests_actor_insert",
+        "permissive": "PERMISSIVE",
+        "roles": [
+          "gymtrack_runtime"
+        ],
+        "cmd": "INSERT",
+        "qual": null,
+        "with_check": "((actor_auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (EXISTS ( SELECT 1\n   FROM (app.staff_memberships m\n     JOIN app.organizations o ON ((o.id = m.organization_id)))\n  WHERE ((m.organization_id = idempotency_requests.organization_id) AND (m.auth_user_id = idempotency_requests.actor_auth_user_id) AND (m.revoked_at IS NULL) AND ((o.status)::text = 'active'::text)))))"
+      },
+      {
+        "tablename": "idempotency_requests",
+        "policyname": "idempotency_requests_actor_select",
+        "permissive": "PERMISSIVE",
+        "roles": [
+          "gymtrack_runtime"
+        ],
+        "cmd": "SELECT",
+        "qual": "((actor_auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (EXISTS ( SELECT 1\n   FROM app.staff_memberships m\n  WHERE ((m.organization_id = idempotency_requests.organization_id) AND (m.auth_user_id = idempotency_requests.actor_auth_user_id) AND (m.revoked_at IS NULL)))))",
+        "with_check": null
       },
       {
         "tablename": "platform_admins",
@@ -1863,166 +2037,6 @@
         "cmd": "SELECT",
         "qual": "((target_role = 'owner'::text) AND ((target_email)::text = lower(NULLIF(current_setting('gymtrack.auth_email'::text, true), ''::text))) AND (token_hash = NULLIF(current_setting('gymtrack.invitation_token_hash'::text, true), ''::text)))",
         "with_check": null
-      },
-      {
-        "tablename": "idempotency_requests",
-        "policyname": "context_idempotency_requests_isolation",
-        "permissive": "PERMISSIVE",
-        "roles": [
-          "{gymtrack_runtime}"
-        ],
-        "cmd": "ALL",
-        "qual": "((organization_id)::text = current_setting('gymtrack.organization_id'::text, true))",
-        "with_check": "((organization_id)::text = current_setting('gymtrack.organization_id'::text, true))"
-      }
-    ],
-    "functions": [
-      {
-        "name": "apply_payment_reversal",
-        "arguments": "",
-        "returns": "trigger",
-        "source": "\nBEGIN\n  RETURN NEW;\nEND;\n",
-        "language": "plpgsql",
-        "security_definer": false,
-        "configuration": null,
-        "runtime_owned": false,
-        "runtime_execute": true
-      },
-      {
-        "name": "reject_financial_history_mutation",
-        "arguments": "",
-        "returns": "trigger",
-        "source": "\nBEGIN\n  RAISE EXCEPTION 'Mutation of financial history is prohibited';\nEND;\n",
-        "language": "plpgsql",
-        "security_definer": false,
-        "configuration": null,
-        "runtime_owned": false,
-        "runtime_execute": true
-      },
-      {
-        "name": "require_provisioning_owner_organization",
-        "arguments": "",
-        "returns": "trigger",
-        "source": "\nDECLARE organization_status text;\nBEGIN\n  IF current_user = 'gymtrack_runtime'\n    AND NEW.role = 'owner'\n    AND NEW.revoked_at IS NULL THEN\n    SELECT organization.status INTO organization_status\n      FROM app.organizations AS organization\n      WHERE organization.id = NEW.organization_id;\n    IF organization_status IS DISTINCT FROM 'provisioning' THEN\n      RAISE EXCEPTION 'Owner membership requires a provisioning organization'\n        USING ERRCODE = '42501';\n    END IF;\n  END IF;\n  RETURN NEW;\nEND;\n",
-        "language": "plpgsql",
-        "security_definer": false,
-        "configuration": [
-          "search_path=pg_catalog"
-        ],
-        "runtime_owned": false,
-        "runtime_execute": false
-      },
-      {
-        "name": "sync_membership_payment_snapshot",
-        "arguments": "",
-        "returns": "trigger",
-        "source": "\nBEGIN\n  RETURN NEW;\nEND;\n",
-        "language": "plpgsql",
-        "security_definer": false,
-        "configuration": null,
-        "runtime_owned": false,
-        "runtime_execute": true
-      },
-      {
-        "name": "validate_period_settlement",
-        "arguments": "",
-        "returns": "trigger",
-        "source": "\nBEGIN\n  RETURN NEW;\nEND;\n",
-        "language": "plpgsql",
-        "security_definer": false,
-        "configuration": null,
-        "runtime_owned": false,
-        "runtime_execute": true
-      }
-    ],
-    "triggers": [
-      {
-        "schema": "private",
-        "table": "idempotency_requests",
-        "name": "idempotency_requests_append_only_trigger",
-        "function": "reject_financial_history_mutation",
-        "before": true,
-        "row_level": true,
-        "on_insert": false,
-        "enabled": "O",
-        "definition": "CREATE TRIGGER idempotency_requests_append_only_trigger BEFORE UPDATE OR DELETE ON private.idempotency_requests FOR EACH ROW EXECUTE FUNCTION private.reject_financial_history_mutation()"
-      },
-      {
-        "schema": "app",
-        "table": "memberships",
-        "name": "memberships_payment_snapshot_trigger",
-        "function": "sync_membership_payment_snapshot",
-        "before": true,
-        "row_level": true,
-        "on_insert": true,
-        "enabled": "O",
-        "definition": "CREATE TRIGGER memberships_payment_snapshot_trigger BEFORE INSERT OR UPDATE ON app.memberships FOR EACH ROW EXECUTE FUNCTION private.sync_membership_payment_snapshot()"
-      },
-      {
-        "schema": "app",
-        "table": "payment_reversals",
-        "name": "payment_reversals_append_only_trigger",
-        "function": "reject_financial_history_mutation",
-        "before": true,
-        "row_level": true,
-        "on_insert": false,
-        "enabled": "O",
-        "definition": "CREATE TRIGGER payment_reversals_append_only_trigger BEFORE UPDATE OR DELETE ON app.payment_reversals FOR EACH ROW EXECUTE FUNCTION private.reject_financial_history_mutation()"
-      },
-      {
-        "schema": "app",
-        "table": "payment_reversals",
-        "name": "payment_reversals_apply_trigger",
-        "function": "apply_payment_reversal",
-        "before": true,
-        "row_level": true,
-        "on_insert": true,
-        "enabled": "O",
-        "definition": "CREATE TRIGGER payment_reversals_apply_trigger BEFORE INSERT ON app.payment_reversals FOR EACH ROW EXECUTE FUNCTION private.apply_payment_reversal()"
-      },
-      {
-        "schema": "app",
-        "table": "payments",
-        "name": "payments_append_only_trigger",
-        "function": "reject_financial_history_mutation",
-        "before": true,
-        "row_level": true,
-        "on_insert": false,
-        "enabled": "O",
-        "definition": "CREATE TRIGGER payments_append_only_trigger BEFORE UPDATE OR DELETE ON app.payments FOR EACH ROW EXECUTE FUNCTION private.reject_financial_history_mutation()"
-      },
-      {
-        "schema": "app",
-        "table": "period_settlements",
-        "name": "period_settlements_no_update_trigger",
-        "function": "reject_financial_history_mutation",
-        "before": true,
-        "row_level": true,
-        "on_insert": false,
-        "enabled": "O",
-        "definition": "CREATE TRIGGER period_settlements_no_update_trigger BEFORE UPDATE OR DELETE ON app.period_settlements FOR EACH ROW EXECUTE FUNCTION private.reject_financial_history_mutation()"
-      },
-      {
-        "schema": "app",
-        "table": "period_settlements",
-        "name": "period_settlements_validate_trigger",
-        "function": "validate_period_settlement",
-        "before": true,
-        "row_level": true,
-        "on_insert": true,
-        "enabled": "O",
-        "definition": "CREATE TRIGGER period_settlements_validate_trigger BEFORE INSERT ON app.period_settlements FOR EACH ROW EXECUTE FUNCTION private.validate_period_settlement()"
-      },
-      {
-        "schema": "app",
-        "table": "staff_memberships",
-        "name": "require_provisioning_owner_organization",
-        "function": "require_provisioning_owner_organization",
-        "before": true,
-        "row_level": true,
-        "on_insert": true,
-        "enabled": "O",
-        "definition": "CREATE TRIGGER require_provisioning_owner_organization BEFORE INSERT ON app.staff_memberships FOR EACH ROW EXECUTE FUNCTION private.require_provisioning_owner_organization()"
       }
     ]
   },
@@ -2062,14 +2076,25 @@
     },
     {
       "tablename": "membership_periods",
-      "policyname": "context_membership_periods_isolation",
+      "policyname": "membership_periods_staff_insert",
       "permissive": "PERMISSIVE",
       "roles": [
-        "{gymtrack_runtime}"
+        "gymtrack_runtime"
       ],
-      "cmd": "ALL",
-      "qual": "((organization_id)::text = current_setting('gymtrack.organization_id'::text, true))",
-      "with_check": "((organization_id)::text = current_setting('gymtrack.organization_id'::text, true))"
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(EXISTS ( SELECT 1\n   FROM (app.staff_memberships m\n     JOIN app.organizations o ON ((o.id = membership_periods.organization_id)))\n  WHERE ((m.organization_id = membership_periods.organization_id) AND (m.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (m.revoked_at IS NULL) AND ((o.status)::text = 'active'::text) AND ((m.role = 'owner'::text) OR ((m.role = 'manager'::text) AND (EXISTS ( SELECT 1\n           FROM app.site_assignments a\n          WHERE ((a.organization_id = membership_periods.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = membership_periods.site_id) AND (a.revoked_at IS NULL)))))))))"
+    },
+    {
+      "tablename": "membership_periods",
+      "policyname": "membership_periods_staff_select",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "SELECT",
+      "qual": "(EXISTS ( SELECT 1\n   FROM app.staff_memberships m\n  WHERE ((m.organization_id = membership_periods.organization_id) AND (m.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (m.revoked_at IS NULL) AND ((m.role = 'owner'::text) OR ((m.role = 'manager'::text) AND (EXISTS ( SELECT 1\n           FROM app.site_assignments a\n          WHERE ((a.organization_id = membership_periods.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = membership_periods.site_id) AND (a.revoked_at IS NULL)))))))))",
+      "with_check": null
     },
     {
       "tablename": "membership_plans",
@@ -2194,36 +2219,69 @@
     },
     {
       "tablename": "payment_reversals",
-      "policyname": "context_payment_reversals_isolation",
+      "policyname": "payment_reversals_owner_insert",
       "permissive": "PERMISSIVE",
       "roles": [
-        "{gymtrack_runtime}"
+        "gymtrack_runtime"
       ],
-      "cmd": "ALL",
-      "qual": "((organization_id)::text = current_setting('gymtrack.organization_id'::text, true))",
-      "with_check": "((organization_id)::text = current_setting('gymtrack.organization_id'::text, true))"
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((reversed_by_auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (EXISTS ( SELECT 1\n   FROM ((app.payments payment\n     JOIN app.organizations o ON ((o.id = payment.organization_id)))\n     JOIN app.staff_memberships m ON ((m.organization_id = payment.organization_id)))\n  WHERE ((payment.organization_id = payment_reversals.organization_id) AND (payment.id = payment_reversals.payment_id) AND ((o.status)::text = 'active'::text) AND (m.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (m.role = 'owner'::text) AND (m.revoked_at IS NULL)))))"
+    },
+    {
+      "tablename": "payment_reversals",
+      "policyname": "payment_reversals_staff_select",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "SELECT",
+      "qual": "(EXISTS ( SELECT 1\n   FROM ((app.payments payment\n     JOIN app.membership_periods period ON (((period.organization_id = payment.organization_id) AND (period.id = payment.membership_period_id))))\n     JOIN app.staff_memberships m ON ((m.organization_id = payment.organization_id)))\n  WHERE ((payment.organization_id = payment_reversals.organization_id) AND (payment.id = payment_reversals.payment_id) AND (m.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (m.revoked_at IS NULL) AND ((m.role = 'owner'::text) OR (EXISTS ( SELECT 1\n           FROM app.site_assignments a\n          WHERE ((a.organization_id = period.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = period.site_id) AND (a.revoked_at IS NULL))))))))",
+      "with_check": null
     },
     {
       "tablename": "payments",
-      "policyname": "context_payments_isolation",
+      "policyname": "payments_staff_insert",
       "permissive": "PERMISSIVE",
       "roles": [
-        "{gymtrack_runtime}"
+        "gymtrack_runtime"
       ],
-      "cmd": "ALL",
-      "qual": "((organization_id)::text = current_setting('gymtrack.organization_id'::text, true))",
-      "with_check": "((organization_id)::text = current_setting('gymtrack.organization_id'::text, true))"
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((recorded_by_auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (received_at <= now()) AND (EXISTS ( SELECT 1\n   FROM (((app.membership_periods period\n     JOIN app.organizations o ON ((o.id = period.organization_id)))\n     JOIN app.staff_memberships m ON ((m.organization_id = period.organization_id)))\n     JOIN app.sites collection_site ON (((collection_site.organization_id = payments.organization_id) AND (collection_site.id = payments.collected_site_id))))\n  WHERE ((period.organization_id = payments.organization_id) AND (period.id = payments.membership_period_id) AND (period.status = 'expected'::text) AND ((o.status)::text = 'active'::text) AND (m.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (m.revoked_at IS NULL) AND (((m.role = 'owner'::text) AND ((((payments.received_at AT TIME ZONE collection_site.timezone))::date >= (((now() AT TIME ZONE collection_site.timezone))::date - 7)) AND (((payments.received_at AT TIME ZONE collection_site.timezone))::date <= ((now() AT TIME ZONE collection_site.timezone))::date)) AND ((((payments.received_at AT TIME ZONE collection_site.timezone))::date = ((now() AT TIME ZONE collection_site.timezone))::date) OR ((payments.backdate_reason IS NOT NULL) AND (btrim(payments.backdate_reason) <> ''::text)))) OR ((m.role = 'manager'::text) AND (((payments.received_at AT TIME ZONE collection_site.timezone))::date = ((now() AT TIME ZONE collection_site.timezone))::date) AND (payments.backdate_reason IS NULL) AND (EXISTS ( SELECT 1\n           FROM app.site_assignments period_assignment\n          WHERE ((period_assignment.organization_id = payments.organization_id) AND (period_assignment.staff_membership_id = m.id) AND (period_assignment.site_id = period.site_id) AND (period_assignment.revoked_at IS NULL)))) AND (EXISTS ( SELECT 1\n           FROM app.site_assignments collection_assignment\n          WHERE ((collection_assignment.organization_id = payments.organization_id) AND (collection_assignment.staff_membership_id = m.id) AND (collection_assignment.site_id = payments.collected_site_id) AND (collection_assignment.revoked_at IS NULL))))))))))"
+    },
+    {
+      "tablename": "payments",
+      "policyname": "payments_staff_select",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "SELECT",
+      "qual": "(EXISTS ( SELECT 1\n   FROM (app.membership_periods period\n     JOIN app.staff_memberships m ON ((m.organization_id = period.organization_id)))\n  WHERE ((period.organization_id = payments.organization_id) AND (period.id = payments.membership_period_id) AND (m.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (m.revoked_at IS NULL) AND ((m.role = 'owner'::text) OR ((m.role = 'manager'::text) AND (EXISTS ( SELECT 1\n           FROM app.site_assignments a\n          WHERE ((a.organization_id = period.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = period.site_id) AND (a.revoked_at IS NULL)))))))))",
+      "with_check": null
     },
     {
       "tablename": "period_settlements",
-      "policyname": "context_period_settlements_isolation",
+      "policyname": "period_settlements_staff_insert",
       "permissive": "PERMISSIVE",
       "roles": [
-        "{gymtrack_runtime}"
+        "gymtrack_runtime"
       ],
-      "cmd": "ALL",
-      "qual": "((organization_id)::text = current_setting('gymtrack.organization_id'::text, true))",
-      "with_check": "((organization_id)::text = current_setting('gymtrack.organization_id'::text, true))"
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(EXISTS ( SELECT 1\n   FROM ((app.membership_periods period\n     JOIN app.organizations o ON ((o.id = period.organization_id)))\n     JOIN app.staff_memberships m ON ((m.organization_id = period.organization_id)))\n  WHERE ((period.organization_id = period_settlements.organization_id) AND (period.id = period_settlements.membership_period_id) AND ((o.status)::text = 'active'::text) AND (m.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (m.revoked_at IS NULL) AND ((m.role = 'owner'::text) OR (EXISTS ( SELECT 1\n           FROM app.site_assignments a\n          WHERE ((a.organization_id = period.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = period.site_id) AND (a.revoked_at IS NULL))))))))"
+    },
+    {
+      "tablename": "period_settlements",
+      "policyname": "period_settlements_staff_select",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "SELECT",
+      "qual": "(EXISTS ( SELECT 1\n   FROM (app.membership_periods period\n     JOIN app.staff_memberships m ON ((m.organization_id = period.organization_id)))\n  WHERE ((period.organization_id = period_settlements.organization_id) AND (period.id = period_settlements.membership_period_id) AND (m.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (m.revoked_at IS NULL) AND ((m.role = 'owner'::text) OR (EXISTS ( SELECT 1\n           FROM app.site_assignments a\n          WHERE ((a.organization_id = period.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = period.site_id) AND (a.revoked_at IS NULL))))))))",
+      "with_check": null
     },
     {
       "tablename": "site_assignments",
@@ -2288,7 +2346,7 @@
         "gymtrack_runtime"
       ],
       "cmd": "SELECT",
-      "qual": "((role = 'owner'::text) AND (revoked_at IS NULL) AND (organization_id = (NULLIF(current_setting('gymtrack.admin_readiness_organization_id'::text, true), ''::text))::uuid) AND (EXISTS ( SELECT 1 FROM private.platform_admins pa WHERE ((pa.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (pa.revoked_at IS NULL)))))",
+      "qual": "((role = 'owner'::text) AND (revoked_at IS NULL) AND (organization_id = (NULLIF(current_setting('gymtrack.admin_readiness_organization_id'::text, true), ''::text))::uuid) AND (EXISTS ( SELECT 1\n   FROM private.platform_admins pa\n  WHERE ((pa.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (pa.revoked_at IS NULL)))))",
       "with_check": null
     },
     {
@@ -2354,11 +2412,10 @@
       {
         "name": "membership_periods",
         "select": true,
-        "insert": true,
-        "update": true,
+        "insert": false,
+        "update": false,
         "delete": false,
         "insertColumns": [
-          "id",
           "organization_id",
           "site_id",
           "customer_id",
@@ -2368,23 +2425,9 @@
           "due_date",
           "price_minor",
           "status",
-          "exempt_reason",
-          "created_at"
+          "exempt_reason"
         ],
-        "updateColumns": [
-          "id",
-          "organization_id",
-          "site_id",
-          "customer_id",
-          "membership_id",
-          "starts_on",
-          "ends_on_exclusive",
-          "due_date",
-          "price_minor",
-          "status",
-          "exempt_reason",
-          "created_at"
-        ]
+        "updateColumns": []
       },
       {
         "name": "membership_plans",
@@ -2465,31 +2508,22 @@
       {
         "name": "payment_reversals",
         "select": true,
-        "insert": true,
-        "update": true,
+        "insert": false,
+        "update": false,
         "delete": false,
         "insertColumns": [
-          "id",
           "organization_id",
           "payment_id",
           "reversed_by_auth_user_id",
-          "reason",
-          "reversed_at"
+          "reason"
         ],
-        "updateColumns": [
-          "id",
-          "organization_id",
-          "payment_id",
-          "reversed_by_auth_user_id",
-          "reason",
-          "reversed_at"
-        ]
+        "updateColumns": []
       },
       {
         "name": "payments",
         "select": true,
-        "insert": true,
-        "update": true,
+        "insert": false,
+        "update": false,
         "delete": false,
         "insertColumns": [
           "id",
@@ -2499,45 +2533,24 @@
           "currency",
           "method",
           "received_at",
-          "recorded_at",
           "recorded_by_auth_user_id",
           "collected_site_id",
           "backdate_reason"
         ],
-        "updateColumns": [
-          "id",
-          "organization_id",
-          "membership_period_id",
-          "amount_minor",
-          "currency",
-          "method",
-          "received_at",
-          "recorded_at",
-          "recorded_by_auth_user_id",
-          "collected_site_id",
-          "backdate_reason"
-        ]
+        "updateColumns": []
       },
       {
         "name": "period_settlements",
         "select": true,
-        "insert": true,
-        "update": true,
+        "insert": false,
+        "update": false,
         "delete": false,
         "insertColumns": [
-          "id",
           "organization_id",
           "membership_period_id",
-          "payment_id",
-          "created_at"
+          "payment_id"
         ],
-        "updateColumns": [
-          "id",
-          "organization_id",
-          "membership_period_id",
-          "payment_id",
-          "created_at"
-        ]
+        "updateColumns": []
       },
       {
         "name": "site_assignments",
@@ -2605,7 +2618,7 @@
         "name": "idempotency_requests",
         "select": true,
         "insert": true,
-        "update": true,
+        "update": false,
         "delete": false,
         "insertColumns": [
           "id",
@@ -2618,17 +2631,7 @@
           "resource_id",
           "created_at"
         ],
-        "updateColumns": [
-          "id",
-          "organization_id",
-          "actor_auth_user_id",
-          "operation",
-          "idempotency_key",
-          "request_hash",
-          "resource_type",
-          "resource_id",
-          "created_at"
-        ]
+        "updateColumns": []
       },
       {
         "name": "platform_admins",

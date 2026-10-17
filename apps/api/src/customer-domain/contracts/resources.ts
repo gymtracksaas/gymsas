@@ -23,6 +23,7 @@ export type Membership = Omit<
   | 'priceMinor'
   | 'intervalMonths'
   | 'calendarRuleId'
+  | 'currency'
 > &
   PublicTimestamps & { memberId: string; planId: string };
 
@@ -55,24 +56,33 @@ function withPublicTimestamps<T extends { createdAt: Date; updatedAt: Date }>(
   };
 }
 export const toMember = withPublicTimestamps<typeof customers.$inferSelect>;
-export function toMembershipPlan(row: typeof membershipPlans.$inferSelect): MembershipPlan {
-  const { calendarRuleId: _calendarRuleId, ...fields } = row;
-  return withPublicTimestamps(fields);
+export function toMembershipPlan(
+  row: typeof membershipPlans.$inferSelect,
+): MembershipPlan {
+  return withPublicTimestamps({
+    id: row.id,
+    organizationId: row.organizationId,
+    name: row.name,
+    description: row.description,
+    durationMonths: row.durationMonths,
+    price: row.price,
+    currency: row.currency,
+    isActive: row.isActive,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  });
 }
 export function toMembership(row: typeof memberships.$inferSelect): Membership {
-  const {
-    customerId,
-    membershipPlanId,
-    priceMinor: _priceMinor,
-    intervalMonths: _intervalMonths,
-    calendarRuleId: _calendarRuleId,
-    ...rest
-  } = row;
-  return {
-    ...rest,
-    memberId: customerId,
-    planId: membershipPlanId,
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
-  };
+  return withPublicTimestamps({
+    id: row.id,
+    organizationId: row.organizationId,
+    siteId: row.siteId,
+    memberId: row.customerId,
+    planId: row.membershipPlanId,
+    startDate: row.startDate,
+    endDate: row.endDate,
+    status: row.status,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  });
 }

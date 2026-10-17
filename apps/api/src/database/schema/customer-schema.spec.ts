@@ -62,13 +62,14 @@ describe('canonical customer SQL mapping', () => {
         'price_minor',
         'interval_months',
         'calendar_rule_id',
+        'currency',
         'status',
         'created_at',
         'updated_at',
       ],
       4,
       3,
-      5,
+      6,
     ],
   ] as const)(
     'maps %s exactly',
@@ -161,8 +162,9 @@ describe('canonical customer SQL mapping', () => {
       membershipPlanId: 'plan',
       startDate: '2026-01-01',
       endDate: '2026-01-31',
-      priceMinor: 25000,
+      priceMinor: 25000n,
       intervalMonths: 1,
+      currency: 'MAD',
       calendarRuleId: 'calendar_anniversary_v1',
       status: 'active',
     });
@@ -175,5 +177,6 @@ describe('canonical customer SQL mapping', () => {
     expect(publicMembership).not.toHaveProperty('priceMinor');
     expect(publicMembership).not.toHaveProperty('intervalMonths');
     expect(publicMembership).not.toHaveProperty('calendarRuleId');
+    expect(publicMembership).not.toHaveProperty('currency');
   });
 });

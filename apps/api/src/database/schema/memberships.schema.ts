@@ -33,9 +33,10 @@ export const memberships = pgSchema('app').table(
     membershipPlanId: uuid('membership_plan_id').notNull(),
     startDate: date('start_date', { mode: 'string' }).notNull(),
     endDate: date('end_date', { mode: 'string' }).notNull(),
-    priceMinor: bigint('price_minor', { mode: 'number' }).notNull(),
+    priceMinor: bigint('price_minor', { mode: 'bigint' }).notNull(),
     intervalMonths: integer('interval_months').notNull(),
     calendarRuleId: text('calendar_rule_id').notNull(),
+    currency: text('currency').notNull(),
     status: text('status')
       .$type<(typeof membershipStatuses)[number]>()
       .notNull()
@@ -73,6 +74,7 @@ export const memberships = pgSchema('app').table(
       foreignColumns: [membershipPlans.organizationId, membershipPlans.id],
     }).onDelete('restrict'),
     check('memberships_dates_check', sql`${t.endDate} >= ${t.startDate}`),
+    check('memberships_currency_check', sql`${t.currency} ~ '^[A-Z]{3}$'`),
     check(
       'memberships_status_check',
       sql`${t.status} IN ('active', 'expired', 'cancelled', 'suspended')`,

@@ -11,6 +11,7 @@ import { OwnerInvitationsModule } from './owner-invitations/owner-invitations.mo
 import { MembersModule } from './members/members.module.js';
 import { MembershipPlansModule } from './membership-plans/membership-plans.module.js';
 import { MembershipsModule } from './memberships/memberships.module.js';
+import { PaymentsModule } from './payments/payments.module.js';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
@@ -23,6 +24,7 @@ import { MembershipsModule } from './memberships/memberships.module.js';
     MembersModule,
     MembershipPlansModule,
     MembershipsModule,
+    PaymentsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

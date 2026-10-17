@@ -504,7 +504,8 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             'sync_membership_payment_snapshot',
             'validate_period_settlement',
             'apply_payment_reversal',
-            'reject_financial_history_mutation'
+            'reject_financial_history_mutation',
+            'validate_membership_period'
           )
             AND pg_get_function_identity_arguments(p.oid) = ''
             AND p.prorettype = 'trigger'::regtype)`;

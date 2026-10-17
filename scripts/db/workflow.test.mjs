@@ -437,7 +437,7 @@ test('a registered follow-up migration accepts the prior catalog before and new 
   try {
     cpSync(new URL('./',import.meta.url),join(directory,'scripts/db'),{recursive:true});
     cpSync(new URL('../../supabase/migrations/',import.meta.url),join(directory,'supabase/migrations'),{recursive:true});
-    const filename='20261009190000_add_fixture_note.sql';
+    const filename='99991231235959_add_fixture_note.sql';
     const sql='ALTER TABLE app.organizations ADD COLUMN fixture_note text;\n';
     const manifestPath=join(directory,'supabase/migrations/manifest.json');
     const manifest=JSON.parse(readFileSync(manifestPath,'utf8'));
@@ -448,11 +448,11 @@ test('a registered follow-up migration accepts the prior catalog before and new 
     const columns=catalog.columns.filter(row=>row.name==='organizations');
     catalog.columns.push({name:'organizations',position:Math.max(...columns.map(row=>row.position))+1,column:'fixture_note',type:'text',required:false,default:null});
     catalog.columns.sort((a,b)=>a.name.localeCompare(b.name)||a.position-b.position);
-    writeFileSync(join(directory,'scripts/db/catalogs/20261009190000.json'),JSON.stringify({...canonicalCatalog,businessCatalog:catalog}));
+    writeFileSync(join(directory,'scripts/db/catalogs/99991231235959.json'),JSON.stringify({...canonicalCatalog,businessCatalog:catalog}));
     const verifier=await import(pathToFileURL(join(directory,'scripts/db/verify-state.mjs')));
     verifier.verifyLocalMigrations();
     assert.equal(verifier.verifySnapshot('before',after,pg17CreatorFixture).runtimeApplied,true);
-    const updated={...after,history:[...after.history,{version:'20261009190000'}],businessCatalog:catalog};
+    const updated={...after,history:[...after.history,{version:'99991231235959'}],businessCatalog:catalog};
     assert.equal(verifier.verifySnapshot('after',updated,pg17CreatorFixture).runtimeApplied,true);
     assert.throws(()=>verifier.verifySnapshot('after',{...updated,history:updated.history.slice(0,-1)},pg17CreatorFixture));
     const reordered={...updated,history:[...updated.history.slice(0,-2),updated.history.at(-1),updated.history.at(-2)]};

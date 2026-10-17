@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+import { addCalendarDays, calendarAnniversary, siteDate } from './calendar.js';
+import {
+  createPayment,
+  createPeriod,
+  financialQuery,
+  idempotencyKey,
+  moneyMinor,
+} from './validation.js';
+
+describe('calendar anniversary coverage', () => {
+  it('preserves January 31 across clipped February, including leap years', () => {
+    expect(calendarAnniversary('2027-01-31', 1)).toBe('2027-02-28');
+    expect(calendarAnniversary('2027-01-31', 2)).toBe('2027-03-31');
+    expect(calendarAnniversary('2028-01-31', 1)).toBe('2028-02-29');
+    expect(calendarAnniversary('2028-01-31', 2)).toBe('2028-03-31');
+    expect(calendarAnniversary('2028-02-29', 12)).toBe('2029-02-28');
+    expect(calendarAnniversary('2028-02-29', 48)).toBe('2032-02-29');
+  });
+  it('handles 3/12 months, the Gregorian century rule and supported year limits', () => {
+    expect(calendarAnniversary('2027-11-30', 3)).toBe('2028-02-29');
+    expect(calendarAnniversary('2027-01-31', 12)).toBe('2028-01-31');
+    expect(calendarAnniversary('2099-12-31', 2)).toBe('2100-02-28');
+    expect(calendarAnniversary('0099-12-31', 2)).toBe('0100-02-28');
+    expect(() => calendarAnniversary('9999-12-31', 1)).toThrow();
+    expect(() => calendarAnniversary('2027-01-31', -1)).toThrow();
+  });
+  it('converts exclusive boundaries to inclusive end dates independently of DST', () => {
+    expect(addCalendarDays('2028-03-01', -1)).toBe('2028-02-29');
+    expect(addCalendarDays('2027-02-28', -1)).toBe('2027-02-27');
+    const instant = new Date('2026-10-17T00:30:00Z');
+    expect(siteDate(instant, 'Pacific/Honolulu')).toBe('2026-10-16');
+    expect(siteDate(instant, 'Pacific/Kiritimati')).toBe('2026-10-17');
+  });
+});
+
+describe('financial command validation', () => {
+  const periodId = '00000000-0000-4000-8000-000000000070';
+  it('keeps integer money exact up to PostgreSQL bigint, rejects numeric JSON and fractions', () => {
+    expect(moneyMinor('9223372036854775807')).toBe('9223372036854775807');
+    for (const value of [
+      9223372036854775807n,
+      25000,
+      '01',
+      '0',
+      '-1',
+      '1.00',
+      '9223372036854775808',
+    ]) {
+      expect(() => moneyMinor(value)).toThrow();
+    }
+  });
+  it('rejects competing ownership, duplicate filters and unsupported payment methods', () => {
+    const input = {
+      periodId,
+      amountMinor: '25000',
+      currency: 'MAD',
+      method: 'cash',
+    };
+    expect(createPayment(input).receivedAt).toBeNull();
+    expect(() =>
+      createPayment({ ...input, organizationId: periodId }),
+    ).toThrow();
+    expect(() => createPayment({ ...input, method: 'card' })).toThrow();
+    expect(() =>
+      createPayment({ ...input, receivedAt: '2026-02-30T12:00:00.000Z' }),
+    ).toThrow();
+    expect(() =>
+      financialQuery(new URLSearchParams('state=paid&state=unpaid')),
+    ).toThrow();
+    expect(() =>
+      financialQuery({ dateFrom: '2026-10-20', dateTo: '2026-10-01' }),
+    ).toThrow();
+    expect(() =>
+      createPeriod({ membershipId: periodId, periodIndex: 0.5 }),
+    ).toThrow();
+    expect(() =>
+      idempotencyKey(['abcdefghijklmnop', 'abcdefghijklmnop']),
+    ).toThrow();
+  });
+});

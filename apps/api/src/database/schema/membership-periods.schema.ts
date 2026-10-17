@@ -30,7 +30,7 @@ export const membershipPeriods = pgSchema('app').table(
     startsOn: date('starts_on', { mode: 'string' }).notNull(),
     endsOnExclusive: date('ends_on_exclusive', { mode: 'string' }).notNull(),
     dueDate: date('due_date', { mode: 'string' }).notNull(),
-    priceMinor: bigint('price_minor', { mode: 'number' }).notNull(),
+    priceMinor: bigint('price_minor', { mode: 'bigint' }).notNull(),
     status: text('status')
       .$type<(typeof membershipPeriodStatuses)[number]>()
       .notNull()

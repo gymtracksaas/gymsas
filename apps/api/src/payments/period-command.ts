@@ -1,0 +1,76 @@
+import { and, eq, sql } from 'drizzle-orm';
+import type { DatabaseTransaction } from '../database/database.service.js';
+import { customers, memberships } from '../database/schema/index.js';
+import {
+  customerPredicate,
+  type CustomerScope,
+} from '../customer-domain/scope/customer-scope.js';
+import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
+import { addCalendarDays, calendarAnniversary, conflict } from './calendar.js';
+import { recordCommand, replay, type CommandIdentity } from './idempotency.js';
+import { readPeriod } from './financial-read.service.js';
+import type { CreatePeriod } from './validation.js';
+
+export async function generatePeriod(
+  tx: DatabaseTransaction,
+  scope: CustomerScope,
+  command: CommandIdentity,
+  input: CreatePeriod,
+) {
+  const previous = await replay(tx, command, input);
+  if (previous.resourceId !== undefined)
+    return readPeriod(tx, scope, previous.resourceId);
+  const [membership] = await tx
+    .select()
+    .from(memberships)
+    .where(
+      and(
+        customerPredicate(scope, memberships),
+        eq(memberships.id, input.membershipId),
+      ),
+    );
+  if (!membership) throw new CustomerDomainError('NOT_FOUND');
+  const [member] = await tx
+    .select({ status: customers.status })
+    .from(customers)
+    .where(
+      and(
+        customerPredicate(scope, customers),
+        eq(customers.id, membership.customerId),
+      ),
+    );
+  if (
+    member?.status !== 'active' ||
+    membership.status === 'cancelled' ||
+    membership.status === 'suspended'
+  )
+    conflict();
+  if (
+    membership.currency !== 'MAD' ||
+    membership.calendarRuleId !== 'calendar_anniversary_v1'
+  )
+    conflict();
+  const offset = input.periodIndex * membership.intervalMonths;
+  const startsOn = calendarAnniversary(membership.startDate, offset);
+  const endsOnExclusive = calendarAnniversary(
+    membership.startDate,
+    offset + membership.intervalMonths,
+  );
+  // Do not silently prorate a partial legacy agreement or extend its validity.
+  if (
+    startsOn > membership.endDate ||
+    addCalendarDays(endsOnExclusive, -1) > membership.endDate
+  )
+    conflict();
+  const zeroPrice = membership.priceMinor === 0n;
+  if (zeroPrice !== (input.exemptReason !== null)) conflict();
+  const [row] = await tx.execute<{ id: string }>(sql`
+    INSERT INTO app.membership_periods (organization_id,site_id,customer_id,membership_id,
+      starts_on,ends_on_exclusive,due_date,price_minor,status,exempt_reason)
+    VALUES (${scope.organizationId},${membership.siteId},${membership.customerId},${membership.id},
+      ${startsOn},${endsOnExclusive},${startsOn},${membership.priceMinor.toString()},
+      ${zeroPrice ? 'exempt' : 'expected'},${input.exemptReason}) RETURNING id
+  `);
+  await recordCommand(tx, command, previous.hash, 'membership_period', row.id);
+  return readPeriod(tx, scope, row.id);
+}
