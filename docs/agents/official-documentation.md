@@ -16,6 +16,7 @@ For Next.js, read only the relevant pages under `apps/web/node_modules/next/dist
 | Server/client boundaries | https://nextjs.org/docs/app/getting-started/server-and-client-components |
 | Data fetching | https://nextjs.org/docs/app/getting-started/fetching-data |
 | Data security | https://nextjs.org/docs/app/guides/data-security |
+| Authentication, Proxy and operation checks | https://nextjs.org/docs/app/guides/authentication |
 | Error states | https://nextjs.org/docs/app/getting-started/error-handling |
 
 Next.js documents plain Markdown by appending `.md` to documentation URLs, for example https://nextjs.org/docs/app/guides/ai-agents.md. If that representation is unavailable, use bundled docs or the canonical HTML page. Upstream raw source: https://raw.githubusercontent.com/vercel/next.js/canary/docs/01-app/02-guides/ai-agents.mdx. The `canary` source is moving and can describe unreleased behavior; it is not the installed-version contract. Do not load the full documentation corpus for a small task.
@@ -27,6 +28,7 @@ Next.js documents plain Markdown by appending `.md` to documentation URLs, for e
 | Documentation home | https://docs.nestjs.com/ |
 | Module boundaries | https://docs.nestjs.com/modules |
 | Dependency injection/providers | https://docs.nestjs.com/providers |
+| Provider lifetimes | https://docs.nestjs.com/fundamentals/injection-scopes |
 | Input validation | https://docs.nestjs.com/techniques/validation |
 | Authentication concepts | https://docs.nestjs.com/security/authentication |
 | Authorization concepts | https://docs.nestjs.com/security/authorization |
@@ -52,6 +54,9 @@ Use these sources to review instruction design, not as instructions to change Gy
 
 - Claude Code guidance on concise instructions, verification and loading: https://code.claude.com/docs/en/best-practices and https://code.claude.com/docs/en/memory. `CLAUDE.md` files here import adjacent `AGENTS.md` files; confirm loading in the actual provider/version. Links are read on demand; imports load their contents and do not reduce context cost.
 - T3 Code's actual rules: https://github.com/pingdotgg/t3code/blob/main/AGENTS.md (raw: https://raw.githubusercontent.com/pingdotgg/t3code/main/AGENTS.md). Its concrete operational traps, coverage checks and durable-doc criteria are useful patterns. Its commands, live-state handling and local-test policy belong to T3; keep Gymtrack's stricter shared-DEV and database requirements.
+- Comparable Next.js scheduling monorepo: https://github.com/calcom/cal.diy/blob/main/AGENTS.md (the former calcom/cal.com URL currently redirects here). Useful examples: explicit commands, selective response fields and small reviewable changes. Its Prisma/tRPC/Yarn/Biome setup, file-count limits and page-only permission rule are not Gymtrack requirements.
+- Comparable NestJS/PostgreSQL monorepo: https://github.com/twentyhq/twenty/blob/main/AGENTS.md. Useful examples: existing helper reuse, actual test-runner distinctions and documented branch-specific pitfalls. Its Nx/Yarn/TypeORM/GraphQL setup and style choices do not apply here.
+- Practitioner guidance from GitHub: https://github.blog/ai-and-ml/github-copilot/how-to-write-a-great-agents-md-lessons-from-over-2500-repositories/. Its commands, testing, structure, style, Git workflow and boundary checklist is useful editorial guidance; repository observations are not proof of performance gains, and custom-agent frontmatter is not required for AGENTS.md.
 - 2026 evaluation, revised September: https://arxiv.org/abs/2602.11988v3. Context files did not generally improve success in the evaluated tasks and increased average inference cost. This is evidence to keep requirements selective and evaluate outcomes, not proof that Gymtrack's safety rules should be removed.
 
-When a repeated error appears, identify the smallest instruction or executable check that prevents it. Review subsequent comparable tasks for missed acceptance criteria, repeated corrections, unnecessary full-suite runs, cycle time and available token/CI usage. Keep observations in issues/MRs; do not claim a performance improvement from file length alone. Prune obsolete or ineffective rules. Any 2027 guidance is prospective until it is published and evaluated.
+When a repeated error appears, identify the smallest instruction or executable check that prevents it. Review subsequent comparable tasks for missed acceptance criteria, repeated corrections, unnecessary full-suite runs, cycle time and available token/CI usage. Keep observations in issues/MRs; do not claim a performance improvement from file length alone. Prune obsolete or ineffective rules.
