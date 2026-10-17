@@ -23,3 +23,13 @@ Validate selected organization/site against freshly resolved access. Handle sign
 Customer business requests use `src/lib/api/customer-api.ts` with an explicit organization selection and a feature-owned `ResponseValidator`; the adapter checks the current request's verified context, then calls the canonical server transport with that same identity. Keep the context path at `/v1/me/context`; customer resources use `/members`, `/membership-plans` and `/memberships`. Advance the caller's request generation when identity, organization selection, or login state changes; gate async results with `isCurrentCustomerApiResult` before committing state, so late responses from a prior account or workspace are discarded. Customer failure values are safe UI outcomes; never surface API bodies or provider messages.
 
 Use accessible labels, keyboard/focus behavior, contrast and mobile layout; explain form errors. Reuse formatting helpers and distinguish date-only business values from timestamps. Test routing/session choices and collect browser evidence for changed critical journeys. Run `pnpm check:web` from the root.
+
+## Implementation and verification
+
+- Keep `use client` at the smallest interactive boundary. Pass minimal serializable view data across it, never whole database records, bearer tokens or server credentials. Server-rendered UI still needs API authorization for every operation.
+- Reuse the current server transport and response validators. Do not add a Next.js database layer or duplicate NestJS business rules in Route Handlers/Server Actions. If an action or handler is needed as an adapter, validate its inputs and call the established API boundary.
+- Choose caching intentionally using installed-version docs. Never share identity/tenant-sensitive results across users; test account/workspace switches and revocation. Do not introduce cache directives or memoization merely because a latest-doc example uses them.
+- Fetch independent data concurrently only after identity/access prerequisites are resolved. Keep loading/error boundaries near the affected UI; preserve expected redirect/not-found behavior rather than catching every framework exception as a generic error.
+- Test the changed behavior and negative outcomes with the existing runner. For critical journeys, verify browser navigation, keyboard/focus, loading/empty/denied/error states and stale-response protection. A successful production build alone is not journey evidence.
+
+Read the relevant [official Next.js references](../../docs/agents/official-documentation.md#nextjs-direct-official-urls) and follow the [task workflow](../../docs/agents/task-workflow.md) through current-head CI and independent review.
