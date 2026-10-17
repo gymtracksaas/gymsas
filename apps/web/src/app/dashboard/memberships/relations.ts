@@ -1,7 +1,8 @@
 import type { ResponseValidator } from "@/lib/api/customer-api";
-import { validateMembership, validateMembershipPage, type Membership } from "./contracts.ts";
+import { validateMembershipPage } from "./contracts.ts";
+import { validateMembershipRead, type MembershipRead } from "./validity.ts";
 
-export interface MembershipWithRelations extends Membership {
+export interface MembershipWithRelations extends MembershipRead {
   member: { id: string; firstName: string; lastName: string } | null;
   plan: { id: string; name: string } | null;
 }
@@ -17,7 +18,7 @@ function relation(value: unknown, expectedId: string): Record<string, unknown> |
 }
 
 export const validateMembershipRelations: ResponseValidator<MembershipWithRelations> = (value) => {
-  const membership = validateMembership(value);
+  const membership = validateMembershipRead(value);
   const row = value as Record<string, unknown>;
   const member = relation(row.member, membership.memberId);
   const plan = relation(row.plan, membership.planId);
@@ -44,7 +45,7 @@ export function membershipRelationsPageValidator(
       item.organizationId.toLowerCase() !== organizationId.toLowerCase() ||
       (expected.memberId && item.memberId.toLowerCase() !== expected.memberId.toLowerCase()) ||
       (expected.siteId && item.siteId.toLowerCase() !== expected.siteId.toLowerCase()) ||
-      (expected.status && item.status !== expected.status))) {
+      (expected.status && item.validity.status !== expected.status))) {
       throw new Error("Unexpected membership scope");
     }
     return { ...page, items };

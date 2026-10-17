@@ -1,4 +1,5 @@
-import { MEMBERSHIP_STATUSES, validUuid } from "./contracts.ts";
+import { validUuid } from "./contracts.ts";
+import { EFFECTIVE_MEMBERSHIP_STATUSES } from "./validity.ts";
 
 export type SearchValue = string | string[] | undefined;
 export type SearchValues = Record<string, SearchValue>;
@@ -27,7 +28,7 @@ export function pageOffset(value: SearchValue): number {
 
 export function membershipFilters(params: SearchValues) {
   const status = searchText(params.status);
-  if (status && !MEMBERSHIP_STATUSES.some((candidate) => candidate === status)) throw new Error("Invalid status");
+  if (status && !EFFECTIVE_MEMBERSHIP_STATUSES.some((candidate) => candidate === status)) throw new Error("Invalid status");
   return {
     siteId: searchId(params.siteId), memberId: searchId(params.memberId), status,
     offset: pageOffset(params.offset), memberQ: searchText(params.memberQ), memberOffset: pageOffset(params.memberOffset),

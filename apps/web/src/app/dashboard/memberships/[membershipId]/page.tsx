@@ -2,7 +2,9 @@ import Link from "next/link";
 import { ActionLink } from "@/components/actions";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { MembershipFailure, MembershipShell } from "../_components/membership-state";
-import { membershipRelationsMatch, validateMember, validateMembership, validatePlan, validUuid } from "../contracts";
+import { membershipRelationsMatch, validateMember, validatePlan, validUuid } from "../contracts";
+import { validateMembershipRead } from "../validity";
+import { MembershipValidityView } from "../_components/membership-validity";
 import { selectedOrganization } from "../workspace";
 import { workspaceHref } from "../navigation";
 import { MEMBERSHIP_LINK } from "../_components/membership-list";
@@ -16,7 +18,7 @@ export default async function MembershipDetailPage({ params, searchParams }: { p
   const organizationId = selected.organizationId;
   if (typeof organizationId !== "string" || !validUuid(organizationId) || !validUuid(membershipId)) return <MembershipFailure failure="validation" />;
   const requestCustomerApi = createCustomerApiRequester();
-  const membershipResult = await requestCustomerApi({ path: `/memberships/${membershipId}`, organizationId, validateResponse: validateMembership });
+  const membershipResult = await requestCustomerApi({ path: `/memberships/${membershipId}`, organizationId, validateResponse: validateMembershipRead });
   if (!membershipResult.ok) return <MembershipFailure failure={membershipResult.failure} />;
   if (membershipResult.data.id.toLowerCase() !== membershipId.toLowerCase()) return <MembershipFailure failure="contract-error" />;
   const membership = membershipResult.data;
@@ -35,7 +37,7 @@ export default async function MembershipDetailPage({ params, searchParams }: { p
       <Detail label="Member"><Link className={MEMBERSHIP_LINK} href={workspaceHref(`/dashboard/members/${membership.memberId}`, membershipResult.organizationId)}>{memberResult.data.firstName} {memberResult.data.lastName}</Link></Detail>
       <Detail label="Plan"><Link className={MEMBERSHIP_LINK} href={workspaceHref(`/dashboard/plans/${membership.planId}`, membershipResult.organizationId)}>{planResult.data.name}</Link> · {planResult.data.price} {planResult.data.currency}</Detail>
       <Detail label="Site">{site?.name ?? "Authorized site"}</Detail>
-      <Detail label="Status">{membership.status[0].toUpperCase() + membership.status.slice(1)}</Detail>
+      <Detail label="Current status"><MembershipValidityView membership={membership} /></Detail>
       <Detail label="Start date">{membership.startDate}</Detail><Detail label="End date">{membership.endDate}</Detail>
       <Detail label="Duration">{planResult.data.durationMonths} {planResult.data.durationMonths === 1 ? "month" : "months"} (display only)</Detail>
     </dl><div className="mt-6 flex flex-wrap gap-3">
