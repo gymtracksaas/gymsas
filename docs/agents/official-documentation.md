@@ -45,3 +45,13 @@ Use each page's **Copy markdown** or **Edit on GitHub** link for its current sou
 - Shared DEV SQL procedure: [migration runbook](../database-migrations.md).
 
 The framework sources explain supported mechanics; local app guidance owns Gymtrack architecture and security constraints. Summarize the relevant conclusion in a change's evidence when framework behavior affects the implementation. Keep sources linked instead of copying large documentation excerpts into instructions.
+
+## Maintaining the agent instructions
+
+Use these sources to review instruction design, not as instructions to change Gymtrack's stack:
+
+- Claude Code guidance on concise instructions, verification and loading: https://code.claude.com/docs/en/best-practices and https://code.claude.com/docs/en/memory. `CLAUDE.md` files here import adjacent `AGENTS.md` files; confirm loading in the actual provider/version. Links are read on demand; imports load their contents and do not reduce context cost.
+- T3 Code's actual rules: https://github.com/pingdotgg/t3code/blob/main/AGENTS.md (raw: https://raw.githubusercontent.com/pingdotgg/t3code/main/AGENTS.md). Its concrete operational traps, coverage checks and durable-doc criteria are useful patterns. Its commands, live-state handling and local-test policy belong to T3; keep Gymtrack's stricter shared-DEV and database requirements.
+- 2026 evaluation, revised September: https://arxiv.org/abs/2602.11988v3. Context files did not generally improve success in the evaluated tasks and increased average inference cost. This is evidence to keep requirements selective and evaluate outcomes, not proof that Gymtrack's safety rules should be removed.
+
+When a repeated error appears, identify the smallest instruction or executable check that prevents it. Review subsequent comparable tasks for missed acceptance criteria, repeated corrections, unnecessary full-suite runs, cycle time and available token/CI usage. Keep observations in issues/MRs; do not claim a performance improvement from file length alone. Prune obsolete or ineffective rules. Any 2027 guidance is prospective until it is published and evaluated.

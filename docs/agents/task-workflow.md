@@ -19,17 +19,28 @@ State the user-visible outcome, affected boundaries and smallest useful verifica
 
 Trace the changed journey through UI, API, verified identity, database and config as applicable. Preserve the existing API transport, validators, transaction helpers and error contracts. Prefer explicit types and small domain functions; avoid speculative abstractions, broad formatting changes or dependency upgrades. Change callers and contracts together. Add behavior tests for meaningful logic or a regression, including denial cases when access changes.
 
+Before calling a feature complete, record only the applicable coverage in the MR:
+
+| Boundary | Check |
+|---|---|
+| Entry points and callers | List/detail/create/edit routes and every existing caller of the changed operation |
+| Identity and lifecycle | Owner/manager/platform-admin distinctions; assigned/unassigned sites, revocation and suspension |
+| State transitions | Entry, permitted reversal or recovery, refresh/persistence, and failure without false success |
+| Contract and data | Web validator/transport, API input/output, SQL/RLS and relevant config agree |
+
+This is a change-impact check, not a request to add new product behavior. If reversal semantics are undecided, surface that decision instead of inventing them.
+
 Before any SQL or business-table change, read [database security](database-security.md) and [migrations](../database-migrations.md). Claim migration ownership in the issue/MR, check pending DEV candidates, and classify risk. Risky SQL requires passing isolated CI for the exact SQL/catalog before authorized DEV apply. Follow the runbook for clean-commit apply, receipt, old-API compatibility and abandonment recovery; do not reconstruct migration commands from memory. A schema task does not implicitly authorize a hosted write.
 
 ## 3. Verify the boundary that changed
 
 Use pinned toolchain declarations and frozen installs. Follow the [command matrix](testing-debugging.md#command-matrix): focused tests while iterating, affected app checks before handoff, and `pnpm check` for cross-app or delivery changes. Business-table access and SQL/auth/RLS changes need isolated real PostgreSQL acceptance, even without a migration. Browser evidence is required for changed critical web journeys. Docs-only changes need link, command and consistency checks rather than a full build.
 
-Record command, revision, environment, outcome and meaningful skips. A mocked HTTP test is not real database proof; a skipped PostgreSQL test is not a pass. Keep unrelated baseline failures separate. If access/tooling is unavailable, complete the safe work and report the exact missing evidence; do not weaken checks or claim success.
+Wait for the actual command to finish and inspect its exit/result; starting a check is not a pass. Record command, revision, environment, outcome and meaningful skips. A mocked HTTP test is not real database proof; a skipped PostgreSQL test is not a pass. Keep unrelated baseline failures separate. If access/tooling is unavailable, complete the safe work and report the exact missing evidence; do not weaken checks or claim success.
 
 ## 4. Review and decide merge readiness
 
-Self-review the diff for acceptance criteria, unauthorized fields, tenant/site denial, secrets, compatibility, unrelated changes and stale docs. Open/update the MR description with outcome, scope, test evidence and remaining blockers. Use the repository MR template when available; its addition is proposed separately in MR !80. Use [Git/CI shipping](git-ci-shipping.md) as the canonical merge gate:
+Self-review the diff for acceptance criteria, unauthorized fields, tenant/site denial, secrets, compatibility, unrelated changes and stale docs. Open/update the MR description with outcome, scope, test evidence and remaining blockers. Use the repository MR template when available. Use [Git/CI shipping](git-ci-shipping.md) as the canonical merge gate:
 
 - Both CircleCI jobs succeed for the final source SHA, with correct workflow/config and MR pipeline/ref association. Vercel-only success is insufficient.
 - An independent reviewer reviews that exact final SHA; every later push needs fresh CI and review. Self-review is not independent approval.
@@ -40,4 +51,4 @@ Ready for review, merge-ready and permission to merge are separate. Do not merge
 
 ## 5. Handoff without losing state
 
-Report the branch/MR and exact commit, what changed and why, checks passed/failed/skipped, and the next concrete blocker or action. Distinguish code complete, CI passed, reviewed, merged, deployed and hosted acceptance passed. Preserve safe evidence in the MR/issue so another agent can resume; omit tokens, credentials and private fixture data.
+Report the branch/MR and exact commit, what changed and why, checks passed/failed/skipped, and the next concrete blocker or action. Distinguish code complete, CI passed, reviewed, merged, deployed and hosted acceptance passed. For multi-session work, keep a compact acceptance table in the existing issue/MR: criterion, current evidence and unresolved gap. Before handoff or compaction, preserve the target, branch/head, changed files, checks/links, owned fixture/process state and next action. The next agent checks current git/MR/CI state before trusting old notes. Do not create a parallel feature ledger in the repository or mark a criterion passed without its evidence. Omit tokens, credentials and private fixture data.
