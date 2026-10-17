@@ -8,18 +8,34 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
+
 ## Gymtrack web rules
 
-Read [root guidance](../../AGENTS.md) and [domain context](../../CONTEXT.md). Use Server Components by default and Client Components for interaction/browser APIs. Follow the installed Next.js documentation in the generated block above.
+Read [root guidance](../../AGENTS.md), relevant [domain context](../../CONTEXT.md), and installed-version Next.js docs from the managed block above. Use [official references](../../docs/agents/official-documentation.md#nextjs-direct-official-urls) for discovery; current online examples may be newer than this app.
 
-For local app development, use `apps/web/.env.local` with the shared Supabase DEV URL/publishable key and `NEXT_PUBLIC_API_URL=http://localhost:3001`; run `pnpm dev:web` at `http://localhost:3000`. Configure the local origin and `/auth/callback` in the DEV Auth URL allow-list and API `CORS_ALLOWED_ORIGINS`. Do not use local Supabase, Docker or direct browser database access. See [local setup](../../docs/database-migrations.md#local-application-development).
+## Follow the existing request path
 
-Supabase SSR/client helpers handle authentication. Send business operations through the NestJS API using established session/API helpers; do not make browser database queries or import server-only modules into client bundles. Only publish intended values through `NEXT_PUBLIC_*`; never publish credentials or the API protection bypass secret.
+- `src/proxy.ts` refreshes Supabase cookies and makes optimistic routing decisions. `src/lib/supabase/server.ts` verifies claims; `src/lib/api/auth.ts` adapts verified request identity. Do not trust `getSession()` alone or treat Proxy/layout rendering as authorization for an operation.
+- `src/lib/api/server-api.ts` owns outbound bearer headers, API URL and server-only Vercel bypass. Keep it out of Client Component imports. The bypass grants deployment access, not Gymtrack authorization. Never publish it via `NEXT_PUBLIC_*` or pass server tokens into rendered props.
+- Business callers use `src/lib/api/customer-api.ts`, explicit organization selection and feature-owned `ResponseValidator`s. Preserve `/v1/me/context`; customer resources are `/members`, `/membership-plans` and `/memberships`. Inspect adapter support before adding financial routes or headers; [financial contracts](../../docs/payment-periods-api.yaml) are separate.
+- Keep business operations in NestJS. Server Actions/Route Handlers validate their untrusted input and relay through the existing API path; they do not query business tables or replicate API authorization. Every operation must reach server-side authorization, even when UI controls are hidden or a layout previously allowed access.
 
-Use `/dashboard` for the current owner/manager staff entry and `/admin` for the separate platform-admin space. The server-side `src/lib/api/server-api.ts` transport sends the verified Supabase bearer to NestJS. For a protected API Preview it also sends a distinct Vercel bypass header using the server-only `GYMTRACK_API_PROTECTION_BYPASS_SECRET`. Do not move that transport to a Client Component or publish the bypass through `NEXT_PUBLIC_*`; do not substitute the bypass for Gymtrack identity/authorization.
+## Render and mutate deliberately
 
-Validate selected organization/site against freshly resolved access. Handle signup, login, callback, invitation acceptance, logout, no access, no sites and expired/revoked sessions as explicit journeys. Keep personalized data out of shared caches; clear identity-bound state after account changes or logout and discard late responses from old contexts. Show meaningful loading, empty, denied, error, submitting and success states without fake success.
+- Use Server Components for noninteractive work and place `use client` at the smallest interactive boundary. Send minimal serializable view data to clients. Browser APIs belong in client code; server credentials/modules do not.
+- Keep protected fetches private and uncached across identities. The canonical transport uses `cache: "no-store"`; do not replace it with a shared cache or enable Cache Components during an unrelated feature. Request-local identity memoization is different from a cross-request cache.
+- Reuse feature contracts, action patterns, formatting helpers and UI components. See `src/app/dashboard/members/actions.ts` for mutation result handling. Keep `redirect()` outside generic catches; model expected validation/access/service failures as safe outcomes and preserve loading/empty/error/denied states.
+- Revalidate the affected views only after a confirmed write. An `uncertain-mutation` needs reconciliation, not automatic resubmission. For commands supporting idempotency, follow the feature's same-key/same-body retry contract; the existing adapter does not accept arbitrary caller headers.
+- Keep selected organization/site tied to fresh context. Advance request generation when identity, selection or login changes; use `isCurrentCustomerApiResult` before committing async results. Clear identity-bound state on logout/account changes. An outage is unavailable, not proof of logout or denied access.
+- Preserve site-local date versus timestamp semantics. Membership validity and period settlement are different concepts. Handle signup/login/callback/invitation/logout, no-access/no-site and expired/revoked sessions explicitly where affected.
+- Use labels, keyboard/focus behavior, contrast and responsive layouts. Show real submitting/success/error states; avoid fake success and unnecessary client effects when event handling or server rendering suffices.
 
-Customer business requests use `src/lib/api/customer-api.ts` with an explicit organization selection and a feature-owned `ResponseValidator`; the adapter checks the current request's verified context, then calls the canonical server transport with that same identity. Keep the context path at `/v1/me/context`; customer resources use `/members`, `/membership-plans` and `/memberships`. Advance the caller's request generation when identity, organization selection, or login state changes; gate async results with `isCurrentCustomerApiResult` before committing state, so late responses from a prior account or workspace are discarded. Customer failure values are safe UI outcomes; never surface API bodies or provider messages.
+## Local work and verification
 
-Use accessible labels, keyboard/focus behavior, contrast and mobile layout; explain form errors. Reuse formatting helpers and distinguish date-only business values from timestamps. Test routing/session choices and collect browser evidence for changed critical journeys. Run `pnpm check:web` from the root.
+Use approved `apps/web/.env.local` for shared DEV and `NEXT_PUBLIC_API_URL=http://localhost:3001`; start with `pnpm dev:web` on port 3000 and API on 3001. Follow [local setup](../../docs/database-migrations.md#local-application-development); missing hosted Auth allow-list entries go to the environment owner. Do not start a local Supabase stack to work around configuration.
+
+The web tests are `*.test.mjs` using Node's test runner and type stripping, not Vitest/Jest/Playwright. Pure modules use explicit `.ts` imports where required by Node; app aliases follow `tsconfig.json`. Use [focused checks](../../docs/agents/testing-debugging.md#focused-checks), then `pnpm check:web` for an app change. Do not edit `.next`/generated route types to fix source errors.
+
+For changed critical journeys, test a real browser with owned synthetic fixtures: direct navigation and refresh, relevant Owner/Manager/site states, stale responses and denied/error paths. Unit tests/builds alone are not browser or hosted acceptance. Report what remains unverified and follow the [task workflow](../../docs/agents/task-workflow.md) for CI/review.
+
+For module boundaries, new patterns or a performance task, use [architecture and design](../../docs/agents/architecture-and-design.md); record the actual constraint before adding abstractions or scaling infrastructure.
