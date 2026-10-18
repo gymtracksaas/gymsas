@@ -35,10 +35,11 @@ export function DeactivateStaffForm({
             className="rounded-lg border border-rose-800 bg-rose-950/50 px-4 py-3 text-sm text-rose-100"
             role="alert"
           >
-            Deactivating revokes this account&apos;s access immediately, including
-            with an access token that is still valid. Historical members,
-            payments, reversals and audit records are kept. Reactivation is not
-            available in this release.
+            Deactivating revokes this account&apos;s access to this gym
+            immediately, including with an access token that is still valid. The
+            sign-in and any other gym membership are unchanged. Historical
+            members, payments, reversals and audit records are kept. Reactivation
+            is not available in this release.
           </p>
           <input name="confirm" type="hidden" value="confirmed" />
           <div className="flex flex-col gap-3 sm:flex-row">

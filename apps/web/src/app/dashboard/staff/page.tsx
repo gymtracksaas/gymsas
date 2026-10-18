@@ -46,7 +46,7 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
       <p className="max-w-2xl text-sm leading-relaxed text-slate-300">
         {readOnly
           ? "This organization is read-only. Staff access cannot change while it is inactive."
-          : "Owner controls for staff access. Deactivating a staff member revokes access immediately; history is kept."}
+          : "Owner controls for staff access. Deactivating a staff member revokes access to this gym immediately; history is kept."}
       </p>
       {result.data.items.length === 0 ? (
         <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">

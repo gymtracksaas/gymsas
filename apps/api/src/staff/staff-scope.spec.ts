@@ -2,9 +2,17 @@ import { describe, expect, it, vi } from 'vitest';
 import type { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { DatabaseTransaction } from '../database/database.service.js';
+import type { CustomerScope } from '../customer-domain/scope/customer-scope.js';
 import { bindStaffAdminScope, staffQuery } from './staff-scope.js';
 
 const organizationId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+
+const ownerScope: CustomerScope = {
+  organizationId,
+  role: 'owner',
+  siteIds: [],
+  organizationStatus: 'active',
+};
 
 describe('owner staff administration scope', () => {
   it('defaults and bounds pagination and rejects unknown or repeated parameters', () => {
@@ -30,7 +38,7 @@ describe('owner staff administration scope', () => {
   it('binds the transaction-local organization for the reviewed RLS policies', async () => {
     const execute = vi.fn(async (_query: SQL) => [] as unknown[]);
     const tx = { execute } as unknown as DatabaseTransaction;
-    await bindStaffAdminScope(tx, organizationId);
+    await bindStaffAdminScope(tx, ownerScope);
     expect(execute).toHaveBeenCalledTimes(1);
     const query = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
     expect(query.sql).toContain(
@@ -38,5 +46,16 @@ describe('owner staff administration scope', () => {
     );
     expect(query.sql).toContain('true');
     expect(query.params).toEqual([organizationId]);
+  });
+
+  it('refuses to bind the privileged scope for a non-Owner resolution', async () => {
+    // The database policies authorize on the setting alone, so the single place
+    // that writes it must never accept a Manager scope (GYM-85 review).
+    const execute = vi.fn(async (_query: SQL) => [] as unknown[]);
+    const tx = { execute } as unknown as DatabaseTransaction;
+    await expect(
+      bindStaffAdminScope(tx, { ...ownerScope, role: 'manager' }),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(execute).not.toHaveBeenCalled();
   });
 });

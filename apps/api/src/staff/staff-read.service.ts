@@ -23,7 +23,7 @@ export class StaffReadService {
       user,
       { organizationHeader: organizationId, resource: 'staff' },
       async (tx, scope) => {
-        await bindStaffAdminScope(tx, scope.organizationId);
+        await bindStaffAdminScope(tx, scope);
         const rows = await tx
           .select()
           .from(staffMemberships)
@@ -60,7 +60,7 @@ export class StaffReadService {
       user,
       { organizationHeader: organizationId, resource: 'staff' },
       async (tx, scope) => {
-        await bindStaffAdminScope(tx, scope.organizationId);
+        await bindStaffAdminScope(tx, scope);
         const [row] = await tx
           .select()
           .from(staffMemberships)

@@ -353,3 +353,140 @@ describe('Owner deactivates staff through real restricted-role PostgreSQL', () =
     expect(response.body.code).toBe('ORGANIZATION_NOT_ACTIVE');
   });
 });
+
+/** Sentinel: roll a probe transaction back so no probe mutates fixture state. */
+class ProbeRollback extends Error {}
+
+/** Minimal shape of the postgres.js transaction tag the probes use. */
+type ProbeSql = <T extends Record<string, unknown> = Record<string, unknown>>(
+  strings: TemplateStringsArray,
+  ...values: readonly unknown[]
+) => Promise<T[]>;
+
+/**
+ * Run one statement as the real restricted runtime role inside a transaction
+ * whose identity and staff-admin scope are supplied by hand, then roll back.
+ */
+async function staffScopeProbe<T>(
+  actorAuthUserId: string,
+  scopeOrganizationId: string,
+  run: (tx: ProbeSql) => Promise<T>,
+): Promise<T> {
+  let value!: T;
+  await admin
+    .begin(async (tx) => {
+      await tx`SET LOCAL ROLE gymtrack_runtime`;
+      await tx`SELECT set_config('gymtrack.auth_user_id', ${actorAuthUserId}, true)`;
+      await tx`SELECT set_config('gymtrack.staff_admin_organization_id', ${scopeOrganizationId}, true)`;
+      value = await run(tx as unknown as ProbeSql);
+      throw new ProbeRollback();
+    })
+    .catch((error: unknown) => {
+      if (!(error instanceof ProbeRollback)) throw error;
+    });
+  return value;
+}
+
+/**
+ * Independent challenge of the RLS design for the Owner staff directory
+ * (GYM-85 review, mandatory checks 2 and 3).
+ *
+ * `owner_staff_directory_select` and `owner_staff_deactivate_update` authorize
+ * purely on the transaction-local `gymtrack.staff_admin_organization_id` plus a
+ * non-empty `gymtrack.auth_user_id`. They do not themselves verify that the
+ * caller is an Owner, and the scope is never cross-checked against the actor's
+ * own membership. These tests bind a NON-Owner (Manager) identity and set the
+ * staff-admin setting by hand to pin exactly what the database does and does
+ * not enforce. Every probe runs inside a rolled-back transaction as the real
+ * restricted `gymtrack_runtime` role, so the evidence never leaves fixture
+ * state changed.
+ *
+ * What the application is responsible for: only `bindStaffAdminScope` writes
+ * that setting, and it refuses any scope that `withCustomerRead` /
+ * `withCustomerWrite` did not already resolve as a live Owner. No request path
+ * lets a Manager set it, so the gap below is a defence-in-depth limit, not a
+ * live cross-tenant bypass. It must not be "repaired" with a self-referencing
+ * policy (see the recursion probe) or with a `SECURITY DEFINER` helper.
+ */
+describe('RLS boundary of the transaction-local staff-admin scope', () => {
+  it('lets a Manager identity read and revoke inside any hand-set organization', async () => {
+    // A dedicated Atlas Manager that no other test touches or asserts on.
+    await admin`INSERT INTO auth.users VALUES (${id(18)})`;
+    await admin`INSERT INTO app.staff_memberships
+      (id,organization_id,auth_user_id,role,revoked_at)
+      VALUES (${id(38)},${atlas},${id(18)},'manager',NULL)`;
+
+    // (a) Directory read as a Manager: the whole organization is returned,
+    // including the protected Owner row the API never exposes to a Manager.
+    const visible = await staffScopeProbe(id(12), atlas, (tx) =>
+      tx<{ id: string }>`SELECT id FROM app.staff_memberships ORDER BY id`);
+    expect(visible.map((row) => row.id)).toContain(id(32)); // Atlas Owner
+    expect(visible.map((row) => row.id)).toContain(id(38)); // the Manager itself
+
+    // (b) The same Manager revokes an unrelated Manager of the same organization.
+    const revoked = await staffScopeProbe(id(12), atlas, (tx) =>
+      tx<{ id: string }>`UPDATE app.staff_memberships SET revoked_at = now()
+        WHERE id = ${id(38)} RETURNING id`);
+    expect(revoked.map((row) => row.id)).toEqual([id(38)]);
+    const rolledBack = await admin`
+      SELECT revoked_at FROM app.staff_memberships WHERE id = ${id(38)}`;
+    expect(rolledBack[0]?.revoked_at).toBeNull();
+
+    // (c) The setting is never cross-checked against the actor's own
+    // membership: an Atlas-only Manager with the scope pointed at Rif reads
+    // Rif's staff directory.
+    const foreign = await staffScopeProbe(id(12), rif, (tx) =>
+      tx<{ id: string }>`SELECT id FROM app.staff_memberships ORDER BY id`);
+    expect(foreign.map((row) => row.id)).toContain(id(31)); // Rif membership
+  });
+
+  it('still holds tenant, protected-Owner and one-way guards', async () => {
+    // The guards the policies DO enforce, probed the same way.
+    const crossOrganization = await staffScopeProbe(id(12), atlas, (tx) =>
+      tx<{ id: string }>`UPDATE app.staff_memberships SET revoked_at = now()
+        WHERE id = ${id(31)} RETURNING id`);
+    expect(crossOrganization).toHaveLength(0);
+    // Protected Owner target: `role = 'manager'` in USING.
+    const protectedOwner = await staffScopeProbe(id(12), atlas, (tx) =>
+      tx<{ id: string }>`UPDATE app.staff_memberships SET revoked_at = now()
+        WHERE id = ${id(32)} RETURNING id`);
+    expect(protectedOwner).toHaveLength(0);
+    // One-way: an already-revoked Manager is not reachable again.
+    const cleared = await staffScopeProbe(id(12), atlas, (tx) =>
+      tx<{ id: string }>`UPDATE app.staff_memberships SET revoked_at = NULL
+        WHERE id = ${id(35)} RETURNING id`);
+    expect(cleared).toHaveLength(0);
+  });
+
+  it('keeps the staff-admin scope transaction-local', async () => {
+    await api().get('/staff').expect(200);
+    const [state] = await database.db.execute(sql`
+      SELECT NULLIF(current_setting('gymtrack.staff_admin_organization_id', true), '') AS scope,
+             NULLIF(current_setting('gymtrack.auth_user_id', true), '') AS actor`);
+    expect(state).toEqual({ scope: null, actor: null });
+  });
+
+  it('cannot prove Owner-ness with a self-referencing staff_memberships policy', async () => {
+    // The reviewed migration's stated rationale: a policy on
+    // app.staff_memberships that subqueries app.staff_memberships is rejected by
+    // PostgreSQL, so the database cannot re-derive Owner-ness itself.
+    await expect(
+      admin.begin(async (tx) => {
+        await tx`CREATE POLICY __gym85_self_reference_probe ON app.staff_memberships
+          FOR SELECT TO gymtrack_runtime
+          USING (EXISTS (SELECT 1 FROM app.staff_memberships owner_row
+            WHERE owner_row.organization_id = staff_memberships.organization_id
+              AND owner_row.auth_user_id =
+                NULLIF(current_setting('gymtrack.auth_user_id', true), '')::uuid
+              AND owner_row.role = 'owner'
+              AND owner_row.revoked_at IS NULL))`;
+        await tx`SET LOCAL ROLE gymtrack_runtime`;
+        await tx`SELECT set_config('gymtrack.auth_user_id', ${id(11)}, true)`;
+        await tx`SELECT id FROM app.staff_memberships LIMIT 1`;
+        throw new ProbeRollback();
+      }),
+    ).rejects.toThrow(/infinite recursion detected in policy/);
+  });
+});
+
+

@@ -59,7 +59,7 @@ export async function deactivateStaffAction(
   revalidatePath(`/dashboard/staff/${staffMembershipId.toLowerCase()}`);
   return {
     message: result.data.changed
-      ? "Staff access is revoked. This account cannot sign in to the gym again."
+      ? "Access to this gym is revoked. The account keeps its sign-in and any other gym memberships."
       : "This staff member was already deactivated.",
   };
 }

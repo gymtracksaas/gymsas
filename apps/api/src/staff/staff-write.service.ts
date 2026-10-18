@@ -37,7 +37,7 @@ export class StaffWriteService {
       user,
       { organizationHeader: organizationId, resource: 'staff' },
       async (tx, scope) => {
-        await bindStaffAdminScope(tx, scope.organizationId);
+        await bindStaffAdminScope(tx, scope);
         const [existing] = await tx
           .select()
           .from(staffMemberships)

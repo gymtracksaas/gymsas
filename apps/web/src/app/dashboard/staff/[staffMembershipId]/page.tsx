@@ -50,9 +50,13 @@ export default async function StaffDetailPage({ params, searchParams }: {
         </dl>
 
         {deactivated ? (
-          <p className="mt-6 rounded-lg border border-amber-800 bg-amber-950/40 p-4 text-sm text-amber-100" role="status">
-            This staff account is deactivated. Its access is revoked immediately,
-            including with an access token that is still valid. Reactivation is
+          <p
+            className="mt-6 rounded-lg border border-amber-800 bg-amber-950/40 p-4 text-sm text-amber-100"
+            role="status"
+          >
+            This staff account is deactivated. Its access to this gym is revoked
+            immediately, including with an access token that is still valid. Its
+            sign-in and any other gym membership are unchanged. Reactivation is
             not available in this release.
           </p>
         ) : null}
@@ -72,8 +76,9 @@ export default async function StaffDetailPage({ params, searchParams }: {
           <section aria-labelledby="deactivate-staff-title" className="mt-8 border-t border-slate-800 pt-6">
             <h2 className="text-lg font-semibold" id="deactivate-staff-title">Deactivate staff access</h2>
             <p className="mt-2 text-sm text-slate-300">
-              The staff member loses access immediately and cannot sign in again.
-              Their history is retained.
+              The staff member loses access to this gym immediately, including
+              with an access token that is still valid. Their sign-in and any
+              other gym membership are unchanged, and their history is retained.
             </p>
             <div className="mt-4">
               <DeactivateStaffForm
