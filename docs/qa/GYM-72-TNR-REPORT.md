@@ -51,18 +51,18 @@ setup attempts and corrected test-authoring failures are recorded separately.
 The 11 account skips are **BLOCKED**, not PASS. Five optional script tests skipped
 by `pnpm check` were subsequently executed separately with isolated PostgreSQL.
 
-| Executed gate                                                              | Actual result                            | Evidence / boundary                                                                                                                                |
-| -------------------------------------------------------------------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm install --frozen-lockfile`                                           | PASS                                     | Final workspace installation, no package upgrades; Playwright adds its required packages/Next optional peer resolution                             |
-| `pnpm check`                                                               | PASS, exit 0                             | 561 web tests; 285 API unit tests; 26 HTTP harness tests; 126 script tests; lint/types/build/contract pass; 5 optional SQL cases initially skipped |
-| Existing database config excluding `database-security.integration.test.ts` | PASS: 134 / 134, seven files             | Real isolated PG; command uses existing config and explicit exclusion, not a claim the whole database gate passed                                  |
-| `node --test scripts/db/customer-database.test.mjs` with isolated binaries | PASS: 5 / 5                              | Catalog, cross-tenant/site access, permitted/denied writes, composite FKs, suspension/revocation                                                   |
-| New `qa72-lifecycle.integration.test.ts` with existing database config     | PASS: 6 / 6                              | Readiness, one-Owner index, independent-connection activation race/audit, Owner/foreign site INSERT denial, direct reactivation denial             |
-| Final `pnpm test:e2e` against independently managed servers                | PASS: 28; BLOCKED/skipped: 11; failed: 0 | 14 browser cases across desktop/mobile, including 4 simulated provider-error cases; 14 real anonymous/malformed-token API checks; retries 0        |
-| `pnpm test:e2e:accounts`                                                   | BLOCKED, nonzero preflight               | Missing dedicated personas/orgs, Supabase QA variables and explicit dedicated-environment opt-in; no Auth request issued                           |
-| `pnpm typecheck:e2e`, QA lint, API typecheck/lint                          | PASS                                     | Dedicated TypeScript config; existing unrelated sort-comparator warning remains in member integration test                                         |
-| Prettier, links and diff checks                                            | PASS                                     | QA/config/report formatting, relative references, no conflict markers or generated artifacts staged                                                |
-| Artifact privacy check on final browser report                             | PASS: four files                         | No unreviewed captures/media; failed-run artifacts are withheld from automatic publication                                                         |
+| Executed gate                                                              | Actual result                            | Evidence / boundary                                                                                                                                                                                                                                                                                          |
+| -------------------------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm install --frozen-lockfile`                                           | PASS                                     | Final workspace installation, no package upgrades; Playwright adds its required packages/Next optional peer resolution                                                                                                                                                                                       |
+| `pnpm check`                                                               | PASS, exit 0                             | 561 web tests; 285 API unit tests; 26 HTTP harness tests; 126 script tests; lint/types/build/contract pass; 5 optional SQL cases initially skipped                                                                                                                                                           |
+| Existing database config excluding `database-security.integration.test.ts` | PASS: 134 / 134, seven files             | Real isolated PG; command uses existing config and explicit exclusion, not a claim the whole database gate passed                                                                                                                                                                                            |
+| `node --test scripts/db/customer-database.test.mjs` with isolated binaries | PASS: 5 / 5                              | Catalog, cross-tenant/site access, permitted/denied writes, composite FKs, suspension/revocation                                                                                                                                                                                                             |
+| New `qa72-lifecycle.integration.test.ts` with existing database config     | PASS: 6 / 6                              | Readiness, one-Owner index, independent-connection activation race/audit, Owner/foreign site INSERT denial, direct reactivation denial                                                                                                                                                                       |
+| Final `pnpm test:e2e` against independently managed servers                | PASS: 28; BLOCKED/skipped: 11; failed: 0 | 14 browser cases across desktop/mobile, including 4 simulated provider-error cases; 14 real anonymous/malformed-token API checks; retries 0                                                                                                                                                                  |
+| `pnpm test:e2e:accounts`                                                   | BLOCKED, nonzero preflight               | Missing dedicated personas/orgs, Supabase QA variables and explicit dedicated-environment opt-in; no Auth request issued                                                                                                                                                                                     |
+| `pnpm typecheck:e2e`, QA lint, API typecheck/lint                          | PASS                                     | Dedicated TypeScript config; existing unrelated sort-comparator warning remains in member integration test                                                                                                                                                                                                   |
+| Prettier, links and diff checks                                            | PASS                                     | QA/config/report formatting, relative references, no conflict markers or generated artifacts staged                                                                                                                                                                                                          |
+| Artifact privacy check on final browser report                             | PASS: four files                         | No unreviewed captures/media; failed-run artifacts are withheld from automatic publication                                                                                                                                                                                                                   |
 | Full `scripts/db/test-isolated.sh`                                         | BLOCKED locally                          | Git Bash/Windows socket-cluster startup failed before the security suite. The launcher also runs the 140 already-counted DB cases; only its 22 `database-security.integration.test.ts` cases are uncounted. That suite additionally needs PostgreSQL 17, because `pg17CreatorFixture` pins `serverMajor: 17` |
 
 **Final executed total: 1,171 passed, 0 failed.** This comprises 998 tests from
@@ -258,3 +258,66 @@ it remains Draft with unresolved decisions, independent review and evidence gaps
 
 **Final verdict: BLOCKED — INSUFFICIENT TEST EVIDENCE** for complete acceptance.
 Architectural review can proceed; future onboarding implementation is not certified.
+
+## Wave-3 re-verification (18 October 2026 UTC, reviewer: Wave 3 Agent A)
+
+This addendum records independent re-verification after MR !82 merged into
+`develop`. Earlier sections above remain the original author's evidence and are
+not rewritten; where this addendum supersedes them (merge order, target SHA,
+CI references) this section owns.
+
+- Branch `test/72-playwright-regression` merged `origin/develop` at
+  `57f79613ca505392ed7fab623763c21d43161425` (merge-base is now `develop`
+  itself). The inherited GYM-72 architecture document is byte-identical to
+  `develop`'s copy; the diff against `develop` is 19 files, QA infrastructure
+  only. The "Merge order: !82 must merge before !83" note above is therefore
+  completed, not pending.
+- `pnpm check` exit 0: web 561/561, API unit 285/285, HTTP harness 26/26,
+  script suites 126 passed / 5 skipped (131 total). Executed total from
+  `pnpm check`: 998.
+- Isolated PostgreSQL subsets on local PostgreSQL 16 (PG17 absent on this
+  host): database config excluding `database-security.integration.test.ts`
+  140/140 across 8 files (134 pre-existing + 6/6 new
+  `qa72-lifecycle.integration.test.ts` when run alone);
+  `scripts/db/customer-database.test.mjs` 5/5.
+- `scripts/db/test-isolated.sh` locally exits 1 with "Isolated PostgreSQL
+  binaries unavailable; real DB gate pending" (it pins
+  `/usr/lib/postgresql/17/bin`). CircleCI `database-validation` runs this
+  script on `postgres:17.11-bookworm`, so the 22
+  `database-security.integration.test.ts` cases (22 `it('...')` by source
+  count) do execute in CI, but the job outcome is unreadable from here (no CI
+  credential): BLOCKED.
+- Playwright against independently launched candidate builds
+  (`E2E_ENVIRONMENT=isolated`, loopback 3220/3221): `pnpm test:e2e` 28 passed,
+  11 skipped, 0 failed; privacy check passes on 4 files and blocks an injected
+  JWT-shaped probe with exit 1. Build without `NEXT_PUBLIC_*` reproduces the
+  failure (`expect(intercepted).toBe(1)` fails, login throws before any
+  provider request); rebuild with them passes.
+- `pnpm test:e2e:accounts` fails closed (nonzero, variable names only, no
+  values): the 11 account cases stay BLOCKED — no dedicated fixtures exist and
+  none were created. No suite target outside loopback was used.
+- The Playwright suite is NOT automatically invoked anywhere: root
+  `.gitlab-ci.yml` is entirely `when: never` with no `include:` of
+  `.gitlab/ci/playwright-qa.yml` (that file itself only runs on manual web
+  pipelines with `GYMTRACK_QA_MODE` set), and CircleCI defines only
+  `application-validation` and `database-validation` with no Playwright job.
+- A SonarQube reliability finding was reportedly raised on this MR. With no
+  Sonar token and no `.config/sonar/sonarqube.env` the rule/file/line cannot
+  be retrieved: BLOCKED (no Sonar credential). Substitute: a manual
+  reliability review of the new QA code found no shell injection
+  (`execFileSync` uses argv, no shell), no arbitrary sleeps (Playwright
+  auto-wait + `expect.poll`, retries 0), no absolute paths, no unhandled
+  rejections (`allSettled` in the race test; fetch wrapped in try/catch), and
+  no test that cannot fail (every spec asserts a behavior that fails when the
+  boundary is broken, including `intercepted === 1` guards on the simulated
+  error cases). No CI gate was added or modified.
+- Re-derived executed total: 998 + 140 + 5 + 28 = **1,171 passed, 0 failed**;
+  **33 blocked executable cases** (11 account + 22 PG17 security), plus 5
+  optional script skips. Pre-existing versus new are separated above; no suite
+  is counted twice (`pnpm check` does not run the database integration files).
+
+Verdict for THIS MR (!83): **READY TO MERGE — QA INFRASTRUCTURE ONLY**.
+It delivers the regression harness and evidence; it does not implement or
+certify any Sprint 2 onboarding behavior. Full product acceptance (account
+journeys, PG17 security job outcome, open D1–D11 design decisions) remains
+pending.
