@@ -205,6 +205,28 @@ describe('Owner deactivates staff through real restricted-role PostgreSQL', () =
       .set('X-Organization-Id', atlas).expect(401);
   });
 
+  it('refuses a cross-tenant or unknown organization header before touching staff', async () => {
+    // The organization is resolved against the caller's live memberships, never
+    // trusted from the header. The Atlas Owner has no membership in Rif, so
+    // another tenant's id and a well-formed but unknown id both fail closed with
+    // the same 403 and neither reads nor revokes anything.
+    await api('owner', rif).get('/staff').expect(403).expect(forbiddenBody);
+    await api('owner', id(999)).get('/staff').expect(403).expect(forbiddenBody);
+    await api('owner', rif)
+      .post('/staff/' + id(31) + '/deactivate').expect(403).expect(forbiddenBody);
+    await api('owner', id(999))
+      .post('/staff/' + id(31) + '/deactivate').expect(403).expect(forbiddenBody);
+
+    // Neither the Rif membership nor the Rif-only audit trail changed.
+    const rifMembership = await admin`
+      SELECT revoked_at FROM app.staff_memberships WHERE id = ${id(31)}`;
+    expect(rifMembership[0]?.revoked_at).toBeNull();
+    const audit = await admin`
+      SELECT count(*)::int AS count FROM private.audit_events
+      WHERE resource_id = ${id(31)}`;
+    expect(audit[0]?.count).toBe(0);
+  });
+
   it('deactivates an own-organization Manager, audits once, and repeats safely', async () => {
     const auditsBefore = await admin`
       SELECT count(*)::int AS count FROM private.audit_events WHERE organization_id = ${atlas}`;
