@@ -12,6 +12,7 @@ import { MembersModule } from './members/members.module.js';
 import { MembershipPlansModule } from './membership-plans/membership-plans.module.js';
 import { MembershipsModule } from './memberships/memberships.module.js';
 import { PaymentsModule } from './payments/payments.module.js';
+import { StaffModule } from './staff/staff.module.js';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
@@ -25,6 +26,7 @@ import { PaymentsModule } from './payments/payments.module.js';
     MembershipPlansModule,
     MembershipsModule,
     PaymentsModule,
+    StaffModule,
   ],
   controllers: [AppController],
   providers: [AppService],
