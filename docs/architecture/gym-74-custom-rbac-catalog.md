@@ -84,7 +84,9 @@ One semantic permission may cover 1–2 routes. `read` always covers list + deta
 | — | (reserved, unbound) | cash collection, payment reversal — **no route exists** | — | — | Not assignable until a route is implemented |
 
 Route total: 4+4+4+3+2 = **17 business routes** + `GET /v1/me/context` = **18 routes**.
-Semantic grantable total: **12** (of which 2, `plans.create`/`plans.update`, are Owner-locked in v1).
+Semantic total: **12 catalogue keys**, of which **10 are grantable** (keys 1-4 and 7-12, listed in
+section 3) and 2, `plans.create`/`plans.update`, are **Owner-locked** in v1 and therefore not
+assignable to a custom role.
 
 ## 3. Grantable vs protected system operations
 
@@ -169,14 +171,29 @@ When custom roles replace `manager`, this predicate silently stops matching cust
 deactivation no-ops. Exact replacement (both USING and WITH CHECK):
 
 ```sql
-USING (... AND role <> 'owner' AND revoked_at IS NULL)
-WITH CHECK (... AND role <> 'owner' AND revoked_at IS NOT NULL)
+USING (... AND role IS DISTINCT FROM 'owner' AND revoked_at IS NULL)
+WITH CHECK (... AND role IS DISTINCT FROM 'owner' AND revoked_at IS NOT NULL)
 ```
 
-i.e. "any non-Owner membership". The Owner-self-protection rationale is preserved: the
-single-active-Owner index still guarantees at most one active Owner row, and deactivation remains
-a one-way `revoked_at` write with no `revoked_at`-clearing path. Lands in the **migrate** phase,
-forward SQL only, together with the matching application-side Owner check.
+**The predicate must be `IS DISTINCT FROM`, not `<>`.** Section 7 drops legacy `role` text values
+except `owner`, so custom-role staff end up with `role IS NULL`. In SQL, `NULL <> 'owner'`
+evaluates to `NULL`, not `TRUE`, and a policy predicate only admits a row when it is `TRUE`.
+Writing `AND role <> 'owner'` would therefore exclude every NULL-role row, and the failure would be
+silent: the service's own `existing.role === 'owner'` check would pass, the UPDATE would match zero
+rows, and the caller would receive the misleading idempotent `changed: false` result instead of an
+error. Deactivation would no-op for exactly the custom-role staff this change exists to cover.
+`IS DISTINCT FROM` is NULL-safe and admits both `manager` and NULL custom-role rows.
+
+**The contract phase must also relax the `role` column.** Verified at `16bc1f9`:
+`apps/api/src/database/schema/staff-memberships.schema.ts:28` declares `role: text('role').notNull()`
+and lines 36-39 add `staff_memberships_role_check` = `role IN ('owner', 'manager')`. Storing only
+`owner` in `role` while custom-role staff carry no `role` value requires dropping `NOT NULL` and
+rewriting that CHECK in the same contract migration. Without it the contract migration cannot run.
+
+The Owner-self-protection rationale is otherwise preserved: the single-active-Owner index still
+guarantees at most one active Owner row, and deactivation remains a one-way `revoked_at` write with
+no `revoked_at`-clearing path. Lands in the **migrate** phase, forward SQL only, together with the
+matching application-side Owner check.
 
 ## 9. Migration ordering, shared-DEV slot, rollback/forward-fix, drift
 
