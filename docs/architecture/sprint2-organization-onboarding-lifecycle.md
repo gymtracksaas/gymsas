@@ -1,0 +1,436 @@
+# Sprint 2 organization onboarding lifecycle (GYM-72)
+
+Status: **design proposal; product gates OPEN; downstream implementation blocked where listed.**
+No application behavior, SQL, Auth settings or hosted data changes in this ticket.
+
+## Authority and evidence
+
+- [GYM-72](https://linear.app/egawilldoit/issue/GYM-72) defines this design gate;
+  [GYM-71](https://linear.app/egawilldoit/issue/GYM-71) defines Sprint 2 scope.
+- [Round 1 Q1–Q14 decision index](https://linear.app/egawilldoit/document/gymtrack-sprint-2-round-1-confirmed-decisions-q1-q14-b36a036e188a)
+  is the retrieved approved business reference. It explicitly describes itself as
+  an index of the original v2.0 artifact, not the full 45 KB document. That original
+  artifact was not available in this checkout; discrepancies require product review.
+- Source inspection baseline: latest fetched `origin/develop`,
+  `16bc1f9e6b0d4a7c7e67539a805f65108b792f13`. The ticket's `14d71289` is historical.
+  Source observations below do not certify deployed code, Auth settings or DEV SQL.
+- **CONFIRMED** means an explicit Round 1 answer. **DERIVED** denotes a security or
+  consistency requirement. **PROPOSED / OPEN** requires the named approval before
+  dependent implementation; it is not a new product answer.
+
+Follow [architecture guidance](../agents/architecture-and-design.md),
+[database security](../agents/database-security.md),
+[migration workflow](../database-migrations.md) and
+[delivery controls](../simple-delivery.md). Keep the existing modular API,
+identity transactions, organization mutex and versioned SQL history.
+
+## A. Implemented behavior versus approved target
+
+Repository links below are relative to this document and resolve against its branch.
+The baseline SHA above identifies the inspected source version.
+
+| Concern                | Observed Wave 1 source                                                                                                                                                                                                                                             | Confirmed Sprint 2 delta / unresolved boundary                                                                                                                              |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Organization creation  | [Admin provisioning](../../apps/api/src/admin-provisioning/admin-provisioning.service.ts) creates a `provisioning` organization, requiring name/slug; currency defaults to MAD, timezone to Africa/Casablanca                                                      | Q1/Q3: dashboard approval automatically provisions one organization and one protected Owner; application submission grants nothing                                          |
+| First site             | [Controller](../../apps/api/src/admin-provisioning/admin-provisioning.controller.ts) requires JWT plus `PlatformAdminGuard`; service validates name, optional timezone inherited from organization, with no organization-status restriction on Admin site creation | Q4: approved Owner creates first site after password change; no Admin/default site in this new flow; required form fields remain OPEN                                       |
+| Activation authority   | [Lifecycle controller](../../apps/api/src/admin-lifecycle/admin-lifecycle.controller.ts) is Admin-only; [service](../../apps/api/src/admin-lifecycle/admin-lifecycle.service.ts) locks organization and requires at least one site and exactly one unrevoked Owner | Preserve readiness invariants; Sprint 2 activation actor/event remain OPEN; approval cannot activate a zero-site organization                                               |
+| Organization states    | [Schema](../../apps/api/src/database/schema/organizations.schema.ts): `provisioning`, `active`, `suspended`; activate accepts provisioning or suspended, suspend only active                                                                                       | Reuse these states; applicant, provisioning-job and credential progress belong to separate records                                                                          |
+| Owner account          | [Invitation acceptance](../../apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts) binds current confirmed Auth email and token; inserts Owner, consumes invite and audits atomically                                                            | Q2/Q12: initial password emailed to submitted address, mandatory change, exactly one protected Owner; GYM-73 must prove security/identity handling                          |
+| Owner uniqueness       | [Staff schema](../../apps/api/src/database/schema/staff-memberships.schema.ts) has a partial unique index for at most one unrevoked Owner                                                                                                                          | Exactly one is a successful-provisioning and activation invariant; the index alone does not prevent revoking/deleting the last Owner or confer all future Owner protections |
+| Provisioning context   | [MeService](../../apps/api/src/me/me.service.ts) returns organization/role/status, but no operational sites for provisioning Owner or Manager                                                                                                                      | Add a separate minimal, server-derived onboarding indication; empty `sites` alone cannot identify first-site readiness                                                      |
+| Business authorization | [Customer scope](../../apps/api/src/customer-domain/scope/customer-scope.ts) resolves live membership/site, rejects non-active writes; existing read rules do not universally reject provisioning                                                                  | New onboarding capability must grant no ordinary business operations; preserve legacy read contracts rather than silently changing them                                     |
+| Sign-in routing        | [Start policy](../../apps/web/src/lib/auth/start-routing.ts) prioritizes pending invitation, then Admin/staff workspace; no password gate                                                                                                                          | Add trusted credential gate and Owner bootstrap routing in downstream tickets, coordinated with legacy cutover                                                              |
+| No-site screen         | [Current page](../../apps/web/src/app/no-sites/page.tsx) is recovery for active unassigned Managers; dashboard retains provisioning workspace                                                                                                                      | Owner first-site setup is a distinct journey, not a repurposed Manager denial page                                                                                          |
+| Identity/RLS           | [JWT verifier](../../apps/api/src/auth/supabase-jwt.service.ts), [database service](../../apps/api/src/database/database.service.ts), restricted runtime and FORCE RLS                                                                                             | Preserve these boundaries; neither client selection nor JWT business-role claims authorize onboarding                                                                       |
+
+### Existing HTTP contracts (not proposed routes)
+
+- `GET/POST /v1/admin/organizations`, `GET/PATCH /v1/admin/organizations/:organizationId`.
+- `GET/POST /v1/admin/organizations/:organizationId/sites`,
+  `GET/PATCH /v1/admin/organizations/:organizationId/sites/:siteId`.
+- `GET /v1/admin/organizations/:organizationId/readiness`,
+  `POST /v1/admin/organizations/:organizationId/activate`,
+  `POST /v1/admin/organizations/:organizationId/suspend`.
+- [Owner invitation controller](../../apps/api/src/owner-invitations/owner-invitations.controller.ts)
+  retains its Admin organization-scoped issuance/list/revoke contracts;
+  [acceptance controller](../../apps/api/src/owner-invitations/owner-invitation-acceptance.controller.ts)
+  exposes `POST /v1/staff-invitations/resolve` and `/accept`.
+- [Context controller](../../apps/api/src/me/me.controller.ts): `GET /v1/me/context`.
+  Customer routes remain unprefixed: see [customer contract](../customer-domain-api-contract.yaml)
+  and [financial contract](../payment-periods-api.yaml). Financial source currently
+  provides reads and period generation, not cash collection/reversal HTTP commands.
+
+The new commands below are **logical contracts**, not implemented endpoint names.
+Their owning tickets must select and review paths without renaming existing
+consumers: keep the `/v1/admin/...` prefix where it already exists and the
+unprefixed customer routes as they are. The "new unversioned-route convention"
+referenced here is a **proposal, not an approved decision**; it is recorded as
+**D11 OPEN** in the decision register and needs architecture review before any
+dependent implementation treats it as settled.
+
+### SQL evidence and limits of current guarantees
+
+- [Access foundation](../../supabase/migrations/20260930120000_auth_access_foundation.sql)
+  defines the partial unique active-Owner index;
+  [security foundation](../../supabase/migrations/20261001100914_database_security_foundation.sql)
+  defines self-membership/site context visibility and FORCE RLS.
+- [Admin reconciliation](../../supabase/migrations/20261002114404_reconcile_admin_metadata_schema.sql)
+  provides Admin organization/site policies. Its runtime grants are **not** all
+  column-scoped: `app.organizations` and `app.sites` both carry table-level
+  `GRANT SELECT, INSERT` (`GRANT SELECT, INSERT ON app.sites TO gymtrack_runtime`),
+  and only `UPDATE` is column-scoped (`GRANT UPDATE (name, timezone, updated_at)`).
+  Because the table-level `INSERT`/`SELECT` grants already exist, any newly added
+  permissive policy applies to `gymtrack_runtime` with no further grant, so the
+  bootstrap barrier must be the narrow policy plus an insert guard, never a
+  withheld grant. Its Admin site INSERT policy does not require an active
+  organization; the customer-business suspended-write restriction must not be
+  misreported as a universal prohibition on all existing privileged Admin writes.
+- [Lifecycle access](../../supabase/migrations/20261002180000_add_organization_lifecycle_commands.sql)
+  allows scoped Admin Owner-count reads and grants status UPDATE. Readiness and
+  allowed lifecycle transitions are currently checked by the API service, not a
+  database constraint proving all activation prerequisites on every raw UPDATE.
+- [Invitation issuance](../../supabase/migrations/20261002181000_owner_invitation_runtime_access.sql)
+  authorizes an Admin `INSERT` of the *invitation* itself
+  (`admin_staff_invitations_insert` on `private.staff_invitations`), bound to live
+  Platform Admin identity, a `provisioning` organization and no active Owner; it
+  does **not** insert an Owner membership.
+  [Acceptance](../../supabase/migrations/20261002182000_accept_owner_invitation.sql)
+  binds token digest and the current confirmed email to the recipient Owner
+  membership (`invitation_recipient_owner_insert` on `app.staff_memberships`); the
+  invoker trigger rejects runtime Owner INSERT outside provisioning. The API
+  obtains confirmation/current email from Auth before entering this SQL scope.
+- [Customer policies](../../supabase/migrations/20261004120849_customer_memberships.sql)
+  require live role/site access for reads and additionally active organization for
+  writes. Provisioning reads are not uniformly forbidden today. New initialization
+  checks must cover the applicable new-principal policy branches as well as API
+  authorization; simply adding a restrictive-looking permissive policy is insufficient.
+
+PostgreSQL trusts the runtime connection's transaction-local identity setting;
+it does not independently verify a Supabase JWT. Retain both API verification and
+RLS/constraints rather than presenting either as a substitute for the other.
+
+## B. Separate state dimensions and transitions
+
+The following labels describe a proposed additive persistence contract, not new
+values for `organizations.status`:
+
+| Dimension                 | Logical values / facts                                                             | Trust and ownership                                                                                          |
+| ------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Application decision      | pending, rejected, approved; immutable submitted address and versioned decision    | Private request data; Admin decides; visitor cannot inspect or mutate decisions                              |
+| Provisioning attempt      | not started, in progress, succeeded, failed/reconciliation required                | Backend operation ledger linked uniquely to request; stable reserved org/Auth references and attempt version |
+| Credential delivery       | pending, submitted to provider, delivered if supported by evidence, failed/unknown | GYM-73/79; delivery receipt is not proof of password change or mailbox ownership                             |
+| Credential initialization | change required, completed; expired/reissued semantics OPEN in GYM-73              | Server-owned verified Auth-user binding and credential generation; never editable user metadata              |
+| Site setup                | zero persisted sites, first-site reference committed                               | Existing `app.sites`; durable first-site command receipt; not derived from filtered context sites            |
+| Organization lifecycle    | provisioning, active, suspended                                                    | Existing organization state; no parallel active flag or artificial combined status                           |
+
+An internal approval decision may be durably committed before external provisioning
+finishes. UI must display **approval accepted — provisioning pending/failed**;
+it must not report completed approval/onboarding with no Owner. Successful approval
+means one linked org and Owner, never merely changing a request label. GYM-77 keeps
+Approve disabled until GYM-78 supplies this complete orchestration.
+
+All database transitions and their audit/receipt are atomic. External Auth/mail calls
+run outside database transactions; claim work first and finalize with a fenced attempt
+version. Retry rechecks authorization and persisted progress, never trusts UI state.
+
+| ID  | From → event → result                                                                                  | Authorized actor and preconditions                                                                                              | Allowed operations after transition                                                                | Failure, retry and audit contract                                                                                                                                                                                      |
+| --- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| T1  | No application → submit → pending                                                                      | Anonymous visitor; four Q1 fields validated, bounded input and abuse protection                                                 | Submit only; no Auth creation, tenant membership or public PII lookup                              | Persist request and minimal event atomically; technical same-key/same-body replay returns neutral receipt; business duplicate policy D4 OPEN                                                                           |
+| T2  | pending → reject → rejected                                                                            | Live Platform Admin; expected request version; dashboard action                                                                 | Admin review; no provisioning                                                                      | Atomic decision/audit; same decision replay returns existing outcome; competing approve/reject loses with conflict; reopening rejected request D7 OPEN                                                                 |
+| T3  | pending → approve → approved + provisioning in progress                                                | Live Platform Admin; expected version; unique operation per request; no conflicting final decision                              | Admin sees progress; applicant still has no tenant access                                          | Atomically claim, reserve identifiers and audit approval intent; retries resume same operation; no browser-supplied Owner identity                                                                                     |
+| T4  | approved/in progress → Auth/DB stages complete → succeeded + org provisioning + one Owner + zero sites | Trusted orchestrator for recorded Admin command; bound submitted email, approved identity policy, no existing conflicting Owner | Minimal authenticated onboarding only; credentials still gated                                     | Auth call outside tx; org/membership/link/gate/delivery intent committed together; unique links and Owner index; completion audit; uncertain Auth result reconciled before retry                                       |
+| T5  | in progress → stage failure → failed/reconciliation required                                           | Same backend operation; safe stage code and durable references                                                                  | Admin recovery view; no operational access                                                         | Record non-secret failure and attempt; bounded retry with same IDs after rechecking Admin authority/approval/hold; never reset to pending or silently delete Auth identity                                             |
+| T6  | succeeded + credentials pending → mail attempt → submitted/delivered or failed/unknown                 | Trusted credential service; exactly linked Owner; approved generation and delivery design from GYM-73                           | Login when actual credential available; still only initialization allowlist                        | Audit generation/delivery IDs, not password; provider acceptance is not delivered; timeout reconciles receipt or approved reissue, no blind resend of an unavailable plaintext password                                |
+| T7  | change required → initial sign-in → change still required                                              | Verified Auth identity matching protected Owner; GYM-73 validity rules                                                          | Minimal context, credential change/recovery and logout only; no first-site or business operations  | Login does not clear gate; old/fresh JWT cannot bypass; failure remains recoverable and secret-free                                                                                                                    |
+| T8  | change required → verified password change → completed, zero sites                                     | Verified bound identity; trusted proof of successful provider change, generation/version matches; no client completion boolean  | Onboarding status + first-site command if eligible; no ordinary business access while provisioning | GYM-73/79 define crash between provider update and gate commit, session invalidation and safe recovery; audit completion only after proof; do not require a successful old password on retry                           |
+| T9  | provisioning + zero sites → create first site → provisioning + committed site                          | Approved protected unrevoked Owner; credential change completed; no hold; zero sites under org mutex; valid approved fields     | Read own setup receipt/status; wait for activation or invoke approved activation path              | Site + receipt + audit atomic; same-key/same-body replay returns original site if still authorized; different second submission conflicts; no implicit activation claim                                                |
+| T10 | provisioning + site → activate → active/operational                                                    | Actor/trigger D2 OPEN; live readiness under same mutex; successful approval/provisioning and credential gate complete           | Existing business operations under live role/site/RLS, not blanket access                          | Reuse lifecycle mutation and audit; compare status/version; one activation event; duplicate logical command returns current outcome, while existing legacy endpoint retains its conflict contract                      |
+| T11 | active → suspend → suspended                                                                           | Existing live Platform Admin via lifecycle command                                                                              | Existing scoped historical reads; no business writes or bootstrap                                  | Atomic state/audit under org mutex; repeat legacy call currently conflicts; racing write serializes; no bootstrap reactivation                                                                                         |
+| T12 | suspended → reactivate → active                                                                        | Existing Admin authority; current readiness plus applicable new-onboarding gates                                                | Ordinary live permissions only after successful reactivation                                       | Preserve explicit Admin action and audit; site/password completion must never reactivate suspension automatically                                                                                                      |
+| T13 | onboarding in progress → security stop → onboarding held (org remains non-operational)                 | Immediate incident control required; how Admin requests/resumes hold is D8 OPEN                                                 | At most explicitly safe status/recovery; no site create, credential issue or activation            | Current suspend rejects provisioning; do not claim it already supports this case. Downstream must provide durable hold checks/fencing before enabling rollout; all pending work rechecks hold and audits denial/resume |
+
+```mermaid
+flowchart TD
+  A[Application pending] -->|Admin rejects| R[Rejected - no tenant]
+  A -->|Admin approval| P[Approved - provisioning in progress]
+  P -->|Failure| F[Reconciliation required]
+  F -->|Same operation retry| P
+  P --> O[Org provisioning - one Owner - zero sites]
+  O --> C[Credentials pending / delivered]
+  C --> W[Initial password change required]
+  W -->|Verified change| Z[Owner first-site setup]
+  Z --> S[Site committed - awaiting activation]
+  S -->|OPEN actor and trigger - readiness required| V[Organization active]
+  V -->|Admin suspends| X[Organization suspended]
+  X -->|Explicit Admin reactivation and readiness| V
+```
+
+This diagram is a happy-path projection of separate states. It does not imply a
+single DB enum, atomic Auth+SQL+email, email-delivery proof, or an approved activation trigger.
+
+## C. Owner-only first-site bootstrap contract
+
+**DERIVED security contract; implemented by GYM-80 after product gates close.**
+
+1. **HTTP/API:** verify JWT through existing guard, extract identity only from
+   `CurrentUser`, validate unknown input with an allowlist. Requested organization
+   identifies a target only. Never accept actor, role, approval status, credential
+   completion, membership ID or Admin capability from browser as authority.
+2. **Application service:** resolve live unrevoked Owner membership for that exact
+   organization, protected Owner linkage to the successful approved application,
+   completed credential generation and org `provisioning`. Refuse missing approval,
+   staff/Manager, foreign Owner, revoked Owner, active/suspended org and held attempt.
+   An Admin without that Owner relationship cannot use this Owner command. Reuse
+   validation and insert/audit building blocks, not an Admin controller impersonation.
+3. **Transaction:** use `withIdentityWrite`, keep all queries on its `tx`, take the
+   existing `acquireOrganizationMutex` before checking eligibility/count or mutating.
+   Owner has no organization UPDATE privilege, so do not reuse an Admin `FOR UPDATE`
+   lock by widening grants. Re-read states after lock. Persist command receipt,
+   immutable request fingerprint, first-site reference and audit together. All site
+   writers, activation, security holds and Owner mutation paths must share this
+   serialization protocol; use a consistent request-before-organization lock order
+   when both scopes are involved. No Auth/mail calls inside this transaction.
+4. **RLS and integrity:** add a narrow Owner first-site INSERT policy and only needed
+   setup SELECT, backed by server-owned approval/credential/hold state and live self
+   membership. No site UPDATE/DELETE, staff INSERT, organization-status UPDATE or
+   customer-domain grants follow from bootstrap. Keep FORCE RLS, non-owner/non-BYPASSRLS
+   `gymtrack_runtime` and no browser-role business grants. RLS policies combine with
+   OR by default: a new policy must not broaden legacy business predicates.
+5. **Race defense at DB boundary:** an INSERT policy with `NOT EXISTS(site)` alone
+   does not prevent two concurrent inserts. GYM-80 must enforce the mutex and fresh
+   zero-site test for direct runtime inserts as well (for example a narrow invoker
+   trigger), and constrain receipt/resource linkage. Do not add a unique organization
+   index on all sites: existing gyms legitimately have multiple sites. Test under
+   the actual runtime login with independent connections, not only API mocks.
+6. **Policy feasibility:** design non-recursive dependencies for policy lookups and
+   receipt returning; no policy should require SELECT of the just-inserted site
+   only while count is zero. Scope setup reads to the verified relationship and
+   committed first-site reference. A caller-set GUC is context, not approval proof.
+   If a definer helper is unavoidable, justify owner/search path/EXECUTE restrictions
+   and abuse tests separately; no blanket privilege escalation.
+
+Bootstrap never grants Members, Plans, Memberships, Payments, period generation,
+staff/role administration or creation of a second Owner. For new Sprint 2 principals,
+the initialization gate blocks business reads as well as writes until the approved
+operational state. Legacy provisioning reads are a separate compatibility decision
+(D6); do not quietly broaden or remove them through this capability.
+
+### Minimal onboarding read and route
+
+Add a server-derived onboarding view/compatible context extension in GYM-79/80;
+its final HTTP shape needs caller/response-validator tests. It exposes only the
+current account's required step, selected authorized organization, own committed
+site receipt and safe retry state. No application PII, credential or raw token.
+It must distinguish zero physical sites from `MeService`'s intentionally omitted
+operational sites; an outage is unavailable, never zero/no-access.
+
+Credential initialization must gate every protected business operation server-side,
+including direct HTTP with an existing JWT. `/start` then selects: authentication,
+required password change, suspension/hold, eligible Owner site setup, pending
+activation, or normal workspace. Pending legacy invitation cannot override the new
+credential gate or bypass approval after cutover. Preserve dual Admin/staff choice
+and authorized multi-org selection; GYM-73 must resolve shared-identity scope before
+enabling this gate for such accounts. `/no-sites` retains its Manager semantics.
+
+## D. Readiness and activation ownership
+
+The existing readiness is **siteCount >= 1 AND activeOwnerCount = 1**. Here
+"active Owner" means `revoked_at IS NULL`, not "already completed password change".
+Do not equate delivery, Auth login or an empty context site list with readiness.
+
+The readiness gate already settles one boundary the ticket asks about: **Admin
+activation cannot precede the first site.** `AdminLifecycleService.activate`
+evaluates `siteCount >= 1` itself, so a zero-site organization cannot be activated
+by Admin, by a system activation command, or through the future Owner bootstrap
+capability. Q4 is therefore order-consistent with current code: credentials, then
+the Owner's first site, then activation.
+
+For newly approved Sprint 2 organizations, derived readiness additionally requires
+successful approved request linkage, the same protected Owner, verified first
+password-change completion and no security hold. The site must be committed in
+the same organization. No invented `site.isActive` field or guessed required address
+is part of this contract. Legacy orgs do not acquire fabricated application records.
+
+**D2 OPEN:** recommendation is an internal activation command after first-site
+commit, reusing the existing lifecycle rules and mutex. Alternative: explicit
+Admin activation after Owner setup. Product owner must choose actor and trigger;
+GYM-78/80 cannot claim operational onboarding until approved. Never grant Owner
+the existing Admin endpoint, impersonate an Admin or use service-role SQL. Any
+system authority requires a narrow reviewed database authorization path with
+auditable initiator/causation; the current Admin-only RLS does not provide one.
+
+Readiness checks and mutation must run together under the organization mutex,
+with a conditional status update and audit. A retry after activation returns the
+recorded new-workflow result without a second transition event; do not silently
+change the existing Admin API's `409` on already-active activation. If site commit
+and activation are separate, display awaiting activation and retry the activation
+command safely. Approval, login and email delivery can never activate zero sites.
+
+Legacy reactivation stays an explicit Admin command. Suspension wins over any
+asynchronous setup/activation continuation; no automatic `suspended -> active`.
+
+## E. Failure, concurrency and recovery matrix
+
+Each row is a required acceptance scenario, not a claim that current code handles
+the new flow. Audit stores correlation/resource IDs, actor or trusted service
+causation, prior/result state, timestamp and safe reason; never passwords, tokens,
+raw request bodies or provider errors. Denials use separate sanitized security
+telemetry where transaction rollback would discard a mutation audit.
+
+| Scenario                                               | Security invariant and deterministic outcome                                                                          | Safe recovery / evidence                                                                                                                                                                            |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Duplicate applications                                 | Technical retry is distinct from two business requests; no public account/email-existence oracle; no approval implied | Same-key/body request replay; different body conflicts neutrally. D4 decides deduplication key/window and resubmission; no guessed email uniqueness policy                                          |
+| Double Admin approval or approve/reject race           | One request decision/version wins, one org and protected Owner linkage                                                | Atomic claim and unique request/operation linkage; loser returns current result or conflict; audit decision once                                                                                    |
+| Two provisioning workers                               | Stale worker cannot finalize or issue competing credentials; at most one resulting org/Owner                          | Durable stage checkpoints, leased claim with fencing version, unique org/request/identity references; reconcile stale external completion; audit attempts                                           |
+| Auth creation succeeds, SQL fails                      | Auth principal alone gains no tenant/business access; no duplicate principal or unsafe deletion                       | Persist correlation before external call; reconcile exact provider identity/reference before retry; GYM-73 defines quarantine/compensation; never delete a possibly pre-existing/multi-org identity |
+| SQL succeeds, email fails                              | Org remains provisioning, one Owner, change-required gate retained; no activation or claim of delivered email         | Durable delivery intent/receipt after SQL commit; approved reissue strategy with generation invalidation; Admin sees failure without credential disclosure                                          |
+| Request times out after commit                         | Unknown response does not imply rollback or authorize a new resource                                                  | Re-read safe operation status / same idempotency key and fingerprint; replay resolves existing resource under fresh permissions                                                                     |
+| First-site submitted twice                             | One first site, receipt immutable; a different second command cannot become multi-site creation                       | Same-key/body replay returns original; same key/different body or second distinct submission conflicts; compare original receipt, count, audit                                                      |
+| Conflicting site details / concurrent Admin site write | At most one accepted bootstrap transition; no unintended extra site or overwritten details                            | Shared org mutex plus DB insert guard; if legacy Admin created a site first, reconcile setup status and refuse new bootstrap insert; D3 determines field validation                                 |
+| Existing email/Auth collision                          | No reset, attachment or takeover of an unrelated/global account solely from matching email                            | Stop in reconciliation with safe Admin message; GYM-73 identity policy approval required; audit conflict reference, not password or public account existence                                        |
+| Legacy invitation replay or pending token              | Cannot create second Owner or bypass approved acquisition; no implicit migration of an invite to approval             | Retain consumed/revoked history; GYM-87 server + RLS cutover; test live/expired/revoked/replayed links under old/new deployment combinations                                                        |
+| Owner logs in while provisioning                       | Login is not operational authorization; same JWT cannot bypass change/site/activation gate                            | Show actual pending step; minimal status/logout/recovery allowlist; no redirect to Manager no-sites screen                                                                                          |
+| Suspension / hold during onboarding                    | Pending work cannot make gym operational or continue credential/site grants after security stop                       | Recheck org and hold under mutex/attempt fence before finalization, delivery/reissue and activation; D8 resolves provisioning hold control; no automatic resume                                     |
+| Cross-tenant/site or wrong role                        | No resource, PII, idempotency response or bootstrap grant exposed to foreign Owner, staff or unapproved applicant     | Reauthorize original tenant on every replay/read; negative HTTP and direct restricted-role SQL tests with two tenants; generic scoped errors                                                        |
+| Audit/receipt write fails                              | No partial SQL success reported and no unaudited site/Owner/activation mutation                                       | Inject DB failure; all associated rows roll back. External side effect remains a recorded reconciliation task, never falsely claimed rolled back                                                    |
+
+## F. Compatibility, migration and rollout contract
+
+- Reuse `app.organizations`, `app.sites`, staff membership and lifecycle services;
+  no reset, copied lifecycle, second site table or edits to historical migrations.
+  Existing site names are not unique per organization; duplicate bootstrap handling
+  must not impose a new general site-name uniqueness rule without review.
+- Keep current Owner/Manager membership, site scope, active/suspended historical
+  data access and Owner-only plan writes. New-user credential gates need explicit
+  enrollment/provenance; absence of a new credential row must not lock out every
+  historical account or grant access to a newly created incomplete account.
+- Preserve [workspace lifecycle distinctions](../staff-workspace-lifecycle.md),
+  JWT verifier, callback code exchange, login/logout and private no-store API transport.
+  Existing code has no full password-recovery UI; GYM-73/79 must define it rather
+  than claim that preserving login also delivers recovery.
+- Legacy Admin Lite provisioning/site/lifecycle endpoints remain functional before
+  cutover. Q4 replaces Admin-first-site behavior **for new approved applications**;
+  Admin site creation must not quietly satisfy that new flow. GYM-87 must classify
+  old versus new provenance and constrain new-flow Admin writes server-side/SQL
+  where needed while preserving legitimate legacy/multi-site administration.
+- The existing invitation `INSERT` grant lets a Platform Admin create an
+  *invitation*; recipient acceptance lets the invited identity insert *its own*
+  Owner membership. Neither path authorizes an Admin to insert the applicant as
+  Owner for a dashboard-approved request. GYM-78 needs a narrow approved-request
+  provisioning path, not fake invitation GUCs, broad staff grants, a migration
+  connection or an Auth admin key used as business authorization.
+- Preserve current one-unrevoked-Owner index and provisioning-only runtime Owner
+  INSERT trigger; new protected-Owner semantics must also constrain mutation/deletion
+  paths and their interaction with GYM-75/85. No ownership transfer in Sprint 2.
+- Add request/operation/credential/receipt structures only in implementation tickets,
+  with FORCE RLS, narrow column grants, nonrecursive policies and Drizzle mappings.
+  Public request submission must be a validated, limited API operation; do not grant
+  `anon`/`authenticated` direct business-table access or public request SELECT.
+- Introduce additive schema first, then compatible API and web behavior. Keep new
+  acquisition disabled until approval, credential enforcement, first-site readiness
+  and legacy cutover are available together. Test old web/new API and new web/old API:
+  unsupported setup must fail safely, never bypass the gate. Final flag/config names
+  and operational owner belong to implementation/delivery review, not this document.
+- GYM-87 must inventory outstanding invitations and obtain an explicit retain,
+  reissue-through-approval or revoke policy before cutover. Hiding signup links is
+  insufficient; direct provider signup creates identity only, and direct old Owner
+  acceptance must not confer unapproved tenant access. Auth setting changes require
+  environment-owner review; preserve callback contracts and invitation audit data.
+- Rollback of web/API does not undo SQL or approval. Keep schema backward compatible;
+  disable new acquisition safely and retain initialization enforcement during
+  recovery. Never deploy an old API that ignores credential gates for newly created
+  principals. Use forward SQL fixes, not dashboard mutation or migration rewrites.
+- Shared DEV application requires the migration owner, single applied-but-unmerged
+  candidate, reviewed committed SQL, registration/catalog/checksums and apply receipt
+  per the migration runbook. No hosted apply or configuration write in GYM-72.
+
+## G. Downstream implementation handoff
+
+The final HTTP paths and response shapes for new logical commands remain owned by
+their implementation tickets; do not label a route as existing merely from this table.
+
+| Ticket                                                | Expected code / contract changes                                                                                                                                     | Additive database work                                                                                                                                                 | Security and acceptance boundary                                                                                                                                                 |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [GYM-76](https://linear.app/egawilldoit/issue/GYM-76) | Public home/request form and validated, rate-limited request submission module; four Q1 fields; neutral success/error/retry                                          | One private application table, submitted snapshot, decision version, technical replay receipt and minimal events; restricted insertion path, no public reads           | D4/D5 policy gates; mobile/keyboard and timeout tests; no Auth/org/member creation; anonymous direct SELECT/guessed-ID denial                                                    |
+| [GYM-77](https://linear.app/egawilldoit/issue/GYM-77) | Extend existing `/admin` and server-only Admin adapter; queue/detail/reject; live PlatformAdminGuard; Approve disabled until GYM-78                                  | Reuse request table; decision version/actor/time and audited conditional transitions, narrow Admin grants if not in GYM-76                                             | T2 approve/reject race; non-Admin PII denial; D7 rejection/resubmission gates; no fake approval                                                                                  |
+| [GYM-78](https://linear.app/egawilldoit/issue/GYM-78) | Trusted approval orchestrator using existing provisioning/lifecycle components; separate Auth admin adapter; operation status/retry; no site creation                | Unique request-org-Owner link, reserved IDs, fenced operation/stage ledger and durable credential handoff intent; approved-request Owner INSERT policy and audit       | Depends on GYM-72/73; T3–T6 and failure matrix; exactly one org/Owner on retries, no email collision takeover, no business bypass; successful result reports zero sites          |
+| [GYM-79](https://linear.app/egawilldoit/issue/GYM-79) | GYM-73-approved credential/email service, password-change/recovery journey, server allowlist and `/start` gate; real delivered-email evidence                        | Server-trusted initialization generation/state, safe delivery metadata/receipts; no plaintext credential storage; scoped RLS and compatible legacy enrollment          | GYM-73 expiry/reissue/session/shared-identity gates; T6–T8; direct API old JWT denial, provider/DB failure recovery, no credential leakage                                       |
+| [GYM-80](https://linear.app/egawilldoit/issue/GYM-80) | Owner first-site page and logical bootstrap command; reuse site validation/insert seam; trusted onboarding context; reuse activation domain rule with approved actor | Existing sites plus narrow setup SELECT/INSERT policies, insert concurrency defense, first-site receipt/resource link, activation authorization only after D2 approval | D2/D3/D6/D8 gates; T9/T10/T13; two-connection race, cross-tenant/staff/initial-password/suspended denial; preserve Manager no-sites; accurate awaiting-activation state          |
+| [GYM-87](https://linear.app/egawilldoit/issue/GYM-87) | Reconcile `/signup`, `/invite`, `/start`, callback and Admin creation flows; server-enforced provenance/cutover, preserve existing login                             | Conditional additive provenance/cutover rules and outstanding-invitation invalidation; no data drop or Auth-table reset                                                | D9 outstanding-token policy and coordinated rollout; replay/direct old endpoint tests, new-flow Admin site bypass denied, old/new client/API skew and safe recovery              |
+| [GYM-88](https://linear.app/egawilldoit/issue/GYM-88) | Hosted browser/API/email certification, including wider RBAC/staff dependencies outside GYM-72                                                                       | No new product schema; verify applied versions/checksums/catalog and runtime role                                                                                      | Actual web/API SHA, email receipt, controlled synthetic tenants, restricted-role denials, all onboarding failure paths, CI association and product acceptance; no PROD inference |
+
+GYM-73 is a blocking security design input, not an implementation detail that can
+be guessed here. GYM-74/custom RBAC and GYM-75/retention remain separate gates;
+this ticket must not implement their child tickets or grant staff new permissions.
+
+### Required executable acceptance specifications
+
+Extend existing boundaries rather than adding tests that merely assert prose:
+
+- [Admin HTTP tests](../../apps/api/test/admin-provisioning.e2e-spec.ts): live-role
+  guard outcomes, scoped validation and response contracts for added commands.
+- [Database security acceptance](../../apps/api/test/database-security.integration.test.ts):
+  actual restricted login, FORCE RLS on all added private/business tables, no browser
+  grants, no missing-identity/session leakage, atomic audit/receipt rollback, preserved
+  readiness and invitation replay behavior.
+- [Customer scope acceptance](../../apps/api/test/customer-scope.integration.test.ts)
+  plus Member/Plan/Membership/payment suites: approved-but-initializing principal
+  denied direct reads/writes as specified, legacy active access retained, suspended
+  historical access retained, no bootstrap grant leaks into business operations.
+- New operation integration cases with independent SQL connections: each E-matrix
+  race, same-key/body replay, changed body conflict, stale worker fencing, suspended
+  replay denial and direct runtime INSERT cannot create second bootstrap site.
+- [Start routing tests](../../apps/web/src/lib/auth/start-routing.test.mjs),
+  [proxy policy tests](../../apps/web/src/lib/auth/proxy-routing.test.mjs),
+  [workspace routing tests](../../apps/web/src/lib/ui/staff-workspace-routing.test.mjs):
+  credential gate, correct Owner setup, no Manager loop, unknown/malformed/outage
+  states, pending legacy invitation, dual roles, multi-org and fresh access changes.
+- GYM-88 browser/mail: hard refresh/direct navigation, tab/account switch, expired
+  link, wrong email identity, failed/reissued credential mail, interrupted setup,
+  keyboard/mobile, no secrets in screenshots/traces and truthful recovery.
+
+**GYM-33 needs an additional Sprint 2 journey.** Its legacy Admin → site → invite →
+activation certification cannot prove approval → credentials → forced change →
+Owner site → activation. Keep its remaining Wave 1 evidence and GYM-44 customer
+acceptance distinct; GYM-88 records the new path and explicitly cross-references
+unfulfilled legacy checks rather than closing them by association.
+
+## H. Decision register and delivery gates
+
+Security-derived proposals above are reviewable implementation constraints, not
+additional Q1–Q14 answers. No OPEN item becomes confirmed by merging this document.
+
+| ID / decision                                         | Current evidence                                                                                                            | Proposed resolution                                                                                                                                        | Status                     | Required approver / blocked tickets                                    |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | ---------------------------------------------------------------------- |
+| Q1/Q3 acquisition and decision channel                | Round 1 Q1/Q3                                                                                                               | Request four fields; dashboard Admin approval/rejection; no public gym signup                                                                              | CONFIRMED                  | Preserve; GYM-76/77/78/87                                              |
+| Q2/Q4 credentials then first site                     | Round 1 Q2/Q4                                                                                                               | Email initial password, forced change, Owner creates site; no Admin default                                                                                | CONFIRMED                  | Preserve; GYM-78/79/80; technical proof GYM-73 required                |
+| Q12/Q13 protected Owner                               | Round 1 Q12/Q13; current partial unique Owner index                                                                         | Exactly one protected Owner on successful provisioning/activation; no transfer                                                                             | CONFIRMED                  | Preserve; GYM-78/80/87; mutation protection review alongside GYM-75/85 |
+| D1 separate lifecycle dimensions                      | Existing three org states; GYM-72 criteria                                                                                  | Separate private request, operation, credential and setup progress; reuse organization state                                                               | OPEN (technical design)    | Architecture/security reviewer; GYM-76/78/79/80                        |
+| D2 activation readiness, actor and event              | Current Admin activation needs site + exactly one Owner; Q4 order                                                           | Retain minima, add new-flow completion/hold gates; recommend narrow internal activation after first-site commit; explicit Admin alternative                | OPEN (product/authority)   | Product owner plus security reviewer; GYM-78/80/88                     |
+| D3 minimum first-site fields                          | Current API name required, timezone optional/inherited; organization default Africa/Casablanca                              | Recommend reuse name + inherited timezone with override; no guessed address/contact fields                                                                 | OPEN                       | Product owner; GYM-80                                                  |
+| D4 business duplicates                                | No applicant table/policy today; technical idempotency is separate                                                          | Choose normalized comparison, pending/approved/rejected behavior, window and resubmission; no email-only automatic account linking                         | OPEN                       | Product owner with security review; GYM-76/78                          |
+| D5 actual demo scheduling and wording                 | Q1 request fields; parent excludes calendar booking                                                                         | Request receipt only until wording approved; never promise scheduled appointment; calendar remains outside this sprint                                     | OPEN (wording/expectation) | Product owner; GYM-76/88; no scheduler implementation authorized       |
+| D6 provisioning and suspended reads                   | Customer RLS permits scoped reads without active status; context omits operational sites for provisioning/suspended Manager | Retain historical legacy access; new onboarding allowlist only; explicitly approve provenance-based distinction and UI reachability                        | OPEN                       | Product owner plus security reviewer; GYM-79/80/87/88                  |
+| D7 rejection notice / reversal                        | Q3 confirms rejection, not reason/email/reopen policy                                                                       | No invented notification promise or rejection-to-approval path; decide audited resubmission/review procedure                                               | OPEN                       | Product owner; GYM-76/77/78                                            |
+| D8 security stop before activation                    | Existing suspend accepts active only                                                                                        | Durable onboarding hold or reviewed lifecycle extension; immediate fail-closed stop, explicit Admin resume; do not automatically activate after suspension | OPEN                       | Product owner plus architecture/security reviewer; GYM-78/79/80/88     |
+| D9 outstanding invitations and legacy cutover         | Current recipient RLS/acceptance can create first Owner for legacy provisioning org                                         | Inventory; choose approved grandfathering/reissue/revoke; prevent new acquisition bypass; no data deletion                                                 | OPEN                       | Product owner plus security/environment reviewers; GYM-87/88           |
+| D10 temporary-password safety and existing identities | Round 1/GYM-73 explicitly leave expiry, single-use, reissue, recovery, email collision, cross-org identity open             | GYM-73 proves provider behavior and chooses server-enforced gate/reconciliation; do not substitute magic links                                             | OPEN (owned by GYM-73)     | Product owner plus security/environment reviewers; GYM-78/79/80/87/88  |
+| D11 new-route versioning and prefixes                 | Existing Admin routes are `/v1/admin/...`; customer routes have no `/v1`; this ticket must not rename them                   | Keep existing prefixes; new logical commands pick paths under a convention reviewed here, not assumed "unversioned"                                        | OPEN (technical design)    | Architecture reviewer; GYM-76/77/78/79/80/87                           |
+
+### GYM-72 acceptance coverage
+
+| Acceptance criterion                                   | Evidence in this design                         | Verdict                                                            |
+| ------------------------------------------------------ | ----------------------------------------------- | ------------------------------------------------------------------ |
+| Named actors, operations, states, failure/retry        | B transition table T1–T13; E failure matrix     | PASS as specification; OPEN gates explicitly tagged                |
+| Current versus Round 1, no duplicate migration/reset   | A source comparison, F compatibility, G handoff | PASS; original full v2.0 artifact unavailable, decision index used |
+| Owner bootstrap at zero sites without business access  | C layered checks, T7–T10, G negative tests      | PASS as bounded design; build BLOCKED on D2/D3/D6/D8/D10           |
+| No unapproved/wrong-Owner/suspended operational access | C API/service/tx/RLS contract; E races; T11–T13 | PASS as security invariant; D8 mechanism OPEN                      |
+| Undecided site/activation policy not invented          | D and H D2–D11                                  | OPEN; product sign-off required before dependent build             |
+| Audit, concurrency, migration, compatibility testable  | E cases, F rollout, G test boundaries           | PASS as acceptance specification; no new behavior claimed          |
+| GYM-33 delivery note / new hosted journey              | G hosted certification paragraph                | PASS; new GYM-88 evidence required, no hosted acceptance claimed   |
+
+The document is ready for design review; the GYM-72 product gate is **not closed**.
+Keep the MR Draft/blocked while these choices remain OPEN. Independent review of
+the exact final SHA, current-head CI association and mergeability follow
+[Git/CI controls](../agents/git-ci-shipping.md). Local checks and a clean branch
+do not establish future conflict freedom, hosted acceptance, deployment or approval.
