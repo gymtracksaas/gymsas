@@ -62,7 +62,8 @@ implemented in this MR.
 
 - The privileged setting has exactly one writer, it is Owner-gated, and it is parameterized.
 - Every caller reaches it only after a live-Owner resolution in the same transaction.
-- The runtime role stays `NOLOGIN`, non-`BYPASSRLS`, and narrow: `SELECT` only at table level, no
+- The DEV runtime role is `LOGIN` so the API can connect; it stays non-`BYPASSRLS` and narrow:
+  `SELECT` only at table level, no
   table-level `UPDATE`, no `DELETE`, and column-level `UPDATE` limited to `revoked_at`.
 - `FORCE RLS` is enabled on the affected table.
 - Negative tests pin the boundary, including a non-Owner identity with a hand-set setting, the
