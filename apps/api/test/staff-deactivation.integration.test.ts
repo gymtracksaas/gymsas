@@ -466,6 +466,23 @@ describe('RLS boundary of the transaction-local staff-admin scope', () => {
     expect(state).toEqual({ scope: null, actor: null });
   });
 
+  it('clears the staff-admin scope on rollback as well as on commit', async () => {
+    // The setting is transaction-local (`set_config(..., true)`), so a rolled
+    // back transaction must not leave it bound on the pooled connection either.
+    // The probe is visible inside the transaction and gone on the same session
+    // after it aborts with ProbeRollback.
+    const inside = await staffScopeProbe(id(12), atlas, async (tx) => {
+      const [state] = await tx<{ scope: string | null }>`
+        SELECT NULLIF(current_setting('gymtrack.staff_admin_organization_id', true), '') AS scope`;
+      return state.scope;
+    });
+    expect(inside).toBe(atlas);
+    const [after] = await admin`
+      SELECT NULLIF(current_setting('gymtrack.staff_admin_organization_id', true), '') AS scope,
+             NULLIF(current_setting('gymtrack.auth_user_id', true), '') AS actor`;
+    expect(after).toEqual({ scope: null, actor: null });
+  });
+
   it('cannot prove Owner-ness with a self-referencing staff_memberships policy', async () => {
     // The reviewed migration's stated rationale: a policy on
     // app.staff_memberships that subqueries app.staff_memberships is rejected by
