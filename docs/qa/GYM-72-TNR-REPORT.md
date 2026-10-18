@@ -6,11 +6,13 @@ for full user-journey certification/merge authorization; architecture is reviewa
 ## Candidate, scope and requirements
 
 - MR under test: [!82](https://gitlab.com/trackgym101/gymsas/-/merge_requests/82),
-  exact source SHA `825daccd5120c605191e17ef11229a2f12ed133f`.
+  exact source SHA `94d739aeb570ad2e8d9ca45265f392a77c270f9f` after the round-2
+  factual corrections; the original QA evidence was captured against `825daccd5120c605191e17ef11229a2f12ed133f`.
 - Target `origin/develop`: `16bc1f9e6b0d4a7c7e67539a805f65108b792f13` at inspection.
-  MR has one commit and one changed file: the [architecture contract](../architecture/sprint2-organization-onboarding-lifecycle.md).
+  MR has docs-only commits and one changed file: the [architecture contract](../architecture/sprint2-organization-onboarding-lifecycle.md).
   No application, SQL or Auth-setting change in that MR.
-- QA branch: `test/72-playwright-regression`, created from that exact MR head.
+- QA branch: `test/72-playwright-regression`, created from the MR head and now
+  merging the corrected `94d739a` contract so the inherited document is not stale.
   This separate branch adds test infrastructure, six isolated lifecycle tests and
   this report; the original document/branch/MR is not modified. Application source
   and migration bytes are unchanged from the MR under test.
@@ -30,8 +32,13 @@ for full user-journey certification/merge authorization; architecture is reviewa
 Windows/PowerShell, Node 24.18.0, pnpm 11.15.0, Playwright Test 1.64.1, Chromium
 desktop and Pixel 7 viewport. Final browser run used candidate production builds
 served locally at loopback web port 3220/API port 3221. Supabase configuration
-comes from existing ignored app env, never copied to evidence. Real account tests
-were not run: the user confirmed no dedicated QA account set exists.
+comes from existing ignored app env, never copied to evidence. `pnpm build:web`
+must run with `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+and `NEXT_PUBLIC_API_URL` present: Next.js inlines `NEXT_PUBLIC_*` into the
+browser bundle at build time, and with the URL or key missing the login form
+throws before any provider request, so the four simulated provider-error cases
+fail with `intercepted === 0`. Real account tests were not run: the user confirmed
+no dedicated QA account set exists.
 
 Anonymous requests reach the actual Nest server; no authenticated business write
 was made to shared DEV. The isolated SQL suites use PostgreSQL 17.11, synthetic
@@ -56,13 +63,28 @@ by `pnpm check` were subsequently executed separately with isolated PostgreSQL.
 | `pnpm typecheck:e2e`, QA lint, API typecheck/lint                          | PASS                                     | Dedicated TypeScript config; existing unrelated sort-comparator warning remains in member integration test                                         |
 | Prettier, links and diff checks                                            | PASS                                     | QA/config/report formatting, relative references, no conflict markers or generated artifacts staged                                                |
 | Artifact privacy check on final browser report                             | PASS: four files                         | No unreviewed captures/media; failed-run artifacts are withheld from automatic publication                                                         |
-| Full `scripts/db/test-isolated.sh`                                         | BLOCKED locally                          | Git Bash/Windows full socket-cluster startup failed before the security suite; its 22 tests are not counted as executed or passed locally          |
+| Full `scripts/db/test-isolated.sh`                                         | BLOCKED locally                          | Git Bash/Windows socket-cluster startup failed before the security suite. The launcher also runs the 140 already-counted DB cases; only its 22 `database-security.integration.test.ts` cases are uncounted. That suite additionally needs PostgreSQL 17, because `pg17CreatorFixture` pins `serverMajor: 17` |
 
 **Final executed total: 1,171 passed, 0 failed.** This comprises 998 tests from
 `pnpm check`, 134 existing DB cases, five SQL script cases, six additional lifecycle
 cases and 28 Playwright cases. **33 blocked executable cases** remain: 11 account
 cases and 22 full security-suite cases unavailable through the local launcher.
 These are case counts, not a claim that all requested requirements are implemented.
+
+## Independent re-verification (review round 2)
+
+A second reviewer re-ran the same gates on Linux with Node 24.18.0, pnpm 11.15.0
+and **PostgreSQL 16** (no PG17 binaries on that host), against the branch head
+that merges the corrected architecture contract. Reproduced: `pnpm check` exit 0
+(561 web, 285 API unit, 26 HTTP harness, 126 script pass / 5 skipped); the 7-file
+DB subset 134/134; `customer-database.test.mjs` 5/5; `qa72-lifecycle` 6/6; and
+`pnpm test:e2e` 28 passed / 11 skipped / 0 failed (build-time `NEXT_PUBLIC_*` set,
+see above). `scripts/db/test-isolated.sh` on PG16 gives `Test Files 1 failed |
+8 passed (9)`, `Tests 140 passed | 22 skipped (162)`, with
+`AssertionError: Unsupported PostgreSQL version` (`16 !== 17`). That confirms the
+22-case security suite is **BLOCKED (needs PG17)**, never PASS, and that the 140
+remaining DB cases are green. The claim-by-claim reconciliation lives in the
+round-2 review artifact, not in this author report.
 
 ## GYM-72 architecture traceability
 
@@ -72,7 +94,7 @@ These are case counts, not a claim that all requested requirements are implement
 | Current versus approved target                         | Resolve Admin-site/activation deadlock; reuse existing infrastructure | ARCH-02        | Source/diff review + ORG-04                    | Existing Admin-only site creation and real readiness tests agree with section A; PASS; no reset/migration             |
 | Owner zero-site bootstrap                              | Narrow setup capability, no normal business grant                     | ARCH-03        | Contract review + SITE-03/04 negative DB tests | Section C specifies layers/locking/RLS; current Owner INSERT denied; future allow path NOT IMPLEMENTED / OUT OF SCOPE |
 | No unapproved/wrong-Owner/suspended operational bypass | Verified identity, live membership, tenant/lifecycle checks           | ARCH-04        | Contract review + isolated denial tests        | C/E/F specify invariants; existing denied reads/writes tested; new approval/credential enforcement OUT OF SCOPE       |
-| Unagreed site/activation choices explicit              | No invented fields, actor, scheduling or duplicates                   | ARCH-05        | Decision-register review                       | H D2–D10: OPEN; owner/security approval required before implementation                                                |
+| Unagreed site/activation choices explicit              | No invented fields, actor, scheduling or duplicates                   | ARCH-05        | Decision-register review                       | H D2–D11: OPEN; owner/security approval required before implementation                                                |
 | Auditable, concurrent, compatible design               | Testable recovery/race/cutover cases                                  | ARCH-06        | E/F/G review + six lifecycle tests             | PASS specification; external Auth/mail recovery is future contract, not tested delivered behavior                     |
 | GYM-33 hosted acceptance note                          | Additional Sprint 2 journey required                                  | ARCH-07        | Delivery review                                | G explicitly requires GYM-88 and separates GYM-33/GYM-44 evidence: PASS                                               |
 
@@ -189,6 +211,12 @@ The unauthenticated CircleCI API returns 404; independent per-job/config/checkou
 inspection is unavailable. The external successful aggregate is recorded as such,
 not substituted for hosted acceptance or independently verified job traces.
 
+That success belongs to the pre-correction `825dacc`. The round-2 SHA
+`94d739a` has **no observed CI status**: this environment has no GitLab API token
+(`glab` returns 401 and `glab mr list` 404 on the private project), so MR comments,
+review threads and pipeline state could not be read. Reviewers must confirm
+current-head CI association on the merge request itself; no CI claim is made here.
+
 Final local HTML: `.cache/qa72-final/playwright-report/index.html`.
 JUnit: `.cache/qa72-final/test-results/junit.xml`.
 Machine-readable results: `.cache/qa72-final/test-results/results.json`.
@@ -207,19 +235,22 @@ unreviewed failed-run artifacts are withheld rather than uploaded with credentia
 
 ## Open approvals and final acceptance
 
-- Product/security gates in architecture register D1–D10 remain OPEN, including
+- Product/security gates in architecture register D1–D11 remain OPEN, including
   activation actor/trigger, site fields, duplicates, demo wording, rejection,
-  provisioning/suspended reads, pre-activation security stop, legacy invitations
-  and GYM-73 credential expiry/recovery/shared-identity choices.
+  provisioning/suspended reads, pre-activation security stop, legacy invitations,
+  new-route versioning (D11) and GYM-73 credential expiry/recovery/shared-identity
+  choices.
 - Dedicated account/browser/mail journeys need approved QA fixtures and environment.
   No actual new password/email/Owner site workflow exists to certify in !82.
 - Full foundation/security-suite evidence still needs its supported isolated
   platform or independently inspected current-head CI jobs.
 - Independent review of the exact functional MR SHA remains pending; this QA author
   report is not self-approval. No automatic merge or production action is authorized.
-- The QA branch is stacked on !82 and targets develop as requested. Its inherited
-  architecture commit is unchanged. Reconcile the target again after !82 merges;
-  current cleanliness never promises future conflict freedom.
+- **Merge order:** !82 (`feat/72-organization-lifecycle-onboarding`) must merge
+  before !83. This QA branch is stacked on !82 and targets develop; the contract
+  commit it inherits is now the corrected round-2 revision, merged from !82. Rebase
+  or re-merge and re-check the target again after !82 lands; current cleanliness
+  never promises future conflict freedom.
 
 **GYM-72 satisfied?** Its design content is traceable and reviewable; product-gate
 closure is **OPEN**, not Done. **Original MR safe to merge?** No merge authorization:

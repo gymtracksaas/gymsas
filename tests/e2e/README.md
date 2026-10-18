@@ -16,6 +16,15 @@ process variables. Existing app env files supply runtime configuration; no QA
 service-role/migration key is needed or accepted. The suite does not create users,
 organizations or sites and does not mutate shared business data.
 
+`pnpm build:web` must run with `NEXT_PUBLIC_SUPABASE_URL`,
+`NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` and `NEXT_PUBLIC_API_URL` set. Next.js
+inlines `NEXT_PUBLIC_*` into the browser bundle **at build time**; exporting them
+only to the later server process is not enough. With the URL or key missing at
+build time the login form throws before any provider request, and the four
+simulated provider-error cases fail with `intercepted === 0` even though the
+generic "Sign-in failed" text still renders. The GitLab QA configuration sets
+placeholder values before `pnpm build:web`; local runs must do the same.
+
 - `pnpm typecheck:e2e` checks the QA TypeScript configuration.
 - `pnpm lint:e2e` reuses the API's installed Oxlint for QA source.
 - `pnpm test:e2e:smoke` runs public desktop/mobile Chromium and anonymous API tests.
