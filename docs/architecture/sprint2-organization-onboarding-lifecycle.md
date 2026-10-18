@@ -61,8 +61,12 @@ The baseline SHA above identifies the inspected source version.
   provides reads and period generation, not cash collection/reversal HTTP commands.
 
 The new commands below are **logical contracts**, not implemented endpoint names.
-Their owning tickets must select and review paths under the new unversioned-route
-convention without renaming existing consumers.
+Their owning tickets must select and review paths without renaming existing
+consumers: keep the `/v1/admin/...` prefix where it already exists and the
+unprefixed customer routes as they are. The "new unversioned-route convention"
+referenced here is a **proposal, not an approved decision**; it is recorded as
+**D11 OPEN** in the decision register and needs architecture review before any
+dependent implementation treats it as settled.
 
 ### SQL evidence and limits of current guarantees
 
@@ -71,18 +75,29 @@ convention without renaming existing consumers.
   [security foundation](../../supabase/migrations/20261001100914_database_security_foundation.sql)
   defines self-membership/site context visibility and FORCE RLS.
 - [Admin reconciliation](../../supabase/migrations/20261002114404_reconcile_admin_metadata_schema.sql)
-  provides Admin organization/site policies and column-scoped runtime grants.
-  Its Admin site INSERT policy does not require an active organization; the
-  customer-business suspended-write restriction must not be misreported as a
-  universal prohibition on all existing privileged Admin writes.
+  provides Admin organization/site policies. Its runtime grants are **not** all
+  column-scoped: `app.organizations` and `app.sites` both carry table-level
+  `GRANT SELECT, INSERT` (`GRANT SELECT, INSERT ON app.sites TO gymtrack_runtime`),
+  and only `UPDATE` is column-scoped (`GRANT UPDATE (name, timezone, updated_at)`).
+  Because the table-level `INSERT`/`SELECT` grants already exist, any newly added
+  permissive policy applies to `gymtrack_runtime` with no further grant, so the
+  bootstrap barrier must be the narrow policy plus an insert guard, never a
+  withheld grant. Its Admin site INSERT policy does not require an active
+  organization; the customer-business suspended-write restriction must not be
+  misreported as a universal prohibition on all existing privileged Admin writes.
 - [Lifecycle access](../../supabase/migrations/20261002180000_add_organization_lifecycle_commands.sql)
   allows scoped Admin Owner-count reads and grants status UPDATE. Readiness and
   allowed lifecycle transitions are currently checked by the API service, not a
   database constraint proving all activation prerequisites on every raw UPDATE.
 - [Invitation issuance](../../supabase/migrations/20261002181000_owner_invitation_runtime_access.sql)
-  and [acceptance](../../supabase/migrations/20261002182000_accept_owner_invitation.sql)
-  bind token digest/email, provisioning organization and recipient Owner insert;
-  the invoker trigger rejects runtime Owner INSERT outside provisioning. The API
+  authorizes an Admin `INSERT` of the *invitation* itself
+  (`admin_staff_invitations_insert` on `private.staff_invitations`), bound to live
+  Platform Admin identity, a `provisioning` organization and no active Owner; it
+  does **not** insert an Owner membership.
+  [Acceptance](../../supabase/migrations/20261002182000_accept_owner_invitation.sql)
+  binds token digest and the current confirmed email to the recipient Owner
+  membership (`invitation_recipient_owner_insert` on `app.staff_memberships`); the
+  invoker trigger rejects runtime Owner INSERT outside provisioning. The API
   obtains confirmation/current email from Auth before entering this SQL scope.
 - [Customer policies](../../supabase/migrations/20261004120849_customer_memberships.sql)
   require live role/site access for reads and additionally active organization for
@@ -223,6 +238,13 @@ The existing readiness is **siteCount >= 1 AND activeOwnerCount = 1**. Here
 "active Owner" means `revoked_at IS NULL`, not "already completed password change".
 Do not equate delivery, Auth login or an empty context site list with readiness.
 
+The readiness gate already settles one boundary the ticket asks about: **Admin
+activation cannot precede the first site.** `AdminLifecycleService.activate`
+evaluates `siteCount >= 1` itself, so a zero-site organization cannot be activated
+by Admin, by a system activation command, or through the future Owner bootstrap
+capability. Q4 is therefore order-consistent with current code: credentials, then
+the Owner's first site, then activation.
+
 For newly approved Sprint 2 organizations, derived readiness additionally requires
 successful approved request linkage, the same protected Owner, verified first
 password-change completion and no security hold. The site must be committed in
@@ -291,10 +313,12 @@ telemetry where transaction rollback would discard a mutation audit.
   Admin site creation must not quietly satisfy that new flow. GYM-87 must classify
   old versus new provenance and constrain new-flow Admin writes server-side/SQL
   where needed while preserving legitimate legacy/multi-site administration.
-- Existing invitation INSERT policy authorizes only recipient acceptance. It does
-  **not** authorize an Admin to insert the applicant as Owner. GYM-78 needs a narrow
-  approved-request provisioning path, not fake invitation GUCs, broad staff grants,
-  a migration connection or an Auth admin key used as business authorization.
+- The existing invitation `INSERT` grant lets a Platform Admin create an
+  *invitation*; recipient acceptance lets the invited identity insert *its own*
+  Owner membership. Neither path authorizes an Admin to insert the applicant as
+  Owner for a dashboard-approved request. GYM-78 needs a narrow approved-request
+  provisioning path, not fake invitation GUCs, broad staff grants, a migration
+  connection or an Auth admin key used as business authorization.
 - Preserve current one-unrevoked-Owner index and provisioning-only runtime Owner
   INSERT trigger; new protected-Owner semantics must also constrain mutation/deletion
   paths and their interaction with GYM-75/85. No ownership transfer in Sprint 2.
@@ -391,6 +415,7 @@ additional Q1–Q14 answers. No OPEN item becomes confirmed by merging this docu
 | D8 security stop before activation                    | Existing suspend accepts active only                                                                                        | Durable onboarding hold or reviewed lifecycle extension; immediate fail-closed stop, explicit Admin resume; do not automatically activate after suspension | OPEN                       | Product owner plus architecture/security reviewer; GYM-78/79/80/88     |
 | D9 outstanding invitations and legacy cutover         | Current recipient RLS/acceptance can create first Owner for legacy provisioning org                                         | Inventory; choose approved grandfathering/reissue/revoke; prevent new acquisition bypass; no data deletion                                                 | OPEN                       | Product owner plus security/environment reviewers; GYM-87/88           |
 | D10 temporary-password safety and existing identities | Round 1/GYM-73 explicitly leave expiry, single-use, reissue, recovery, email collision, cross-org identity open             | GYM-73 proves provider behavior and chooses server-enforced gate/reconciliation; do not substitute magic links                                             | OPEN (owned by GYM-73)     | Product owner plus security/environment reviewers; GYM-78/79/80/87/88  |
+| D11 new-route versioning and prefixes                 | Existing Admin routes are `/v1/admin/...`; customer routes have no `/v1`; this ticket must not rename them                   | Keep existing prefixes; new logical commands pick paths under a convention reviewed here, not assumed "unversioned"                                        | OPEN (technical design)    | Architecture reviewer; GYM-76/77/78/79/80/87                           |
 
 ### GYM-72 acceptance coverage
 
@@ -400,7 +425,7 @@ additional Q1–Q14 answers. No OPEN item becomes confirmed by merging this docu
 | Current versus Round 1, no duplicate migration/reset   | A source comparison, F compatibility, G handoff | PASS; original full v2.0 artifact unavailable, decision index used |
 | Owner bootstrap at zero sites without business access  | C layered checks, T7–T10, G negative tests      | PASS as bounded design; build BLOCKED on D2/D3/D6/D8/D10           |
 | No unapproved/wrong-Owner/suspended operational access | C API/service/tx/RLS contract; E races; T11–T13 | PASS as security invariant; D8 mechanism OPEN                      |
-| Undecided site/activation policy not invented          | D and H D2–D8                                   | OPEN; product sign-off required before dependent build             |
+| Undecided site/activation policy not invented          | D and H D2–D11                                  | OPEN; product sign-off required before dependent build             |
 | Audit, concurrency, migration, compatibility testable  | E cases, F rollout, G test boundaries           | PASS as acceptance specification; no new behavior claimed          |
 | GYM-33 delivery note / new hosted journey              | G hosted certification paragraph                | PASS; new GYM-88 evidence required, no hosted acceptance claimed   |
 
