@@ -161,6 +161,19 @@ describe('live customer scope', () => {
         org,
       ),
     ).not.toThrow();
+    // Staff administration (GYM-85) is Owner-only for reads and writes; a
+    // Manager is denied before any site or lifecycle consideration.
+    expect(() => assertCustomerPermission(owner, 'staff', false)).not.toThrow();
+    expect(() => assertCustomerPermission(owner, 'staff', true)).not.toThrow();
+    expect(() => assertCustomerPermission(manager, 'staff', false)).toThrow();
+    expect(() => assertCustomerPermission(manager, 'staff', true)).toThrow();
+    expect(() =>
+      assertCustomerPermission(
+        { ...manager, organizationStatus: 'suspended' },
+        'staff',
+        false,
+      ),
+    ).toThrow();
     const dialect = new PgDialect();
     expect(
       dialect.sqlToQuery(customerPredicate(manager, customers)).params,

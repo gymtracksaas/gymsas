@@ -14,7 +14,15 @@ import { acquireOrganizationMutex } from '../../admin-provisioning/organization-
 import { CustomerDomainError } from '../errors/customer-domain.error.js';
 import { organizationHeader, uuid } from '../validation/scalars.js';
 
-export type CustomerResource = 'members' | 'membership-plans' | 'memberships';
+export type CustomerResource =
+  | 'members'
+  | 'membership-plans'
+  | 'memberships'
+  // Owner staff administration (GYM-85) shares this live-membership scope
+  // resolution and the organization mutex, but is Owner-only for reads and
+  // writes alike. It is not a customer resource; the staff module owns its
+  // persistence.
+  | 'staff';
 export type CustomerScope = {
   organizationId: string;
   role: 'owner' | 'manager';
@@ -74,6 +82,11 @@ export function assertCustomerPermission(
   write: boolean,
   siteId?: string,
 ): void {
+  // Staff administration is Owner-only regardless of read or write (Round 1
+  // Q5/Q14). Managers, Platform Admins without an Owner membership, and
+  // deactivated staff never reach the staff directory or Deactivate path.
+  if (resource === 'staff' && scope.role !== 'owner')
+    throw new CustomerDomainError('FORBIDDEN');
   if (write && resource === 'membership-plans' && scope.role !== 'owner')
     throw new CustomerDomainError('FORBIDDEN');
   if (write && scope.organizationStatus !== 'active')

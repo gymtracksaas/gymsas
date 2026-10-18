@@ -1,0 +1,124 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import {
+  canDeactivateStaff,
+  deactivateStaffResponseValidator,
+  staffDetailHref,
+  staffFailureMessage,
+  staffListHref,
+  staffMemberResponseValidator,
+  staffPageResponseValidator,
+  staffStateLabel,
+  validateStaffMember,
+  validateStaffPage,
+} from "./contracts.ts";
+
+const ORG = "00000000-0000-4000-8000-000000000001";
+const OTHER_ORG = "00000000-0000-4000-8000-000000000002";
+const SITE_A = "00000000-0000-4000-8000-000000000021";
+const STAFF = {
+  id: "00000000-0000-4000-8000-000000000033",
+  organizationId: ORG,
+  authUserId: "00000000-0000-4000-8000-000000000012",
+  role: "manager",
+  status: "active",
+  revokedAt: null,
+  siteIds: [SITE_A],
+  createdAt: "2026-10-12T12:00:00.000Z",
+};
+const DEACTIVATED = {
+  ...STAFF,
+  status: "deactivated",
+  revokedAt: "2026-10-18T08:00:00.000Z",
+  siteIds: [],
+};
+
+test("staff validators accept the canonical resource and bounded page contract", () => {
+  assert.deepEqual(validateStaffMember(STAFF), STAFF);
+  assert.deepEqual(validateStaffMember(DEACTIVATED), DEACTIVATED);
+  assert.deepEqual(validateStaffPage({ items: [STAFF], limit: 25, offset: 0, hasMore: false }), {
+    items: [STAFF], limit: 25, offset: 0, hasMore: false,
+  });
+});
+
+test("staff responses bind organization and identity and drop unknown fields", () => {
+  const response = { ...STAFF, email: "leak@example.test", internalNote: "must not reach the UI" };
+  assert.deepEqual(staffMemberResponseValidator(ORG, STAFF.id)(response), STAFF);
+  assert.throws(() => staffMemberResponseValidator(OTHER_ORG, STAFF.id)(STAFF));
+  assert.throws(() => staffMemberResponseValidator(ORG, "00000000-0000-4000-8000-000000000034")(STAFF));
+});
+
+test("staff page response enforces requested bounds and organization per item", () => {
+  const validate = staffPageResponseValidator(ORG, 25, 0);
+  assert.deepEqual(validate({ items: [STAFF], limit: 25, offset: 0, hasMore: false }), {
+    items: [STAFF], limit: 25, offset: 0, hasMore: false,
+  });
+  assert.throws(() => validate({ items: [STAFF], limit: 50, offset: 0, hasMore: false }));
+  assert.throws(() => validate({ items: [STAFF], limit: 25, offset: 25, hasMore: false }));
+  assert.throws(() => validate({ items: Array(26).fill(STAFF), limit: 25, offset: 0, hasMore: false }));
+  assert.throws(() => validate({
+    items: [{ ...STAFF, organizationId: OTHER_ORG }],
+    limit: 25,
+    offset: 0,
+    hasMore: false,
+  }));
+});
+
+test("staff validators reject malformed state, ids, and envelopes", () => {
+  for (const invalid of [
+    { ...STAFF, organizationId: "foreign" },
+    { ...STAFF, role: "cashier" },
+    { ...STAFF, status: "deleted" },
+    { ...STAFF, siteIds: [7] },
+    { ...STAFF, siteIds: ["00000000-0000-0000-0000-000000000021"] },
+    { ...STAFF, revokedAt: "2026-10-18T08:00:00.000Z" }, // active must not carry a revocation
+    { ...DEACTIVATED, revokedAt: null }, // deactivated must carry one
+    { ...DEACTIVATED, revokedAt: "not-a-timestamp" },
+  ]) assert.throws(() => validateStaffMember(invalid));
+  assert.throws(() => validateStaffPage({ items: [null], limit: 25, offset: 0, hasMore: false }));
+  assert.throws(() => validateStaffPage({ items: [], limit: 25, offset: 0, hasMore: "no" }));
+});
+
+test("deactivation outcome must be the deactivated account in the expected organization", () => {
+  const validate = deactivateStaffResponseValidator(ORG, STAFF.id);
+  assert.deepEqual(validate({ staff: DEACTIVATED, changed: true }), { staff: DEACTIVATED, changed: true });
+  assert.deepEqual(validate({ staff: DEACTIVATED, changed: false }), { staff: DEACTIVATED, changed: false });
+  // A response that still reports the account active means the revoke did not happen.
+  assert.throws(() => validate({ staff: STAFF, changed: true }));
+  assert.throws(() => validate({ staff: DEACTIVATED, changed: "yes" }));
+  assert.throws(() => validate({ staff: { ...DEACTIVATED, organizationId: OTHER_ORG }, changed: true }));
+  assert.throws(() => validate({ staff: { ...DEACTIVATED, id: "00000000-0000-4000-8000-000000000034" }, changed: true }));
+});
+
+test("only an Owner can be offered the Deactivate control, and only while active", () => {
+  const activeOwner = { id: ORG, name: "Gym", role: "owner", status: "active", sites: [] };
+  const activeManager = { ...activeOwner, role: "manager" };
+  assert.equal(canDeactivateStaff(activeOwner, STAFF), true);
+  // Self / sole protected Owner, a Manager viewer, a deactivated account, and an
+  // inactive organization must never expose the destructive control.
+  assert.equal(canDeactivateStaff(activeOwner, { ...STAFF, role: "owner" }), false);
+  assert.equal(canDeactivateStaff(activeOwner, DEACTIVATED), false);
+  assert.equal(canDeactivateStaff(activeManager, STAFF), false);
+  assert.equal(canDeactivateStaff({ ...activeOwner, status: "suspended" }, STAFF), false);
+  assert.equal(canDeactivateStaff({ ...activeOwner, status: "provisioning" }, STAFF), false);
+});
+
+test("staff state and failure copy stay truthful and distinct", () => {
+  assert.equal(staffStateLabel(STAFF), "Active");
+  assert.equal(staffStateLabel(DEACTIVATED), "Deactivated");
+  const messages = [
+    "unauthenticated", "forbidden", "validation", "not-found",
+    "organization-inactive", "conflict", "uncertain-mutation",
+    "contract-error", "unavailable",
+  ].map(staffFailureMessage);
+  assert.equal(new Set(messages).size, messages.length);
+  assert.match(staffFailureMessage("not-found"), /unavailable in the selected organization/i);
+  assert.match(staffFailureMessage("organization-inactive"), /read-only/i);
+  assert.match(staffFailureMessage("unavailable"), /temporarily unavailable/i);
+});
+
+test("staff destinations carry only organization context", () => {
+  assert.equal(staffListHref(ORG), `/dashboard/staff?organization=${ORG}`);
+  assert.equal(staffDetailHref(STAFF.id, ORG), `/dashboard/staff/${STAFF.id}?organization=${ORG}`);
+});

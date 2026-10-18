@@ -119,6 +119,16 @@ export default async function DashboardPage({
             >
               Plans
             </Link>
+            {/* Owner-only staff access management (GYM-85). The API also
+                rejects a non-Owner, so this is convenience, not the control. */}
+            {organization.role === "owner" ? (
+              <Link
+                className={SECONDARY_ACTION_CLASS}
+                href={`/dashboard/staff?organization=${encodeURIComponent(organization.id)}`}
+              >
+                Staff
+              </Link>
+            ) : null}
             {view.organizationCount > 1 ? (
               <Link
                 className={SECONDARY_ACTION_CLASS}
