@@ -61,7 +61,7 @@ export default defineConfig({
       // disposable database, API and web server, so it never uses the shared
       // QA servers.
       name: "chromium-member-permissions",
-      testMatch: /member-(?:permissions|rollout)\.spec\.ts/,
+      testMatch: /member-(?:permissions|rollout|lifecycle)\.spec\.ts/,
       use: { ...devices["Desktop Chrome"] },
     },
   ],

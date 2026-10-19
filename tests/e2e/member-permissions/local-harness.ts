@@ -29,6 +29,81 @@ export const LOCAL_WEB_URL = `http://127.0.0.1:${LOCAL_WEB_PORT}`;
 
 const PG_BIN = process.env.GYMTRACK_TEST_PG_BIN ?? '/usr/lib/postgresql/17/bin';
 
+/** A cleanup step that could not complete. */
+export type CleanupFailure = { label: string; error: unknown };
+
+/** An error that may carry the cleanup failures collected beside it. */
+export type ErrorWithCleanupFailures = Error & { cleanupFailures?: CleanupFailure[] };
+
+/**
+ * The resources one harness run owns, in acquisition order.
+ *
+ * Ownership is recorded the moment a resource is created, so a failure
+ * between two acquisitions still releases everything already taken. Cleanup
+ * runs in reverse order and attempts every step even when one fails.
+ */
+export class OwnedResources {
+  private readonly steps: { label: string; run: () => void | Promise<void> }[] = [];
+  private cleaned = false;
+
+  /** Take ownership of a resource that must be released later. */
+  own(label: string, run: () => void | Promise<void>): void {
+    this.steps.push({ label, run });
+  }
+
+  /** Release every owned resource, newest first. Safe to call twice. */
+  async clean(): Promise<CleanupFailure[]> {
+    if (this.cleaned) return [];
+    this.cleaned = true;
+    const failures: CleanupFailure[] = [];
+    for (const step of [...this.steps].reverse()) {
+      try {
+        await step.run();
+      } catch (error) {
+        failures.push({ label: step.label, error });
+      }
+    }
+    return failures;
+  }
+}
+
+/** Attach cleanup failures to the original error without replacing it. */
+function attachCleanupFailures<T extends Error>(
+  error: T,
+  failures: CleanupFailure[],
+): T {
+  if (failures.length > 0) {
+    Object.defineProperty(error, 'cleanupFailures', {
+      value: failures,
+      enumerable: false,
+      configurable: true,
+      writable: true,
+    });
+  }
+  return error;
+}
+
+function describeFailures(failures: CleanupFailure[]): string {
+  return failures
+    .map((failure) =>
+      `${failure.label}: ${
+        failure.error instanceof Error
+          ? failure.error.message
+          : String(failure.error)
+      }`,
+    )
+    .join('; ');
+}
+
+/** Report cleanup failures when there is no earlier error to preserve. */
+function cleanupError(label: string, failures: CleanupFailure[]): ErrorWithCleanupFailures {
+  const error = new Error(
+    `${label} cleanup did not complete: ${describeFailures(failures)}`,
+  ) as ErrorWithCleanupFailures;
+  error.cleanupFailures = failures;
+  return error;
+}
+
 export type MemberFixture = {
   /** Auth user id, which is also the JWT subject. */
   userId: string;
@@ -131,60 +206,164 @@ export type MemberAcceptanceHarness = {
 };
 
 /**
+ * The points at which a resource has been acquired.
+ *
+ * `onStage` is a test seam: throwing from it proves the cleanup path for the
+ * resources taken before that point.
+ */
+export type HarnessStage =
+  | 'auth-started'
+  | 'cluster-started'
+  | 'before-migrations'
+  | 'after-migrations'
+  | 'api-started'
+  | 'web-started';
+
+export type HarnessStageContext = {
+  clusterPort?: number;
+  clusterDirectory?: string;
+};
+
+export type HarnessOptions = {
+  withWeb?: boolean;
+  /** Test seam invoked as each resource is acquired. */
+  onStage?: (stage: HarnessStage, context: HarnessStageContext) => void;
+};
+
+/**
  * Start everything a Member acceptance spec needs: the local auth server, the
  * disposable database with its fixtures, the API and the web application.
  *
- * The specs share this so the lifecycle is described once.
+ * The specs share this so the lifecycle is described once. If any step fails,
+ * everything already acquired is released before the original error is
+ * reported.
  */
 export async function startMemberAcceptanceHarness(
   activatedActions: readonly string[],
+  options: HarnessOptions = {},
 ): Promise<MemberAcceptanceHarness> {
-  const auth = await startLocalAuthServer(FIXTURE_IDENTITIES);
-  const harness = await startLocalMemberHarness(activatedActions, { withWeb: true });
-  return {
-    auth,
-    harness,
-    stop: async () => {
-      await harness.stop();
-      await auth.close();
-    },
-  };
+  let acquired: LocalAuthServer | undefined;
+  try {
+    acquired = await startLocalAuthServer(FIXTURE_IDENTITIES);
+    const auth = acquired;
+    options.onStage?.('auth-started', {});
+    const harness = await startLocalMemberHarness(activatedActions, {
+      withWeb: options.withWeb ?? true,
+      ...(options.onStage ? { onStage: options.onStage } : {}),
+    });
+    let stopped = false;
+    return {
+      auth,
+      harness,
+      stop: async () => {
+        if (stopped) return;
+        stopped = true;
+        const failures: CleanupFailure[] = [];
+        try {
+          await harness.stop();
+        } catch (error) {
+          failures.push({ label: 'member harness', error });
+        }
+        try {
+          await auth.close();
+        } catch (error) {
+          failures.push({ label: 'auth server', error });
+        }
+        if (failures.length > 0) {
+          throw cleanupError('member acceptance harness', failures);
+        }
+      },
+    };
+  } catch (error) {
+    // The auth server is the first resource taken, so it is released last.
+    const failures: CleanupFailure[] = [];
+    if (acquired) {
+      try {
+        await acquired.close();
+      } catch (cleanupError) {
+        failures.push({ label: 'auth server', error: cleanupError });
+      }
+    }
+    throw attachCleanupFailures(
+      error instanceof Error ? error : new Error(String(error)),
+      failures,
+    );
+  }
 }
 
 export async function startLocalMemberHarness(
   activatedActions: readonly string[],
-  options: { withWeb?: boolean } = {},
+  options: HarnessOptions = {},
 ): Promise<LocalHarness> {
-  const cluster = await startDisposableCluster();
-  const adminDatabaseUrl = `postgresql://postgres@127.0.0.1:${cluster.port}/postgres`;
-  const adminSql = (statement: string): void => {
-    runSql(adminDatabaseUrl, statement);
-  };
+  const owned = new OwnedResources();
+  try {
+    const cluster = await startDisposableCluster(owned, options.onStage);
+    const adminDatabaseUrl = `postgresql://postgres@127.0.0.1:${cluster.port}/postgres`;
+    const adminSql = (statement: string): void => {
+      runSql(adminDatabaseUrl, statement);
+    };
 
-  applyMigrations(adminDatabaseUrl);
-  seedFixtures(adminDatabaseUrl);
+    options.onStage?.('before-migrations', {
+      clusterPort: cluster.port,
+      clusterDirectory: cluster.directory,
+    });
+    applyMigrations(adminDatabaseUrl);
+    options.onStage?.('after-migrations', {
+      clusterPort: cluster.port,
+      clusterDirectory: cluster.directory,
+    });
+    seedFixtures(adminDatabaseUrl);
 
-  const api = await startApiProcess(cluster.port, activatedActions);
-  await waitForApi();
+    const api = startApiProcess(cluster.port, activatedActions);
+    owned.own('API process', () => stopOwnedChild(api));
+    options.onStage?.('api-started', {
+      clusterPort: cluster.port,
+      clusterDirectory: cluster.directory,
+    });
+    await waitForServer(`${LOCAL_API_URL}/health`, 'API', 60_000, api);
 
-  const web = options.withWeb ? await startWebProcess() : undefined;
-  if (web) await waitForWeb();
+    if (options.withWeb) {
+      const web = startWebProcess();
+      owned.own('web process', () => stopOwnedChild(web));
+      options.onStage?.('web-started', {
+        clusterPort: cluster.port,
+        clusterDirectory: cluster.directory,
+      });
+      await waitForServer(`${LOCAL_WEB_URL}/login`, 'web server', 90_000, web);
+    }
 
-  return {
-    adminDatabaseUrl,
-    adminSql,
-    stop: async () => {
-      web?.kill('SIGTERM');
-      api.kill('SIGTERM');
-      await new Promise((resolve) => setTimeout(resolve, 250));
-      stopDisposableCluster(cluster);
-    },
-  };
+    let stopped = false;
+    return {
+      adminDatabaseUrl,
+      adminSql,
+      stop: async () => {
+        if (stopped) return;
+        stopped = true;
+        const failures = await owned.clean();
+        if (failures.length > 0) {
+          throw cleanupError('member harness', failures);
+        }
+      },
+    };
+  } catch (error) {
+    const failures = await owned.clean();
+    throw attachCleanupFailures(
+      error instanceof Error ? error : new Error(String(error)),
+      failures,
+    );
+  }
 }
 
 type DisposableCluster = { directory: string; port: number };
 
-async function startDisposableCluster(): Promise<DisposableCluster> {
+/**
+ * Create and start the disposable cluster, taking ownership of its directory
+ * as soon as it exists so a later failure still releases it.
+ */
+async function startDisposableCluster(
+  owned: OwnedResources,
+  onStage?: (stage: HarnessStage, context: HarnessStageContext) => void,
+): Promise<DisposableCluster> {
   for (const program of ['initdb', 'pg_ctl']) {
     if (!existsSync(join(PG_BIN, program))) {
       throw new Error(
@@ -193,6 +372,7 @@ async function startDisposableCluster(): Promise<DisposableCluster> {
     }
   }
   const directory = mkdtempSync(join(tmpdir(), 'gymtrack-gym90-'));
+  owned.own('disposable cluster', () => stopDisposableCluster(directory));
   const port = await freePort();
   execFileSync(join(PG_BIN, 'initdb'), [
     '-D',
@@ -215,23 +395,45 @@ async function startDisposableCluster(): Promise<DisposableCluster> {
     '-w',
     'start',
   ], { stdio: 'ignore' });
+  onStage?.('cluster-started', { clusterPort: port, clusterDirectory: directory });
   return { directory, port };
 }
 
-function stopDisposableCluster(cluster: DisposableCluster): void {
+/** Whether the cluster under this data directory is still running. */
+function clusterIsRunning(dataDirectory: string): boolean {
+  if (!existsSync(dataDirectory)) return false;
   try {
-    execFileSync(join(PG_BIN, 'pg_ctl'), [
-      '-D',
-      join(cluster.directory, 'data'),
-      '-m',
-      'immediate',
-      '-w',
-      'stop',
-    ], { stdio: 'ignore' });
+    execFileSync(join(PG_BIN, 'pg_ctl'), ['-D', dataDirectory, 'status'], {
+      stdio: 'ignore',
+    });
+    return true;
   } catch {
-    // The cluster is disposable; a failed stop must not mask the test result.
+    return false;
   }
-  rmSync(cluster.directory, { recursive: true, force: true });
+}
+
+/**
+ * Stop the cluster and release its directory.
+ *
+ * The shutdown must be confirmed before the directory is removed: a cluster
+ * that could not be stopped keeps its directory, and the failure is reported
+ * rather than swallowed.
+ */
+function stopDisposableCluster(directory: string): void {
+  const dataDirectory = join(directory, 'data');
+  if (clusterIsRunning(dataDirectory)) {
+    execFileSync(
+      join(PG_BIN, 'pg_ctl'),
+      ['-D', dataDirectory, '-m', 'immediate', '-w', 'stop'],
+      { stdio: 'pipe', timeout: 30_000 },
+    );
+    if (clusterIsRunning(dataDirectory)) {
+      throw new Error(
+        `The disposable cluster at ${directory} did not confirm its shutdown; its directory was kept.`,
+      );
+    }
+  }
+  rmSync(directory, { recursive: true, force: true });
 }
 
 async function freePort(): Promise<number> {
@@ -347,64 +549,153 @@ function runSql(adminDatabaseUrl: string, statement: string): void {
   ], { stdio: 'pipe' });
 }
 
+/** A child process this harness owns, with its exit observed. */
+type OwnedChild = {
+  label: string;
+  child: ChildProcess;
+  /** Resolves once the child has exited or failed to spawn. */
+  exited: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
+  /** The spawn error, when the process could not be started at all. */
+  spawnError: Error | undefined;
+};
+
+const delay = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Resolve true when the child exits within the window, false on timeout. */
+async function raceExit(
+  owned: OwnedChild,
+  timeoutMs: number,
+): Promise<boolean> {
+  return Promise.race([
+    owned.exited.then(() => true),
+    delay(timeoutMs).then(() => false),
+  ]);
+}
+
+function describeExit(owned: OwnedChild): string {
+  if (owned.spawnError) return `: ${owned.spawnError.message}`;
+  if (owned.child.signalCode) return ` (signal ${owned.child.signalCode})`;
+  if (owned.child.exitCode !== null) return ` (exit code ${owned.child.exitCode})`;
+  return '';
+}
+
 /** Start a local server process and keep its output out of the test log. */
 function startLocalServer(
   entry: string,
   args: readonly string[],
   env: NodeJS.ProcessEnv,
-): ChildProcess {
+  label: string,
+): OwnedChild {
   const child = spawn(process.execPath, [entry, ...args], {
     env: { ...process.env, NODE_ENV: 'production', ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+  let resolveExit!: (value: { code: number | null; signal: NodeJS.Signals | null }) => void;
+  const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
+    (resolve) => {
+      resolveExit = resolve;
+    },
+  );
+  const owned: OwnedChild = { label, child, exited, spawnError: undefined };
+  let settled = false;
+  const settle = (code: number | null, signal: NodeJS.Signals | null): void => {
+    if (settled) return;
+    settled = true;
+    resolveExit({ code, signal });
+  };
+  child.once('exit', (code, signal) => settle(code, signal));
+  child.once('error', (error) => {
+    owned.spawnError = error;
+    settle(null, null);
+  });
   child.stdout?.on('data', () => undefined);
   child.stderr?.on('data', () => undefined);
-  return child;
+  return owned;
 }
 
-async function startApiProcess(
+/**
+ * Stop one owned child and wait for it to be gone.
+ *
+ * SIGTERM first; SIGKILL only for this exact child if it does not exit in
+ * time. No process is ever matched by name or by port.
+ */
+async function stopOwnedChild(owned: OwnedChild, timeoutMs = 5_000): Promise<void> {
+  if (owned.child.pid === undefined) return;
+  if (owned.child.exitCode !== null || owned.child.signalCode !== null) return;
+  owned.child.kill('SIGTERM');
+  if (await raceExit(owned, timeoutMs)) return;
+  owned.child.kill('SIGKILL');
+  await raceExit(owned, timeoutMs);
+}
+
+function startApiProcess(
   databasePort: number,
   activatedActions: readonly string[],
-): Promise<ChildProcess> {
+): OwnedChild {
   const entry = join(process.cwd(), 'apps/api/dist/main.js');
   if (!existsSync(entry)) {
     throw new Error(
       'The API build is missing. Run `pnpm build:api` before the browser acceptance run.',
     );
   }
-  return startLocalServer(entry, [], {
-    PORT: String(LOCAL_API_PORT),
-    DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${databasePort}/postgres?max=1`,
-    SUPABASE_URL: LOCAL_AUTH_URL,
-    SUPABASE_PUBLISHABLE_KEY: LOCAL_PUBLISHABLE_KEY,
-    CORS_ALLOWED_ORIGINS: LOCAL_WEB_URL,
-    RBAC_CUSTOM_ROLE_ACTIONS: activatedActions.join(','),
-    DEMO_REQUEST_TRUSTED_PROXY_HOPS: '0',
-  });
+  return startLocalServer(
+    entry,
+    [],
+    {
+      PORT: String(LOCAL_API_PORT),
+      DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${databasePort}/postgres?max=1`,
+      SUPABASE_URL: LOCAL_AUTH_URL,
+      SUPABASE_PUBLISHABLE_KEY: LOCAL_PUBLISHABLE_KEY,
+      CORS_ALLOWED_ORIGINS: LOCAL_WEB_URL,
+      RBAC_CUSTOM_ROLE_ACTIONS: activatedActions.join(','),
+      DEMO_REQUEST_TRUSTED_PROXY_HOPS: '0',
+    },
+    'API process',
+  );
 }
 
-/** Wait until a local server answers on its health URL. */
+/**
+ * Wait until an owned server answers on its health URL.
+ *
+ * The wait is bounded and aborts as soon as the owned child exits, so a
+ * foreign server that already holds the port cannot establish readiness: this
+ * harness only trusts a response from a child that is still running.
+ */
 async function waitForServer(
   url: string,
   label: string,
   timeoutMs: number,
+  owned: OwnedChild,
 ): Promise<void> {
+  // Let a failed bind surface before any response is trusted.
+  if (await raceExit(owned, READY_SETTLE_MS)) {
+    throw new Error(
+      `The local ${label} exited before it became ready${describeExit(owned)}.`,
+    );
+  }
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
+    if (owned.child.exitCode !== null || owned.child.signalCode !== null) {
+      throw new Error(
+        `The local ${label} exited before it became ready${describeExit(owned)}.`,
+      );
+    }
     try {
-      const response = await fetch(url);
+      // The probe is bounded: a foreign listener on the port may accept the
+      // connection and never answer, and the wait must not hang on it.
+      const response = await fetch(url, { signal: AbortSignal.timeout(2_000) });
       if (response.ok) return;
     } catch {
-      // The server is still starting.
+      // The server is still starting, or the port answers for someone else.
     }
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await delay(200);
   }
   throw new Error(`The local ${label} did not become ready in time.`);
 }
 
-async function waitForApi(): Promise<void> {
-  await waitForServer(`${LOCAL_API_URL}/health`, 'API', 60_000);
-}
+/** How long an owned child must survive before its HTTP answer is trusted. */
+const READY_SETTLE_MS = 500;
 
 /**
  * Start the built web application against the local API and auth server.
@@ -413,7 +704,7 @@ async function waitForApi(): Promise<void> {
  * have been built against the same local origins this harness serves. The
  * runner script performs that build with exactly these values.
  */
-async function startWebProcess(): Promise<ChildProcess> {
+function startWebProcess(): OwnedChild {
   const entry = join(
     process.cwd(),
     'apps/web/node_modules/next/dist/bin/next',
@@ -430,9 +721,6 @@ async function startWebProcess(): Promise<ChildProcess> {
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: LOCAL_PUBLISHABLE_KEY,
       GYMTRACK_API_PROTECTION_BYPASS_SECRET: '',
     },
+    'web process',
   );
-}
-
-async function waitForWeb(): Promise<void> {
-  await waitForServer(`${LOCAL_WEB_URL}/login`, 'web server', 90_000);
 }
