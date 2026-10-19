@@ -174,12 +174,13 @@ dependency remains.
   the relay's own stream cap. Round 3 required complete bracket/optional-port
   validation for forwarded addresses and the raw phone bound in the client form.
   Round 4 required the port range check in both address parsers and a raw-length
-  check before trimming. All are fixed and covered by tests.
+  check before trimming. Round 5 reviewed the final code head and returned
+  **READY with no findings**. All findings are fixed and covered by tests.
 
 ## Not verified here
 
-No shared DEV SQL application, no hosted browser → API → PostgreSQL receipt.
-The independent review confirmed the exact-head CI result and deployed
-relay-secret/proxy configuration were not readable from the review environment.
-An independent final-SHA review of the post-fix head is still required before
-this ticket is claimed done; see the MR for the exact blockers.
+No shared DEV SQL application, no hosted browser → API → PostgreSQL receipt,
+and no exact-head CircleCI/Vercel result were readable from this environment.
+The last reviewed code head was `34ad07a`; the only later change is this
+documentation. Hosted acceptance and the shared DEV migration receipt remain
+outstanding; see the MR for the exact blockers.
