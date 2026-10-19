@@ -1,10 +1,12 @@
 # Public Book a Demo requests (GYM-76)
 
-Status: **implemented on branch `feat/76-book_a_demo`; draft MR, not merged and
-not hosted-verified.** The SQL candidate below is registered but **not applied**
-to shared DEV (no authorized operator/credential/slot was available in this
-run). Treat every code, SQL and test statement as source/local evidence unless a
-hosted receipt is attached later.
+Status: **implemented on branch `feat/76-book_a_demo`; draft MR !89, not merged
+and not hosted-verified.** Final reviewed head
+`34ad07a35ad34328c81b115c325acc6aaa6d3044`; five independent review rounds
+closed every finding (round 5 returned READY with no findings). The SQL candidate
+below is registered but **not applied** to shared DEV (no authorized
+operator/credential/slot was available in this run). Treat every code, SQL and
+test statement as source/local evidence unless a hosted receipt is attached later.
 
 The HTTP contract is [demo-requests-api.yaml](demo-requests-api.yaml). Product
 vocabulary is in [CONTEXT.md](../CONTEXT.md).
