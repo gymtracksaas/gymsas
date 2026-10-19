@@ -81,3 +81,12 @@ test("context-assigned sites in active organizations can mutate members", () => 
   assert.equal(canManageMemberSite({ ...activeManager, status: "suspended", sites: [] }, SITE_A), false);
   assert.equal(canManageMemberSite({ ...activeOwner, status: "provisioning" }, SITE_A), false);
 });
+
+test("a custom role is not offered member write affordances", () => {
+  // The API denies member writes for a custom role (its write routes declare no
+  // action permission yet), so the UI must not imply otherwise even when the
+  // role is surfaced with an assigned site.
+  const activeCustom = { id: ORG, name: "Gym", role: "custom", status: "active", sites: [{ id: SITE_A, name: "A", timezone: "Africa/Casablanca" }] };
+  assert.equal(canManageMemberSite(activeCustom, SITE_A), false);
+  assert.equal(canManageMemberSite({ ...activeCustom, role: "manager" }, SITE_A), true);
+});

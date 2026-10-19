@@ -205,8 +205,20 @@ CREATE POLICY customers_staff_select ON app.customers
       )));
 
 -- Site visibility for the assigned-sites read (custom roles alongside the
--- legacy Manager). Mirrors the existing predicate, adding only the custom
--- branch; revoked memberships stay hidden through context_memberships_select.
+-- legacy Manager). Mirrors the existing predicate exactly, adding only the
+-- custom branch.
+--
+-- Reviewed residual, pre-existing and not introduced here: this policy keys on
+-- the organization, not on the caller, and does not itself check
+-- staff_memberships.revoked_at. A policy subquery is evaluated under the
+-- subquery relation's own policies, and permissive policies OR together, so a
+-- revoked membership's sites remain visible to any restricted-runtime
+-- transaction for that organization. It is not reachable over HTTP: every site
+-- read (me.service.findAssignedSites / findOrganizationSites, requireMemberSite)
+-- keys on the caller's already-live-filtered membership or organization. Binding
+-- this policy to gymtrack.auth_user_id would instead deny the platform-admin
+-- lifecycle and provisioning reads of app.sites, which are not staff
+-- memberships. Recorded in docs/architecture/gym-81-rbac-foundation.md.
 DROP POLICY context_sites_select ON app.sites;
 
 CREATE POLICY context_sites_select ON app.sites

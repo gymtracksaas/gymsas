@@ -79,6 +79,27 @@ same suite with the disabled rollout proving the deployed default denies. `autho
 asserted to decide identically to the route, because both compose the same
 `resolveScope`/`assertCustomerPermission` helpers.
 
+## Reviewed residual (pre-existing) — `context_sites_select`
+
+`context_sites_select` on `app.sites` (and its pre-GYM-81 form in
+`20261001100914_database_security_foundation.sql`) keys on the **organization**, not on the
+caller, and does not itself check `staff_memberships.revoked_at`. Because permissive policies OR
+together and a policy subquery is evaluated under the subquery relation's own policies, this
+policy exposes the sites of any organization that contains an owner, manager or custom membership
+with a site assignment — including from a revoked membership — to any restricted-runtime
+transaction. GYM-81's custom branch extends which organizations qualify (an org whose only
+membership is a custom one), but the shape of the gap is unchanged.
+
+It is **not reachable over HTTP**. Every site read filters on the caller's live membership or
+organization: `MeService.findOrganizationSites` and `findAssignedSites` are reached only for a
+membership returned by `findActiveMemberships` (which requires `revoked_at IS NULL`), and
+`requireMemberSite` scopes by `organization_id` inside an already-resolved customer scope. The
+reviewed fix — binding the policy to `gymtrack.auth_user_id` and `revoked_at IS NULL` — was
+rejected because `admin-lifecycle` and `admin-provisioning` read `app.sites` for an organization
+the caller is not a staff member of (organization lifecycle `siteCount`, provisioning checks), so
+the binding would break platform-admin provisioning. This is recorded here rather than silently
+accepted; revisit if a future route reads `app.sites` without a membership or organization filter.
+
 ## GYM-85 compatibility
 
 `docs/security/gym-85-rls-residual-risk-acceptance.md` triggered review of the deactivation

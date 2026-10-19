@@ -33,9 +33,10 @@ export const staffRoles = app.table(
       .references(() => organizations.id, { onDelete: 'cascade' }),
     name: varchar('name', { length: 60 }).notNull(),
     /**
-     * Version of the permission catalogue this role was authored against. A
-     * later catalogue never grants a key implicitly; an unknown/older version
-     * is ignored by the evaluator, which is default-deny.
+     * Version of the permission catalogue this role was authored against.
+     * Recorded for future catalogue gating; the evaluator does not consult it
+     * yet — it grants only keys present, known and grantable in the current
+     * catalogue, so an old or unknown version grants nothing implicitly.
      */
     catalogVersion: integer('catalog_version').notNull().default(1),
     createdAt: timestamp('created_at', { withTimezone: true })

@@ -47,7 +47,9 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   const organization = result.organization;
   const readOnly = organization.status !== "active";
   const sites = organization.sites;
-  const canCreate = !readOnly && sites.length > 0;
+  // A custom role's Member writes are not wired yet (GYM-90), so the API denies
+  // them; do not offer the control.
+  const canCreate = !readOnly && organization.role !== "custom" && sites.length > 0;
   const next = result.data.hasMore ? `/dashboard/members?organization=${encodeURIComponent(result.organizationId)}&offset=${offset + LIMIT}${q ? `&q=${encodeURIComponent(q)}` : ""}${siteId ? `&siteId=${encodeURIComponent(siteId)}` : ""}${status ? `&status=${status}` : ""}` : null;
   const previous = offset > 0 ? `/dashboard/members?organization=${encodeURIComponent(result.organizationId)}&offset=${Math.max(0, offset - LIMIT)}${q ? `&q=${encodeURIComponent(q)}` : ""}${siteId ? `&siteId=${encodeURIComponent(siteId)}` : ""}${status ? `&status=${status}` : ""}` : null;
 

@@ -429,7 +429,11 @@ describe('GYM-81 custom-role Member-read canary', () => {
     await api(app, 'customMember').get('/members').expect(200);
   });
 
-  it('applies a permission removal to an already-issued valid JWT', async () => {
+  it('applies a permission removal to an identity whose token is unchanged', async () => {
+    // The bearer token here is synthetic (SupabaseJwtGuard is stubbed), but it is
+    // not re-minted between the calls: the property under test is that every
+    // request re-resolves the live membership and its grants, so a removed
+    // permission denies on the very next request.
     await api(app, 'customMember').get('/members').expect(200);
     await admin`
       DELETE FROM app.staff_role_permissions
