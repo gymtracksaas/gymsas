@@ -147,7 +147,7 @@ test("each screen offers a clear path to the other", () => {
   assert.match(fromSignup.prompt, /already have a Gymtrack account/i);
   assert.deepEqual(
     fromSignup.actions.map((action) => action.href),
-    ["/login"],
+    ["/login", "/book-demo"],
   );
 });
 

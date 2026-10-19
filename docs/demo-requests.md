@@ -1,0 +1,155 @@
+# Public Book a Demo requests (GYM-76)
+
+Status: **implemented on branch `feat/76-book_a_demo`; draft MR, not merged and
+not hosted-verified.** The SQL candidate below is registered but **not applied**
+to shared DEV (no authorized operator/credential/slot was available in this
+run). Treat every code, SQL and test statement as source/local evidence unless a
+hosted receipt is attached later.
+
+The HTTP contract is [demo-requests-api.yaml](demo-requests-api.yaml). Product
+vocabulary is in [CONTEXT.md](../CONTEXT.md).
+
+## Approved product decisions
+
+The product owner answered both open GYM-72 questions on **2026-10-19** in the
+GYM-76 thread:
+
+| Decision | Approved rule |
+| --- | --- |
+| D4 — business duplicates | **Every distinct submission is recorded.** There is no email-based deduplication and no account-existence oracle. Only a technical retry with the same `Idempotency-Key` and identical normalized body is collapsed. |
+| D5 — wording | **"Demander une démo" is a request for review.** The team reviews and answers it. No appointment, calendar slot, approval or email delivery is promised. |
+
+These are recorded here, in the GYM-76 issue and in the MR. GYM-72's design
+register (`docs/architecture/sprint2-organization-onboarding-lifecycle.md`) is
+left unchanged so its delivery status is not rewritten.
+
+## Delivered behavior
+
+- The French public homepage links to `/book-demo` from the header, hero,
+  closing panel and footer. It no longer offers any public signup action.
+- `/book-demo` collects exactly four fields — full name, email address, phone
+  number and gym name — with visible labels, autocomplete tokens, inline errors,
+  a submitting state, a success state and explicit retryable failure messages.
+  No marketing field, consent checkbox, CAPTCHA service or email automation was
+  added; those need separate policy review.
+- The same-origin Route Handler `POST /book-demo/submit` bounds the body to
+  8 KiB, checks the exact four-field shape and the retry key, then relays
+  through an explicit anonymous server transport. It never resolves a session.
+- `POST /demo-requests` (unversioned, NestJS) validates and normalizes, applies
+  deployment-wide quotas, and inserts one pending row. A successful submission
+  creates **one pending request and zero Auth users, organizations, staff
+  memberships or role grants**.
+- `GET`/`DELETE`/`PATCH /demo-requests` return 404: there is no public read,
+  list, update or delete surface.
+
+## Data and database boundary
+
+Forward SQL: `supabase/migrations/20261019120000_demo_requests.sql`, registered
+in `manifest.json` with a reviewed `scripts/db/catalogs/20261019120000.json`.
+
+`private.demo_requests` (FORCE RLS, owner `postgres`) stores the four normalized
+fields, server-owned `id`/`status='pending'`/`decision_version=0`/timestamps, an
+`idempotency_key_hash` unique digest and a `request_fingerprint` digest. The
+decision columns (`decided_at`, `decided_by_auth_user_id`) and the status check
+constraint give GYM-77 a stable base. `private.demo_request_rate_limits` stores
+cross-instance quota counters keyed by a one-way digest.
+
+Runtime access is intentionally narrow:
+
+- `GRANT INSERT (full_name, email, phone, gym_name, idempotency_key_hash,
+  request_fingerprint)` only — status, id, timestamps and decision columns are
+  not insertable, so a caller cannot supply them.
+- `GRANT SELECT` only on the receipt, key digest and non-PII decision columns
+  needed by the idempotency comparison and insert policy. `email`, `phone`,
+  `full_name` and `gym_name` are not selectable by `gymtrack_runtime`.
+- No `UPDATE`, no `DELETE`, and no grant to `anon`, `authenticated` or
+  `service_role`.
+- The idempotency `SELECT` policy exposes only the row for the transaction-local
+  key digest the trusted API set; the quota table is scoped the same way.
+
+The API uses `DatabaseService.withAnonymousWrite`, which binds no identity and
+sets a 5 s statement timeout and 2 s lock timeout. It is deliberately separate
+from `withIdentity`/`withIdentityWrite`; no protected business query may use it.
+
+## Abuse protection
+
+- Counters live in PostgreSQL, not process memory, so the limit is
+  deployment-wide across Vercel instances. `INSERT ... ON CONFLICT DO UPDATE`
+  serializes concurrent instances on the counter row.
+- Explicit thresholds: **5 submissions per client address per 10 minutes** and
+  **60 submissions globally per hour**. Both are exported, testable constants in
+  `demo-requests.contract.ts`. The global counter is the backstop that address
+  rotation cannot escape.
+- Client addresses are never stored raw or logged: only
+  `sha256(address)` is used as a bucket key. Quota rows older than 24 h are
+  deleted opportunistically by a narrowly scoped DELETE policy.
+- Trusted address handling: the API trusts `x-forwarded-for` only for the
+  configured number of proxy hops, counted from the right, and fails closed to
+  a shared `unknown` bucket for malformed or short chains. Vercel overwrites
+  `x-forwarded-for` at its edge, so hosted deployments use one hop. The web
+  relay forwards the visitor address only with the server-only
+  `DEMO_REQUEST_RELAY_SECRET`; without it the API uses its own peer address.
+  Direct API calls are still allowed and are bounded by the same per-address and
+  global quotas.
+- Environment dependencies: `DEMO_REQUEST_RELAY_SECRET` (server-only, same
+  value in web and API) and `DEMO_REQUEST_TRUSTED_PROXY_HOPS` (default `1` when
+  `VERCEL=1`, otherwise `0`). See both `.env.example` files.
+
+## Retry, duplicate and failure semantics
+
+- Technical retry: the browser keeps the `Idempotency-Key` for an unchanged
+  payload. A same-key/same-body replay returns the same neutral receipt (200)
+  with no second row. A same-key/different-body request is 409 and changes
+  nothing. Two concurrent same-key requests serialize to one created row.
+- Business duplicate: a different key with the same email creates a second
+  pending row (approved D4); the Admin queue/GYM-77 resolves it. The response
+  never reveals whether an address already applied.
+- Failure: any database error, timeout or ambiguous outcome becomes 503 with a
+  fixed message. The response never claims success, and the browser keeps the
+  same key so a safe retry is neutral. `Retry-After` accompanies 429.
+
+## Signup and invitation boundary
+
+`/signup` is retained because the legacy staff invitation flow needs invitees to
+create the Auth account tied to an invitation; the invitation remains browser-
+only and acceptance is unchanged. It now states that public gym signup is
+closed and links to `/book-demo`. A bare Auth signup still provisions no
+organization, Owner or staff membership, so it is not a path to gym access.
+
+GYM-87 owns the provider/invitation cutover: outstanding invitation policy,
+revoking or narrowing legacy first-Owner issuance, `/start` routing and the
+final `/signup` retirement. This ticket does not revoke invitations, disable
+provider signup globally, or claim complete signup retirement while that
+dependency remains.
+
+## Downstream contract
+
+- **GYM-77** consumes `private.demo_requests`: `id`, `full_name`, `email`,
+  `phone`, `gym_name`, `status`, `decision_version`, `submitted_at`,
+  `updated_at`, `decided_at`, `decided_by_auth_user_id`. It adds its own Admin
+  grants/policies and must not return `idempotency_key_hash` or
+  `request_fingerprint` as applicant data. List by `status, submitted_at`
+  (index present).
+- **GYM-78** adds the approved-request provisioning link and Owner policy. This
+  ticket does not implement approval, provisioning or any tenant grant.
+
+## Verification performed
+
+- API unit/HTTP: `src/demo-requests/*.spec.ts` and
+  `test/demo-requests.e2e-spec.ts` (validation, unknown-field rejection,
+  idempotency, retry, rate limit, 413/429/409/503 mapping, no public read,
+  no identity required or trusted).
+- Real PostgreSQL (disposable, loopback only): `test/demo-requests.integration.test.ts`
+  covers one pending row with zero Auth/org/staff side effects, replay,
+  changed-body conflict, approved D4 duplicates, per-address and global quotas,
+  concurrent same-key serialization, quota cleanup and direct-runtime denial
+  (PII read, update, delete, status injection, no `anon`/`authenticated`/
+  `service_role` grants).
+- Web: Node tests for validation, idempotency, viewer address resolution, relay
+  mapping/transport and the structural GYM-76 guards; plus the existing suites.
+
+## Not verified here
+
+No shared DEV SQL application, no hosted browser → API → PostgreSQL receipt, no
+independent final-SHA review. Those remain required before this ticket is
+claimed done; see the MR for the exact blockers.

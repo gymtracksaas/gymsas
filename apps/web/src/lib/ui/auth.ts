@@ -97,7 +97,7 @@ export function pageCopyFor(screen: AuthScreen): PageCopy {
         eyebrow: "Gymtrack Space",
         title: "Create account",
         lead: "Use the email address your Gymtrack invitation was sent to.",
-        note: "Create the account first, then accept the invitation from the same browser. Gymtrack keeps the invitation there until you do.",
+        note: "Public gym signup is closed. This page only creates the account tied to your invitation; accept the invitation from the same browser. To bring a new gym to Gymtrack, request a demo instead.",
       };
 }
 
@@ -152,7 +152,10 @@ export function crossNavigation(screen: AuthScreen): {
       }
     : {
         prompt: "Already have a Gymtrack account?",
-        actions: [linkAction("/login", "Sign in", "primary")],
+        actions: [
+          linkAction("/login", "Sign in", "primary"),
+          linkAction("/book-demo", "Request a demo"),
+        ],
       };
 }
 

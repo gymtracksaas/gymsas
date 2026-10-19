@@ -42,12 +42,12 @@ export default defineConfig({
   projects: [
     {
       name: "chromium-desktop",
-      testMatch: /(?:authentication|legacy-regression)\.spec\.ts/,
+      testMatch: /(?:authentication|legacy-regression|book-demo)\.spec\.ts/,
       use: { ...devices["Desktop Chrome"] },
     },
     {
       name: "chromium-mobile",
-      testMatch: /(?:authentication|legacy-regression)\.spec\.ts/,
+      testMatch: /(?:authentication|legacy-regression|book-demo)\.spec\.ts/,
       use: { ...devices["Pixel 7"], defaultBrowserType: "chromium" },
     },
     { name: "api", testMatch: /authorization\.spec\.ts/ },

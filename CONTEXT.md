@@ -7,6 +7,7 @@ Gymtrack helps Moroccan gym operators manage organizations, sites and gym member
 - **Supabase Auth user:** an authenticated identity, not automatically a customer or staff member.
 - **Platform administrator:** separate platform capability for narrowly defined provisioning and audit operations; no implicit customer-business access.
 - **Organization:** tenant boundary; a site belongs to exactly one organization.
+- **Demo request:** a public, unauthenticated application for review submitted through "Demander une démo". It is a private pending record, not an Auth user, organization, staff membership, role grant or scheduled appointment. Platform Admin review/rejection is GYM-77; approval/provisioning is GYM-78.
 - **Owner / manager:** organization staff roles conveyed by a live staff membership. A manager's site assignments can be revoked. Revoked staff have no business access.
 - **Member:** product term for a gym customer; current SQL names the record `app.customers`. A customer need not have a Supabase Auth identity.
 - **Staff membership:** access relationship between an Auth user and an organization. **Customer membership:** commercial relationship between a customer and a plan. These are different concepts.
@@ -35,6 +36,12 @@ organization workspace; site-scoped features show a genuine no-site state.
 access denial. Suspended Managers can receive an empty operational site list
 while still being eligible for historical reads determined by customer APIs.
 Context results are rendering hints and must be refreshed as access changes; they are not reusable authorization tokens. Existing context behavior for a suspended manager's site list differs from permitted customer-business reads; reconcile API/UI reachability and test the intended behavior in a separate change. The intended convention for **new application** API routes is unversioned; migration of existing `/v1` consumers needs coordinated code and tests. Supabase `/auth/v1` is a provider path and remains separate.
+
+Public gym acquisition is the Book a Demo request flow (`POST /demo-requests`,
+unversioned and anonymous): it stores one pending request and creates no Auth
+user, organization or staff membership. The legacy `/signup` route remains only
+to create the account tied to a staff invitation; GYM-87 owns its
+provider/invitation cutover.
 
 ## Product choices requiring decisions
 
