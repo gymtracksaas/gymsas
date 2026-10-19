@@ -17,6 +17,10 @@ export function demoRequestTrustedProxyHops(env: NodeJS.ProcessEnv = process.env
   return env.VERCEL === "1" ? 1 : 0;
 }
 
+function validPort(value: string): boolean {
+  return /^[0-9]{1,5}$/.test(value) && Number(value) <= 65_535;
+}
+
 export function normalizeForwardedAddress(value: string | null | undefined): string | undefined {
   if (!value) return undefined;
   let candidate = value.trim();
@@ -25,13 +29,15 @@ export function normalizeForwardedAddress(value: string | null | undefined): str
     const end = candidate.indexOf("]");
     if (end === -1) return undefined;
     const rest = candidate.slice(end + 1);
-    if (rest.length > 0 && !/^:[0-9]{1,5}$/.test(rest)) return undefined;
+    if (rest.length > 0 && !(rest.startsWith(":") && validPort(rest.slice(1)))) {
+      return undefined;
+    }
     candidate = candidate.slice(1, end);
   } else if (isIP(candidate) === 0 && candidate.includes(":")) {
     const lastColon = candidate.lastIndexOf(":");
     const host = candidate.slice(0, lastColon);
     const port = candidate.slice(lastColon + 1);
-    if (/^[0-9]{1,5}$/.test(port) && isIP(host) !== 0) candidate = host;
+    if (validPort(port) && isIP(host) !== 0) candidate = host;
   }
   const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(candidate);
   if (mapped && isIP(mapped[1]) === 4) candidate = mapped[1];

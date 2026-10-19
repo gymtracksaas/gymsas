@@ -101,7 +101,8 @@ export function validateDemoValues(values: DemoRequestValues): {
 
   if (normalized.phone.length === 0) {
     errors.phone = "Indiquez votre numéro de téléphone.";
-  } else if (normalized.phone.length > DEMO_REQUEST_LIMITS.phoneInput) {
+  } else if (values.phone.length > DEMO_REQUEST_LIMITS.phoneInput) {
+    // The raw bound applies before trimming, matching the API and the relay.
     errors.phone = "Le numéro de téléphone est trop long.";
   } else if (!validPhone(normalized.phone)) {
     errors.phone = "Saisissez un numéro de téléphone valide, par exemple 06 12 34 56 78.";

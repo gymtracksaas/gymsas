@@ -75,6 +75,16 @@ test("the phone validator enforces the raw 40-character bound inline", () => {
   const result = validateDemoValues({ ...VALID, phone: overBound });
   assert.equal(result.ok, false);
   assert.match(result.errors.phone, /trop long/i);
+
+  // The bound applies to the raw value, before trimming.
+  const spacedOverBound = `${" ".repeat(27)}+212612345678 `;
+  const spacedAtBound = `${" ".repeat(26)}+212612345678 `;
+  assert.equal(spacedOverBound.length, 41);
+  assert.equal(spacedAtBound.length, 40);
+  const spaced = validateDemoValues({ ...VALID, phone: spacedOverBound });
+  assert.equal(spaced.ok, false);
+  assert.match(spaced.errors.phone, /trop long/i);
+  assert.equal(validateDemoValues({ ...VALID, phone: spacedAtBound }).ok, true);
 });
 
 test("isDemoRequestBody requires exactly the four approved string fields", () => {

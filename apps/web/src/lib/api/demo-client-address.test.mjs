@@ -19,7 +19,9 @@ test("trusted proxy hops default to one only on Vercel", () => {
 test("normalizeForwardedAddress handles ports, brackets and IPv4-mapped IPv6", () => {
   assert.equal(normalizeForwardedAddress("203.0.113.7"), "203.0.113.7");
   assert.equal(normalizeForwardedAddress("203.0.113.7:44321"), "203.0.113.7");
+  assert.equal(normalizeForwardedAddress("203.0.113.7:65535"), "203.0.113.7");
   assert.equal(normalizeForwardedAddress("[2001:DB8::1]:443"), "2001:db8::1");
+  assert.equal(normalizeForwardedAddress("[2001:DB8::1]:65535"), "2001:db8::1");
   assert.equal(normalizeForwardedAddress("::ffff:198.51.100.9"), "198.51.100.9");
   for (const value of [
     "",
@@ -27,8 +29,11 @@ test("normalizeForwardedAddress handles ports, brackets and IPv4-mapped IPv6", (
     "not-an-ip",
     "999.1.1.1",
     "example.com",
+    "203.0.113.7:65536",
+    "203.0.113.7:99999",
     "[2001:db8::1]garbage",
     "[2001:db8::1]:",
+    "[2001:db8::1]:65536",
     "[2001:db8::1",
     null,
     undefined,

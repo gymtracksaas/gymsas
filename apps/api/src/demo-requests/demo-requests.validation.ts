@@ -112,7 +112,7 @@ function phoneField(
     errors.phone = 'REQUIRED';
     return '';
   }
-  if (trimmed.length > DEMO_REQUEST_LIMITS.phoneInput) {
+  if (raw.length > DEMO_REQUEST_LIMITS.phoneInput) {
     errors.phone = 'TOO_LONG';
     return '';
   }

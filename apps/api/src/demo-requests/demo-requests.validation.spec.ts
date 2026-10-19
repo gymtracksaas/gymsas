@@ -90,6 +90,19 @@ describe('parseDemoRequestBody', () => {
       code: 'VALIDATION_ERROR',
       fields: { phone: 'TOO_LONG' },
     });
+
+    // The raw bound applies before trimming, so surrounding whitespace cannot
+    // hide an over-long input from the client, relay or API.
+    const spacedOverBound = `${' '.repeat(27)}+212612345678 `;
+    expect(spacedOverBound.length).toBe(41);
+    expect(parseDemoRequestBody({ ...VALID, phone: spacedOverBound })).toEqual({
+      ok: false,
+      code: 'VALIDATION_ERROR',
+      fields: { phone: 'TOO_LONG' },
+    });
+    const spacedAtBound = `${' '.repeat(26)}+212612345678 `;
+    expect(spacedAtBound.length).toBe(40);
+    expect(parseDemoRequestBody({ ...VALID, phone: spacedAtBound }).ok).toBe(true);
   });
 
   it.each([

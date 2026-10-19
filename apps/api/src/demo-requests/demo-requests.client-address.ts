@@ -68,6 +68,10 @@ function secretsMatch(candidate: string, expected: string): boolean {
  * Normalize one candidate to a bare IPv4/IPv6 literal or `undefined`.
  * Handles an optional port, bracketed IPv6 and IPv4-mapped IPv6.
  */
+function validPort(value: string): boolean {
+  return /^[0-9]{1,5}$/.test(value) && Number(value) <= 65_535;
+}
+
 export function normalizeClientIp(candidate: string | undefined): string | undefined {
   if (!candidate) return undefined;
   let value = candidate.trim();
@@ -77,15 +81,17 @@ export function normalizeClientIp(candidate: string | undefined): string | undef
     const end = value.indexOf(']');
     if (end === -1) return undefined;
     const rest = value.slice(end + 1);
-    // Only an optional `:port` may follow the bracketed literal.
-    if (rest.length > 0 && !/^:[0-9]{1,5}$/.test(rest)) return undefined;
+    // Only an optional, in-range `:port` may follow the bracketed literal.
+    if (rest.length > 0 && !(rest.startsWith(':') && validPort(rest.slice(1)))) {
+      return undefined;
+    }
     value = value.slice(1, end);
   } else if (isIP(value) === 0 && value.includes(':')) {
     // `host:port` only; a bare IPv6 literal already passed `isIP` above.
     const lastColon = value.lastIndexOf(':');
     const host = value.slice(0, lastColon);
     const port = value.slice(lastColon + 1);
-    if (/^[0-9]{1,5}$/.test(port) && isIP(host) !== 0) value = host;
+    if (validPort(port) && isIP(host) !== 0) value = host;
   }
 
   const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(value);
