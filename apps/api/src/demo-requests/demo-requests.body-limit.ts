@@ -19,37 +19,32 @@ import {
 
 export type DemoRequestBodySize = 'ok' | 'too_large' | 'unverifiable';
 
+type HeaderValue = string | string[] | undefined;
+
+function headerText(value: HeaderValue): string {
+  if (value === undefined) return '';
+  return Array.isArray(value) ? value.join(', ') : value;
+}
+
 export function demoRequestBodySize(headers: {
-  'content-length'?: unknown;
-  'transfer-encoding'?: unknown;
-  'content-encoding'?: unknown;
+  'content-length'?: HeaderValue;
+  'transfer-encoding'?: HeaderValue;
+  'content-encoding'?: HeaderValue;
 }): DemoRequestBodySize {
-  const contentEncoding = headers['content-encoding'];
-  if (contentEncoding !== undefined && contentEncoding !== null) {
-    const value = Array.isArray(contentEncoding)
-      ? contentEncoding.join(',')
-      : String(contentEncoding);
-    if (value.trim().length > 0 && value.toLowerCase() !== 'identity') {
-      // A compressed body hides its decoded size from the declared bound.
-      return 'unverifiable';
-    }
+  const contentEncoding = headerText(headers['content-encoding']);
+  if (contentEncoding.trim().length > 0 && contentEncoding.toLowerCase() !== 'identity') {
+    // A compressed body hides its decoded size from the declared bound.
+    return 'unverifiable';
   }
 
-  const transferEncoding = headers['transfer-encoding'];
-  if (transferEncoding !== undefined && transferEncoding !== null) {
-    const value = Array.isArray(transferEncoding)
-      ? transferEncoding.join(',')
-      : String(transferEncoding);
-    if (value.trim().length > 0 && value.toLowerCase() !== 'identity') {
-      // `chunked` (or any other framing) has no verifiable declared size.
-      return 'unverifiable';
-    }
+  const transferEncoding = headerText(headers['transfer-encoding']);
+  if (transferEncoding.trim().length > 0 && transferEncoding.toLowerCase() !== 'identity') {
+    // `chunked` (or any other framing) has no verifiable declared size.
+    return 'unverifiable';
   }
 
-  const declared = headers['content-length'];
-  if (declared === undefined || declared === null) return 'ok';
-  const raw = Array.isArray(declared) ? declared[0] : declared;
-  if (typeof raw !== 'string' || raw.trim().length === 0) return 'ok';
+  const raw = headerText(headers['content-length']).trim();
+  if (raw.length === 0) return 'ok';
   const parsed = Number(raw);
   if (!Number.isInteger(parsed) || parsed < 0) return 'unverifiable';
   return parsed > DEMO_REQUEST_MAX_BODY_BYTES ? 'too_large' : 'ok';
@@ -57,7 +52,7 @@ export function demoRequestBodySize(headers: {
 
 interface MinimalRequest {
   path?: string;
-  headers: Record<string, unknown>;
+  headers: Record<string, HeaderValue>;
 }
 
 interface MinimalResponse {

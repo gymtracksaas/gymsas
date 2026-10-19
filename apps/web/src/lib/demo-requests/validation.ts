@@ -117,10 +117,21 @@ export function validateDemoValues(values: DemoRequestValues): {
 /** Relay-side bound; the API repeats and owns the full validation. */
 export function isBoundedDemoRequestBody(value: unknown): value is DemoRequestValues {
   if (!isDemoRequestBody(value)) return false;
-  return (
-    value.fullName.length <= DEMO_REQUEST_LIMITS.fullName &&
-    value.email.length <= DEMO_REQUEST_LIMITS.email &&
-    value.phone.length <= DEMO_REQUEST_LIMITS.phoneInput &&
-    value.gymName.length <= DEMO_REQUEST_LIMITS.gymName
-  );
+  return Object.keys(overBoundDemoFields(value)).length === 0;
+}
+
+/**
+ * Which shape-valid fields exceed their raw bound. Returning the field codes
+ * lets the relay answer with the same actionable error the API would, instead
+ * of a generic form failure.
+ */
+export function overBoundDemoFields(
+  value: DemoRequestValues,
+): Partial<Record<DemoRequestField, "TOO_LONG">> {
+  const errors: Partial<Record<DemoRequestField, "TOO_LONG">> = {};
+  if (value.fullName.length > DEMO_REQUEST_LIMITS.fullName) errors.fullName = "TOO_LONG";
+  if (value.email.length > DEMO_REQUEST_LIMITS.email) errors.email = "TOO_LONG";
+  if (value.phone.length > DEMO_REQUEST_LIMITS.phoneInput) errors.phone = "TOO_LONG";
+  if (value.gymName.length > DEMO_REQUEST_LIMITS.gymName) errors.gymName = "TOO_LONG";
+  return errors;
 }

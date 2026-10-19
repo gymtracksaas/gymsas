@@ -15,7 +15,8 @@ import {
 } from "../../../lib/demo-requests/bounded-body.ts";
 import {
   DEMO_REQUEST_FIELDS,
-  isBoundedDemoRequestBody,
+  isDemoRequestBody,
+  overBoundDemoFields,
 } from "../../../lib/demo-requests/validation.ts";
 
 export const dynamic = "force-dynamic";
@@ -54,8 +55,12 @@ export async function POST(request: Request): Promise<NextResponse> {
   ) {
     return failure(400, "UNKNOWN_FIELD");
   }
-  if (!isBoundedDemoRequestBody(payload)) {
+  if (!isDemoRequestBody(payload)) {
     return failure(400, "VALIDATION_ERROR");
+  }
+  const overBound = overBoundDemoFields(payload);
+  if (Object.keys(overBound).length > 0) {
+    return failure(400, "VALIDATION_ERROR", { fields: overBound });
   }
 
   const idempotencyKey = request.headers.get("idempotency-key") ?? "";

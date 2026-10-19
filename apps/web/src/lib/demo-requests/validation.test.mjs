@@ -5,6 +5,7 @@ import {
   isBoundedDemoRequestBody,
   isDemoRequestBody,
   normalizeDemoValues,
+  overBoundDemoFields,
   validateDemoValues,
 } from "./validation.ts";
 
@@ -94,4 +95,15 @@ test("isBoundedDemoRequestBody rejects oversized strings", () => {
   );
   assert.equal(isBoundedDemoRequestBody({ ...VALID, phone: "1".repeat(41) }), false);
   assert.equal(isBoundedDemoRequestBody({ ...VALID, phone: "1".repeat(40) }), true);
+});
+
+test("overBoundDemoFields names the over-bound field so the relay can answer it", () => {
+  assert.deepEqual(overBoundDemoFields(VALID), {});
+  assert.deepEqual(overBoundDemoFields({ ...VALID, phone: "1".repeat(41) }), {
+    phone: "TOO_LONG",
+  });
+  assert.deepEqual(
+    overBoundDemoFields({ ...VALID, fullName: "a".repeat(121), gymName: "b".repeat(151) }),
+    { fullName: "TOO_LONG", gymName: "TOO_LONG" },
+  );
 });

@@ -273,6 +273,31 @@ test("the relay rejects an oversized declared body before reading the key", asyn
   expect(result.body.code).toBe("PAYLOAD_TOO_LARGE");
 });
 
+test("the relay reports an over-bound raw phone as a phone field error", async ({
+  page,
+}) => {
+  await page.goto("/book-demo");
+  const result = await page.evaluate(async () => {
+    const response = await fetch("/book-demo/submit", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "idempotency-key": "00000000-0000-4000-8000-000000000001",
+      },
+      body: JSON.stringify({
+        fullName: "Salma Test",
+        email: "salma.demo@example.invalid",
+        phone: `+2126${" ".repeat(28)}12345678`,
+        gymName: "Salle Atlas Test",
+      }),
+    });
+    return { status: response.status, body: await response.json() };
+  });
+  expect(result.status).toBe(400);
+  expect(result.body.code).toBe("VALIDATION_ERROR");
+  expect(result.body.fields).toEqual({ phone: "TOO_LONG" });
+});
+
 test("the legacy invited-account signup page states that public signup is closed", async ({
   page,
 }) => {
