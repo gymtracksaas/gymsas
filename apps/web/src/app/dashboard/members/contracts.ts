@@ -138,11 +138,21 @@ export function customGrantedPermissions(
   return organization.customRole?.permissions ?? [];
 }
 
-function customRoleAllows(
+/**
+ * Effective Member write capability for a custom role: the action grant plus
+ * the read co-grant the API requires. Exported for the creation page's
+ * denied-reason selection; the create/edit gates above are the control rules.
+ */
+export function customRoleAllows(
   organization: MeContextOrganization,
   permission: "members.create" | "members.update",
 ): boolean {
-  return customGrantedPermissions(organization).includes(permission);
+  // Mirror of the API co-grant rule: a write needs its action grant plus the
+  // read co-grant the contracted echo requires. Runtime context permissions
+  // are already filtered to rollout-activated actions, so only stored grants
+  // are visible here — and a write-only stored grant still offers nothing.
+  const granted = customGrantedPermissions(organization);
+  return granted.includes(permission) && granted.includes("members.read");
 }
 
 function siteAssigned(organization: MeContextOrganization, siteId: string): boolean {
@@ -156,8 +166,9 @@ function siteAssigned(organization: MeContextOrganization, siteId: string): bool
  *
  * Legacy Owner/Manager staff keep their existing presentation rule (active
  * organization with at least one authorized site); a custom role additionally
- * needs the `members.create` grant. This is a presentation rule, never
- * authorization: the API still enforces the live grant, site and lifecycle.
+ * needs the effective members.create grant plus the members.read co-grant the
+ * API requires, so a write-only role is offered no control and no form.
+ * Presentation only: the API enforces the live grants again on dispatch.
  */
 export function canCreateMember(organization: MeContextOrganization): boolean {
   if (organization.status !== "active" || organization.sites.length === 0) {
@@ -184,8 +195,10 @@ export function canCreateMemberAtSite(
  * site.
  *
  * Legacy Owner/Manager staff keep their existing presentation rule; a custom
- * role additionally needs the `members.update` grant. Presentation only — the
- * API enforces the live grant, site and lifecycle on every request.
+ * role additionally needs the effective members.update grant plus the
+ * members.read co-grant, so a write-only role is offered no control and no
+ * form. Presentation only — the API enforces the live grants on every
+ * request.
  */
 export function canEditMemberSite(
   organization: MeContextOrganization,

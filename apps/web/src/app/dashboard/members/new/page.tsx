@@ -6,7 +6,7 @@ import { AppScreen } from "@/components/app-screen";
 import { getMeContext } from "@/lib/api/me-context";
 import { APP_EYEBROW } from "@/lib/ui/presentation";
 import { createMemberAction } from "../actions";
-import { canCreateMember } from "../contracts";
+import { canCreateMember, customRoleAllows } from "../contracts";
 import { MemberForm } from "../_components/member-form";
 import { MemberFailure, MemberShell } from "../_components/member-state";
 import { selectedOrganization } from "../workspace";
@@ -34,9 +34,11 @@ export default async function NewMemberPage({ searchParams }: { searchParams: Pr
   // the creation form. The create Server Action re-checks before dispatching,
   // so a permission revoked after this page loaded still fails truthfully on
   // submit and recovers on reload.
+  // A write-only stored grant offers no form: creation needs the effective
+  // members.create grant plus the read co-grant the API requires.
   const lacksCreateGrant =
     organization.role === "custom" &&
-    !(organization.customRole?.permissions ?? []).includes("members.create");
+    !customRoleAllows(organization, "members.create");
   const unavailableReason = !canCreateMember(organization)
     ? organization.status !== "active"
       ? "This organization is read-only while it is not active."

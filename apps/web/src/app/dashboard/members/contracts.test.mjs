@@ -95,12 +95,22 @@ test("a custom role is offered exactly the member actions it is granted", () => 
   const site = { id: SITE_A, name: "A", timezone: "Africa/Casablanca" };
   const base = { id: ORG, name: "Gym", role: "custom", status: "active", sites: [site] };
   const readOnly = { ...base, customRole: { id: "role-1", name: "Reader", permissions: ["members.read"] } };
-  const creator = { ...base, customRole: { id: "role-2", name: "Creator", permissions: ["members.create"] } };
-  const editor = { ...base, customRole: { id: "role-3", name: "Editor", permissions: ["members.update"] } };
-  const combined = { ...base, customRole: { id: "role-4", name: "Full", permissions: ["members.read", "members.create", "members.update"] } };
-  // Grants are independent: create never implies edit and neither implies the other surface.
+  // Write-only stored grants offer no control: the API requires the read
+  // co-grant for the contracted echo, so the UI must not offer the form.
+  const createOnly = { ...base, customRole: { id: "role-2", name: "Create-only", permissions: ["members.create"] } };
+  const updateOnly = { ...base, customRole: { id: "role-3", name: "Update-only", permissions: ["members.update"] } };
+  const creator = { ...base, customRole: { id: "role-4", name: "Creator", permissions: ["members.read", "members.create"] } };
+  const editor = { ...base, customRole: { id: "role-5", name: "Editor", permissions: ["members.read", "members.update"] } };
+  const combined = { ...base, customRole: { id: "role-6", name: "Full", permissions: ["members.read", "members.create", "members.update"] } };
+  // Grants are independent and write grants need the read co-grant: neither
+  // write-only combination receives any control.
   assert.equal(canCreateMember(readOnly), false);
   assert.equal(canEditMemberSite(readOnly, SITE_A), false);
+  assert.equal(canCreateMember(createOnly), false);
+  assert.equal(canCreateMemberAtSite(createOnly, SITE_A), false);
+  assert.equal(canEditMemberSite(createOnly, SITE_A), false);
+  assert.equal(canCreateMember(updateOnly), false);
+  assert.equal(canEditMemberSite(updateOnly, SITE_A), false);
   assert.equal(canCreateMember(creator), true);
   assert.equal(canCreateMemberAtSite(creator, SITE_A), true);
   assert.equal(canCreateMemberAtSite(creator, "00000000-0000-4000-8000-000000000022"), false);
@@ -126,7 +136,20 @@ test("custom-role creation guard is enforced on the member creation surface", ()
   const create = readFileSync(new URL("./new/page.tsx", import.meta.url), "utf8");
   assert.match(create, /does not include member creation/);
   assert.match(create, /canCreateMember/);
+  // The denied reason follows the effective rule (action + read co-grant),
+  // not the stored action grant alone.
+  assert.match(create, /customRoleAllows/);
   const list = readFileSync(new URL("./page.tsx", import.meta.url), "utf8");
   assert.match(list, /canCreateMember/);
   assert.doesNotMatch(list, /organization\.role !== "custom"/);
+});
+
+test("write-only roles receive no edit surface", () => {
+  // The detail and edit routes gate on the same effective capability: a role
+  // with members.update but without members.read sees no Edit control and a
+  // read-only screen, never an unusable form.
+  const detail = readFileSync(new URL("./[memberId]/page.tsx", import.meta.url), "utf8");
+  assert.match(detail, /canEditMemberSite/);
+  const edit = readFileSync(new URL("./[memberId]/edit/page.tsx", import.meta.url), "utf8");
+  assert.match(edit, /canEditMemberSite/);
 });

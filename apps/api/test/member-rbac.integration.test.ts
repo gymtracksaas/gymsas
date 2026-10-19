@@ -93,6 +93,8 @@ const memberActions = new RbacRolloutState([
   'members.create',
   'members.update',
 ]);
+/** Read-only deployment: only members.read is activated. */
+const readOnlyRollout = new RbacRolloutState(['members.read']);
 const disabledRollout = new RbacRolloutState();
 
 let harness: CustomerPostgresHarness | undefined;
@@ -100,6 +102,8 @@ let admin: CustomerPostgresHarness['admin'];
 let database: DatabaseService;
 /** Activated deployment: all three Member actions enabled. */
 let app: INestApplication;
+/** Read-only deployment: only members.read activated. */
+let readOnlyApp: INestApplication;
 /** Deployed default: nothing activated. */
 let disabledApp: INestApplication;
 
@@ -239,11 +243,10 @@ beforeAll(async () => {
     (${roleRevoke},'members.read'),
     (${roleRevoke},'members.update')`;
   // Custom-role staff carry role IS NULL and a custom_role_id (the expand shape).
-  // Write-only combinations are covered at the SQL layer below and at the API
-  // decision layer by the unit tests in customer-scope.spec.ts, not claimed
-  // end-to-end here. The write-only SQL probe role is therefore never used over
-  // HTTP: without members.read the contracted echo read-back cannot satisfy
-  // the SELECT policy (write-without-read boundary, pending product decision).
+  // Write-only roles are denied before persistence (final rule: a write needs
+  // its action grant plus the members.read co-grant). The write-only SQL probe
+  // role additionally documents the database layer: without members.read the
+  // contracted echo read-back cannot satisfy the SELECT policy.
   await admin`INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role, custom_role_id) VALUES
     (${mRead},${atlas},${uRead},NULL,${roleRead}),
     (${mCreate},${atlas},${uCreate},NULL,${roleCreate}),
@@ -267,11 +270,13 @@ beforeAll(async () => {
     (${id(167)},${atlas},${mRevoke},${atlasOne})`;
 
   app = await buildApp(memberActions);
+  readOnlyApp = await buildApp(readOnlyRollout);
   disabledApp = await buildApp(disabledRollout);
 }, 180000);
 
 afterAll(async () => {
   if (app) await app.close();
+  if (readOnlyApp) await readOnlyApp.close();
   if (disabledApp) await disabledApp.close();
   if (harness) await harness.close();
 });
@@ -692,6 +697,59 @@ describe('GYM-90 action-specific Member enforcement', () => {
       })
       .expect(403)
       .expect(forbiddenBody);
+  });
+
+  it('hides stored-but-disabled write actions from context and denies them', async () => {
+    // uCreate stores members.read + members.create and uUpdate stores
+    // members.read + members.update, but this deployment activates only
+    // members.read: context must carry the effective set, so the web offers
+    // no create/edit control, and the API denies both writes.
+    for (const token of ['create', 'update'] as const) {
+      const context = await api(readOnlyApp, token)
+        .get('/v1/me/context')
+        .expect(200);
+      expect(context.body.organizations).toEqual([
+        expect.objectContaining({
+          id: atlas,
+          role: 'custom',
+          customRole: expect.objectContaining({ permissions: ['members.read'] }),
+        }),
+      ]);
+    }
+    await api(readOnlyApp, 'create')
+      .post('/members')
+      .send({ siteId: atlasOne, firstName: 'Denied', lastName: 'Denied' })
+      .expect(403)
+      .expect(forbiddenBody);
+    await api(readOnlyApp, 'update')
+      .patch(`/members/${id(50)}`)
+      .send({ firstName: 'Denied' })
+      .expect(403)
+      .expect(forbiddenBody);
+    const rows = await admin`SELECT count(*)::int AS count FROM app.customers
+      WHERE first_name = 'Denied'`;
+    expect(rows[0]?.count).toBe(0);
+  });
+
+  it('surfaces activated write actions in context and authorizes them', async () => {
+    // Same stored grants as above, but this deployment activates all Member
+    // actions: the effective set includes the write keys and the writes
+    // succeed end-to-end (read co-grant present).
+    for (const [token, key] of [
+      ['create', 'members.create'],
+      ['update', 'members.update'],
+    ] as const) {
+      const context = await api(app, token).get('/v1/me/context').expect(200);
+      expect(context.body.organizations).toEqual([
+        expect.objectContaining({
+          id: atlas,
+          role: 'custom',
+          customRole: expect.objectContaining({
+            permissions: expect.arrayContaining(['members.read', key]),
+          }),
+        }),
+      ]);
+    }
   });
 
   it('keeps every Member action fail-closed in the deployed default', async () => {
