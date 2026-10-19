@@ -279,23 +279,28 @@ describe('GYM-91 action-specific Plan enforcement', () => {
 
   it('denies the same custom role when the grant is absent', async () => {
     // The role holds payments.read, not plans.read.
-    await api(app, 'noGrant').get('/membership-plans').expect(403).expect(forbiddenBody);
-    await api(app, 'noGrant')
+    const list = await api(app, 'noGrant').get('/membership-plans').expect(403).expect(forbiddenBody);
+    expect(list.body).toEqual(forbiddenBody);
+    const detail = await api(app, 'noGrant')
       .get(`/membership-plans/${id(60)}`)
       .expect(403)
       .expect(forbiddenBody);
+    expect(detail.body).toEqual(forbiddenBody);
   });
 
   it('denies the same custom role when the rollout is disabled', async () => {
     // The deployed default: nothing activated, so even a granted, correctly
     // scoped custom principal is denied.
-    await api(disabledApp, 'read').get('/membership-plans').expect(403).expect(forbiddenBody);
-    await api(disabledApp, 'read')
+    const list = await api(disabledApp, 'read').get('/membership-plans').expect(403).expect(forbiddenBody);
+    expect(list.body).toEqual(forbiddenBody);
+    const detail = await api(disabledApp, 'read')
       .get(`/membership-plans/${id(60)}`)
       .expect(403)
       .expect(forbiddenBody);
+    expect(detail.body).toEqual(forbiddenBody);
     // The same identity is allowed in the activated deployment.
-    await api(app, 'read').get('/membership-plans').expect(200);
+    const allowed = await api(app, 'read').get('/membership-plans').expect(200);
+    expect(allowed.status).toBe(200);
   });
 
   it('applies a grant removal to an identity whose token is unchanged', async () => {
@@ -550,14 +555,16 @@ describe('GYM-91 action-specific Plan enforcement', () => {
   });
 
   it('rejects a missing or invalid JWT before any handler', async () => {
-    await request(app.getHttpServer())
+    const missing = await request(app.getHttpServer())
       .get('/membership-plans')
       .set('X-Organization-Id', atlas)
       .expect(401);
-    await request(app.getHttpServer())
+    expect(missing.status).toBe(401);
+    const invalid = await request(app.getHttpServer())
       .get('/membership-plans')
       .set('Authorization', 'Bearer not-a-real-token')
       .set('X-Organization-Id', atlas)
       .expect(401);
+    expect(invalid.status).toBe(401);
   });
 });
