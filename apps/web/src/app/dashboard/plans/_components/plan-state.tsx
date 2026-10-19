@@ -7,10 +7,10 @@ import type { CustomerFailure } from "@/lib/api/customer-api";
 import { APP_EYEBROW } from "@/lib/ui/presentation";
 import { planFailureMessage } from "../contracts";
 
-export function PlanFailure({ failure }: { failure: CustomerFailure }) {
+export function PlanFailure({ failure, message }: { failure: CustomerFailure; message?: string }) {
   const auth = failure === "unauthenticated";
   return (
-    <AppScreen eyebrow={APP_EYEBROW} title="Plans are unavailable" lead={planFailureMessage(failure)} width="wide">
+    <AppScreen eyebrow={APP_EYEBROW} title="Plans are unavailable" lead={message ?? planFailureMessage(failure)} width="wide">
       <div className="flex flex-col gap-3 sm:flex-row">
         <ActionLink emphasis="primary" href={auth ? "/login" : "/dashboard"}>{auth ? "Sign in" : "Back to dashboard"}</ActionLink>
         <ActionLink emphasis="secondary" href="/select-organization">Switch organization</ActionLink>

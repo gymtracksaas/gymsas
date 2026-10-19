@@ -2,7 +2,15 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-import { parsePlanForm, validateMembershipPlan, validateMembershipPlanPage } from "./contracts.ts";
+import {
+  canReadPlans,
+  customGrantedPermissions,
+  parsePlanForm,
+  planFailureMessage,
+  planReadDeniedMessage,
+  validateMembershipPlan,
+  validateMembershipPlanPage,
+} from "./contracts.ts";
 
 const plan = {
   id: "c8d54f4d-5156-4bdc-9a9d-4adf8b8e3eaf",
@@ -67,4 +75,62 @@ test("builds allowlisted plan fields and keeps price as an exact string", () => 
   });
   data.set("price", "300.001");
   assert.deepEqual(parsePlanForm(data), { ok: false });
+});
+
+const ORG = "00000000-0000-4000-8000-000000000001";
+const legacy = { id: ORG, name: "Gym", role: "owner", status: "active", sites: [] };
+const custom = (permissions) => ({
+  id: ORG,
+  name: "Gym",
+  role: "custom",
+  status: "active",
+  sites: [],
+  customRole: { id: "00000000-0000-4000-8000-000000000090", name: "Front desk", permissions },
+});
+
+test("a custom role reads organization plans only with the effective plans.read grant", () => {
+  // The context carries EFFECTIVE grants only: a stored but not activated key
+  // never appears here, so the web cannot offer a read the API would deny.
+  assert.equal(canReadPlans(custom(["plans.read"])), true);
+  assert.equal(canReadPlans(custom([])), false);
+  assert.equal(canReadPlans(custom(["members.read"])), false);
+  // Plans are organization-wide: a custom role needs no site assignment.
+  assert.equal(canReadPlans(custom(["plans.read"])), true);
+  // Legacy Owner and Manager keep their organization-wide Plan read.
+  assert.equal(canReadPlans(legacy), true);
+  assert.equal(canReadPlans({ ...legacy, role: "manager" }), true);
+  // A legacy role has no custom-role block, so it exposes no grant list.
+  assert.deepEqual(customGrantedPermissions(legacy), []);
+  assert.deepEqual(customGrantedPermissions(custom(["plans.read"])), ["plans.read"]);
+});
+
+test("a Plan read denial names the real reason and never an outage", () => {
+  // No access to the organization at all.
+  assert.match(planReadDeniedMessage(undefined), /do not have access to this organization/);
+  // A custom role without the Plan-read grant.
+  assert.match(planReadDeniedMessage(custom([])), /does not include permission to view membership plans/);
+  // The grant changed between the context read and the request.
+  assert.match(planReadDeniedMessage(custom(["plans.read"])), /access to plans changed/);
+  // A legacy role denied for another reason.
+  assert.match(planReadDeniedMessage(legacy), /do not have permission to view plans/);
+  // An outage keeps its own message and is never phrased as a denial.
+  assert.match(planFailureMessage("unavailable"), /temporarily unavailable/);
+  assert.doesNotMatch(planFailureMessage("unavailable"), /permission/);
+});
+
+test("custom staff are offered no Plan write control, form or server action", async () => {
+  // The list page offers Add plan only to an active Owner.
+  const list = await readFile(new URL("./page.tsx", import.meta.url), "utf8");
+  assert.match(list, /const canWrite = result\.organization\.role === "owner"/);
+  // The creation page refuses a non-Owner before any API call.
+  const create = await readFile(new URL("./new/page.tsx", import.meta.url), "utf8");
+  assert.match(create, /organization\.role !== "owner"/);
+  // The edit page refuses a non-Owner before the Plan read, so a custom role
+  // is told the truth instead of a Plan-read denial.
+  const edit = await readFile(new URL("./[planId]/edit/page.tsx", import.meta.url), "utf8");
+  assert.match(edit, /organization\.role !== "owner"/);
+  assert.match(edit, /Only an Owner can manage membership plans/);
+  // The server actions enforce the same Owner-only rule.
+  const actions = await readFile(new URL("./actions.ts", import.meta.url), "utf8");
+  assert.match(actions, /authorizeOrganization: \(organization\) => organization\.role === "owner"/);
 });

@@ -92,9 +92,13 @@ export class MeService {
           customRole: {
             id: customRoleId,
             name: membership.custom_role_name as string,
-            permissions: [
-              ...(permissionsByRole.get(customRoleId) ?? []),
-            ].sort((a, b) => a.localeCompare(b)),
+            // Effective grants only: the role's stored keys intersected with
+            // this deployment's activated actions. A stored-but-disabled key
+            // must never surface as a capability, or the web would offer a
+            // control the API denies under the per-action rollout gate.
+            permissions: (permissionsByRole.get(customRoleId) ?? [])
+              .filter((key) => this.rbacRollout.isActionEnabled(key))
+              .sort((a, b) => a.localeCompare(b)),
           },
         });
       }
@@ -160,7 +164,9 @@ export class MeService {
   /**
    * Granted catalogue keys per custom role. Stored keys are filtered through the
    * catalogue, so a hand-written or future row can never surface an unknown or
-   * Owner-locked capability.
+   * Owner-locked capability. Callers intersect the result with the rollout
+   * state: only activated actions are effective, so a stored-but-disabled key
+   * never reaches a client as a capability.
    */
   private async findRolePermissions(
     tx: DatabaseTransaction,

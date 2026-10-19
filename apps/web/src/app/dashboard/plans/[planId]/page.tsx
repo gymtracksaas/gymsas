@@ -3,9 +3,9 @@ import type { ReactNode } from "react";
 
 import { ActionLink } from "@/components/actions";
 import { requestCustomerApi } from "@/lib/api/customer-api";
-import { validateMembershipPlan, validPlanUuid } from "../contracts";
+import { planReadDeniedMessage, validateMembershipPlan, validPlanUuid } from "../contracts";
 import { PlanFailure, PlanShell } from "../_components/plan-state";
-import { ensurePlanSelection } from "../workspace";
+import { ensurePlanSelection, planWorkspace } from "../workspace";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +23,16 @@ export default async function PlanDetailPage({ params, searchParams }: {
     organizationId: query.organization,
     validateResponse: validateMembershipPlan,
   });
-  if (!result.ok) return <PlanFailure failure={result.failure} />;
+  if (!result.ok) {
+    if (result.failure === "forbidden") {
+      // The API is authoritative. Fresh context names the real reason for the
+      // denial, so the page never claims an outage for a permission decision.
+      const workspace = await planWorkspace(query.organization);
+      const organization = "organization" in workspace ? workspace.organization : undefined;
+      return <PlanFailure failure="forbidden" message={planReadDeniedMessage(organization)} />;
+    }
+    return <PlanFailure failure={result.failure} />;
+  }
   if (result.data.organizationId.toLowerCase() !== result.organizationId || result.data.id.toLowerCase() !== planId.toLowerCase()) {
     return <PlanFailure failure="contract-error" />;
   }
