@@ -12,7 +12,12 @@ export interface StaffMember {
   id: string;
   organizationId: string;
   authUserId: string;
-  role: "owner" | "manager";
+  /**
+   * The legacy role, or `null` when the membership is governed by a custom role
+   * (GYM-81). A custom role is never reported as `"manager"`; this directory
+   * does not expose the custom role's label yet (that is GYM-84 work).
+   */
+  role: "owner" | "manager" | null;
   status: "active" | "deactivated";
   revokedAt: string | null;
   siteIds: string[];
@@ -46,7 +51,7 @@ export const validateStaffMember: ResponseValidator<StaffMember> = (value) => {
   if (!text(record.id) || !UUID.test(record.id) ||
       !text(record.organizationId) || !UUID.test(record.organizationId) ||
       !text(record.authUserId) || !UUID.test(record.authUserId) ||
-      (record.role !== "owner" && record.role !== "manager") ||
+      (record.role !== "owner" && record.role !== "manager" && record.role !== null) ||
       (record.status !== "active" && record.status !== "deactivated") ||
       !Array.isArray(record.siteIds) || !record.siteIds.every((site) => text(site) && UUID.test(site)) ||
       !validTimestamp(record.createdAt) ||
@@ -132,13 +137,28 @@ export function validUuid(value: string | undefined): value is string {
 /**
  * The Owner-only Deactivate control. A protected Owner is never offered the
  * action, an already-deactivated account is terminal, and a non-active
- * organization is read-only.
+ * organization is read-only. Custom-role staff (`role: null`) are ordinary
+ * deactivatable staff, exactly as the API's NULL-safe predicate treats them.
  */
 export function canDeactivateStaff(organization: MeContextOrganization, staff: StaffMember): boolean {
   return organization.status === "active" &&
     organization.role === "owner" &&
-    staff.role === "manager" &&
+    staff.role !== "owner" &&
     staff.status === "active";
+}
+
+/** List-row account label: truthful for Owner, Manager and custom roles alike. */
+export function staffAccountRoleLabel(staff: StaffMember): string {
+  if (staff.role === "owner") return "Owner account";
+  if (staff.role === "manager") return "Manager account";
+  return "Custom role account";
+}
+
+/** Detail-row role label; the protected Owner is called out as such. */
+export function staffRoleDetailLabel(staff: StaffMember): string {
+  if (staff.role === "owner") return "Owner (protected)";
+  if (staff.role === "manager") return "Manager";
+  return "Custom role";
 }
 
 /** Truthful state copy: deactivated is terminal in Sprint 2 (no reactivation). */

@@ -12,6 +12,7 @@ const ownerScope: CustomerScope = {
   role: 'owner',
   siteIds: [],
   organizationStatus: 'active',
+  permissions: new Set(),
 };
 
 describe('owner staff administration scope', () => {

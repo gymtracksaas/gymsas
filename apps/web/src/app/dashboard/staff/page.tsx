@@ -2,7 +2,7 @@ import Link from "next/link";
 
 import { requestCustomerApi } from "@/lib/api/customer-api";
 import { StaffFailure, StaffShell } from "./_components/staff-state";
-import { staffPageResponseValidator, staffStateLabel, type StaffPage } from "./contracts";
+import { staffAccountRoleLabel, staffPageResponseValidator, staffStateLabel, type StaffPage } from "./contracts";
 import { selectedStaffOrganization } from "./workspace";
 
 export const dynamic = "force-dynamic";
@@ -60,7 +60,7 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
               <li className="flex flex-wrap items-center justify-between gap-3 p-4" key={staff.id}>
                 <div className="min-w-0">
                   <p className="font-medium">
-                    {staff.role === "owner" ? "Owner account" : "Manager account"}
+                    {staffAccountRoleLabel(staff)}
                   </p>
                   <p className="mt-1 break-all text-sm text-slate-400">
                     Account {staff.authUserId} · {staffStateLabel(staff)} ·{" "}

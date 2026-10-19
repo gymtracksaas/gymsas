@@ -5,6 +5,8 @@ import type {
   DatabaseTransaction,
 } from '../../database/database.service.js';
 import { customers } from '../../database/schema/index.js';
+import type { PermissionKey } from '../../authorization/permission-catalog.js';
+import { RbacRolloutState } from '../../authorization/rbac-rollout.js';
 import {
   assertCustomerPermission,
   customerPredicate,
@@ -16,13 +18,27 @@ import {
 const org = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const otherOrg = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const user = { id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' };
+const noPermissions: ReadonlySet<PermissionKey> = new Set<PermissionKey>();
 const owner: CustomerScope = {
   organizationId: org,
   role: 'owner',
   siteIds: [],
   organizationStatus: 'active',
+  permissions: noPermissions,
 };
 const manager: CustomerScope = { ...owner, role: 'manager', siteIds: [org] };
+
+const customMember = (permissions: PermissionKey[]): CustomerScope => ({
+  organizationId: org,
+  role: 'custom',
+  siteIds: [org],
+  organizationStatus: 'active',
+  permissions: new Set(permissions),
+});
+
+/** The canary is only reachable while its action is activated. */
+const membersReadEnabled = new RbacRolloutState(['members.read']);
+const membersReadPermissions: PermissionKey[] = ['members.read'];
 
 function harness(rows: unknown[][]) {
   const order: string[] = [];
@@ -33,7 +49,9 @@ function harness(rows: unknown[][]) {
     return Promise.resolve(rows.shift() ?? []);
   });
   const tx = {
-    select: vi.fn(() => ({ from: vi.fn(() => ({ where })) })),
+    select: vi.fn(() => ({
+      from: vi.fn(() => ({ where, innerJoin: vi.fn(() => ({ where })) })),
+    })),
     execute: vi.fn(async () => {
       order.push('mutex');
     }),
@@ -52,7 +70,7 @@ function harness(rows: unknown[][]) {
 }
 describe('live customer scope', () => {
   it('owners use only the explicitly selected organization in a dual-org identity', async () => {
-    const h = harness([[{ id: org, role: 'owner' }], [{ status: 'active' }]]);
+    const h = harness([[{ id: org, role: 'owner', customRoleId: null }], [{ status: 'active' }]]);
     await withCustomerRead(
       h.database,
       user,
@@ -87,7 +105,7 @@ describe('live customer scope', () => {
   });
   it('locks before rereading authorization and status, then invokes write work', async () => {
     const h = harness([
-      [{ id: org, role: 'manager' }],
+      [{ id: org, role: 'manager', customRoleId: null }],
       [{ status: 'active' }],
       [{ siteId: org }],
     ]);
@@ -106,7 +124,7 @@ describe('live customer scope', () => {
   it.each(['suspended', 'provisioning'])(
     'rejects writes in %s organization',
     async (status) => {
-      const h = harness([[{ id: org, role: 'owner' }], [{ status }]]);
+      const h = harness([[{ id: org, role: 'owner', customRoleId: null }], [{ status }]]);
       await expect(
         withCustomerWrite(
           h.database,
@@ -139,38 +157,37 @@ describe('live customer scope', () => {
   });
   it('implements owner, manager, site and suspended read permissions', () => {
     expect(() =>
-      assertCustomerPermission(owner, 'members', true, otherOrg),
+      assertCustomerPermission(owner, { resource: 'members', siteId: otherOrg }, true),
     ).not.toThrow();
     expect(() =>
-      assertCustomerPermission(manager, 'members', true, org),
+      assertCustomerPermission(manager, { resource: 'members', siteId: org }, true),
     ).not.toThrow();
     expect(() =>
-      assertCustomerPermission(manager, 'members', false, otherOrg),
+      assertCustomerPermission(manager, { resource: 'members', siteId: otherOrg }, false),
     ).toThrow();
     expect(() =>
-      assertCustomerPermission(manager, 'membership-plans', false),
+      assertCustomerPermission(manager, { resource: 'membership-plans' }, false),
     ).not.toThrow();
     expect(() =>
-      assertCustomerPermission(manager, 'membership-plans', true),
+      assertCustomerPermission(manager, { resource: 'membership-plans' }, true),
     ).toThrow();
     expect(() =>
       assertCustomerPermission(
         { ...manager, organizationStatus: 'suspended' },
-        'members',
+        { resource: 'members', siteId: org },
         false,
-        org,
       ),
     ).not.toThrow();
     // Staff administration (GYM-85) is Owner-only for reads and writes; a
     // Manager is denied before any site or lifecycle consideration.
-    expect(() => assertCustomerPermission(owner, 'staff', false)).not.toThrow();
-    expect(() => assertCustomerPermission(owner, 'staff', true)).not.toThrow();
-    expect(() => assertCustomerPermission(manager, 'staff', false)).toThrow();
-    expect(() => assertCustomerPermission(manager, 'staff', true)).toThrow();
+    expect(() => assertCustomerPermission(owner, { resource: 'staff' }, false)).not.toThrow();
+    expect(() => assertCustomerPermission(owner, { resource: 'staff' }, true)).not.toThrow();
+    expect(() => assertCustomerPermission(manager, { resource: 'staff' }, false)).toThrow();
+    expect(() => assertCustomerPermission(manager, { resource: 'staff' }, true)).toThrow();
     expect(() =>
       assertCustomerPermission(
         { ...manager, organizationStatus: 'suspended' },
-        'staff',
+        { resource: 'staff' },
         false,
       ),
     ).toThrow();
@@ -183,5 +200,185 @@ describe('live customer scope', () => {
         customerPredicate({ ...manager, siteIds: [] }, customers),
       ).sql,
     ).toContain('false');
+  });
+
+  it('resolves a custom role through its granted catalogue keys, never a role name', async () => {
+    const h = harness([
+      [{ id: 'm-custom', role: null, customRoleId: 'role-1' }],
+      [{ status: 'active' }],
+      [{ key: 'members.read' }, { key: 'plans.update' }],
+      [{ siteId: org }],
+    ]);
+    await withCustomerRead(
+      h.database,
+      user,
+      {
+        organizationHeader: org,
+        resource: 'members',
+        permission: 'members.read',
+        rbacRollout: membersReadEnabled,
+      },
+      async (_tx, scope) => {
+        expect(scope.role).toBe('custom');
+        // plans.update is Owner-locked, so it is dropped even if stored.
+        expect([...scope.permissions]).toEqual(['members.read']);
+        expect(scope.siteIds).toEqual([org]);
+      },
+    );
+  });
+
+  it('denies a contradictory membership that carries both role representations', async () => {
+    const h = harness([
+      [{ id: 'm-corrupt', role: 'manager', customRoleId: 'role-1' }],
+      [{ status: 'active' }],
+    ]);
+    await expect(
+      withCustomerRead(
+        h.database,
+        user,
+        { organizationHeader: org, resource: 'members' },
+        vi.fn(),
+      ),
+    ).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('denies an unknown legacy role and a null role with no custom role', async () => {
+    for (const role of ['superadmin', null]) {
+      const h = harness([[{ id: 'm-x', role, customRoleId: null }], [{ status: 'active' }]]);
+      await expect(
+        withCustomerRead(
+          h.database,
+          user,
+          { organizationHeader: org, resource: 'members' },
+          vi.fn(),
+        ),
+      ).rejects.toMatchObject({ status: 403 });
+    }
+  });
+});
+
+describe('custom-role action authorization (the GYM-81 decision surface)', () => {
+  it('allows the canary only when granted, activated and correctly scoped', () => {
+    const scope = customMember(membersReadPermissions);
+    expect(() =>
+      assertCustomerPermission(
+        scope,
+        { resource: 'members', permission: 'members.read', siteId: org },
+        false,
+        membersReadEnabled,
+      ),
+    ).not.toThrow();
+    // Unassigned site.
+    expect(() =>
+      assertCustomerPermission(
+        scope,
+        { resource: 'members', permission: 'members.read', siteId: otherOrg },
+        false,
+        membersReadEnabled,
+      ),
+    ).toThrow();
+  });
+
+  it('denies an absent grant, an undeclared action, an unknown action and a disabled rollout', () => {
+    const granted: PermissionKey[] = ['members.read'];
+    // Absent grant on the role.
+    expect(() =>
+      assertCustomerPermission(
+        customMember([]),
+        { resource: 'members', permission: 'members.read' },
+        false,
+        membersReadEnabled,
+      ),
+    ).toThrow();
+    // Route declares no action permission -> unreachable for a custom role.
+    expect(() =>
+      assertCustomerPermission(
+        customMember(granted),
+        { resource: 'members' },
+        false,
+        membersReadEnabled,
+      ),
+    ).toThrow();
+    // Unknown action key.
+    expect(() =>
+      assertCustomerPermission(
+        customMember(granted),
+        { resource: 'members', permission: 'members.destroy' as PermissionKey },
+        false,
+        membersReadEnabled,
+      ),
+    ).toThrow();
+    // Owner-locked key is never grantable.
+    expect(() =>
+      assertCustomerPermission(
+        customMember(['plans.update']),
+        { resource: 'membership-plans', permission: 'plans.update' },
+        true,
+        new RbacRolloutState(['plans.update']),
+      ),
+    ).toThrow();
+    // Disabled rollout state.
+    expect(() =>
+      assertCustomerPermission(
+        customMember(granted),
+        { resource: 'members', permission: 'members.read' },
+        false,
+        RbacRolloutState.disabled(),
+      ),
+    ).toThrow();
+    // Default (omitted) rollout is the disabled state.
+    expect(() =>
+      assertCustomerPermission(
+        customMember(granted),
+        { resource: 'members', permission: 'members.read' },
+        false,
+      ),
+    ).toThrow();
+  });
+
+  it('keeps custom roles out of protected and sibling domains', () => {
+    const everything = customMember([
+      'members.read',
+      'members.create',
+      'members.update',
+      'plans.read',
+      'memberships.read',
+      'memberships.create',
+      'memberships.update',
+      'periods.read',
+      'periods.generate',
+      'payments.read',
+    ]);
+    // Staff administration stays Owner-only.
+    expect(() =>
+      assertCustomerPermission(
+        everything,
+        { resource: 'staff', permission: 'members.read' },
+        false,
+        membersReadEnabled,
+      ),
+    ).toThrow();
+    // Sibling domains deny while their routes declare no permission.
+    for (const resource of ['memberships', 'membership-plans'] as const) {
+      expect(() =>
+        assertCustomerPermission(
+          everything,
+          { resource },
+          false,
+          new RbacRolloutState(['members.read']),
+        ),
+      ).toThrow();
+    }
+  });
+
+  it('requires an active organization for a custom-role write', () => {
+    expect(() =>
+      assertCustomerPermission(
+        { ...customMember(['members.update']), organizationStatus: 'suspended' },
+        { resource: 'members', permission: 'members.update', siteId: org },
+        true,
+        new RbacRolloutState(['members.update']),
+      ),
+    ).toThrowError(expect.objectContaining({ status: 409 }));
   });
 });

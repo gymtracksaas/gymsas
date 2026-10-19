@@ -5,9 +5,10 @@ import type { Page } from '../customer-domain/contracts/resources.js';
  *
  * The directory exposes only staff_memberships, its active site assignments and
  * the lifecycle timestamps. There is no staff profile/email store yet: Owner
- * staff invitation and custom roles are separate, unimplemented work, so the
- * account is identified by its staff membership id and Auth user id. Adding
- * invented display names or emails here would be unverifiable data.
+ * staff invitation and custom-role administration are separate, unimplemented
+ * work (GYM-83/84), so the account is identified by its staff membership id and
+ * Auth user id. Adding invented display names or emails here would be
+ * unverifiable data.
  */
 export type StaffRole = 'owner' | 'manager';
 
@@ -18,7 +19,13 @@ export type StaffMember = {
   id: string;
   organizationId: string;
   authUserId: string;
-  role: StaffRole;
+  /**
+   * The legacy role, or `null` for a membership governed by a custom role
+   * (`staff_memberships.custom_role_id`). A custom role is never reported as
+   * `'manager'`. The custom role's identity/label is not exposed by this
+   * directory yet; that is GYM-84 work.
+   */
+  role: StaffRole | null;
   status: StaffAccountStatus;
   revokedAt: string | null;
   /** Active (non-revoked) site assignments at read time. */

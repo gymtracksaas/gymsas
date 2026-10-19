@@ -1,6 +1,13 @@
 import { and, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import type { AuthenticatedUser } from '../../auth/auth-user.js';
+import {
+  isPermissionAllowedForResource,
+  isPermissionKey,
+  permissionCatalog,
+  type PermissionKey,
+} from '../../authorization/permission-catalog.js';
+import { RbacRolloutState } from '../../authorization/rbac-rollout.js';
 import type {
   DatabaseService,
   DatabaseTransaction,
@@ -9,6 +16,8 @@ import {
   organizations,
   siteAssignments,
   staffMemberships,
+  staffRolePermissions,
+  staffRoles,
 } from '../../database/schema/index.js';
 import { acquireOrganizationMutex } from '../../admin-provisioning/organization-write-lock.js';
 import { CustomerDomainError } from '../errors/customer-domain.error.js';
@@ -21,22 +30,46 @@ export type CustomerResource =
   // Owner staff administration (GYM-85) shares this live-membership scope
   // resolution and the organization mutex, but is Owner-only for reads and
   // writes alike. It is not a customer resource; the staff module owns its
-  // persistence.
+  // persistence, and it is never custom-role grantable.
   | 'staff';
+
+/**
+ * Effective access for one verified identity in one organization.
+ *
+ * `role` is the discriminator. `'owner'` and `'manager'` preserve the exact
+ * legacy behaviour; `'custom'` is governed only by `permissions` (the granted
+ * catalogue keys) and never by the role's name. `permissions` is empty unless
+ * `role === 'custom'`.
+ */
 export type CustomerScope = {
   organizationId: string;
-  role: 'owner' | 'manager';
+  role: 'owner' | 'manager' | 'custom';
   siteIds: readonly string[];
   organizationStatus: 'active' | 'suspended' | 'provisioning';
+  /** Granted catalogue keys; non-empty only for a custom-role membership. */
+  permissions: ReadonlySet<PermissionKey>;
 };
 
-async function resolveScope(
+const NO_PERMISSIONS: ReadonlySet<PermissionKey> = new Set<PermissionKey>();
+
+/**
+ * Resolve live access inside an already-opened, restricted-runtime transaction.
+ *
+ * Never trusts a request value: the organization is bound to the verified
+ * `authUserId` through the live staff membership row. A membership with no
+ * recognised role, a revoked membership, or a missing organization is denied.
+ */
+export async function resolveScope(
   tx: DatabaseTransaction,
   authUserId: string,
   organizationId: string,
 ): Promise<CustomerScope> {
   const [membership] = await tx
-    .select({ id: staffMemberships.id, role: staffMemberships.role })
+    .select({
+      id: staffMemberships.id,
+      role: staffMemberships.role,
+      customRoleId: staffMemberships.customRoleId,
+    })
     .from(staffMemberships)
     .where(
       and(
@@ -45,19 +78,39 @@ async function resolveScope(
         isNull(staffMemberships.revokedAt),
       ),
     );
-  if (
-    !membership ||
-    (membership.role !== 'owner' && membership.role !== 'manager')
-  )
-    throw new CustomerDomainError('FORBIDDEN');
+  if (!membership) throw new CustomerDomainError('FORBIDDEN');
+
   const [organization] = await tx
     .select({ status: organizations.status })
     .from(organizations)
     .where(eq(organizations.id, organizationId));
   if (!organization) throw new CustomerDomainError('FORBIDDEN');
+
+  let role: CustomerScope['role'];
+  let permissions: ReadonlySet<PermissionKey> = NO_PERMISSIONS;
+
+  if (membership.customRoleId !== null) {
+    // A custom role governs this membership. Carrying a legacy role as well is
+    // contradictory (database CHECK); treat it as corrupt and deny rather than
+    // guess which representation is real.
+    if (membership.role !== null) throw new CustomerDomainError('FORBIDDEN');
+    role = 'custom';
+    permissions = await loadCustomRolePermissions(
+      tx,
+      organizationId,
+      membership.customRoleId,
+    );
+  } else if (membership.role === 'owner' || membership.role === 'manager') {
+    role = membership.role;
+  } else {
+    // Absent or unrecognised legacy role with no custom role: default deny.
+    throw new CustomerDomainError('FORBIDDEN');
+  }
+
   const assignments =
-    membership.role === 'manager'
-      ? await tx
+    role === 'owner'
+      ? []
+      : await tx
           .select({ siteId: siteAssignments.siteId })
           .from(siteAssignments)
           .where(
@@ -66,36 +119,128 @@ async function resolveScope(
               eq(siteAssignments.staffMembershipId, membership.id),
               isNull(siteAssignments.revokedAt),
             ),
-          )
-      : [];
+          );
+
   return {
     organizationId,
-    role: membership.role,
+    role,
+    permissions,
     organizationStatus: organization.status,
     siteIds: assignments.map((entry) => entry.siteId),
   };
 }
 
+/**
+ * Granted keys for one custom role, bounded to the organization and filtered
+ * through the catalogue. Stored keys the catalogue does not recognise as
+ * grantable (a future/hand-written row) are dropped, never honoured.
+ */
+async function loadCustomRolePermissions(
+  tx: DatabaseTransaction,
+  organizationId: string,
+  customRoleId: string,
+): Promise<ReadonlySet<PermissionKey>> {
+  const rows = await tx
+    .select({ key: staffRolePermissions.permissionKey })
+    .from(staffRolePermissions)
+    .innerJoin(staffRoles, eq(staffRoles.id, staffRolePermissions.staffRoleId))
+    .where(
+      and(
+        eq(staffRolePermissions.staffRoleId, customRoleId),
+        eq(staffRoles.organizationId, organizationId),
+      ),
+    );
+  const granted = new Set<PermissionKey>();
+  for (const row of rows) {
+    if (isPermissionKey(row.key) && permissionCatalog[row.key].grantable) {
+      granted.add(row.key);
+    }
+  }
+  return granted;
+}
+
+/** The explicit action being attempted, as declared by its route. */
+export type CustomerPermissionRequest = {
+  resource: CustomerResource;
+  /**
+   * The exact catalogue action. Optional: a route that does not declare one can
+   * never be reached by a custom role, which keeps unmigrated sibling routes
+   * fail-closed until their domain ticket wires them (GYM-90–93).
+   */
+  permission?: PermissionKey;
+  siteId?: string;
+};
+
 export function assertCustomerPermission(
   scope: CustomerScope,
-  resource: CustomerResource,
+  request: CustomerPermissionRequest,
   write: boolean,
-  siteId?: string,
+  rollout: RbacRolloutState = RbacRolloutState.disabled(),
 ): void {
+  if (scope.role === 'custom') {
+    assertCustomRolePermission(scope, request, write, rollout);
+    return;
+  }
+
+  // --- Legacy Owner / Manager behaviour, preserved exactly. ---
   // Staff administration is Owner-only regardless of read or write (Round 1
   // Q5/Q14). Managers, Platform Admins without an Owner membership, and
   // deactivated staff never reach the staff directory or Deactivate path.
-  if (resource === 'staff' && scope.role !== 'owner')
+  if (request.resource === 'staff' && scope.role !== 'owner')
     throw new CustomerDomainError('FORBIDDEN');
-  if (write && resource === 'membership-plans' && scope.role !== 'owner')
+  if (write && request.resource === 'membership-plans' && scope.role !== 'owner')
     throw new CustomerDomainError('FORBIDDEN');
   if (write && scope.organizationStatus !== 'active')
     throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
   if (
-    resource !== 'membership-plans' &&
-    siteId !== undefined &&
+    request.resource !== 'membership-plans' &&
+    request.siteId !== undefined &&
     scope.role === 'manager' &&
-    !scope.siteIds.includes(siteId)
+    !scope.siteIds.includes(request.siteId)
+  )
+    throw new CustomerDomainError('FORBIDDEN');
+}
+
+/**
+ * Custom-role decision. Every failure is a denial; there is no permissive path.
+ *
+ * Order matters for clarity, not for safety: each check denies on its own.
+ */
+function assertCustomRolePermission(
+  scope: CustomerScope,
+  request: CustomerPermissionRequest,
+  write: boolean,
+  rollout: RbacRolloutState,
+): void {
+  const permission = request.permission;
+  // Unknown or undeclared action: the route has not been migrated, so a custom
+  // role can never reach it.
+  if (permission === undefined || !isPermissionKey(permission))
+    throw new CustomerDomainError('FORBIDDEN');
+  // The declared action must belong to this resource. This is what makes staff
+  // administration structurally ungrantable.
+  if (!isPermissionAllowedForResource(request.resource, permission))
+    throw new CustomerDomainError('FORBIDDEN');
+  const definition = permissionCatalog[permission];
+  // Protected Owner/system action: never grantable, never storable.
+  if (!definition.grantable) throw new CustomerDomainError('FORBIDDEN');
+  // Disabled rollout state: custom-role enforcement is not active for this
+  // action in this deployment.
+  if (!rollout.isActionEnabled(permission))
+    throw new CustomerDomainError('FORBIDDEN');
+  // Missing grant on the role.
+  if (!scope.permissions.has(permission))
+    throw new CustomerDomainError('FORBIDDEN');
+  // Organization lifecycle, same rule as legacy writes.
+  if (write && scope.organizationStatus !== 'active')
+    throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
+  // Site boundary: a site-scoped action must name one of the assigned sites.
+  // No site named means "all assigned sites", which the query predicate already
+  // restricts (zero sites yields zero rows).
+  if (
+    definition.boundary === 'site' &&
+    request.siteId !== undefined &&
+    !scope.siteIds.includes(request.siteId)
   )
     throw new CustomerDomainError('FORBIDDEN');
 }
@@ -119,6 +264,16 @@ export type CustomerOperation = {
   organizationHeader: unknown;
   resource: CustomerResource;
   siteId?: unknown;
+  /**
+   * The exact catalogue action this route enforces. Only a route that declares
+   * one can ever be reached by a custom role; omitting it denies custom roles.
+   */
+  permission?: PermissionKey;
+  /**
+   * Custom-role rollout gate. Omitting it is the disabled state, so a route
+   * that does not opt in denies every custom principal.
+   */
+  rbacRollout?: RbacRolloutState;
 };
 function operationIdentity(
   user: AuthenticatedUser | undefined,
@@ -132,6 +287,19 @@ function operationIdentity(
   };
 }
 
+function permissionRequest(
+  operation: CustomerOperation,
+  siteId: string | undefined,
+): CustomerPermissionRequest {
+  return {
+    resource: operation.resource,
+    ...(operation.permission === undefined
+      ? {}
+      : { permission: operation.permission }),
+    ...(siteId === undefined ? {} : { siteId }),
+  };
+}
+
 // Identity comes only from SupabaseJwtGuard + CurrentUser, never from a request body.
 export async function withCustomerRead<T>(
   database: DatabaseService,
@@ -140,13 +308,19 @@ export async function withCustomerRead<T>(
   work: (tx: DatabaseTransaction, scope: CustomerScope) => Promise<T>,
 ): Promise<T> {
   const identity = operationIdentity(user, operation);
+  const rollout = operation.rbacRollout ?? RbacRolloutState.disabled();
   return database.withIdentity(identity.authUserId, async (tx) => {
     const scope = await resolveScope(
       tx,
       identity.authUserId,
       identity.organizationId,
     );
-    assertCustomerPermission(scope, operation.resource, false, identity.siteId);
+    assertCustomerPermission(
+      scope,
+      permissionRequest(operation, identity.siteId),
+      false,
+      rollout,
+    );
     return work(tx, scope);
   });
 }
@@ -158,6 +332,7 @@ export async function withCustomerWrite<T>(
   work: (tx: DatabaseTransaction, scope: CustomerScope) => Promise<T>,
 ): Promise<T> {
   const identity = operationIdentity(user, operation);
+  const rollout = operation.rbacRollout ?? RbacRolloutState.disabled();
   return database.withIdentityWrite(identity.authUserId, async (tx) => {
     await acquireOrganizationMutex(tx, identity.organizationId);
     const scope = await resolveScope(
@@ -165,7 +340,12 @@ export async function withCustomerWrite<T>(
       identity.authUserId,
       identity.organizationId,
     );
-    assertCustomerPermission(scope, operation.resource, true, identity.siteId);
+    assertCustomerPermission(
+      scope,
+      permissionRequest(operation, identity.siteId),
+      true,
+      rollout,
+    );
     return work(tx, scope);
   });
 }

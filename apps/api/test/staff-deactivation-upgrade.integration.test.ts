@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { StaffWriteService } from '../src/staff/staff-write.service.js';
 import {
   customerFixture,
@@ -78,6 +78,21 @@ describe('owner staff deactivation migration on an existing database', () => {
         normalizePolicies(expected.policies),
       );
       expect(state.runtimePrivileges).toEqual(expected.runtime.grants);
+
+      // The upgraded database equals the reviewed catalog snapshot above. Bring
+      // the cluster to current history before exercising the service, because
+      // the request-time scope now also reads the GYM-81 custom_role_id column.
+      for (const name of readdirSync(new URL('../../../supabase/migrations/', import.meta.url))
+        .filter((entry) => entry.endsWith('.sql') && entry.slice(0, 14) > STAFF_VERSION)
+        .sort()) {
+        await harness.admin.unsafe(
+          readFileSync(
+            new URL(`../../../supabase/migrations/${name}`, import.meta.url),
+            'utf8',
+          ),
+        );
+        await harness.admin`INSERT INTO supabase_migrations.schema_migrations VALUES (${name.slice(0, 14)})`;
+      }
 
       // The real Owner-only write path works against the upgraded database.
       const writes = new StaffWriteService(harness.database);

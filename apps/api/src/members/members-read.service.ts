@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { and, desc, eq, or, sql, type SQL } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
+import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import { DatabaseService } from '../database/database.service.js';
 import { customers } from '../database/schema/customers.schema.js';
 import type { MemberQuery } from '../customer-domain/contracts/requests.js';
@@ -10,14 +11,29 @@ import { customerPredicate, withCustomerRead } from '../customer-domain/scope/cu
 import { requireMemberSite } from './member-site-access.js';
 import { literalSearchPattern } from '../customer-domain/validation/query.js';
 
+/**
+ * `members.read` is the GYM-81 custom-role canary: the single business route
+ * that declares an explicit action permission. Every other customer route omits
+ * `permission`, so a custom role can never reach it until its own domain ticket
+ * (GYM-90–93) declares and tests one.
+ *
+ * The rollout state is injected; its default (used by direct construction) is
+ * the disabled state, so custom roles are denied unless a deployment has
+ * explicitly activated `members.read`.
+ */
 @Injectable()
 export class MembersReadService {
-  constructor(private readonly database: DatabaseService) {}
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
+  ) {}
 
   async list(user: AuthenticatedUser, organizationId: string, query: MemberQuery): Promise<Page<Member>> {
     return withCustomerRead(this.database, user, {
       organizationHeader: organizationId,
       resource: 'members',
+      permission: 'members.read',
+      rbacRollout: this.rbacRollout,
       ...(query.siteId === undefined ? {} : { siteId: query.siteId }),
     }, async (tx, scope) => {
       if (query.siteId !== undefined) await requireMemberSite(tx, scope.organizationId, query.siteId);
@@ -46,6 +62,8 @@ export class MembersReadService {
   async get(user: AuthenticatedUser, organizationId: string, memberId: string): Promise<Member> {
     return withCustomerRead(this.database, user, {
       organizationHeader: organizationId, resource: 'members',
+      permission: 'members.read',
+      rbacRollout: this.rbacRollout,
     }, async (tx, scope) => {
       const [row] = await tx.select().from(customers).where(and(
         customerPredicate(scope, customers), eq(customers.id, memberId),

@@ -1,4 +1,5 @@
 import type { DatabaseService } from '../database/database.service.js';
+import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import type { PlatformAdminService } from '../platform-admin/platform-admin.service.js';
 import { MeService } from './me.service.js';
 
@@ -272,6 +273,73 @@ describe('MeService', () => {
       [],
     );
     expect(execute).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('MeService custom roles (GYM-81 additive context)', () => {
+  const customMembership = {
+    membership_id: 'm-custom',
+    organization_id: 'org-atlas',
+    role: null,
+    custom_role_id: 'role-1',
+    custom_role_name: 'Front desk',
+    organization_name: 'Atlas',
+    organization_status: 'active',
+  };
+
+  function createCustomService(rollout: RbacRolloutState) {
+    const execute = vi
+      .fn()
+      .mockResolvedValueOnce([customMembership])
+      .mockResolvedValueOnce([
+        { id: 'site-a1', name: 'Atlas One', timezone: 'UTC' },
+      ]);
+    // Includes an Owner-locked key: it must never surface as a capability.
+    const where = vi.fn().mockResolvedValue([
+      { staffRoleId: 'role-1', key: 'members.read' },
+      { staffRoleId: 'role-1', key: 'plans.update' },
+    ]);
+    const tx = {
+      execute,
+      select: vi.fn(() => ({ from: vi.fn(() => ({ where })) })),
+    };
+    const databaseService = {
+      withIdentity: vi.fn((_id, work) => work(tx)),
+    } as unknown as DatabaseService;
+    const platformAdminService = {
+      isEligible: vi.fn().mockResolvedValue(false),
+    } as unknown as PlatformAdminService;
+    return new MeService(databaseService, platformAdminService, rollout);
+  }
+
+  it('surfaces a custom role additively when enforcement is activated', async () => {
+    const service = createCustomService(new RbacRolloutState(['members.read']));
+
+    await expect(service.getContext({ id: 'user-1' })).resolves.toEqual({
+      user: { id: 'user-1' },
+      organizations: [
+        {
+          id: 'org-atlas',
+          name: 'Atlas',
+          role: 'custom',
+          status: 'active',
+          sites: [{ id: 'site-a1', name: 'Atlas One', timezone: 'UTC' }],
+          customRole: {
+            id: 'role-1',
+            name: 'Front desk',
+            permissions: ['members.read'],
+          },
+        },
+      ],
+      platformAdmin: false,
+    });
+  });
+
+  it('never reports a custom role as manager, and hides it while disabled', async () => {
+    const service = createCustomService(RbacRolloutState.disabled());
+
+    const result = await service.getContext({ id: 'user-1' });
+    expect(result.organizations).toEqual([]);
   });
 });
 

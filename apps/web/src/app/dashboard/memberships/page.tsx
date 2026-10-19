@@ -36,7 +36,7 @@ export default async function MembershipsPage({ searchParams }: { searchParams: 
   });
   if (!result.ok) return <MembershipFailure failure={result.failure} />;
   const { organization, data } = result;
-  if (organization.role === "manager" && data.items.some((item) => !canDisplayMembershipSite(organization, item.siteId))) {
+  if (organization.role !== "owner" && data.items.some((item) => !canDisplayMembershipSite(organization, item.siteId))) {
     return <MembershipFailure failure="contract-error" />;
   }
   const canWrite = organization.status === "active" && organization.sites.length > 0;

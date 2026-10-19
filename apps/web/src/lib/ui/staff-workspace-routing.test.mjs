@@ -51,6 +51,9 @@ test("no-sites recovery is only for active Managers with zero operational sites"
     org("o", "owner", "active", []),
     org("o", "owner", "suspended", [site("s")]),
     org("o", "owner", "provisioning", []),
+    // A custom role is not a Manager and must not receive Manager recovery copy.
+    org("c", "custom", "active", []),
+    org("c", "custom", "active", [site("s")]),
   ]) {
     assert.equal(isGenuinelyUnassignedActiveManager(candidate), false, JSON.stringify(candidate));
   }

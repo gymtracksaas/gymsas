@@ -8,6 +8,7 @@ Gymtrack helps Moroccan gym operators manage organizations, sites and gym member
 - **Platform administrator:** separate platform capability for narrowly defined provisioning and audit operations; no implicit customer-business access.
 - **Organization:** tenant boundary; a site belongs to exactly one organization.
 - **Owner / manager:** organization staff roles conveyed by a live staff membership. A manager's site assignments can be revoked. Revoked staff have no business access.
+- **Custom staff role (GYM-81):** an organization-defined role that stores explicit catalogue permission keys. Exactly one role governs a staff membership and site assignments stay separate; `owner` and `platform_admin` are not selectable roles and staff/role administration is never grantable. Enforcement is deny-by-default and **disabled until an environment explicitly activates it**, so custom staff have no business access today. Only `members.read` has a route binding (the GYM-81 canary); every other route is downstream work. See [the foundation record](docs/architecture/gym-81-rbac-foundation.md).
 - **Member:** product term for a gym customer; current SQL names the record `app.customers`. A customer need not have a Supabase Auth identity.
 - **Staff membership:** access relationship between an Auth user and an organization. **Customer membership:** commercial relationship between a customer and a plan. These are different concepts.
 - **Membership plan:** organization-scoped offer. Customers and customer memberships have site scope; a customer membership references a customer at that site and a plan in the same organization.
@@ -22,6 +23,7 @@ For local development, web and API use shared Supabase DEV Auth/database; Postgr
 |---|---|---|
 | Active owner | Read/create/update in own organization | Read/create/update in own organization |
 | Active manager | Read/create/update at unrevoked assigned sites | Read in own organization; no writes |
+| Custom-role staff (GYM-81 foundation, not activated) | Denied; per-route enforcement is GYM-90–92 | Denied; plan writes stay Owner-only and are never grantable |
 | Revoked staff or missing identity | No business access | No business access |
 | Unrelated tenant | No business access | No business access |
 | Platform admin without staff membership | No implicit customer-business access | No implicit customer-business access |
@@ -29,7 +31,7 @@ For local development, web and API use shared Supabase DEV Auth/database; Postgr
 
 No physical deletion grant is implied. This table describes customer-business policies; it does not grant platform provisioning, invitation acceptance or context site enumeration. API operations must resolve live relationships, and RLS/constraints defend row access and integrity. A client selection is a requested target, never evidence of entitlement.
 
-`GET /v1/me/context` is the current API route. An authenticated person without staff access can receive an empty organization list; missing/invalid identity gets `401`. An active Manager without assigned operational sites can still enter the
+`GET /v1/me/context` is the current API route. An authenticated person without staff access can receive an empty organization list; missing/invalid identity gets `401`. An organization whose membership is governed by a custom role is reported additively as `role: "custom"` with a `customRole` block (id, name, granted keys) — never coerced to `manager` — and is only surfaced while custom-role enforcement is activated. An active Manager without assigned operational sites can still enter the
 organization workspace; site-scoped features show a genuine no-site state.
 `/no-sites` is an optional validated recovery journey, not a whole-workspace
 access denial. Suspended Managers can receive an empty operational site list

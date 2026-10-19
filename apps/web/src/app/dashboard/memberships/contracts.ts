@@ -114,7 +114,7 @@ export function canManageMembershipSite(organization: MeContextOrganization, sit
 }
 
 export function canDisplayMembershipSite(organization: MeContextOrganization, siteId: string): boolean {
-  return (organization.status === "suspended" && organization.role === "manager") ||
+  return (organization.status === "suspended" && organization.role !== "owner") ||
     organization.sites.some((site) => site.id.toLowerCase() === siteId.toLowerCase());
 }
 

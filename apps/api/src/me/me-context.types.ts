@@ -6,7 +6,14 @@
  * server-side from staff_memberships + site_assignments.
  */
 
-export type StaffRole = 'owner' | 'manager';
+/**
+ * `'owner'` and `'manager'` are the legacy staff roles and keep their exact
+ * meaning. `'custom'` is an organisation-defined role; it is additive and never
+ * reported as `'manager'`. A custom role's `customRole` block carries its id,
+ * label and granted catalogue keys so a client can render it truthfully without
+ * treating it as a legacy role.
+ */
+export type StaffRole = 'owner' | 'manager' | 'custom';
 export type OrganizationStatus = 'provisioning' | 'active' | 'suspended';
 
 /**
@@ -26,12 +33,26 @@ export type ContextSite = {
   timezone: string;
 };
 
+/**
+ * Additive custom-role identity. `permissions` is a render hint only: it is a
+ * snapshot of the role's granted catalogue keys and MUST NOT be used as an
+ * authorization decision — every operation still resolves access live on the
+ * server. Present only when `role === 'custom'`.
+ */
+export type ContextCustomRole = {
+  id: string;
+  name: string;
+  permissions: string[];
+};
+
 export type ContextOrganization = {
   id: string;
   name: string;
   role: StaffRole;
   status: OrganizationStatus;
   sites: ContextSite[];
+  /** Present only when `role === 'custom'`. */
+  customRole?: ContextCustomRole;
 };
 
 export type MeContextResponse = {

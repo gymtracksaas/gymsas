@@ -183,15 +183,24 @@ beforeAll(async () => {
     'memberships', (SELECT jsonb_agg(m ORDER BY id) FROM app.staff_memberships m),
     'assignments', (SELECT jsonb_agg(a ORDER BY id) FROM app.site_assignments a)) AS rows`;
   // The reconciliation migration adds organizations.status and backfills
-  // pre-existing rows to active; every other row value must survive unchanged.
-  const withoutStatus = (rows: { organizations: Record<string, unknown>[] }) => {
+  // pre-existing rows to active; the GYM-81 expand migration adds the nullable
+  // staff_memberships.custom_role_id column. Existing rows carry NULL there, and
+  // every other row value must survive unchanged.
+  const withoutAdditiveColumns = (rows: {
+    organizations: Record<string, unknown>[];
+    memberships: Record<string, unknown>[];
+  }) => {
     const clone = JSON.parse(JSON.stringify(rows)) as {
       organizations: Record<string, unknown>[];
+      memberships: Record<string, unknown>[];
     };
     for (const organization of clone.organizations) delete organization['status'];
+    for (const membership of clone.memberships) delete membership['custom_role_id'];
     return clone;
   };
-  expect(withoutStatus(afterRows[0]?.rows)).toEqual(withoutStatus(beforeRows[0]?.rows));
+  expect(withoutAdditiveColumns(afterRows[0]?.rows)).toEqual(
+    withoutAdditiveColumns(beforeRows[0]?.rows),
+  );
   const statuses = await admin`SELECT status FROM app.organizations ORDER BY id`;
   expect(statuses.map((row) => row['status'])).toEqual(['active', 'active']);
   const [created] = await admin`INSERT INTO app.organizations (name, slug)
