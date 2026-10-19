@@ -4,11 +4,13 @@ import assert from "node:assert/strict";
 import {
   canDeactivateStaff,
   deactivateStaffResponseValidator,
+  staffAccountRoleLabel,
   staffDetailHref,
   staffFailureMessage,
   staffListHref,
   staffMemberResponseValidator,
   staffPageResponseValidator,
+  staffRoleDetailLabel,
   staffStateLabel,
   validateStaffMember,
   validateStaffPage,
@@ -80,6 +82,20 @@ test("staff validators reject malformed state, ids, and envelopes", () => {
   assert.throws(() => validateStaffPage({ items: [], limit: 25, offset: 0, hasMore: "no" }));
 });
 
+test("a custom-role staff member is accepted as null and never presented as a Manager", () => {
+  // GYM-81 leaves role null for a custom-role membership; it must not be
+  // rejected as malformed, and must not be labelled a Manager.
+  const custom = { ...STAFF, role: null };
+  assert.equal(validateStaffMember(custom).role, null);
+  assert.equal(staffAccountRoleLabel(custom), "Custom role account");
+  assert.equal(staffRoleDetailLabel(custom), "Custom role");
+  assert.notEqual(staffAccountRoleLabel(custom), "Manager account");
+  // The legacy labels are unchanged.
+  assert.equal(staffAccountRoleLabel(STAFF), "Manager account");
+  assert.equal(staffAccountRoleLabel({ ...STAFF, role: "owner" }), "Owner account");
+  assert.equal(staffRoleDetailLabel({ ...STAFF, role: "owner" }), "Owner (protected)");
+});
+
 test("deactivation outcome must be the deactivated account in the expected organization", () => {
   const validate = deactivateStaffResponseValidator(ORG, STAFF.id);
   assert.deepEqual(validate({ staff: DEACTIVATED, changed: true }), { staff: DEACTIVATED, changed: true });
@@ -95,6 +111,8 @@ test("only an Owner can be offered the Deactivate control, and only while active
   const activeOwner = { id: ORG, name: "Gym", role: "owner", status: "active", sites: [] };
   const activeManager = { ...activeOwner, role: "manager" };
   assert.equal(canDeactivateStaff(activeOwner, STAFF), true);
+  // A custom-role staff member is ordinary deactivatable staff (GYM-81).
+  assert.equal(canDeactivateStaff(activeOwner, { ...STAFF, role: null }), true);
   // Self / sole protected Owner, a Manager viewer, a deactivated account, and an
   // inactive organization must never expose the destructive control.
   assert.equal(canDeactivateStaff(activeOwner, { ...STAFF, role: "owner" }), false);

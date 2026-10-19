@@ -78,25 +78,33 @@ export function linkAction(
   return { href, label, emphasis };
 }
 
-export function staffRoleLabel(role: StaffRole): string {
-  return role === "owner" ? "Owner" : "Manager";
+/**
+ * The role's visible label. `customRoleName` is the organization-defined role
+ * name; without it a custom role reads as "Custom role" and never as "Manager".
+ */
+export function staffRoleLabel(role: StaffRole, customRoleName?: string): string {
+  if (role === "owner") return "Owner";
+  if (role === "manager") return "Manager";
+  return customRoleName ?? "Custom role";
 }
 
 /**
  * What the role can actually do, stated from observed behaviour: an Owner acts
- * across the organization, a Manager only in the sites assigned to them. No
+ * across the organization, every other role only in the sites assigned to it. No
  * permission is widened or implied beyond that.
  */
 export function staffRoleScope(role: StaffRole): string {
   return role === "owner"
     ? "Organization-wide: you can act in every site of this organization."
-    : "Site-scoped: you can act only in the sites assigned to you.";
+    : role === "manager"
+      ? "Site-scoped: you can act only in the sites assigned to you."
+      : "Site-scoped: your actions follow the permissions an Owner granted this role, within the sites assigned to you.";
 }
 
-export function staffRoleStatus(role: StaffRole): StatusCopy {
+export function staffRoleStatus(role: StaffRole, customRoleName?: string): StatusCopy {
   return {
     tone: role === "owner" ? "info" : "neutral",
-    label: staffRoleLabel(role),
+    label: staffRoleLabel(role, customRoleName),
     description: staffRoleScope(role),
   };
 }

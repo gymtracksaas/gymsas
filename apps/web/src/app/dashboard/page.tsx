@@ -7,7 +7,7 @@ import { AppScreen } from "@/components/app-screen";
 import { StateCardView } from "@/components/state-card";
 import { SectionNote, StatusPill } from "@/components/status";
 import { getMeContext } from "@/lib/api/me-context";
-import { APP_EYEBROW, serviceProblemState } from "@/lib/ui/presentation";
+import { APP_EYEBROW, staffRoleLabel, serviceProblemState } from "@/lib/ui/presentation";
 import { DASHBOARD_EYEBROW, dashboardViewFor } from "@/lib/ui/staff-shell";
 import { resolveStaffOrganization } from "@/lib/ui/staff-workspace-routing";
 
@@ -32,10 +32,6 @@ export const dynamic = "force-dynamic";
 
 interface DashboardSearchParams {
   organization?: string | string[];
-}
-
-function roleLabel(role: "owner" | "manager"): string {
-  return role === "owner" ? "Owner" : "Manager";
 }
 
 export default async function DashboardPage({
@@ -208,7 +204,7 @@ export default async function DashboardPage({
               {view.signedInEmail ?? "This Gymtrack account"}
             </Row>
             <Row label="Role">
-              {roleLabel(organization.role)} — {view.role.description}
+              {staffRoleLabel(organization.role, organization.customRole?.name)} — {view.role.description}
             </Row>
             <Row label="Lifecycle">
               {view.lifecycle.label} — {view.lifecycle.description}

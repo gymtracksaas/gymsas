@@ -48,7 +48,7 @@ export { buildApiHeaders };
 
 export const ME_CONTEXT_PATH = "/v1/me/context";
 
-export type StaffRole = "owner" | "manager";
+export type StaffRole = "owner" | "manager" | "custom";
 export type OrganizationStatus = "provisioning" | "active" | "suspended";
 
 export interface MeContextSite {
@@ -58,12 +58,29 @@ export interface MeContextSite {
   timezone: string;
 }
 
+/**
+ * Additive custom-role detail for a `role: "custom"` organization. `permissions`
+ * is a render hint only — a snapshot of the role's granted catalogue keys. It is
+ * never an authorization decision: every operation still resolves access on the
+ * server, and this value must not be used to gate a request.
+ */
+export interface MeContextCustomRole {
+  id: string;
+  name: string;
+  permissions: string[];
+}
+
 export interface MeContextOrganization {
   id: string;
   name: string;
   role: StaffRole;
   status: OrganizationStatus;
   sites: MeContextSite[];
+  /**
+   * Present exactly when `role === "custom"`. A custom role is never reported as
+   * `"manager"`; its label comes from here.
+   */
+  customRole?: MeContextCustomRole;
 }
 
 export interface MeContextUser {
@@ -139,7 +156,36 @@ function normalizeRole(value: unknown): StaffRole | null {
   const lowered = value.toLowerCase();
   if (lowered === "owner") return "owner";
   if (lowered === "manager") return "manager";
+  // An organization-defined custom role: a distinct, additive value. It is never
+  // folded into "manager".
+  if (lowered === "custom") return "custom";
   return null;
+}
+
+/**
+ * A custom role must carry a well-formed id, a non-empty label and a duplicate-
+ * free permission list. Anything malformed invalidates the whole payload rather
+ * than silently dropping the role detail, matching `platformAdmin` handling: a
+ * partial custom-role fact would be an authorization conclusion invented by the
+ * web layer.
+ */
+function normalizeCustomRole(value: unknown): MeContextCustomRole | null {
+  const record = asRecord(value);
+  if (!record) return null;
+  const id = asString(record.id);
+  const name = asNonBlankText(record.name);
+  if (!id || !UUID_PATTERN.test(id) || !name || !Array.isArray(record.permissions)) {
+    return null;
+  }
+  const permissions: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of record.permissions) {
+    const key = asString(raw);
+    if (!key || seen.has(key)) return null;
+    seen.add(key);
+    permissions.push(key);
+  }
+  return { id, name, permissions };
 }
 
 function normalizeOrganizationStatus(value: unknown): OrganizationStatus | null {
@@ -193,12 +239,19 @@ function normalizeOrganization(value: unknown): MeContextOrganization | null {
     siteIds.add(site.id);
     sites.push(site);
   }
+  // A custom role must carry its role detail; a legacy role must not. A missing
+  // or stray `customRole` is malformed rather than something to ignore: either
+  // way we would be inventing a role fact the API did not state.
+  const customRole = normalizeCustomRole(record.customRole);
+  if (role === "custom" && customRole === null) return null;
+  if (role !== "custom" && record.customRole !== undefined) return null;
   return {
     id,
     name,
     role,
     status,
     sites,
+    ...(customRole ? { customRole } : {}),
   };
 }
 

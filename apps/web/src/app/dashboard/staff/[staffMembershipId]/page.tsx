@@ -4,7 +4,7 @@ import { requestCustomerApi } from "@/lib/api/customer-api";
 import { StaffFailure, StaffShell } from "../_components/staff-state";
 import { DeactivateStaffForm } from "../_components/deactivate-staff";
 import { deactivateStaffAction } from "../actions";
-import { canDeactivateStaff, staffMemberResponseValidator, staffStateLabel, validUuid, type StaffMember } from "../contracts";
+import { canDeactivateStaff, staffAccountRoleLabel, staffMemberResponseValidator, staffRoleDetailLabel, staffStateLabel, validUuid, type StaffMember } from "../contracts";
 import { selectedStaffOrganization } from "../workspace";
 
 export const dynamic = "force-dynamic";
@@ -34,14 +34,14 @@ export default async function StaffDetailPage({ params, searchParams }: {
   const deactivated = staff.status === "deactivated";
 
   return (
-    <StaffShell organizationId={result.organizationId} title={staff.role === "owner" ? "Owner account" : "Manager account"}>
+    <StaffShell organizationId={result.organizationId} title={staffAccountRoleLabel(staff)}>
       <div className="max-w-3xl rounded-2xl border border-slate-800 bg-slate-900 p-5 sm:p-7">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-slate-300">Staff details</p>
           <span className="rounded-full border border-slate-700 px-3 py-1 text-sm">{staffStateLabel(staff)}</span>
         </div>
         <dl className="mt-5 grid gap-4 sm:grid-cols-2">
-          <Detail label="Role" value={staff.role === "owner" ? "Owner (protected)" : "Manager"} />
+          <Detail label="Role" value={staffRoleDetailLabel(staff)} />
           <Detail label="Access" value={deactivated ? "Revoked" : "Active"} />
           <Detail label="Auth account" value={staff.authUserId} />
           <Detail label="Staff membership" value={staff.id} />

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { canDisplayMembershipSite, membershipMutationMatches, membershipPlanOptions, membershipRelationsMatch, validateMembership, validateMembershipPage, validatePlan, validMembershipDate } from "./contracts.ts";
+import { canDisplayMembershipSite, canManageMembershipSite, membershipMutationMatches, membershipPlanOptions, membershipRelationsMatch, validateMembership, validateMembershipPage, validatePlan, validMembershipDate } from "./contracts.ts";
 import { membershipFilters, workspaceHref } from "./navigation.ts";
 
 const createAction = readFileSync(new URL("./actions.ts", import.meta.url), "utf8");
@@ -77,6 +77,31 @@ test("historical suspended Manager memberships remain visible while active scope
   const manager = { role: "manager", status: "suspended", sites: [] };
   assert.equal(canDisplayMembershipSite(manager, membership.siteId), true);
   assert.equal(canDisplayMembershipSite({ ...manager, status: "active" }, membership.siteId), false);
+});
+
+test("custom-role read-only context is enforced on the membership create and edit surfaces", () => {
+  // The list/detail links are gated by canManageMembershipSite (asserted above);
+  // these pages are reachable by direct URL, so they must refuse too.
+  const create = readFileSync(new URL("./new/page.tsx", import.meta.url), "utf8");
+  const edit = readFileSync(new URL("./[membershipId]/edit/page.tsx", import.meta.url), "utf8");
+  const detail = readFileSync(new URL("./[membershipId]/page.tsx", import.meta.url), "utf8");
+  assert.match(create, /contextOrganization\?\.role === "custom"[\s\S]*does not include membership creation/);
+  assert.match(edit, /!canManageMembershipSite\(membershipResult\.organization/);
+  assert.match(detail, /canManageMembershipSite\(membershipResult\.organization/);
+});
+
+test("a custom role is not offered membership write affordances", () => {
+  // Membership writes are API-enforced for legacy Owner/Manager only; a custom
+  // role's write routes declare no action permission yet (GYM-92), so the UI
+  // must not offer create/edit even at an assigned site.
+  const owner = { id: ORG, name: "Gym", role: "owner", status: "active", sites: [{ id: membership.siteId, name: "S", timezone: "Africa/Casablanca" }] };
+  assert.equal(canManageMembershipSite(owner, membership.siteId), true);
+  assert.equal(canManageMembershipSite({ ...owner, role: "manager" }, membership.siteId), true);
+  assert.equal(canManageMembershipSite({ ...owner, role: "custom" }, membership.siteId), false);
+  // Inactive-organization restrictions still apply unchanged.
+  assert.equal(canManageMembershipSite({ ...owner, role: "custom", status: "suspended" }, membership.siteId), false);
+  assert.equal(canManageMembershipSite({ ...owner, status: "suspended" }, membership.siteId), false);
+  assert.equal(canManageMembershipSite(owner, "00000000-0000-4000-8000-000000000009"), false);
 });
 
 test("membership detail rejects unrelated Member or Plan responses", () => {

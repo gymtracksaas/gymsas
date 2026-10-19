@@ -9,6 +9,15 @@
   controllers, services, Drizzle schema and RLS SQL at the baseline SHA; findings classified
   CRITICAL / IMPORTANT / MINOR; unconfirmed items labelled hypotheses.
 
+> **19 Oct 2026 — implementation status.** The section 7 **expand** phase is now implemented for
+> the catalogue and membership model by GYM-81; see
+> [GYM-81 RBAC foundation](gym-81-rbac-foundation.md), which is the current statement of what
+> exists. Two corrections to the text below: the NULL-safe deactivation predicate from section 8
+> landed with GYM-81's expand migration (not at the contract phase), and `app.custom_roles` is
+> named `app.staff_roles` with grants in `app.staff_role_permissions`. Sections 2–6 and 9–11
+> remain the reviewed design; the migrate/contract phases and every per-domain route binding
+> (GYM-90–93) are still outstanding.
+
 ## 1. Adversarial findings (verified at 16bc1f9)
 
 - **CRITICAL — route count is not permission count.** The prior round counted "18 operations

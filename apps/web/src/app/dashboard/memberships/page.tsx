@@ -36,10 +36,12 @@ export default async function MembershipsPage({ searchParams }: { searchParams: 
   });
   if (!result.ok) return <MembershipFailure failure={result.failure} />;
   const { organization, data } = result;
-  if (organization.role === "manager" && data.items.some((item) => !canDisplayMembershipSite(organization, item.siteId))) {
+  if (organization.role !== "owner" && data.items.some((item) => !canDisplayMembershipSite(organization, item.siteId))) {
     return <MembershipFailure failure="contract-error" />;
   }
-  const canWrite = organization.status === "active" && organization.sites.length > 0;
+  // A custom role's Membership writes are not wired yet (GYM-92), so the API
+  // denies them; do not offer the control.
+  const canWrite = organization.status === "active" && organization.role !== "custom" && organization.sites.length > 0;
   return <MembershipShell organizationId={organizationId} title="Memberships">
     <div className="flex flex-wrap items-start justify-between gap-4">
       <p className="max-w-2xl text-sm leading-relaxed text-slate-300">Find a member and review their memberships, plans and dates.</p>

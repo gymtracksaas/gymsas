@@ -17,6 +17,18 @@ test("active Owners with sites get scoped writes and Plan management", () => {
   assert.deepEqual(result.readContextSites, []);
 });
 
+test("a custom role receives no site-scoped or Plan write affordances", () => {
+  // The API denies Member/Membership writes for a custom role (its routes declare
+  // no action permission yet), and plan writes stay Owner-only. Legacy staff are
+  // unchanged.
+  const custom = staffWorkspaceStateFor(organization("custom", "active", [site("s1")]));
+  assert.equal(custom.mayOfferSiteScopedWrites, false);
+  assert.equal(custom.mayOfferPlanWrites, false);
+  assert.equal(custom.operationalSiteChoices.length, 1);
+  assert.equal(staffWorkspaceStateFor(organization("manager", "active", [site("s1")])).mayOfferSiteScopedWrites, true);
+  assert.equal(staffWorkspaceStateFor(organization("owner", "active", [site("s1")])).mayOfferSiteScopedWrites, true);
+});
+
 test("active Owners without sites need setup, not a blocked workspace", () => {
   const result = staffWorkspaceStateFor(organization("owner", "active"));
   assert.equal(result.mode, "site-setup");

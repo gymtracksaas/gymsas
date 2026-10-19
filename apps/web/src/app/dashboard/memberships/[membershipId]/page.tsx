@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ActionLink } from "@/components/actions";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { MembershipFailure, MembershipShell } from "../_components/membership-state";
-import { membershipRelationsMatch, validateMember, validatePlan, validUuid } from "../contracts";
+import { canManageMembershipSite, membershipRelationsMatch, validateMember, validatePlan, validUuid } from "../contracts";
 import { validateMembershipRead } from "../validity";
 import { MembershipValidityView } from "../_components/membership-validity";
 import { selectedOrganization } from "../workspace";
@@ -30,7 +30,7 @@ export default async function MembershipDetailPage({ params, searchParams }: { p
   if (!planResult.ok) return <MembershipFailure failure={planResult.failure} />;
   if (!membershipRelationsMatch(membership, memberResult.data, planResult.data, membershipResult.organizationId)) return <MembershipFailure failure="contract-error" />;
   const site = membershipResult.organization.sites.find((item) => item.id.toLowerCase() === membership.siteId.toLowerCase());
-  const canWrite = membershipResult.organization.status === "active" && Boolean(site);
+  const canWrite = canManageMembershipSite(membershipResult.organization, membership.siteId);
   return <MembershipShell organizationId={membershipResult.organizationId} title="Membership details">
     {membershipResult.organization.status !== "active" ? <p className="rounded-lg border border-amber-800 bg-amber-950/40 p-4 text-sm text-amber-100">This organization is read-only. Historical memberships remain visible where your access permits.</p> : null}
     <section className="rounded-2xl border border-slate-800 bg-slate-900 p-5 sm:p-7"><dl className="grid gap-5 sm:grid-cols-2">
