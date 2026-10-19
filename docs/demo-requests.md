@@ -200,6 +200,9 @@ dependency remains.
 
 No shared DEV SQL application, no hosted browser → API → PostgreSQL receipt,
 and no exact-head CircleCI/Vercel result were readable from this environment.
-The last reviewed code head was `34ad07a`; the only later change is this
-documentation. Hosted acceptance and the shared DEV migration receipt remain
+Since the earlier GYM-76 review head (`34ad07a`) the branch merged `develop`
+`a725a75` (GYM-81 RBAC), renamed the unapplied demo migration to
+`20261019130000`, regenerated the combined catalog and added the browser
+submission deadline; all of that is code/SQL/test reviewed independently at the
+current head. Hosted acceptance and the shared DEV migration receipt remain
 outstanding; see the MR for the exact blockers.
