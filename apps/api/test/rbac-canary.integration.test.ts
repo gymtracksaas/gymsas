@@ -209,6 +209,27 @@ describe('GYM-81 custom-role Member-read canary', () => {
     expect(zero.body.items).toEqual([]);
   });
 
+  it('denies a custom member whose site assignment has been revoked', async () => {
+    await api(app, 'customTarget').get('/members').expect(200);
+    await admin`UPDATE app.site_assignments SET revoked_at = now() WHERE id = ${id(111)}`;
+    // No assigned sites remain: the explicit site boundary denies, and a
+    // site-unfiltered read degrades to an empty page rather than a broad read.
+    await api(app, 'customTarget')
+      .get(`/members?siteId=${atlasOne}`)
+      .expect(403)
+      .expect(forbiddenBody);
+    const empty = await api(app, 'customTarget').get('/members').expect(200);
+    expect(empty.body.items).toEqual([]);
+    // The database RLS predicate agrees: the revoked assignment admits no rows.
+    const visible = await database.withIdentity(customTarget, (tx) =>
+      tx.execute(sql`SELECT id FROM app.customers`),
+    );
+    expect(visible).toHaveLength(0);
+    // Restore for the later revocation-isolation assertion.
+    await admin`UPDATE app.site_assignments SET revoked_at = NULL WHERE id = ${id(111)}`;
+    await api(app, 'customTarget').get('/members').expect(200);
+  });
+
   it('denies custom staff on every unmigrated sibling route', async () => {
     // These routes declare no action permission, so a custom role can never
     // reach them until their own domain ticket wires and tests one.
