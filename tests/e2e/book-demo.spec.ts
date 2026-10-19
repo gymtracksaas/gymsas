@@ -319,6 +319,53 @@ test("the form blocks an over-bound raw phone before submitting", async ({ page 
   expect(intercepted).toBe(0);
 });
 
+test("a stalled submission times out, keeps the key and retries cleanly", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.goto("/book-demo");
+  const keys: (string | undefined)[] = [];
+  let calls = 0;
+  await page.route("**/book-demo/submit", async (route) => {
+    calls += 1;
+    keys.push(route.request().headers()["idempotency-key"]);
+    if (calls === 1) {
+      // Never settle the first response: the request/body read stalls until the
+      // browser deadline aborts it.
+      await new Promise(() => {});
+      return;
+    }
+    await route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({ status: "pending" }),
+    });
+  });
+
+  await fillValid(page);
+  await page.getByRole("button", { name: "Envoyer ma demande" }).click();
+  await expect(
+    page.getByRole("button", { name: "Envoi en cours…" }),
+  ).toBeDisabled();
+
+  await page.clock.fastForward(20_000);
+
+  await expect(page.locator("p[role='alert']")).toContainText("pas pu confirmer");
+  await expect(
+    page.getByRole("button", { name: "Envoyer ma demande" }),
+  ).toBeEnabled();
+  await expect(
+    page.getByRole("heading", { name: "Nous avons bien reçu votre demande" }),
+  ).toHaveCount(0);
+
+  // Retry uses the same technical key because the payload did not change.
+  await page.getByRole("button", { name: "Envoyer ma demande" }).click();
+  await expect(page.getByRole("status")).toContainText("Demande envoyée");
+  expect(keys).toHaveLength(2);
+  expect(keys[0]).toBeTruthy();
+  expect(keys[0]).toBe(keys[1]);
+});
+
 test("the legacy invited-account signup page states that public signup is closed", async ({
   page,
 }) => {

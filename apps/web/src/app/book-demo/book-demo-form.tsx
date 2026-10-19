@@ -6,6 +6,7 @@ import {
   createIdempotencyKey,
   payloadFingerprint,
 } from "@/lib/demo-requests/idempotency.ts";
+import { createSubmissionDeadline } from "@/lib/demo-requests/deadline.ts";
 import {
   normalizeDemoValues,
   validateDemoValues,
@@ -88,6 +89,7 @@ export default function BookDemoForm() {
   const [values, setValues] = useState<DemoRequestValues>(EMPTY);
   const [state, setState] = useState<FormState>({ kind: "idle" });
   const attempt = useRef<{ key: string; fingerprint: string } | null>(null);
+  const attemptSequence = useRef(0);
   const successHeading = useRef<HTMLHeadingElement>(null);
 
   const pending = state.kind === "submitting";
@@ -135,9 +137,13 @@ export default function BookDemoForm() {
     }
 
     const normalized = normalizeDemoValues(values);
+    const sequence = attemptSequence.current + 1;
+    attemptSequence.current = sequence;
     setState({ kind: "submitting" });
 
+    const deadline = createSubmissionDeadline();
     let response: Response;
+    let body: Record<string, unknown> | null;
     try {
       response = await fetch("/book-demo/submit", {
         method: "POST",
@@ -147,13 +153,26 @@ export default function BookDemoForm() {
         },
         body: JSON.stringify(normalized),
         cache: "no-store",
+        signal: deadline.signal,
       });
+      // The same signal aborts a stalled response body read.
+      body = await readBody(response);
     } catch {
-      setState({ kind: "problem", message: serviceFailureMessage() });
+      // A network failure, an aborted body read or the deadline expiring all
+      // collapse to the neutral "could not confirm" outcome; the idempotency
+      // key is preserved so a retry is not a duplicate.
+      if (attemptSequence.current === sequence) {
+        setState({ kind: "problem", message: serviceFailureMessage() });
+      }
       return;
+    } finally {
+      deadline.dispose();
     }
 
-    const body = await readBody(response);
+    // A superseded attempt (for example after "send another request" or a
+    // restart) must never overwrite the current screen.
+    if (attemptSequence.current !== sequence) return;
+
     if (response.ok && body?.status === "pending" && body.code === undefined) {
       attempt.current = null;
       setState({ kind: "success" });
@@ -202,6 +221,7 @@ export default function BookDemoForm() {
   }
 
   function restart() {
+    attemptSequence.current += 1;
     attempt.current = null;
     setValues(EMPTY);
     setState({ kind: "idle" });

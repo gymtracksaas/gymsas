@@ -1,12 +1,13 @@
 # Public Book a Demo requests (GYM-76)
 
 Status: **implemented on branch `feat/76-book_a_demo`; draft MR !89, not merged
-and not hosted-verified.** Final reviewed head
-`34ad07a35ad34328c81b115c325acc6aaa6d3044`; five independent review rounds
-closed every finding (round 5 returned READY with no findings). The SQL candidate
+and not hosted-verified.** Integrated `develop` at
+`a725a75a8198daecb2d7f82febbb71638948ceac` (GYM-81 / MR !88) via a normal merge;
+the demo migration was renamed from the colliding `20261019120000` to
+`20261019130000`, strictly after develop's RBAC migration. The SQL candidate
 below is registered but **not applied** to shared DEV (no authorized
-operator/credential/slot was available in this run). Treat every code, SQL and
-test statement as source/local evidence unless a hosted receipt is attached later.
+operator/credential/slot is available). Treat every code, SQL and test statement
+as source/local evidence unless a hosted receipt is attached later.
 
 The HTTP contract is [demo-requests-api.yaml](demo-requests-api.yaml). Product
 vocabulary is in [CONTEXT.md](../CONTEXT.md).
@@ -55,8 +56,11 @@ left unchanged so its delivery status is not rewritten.
 
 Forward SQL: `supabase/migrations/20261019130000_demo_requests.sql`, registered
 in `manifest.json` with a reviewed `scripts/db/catalogs/20261019130000.json`
-(generated from the complete ordered schema: existing migrations → GYM-81 RBAC →
-demo requests, not from a pre-RBAC snapshot).
+generated from the complete ordered schema: existing migrations → GYM-81 RBAC
+(`20261019120000_rbac_foundation.sql`) → demo requests. It was not copied from a
+pre-RBAC snapshot or manually combined. The RBAC migration, its checksum and its
+`scripts/db/catalogs/20261019120000.json` are preserved byte-for-byte; only the
+unapplied demo migration was renamed off the colliding `20261019120000` version.
 
 `private.demo_requests` (FORCE RLS, owner `postgres`) stores the four normalized
 fields, server-owned `id`/`status='pending'`/`decision_version=0`/timestamps, an
@@ -120,6 +124,13 @@ from `withIdentity`/`withIdentityWrite`; no protected business query may use it.
   request was not recorded. The browser keeps the same key so a safe retry is
   neutral, and a 2xx without the documented `pending` receipt is also treated
   as unconfirmed rather than success. `Retry-After` accompanies 429.
+- Browser deadline: the form wraps the relay `fetch` and the response body read
+  in one named 15 s deadline (`SUBMISSION_DEADLINE_MS`), which leaves the 10 s
+  upstream API transport room to complete normally. Aborting cancels a stalled
+  request or body read, clears the timer, re-enables the form and shows the same
+  neutral message; it never shows success, never resubmits automatically, and
+  preserves the idempotency key for the unchanged payload. A late completion
+  from a superseded attempt cannot overwrite the current screen.
 
 ## Signup and invitation boundary
 
@@ -152,22 +163,28 @@ dependency remains.
   `test/demo-requests.e2e-spec.ts` (validation, unknown-field rejection,
   formatted and raw-bounded phone, idempotency, retry, pre-parse 8 KiB and
   chunked-rejection guard, 413/429/409/503 mapping, no public read, no identity
-  required or trusted). `pnpm check` is exit 0: web 613, API unit 381, API HTTP
-  48, delivery 126 pass + 5 environment-skipped.
+  required or trusted). `pnpm check` is exit 0 on the merged tree: web 626, API
+  unit 400, API HTTP 48, delivery 126 pass + 5 environment-skipped.
 - Real PostgreSQL (disposable, loopback only, PostgreSQL 17.11):
-  `pnpm test:database` is 12 files / **189 passed**, including
-  `test/demo-requests.integration.test.ts` (11 tests): one pending row with zero
-  Auth/organization/staff side effects, replay, changed-body conflict, approved
-  D4 duplicates, per-address and global quotas, concurrent same-key
+  `pnpm test:database` is 13 files / **208 passed** after the RBAC merge,
+  including `test/demo-requests.integration.test.ts` (11 tests): one pending row
+  with zero Auth/organization/staff side effects, replay, changed-body conflict,
+  approved D4 duplicates, per-address and global quotas, concurrent same-key
   serialization, quota cleanup and direct-runtime denial (PII read, update,
   delete, status injection, no `anon`/`authenticated`/`service_role` grants).
-- Web: Node tests for validation, idempotency, viewer address resolution, relay
-  mapping/transport and the structural GYM-76 guards. Playwright
-  `tests/e2e/book-demo.spec.ts`: **22 passed** across desktop + Pixel 7,
-  including empty-input focus, exact four-field payload, rate-limit and 503
+  `node scripts/db/check-history.mjs develop main` exits 0.
+- Web: Node tests for validation, idempotency, the submission deadline, viewer
+  address resolution, relay mapping/transport and the structural GYM-76 guards.
+  Playwright `tests/e2e/book-demo.spec.ts`: **24 passed** across desktop + Pixel
+  7, including empty-input focus, exact four-field payload, rate-limit and 503
   retries reusing the same key, a malformed 2xx that is not shown as success,
-  oversized-body and over-bound-phone rejections at the relay and in the form,
-  and the invite-only `/signup` notice.
+  oversized-body and over-bound-phone rejections, a stalled submission that hits
+  the browser deadline and retries with the same key, and the invite-only
+  `/signup` notice.
+- The merge preserves GYM-81’s RBAC schema, authorization, UI restrictions,
+  tests and default-disabled rollout; its migration, checksum and catalog are
+  byte-for-byte unchanged. RBAC/GYM-85 regression tests run in `pnpm check` and
+  `pnpm test:database` alongside the demo suites.
 - Independent final-SHA reviews were obtained from different provider agents.
   Round 1 findings were fixed (pre-parse/actual-byte body bound with chunked and
   compressed rejection, no false success on a malformed 2xx, separate raw phone
