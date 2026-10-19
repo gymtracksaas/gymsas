@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { requestCustomerApi } from "@/lib/api/customer-api";
-import { canManageMemberSite, memberDetailHref, memberResponseValidator, type Member } from "./contracts";
+import { canCreateMemberAtSite, canEditMemberSite, memberDetailHref, memberResponseValidator, type Member } from "./contracts";
 
 export interface MemberFormState {
   message: string | null;
@@ -54,7 +54,11 @@ export async function createMemberAction(_state: MemberFormState, data: FormData
     method: "POST",
     body: { siteId, ...payload },
     validateResponse: memberResponseValidator(organizationId, undefined, siteId),
-    authorizeOrganization: (organization) => canManageMemberSite(organization, siteId),
+    // Fresh-context pre-check only: the API enforces the live members.create
+    // grant, site assignment and lifecycle on dispatch. A 403 after this check
+    // (e.g. a permission revoked after the context snapshot) surfaces through
+    // failureMessage below and recovers on reload, never as a silent success.
+    authorizeOrganization: (organization) => canCreateMemberAtSite(organization, siteId),
   });
   if (!result.ok) return { ...EMPTY_STATE, message: failureMessage(result.failure) };
 
@@ -75,7 +79,9 @@ export async function updateMemberAction(_state: MemberFormState, data: FormData
     validateResponse: memberResponseValidator(organizationId, memberId),
   });
   if (!current.ok) return { ...EMPTY_STATE, message: failureMessage(current.failure) };
-  if (!canManageMemberSite(current.organization, current.data.siteId)) {
+  // Re-read before writing so a permission revoked after the form loaded is
+  // caught here with a truthful message instead of a stale optimistic update.
+  if (!canEditMemberSite(current.organization, current.data.siteId)) {
     return { ...EMPTY_STATE, message: "You cannot edit members at this site." };
   }
 
@@ -85,7 +91,7 @@ export async function updateMemberAction(_state: MemberFormState, data: FormData
     method: "PATCH",
     body: payload,
     validateResponse: memberResponseValidator(current.organizationId, memberId),
-    authorizeOrganization: (organization) => canManageMemberSite(organization, current.data.siteId),
+    authorizeOrganization: (organization) => canEditMemberSite(organization, current.data.siteId),
   });
   if (!updated.ok) return { ...EMPTY_STATE, message: failureMessage(updated.failure) };
 

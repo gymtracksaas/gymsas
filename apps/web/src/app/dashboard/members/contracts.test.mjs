@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import {
-  canManageMemberSite,
+  canCreateMember,
+  canCreateMemberAtSite,
+  canEditMemberSite,
+  customGrantedPermissions,
   memberDetailHref,
   memberPageResponseValidator,
   memberResponseValidator,
@@ -75,26 +78,55 @@ test("member validators reject malformed ids, statuses, contacts, and page envel
 test("context-assigned sites in active organizations can mutate members", () => {
   const activeOwner = { id: ORG, name: "Gym", role: "owner", status: "active", sites: [{ id: SITE_A, name: "A", timezone: "Africa/Casablanca" }] };
   const activeManager = { ...activeOwner, role: "manager" };
-  assert.equal(canManageMemberSite(activeOwner, SITE_A), true);
-  assert.equal(canManageMemberSite(activeManager, SITE_A), true);
-  assert.equal(canManageMemberSite(activeManager, "00000000-0000-4000-8000-000000000022"), false);
-  assert.equal(canManageMemberSite({ ...activeManager, sites: [] }, SITE_A), false);
-  assert.equal(canManageMemberSite({ ...activeManager, status: "suspended", sites: [] }, SITE_A), false);
-  assert.equal(canManageMemberSite({ ...activeOwner, status: "provisioning" }, SITE_A), false);
+  assert.equal(canEditMemberSite(activeOwner, SITE_A), true);
+  assert.equal(canEditMemberSite(activeManager, SITE_A), true);
+  assert.equal(canEditMemberSite(activeManager, "00000000-0000-4000-8000-000000000022"), false);
+  assert.equal(canEditMemberSite({ ...activeManager, sites: [] }, SITE_A), false);
+  assert.equal(canEditMemberSite({ ...activeManager, status: "suspended", sites: [] }, SITE_A), false);
+  assert.equal(canEditMemberSite({ ...activeOwner, status: "provisioning" }, SITE_A), false);
+  assert.equal(canCreateMember(activeOwner), true);
+  assert.equal(canCreateMember(activeManager), true);
+  assert.equal(canCreateMember({ ...activeManager, sites: [] }), false);
+  assert.equal(canCreateMemberAtSite(activeManager, SITE_A), true);
+  assert.equal(canCreateMemberAtSite(activeManager, "00000000-0000-4000-8000-000000000022"), false);
 });
 
-test("a custom role is not offered member write affordances", () => {
-  // The API denies member writes for a custom role (its write routes declare no
-  // action permission yet), so the UI must not imply otherwise even when the
-  // role is surfaced with an assigned site.
-  const activeCustom = { id: ORG, name: "Gym", role: "custom", status: "active", sites: [{ id: SITE_A, name: "A", timezone: "Africa/Casablanca" }] };
-  assert.equal(canManageMemberSite(activeCustom, SITE_A), false);
-  assert.equal(canManageMemberSite({ ...activeCustom, role: "manager" }, SITE_A), true);
+test("a custom role is offered exactly the member actions it is granted", () => {
+  const site = { id: SITE_A, name: "A", timezone: "Africa/Casablanca" };
+  const base = { id: ORG, name: "Gym", role: "custom", status: "active", sites: [site] };
+  const readOnly = { ...base, customRole: { id: "role-1", name: "Reader", permissions: ["members.read"] } };
+  const creator = { ...base, customRole: { id: "role-2", name: "Creator", permissions: ["members.create"] } };
+  const editor = { ...base, customRole: { id: "role-3", name: "Editor", permissions: ["members.update"] } };
+  const combined = { ...base, customRole: { id: "role-4", name: "Full", permissions: ["members.read", "members.create", "members.update"] } };
+  // Grants are independent: create never implies edit and neither implies the other surface.
+  assert.equal(canCreateMember(readOnly), false);
+  assert.equal(canEditMemberSite(readOnly, SITE_A), false);
+  assert.equal(canCreateMember(creator), true);
+  assert.equal(canCreateMemberAtSite(creator, SITE_A), true);
+  assert.equal(canCreateMemberAtSite(creator, "00000000-0000-4000-8000-000000000022"), false);
+  assert.equal(canEditMemberSite(creator, SITE_A), false);
+  assert.equal(canCreateMember(editor), false);
+  assert.equal(canEditMemberSite(editor, SITE_A), true);
+  assert.equal(canCreateMember(combined), true);
+  assert.equal(canEditMemberSite(combined, SITE_A), true);
+  // Lifecycle and site assignment still gate granted roles.
+  assert.equal(canCreateMember({ ...combined, status: "suspended", sites: [] }), false);
+  assert.equal(canEditMemberSite({ ...combined, status: "suspended", sites: [] }, SITE_A), false);
+  assert.equal(canEditMemberSite({ ...combined, sites: [] }, SITE_A), false);
+  // The permission list is a render hint, never authorization: legacy roles
+  // expose no grant list.
+  assert.deepEqual(customGrantedPermissions(combined), ["members.read", "members.create", "members.update"]);
+  assert.deepEqual(customGrantedPermissions({ ...combined, role: "manager" }), []);
+  assert.deepEqual(customGrantedPermissions({ ...base }), []);
 });
 
-test("custom-role read-only context is enforced on the member creation surface", () => {
+test("custom-role creation guard is enforced on the member creation surface", () => {
   // /dashboard/members/new is reachable by direct URL, so the page must refuse
-  // for a custom role as well as the gated list link.
+  // without the live members.create grant as well as the gated list link.
   const create = readFileSync(new URL("./new/page.tsx", import.meta.url), "utf8");
-  assert.match(create, /organization\.role === "custom"[\s\S]*does not include member creation/);
+  assert.match(create, /does not include member creation/);
+  assert.match(create, /canCreateMember/);
+  const list = readFileSync(new URL("./page.tsx", import.meta.url), "utf8");
+  assert.match(list, /canCreateMember/);
+  assert.doesNotMatch(list, /organization\.role !== "custom"/);
 });

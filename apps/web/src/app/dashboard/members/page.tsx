@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ActionLink } from "@/components/actions";
 import { MemberFailure, MemberShell } from "./_components/member-state";
 import { requestCustomerApi } from "@/lib/api/customer-api";
-import { memberPageResponseValidator, validUuid, type MemberPage } from "./contracts";
+import { canCreateMember, memberPageResponseValidator, validUuid, type MemberPage } from "./contracts";
 import { selectedOrganization } from "./workspace";
 
 export const dynamic = "force-dynamic";
@@ -47,9 +47,9 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   const organization = result.organization;
   const readOnly = organization.status !== "active";
   const sites = organization.sites;
-  // A custom role's Member writes are not wired yet (GYM-90), so the API denies
-  // them; do not offer the control.
-  const canCreate = !readOnly && organization.role !== "custom" && sites.length > 0;
+  // Presentation only: a custom role sees Add member only with the live
+  // members.create grant; the API enforces it again on dispatch.
+  const canCreate = canCreateMember(organization);
   const next = result.data.hasMore ? `/dashboard/members?organization=${encodeURIComponent(result.organizationId)}&offset=${offset + LIMIT}${q ? `&q=${encodeURIComponent(q)}` : ""}${siteId ? `&siteId=${encodeURIComponent(siteId)}` : ""}${status ? `&status=${status}` : ""}` : null;
   const previous = offset > 0 ? `/dashboard/members?organization=${encodeURIComponent(result.organizationId)}&offset=${Math.max(0, offset - LIMIT)}${q ? `&q=${encodeURIComponent(q)}` : ""}${siteId ? `&siteId=${encodeURIComponent(siteId)}` : ""}${status ? `&status=${status}` : ""}` : null;
 

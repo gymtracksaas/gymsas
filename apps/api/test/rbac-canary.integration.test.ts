@@ -121,7 +121,7 @@ async function buildApp(rollout: RbacRolloutState): Promise<INestApplication> {
       { provide: SupabaseJwtService, useValue: { verify: verifyJwt } },
       { provide: RbacRolloutState, useValue: rollout },
       { provide: MembersReadService, useValue: new MembersReadService(database, rollout) },
-      { provide: MembersWriteService, useValue: new MembersWriteService(database) },
+      { provide: MembersWriteService, useValue: new MembersWriteService(database, rollout) },
       { provide: MembershipPlansReadService, useValue: new MembershipPlansReadService(database) },
       { provide: MembershipPlansWriteService, useValue: new MembershipPlansWriteService(database) },
       { provide: MembershipsReadService, useValue: new MembershipsReadService(database) },
@@ -256,6 +256,9 @@ describe('GYM-81 custom-role Member-read canary', () => {
       expect(denied.status).toBe(403);
       expect(denied.body).toEqual(forbiddenBody);
     }
+    // POST /members declares members.create since GYM-90. This principal holds
+    // only members.read, so the denial is an absent grant, not an undeclared
+    // action; the test rollout does not activate members.create either.
     const deniedWrite = await api(app, 'customMember')
       .post('/members')
       .send({ siteId: atlasOne, firstName: 'Denied', lastName: 'Denied' })

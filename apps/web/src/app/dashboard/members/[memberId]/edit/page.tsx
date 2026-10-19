@@ -7,7 +7,7 @@ import { APP_EYEBROW } from "@/lib/ui/presentation";
 import { updateMemberAction } from "../../actions";
 import { MemberForm } from "../../_components/member-form";
 import { MemberFailure, MemberShell } from "../../_components/member-state";
-import { canManageMemberSite, memberResponseValidator, validUuid, type Member } from "../../contracts";
+import { canEditMemberSite, memberResponseValidator, validUuid, type Member } from "../../contracts";
 import { selectedOrganization } from "../../workspace";
 
 export const dynamic = "force-dynamic";
@@ -29,7 +29,10 @@ export default async function EditMemberPage({ params, searchParams }: {
   if (!current.ok) return <MemberFailure failure={current.failure} />;
   const member = current.data;
   const organization = current.organization;
-  const canEdit = canManageMemberSite(organization, member.siteId);
+  // Direct-URL guard with the same capability the API enforces: a permission
+  // revoked after the list loaded lands here with a read-only screen, and the
+  // update Server Action re-checks again before writing.
+  const canEdit = canEditMemberSite(organization, member.siteId);
   if (!canEdit) return <AppScreen eyebrow={APP_EYEBROW} title="Member is read-only" lead="Your current organization or site access does not allow editing this member." width="wide">
     <ActionLink emphasis="secondary" href={`/dashboard/members/${member.id}?organization=${encodeURIComponent(current.organizationId)}`}>View member</ActionLink>
   </AppScreen>;

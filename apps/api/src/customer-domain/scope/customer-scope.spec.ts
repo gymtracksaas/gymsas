@@ -381,4 +381,128 @@ describe('custom-role action authorization (the GYM-81 decision surface)', () =>
       ),
     ).toThrowError(expect.objectContaining({ status: 409 }));
   });
+
+  it('enforces the exact write action independently of the read grant', () => {
+    const writesEnabled = new RbacRolloutState([
+      'members.read',
+      'members.create',
+      'members.update',
+    ]);
+    // Granted + activated + correctly scoped: each action stands on its own.
+    expect(() =>
+      assertCustomerPermission(
+        customMember(['members.create']),
+        { resource: 'members', permission: 'members.create', siteId: org },
+        true,
+        writesEnabled,
+      ),
+    ).not.toThrow();
+    expect(() =>
+      assertCustomerPermission(
+        customMember(['members.update']),
+        { resource: 'members', permission: 'members.update' },
+        true,
+        writesEnabled,
+      ),
+    ).not.toThrow();
+    // A read grant never authorizes a write.
+    expect(() =>
+      assertCustomerPermission(
+        customMember(['members.read']),
+        { resource: 'members', permission: 'members.create', siteId: org },
+        true,
+        writesEnabled,
+      ),
+    ).toThrow();
+    expect(() =>
+      assertCustomerPermission(
+        customMember(['members.read']),
+        { resource: 'members', permission: 'members.update' },
+        true,
+        writesEnabled,
+      ),
+    ).toThrow();
+    // A write grant never authorizes a read.
+    expect(() =>
+      assertCustomerPermission(
+        customMember(['members.create', 'members.update']),
+        { resource: 'members', permission: 'members.read' },
+        false,
+        writesEnabled,
+      ),
+    ).toThrow();
+    // Wrong site on create.
+    expect(() =>
+      assertCustomerPermission(
+        customMember(['members.create']),
+        { resource: 'members', permission: 'members.create', siteId: otherOrg },
+        true,
+        writesEnabled,
+      ),
+    ).toThrow();
+    // Write action not activated in this deployment.
+    expect(() =>
+      assertCustomerPermission(
+        customMember(['members.create']),
+        { resource: 'members', permission: 'members.create', siteId: org },
+        true,
+        membersReadEnabled,
+      ),
+    ).toThrow();
+    // A member write key declared against another resource denies.
+    expect(() =>
+      assertCustomerPermission(
+        customMember(['memberships.create']),
+        { resource: 'members', permission: 'memberships.create', siteId: org },
+        true,
+        new RbacRolloutState(['memberships.create']),
+      ),
+    ).toThrow();
+  });
+
+  it('requires the read co-grant alongside a write grant (write-without-read boundary)', async () => {
+    const writesEnabled = new RbacRolloutState([
+      'members.read',
+      'members.create',
+      'members.update',
+    ]);
+    const operation = {
+      organizationHeader: org,
+      resource: 'members' as const,
+      permission: 'members.create' as const,
+      alsoRequire: 'members.read' as const,
+      siteId: org,
+      rbacRollout: writesEnabled,
+    };
+    const grantRows = (keys: string[]) => [
+      [{ id: 'm-custom', role: null, customRoleId: 'role-1' }],
+      [{ status: 'active' }],
+      keys.map((key) => ({ key })),
+      [{ siteId: org }],
+    ];
+    // Write + read grants: the write proceeds.
+    const granted = harness(grantRows(['members.create', 'members.read']));
+    const work = vi.fn();
+    await withCustomerWrite(granted.database, user, operation, work);
+    expect(work).toHaveBeenCalledTimes(1);
+    // Write grant without the read co-grant: denied before any write work.
+    const writeOnly = harness(grantRows(['members.create']));
+    const deniedWork = vi.fn();
+    await expect(
+      withCustomerWrite(writeOnly.database, user, operation, deniedWork),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(deniedWork).not.toHaveBeenCalled();
+    // Legacy Owner/Manager staff are unaffected by the co-requirement: the
+    // legacy branch ignores catalogue keys.
+    for (const role of ['owner', 'manager'] as const) {
+      const legacy = harness([
+        [{ id: 'm-legacy', role, customRoleId: null }],
+        [{ status: 'active' }],
+        ...(role === 'owner' ? [] : [[{ siteId: org }]]),
+      ]);
+      const legacyWork = vi.fn();
+      await withCustomerWrite(legacy.database, user, operation, legacyWork);
+      expect(legacyWork).toHaveBeenCalledTimes(1);
+    }
+  });
 });

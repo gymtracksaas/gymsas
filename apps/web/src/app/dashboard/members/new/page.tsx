@@ -6,6 +6,7 @@ import { AppScreen } from "@/components/app-screen";
 import { getMeContext } from "@/lib/api/me-context";
 import { APP_EYEBROW } from "@/lib/ui/presentation";
 import { createMemberAction } from "../actions";
+import { canCreateMember } from "../contracts";
 import { MemberForm } from "../_components/member-form";
 import { MemberFailure, MemberShell } from "../_components/member-state";
 import { selectedOrganization } from "../workspace";
@@ -28,15 +29,21 @@ export default async function NewMemberPage({ searchParams }: { searchParams: Pr
   const organization = result.context.organizations.find((item) => item.id.toLowerCase() === organizationId.toLowerCase());
   if (!organization) return <MemberFailure failure="forbidden" />;
   const sites = organization.sites;
-  // A custom role's Member writes are not wired yet (GYM-90), so the API denies
-  // them; do not render the creation form for a directly-visited URL either.
-  const unavailableReason = organization.role === "custom"
-    ? "This role does not include member creation."
-    : organization.status !== "active"
+  // Direct-URL guard with the same capability the list link and the API
+  // enforce: only an active context whose role carries members.create renders
+  // the creation form. The create Server Action re-checks before dispatching,
+  // so a permission revoked after this page loaded still fails truthfully on
+  // submit and recovers on reload.
+  const lacksCreateGrant =
+    organization.role === "custom" &&
+    !(organization.customRole?.permissions ?? []).includes("members.create");
+  const unavailableReason = !canCreateMember(organization)
+    ? organization.status !== "active"
       ? "This organization is read-only while it is not active."
-      : sites.length === 0
-        ? "No active authorized site is available for member creation."
-        : null;
+      : lacksCreateGrant
+        ? "This role does not include member creation."
+        : "No active authorized site is available for member creation."
+    : null;
   if (unavailableReason !== null) {
     return <AppScreen eyebrow={APP_EYEBROW} title="Member creation is unavailable" lead={unavailableReason} width="wide">
       <ActionLink emphasis="secondary" href={`/dashboard/members?organization=${encodeURIComponent(organization.id)}`}>Back to Members</ActionLink>
