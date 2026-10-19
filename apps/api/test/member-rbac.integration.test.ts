@@ -522,6 +522,140 @@ describe('GYM-90 action-specific Member enforcement', () => {
       .expect(inactiveBody);
   });
 
+  it('applies a site-assignment revocation to an identity whose token is unchanged', async () => {
+    // The assignment exists at this point and the role grants the action.
+    await api(app, 'full')
+      .patch(`/members/${id(50)}`)
+      .send({ firstName: 'Atlas' })
+      .expect(200);
+    await admin`
+      UPDATE app.site_assignments SET revoked_at = now()
+      WHERE staff_membership_id = ${mFull} AND site_id = ${atlasOne}`;
+
+    // The token is unchanged and still valid, but the assignment is gone: the
+    // site boundary denies the write and the row is no longer visible.
+    await api(app, 'full')
+      .patch(`/members/${id(50)}`)
+      .send({ firstName: 'Denied' })
+      .expect(404)
+      .expect(notFoundBody);
+    await api(app, 'full')
+      .post('/members')
+      .send({ siteId: atlasOne, firstName: 'Denied', lastName: 'Denied' })
+      .expect(403)
+      .expect(forbiddenBody);
+    const visible = await database.withIdentity(uFull, (tx) =>
+      tx.execute(sql`SELECT id FROM app.customers`),
+    );
+    expect(visible).toHaveLength(0);
+    const rows = await admin`SELECT count(*)::int AS count FROM app.customers
+      WHERE first_name = 'Denied'`;
+    expect(rows[0]?.count).toBe(0);
+    // Restore the assignment for the later assertions.
+    await admin`
+      UPDATE app.site_assignments SET revoked_at = NULL
+      WHERE staff_membership_id = ${mFull} AND site_id = ${atlasOne}`;
+    await api(app, 'full').get('/members').expect(200);
+  });
+
+  it('applies a role reassignment to an identity whose token is unchanged', async () => {
+    // Start on a role that grants members.update, then move the membership to
+    // a role that does not.
+    await api(app, 'update')
+      .patch(`/members/${id(50)}`)
+      .send({ firstName: 'Atlas' })
+      .expect(200);
+    await admin`
+      UPDATE app.staff_memberships SET custom_role_id = ${roleRead}
+      WHERE id = ${mUpdate}`;
+    // The token is unchanged: the next request resolves the new role and
+    // denies the action the new role does not grant.
+    await api(app, 'update')
+      .patch(`/members/${id(50)}`)
+      .send({ firstName: 'Denied' })
+      .expect(403)
+      .expect(forbiddenBody);
+    // The read grant of the new role still applies.
+    await api(app, 'update').get('/members').expect(200);
+    // Restore the original role pairing for the later assertions.
+    await admin`
+      UPDATE app.staff_memberships SET custom_role_id = ${roleUpdate}
+      WHERE id = ${mUpdate}`;
+    await api(app, 'update')
+      .patch(`/members/${id(50)}`)
+      .send({ firstName: 'Atlas' })
+      .expect(200);
+  });
+
+  it('keeps concurrent Member updates consistent under the organization lock', async () => {
+    const concurrent = await Promise.allSettled([
+      api(app, 'full')
+        .patch(`/members/${id(50)}`)
+        .send({ firstName: 'First' })
+        .expect(200),
+      api(app, 'full')
+        .patch(`/members/${id(50)}`)
+        .send({ firstName: 'Second' })
+        .expect(200),
+    ]);
+    // Both writes are serialized by the organization mutex; neither fails and
+    // the row holds exactly one of the two values.
+    expect(concurrent.every((result) => result.status === 'fulfilled')).toBe(true);
+    const [row] = await admin`SELECT first_name FROM app.customers WHERE id = ${id(50)}`;
+    expect(['First', 'Second']).toContain(row?.first_name);
+    // Exactly one write persisted per request: no partial or duplicated row.
+    const count = await admin`SELECT count(*)::int AS count FROM app.customers
+      WHERE id = ${id(50)}`;
+    expect(count[0]?.count).toBe(1);
+    await api(app, 'owner')
+      .patch(`/members/${id(50)}`)
+      .send({ firstName: 'Atlas' })
+      .expect(200);
+  });
+
+  it('keeps the 401, 403, 404 and 409 distinctions stable per action', async () => {
+    // 401: no verified identity at all.
+    await request(app.getHttpServer())
+      .get('/members')
+      .set('X-Organization-Id', atlas)
+      .expect(401);
+    await request(app.getHttpServer())
+      .post('/members')
+      .set('X-Organization-Id', atlas)
+      .send({ siteId: atlasOne, firstName: 'No', lastName: 'Identity' })
+      .expect(401);
+    await request(app.getHttpServer())
+      .patch(`/members/${id(50)}`)
+      .set('X-Organization-Id', atlas)
+      .send({ firstName: 'No' })
+      .expect(401);
+
+    // 403: an authenticated principal without the grant or the site.
+    await api(app, 'noGrant').get('/members').expect(403).expect(forbiddenBody);
+    await api(app, 'full')
+      .post('/members')
+      .send({ siteId: atlasTwo, firstName: 'Denied', lastName: 'Denied' })
+      .expect(403)
+      .expect(forbiddenBody);
+
+    // 404: an authenticated, authorized principal addressing a row it cannot
+    // reach (another site) or that does not exist.
+    await api(app, 'full').get(`/members/${id(51)}`).expect(404).expect(notFoundBody);
+    await api(app, 'full').get(`/members/${id(999)}`).expect(404).expect(notFoundBody);
+
+    // 409: an authorized principal writing into a suspended organization.
+    await api(app, 'suspended', suspendedOrg)
+      .post('/members')
+      .send({ siteId: suspendedSite, firstName: 'Denied', lastName: 'Denied' })
+      .expect(409)
+      .expect(inactiveBody);
+
+    // No denied request left a row behind.
+    const rows = await admin`SELECT count(*)::int AS count FROM app.customers
+      WHERE first_name = 'Denied'`;
+    expect(rows[0]?.count).toBe(0);
+  });
+
   it('applies a grant removal to an identity whose token is unchanged', async () => {
     await api(app, 'revoke')
       .patch(`/members/${id(50)}`)
