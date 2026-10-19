@@ -20,7 +20,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { LOCAL_AUTH_URL, LOCAL_PUBLISHABLE_KEY } from './local-auth-server.ts';
+import { LOCAL_AUTH_URL, LOCAL_PUBLISHABLE_KEY, startLocalAuthServer, type LocalAuthServer } from './local-auth-server.ts';
 
 export const LOCAL_API_PORT = 5601;
 export const LOCAL_API_URL = `http://127.0.0.1:${LOCAL_API_PORT}`;
@@ -121,6 +121,35 @@ export type LocalHarness = {
   adminSql: (statement: string) => void;
   stop: () => Promise<void>;
 };
+
+export type MemberAcceptanceHarness = {
+  /** The local auth fixture, for minting a token in a direct API check. */
+  auth: LocalAuthServer;
+  /** The disposable database, API and web server. */
+  harness: LocalHarness;
+  stop: () => Promise<void>;
+};
+
+/**
+ * Start everything a Member acceptance spec needs: the local auth server, the
+ * disposable database with its fixtures, the API and the web application.
+ *
+ * The specs share this so the lifecycle is described once.
+ */
+export async function startMemberAcceptanceHarness(
+  activatedActions: readonly string[],
+): Promise<MemberAcceptanceHarness> {
+  const auth = await startLocalAuthServer(FIXTURE_IDENTITIES);
+  const harness = await startLocalMemberHarness(activatedActions, { withWeb: true });
+  return {
+    auth,
+    harness,
+    stop: async () => {
+      await harness.stop();
+      await auth.close();
+    },
+  };
+}
 
 export async function startLocalMemberHarness(
   activatedActions: readonly string[],

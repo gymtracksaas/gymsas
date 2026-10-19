@@ -88,6 +88,38 @@ const mSuspended = id(157);
 const mRevoke = id(158);
 const mWriteOnly = id(159);
 
+/**
+ * Read-only helpers for the assertions below.
+ *
+ * The denials in this suite are proven by what the database does *not* contain,
+ * so the same three lookups recur in every case. They live here once, which
+ * keeps each test focused on the behavior it proves.
+ */
+type AdminClient = CustomerPostgresHarness['admin'];
+
+async function countCustomersNamed(
+  admin: AdminClient,
+  firstName: string,
+): Promise<number> {
+  const rows = await admin`SELECT count(*)::int AS count FROM app.customers
+    WHERE first_name = ${firstName}`;
+  return Number(rows[0]?.count ?? 0);
+}
+
+async function storedFirstName(
+  admin: AdminClient,
+  memberId: string,
+): Promise<string | undefined> {
+  const rows = await admin`SELECT first_name FROM app.customers
+    WHERE id = ${memberId}`;
+  return rows[0]?.first_name as string | undefined;
+}
+
+async function countMemberships(admin: AdminClient): Promise<number> {
+  const rows = await admin`SELECT count(*)::int AS count FROM app.memberships`;
+  return Number(rows[0]?.count ?? 0);
+}
+
 const memberActions = new RbacRolloutState([
   'members.read',
   'members.create',
@@ -300,9 +332,7 @@ describe('GYM-90 action-specific Member enforcement', () => {
       .expect(403)
       .expect(forbiddenBody);
     // No write leaked through: the denial left no row behind.
-    const rows = await admin`SELECT count(*)::int AS count FROM app.customers
-      WHERE first_name = 'Denied'`;
-    expect(rows[0]?.count).toBe(0);
+    expect(await countCustomersNamed(admin, 'Denied')).toBe(0);
   });
 
   it('lets a create+read role create and read but never update', async () => {
@@ -354,9 +384,7 @@ describe('GYM-90 action-specific Member enforcement', () => {
       .send({ siteId: atlasOne, firstName: 'Denied', lastName: 'Denied' })
       .expect(403)
       .expect(forbiddenBody);
-    const rows = await admin`SELECT count(*)::int AS count FROM app.customers
-      WHERE first_name = 'Denied'`;
-    expect(rows[0]?.count).toBe(0);
+    expect(await countCustomersNamed(admin, 'Denied')).toBe(0);
   });
 
   it('lets a combined role run the full journey at assigned sites', async () => {
@@ -403,9 +431,7 @@ describe('GYM-90 action-specific Member enforcement', () => {
       .expect(403)
       .expect(forbiddenBody);
     // No denied request persisted anything.
-    const rows = await admin`SELECT count(*)::int AS count FROM app.customers
-      WHERE first_name = 'Denied'`;
-    expect(rows[0]?.count).toBe(0);
+    expect(await countCustomersNamed(admin, 'Denied')).toBe(0);
   });
 
   it('denies writes lacking the read co-grant without persisting anything', async () => {
@@ -421,9 +447,7 @@ describe('GYM-90 action-specific Member enforcement', () => {
       .send({ firstName: 'Denied' })
       .expect(403)
       .expect(forbiddenBody);
-    const rows = await admin`SELECT count(*)::int AS count FROM app.customers
-      WHERE first_name = 'Denied'`;
-    expect(rows[0]?.count).toBe(0);
+    expect(await countCustomersNamed(admin, 'Denied')).toBe(0);
     // The fixture row is untouched.
     const current = await api(app, 'full')
       .get(`/members/${id(50)}`)
@@ -468,9 +492,7 @@ describe('GYM-90 action-specific Member enforcement', () => {
       .get(`/members?siteId=${atlasTwo}`)
       .expect(403)
       .expect(forbiddenBody);
-    const rows = await admin`SELECT count(*)::int AS count FROM app.customers
-      WHERE first_name = 'Denied'`;
-    expect(rows[0]?.count).toBe(0);
+    expect(await countCustomersNamed(admin, 'Denied')).toBe(0);
   });
 
   it('never moves tenant or site keys through PATCH', async () => {
@@ -552,9 +574,7 @@ describe('GYM-90 action-specific Member enforcement', () => {
       tx.execute(sql`SELECT id FROM app.customers`),
     );
     expect(visible).toHaveLength(0);
-    const rows = await admin`SELECT count(*)::int AS count FROM app.customers
-      WHERE first_name = 'Denied'`;
-    expect(rows[0]?.count).toBe(0);
+    expect(await countCustomersNamed(admin, 'Denied')).toBe(0);
     // Restore the assignment for the later assertions.
     await admin`
       UPDATE app.site_assignments SET revoked_at = NULL
@@ -590,9 +610,7 @@ describe('GYM-90 action-specific Member enforcement', () => {
       .send({ firstName: 'Atlas' })
       .expect(200);
     // The denied patch never reached the row.
-    const unchanged = await admin`SELECT first_name FROM app.customers
-      WHERE id = ${id(50)}`;
-    expect(unchanged[0]?.first_name).toBe('Atlas');
+    expect(await storedFirstName(admin, id(50))).toBe('Atlas');
   });
 
   it('keeps concurrent Member updates consistent under the organization lock', async () => {
@@ -659,9 +677,7 @@ describe('GYM-90 action-specific Member enforcement', () => {
       .expect(inactiveBody);
 
     // No denied request left a row behind.
-    const rows = await admin`SELECT count(*)::int AS count FROM app.customers
-      WHERE first_name = 'Denied'`;
-    expect(rows[0]?.count).toBe(0);
+    expect(await countCustomersNamed(admin, 'Denied')).toBe(0);
   });
 
   it('applies a grant removal to an identity whose token is unchanged', async () => {
@@ -827,7 +843,7 @@ describe('GYM-90 action-specific Member enforcement', () => {
   it('does not grant Membership creation from Member permissions', async () => {
     // The memberships routes declare no action permission yet (GYM-92 owns
     // them), so a combined Member role stays denied there.
-    const before = await admin`SELECT count(*)::int AS count FROM app.memberships`;
+    const before = await countMemberships(admin);
     await api(app, 'full').get('/memberships').expect(403).expect(forbiddenBody);
     await api(app, 'full')
       .post('/memberships')
@@ -841,8 +857,7 @@ describe('GYM-90 action-specific Member enforcement', () => {
       .expect(403)
       .expect(forbiddenBody);
     // No membership was created from a Member grant.
-    const after = await admin`SELECT count(*)::int AS count FROM app.memberships`;
-    expect(after[0]?.count).toBe(before[0]?.count);
+    expect(await countMemberships(admin)).toBe(before);
   });
 
   it('hides stored-but-disabled write actions from context and denies them', async () => {
@@ -872,9 +887,7 @@ describe('GYM-90 action-specific Member enforcement', () => {
       .send({ firstName: 'Denied' })
       .expect(403)
       .expect(forbiddenBody);
-    const rows = await admin`SELECT count(*)::int AS count FROM app.customers
-      WHERE first_name = 'Denied'`;
-    expect(rows[0]?.count).toBe(0);
+    expect(await countCustomersNamed(admin, 'Denied')).toBe(0);
   });
 
   it('surfaces activated write actions in context and authorizes them', async () => {
@@ -911,11 +924,7 @@ describe('GYM-90 action-specific Member enforcement', () => {
       .expect(403)
       .expect(forbiddenBody);
     // The disabled rollout persisted nothing and left the row untouched.
-    const rows = await admin`SELECT count(*)::int AS count FROM app.customers
-      WHERE first_name = 'Denied'`;
-    expect(rows[0]?.count).toBe(0);
-    const unchanged = await admin`SELECT first_name FROM app.customers
-      WHERE id = ${id(50)}`;
-    expect(unchanged[0]?.first_name).toBe('Atlas');
+    expect(await countCustomersNamed(admin, 'Denied')).toBe(0);
+    expect(await storedFirstName(admin, id(50))).toBe('Atlas');
   });
 });

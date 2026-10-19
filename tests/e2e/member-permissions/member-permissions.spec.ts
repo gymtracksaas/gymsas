@@ -24,12 +24,10 @@ import {
   signIn,
 } from "./browser-steps.ts";
 import {
-  FIXTURE_IDENTITIES,
   MEMBER_FIXTURES,
-  startLocalMemberHarness,
-  type LocalHarness,
+  startMemberAcceptanceHarness,
+  type MemberAcceptanceHarness,
 } from "./local-harness.ts";
-import { startLocalAuthServer, type LocalAuthServer } from "./local-auth-server.ts";
 
 /**
  * Activated actions for this run.
@@ -40,20 +38,17 @@ import { startLocalAuthServer, type LocalAuthServer } from "./local-auth-server.
  */
 const ACTIVATED_ACTIONS = ["members.read", "members.create", "members.update"];
 
-let auth: LocalAuthServer;
-let harness: LocalHarness;
+let acceptance: MemberAcceptanceHarness;
 
 test.beforeAll(async () => {
   // The hook starts a disposable database, the API and the web server, which
   // takes longer than the default hook timeout.
   test.setTimeout(300_000);
-  auth = await startLocalAuthServer(FIXTURE_IDENTITIES);
-  harness = await startLocalMemberHarness(ACTIVATED_ACTIONS, { withWeb: true });
+  acceptance = await startMemberAcceptanceHarness(ACTIVATED_ACTIONS);
 });
 
 test.afterAll(async () => {
-  await harness?.stop();
-  await auth?.close();
+  await acceptance?.stop();
 });
 
 test.describe("GYM-90 Member controls follow the effective custom-role grants", () => {
@@ -227,7 +222,7 @@ test.describe("GYM-90 Member controls follow the effective custom-role grants", 
     await expect(page.getByRole("button", { name: "Save member" })).toBeVisible();
 
     // Revoke the update grant while the form is open, then submit it.
-    harness.adminSql(`
+    acceptance.harness.adminSql(`
       DELETE FROM app.staff_role_permissions
       WHERE permission_key = 'members.update'
       AND staff_role_id = (

@@ -11,31 +11,26 @@ import { expect, test } from "@playwright/test";
 
 import { membersUrl, newMemberUrl, signIn } from "./browser-steps.ts";
 import {
-  FIXTURE_IDENTITIES,
   LOCAL_API_URL,
   MEMBER_FIXTURES,
-  startLocalMemberHarness,
-  type LocalHarness,
+  startMemberAcceptanceHarness,
+  type MemberAcceptanceHarness,
 } from "./local-harness.ts";
-import { startLocalAuthServer, type LocalAuthServer } from "./local-auth-server.ts";
 
 /** Only the read action is activated in this deployment. */
 const ACTIVATED_ACTIONS = ["members.read"];
 
-let auth: LocalAuthServer;
-let harness: LocalHarness;
+let acceptance: MemberAcceptanceHarness;
 
 test.beforeAll(async () => {
   // The hook starts a disposable database, the API and the web server, which
   // takes longer than the default hook timeout.
   test.setTimeout(300_000);
-  auth = await startLocalAuthServer(FIXTURE_IDENTITIES);
-  harness = await startLocalMemberHarness(ACTIVATED_ACTIONS, { withWeb: true });
+  acceptance = await startMemberAcceptanceHarness(ACTIVATED_ACTIONS);
 });
 
 test.afterAll(async () => {
-  await harness?.stop();
-  await auth?.close();
+  await acceptance?.stop();
 });
 
 test("a stored write grant disabled by the rollout offers no control", async ({
@@ -53,7 +48,7 @@ test("a stored write grant disabled by the rollout offers no control", async ({
   const response = await page.request.post(`${LOCAL_API_URL}/members`, {
     headers: {
       "x-organization-id": MEMBER_FIXTURES.createAndRead.organizationId,
-      authorization: `Bearer ${auth.tokenFor(MEMBER_FIXTURES.createAndRead)}`,
+      authorization: `Bearer ${acceptance.auth.tokenFor(MEMBER_FIXTURES.createAndRead)}`,
     },
     data: {
       siteId: MEMBER_FIXTURES.createAndRead.siteId,
