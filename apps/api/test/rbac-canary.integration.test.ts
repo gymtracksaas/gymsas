@@ -32,6 +32,7 @@ import {
   startCustomerPostgres,
   type CustomerPostgresHarness,
 } from './support/customer-postgres-harness.js';
+import { forbiddenBody, memberApi } from './support/member-api-client.js';
 
 const { atlas, rif, atlasOne, atlasTwo, atlasOwner, atlasManager, dualUser, platformOnly } =
   customerFixture;
@@ -76,25 +77,8 @@ const jwtUsers: Record<string, string> = {
   return { id: userId };
 };
 
-const forbiddenBody = {
-  statusCode: 403,
-  error: 'Forbidden',
-  code: 'FORBIDDEN',
-  message: 'Access denied',
-};
 
-const api = (target: INestApplication, token: string, organizationId = atlas) => ({
-  get: (path: string) =>
-    request(target.getHttpServer())
-      .get(path)
-      .set('Authorization', 'Bearer ' + token)
-      .set('X-Organization-Id', organizationId),
-  post: (path: string) =>
-    request(target.getHttpServer())
-      .post(path)
-      .set('Authorization', 'Bearer ' + token)
-      .set('X-Organization-Id', organizationId),
-});
+const api = memberApi;
 
 /** Live decision from the shared evaluator inside the real identity transaction. */
 const evaluateAction = (

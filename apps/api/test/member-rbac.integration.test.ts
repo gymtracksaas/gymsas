@@ -25,6 +25,12 @@ import {
   startCustomerPostgres,
   type CustomerPostgresHarness,
 } from './support/customer-postgres-harness.js';
+import {
+  forbiddenBody,
+  inactiveBody,
+  memberApi,
+  notFoundBody,
+} from './support/member-api-client.js';
 
 /**
  * GYM-90 — action-specific custom-role enforcement on all four Member routes.
@@ -159,42 +165,7 @@ const verifyJwt = async (token: string) => {
   return { id: userId };
 };
 
-const forbiddenBody = {
-  statusCode: 403,
-  error: 'Forbidden',
-  code: 'FORBIDDEN',
-  message: 'Access denied',
-};
-const notFoundBody = {
-  statusCode: 404,
-  error: 'Not Found',
-  code: 'NOT_FOUND',
-  message: 'Resource not found',
-};
-const inactiveBody = {
-  statusCode: 409,
-  error: 'Conflict',
-  code: 'ORGANIZATION_NOT_ACTIVE',
-  message: 'Organization is not active',
-};
-
-const api = (target: INestApplication, token: string, organizationId = atlas) => ({
-  get: (path: string) =>
-    request(target.getHttpServer())
-      .get(path)
-      .set('Authorization', 'Bearer ' + token)
-      .set('X-Organization-Id', organizationId),
-  post: (path: string) =>
-    request(target.getHttpServer())
-      .post(path)
-      .set('Authorization', 'Bearer ' + token)
-      .set('X-Organization-Id', organizationId),
-  patch: (path: string) =>
-    request(target.getHttpServer())
-      .patch(path)
-      .set('Authorization', 'Bearer ' + token)
-      .set('X-Organization-Id', organizationId),
-});
+const api = memberApi;
 
 async function buildApp(rollout: RbacRolloutState): Promise<INestApplication> {
   const module = await Test.createTestingModule({
