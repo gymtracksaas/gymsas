@@ -347,6 +347,21 @@ function runSql(adminDatabaseUrl: string, statement: string): void {
   ], { stdio: 'pipe' });
 }
 
+/** Start a local server process and keep its output out of the test log. */
+function startLocalServer(
+  entry: string,
+  args: readonly string[],
+  env: NodeJS.ProcessEnv,
+): ChildProcess {
+  const child = spawn(process.execPath, [entry, ...args], {
+    env: { ...process.env, NODE_ENV: 'production', ...env },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  child.stdout?.on('data', () => undefined);
+  child.stderr?.on('data', () => undefined);
+  return child;
+}
+
 async function startApiProcess(
   databasePort: number,
   activatedActions: readonly string[],
@@ -357,37 +372,38 @@ async function startApiProcess(
       'The API build is missing. Run `pnpm build:api` before the browser acceptance run.',
     );
   }
-  const child = spawn(process.execPath, [entry], {
-    env: {
-      ...process.env,
-      NODE_ENV: 'production',
-      PORT: String(LOCAL_API_PORT),
-      DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${databasePort}/postgres?max=1`,
-      SUPABASE_URL: LOCAL_AUTH_URL,
-      SUPABASE_PUBLISHABLE_KEY: LOCAL_PUBLISHABLE_KEY,
-      CORS_ALLOWED_ORIGINS: LOCAL_WEB_URL,
-      RBAC_CUSTOM_ROLE_ACTIONS: activatedActions.join(','),
-      DEMO_REQUEST_TRUSTED_PROXY_HOPS: '0',
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
+  return startLocalServer(entry, [], {
+    PORT: String(LOCAL_API_PORT),
+    DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${databasePort}/postgres?max=1`,
+    SUPABASE_URL: LOCAL_AUTH_URL,
+    SUPABASE_PUBLISHABLE_KEY: LOCAL_PUBLISHABLE_KEY,
+    CORS_ALLOWED_ORIGINS: LOCAL_WEB_URL,
+    RBAC_CUSTOM_ROLE_ACTIONS: activatedActions.join(','),
+    DEMO_REQUEST_TRUSTED_PROXY_HOPS: '0',
   });
-  child.stdout?.on('data', () => undefined);
-  child.stderr?.on('data', () => undefined);
-  return child;
 }
 
-async function waitForApi(): Promise<void> {
-  const deadline = Date.now() + 60_000;
+/** Wait until a local server answers on its health URL. */
+async function waitForServer(
+  url: string,
+  label: string,
+  timeoutMs: number,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
-      const response = await fetch(`${LOCAL_API_URL}/health`);
+      const response = await fetch(url);
       if (response.ok) return;
     } catch {
-      // The API is still starting.
+      // The server is still starting.
     }
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
-  throw new Error('The local API did not become healthy in time.');
+  throw new Error(`The local ${label} did not become ready in time.`);
+}
+
+async function waitForApi(): Promise<void> {
+  await waitForServer(`${LOCAL_API_URL}/health`, 'API', 60_000);
 }
 
 /**
@@ -405,36 +421,18 @@ async function startWebProcess(): Promise<ChildProcess> {
   if (!existsSync(entry)) {
     throw new Error('The web application is not installed.');
   }
-  const child = spawn(
-    process.execPath,
-    [entry, 'start', 'apps/web', '--hostname', '127.0.0.1', '--port', String(LOCAL_WEB_PORT)],
+  return startLocalServer(
+    entry,
+    ['start', 'apps/web', '--hostname', '127.0.0.1', '--port', String(LOCAL_WEB_PORT)],
     {
-      env: {
-        ...process.env,
-        NODE_ENV: 'production',
-        NEXT_PUBLIC_API_URL: LOCAL_API_URL,
-        NEXT_PUBLIC_SUPABASE_URL: LOCAL_AUTH_URL,
-        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: LOCAL_PUBLISHABLE_KEY,
-        GYMTRACK_API_PROTECTION_BYPASS_SECRET: '',
-      },
-      stdio: ['ignore', 'pipe', 'pipe'],
+      NEXT_PUBLIC_API_URL: LOCAL_API_URL,
+      NEXT_PUBLIC_SUPABASE_URL: LOCAL_AUTH_URL,
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: LOCAL_PUBLISHABLE_KEY,
+      GYMTRACK_API_PROTECTION_BYPASS_SECRET: '',
     },
   );
-  child.stdout?.on('data', () => undefined);
-  child.stderr?.on('data', () => undefined);
-  return child;
 }
 
 async function waitForWeb(): Promise<void> {
-  const deadline = Date.now() + 90_000;
-  while (Date.now() < deadline) {
-    try {
-      const response = await fetch(`${LOCAL_WEB_URL}/login`);
-      if (response.ok) return;
-    } catch {
-      // The web server is still starting.
-    }
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  throw new Error('The local web server did not become ready in time.');
+  await waitForServer(`${LOCAL_WEB_URL}/login`, 'web server', 90_000);
 }
