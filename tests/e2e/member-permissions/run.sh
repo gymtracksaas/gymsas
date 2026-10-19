@@ -7,7 +7,8 @@
 # disposable database and the local auth server are started by the suite.
 set -euo pipefail
 
-root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# tests/e2e/member-permissions/run.sh -> the repository root is three levels up.
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 cd "$root"
 
 auth_url="http://127.0.0.1:5599"
@@ -25,4 +26,6 @@ pnpm build:api
 pnpm build:web
 
 printf '%s\n' 'Running the GYM-90 Member browser acceptance...'
-pnpm exec playwright test --project=chromium-member-permissions
+# The config path is absolute: the runner must not depend on Playwright
+# discovering the config relative to the current directory.
+pnpm exec playwright test --config "$root/playwright.config.ts" --project=chromium-member-permissions

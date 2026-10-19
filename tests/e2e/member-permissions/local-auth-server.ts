@@ -30,8 +30,6 @@ export type FixtureIdentity = {
 export type LocalAuthServer = {
   /** Base URL to use as SUPABASE_URL / NEXT_PUBLIC_SUPABASE_URL. */
   url: string;
-  /** The `kid` of the signing key served in the JWKS document. */
-  keyId: string;
   /** Mint a signed access token for a fixture identity. */
   tokenFor: (identity: FixtureIdentity) => string;
   close: () => Promise<void>;
@@ -189,7 +187,6 @@ export async function startLocalAuthServer(
 
   return {
     url: LOCAL_AUTH_URL,
-    keyId: KEY_ID,
     tokenFor: (identity) => sign(identity.userId, identity.email),
     close: () =>
       new Promise<void>((resolve) => {

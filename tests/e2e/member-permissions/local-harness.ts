@@ -14,12 +14,11 @@
  * modules. No hosted credential, shared DEV database or service-role key is
  * involved.
  */
-import { spawn, type ChildProcess } from 'node:child_process';
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createServer } from 'node:net';
 
 import { LOCAL_AUTH_URL, LOCAL_PUBLISHABLE_KEY } from './local-auth-server.ts';
 
@@ -234,7 +233,6 @@ function applyMigrations(adminDatabaseUrl: string): void {
     `,
   );
   for (const name of files) {
-    const sql = readFileSync(join(directory, name), 'utf8');
     // The migrations manage their own transaction, so each file is applied as
     // a single script.
     execFileSync(join(PG_BIN, 'psql'), [
@@ -244,7 +242,6 @@ function applyMigrations(adminDatabaseUrl: string): void {
       '-f',
       join(directory, name),
     ], { stdio: 'pipe' });
-    void sql;
   }
   // The migrations create the runtime role without LOGIN; the API connects as
   // it, exactly as the restricted runtime does in a real deployment.
@@ -269,11 +266,12 @@ function seedFixtures(adminDatabaseUrl: string): void {
   let membershipCounter = 400;
   let assignmentCounter = 500;
   for (const fixture of Object.values(MEMBER_FIXTURES)) {
-    const roleId = `00000000-0000-4000-8000-${String(roleCounter++).padStart(12, '0')}`;
+    const roleNumber = roleCounter++;
+    const roleId = `00000000-0000-4000-8000-${String(roleNumber).padStart(12, '0')}`;
     statements.push(`
       INSERT INTO auth.users(id) VALUES ('${fixture.userId}');
       INSERT INTO app.staff_roles(id, organization_id, name, catalog_version)
-        VALUES ('${roleId}', '${fixture.organizationId}', 'GYM-90 role ${roleCounter}', 1);
+        VALUES ('${roleId}', '${fixture.organizationId}', 'GYM-90 role ${roleNumber}', 1);
     `);
     for (const key of fixture.storedPermissions) {
       statements.push(`

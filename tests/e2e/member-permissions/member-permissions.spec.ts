@@ -14,15 +14,20 @@
  * The local auth server is a test fixture: it signs the session token that the
  * web verifies and the API verifies. No hosted credential is involved.
  */
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 import {
+  editMemberUrl,
+  memberUrl,
+  membersUrl,
+  newMemberUrl,
+  signIn,
+} from "./browser-steps.ts";
+import {
   FIXTURE_IDENTITIES,
-  LOCAL_WEB_URL,
   MEMBER_FIXTURES,
   startLocalMemberHarness,
   type LocalHarness,
-  type MemberFixtureName,
 } from "./local-harness.ts";
 import { startLocalAuthServer, type LocalAuthServer } from "./local-auth-server.ts";
 
@@ -51,59 +56,41 @@ test.afterAll(async () => {
   await auth?.close();
 });
 
-/** Sign a persona in through the real login form. */
-async function signIn(page: Page, persona: MemberFixtureName): Promise<void> {
-  const fixture = MEMBER_FIXTURES[persona];
-  await page.goto(`${LOCAL_WEB_URL}/login`);
-  await page.getByLabel("Email", { exact: true }).fill(fixture.email);
-  await page.getByLabel("Password", { exact: true }).fill("local-fixture-password");
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(/\/(start|dashboard|select-organization)/, {
-    timeout: 30_000,
-  });
-}
-
-function membersUrl(organizationId: string): string {
-  return `${LOCAL_WEB_URL}/dashboard/members?organization=${organizationId}`;
-}
-
-function memberUrl(memberId: string, organizationId: string): string {
-  return `${LOCAL_WEB_URL}/dashboard/members/${memberId}?organization=${organizationId}`;
-}
-
 test.describe("GYM-90 Member controls follow the effective custom-role grants", () => {
   test("a read-only role sees members but is offered no create or edit control", async ({
     page,
   }) => {
-    await signIn(page, "readOnly");
+    await signIn(page, MEMBER_FIXTURES.readOnly);
     await page.goto(membersUrl(MEMBER_FIXTURES.readOnly.organizationId));
 
     await expect(page.getByRole("link", { name: "View member" }).first()).toBeVisible();
     await expect(page.getByRole("link", { name: "Add member" })).toHaveCount(0);
 
     // Direct navigation to the creation surface is refused, not merely hidden.
-    await page.goto(
-      `${LOCAL_WEB_URL}/dashboard/members/new?organization=${MEMBER_FIXTURES.readOnly.organizationId}`,
-    );
+    await page.goto(newMemberUrl(MEMBER_FIXTURES.readOnly.organizationId));
     await expect(page.getByText("Member creation is unavailable")).toBeVisible();
     await expect(page.getByRole("button", { name: "Create member" })).toHaveCount(0);
 
     // The detail page offers no edit control.
-    await page.goto(memberUrl(MEMBER_FIXTURES.readOnly.memberId!, MEMBER_FIXTURES.readOnly.organizationId));
+    await page.goto(
+      memberUrl(MEMBER_FIXTURES.readOnly.memberId!, MEMBER_FIXTURES.readOnly.organizationId),
+    );
     await expect(page.getByRole("link", { name: "Edit member" })).toHaveCount(0);
   });
 
   test("a create+read role is offered creation and can create a member", async ({
     page,
   }) => {
-    await signIn(page, "createAndRead");
+    await signIn(page, MEMBER_FIXTURES.createAndRead);
     await page.goto(membersUrl(MEMBER_FIXTURES.createAndRead.organizationId));
-
     await expect(page.getByRole("link", { name: "Add member" })).toBeVisible();
 
     // Update is not granted, so no edit control appears on the detail page.
     await page.goto(
-      memberUrl(MEMBER_FIXTURES.createAndRead.memberId!, MEMBER_FIXTURES.createAndRead.organizationId),
+      memberUrl(
+        MEMBER_FIXTURES.createAndRead.memberId!,
+        MEMBER_FIXTURES.createAndRead.organizationId,
+      ),
     );
     await expect(page.getByRole("link", { name: "Edit member" })).toHaveCount(0);
 
@@ -113,9 +100,9 @@ test.describe("GYM-90 Member controls follow the effective custom-role grants", 
     await expect(page).toHaveURL(/\/dashboard\/members\/new/);
     const stamp = Date.now();
     // The creation form requires an explicit authorized site.
-    await page.getByLabel("Site", { exact: true }).selectOption(
-      MEMBER_FIXTURES.createAndRead.siteId,
-    );
+    await page
+      .getByLabel("Site", { exact: true })
+      .selectOption(MEMBER_FIXTURES.createAndRead.siteId);
     await page.getByLabel("First name", { exact: true }).fill(`Created${stamp}`);
     await page.getByLabel("Last name", { exact: true }).fill("Browser");
     await page.getByRole("button", { name: "Create member" }).click();
@@ -132,9 +119,12 @@ test.describe("GYM-90 Member controls follow the effective custom-role grants", 
   test("an update+read role is offered editing and can patch a member", async ({
     page,
   }) => {
-    await signIn(page, "updateAndRead");
+    await signIn(page, MEMBER_FIXTURES.updateAndRead);
     await page.goto(
-      memberUrl(MEMBER_FIXTURES.updateAndRead.memberId!, MEMBER_FIXTURES.updateAndRead.organizationId),
+      memberUrl(
+        MEMBER_FIXTURES.updateAndRead.memberId!,
+        MEMBER_FIXTURES.updateAndRead.organizationId,
+      ),
     );
     await expect(page.getByRole("link", { name: "Edit member" })).toBeVisible();
 
@@ -144,7 +134,10 @@ test.describe("GYM-90 Member controls follow the effective custom-role grants", 
 
     // Back on the detail page, the edit control is offered and works.
     await page.goto(
-      memberUrl(MEMBER_FIXTURES.updateAndRead.memberId!, MEMBER_FIXTURES.updateAndRead.organizationId),
+      memberUrl(
+        MEMBER_FIXTURES.updateAndRead.memberId!,
+        MEMBER_FIXTURES.updateAndRead.organizationId,
+      ),
     );
     await page.getByRole("link", { name: "Edit member" }).click();
     await expect(page).toHaveURL(/\/dashboard\/members\/[0-9a-f-]{36}\/edit/);
@@ -161,11 +154,14 @@ test.describe("GYM-90 Member controls follow the effective custom-role grants", 
   });
 
   test("a combined role is offered both creation and editing", async ({ page }) => {
-    await signIn(page, "combined");
+    await signIn(page, MEMBER_FIXTURES.combined);
     await page.goto(membersUrl(MEMBER_FIXTURES.combined.organizationId));
     await expect(page.getByRole("link", { name: "Add member" })).toBeVisible();
     await page.goto(
-      memberUrl(MEMBER_FIXTURES.combined.memberId!, MEMBER_FIXTURES.combined.organizationId),
+      memberUrl(
+        MEMBER_FIXTURES.combined.memberId!,
+        MEMBER_FIXTURES.combined.organizationId,
+      ),
     );
     await expect(page.getByRole("link", { name: "Edit member" })).toBeVisible();
   });
@@ -173,19 +169,17 @@ test.describe("GYM-90 Member controls follow the effective custom-role grants", 
   test("a write-only role is offered no create and no edit control", async ({
     page,
   }) => {
-    await signIn(page, "writeOnly");
+    await signIn(page, MEMBER_FIXTURES.writeOnly);
     await page.goto(membersUrl(MEMBER_FIXTURES.writeOnly.organizationId));
     await expect(page.getByRole("link", { name: "Add member" })).toHaveCount(0);
 
-    await page.goto(
-      `${LOCAL_WEB_URL}/dashboard/members/new?organization=${MEMBER_FIXTURES.writeOnly.organizationId}`,
-    );
+    await page.goto(newMemberUrl(MEMBER_FIXTURES.writeOnly.organizationId));
     await expect(page.getByText("Member creation is unavailable")).toBeVisible();
     await expect(page.getByRole("button", { name: "Create member" })).toHaveCount(0);
   });
 
   test("a zero-site role sees no site-scoped control", async ({ page }) => {
-    await signIn(page, "zeroSites");
+    await signIn(page, MEMBER_FIXTURES.zeroSites);
     await page.goto(membersUrl(MEMBER_FIXTURES.zeroSites.organizationId));
     await expect(page.getByRole("link", { name: "Add member" })).toHaveCount(0);
     await expect(page.getByText("No site access is available")).toBeVisible();
@@ -194,9 +188,12 @@ test.describe("GYM-90 Member controls follow the effective custom-role grants", 
   test("a suspended organization stays read-only in the browser", async ({
     page,
   }) => {
-    await signIn(page, "suspended");
+    await signIn(page, MEMBER_FIXTURES.suspended);
     await page.goto(
-      memberUrl(MEMBER_FIXTURES.suspended.memberId!, MEMBER_FIXTURES.suspended.organizationId),
+      memberUrl(
+        MEMBER_FIXTURES.suspended.memberId!,
+        MEMBER_FIXTURES.suspended.organizationId,
+      ),
     );
     await expect(page.getByText("This organization is read-only")).toBeVisible();
     await expect(page.getByRole("link", { name: "Edit member" })).toHaveCount(0);
@@ -205,9 +202,12 @@ test.describe("GYM-90 Member controls follow the effective custom-role grants", 
   test("no membership creation is offered from Member grants", async ({
     page,
   }) => {
-    await signIn(page, "combined");
+    await signIn(page, MEMBER_FIXTURES.combined);
     await page.goto(
-      memberUrl(MEMBER_FIXTURES.combined.memberId!, MEMBER_FIXTURES.combined.organizationId),
+      memberUrl(
+        MEMBER_FIXTURES.combined.memberId!,
+        MEMBER_FIXTURES.combined.organizationId,
+      ),
     );
     // Membership creation is governed by its own capability (GYM-92); a
     // combined Member grant must never imply it.
@@ -219,10 +219,10 @@ test.describe("GYM-90 Member controls follow the effective custom-role grants", 
   test("a permission revoked after the form loaded fails truthfully", async ({
     page,
   }) => {
-    await signIn(page, "updateAndRead");
+    await signIn(page, MEMBER_FIXTURES.updateAndRead);
     const memberId = MEMBER_FIXTURES.updateAndRead.memberId!;
     await page.goto(
-      `${LOCAL_WEB_URL}/dashboard/members/${memberId}/edit?organization=${MEMBER_FIXTURES.updateAndRead.organizationId}`,
+      editMemberUrl(memberId, MEMBER_FIXTURES.updateAndRead.organizationId),
     );
     await expect(page.getByRole("button", { name: "Save member" })).toBeVisible();
 
@@ -255,7 +255,7 @@ test.describe("GYM-90 Member controls follow the effective custom-role grants", 
   });
 
   test("a direct URL refresh keeps the same truthful state", async ({ page }) => {
-    await signIn(page, "readOnly");
+    await signIn(page, MEMBER_FIXTURES.readOnly);
     await page.goto(membersUrl(MEMBER_FIXTURES.readOnly.organizationId));
     await expect(page.getByRole("link", { name: "View member" }).first()).toBeVisible();
     await page.reload();
