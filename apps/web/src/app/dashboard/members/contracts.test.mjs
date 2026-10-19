@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import {
   canManageMemberSite,
@@ -80,4 +81,20 @@ test("context-assigned sites in active organizations can mutate members", () => 
   assert.equal(canManageMemberSite({ ...activeManager, sites: [] }, SITE_A), false);
   assert.equal(canManageMemberSite({ ...activeManager, status: "suspended", sites: [] }, SITE_A), false);
   assert.equal(canManageMemberSite({ ...activeOwner, status: "provisioning" }, SITE_A), false);
+});
+
+test("a custom role is not offered member write affordances", () => {
+  // The API denies member writes for a custom role (its write routes declare no
+  // action permission yet), so the UI must not imply otherwise even when the
+  // role is surfaced with an assigned site.
+  const activeCustom = { id: ORG, name: "Gym", role: "custom", status: "active", sites: [{ id: SITE_A, name: "A", timezone: "Africa/Casablanca" }] };
+  assert.equal(canManageMemberSite(activeCustom, SITE_A), false);
+  assert.equal(canManageMemberSite({ ...activeCustom, role: "manager" }, SITE_A), true);
+});
+
+test("custom-role read-only context is enforced on the member creation surface", () => {
+  // /dashboard/members/new is reachable by direct URL, so the page must refuse
+  // for a custom role as well as the gated list link.
+  const create = readFileSync(new URL("./new/page.tsx", import.meta.url), "utf8");
+  assert.match(create, /organization\.role === "custom"[\s\S]*does not include member creation/);
 });

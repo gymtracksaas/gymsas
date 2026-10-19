@@ -37,14 +37,14 @@ export function staffQuery(originalUrl: string): StaffQuery {
  * `set_config(..., true)` is transaction-local and is cleared on commit or
  * rollback.
  *
- * GYM-81 (custom roles) is deferred: the migration's UPDATE policy hard-codes
- * `role = 'manager'`. When custom roles land the replacement predicate in both
- * USING and WITH CHECK must be `role IS DISTINCT FROM 'owner'`, never
- * `role <> 'owner'` (docs/architecture/gym-74-custom-rbac-catalog.md section 8):
- * legacy NULL-role custom members make `NULL <> 'owner'` evaluate to NULL, so
- * `<>` would silently exclude them and deactivation would no-op. No custom role
- * exists today, so the hard-coded `role = 'manager'` guard is exact for this
- * slice; the NULL-safe switch lands with the GYM-74 migrate phase, not here.
+ * GYM-81 landed the NULL-safe replacement. The migration's UPDATE policy
+ * (`owner_staff_deactivate_update`) and the Drizzle write predicate both use
+ * `role IS DISTINCT FROM 'owner'`, so a custom-role membership (whose `role` is
+ * NULL) is still deactivable. It must never be narrowed back to
+ * `role = 'manager'` (which silently skips custom staff) nor written as
+ * `role <> 'owner'` (NULL-safe only in the other direction: `NULL <> 'owner'` is
+ * NULL, and a USING predicate that is not TRUE admits nothing). See
+ * docs/architecture/gym-81-rbac-foundation.md#gym-85-compatibility.
  */
 export async function bindStaffAdminScope(
   tx: DatabaseTransaction,

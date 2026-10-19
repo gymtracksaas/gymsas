@@ -439,6 +439,7 @@ describe('composed customer query predicates', () => {
       role: 'manager',
       siteIds: [atlasOne],
       organizationStatus: 'active',
-    }, 'members', true, rifOnly)).toThrow(CustomerDomainError);
+      permissions: new Set(),
+    }, { resource: 'members', siteId: rifOnly }, true)).toThrow(CustomerDomainError);
   });
 });

@@ -72,9 +72,9 @@ export function dashboardSitesView(
 ): DashboardSitesView {
   const { role, status, sites } = organization;
 
-  // A suspended Manager has no operational site choices by API contract; this
+  // A suspended non-Owner has no operational site choices by API contract; this
   // does NOT prove there are no assigned sites or authorized historical reads.
-  if (status === "suspended" && role === "manager") {
+  if (status === "suspended" && role !== "owner") {
     const summary = "Operational site choices are unavailable while this organization is suspended.";
     return {
       kind: "empty",
@@ -109,7 +109,8 @@ export function dashboardSitesView(
   }
 
   const readOnly = status === "suspended";
-  const summary = role === "manager"
+  const siteScoped = role !== "owner";
+  const summary = siteScoped
     ? `${formatCount(sites.length, "site")} assigned to you`
     : `${formatCount(sites.length, "site")} in this organization`;
   return {
@@ -118,10 +119,10 @@ export function dashboardSitesView(
     headline: summary,
     explanation: readOnly
       ? "This organization is suspended: site context is readable, but changes are unavailable."
-      : role === "manager"
+      : siteScoped
         ? "You can work only within the assigned sites returned for this organization."
         : "These are the sites returned for your organization.",
-    siteCaption: readOnly ? "Read-only site context" : role === "manager" ? "Assigned to you" : "Organization site",
+    siteCaption: readOnly ? "Read-only site context" : siteScoped ? "Assigned to you" : "Organization site",
     sites: sites.map((site) => ({ id: site.id, name: site.name, timezone: site.timezone })),
   };
 }
@@ -135,7 +136,7 @@ export function dashboardViewFor(input: {
   const { organization } = input;
   return {
     organizationName: organization.name,
-    role: staffRoleStatus(organization.role),
+    role: staffRoleStatus(organization.role, organization.customRole?.name),
     lifecycle: organizationLifecycle(organization.status),
     signedInEmail: input.signedInEmail,
     organizationCount: input.organizationCount,
@@ -173,20 +174,20 @@ export function organizationOptions(
   return organizations.map((organization) => {
     const siteSummary = organization.status === "provisioning"
       ? "Awaiting activation"
-      : organization.status === "suspended" && organization.role === "manager"
+      : organization.status === "suspended" && organization.role !== "owner"
         ? "Read-only — operational sites unavailable"
         : organization.status === "suspended"
           ? `${formatCount(organization.sites.length, "site")} in read context`
           : organization.sites.length === 0
             ? organization.role === "owner" ? "No sites set up" : "No assigned site scope"
-            : organization.role === "manager"
+            : organization.role !== "owner"
               ? `${formatCount(organization.sites.length, "assigned site")}`
               : `${formatCount(organization.sites.length, "site")} returned`;
     return {
       id: organization.id,
       href: organizationHref(organization.id),
       name: organization.name,
-      role: staffRoleStatus(organization.role),
+      role: staffRoleStatus(organization.role, organization.customRole?.name),
       lifecycle: organizationLifecycle(organization.status),
       siteSummary,
     };

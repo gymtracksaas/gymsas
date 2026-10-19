@@ -325,6 +325,91 @@ test("owner and manager role normalization is unchanged", () => {
   assert.equal(context, null, "unknown staff roles invalidate the proof instead of disappearing");
 });
 
+test("a custom role is additive and is never presented as manager", () => {
+  const fallbackUser = { id: "user-1", email: "owner@example.com" };
+  const context = normalizeContext(
+    {
+      user: { id: "user-1", email: "owner@example.com" },
+      organizations: [
+        {
+          id: "00000000-0000-4000-8000-000000000001",
+          name: "Custom gym",
+          role: "custom",
+          status: "active",
+          sites: [],
+          customRole: {
+            id: "00000000-0000-4000-8000-0000000000aa",
+            name: "Front desk",
+            permissions: ["members.read"],
+          },
+        },
+      ],
+      platformAdmin: false,
+    },
+    fallbackUser,
+  );
+  assert.equal(context?.organizations[0]?.role, "custom");
+  assert.notEqual(context?.organizations[0]?.role, "manager");
+  assert.deepEqual(context?.organizations[0]?.customRole, {
+    id: "00000000-0000-4000-8000-0000000000aa",
+    name: "Front desk",
+    permissions: ["members.read"],
+  });
+});
+
+test("a malformed custom role invalidates the payload instead of dropping role detail", () => {
+  const fallbackUser = { id: "user-1" };
+  const base = (customRole) => ({
+    user: { id: "user-1" },
+    organizations: [
+      {
+        id: "00000000-0000-4000-8000-000000000001",
+        name: "Custom gym",
+        role: "custom",
+        status: "active",
+        sites: [],
+        ...(customRole === undefined ? {} : { customRole }),
+      },
+    ],
+    platformAdmin: false,
+  });
+  assert.equal(normalizeContext(base(undefined), fallbackUser), null, "custom role without detail");
+  for (const bad of [
+    { id: "not-a-uuid", name: "Front desk", permissions: [] },
+    { id: "00000000-0000-4000-8000-0000000000aa", name: "   ", permissions: [] },
+    { id: "00000000-0000-4000-8000-0000000000aa", name: "Front desk", permissions: "members.read" },
+    { id: "00000000-0000-4000-8000-0000000000aa", name: "Front desk", permissions: ["members.read", "members.read"] },
+    { id: "00000000-0000-4000-8000-0000000000aa", name: "Front desk", permissions: [""] },
+  ]) {
+    assert.equal(normalizeContext(base(bad), fallbackUser), null);
+  }
+});
+
+test("a legacy role carrying customRole detail is rejected rather than silently accepted", () => {
+  const context = normalizeContext(
+    {
+      user: { id: "user-1" },
+      organizations: [
+        {
+          id: "00000000-0000-4000-8000-000000000001",
+          name: "Owned",
+          role: "owner",
+          status: "active",
+          sites: [],
+          customRole: {
+            id: "00000000-0000-4000-8000-0000000000aa",
+            name: "Front desk",
+            permissions: [],
+          },
+        },
+      ],
+      platformAdmin: false,
+    },
+    { id: "user-1" },
+  );
+  assert.equal(context, null);
+});
+
 test("a 200 body that is not JSON is unavailable, not a valid context", async () => {
   await withApiEnv({ NEXT_PUBLIC_API_URL: API_URL }, async () => {
     const result = await getMeContextForAuth(auth, async () => new Response("<html>hi</html>", { status: 200 }));

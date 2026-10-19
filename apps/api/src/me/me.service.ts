@@ -1,16 +1,22 @@
 import { Injectable } from '@nestjs/common';
-import { sql, type SQL } from 'drizzle-orm';
+import { inArray, sql, type SQL } from 'drizzle-orm';
 
+import { isGrantablePermissionKey } from '../authorization/permission-catalog.js';
+import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import {
   DatabaseService,
   type DatabaseTransaction,
 } from '../database/database.service.js';
+import {
+  staffRolePermissions,
+  type StaffRolePermissionKey,
+} from '../database/schema/index.js';
 import type {
   AuthenticatedUser,
+  ContextOrganization,
   ContextSite,
   MeContextResponse,
   OrganizationStatus,
-  StaffRole,
 } from './me-context.types.js';
 import { PlatformAdminService } from '../platform-admin/platform-admin.service.js';
 
@@ -19,6 +25,13 @@ export class MeService {
   constructor(
     private readonly databaseService: DatabaseService,
     private readonly platformAdminService: PlatformAdminService,
+    /**
+     * Custom-role memberships are surfaced only while custom-role enforcement
+     * is activated. With the default disabled state a custom membership is not
+     * an operative access grant, so the workspace must not offer one — it stays
+     * invisible exactly as an unrecognised role does today.
+     */
+    private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
   ) {}
 
   async getContext(user: AuthenticatedUser): Promise<MeContextResponse> {
@@ -29,47 +42,62 @@ export class MeService {
         user.id,
       );
 
-      // Fail closed: only exact 'owner' | 'manager' rows produce an
-      // organization context. Unknown role values grant nothing — the
-      // membership is skipped, never coerced to manager.
-      const recognized = memberships.filter(
-        (
-          membership,
-        ): membership is MembershipRow & {
-          role: StaffRole;
-          organization_status: OrganizationStatus;
-        } =>
-          (membership.role === 'owner' || membership.role === 'manager') &&
-          isOrganizationStatus(membership.organization_status),
-      );
+      const customRoleIds = memberships
+        .map((membership) => membership.custom_role_id)
+        .filter((id): id is string => typeof id === 'string' && id.length > 0);
+      const permissionsByRole = await this.findRolePermissions(tx, customRoleIds);
 
-      const organizations = await Promise.all(
-        recognized.map(async (membership) => {
-          const role: StaffRole = membership.role;
-          let sites: ContextSite[] = [];
-          if (role === 'owner' && membership.organization_status !== 'provisioning') {
-            // Provisioning owners need the organization/status to render the
-            // awaiting-activation state, not operational site choices.
-            sites = await this.findOrganizationSites(tx, membership.organization_id);
-          } else if (
-            role === 'manager' &&
-            membership.organization_status === 'active'
-          ) {
-            sites = await this.findAssignedSites(
-              tx,
-              membership.membership_id,
-              membership.organization_id,
-            );
-          }
-          return {
+      // Fail closed: only a recognised legacy role, or a custom role while
+      // enforcement is activated, produces an organization context. Unknown
+      // role values grant nothing — the membership is skipped, never coerced
+      // to manager.
+      const organizations: ContextOrganization[] = [];
+      for (const membership of memberships) {
+        if (!isOrganizationStatus(membership.organization_status)) continue;
+
+        const legacyRole = legacyRoleOf(membership.role);
+        const customRecognised =
+          legacyRole === null &&
+          typeof membership.custom_role_id === 'string' &&
+          typeof membership.custom_role_name === 'string' &&
+          this.rbacRollout.customRolesEnabled;
+
+        if (legacyRole === null && !customRecognised) continue;
+
+        if (legacyRole !== null) {
+          organizations.push({
             id: membership.organization_id,
             name: membership.organization_name,
-            role,
+            role: legacyRole,
             status: membership.organization_status,
-            sites,
-          };
-        }),
-      );
+            sites: await this.legacySites(tx, membership, legacyRole),
+          });
+          continue;
+        }
+
+        const customRoleId = membership.custom_role_id as string;
+        organizations.push({
+          id: membership.organization_id,
+          name: membership.organization_name,
+          role: 'custom',
+          status: membership.organization_status,
+          sites:
+            membership.organization_status === 'active'
+              ? await this.findAssignedSites(
+                  tx,
+                  membership.membership_id,
+                  membership.organization_id,
+                )
+              : [],
+          customRole: {
+            id: customRoleId,
+            name: membership.custom_role_name as string,
+            permissions: [
+              ...(permissionsByRole.get(customRoleId) ?? []),
+            ].sort((a, b) => a.localeCompare(b)),
+          },
+        });
+      }
 
       organizations.sort((a, b) => a.name.localeCompare(b.name));
 
@@ -84,6 +112,27 @@ export class MeService {
     });
   }
 
+  private async legacySites(
+    tx: DatabaseTransaction,
+    membership: MembershipRow,
+    role: 'owner' | 'manager',
+  ): Promise<ContextSite[]> {
+    if (role === 'owner') {
+      // Provisioning owners need the organization/status to render the
+      // awaiting-activation state, not operational site choices.
+      return membership.organization_status === 'provisioning'
+        ? []
+        : this.findOrganizationSites(tx, membership.organization_id);
+    }
+    return membership.organization_status === 'active'
+      ? this.findAssignedSites(
+          tx,
+          membership.membership_id,
+          membership.organization_id,
+        )
+      : [];
+  }
+
   private async findActiveMemberships(
     tx: DatabaseTransaction,
     authUserId: string,
@@ -95,14 +144,46 @@ export class MeService {
         m.id AS membership_id,
         m.organization_id AS organization_id,
         m.role AS role,
+        m.custom_role_id AS custom_role_id,
+        r.name AS custom_role_name,
         o.name AS organization_name,
         o.status AS organization_status
       FROM app.staff_memberships AS m
       JOIN app.organizations AS o ON o.id = m.organization_id
+      LEFT JOIN app.staff_roles AS r ON r.id = m.custom_role_id
       WHERE m.auth_user_id = ${authUserId}
         AND m.revoked_at IS NULL
     `,
     );
+  }
+
+  /**
+   * Granted catalogue keys per custom role. Stored keys are filtered through the
+   * catalogue, so a hand-written or future row can never surface an unknown or
+   * Owner-locked capability.
+   */
+  private async findRolePermissions(
+    tx: DatabaseTransaction,
+    roleIds: readonly string[],
+  ): Promise<Map<string, StaffRolePermissionKey[]>> {
+    // No custom roles means a real empty answer: return before touching the
+    // database so a user without a custom membership never issues the query.
+    if (roleIds.length === 0) return new Map();
+
+    const byRole = new Map<string, StaffRolePermissionKey[]>(
+      roleIds.map((id) => [id, []]),
+    );
+    const rows = await tx
+      .select({
+        staffRoleId: staffRolePermissions.staffRoleId,
+        key: staffRolePermissions.permissionKey,
+      })
+      .from(staffRolePermissions)
+      .where(inArray(staffRolePermissions.staffRoleId, [...roleIds]));
+    for (const row of rows) {
+      if (isGrantablePermissionKey(row.key)) byRole.get(row.staffRoleId)?.push(row.key);
+    }
+    return byRole;
   }
 
   private async findOrganizationSites(
@@ -152,7 +233,9 @@ export class MeService {
 type MembershipRow = {
   membership_id: string;
   organization_id: string;
-  role: string;
+  role: string | null;
+  custom_role_id: string | null;
+  custom_role_name: string | null;
   organization_name: string;
   organization_status: string;
 };
@@ -165,6 +248,10 @@ type SiteRow = {
 
 function toContextSite(row: SiteRow): ContextSite {
   return { id: row.id, name: row.name, timezone: row.timezone };
+}
+
+function legacyRoleOf(value: string | null): 'owner' | 'manager' | null {
+  return value === 'owner' || value === 'manager' ? value : null;
 }
 
 function isOrganizationStatus(value: string): value is OrganizationStatus {

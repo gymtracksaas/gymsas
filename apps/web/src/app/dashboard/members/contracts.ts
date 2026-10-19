@@ -123,8 +123,18 @@ export function memberEditHref(memberId: string, organizationId: string): string
   return `/dashboard/members/${encodeURIComponent(memberId)}/edit?organization=${encodeURIComponent(organizationId)}`;
 }
 
+/**
+ * Whether the selected organization's context permits a Member write at a site.
+ *
+ * Member create/update is enforced by the API for legacy Owner and Manager staff
+ * only: a custom role's write routes declare no action permission yet (GYM-90
+ * owns them), so the API denies them. Offering the control anyway would be an
+ * untrue affordance, so a custom role is excluded here until that ticket wires
+ * real per-role UI. This is a presentation rule, never authorization.
+ */
 export function canManageMemberSite(organization: MeContextOrganization, siteId: string): boolean {
-  return organization.status === "active" && organization.sites.some(
-    (site) => site.id.toLowerCase() === siteId.toLowerCase(),
-  );
+  return organization.role !== "custom" &&
+    organization.status === "active" && organization.sites.some(
+      (site) => site.id.toLowerCase() === siteId.toLowerCase(),
+    );
 }

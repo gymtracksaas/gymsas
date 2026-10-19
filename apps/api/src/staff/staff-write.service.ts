@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import {
   DatabaseService,
@@ -52,7 +52,8 @@ export class StaffWriteService {
         // Self / sole protected Owner: an organization has at most one active
         // Owner, so an Owner row in the caller's own organization is the
         // caller. It is refused here and again by the RLS policy's
-        // `role = 'manager'` condition. Round 1 Q12/Q13: no transfer.
+        // `role IS DISTINCT FROM 'owner'` condition. Round 1 Q12/Q13: no
+        // transfer.
         if (existing.role === 'owner')
           throw new CustomerDomainError('FORBIDDEN');
 
@@ -64,6 +65,12 @@ export class StaffWriteService {
           };
         }
 
+        // Deactivation targets every non-Owner staff row (legacy Manager and
+        // custom-role alike). The predicate is NULL-safe: custom-role staff
+        // carry `role IS NULL`, and `role <> 'owner'` would evaluate to NULL for
+        // them, silently matching zero rows and reporting a misleading
+        // `changed: false`. The RLS policy uses the same `IS DISTINCT FROM`
+        // predicate, so the application and database agree.
         const [updated] = await tx
           .update(staffMemberships)
           .set({ revokedAt: new Date() })
@@ -71,7 +78,7 @@ export class StaffWriteService {
             and(
               eq(staffMemberships.organizationId, scope.organizationId),
               eq(staffMemberships.id, staffMembershipId),
-              eq(staffMemberships.role, 'manager'),
+              sql`${staffMemberships.role} IS DISTINCT FROM 'owner'`,
               isNull(staffMemberships.revokedAt),
             ),
           )

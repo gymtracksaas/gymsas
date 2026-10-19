@@ -53,8 +53,10 @@ left unchanged so its delivery status is not rewritten.
 
 ## Data and database boundary
 
-Forward SQL: `supabase/migrations/20261019120000_demo_requests.sql`, registered
-in `manifest.json` with a reviewed `scripts/db/catalogs/20261019120000.json`.
+Forward SQL: `supabase/migrations/20261019130000_demo_requests.sql`, registered
+in `manifest.json` with a reviewed `scripts/db/catalogs/20261019130000.json`
+(generated from the complete ordered schema: existing migrations → GYM-81 RBAC →
+demo requests, not from a pre-RBAC snapshot).
 
 `private.demo_requests` (FORCE RLS, owner `postgres`) stores the four normalized
 fields, server-owned `id`/`status='pending'`/`decision_version=0`/timestamps, an

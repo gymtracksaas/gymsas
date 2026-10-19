@@ -1,4 +1,753 @@
 {
+  "adminCatalog": {
+    "tables": [
+      {
+        "name": "audit_events",
+        "schema": "private",
+        "owner": "postgres",
+        "rls": true,
+        "force_rls": true
+      },
+      {
+        "name": "idempotency_requests",
+        "schema": "private",
+        "owner": "postgres",
+        "rls": true,
+        "force_rls": true
+      },
+      {
+        "name": "platform_admins",
+        "schema": "private",
+        "owner": "postgres",
+        "rls": true,
+        "force_rls": true
+      },
+      {
+        "name": "staff_invitations",
+        "schema": "private",
+        "owner": "postgres",
+        "rls": true,
+        "force_rls": true
+      }
+    ],
+    "columns": [
+      {
+        "name": "audit_events",
+        "position": 1,
+        "column": "id",
+        "type": "uuid",
+        "required": true,
+        "default": "gen_random_uuid()"
+      },
+      {
+        "name": "audit_events",
+        "position": 2,
+        "column": "event_type",
+        "type": "text",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "audit_events",
+        "position": 3,
+        "column": "actor_auth_user_id",
+        "type": "uuid",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "audit_events",
+        "position": 4,
+        "column": "organization_id",
+        "type": "uuid",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "audit_events",
+        "position": 5,
+        "column": "resource_type",
+        "type": "text",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "audit_events",
+        "position": 6,
+        "column": "resource_id",
+        "type": "uuid",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "audit_events",
+        "position": 7,
+        "column": "metadata",
+        "type": "jsonb",
+        "required": true,
+        "default": "'{}'::jsonb"
+      },
+      {
+        "name": "audit_events",
+        "position": 8,
+        "column": "created_at",
+        "type": "timestamp with time zone",
+        "required": true,
+        "default": "now()"
+      },
+      {
+        "name": "idempotency_requests",
+        "position": 1,
+        "column": "id",
+        "type": "uuid",
+        "required": true,
+        "default": "gen_random_uuid()"
+      },
+      {
+        "name": "idempotency_requests",
+        "position": 2,
+        "column": "organization_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "idempotency_requests",
+        "position": 3,
+        "column": "actor_auth_user_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "idempotency_requests",
+        "position": 4,
+        "column": "operation",
+        "type": "character varying(100)",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "idempotency_requests",
+        "position": 5,
+        "column": "idempotency_key",
+        "type": "character varying(200)",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "idempotency_requests",
+        "position": 6,
+        "column": "request_hash",
+        "type": "character varying(64)",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "idempotency_requests",
+        "position": 7,
+        "column": "resource_type",
+        "type": "character varying(100)",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "idempotency_requests",
+        "position": 8,
+        "column": "resource_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "idempotency_requests",
+        "position": 9,
+        "column": "created_at",
+        "type": "timestamp with time zone",
+        "required": true,
+        "default": "now()"
+      },
+      {
+        "name": "platform_admins",
+        "position": 1,
+        "column": "auth_user_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "platform_admins",
+        "position": 2,
+        "column": "granted_at",
+        "type": "timestamp with time zone",
+        "required": true,
+        "default": "now()"
+      },
+      {
+        "name": "platform_admins",
+        "position": 3,
+        "column": "granted_by_auth_user_id",
+        "type": "uuid",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "platform_admins",
+        "position": 4,
+        "column": "revoked_at",
+        "type": "timestamp with time zone",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "platform_admins",
+        "position": 5,
+        "column": "revoked_by_auth_user_id",
+        "type": "uuid",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "staff_invitations",
+        "position": 1,
+        "column": "id",
+        "type": "uuid",
+        "required": true,
+        "default": "gen_random_uuid()"
+      },
+      {
+        "name": "staff_invitations",
+        "position": 2,
+        "column": "organization_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "staff_invitations",
+        "position": 3,
+        "column": "target_email",
+        "type": "character varying(255)",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "staff_invitations",
+        "position": 4,
+        "column": "target_role",
+        "type": "text",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "staff_invitations",
+        "position": 5,
+        "column": "token_hash",
+        "type": "text",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "staff_invitations",
+        "position": 6,
+        "column": "issued_by_auth_user_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "staff_invitations",
+        "position": 7,
+        "column": "expires_at",
+        "type": "timestamp with time zone",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "staff_invitations",
+        "position": 8,
+        "column": "consumed_at",
+        "type": "timestamp with time zone",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "staff_invitations",
+        "position": 9,
+        "column": "revoked_at",
+        "type": "timestamp with time zone",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "staff_invitations",
+        "position": 10,
+        "column": "created_at",
+        "type": "timestamp with time zone",
+        "required": true,
+        "default": "now()"
+      },
+      {
+        "name": "staff_invitations",
+        "position": 11,
+        "column": "updated_at",
+        "type": "timestamp with time zone",
+        "required": true,
+        "default": "now()"
+      }
+    ],
+    "constraints": [
+      {
+        "name": "audit_events",
+        "constraint_name": "audit_events_actor_auth_user_id_fkey",
+        "definition": "FOREIGN KEY (actor_auth_user_id) REFERENCES auth.users(id)"
+      },
+      {
+        "name": "audit_events",
+        "constraint_name": "audit_events_organization_id_fkey",
+        "definition": "FOREIGN KEY (organization_id) REFERENCES app.organizations(id)"
+      },
+      {
+        "name": "audit_events",
+        "constraint_name": "audit_events_pkey",
+        "definition": "PRIMARY KEY (id)"
+      },
+      {
+        "name": "idempotency_requests",
+        "constraint_name": "idempotency_requests_actor_auth_user_id_fkey",
+        "definition": "FOREIGN KEY (actor_auth_user_id) REFERENCES auth.users(id) ON DELETE RESTRICT"
+      },
+      {
+        "name": "idempotency_requests",
+        "constraint_name": "idempotency_requests_business_key",
+        "definition": "UNIQUE (organization_id, actor_auth_user_id, operation, idempotency_key)"
+      },
+      {
+        "name": "idempotency_requests",
+        "constraint_name": "idempotency_requests_hash_check",
+        "definition": "CHECK (((request_hash)::text ~ '^[0-9a-f]{64}$'::text))"
+      },
+      {
+        "name": "idempotency_requests",
+        "constraint_name": "idempotency_requests_key_check",
+        "definition": "CHECK ((btrim((idempotency_key)::text) <> ''::text))"
+      },
+      {
+        "name": "idempotency_requests",
+        "constraint_name": "idempotency_requests_operation_check",
+        "definition": "CHECK ((btrim((operation)::text) <> ''::text))"
+      },
+      {
+        "name": "idempotency_requests",
+        "constraint_name": "idempotency_requests_organization_id_fkey",
+        "definition": "FOREIGN KEY (organization_id) REFERENCES app.organizations(id) ON DELETE RESTRICT"
+      },
+      {
+        "name": "idempotency_requests",
+        "constraint_name": "idempotency_requests_pkey",
+        "definition": "PRIMARY KEY (id)"
+      },
+      {
+        "name": "idempotency_requests",
+        "constraint_name": "idempotency_requests_resource_type_check",
+        "definition": "CHECK ((btrim((resource_type)::text) <> ''::text))"
+      },
+      {
+        "name": "platform_admins",
+        "constraint_name": "platform_admins_auth_user_id_fkey",
+        "definition": "FOREIGN KEY (auth_user_id) REFERENCES auth.users(id)"
+      },
+      {
+        "name": "platform_admins",
+        "constraint_name": "platform_admins_granted_by_auth_user_id_fkey",
+        "definition": "FOREIGN KEY (granted_by_auth_user_id) REFERENCES auth.users(id)"
+      },
+      {
+        "name": "platform_admins",
+        "constraint_name": "platform_admins_pkey",
+        "definition": "PRIMARY KEY (auth_user_id)"
+      },
+      {
+        "name": "platform_admins",
+        "constraint_name": "platform_admins_revoked_by_auth_user_id_fkey",
+        "definition": "FOREIGN KEY (revoked_by_auth_user_id) REFERENCES auth.users(id)"
+      },
+      {
+        "name": "staff_invitations",
+        "constraint_name": "staff_invitations_email_normalized_check",
+        "definition": "CHECK (((target_email)::text = lower(btrim((target_email)::text))))"
+      },
+      {
+        "name": "staff_invitations",
+        "constraint_name": "staff_invitations_issued_by_auth_user_id_fkey",
+        "definition": "FOREIGN KEY (issued_by_auth_user_id) REFERENCES auth.users(id)"
+      },
+      {
+        "name": "staff_invitations",
+        "constraint_name": "staff_invitations_organization_id_fkey",
+        "definition": "FOREIGN KEY (organization_id) REFERENCES app.organizations(id)"
+      },
+      {
+        "name": "staff_invitations",
+        "constraint_name": "staff_invitations_pkey",
+        "definition": "PRIMARY KEY (id)"
+      },
+      {
+        "name": "staff_invitations",
+        "constraint_name": "staff_invitations_target_role_check",
+        "definition": "CHECK ((target_role = ANY (ARRAY['owner'::text, 'manager'::text])))"
+      }
+    ],
+    "indexes": [
+      {
+        "name": "audit_events",
+        "index_name": "audit_events_actor_idx",
+        "definition": "CREATE INDEX audit_events_actor_idx ON private.audit_events USING btree (actor_auth_user_id)"
+      },
+      {
+        "name": "audit_events",
+        "index_name": "audit_events_event_type_idx",
+        "definition": "CREATE INDEX audit_events_event_type_idx ON private.audit_events USING btree (event_type)"
+      },
+      {
+        "name": "audit_events",
+        "index_name": "audit_events_organization_idx",
+        "definition": "CREATE INDEX audit_events_organization_idx ON private.audit_events USING btree (organization_id)"
+      },
+      {
+        "name": "audit_events",
+        "index_name": "audit_events_pkey",
+        "definition": "CREATE UNIQUE INDEX audit_events_pkey ON private.audit_events USING btree (id)"
+      },
+      {
+        "name": "idempotency_requests",
+        "index_name": "idempotency_requests_business_key",
+        "definition": "CREATE UNIQUE INDEX idempotency_requests_business_key ON private.idempotency_requests USING btree (organization_id, actor_auth_user_id, operation, idempotency_key)"
+      },
+      {
+        "name": "idempotency_requests",
+        "index_name": "idempotency_requests_pkey",
+        "definition": "CREATE UNIQUE INDEX idempotency_requests_pkey ON private.idempotency_requests USING btree (id)"
+      },
+      {
+        "name": "idempotency_requests",
+        "index_name": "idempotency_requests_resource_idx",
+        "definition": "CREATE INDEX idempotency_requests_resource_idx ON private.idempotency_requests USING btree (organization_id, resource_type, resource_id)"
+      },
+      {
+        "name": "platform_admins",
+        "index_name": "platform_admins_pkey",
+        "definition": "CREATE UNIQUE INDEX platform_admins_pkey ON private.platform_admins USING btree (auth_user_id)"
+      },
+      {
+        "name": "staff_invitations",
+        "index_name": "staff_invitations_one_unconsumed_owner_per_org_uidx",
+        "definition": "CREATE UNIQUE INDEX staff_invitations_one_unconsumed_owner_per_org_uidx ON private.staff_invitations USING btree (organization_id) WHERE ((target_role = 'owner'::text) AND (consumed_at IS NULL) AND (revoked_at IS NULL))"
+      },
+      {
+        "name": "staff_invitations",
+        "index_name": "staff_invitations_organization_idx",
+        "definition": "CREATE INDEX staff_invitations_organization_idx ON private.staff_invitations USING btree (organization_id)"
+      },
+      {
+        "name": "staff_invitations",
+        "index_name": "staff_invitations_pkey",
+        "definition": "CREATE UNIQUE INDEX staff_invitations_pkey ON private.staff_invitations USING btree (id)"
+      },
+      {
+        "name": "staff_invitations",
+        "index_name": "staff_invitations_target_email_idx",
+        "definition": "CREATE INDEX staff_invitations_target_email_idx ON private.staff_invitations USING btree (target_email)"
+      },
+      {
+        "name": "staff_invitations",
+        "index_name": "staff_invitations_token_hash_uidx",
+        "definition": "CREATE UNIQUE INDEX staff_invitations_token_hash_uidx ON private.staff_invitations USING btree (token_hash)"
+      }
+    ],
+    "functions": [
+      {
+        "name": "apply_payment_reversal",
+        "arguments": "",
+        "returns": "trigger",
+        "source": "\nDECLARE\n  settlement_id uuid;\nBEGIN\n  SELECT s.id\n  INTO settlement_id\n  FROM app.period_settlements s\n  WHERE s.organization_id = NEW.organization_id\n    AND s.payment_id = NEW.payment_id\n  FOR UPDATE;\n\n  IF settlement_id IS NULL THEN\n    RAISE EXCEPTION 'payment has no current settlement'\n      USING ERRCODE = '23514';\n  END IF;\n\n  DELETE FROM app.period_settlements\n  WHERE id = settlement_id;\n\n  RETURN NEW;\nEND\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": false
+      },
+      {
+        "name": "reject_financial_history_mutation",
+        "arguments": "",
+        "returns": "trigger",
+        "source": "\nBEGIN\n  RAISE EXCEPTION 'financial history is append-only'\n    USING ERRCODE = '55000';\nEND\n",
+        "language": "plpgsql",
+        "security_definer": false,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": false
+      },
+      {
+        "name": "require_provisioning_owner_organization",
+        "arguments": "",
+        "returns": "trigger",
+        "source": "\nDECLARE organization_status text;\nBEGIN\n  IF current_user = 'gymtrack_runtime'\n    AND NEW.role = 'owner'\n    AND NEW.revoked_at IS NULL THEN\n    SELECT organization.status INTO organization_status\n      FROM app.organizations AS organization\n      WHERE organization.id = NEW.organization_id;\n    IF organization_status IS DISTINCT FROM 'provisioning' THEN\n      RAISE EXCEPTION 'Owner membership requires a provisioning organization'\n        USING ERRCODE = '42501';\n    END IF;\n  END IF;\n  RETURN NEW;\nEND;\n",
+        "language": "plpgsql",
+        "security_definer": false,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": false
+      },
+      {
+        "name": "sync_membership_payment_snapshot",
+        "arguments": "",
+        "returns": "trigger",
+        "source": "\nDECLARE\n  has_period boolean;\nBEGIN\n  IF TG_OP = 'UPDATE' THEN\n    SELECT EXISTS (SELECT 1 FROM app.membership_periods p\n      WHERE p.organization_id = OLD.organization_id AND p.membership_id = OLD.id)\n      INTO has_period;\n    IF has_period AND (\n      NEW.membership_plan_id IS DISTINCT FROM OLD.membership_plan_id\n      OR NEW.start_date IS DISTINCT FROM OLD.start_date\n      OR NEW.end_date IS DISTINCT FROM OLD.end_date\n      OR NEW.price_minor IS DISTINCT FROM OLD.price_minor\n      OR NEW.interval_months IS DISTINCT FROM OLD.interval_months\n      OR NEW.calendar_rule_id IS DISTINCT FROM OLD.calendar_rule_id\n      OR NEW.currency IS DISTINCT FROM OLD.currency\n    ) THEN\n      RAISE EXCEPTION 'agreement has immutable coverage' USING ERRCODE = '23514';\n    END IF;\n  END IF;\n  IF TG_OP = 'INSERT' OR NEW.membership_plan_id IS DISTINCT FROM OLD.membership_plan_id THEN\n    SELECT round(p.price * 100)::bigint, p.duration_months, p.calendar_rule_id, p.currency\n      INTO NEW.price_minor, NEW.interval_months, NEW.calendar_rule_id, NEW.currency\n    FROM app.membership_plans p\n    WHERE p.organization_id = NEW.organization_id AND p.id = NEW.membership_plan_id;\n    IF NOT FOUND THEN\n      RAISE EXCEPTION 'plan unavailable' USING ERRCODE = '23503';\n    END IF;\n  ELSIF TG_OP = 'UPDATE' AND (\n    NEW.price_minor IS DISTINCT FROM OLD.price_minor\n    OR NEW.interval_months IS DISTINCT FROM OLD.interval_months\n    OR NEW.calendar_rule_id IS DISTINCT FROM OLD.calendar_rule_id\n    OR NEW.currency IS DISTINCT FROM OLD.currency\n  ) THEN\n    RAISE EXCEPTION 'agreement snapshot is immutable' USING ERRCODE = '23514';\n  END IF;\n  RETURN NEW;\nEND ",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": false
+      },
+      {
+        "name": "validate_membership_period",
+        "arguments": "",
+        "returns": "trigger",
+        "source": "\nDECLARE\n  agreement app.memberships%ROWTYPE;\n  month_offset integer;\nBEGIN\n  IF TG_OP <> 'INSERT' THEN\n    IF EXISTS (SELECT 1 FROM app.payments p\n      WHERE p.organization_id = OLD.organization_id AND p.membership_period_id = OLD.id) THEN\n      RAISE EXCEPTION 'receipt coverage is immutable' USING ERRCODE = '23514';\n    END IF;\n    IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;\n  END IF;\n  SELECT * INTO agreement FROM app.memberships m\n  WHERE m.organization_id = NEW.organization_id AND m.site_id = NEW.site_id\n    AND m.customer_id = NEW.customer_id AND m.id = NEW.membership_id;\n  IF NOT FOUND THEN RAISE EXCEPTION 'agreement unavailable' USING ERRCODE = '23503'; END IF;\n  month_offset := (extract(year FROM NEW.starts_on)::integer - extract(year FROM agreement.start_date)::integer) * 12\n    + extract(month FROM NEW.starts_on)::integer - extract(month FROM agreement.start_date)::integer;\n  IF month_offset < 0 OR month_offset % agreement.interval_months <> 0\n    OR NEW.starts_on <> (agreement.start_date + make_interval(months => month_offset))::date\n    OR NEW.ends_on_exclusive <> (agreement.start_date + make_interval(months => month_offset + agreement.interval_months))::date\n    OR NEW.ends_on_exclusive > agreement.end_date + 1\n    OR NEW.due_date <> NEW.starts_on\n    OR NEW.price_minor <> agreement.price_minor\n    OR agreement.currency <> 'MAD'\n  THEN RAISE EXCEPTION 'coverage conflicts with agreement' USING ERRCODE = '23514'; END IF;\n  RETURN NEW;\nEND ",
+        "language": "plpgsql",
+        "security_definer": false,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": false
+      },
+      {
+        "name": "validate_period_settlement",
+        "arguments": "",
+        "returns": "trigger",
+        "source": "\nDECLARE\n  period_status text;\n  period_price bigint;\n\n  payment_period_id uuid;\n  payment_amount bigint;\nBEGIN\n  SELECT\n    p.status,\n    p.price_minor\n  INTO\n    period_status,\n    period_price\n  FROM app.membership_periods p\n  WHERE p.organization_id = NEW.organization_id\n    AND p.id = NEW.membership_period_id\n  FOR UPDATE;\n\n  IF NOT FOUND THEN\n    RAISE EXCEPTION 'membership period not found'\n      USING ERRCODE = '23503';\n  END IF;\n\n  IF period_status <> 'expected' THEN\n    RAISE EXCEPTION 'period cannot be settled'\n      USING ERRCODE = '23514';\n  END IF;\n\n  SELECT\n    p.membership_period_id,\n    p.amount_minor\n  INTO\n    payment_period_id,\n    payment_amount\n  FROM app.payments p\n  WHERE p.organization_id = NEW.organization_id\n    AND p.id = NEW.payment_id;\n\n  IF NOT FOUND THEN\n    RAISE EXCEPTION 'payment not found'\n      USING ERRCODE = '23503';\n  END IF;\n\n  IF payment_period_id <> NEW.membership_period_id THEN\n    RAISE EXCEPTION 'payment belongs to another period'\n      USING ERRCODE = '23514';\n  END IF;\n\n  IF payment_amount <> period_price THEN\n    RAISE EXCEPTION 'payment amount must equal period price'\n      USING ERRCODE = '23514';\n  END IF;\n\n  RETURN NEW;\nEND\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": false
+      }
+    ],
+    "triggers": [
+      {
+        "schema": "private",
+        "table": "idempotency_requests",
+        "name": "idempotency_requests_append_only_trigger",
+        "function": "reject_financial_history_mutation",
+        "before": true,
+        "row_level": true,
+        "on_insert": false,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER idempotency_requests_append_only_trigger BEFORE DELETE OR UPDATE ON private.idempotency_requests FOR EACH ROW EXECUTE FUNCTION private.reject_financial_history_mutation()"
+      },
+      {
+        "schema": "app",
+        "table": "membership_periods",
+        "name": "membership_periods_validate_trigger",
+        "function": "validate_membership_period",
+        "before": true,
+        "row_level": true,
+        "on_insert": true,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER membership_periods_validate_trigger BEFORE INSERT OR DELETE OR UPDATE ON app.membership_periods FOR EACH ROW EXECUTE FUNCTION private.validate_membership_period()"
+      },
+      {
+        "schema": "app",
+        "table": "memberships",
+        "name": "memberships_payment_snapshot_trigger",
+        "function": "sync_membership_payment_snapshot",
+        "before": true,
+        "row_level": true,
+        "on_insert": true,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER memberships_payment_snapshot_trigger BEFORE INSERT OR UPDATE OF membership_plan_id, start_date, end_date, price_minor, interval_months, calendar_rule_id, currency ON app.memberships FOR EACH ROW EXECUTE FUNCTION private.sync_membership_payment_snapshot()"
+      },
+      {
+        "schema": "app",
+        "table": "payment_reversals",
+        "name": "payment_reversals_append_only_trigger",
+        "function": "reject_financial_history_mutation",
+        "before": true,
+        "row_level": true,
+        "on_insert": false,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER payment_reversals_append_only_trigger BEFORE DELETE OR UPDATE ON app.payment_reversals FOR EACH ROW EXECUTE FUNCTION private.reject_financial_history_mutation()"
+      },
+      {
+        "schema": "app",
+        "table": "payment_reversals",
+        "name": "payment_reversals_apply_trigger",
+        "function": "apply_payment_reversal",
+        "before": true,
+        "row_level": true,
+        "on_insert": true,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER payment_reversals_apply_trigger BEFORE INSERT ON app.payment_reversals FOR EACH ROW EXECUTE FUNCTION private.apply_payment_reversal()"
+      },
+      {
+        "schema": "app",
+        "table": "payments",
+        "name": "payments_append_only_trigger",
+        "function": "reject_financial_history_mutation",
+        "before": true,
+        "row_level": true,
+        "on_insert": false,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER payments_append_only_trigger BEFORE DELETE OR UPDATE ON app.payments FOR EACH ROW EXECUTE FUNCTION private.reject_financial_history_mutation()"
+      },
+      {
+        "schema": "app",
+        "table": "period_settlements",
+        "name": "period_settlements_no_update_trigger",
+        "function": "reject_financial_history_mutation",
+        "before": true,
+        "row_level": true,
+        "on_insert": false,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER period_settlements_no_update_trigger BEFORE UPDATE ON app.period_settlements FOR EACH ROW EXECUTE FUNCTION private.reject_financial_history_mutation()"
+      },
+      {
+        "schema": "app",
+        "table": "period_settlements",
+        "name": "period_settlements_validate_trigger",
+        "function": "validate_period_settlement",
+        "before": true,
+        "row_level": true,
+        "on_insert": true,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER period_settlements_validate_trigger BEFORE INSERT ON app.period_settlements FOR EACH ROW EXECUTE FUNCTION private.validate_period_settlement()"
+      },
+      {
+        "schema": "app",
+        "table": "staff_memberships",
+        "name": "require_provisioning_owner_organization",
+        "function": "require_provisioning_owner_organization",
+        "before": true,
+        "row_level": true,
+        "on_insert": true,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER require_provisioning_owner_organization BEFORE INSERT ON app.staff_memberships FOR EACH ROW EXECUTE FUNCTION private.require_provisioning_owner_organization()"
+      }
+    ],
+    "policies": [
+      {
+        "tablename": "audit_events",
+        "policyname": "audit_events_insert",
+        "permissive": "PERMISSIVE",
+        "roles": [
+          "gymtrack_runtime"
+        ],
+        "cmd": "INSERT",
+        "qual": null,
+        "with_check": "(actor_auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid)"
+      },
+      {
+        "tablename": "idempotency_requests",
+        "policyname": "idempotency_requests_actor_insert",
+        "permissive": "PERMISSIVE",
+        "roles": [
+          "gymtrack_runtime"
+        ],
+        "cmd": "INSERT",
+        "qual": null,
+        "with_check": "((actor_auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (EXISTS ( SELECT 1 FROM (app.staff_memberships m JOIN app.organizations o ON ((o.id = m.organization_id))) WHERE ((m.organization_id = idempotency_requests.organization_id) AND (m.auth_user_id = idempotency_requests.actor_auth_user_id) AND (m.revoked_at IS NULL) AND ((o.status)::text = 'active'::text)))))"
+      },
+      {
+        "tablename": "idempotency_requests",
+        "policyname": "idempotency_requests_actor_select",
+        "permissive": "PERMISSIVE",
+        "roles": [
+          "gymtrack_runtime"
+        ],
+        "cmd": "SELECT",
+        "qual": "((actor_auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (EXISTS ( SELECT 1 FROM app.staff_memberships m WHERE ((m.organization_id = idempotency_requests.organization_id) AND (m.auth_user_id = idempotency_requests.actor_auth_user_id) AND (m.revoked_at IS NULL)))))",
+        "with_check": null
+      },
+      {
+        "tablename": "platform_admins",
+        "policyname": "platform_admins_self_select",
+        "permissive": "PERMISSIVE",
+        "roles": [
+          "gymtrack_runtime"
+        ],
+        "cmd": "SELECT",
+        "qual": "((auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (revoked_at IS NULL))",
+        "with_check": null
+      },
+      {
+        "tablename": "staff_invitations",
+        "policyname": "admin_staff_invitations_insert",
+        "permissive": "PERMISSIVE",
+        "roles": [
+          "gymtrack_runtime"
+        ],
+        "cmd": "INSERT",
+        "qual": null,
+        "with_check": "((target_role = 'owner'::text) AND (issued_by_auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (consumed_at IS NULL) AND (revoked_at IS NULL) AND (EXISTS ( SELECT 1 FROM private.platform_admins pa WHERE ((pa.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (pa.revoked_at IS NULL)))) AND (EXISTS ( SELECT 1 FROM app.organizations o WHERE ((o.id = staff_invitations.organization_id) AND ((o.status)::text = 'provisioning'::text)))) AND (NOT (EXISTS ( SELECT 1 FROM app.staff_memberships sm WHERE ((sm.organization_id = staff_invitations.organization_id) AND (sm.role = 'owner'::text) AND (sm.revoked_at IS NULL))))))"
+      },
+      {
+        "tablename": "staff_invitations",
+        "policyname": "admin_staff_invitations_select",
+        "permissive": "PERMISSIVE",
+        "roles": [
+          "gymtrack_runtime"
+        ],
+        "cmd": "SELECT",
+        "qual": "(EXISTS ( SELECT 1 FROM private.platform_admins pa WHERE ((pa.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (pa.revoked_at IS NULL))))",
+        "with_check": null
+      },
+      {
+        "tablename": "staff_invitations",
+        "policyname": "admin_staff_invitations_update",
+        "permissive": "PERMISSIVE",
+        "roles": [
+          "gymtrack_runtime"
+        ],
+        "cmd": "UPDATE",
+        "qual": "(EXISTS ( SELECT 1 FROM private.platform_admins pa WHERE ((pa.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (pa.revoked_at IS NULL))))",
+        "with_check": "((revoked_at IS NOT NULL) AND (EXISTS ( SELECT 1 FROM private.platform_admins pa WHERE ((pa.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (pa.revoked_at IS NULL)))))"
+      },
+      {
+        "tablename": "staff_invitations",
+        "policyname": "invitation_recipient_consume_update",
+        "permissive": "PERMISSIVE",
+        "roles": [
+          "gymtrack_runtime"
+        ],
+        "cmd": "UPDATE",
+        "qual": "((target_role = 'owner'::text) AND ((target_email)::text = lower(NULLIF(current_setting('gymtrack.auth_email'::text, true), ''::text))) AND (token_hash = NULLIF(current_setting('gymtrack.invitation_token_hash'::text, true), ''::text)) AND (consumed_at IS NULL) AND (revoked_at IS NULL) AND (expires_at > now()))",
+        "with_check": "((target_role = 'owner'::text) AND ((target_email)::text = lower(NULLIF(current_setting('gymtrack.auth_email'::text, true), ''::text))) AND (token_hash = NULLIF(current_setting('gymtrack.invitation_token_hash'::text, true), ''::text)) AND (consumed_at IS NOT NULL) AND (revoked_at IS NULL) AND (expires_at > now()) AND (EXISTS ( SELECT 1 FROM app.staff_memberships membership WHERE ((membership.organization_id = staff_invitations.organization_id) AND (membership.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (membership.role = 'owner'::text) AND (membership.revoked_at IS NULL)))))"
+      },
+      {
+        "tablename": "staff_invitations",
+        "policyname": "invitation_recipient_select",
+        "permissive": "PERMISSIVE",
+        "roles": [
+          "gymtrack_runtime"
+        ],
+        "cmd": "SELECT",
+        "qual": "((target_role = 'owner'::text) AND ((target_email)::text = lower(NULLIF(current_setting('gymtrack.auth_email'::text, true), ''::text))) AND (token_hash = NULLIF(current_setting('gymtrack.invitation_token_hash'::text, true), ''::text)))",
+        "with_check": null
+      }
+    ]
+  },
   "businessCatalog": {
     "columns": [
       {
@@ -758,7 +1507,7 @@
         "position": 4,
         "column": "role",
         "type": "text",
-        "required": true,
+        "required": false,
         "default": null
       },
       {
@@ -776,6 +1525,78 @@
         "type": "timestamp with time zone",
         "required": false,
         "default": null
+      },
+      {
+        "name": "staff_memberships",
+        "position": 7,
+        "column": "custom_role_id",
+        "type": "uuid",
+        "required": false,
+        "default": null
+      },
+      {
+        "name": "staff_role_permissions",
+        "position": 1,
+        "column": "staff_role_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "staff_role_permissions",
+        "position": 2,
+        "column": "permission_key",
+        "type": "text",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "staff_role_permissions",
+        "position": 3,
+        "column": "created_at",
+        "type": "timestamp with time zone",
+        "required": true,
+        "default": "now()"
+      },
+      {
+        "name": "staff_roles",
+        "position": 1,
+        "column": "id",
+        "type": "uuid",
+        "required": true,
+        "default": "gen_random_uuid()"
+      },
+      {
+        "name": "staff_roles",
+        "position": 2,
+        "column": "organization_id",
+        "type": "uuid",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "staff_roles",
+        "position": 3,
+        "column": "name",
+        "type": "character varying(60)",
+        "required": true,
+        "default": null
+      },
+      {
+        "name": "staff_roles",
+        "position": 4,
+        "column": "catalog_version",
+        "type": "integer",
+        "required": true,
+        "default": "1"
+      },
+      {
+        "name": "staff_roles",
+        "position": 5,
+        "column": "created_at",
+        "type": "timestamp with time zone",
+        "required": true,
+        "default": "now()"
       }
     ],
     "constraints": [
@@ -1101,6 +1922,16 @@
       },
       {
         "name": "staff_memberships",
+        "constraint_name": "staff_memberships_custom_role_fkey",
+        "definition": "FOREIGN KEY (organization_id, custom_role_id) REFERENCES app.staff_roles(organization_id, id) ON DELETE RESTRICT"
+      },
+      {
+        "name": "staff_memberships",
+        "constraint_name": "staff_memberships_effective_role_check",
+        "definition": "CHECK (((revoked_at IS NOT NULL) OR (role IS NOT NULL) OR (custom_role_id IS NOT NULL)))"
+      },
+      {
+        "name": "staff_memberships",
         "constraint_name": "staff_memberships_org_id_key",
         "definition": "UNIQUE (organization_id, id)"
       },
@@ -1117,7 +1948,57 @@
       {
         "name": "staff_memberships",
         "constraint_name": "staff_memberships_role_check",
-        "definition": "CHECK ((role = ANY (ARRAY['owner'::text, 'manager'::text])))"
+        "definition": "CHECK (((role IS NULL) OR (role = ANY (ARRAY['owner'::text, 'manager'::text]))))"
+      },
+      {
+        "name": "staff_memberships",
+        "constraint_name": "staff_memberships_role_exclusive_check",
+        "definition": "CHECK (((role IS NULL) OR (custom_role_id IS NULL)))"
+      },
+      {
+        "name": "staff_role_permissions",
+        "constraint_name": "staff_role_permissions_key_check",
+        "definition": "CHECK ((permission_key = ANY (ARRAY['members.read'::text, 'members.create'::text, 'members.update'::text, 'plans.read'::text, 'memberships.read'::text, 'memberships.create'::text, 'memberships.update'::text, 'periods.read'::text, 'periods.generate'::text, 'payments.read'::text])))"
+      },
+      {
+        "name": "staff_role_permissions",
+        "constraint_name": "staff_role_permissions_pkey",
+        "definition": "PRIMARY KEY (staff_role_id, permission_key)"
+      },
+      {
+        "name": "staff_role_permissions",
+        "constraint_name": "staff_role_permissions_staff_role_id_fkey",
+        "definition": "FOREIGN KEY (staff_role_id) REFERENCES app.staff_roles(id) ON DELETE CASCADE"
+      },
+      {
+        "name": "staff_roles",
+        "constraint_name": "staff_roles_catalog_version_check",
+        "definition": "CHECK ((catalog_version > 0))"
+      },
+      {
+        "name": "staff_roles",
+        "constraint_name": "staff_roles_name_check",
+        "definition": "CHECK ((btrim((name)::text) <> ''::text))"
+      },
+      {
+        "name": "staff_roles",
+        "constraint_name": "staff_roles_org_id_key",
+        "definition": "UNIQUE (organization_id, id)"
+      },
+      {
+        "name": "staff_roles",
+        "constraint_name": "staff_roles_organization_id_fkey",
+        "definition": "FOREIGN KEY (organization_id) REFERENCES app.organizations(id) ON DELETE CASCADE"
+      },
+      {
+        "name": "staff_roles",
+        "constraint_name": "staff_roles_pkey",
+        "definition": "PRIMARY KEY (id)"
+      },
+      {
+        "name": "staff_roles",
+        "constraint_name": "staff_roles_reserved_name_check",
+        "definition": "CHECK ((lower(btrim((name)::text)) <> ALL (ARRAY['owner'::text, 'platform_admin'::text])))"
       }
     ],
     "indexes": [
@@ -1313,6 +2194,11 @@
       },
       {
         "name": "staff_memberships",
+        "index_name": "staff_memberships_org_custom_role_idx",
+        "definition": "CREATE INDEX staff_memberships_org_custom_role_idx ON app.staff_memberships USING btree (organization_id, custom_role_id)"
+      },
+      {
+        "name": "staff_memberships",
         "index_name": "staff_memberships_org_id_key",
         "definition": "CREATE UNIQUE INDEX staff_memberships_org_id_key ON app.staff_memberships USING btree (organization_id, id)"
       },
@@ -1325,1082 +2211,26 @@
         "name": "staff_memberships",
         "index_name": "staff_memberships_single_active_owner_uidx",
         "definition": "CREATE UNIQUE INDEX staff_memberships_single_active_owner_uidx ON app.staff_memberships USING btree (organization_id) WHERE ((role = 'owner'::text) AND (revoked_at IS NULL))"
-      }
-    ]
-  },
-  "adminCatalog": {
-    "tables": [
-      {
-        "name": "audit_events",
-        "schema": "private",
-        "owner": "postgres",
-        "rls": true,
-        "force_rls": true
-      },
-      {
-        "name": "demo_request_rate_limits",
-        "schema": "private",
-        "owner": "postgres",
-        "rls": true,
-        "force_rls": true
-      },
-      {
-        "name": "demo_requests",
-        "schema": "private",
-        "owner": "postgres",
-        "rls": true,
-        "force_rls": true
-      },
-      {
-        "name": "idempotency_requests",
-        "schema": "private",
-        "owner": "postgres",
-        "rls": true,
-        "force_rls": true
-      },
-      {
-        "name": "platform_admins",
-        "schema": "private",
-        "owner": "postgres",
-        "rls": true,
-        "force_rls": true
-      },
-      {
-        "name": "staff_invitations",
-        "schema": "private",
-        "owner": "postgres",
-        "rls": true,
-        "force_rls": true
-      }
-    ],
-    "columns": [
-      {
-        "name": "audit_events",
-        "position": 1,
-        "column": "id",
-        "type": "uuid",
-        "required": true,
-        "default": "gen_random_uuid()"
-      },
-      {
-        "name": "audit_events",
-        "position": 2,
-        "column": "event_type",
-        "type": "text",
-        "required": true,
-        "default": null
-      },
-      {
-        "name": "audit_events",
-        "position": 3,
-        "column": "actor_auth_user_id",
-        "type": "uuid",
-        "required": false,
-        "default": null
-      },
-      {
-        "name": "audit_events",
-        "position": 4,
-        "column": "organization_id",
-        "type": "uuid",
-        "required": false,
-        "default": null
-      },
-      {
-        "name": "audit_events",
-        "position": 5,
-        "column": "resource_type",
-        "type": "text",
-        "required": false,
-        "default": null
-      },
-      {
-        "name": "audit_events",
-        "position": 6,
-        "column": "resource_id",
-        "type": "uuid",
-        "required": false,
-        "default": null
-      },
-      {
-        "name": "audit_events",
-        "position": 7,
-        "column": "metadata",
-        "type": "jsonb",
-        "required": true,
-        "default": "'{}'::jsonb"
-      },
-      {
-        "name": "audit_events",
-        "position": 8,
-        "column": "created_at",
-        "type": "timestamp with time zone",
-        "required": true,
-        "default": "now()"
-      },
-      {
-        "name": "demo_request_rate_limits",
-        "position": 1,
-        "column": "bucket_key",
-        "type": "text",
-        "required": true,
-        "default": null
-      },
-      {
-        "name": "demo_request_rate_limits",
-        "position": 2,
-        "column": "window_started_at",
-        "type": "timestamp with time zone",
-        "required": true,
-        "default": "now()"
-      },
-      {
-        "name": "demo_request_rate_limits",
-        "position": 3,
-        "column": "request_count",
-        "type": "integer",
-        "required": true,
-        "default": "0"
-      },
-      {
-        "name": "demo_request_rate_limits",
-        "position": 4,
-        "column": "updated_at",
-        "type": "timestamp with time zone",
-        "required": true,
-        "default": "now()"
-      },
-      {
-        "name": "demo_requests",
-        "position": 1,
-        "column": "id",
-        "type": "uuid",
-        "required": true,
-        "default": "gen_random_uuid()"
-      },
-      {
-        "name": "demo_requests",
-        "position": 2,
-        "column": "full_name",
-        "type": "text",
-        "required": true,
-        "default": null
-      },
-      {
-        "name": "demo_requests",
-        "position": 3,
-        "column": "email",
-        "type": "text",
-        "required": true,
-        "default": null
-      },
-      {
-        "name": "demo_requests",
-        "position": 4,
-        "column": "phone",
-        "type": "text",
-        "required": true,
-        "default": null
-      },
-      {
-        "name": "demo_requests",
-        "position": 5,
-        "column": "gym_name",
-        "type": "text",
-        "required": true,
-        "default": null
-      },
-      {
-        "name": "demo_requests",
-        "position": 6,
-        "column": "status",
-        "type": "text",
-        "required": true,
-        "default": "'pending'::text"
-      },
-      {
-        "name": "demo_requests",
-        "position": 7,
-        "column": "decision_version",
-        "type": "integer",
-        "required": true,
-        "default": "0"
-      },
-      {
-        "name": "demo_requests",
-        "position": 8,
-        "column": "decided_at",
-        "type": "timestamp with time zone",
-        "required": false,
-        "default": null
-      },
-      {
-        "name": "demo_requests",
-        "position": 9,
-        "column": "decided_by_auth_user_id",
-        "type": "uuid",
-        "required": false,
-        "default": null
-      },
-      {
-        "name": "demo_requests",
-        "position": 10,
-        "column": "idempotency_key_hash",
-        "type": "text",
-        "required": true,
-        "default": null
-      },
-      {
-        "name": "demo_requests",
-        "position": 11,
-        "column": "request_fingerprint",
-        "type": "text",
-        "required": true,
-        "default": null
-      },
-      {
-        "name": "demo_requests",
-        "position": 12,
-        "column": "submitted_at",
-        "type": "timestamp with time zone",
-        "required": true,
-        "default": "now()"
-      },
-      {
-        "name": "demo_requests",
-        "position": 13,
-        "column": "updated_at",
-        "type": "timestamp with time zone",
-        "required": true,
-        "default": "now()"
-      },
-      {
-        "name": "idempotency_requests",
-        "position": 1,
-        "column": "id",
-        "type": "uuid",
-        "required": true,
-        "default": "gen_random_uuid()"
-      },
-      {
-        "name": "idempotency_requests",
-        "position": 2,
-        "column": "organization_id",
-        "type": "uuid",
-        "required": true,
-        "default": null
-      },
-      {
-        "name": "idempotency_requests",
-        "position": 3,
-        "column": "actor_auth_user_id",
-        "type": "uuid",
-        "required": true,
-        "default": null
-      },
-      {
-        "name": "idempotency_requests",
-        "position": 4,
-        "column": "operation",
-        "type": "character varying(100)",
-        "required": true,
-        "default": null
-      },
-      {
-        "name": "idempotency_requests",
-        "position": 5,
-        "column": "idempotency_key",
-        "type": "character varying(200)",
-        "required": true,
-        "default": null
-      },
-      {
-        "name": "idempotency_requests",
-        "position": 6,
-        "column": "request_hash",
-        "type": "character varying(64)",
-        "required": true,
-        "default": null
-      },
-      {
-        "name": "idempotency_requests",
-        "position": 7,
-        "column": "resource_type",
-        "type": "character varying(100)",
-        "required": true,
-        "default": null
-      },
-      {
-        "name": "idempotency_requests",
-        "position": 8,
-        "column": "resource_id",
-        "type": "uuid",
-        "required": true,
-        "default": null
-      },
-      {
-        "name": "idempotency_requests",
-        "position": 9,
-        "column": "created_at",
-        "type": "timestamp with time zone",
-        "required": true,
-        "default": "now()"
-      },
-      {
-        "name": "platform_admins",
-        "position": 1,
-        "column": "auth_user_id",
-        "type": "uuid",
-        "required": true,
-        "default": null
-      },
-      {
-        "name": "platform_admins",
-        "position": 2,
-        "column": "granted_at",
-        "type": "timestamp with time zone",
-        "required": true,
-        "default": "now()"
-      },
-      {
-        "name": "platform_admins",
-        "position": 3,
-        "column": "granted_by_auth_user_id",
-        "type": "uuid",
-        "required": false,
-        "default": null
-      },
-      {
-        "name": "platform_admins",
-        "position": 4,
-        "column": "revoked_at",
-        "type": "timestamp with time zone",
-        "required": false,
-        "default": null
-      },
-      {
-        "name": "platform_admins",
-        "position": 5,
-        "column": "revoked_by_auth_user_id",
-        "type": "uuid",
-        "required": false,
-        "default": null
-      },
-      {
-        "name": "staff_invitations",
-        "position": 1,
-        "column": "id",
-        "type": "uuid",
-        "required": true,
-        "default": "gen_random_uuid()"
-      },
-      {
-        "name": "staff_invitations",
-        "position": 2,
-        "column": "organization_id",
-        "type": "uuid",
-        "required": true,
-        "default": null
-      },
-      {
-        "name": "staff_invitations",
-        "position": 3,
-        "column": "target_email",
-        "type": "character varying(255)",
-        "required": true,
-        "default": null
-      },
-      {
-        "name": "staff_invitations",
-        "position": 4,
-        "column": "target_role",
-        "type": "text",
-        "required": true,
-        "default": null
-      },
-      {
-        "name": "staff_invitations",
-        "position": 5,
-        "column": "token_hash",
-        "type": "text",
-        "required": true,
-        "default": null
-      },
-      {
-        "name": "staff_invitations",
-        "position": 6,
-        "column": "issued_by_auth_user_id",
-        "type": "uuid",
-        "required": true,
-        "default": null
-      },
-      {
-        "name": "staff_invitations",
-        "position": 7,
-        "column": "expires_at",
-        "type": "timestamp with time zone",
-        "required": true,
-        "default": null
-      },
-      {
-        "name": "staff_invitations",
-        "position": 8,
-        "column": "consumed_at",
-        "type": "timestamp with time zone",
-        "required": false,
-        "default": null
-      },
-      {
-        "name": "staff_invitations",
-        "position": 9,
-        "column": "revoked_at",
-        "type": "timestamp with time zone",
-        "required": false,
-        "default": null
-      },
-      {
-        "name": "staff_invitations",
-        "position": 10,
-        "column": "created_at",
-        "type": "timestamp with time zone",
-        "required": true,
-        "default": "now()"
-      },
-      {
-        "name": "staff_invitations",
-        "position": 11,
-        "column": "updated_at",
-        "type": "timestamp with time zone",
-        "required": true,
-        "default": "now()"
-      }
-    ],
-    "constraints": [
-      {
-        "name": "audit_events",
-        "constraint_name": "audit_events_actor_auth_user_id_fkey",
-        "definition": "FOREIGN KEY (actor_auth_user_id) REFERENCES auth.users(id)"
-      },
-      {
-        "name": "audit_events",
-        "constraint_name": "audit_events_organization_id_fkey",
-        "definition": "FOREIGN KEY (organization_id) REFERENCES app.organizations(id)"
-      },
-      {
-        "name": "audit_events",
-        "constraint_name": "audit_events_pkey",
-        "definition": "PRIMARY KEY (id)"
-      },
-      {
-        "name": "demo_request_rate_limits",
-        "constraint_name": "demo_request_rate_limits_bucket_key_check",
-        "definition": "CHECK (((char_length(bucket_key) >= 1) AND (char_length(bucket_key) <= 100)))"
-      },
-      {
-        "name": "demo_request_rate_limits",
-        "constraint_name": "demo_request_rate_limits_pkey",
-        "definition": "PRIMARY KEY (bucket_key)"
-      },
-      {
-        "name": "demo_request_rate_limits",
-        "constraint_name": "demo_request_rate_limits_request_count_check",
-        "definition": "CHECK ((request_count >= 0))"
-      },
-      {
-        "name": "demo_requests",
-        "constraint_name": "demo_requests_decided_by_auth_user_id_fkey",
-        "definition": "FOREIGN KEY (decided_by_auth_user_id) REFERENCES auth.users(id)"
-      },
-      {
-        "name": "demo_requests",
-        "constraint_name": "demo_requests_decision_check",
-        "definition": "CHECK ((((status = 'pending'::text) AND (decided_at IS NULL) AND (decided_by_auth_user_id IS NULL) AND (decision_version = 0)) OR ((status = ANY (ARRAY['rejected'::text, 'approved'::text])) AND (decided_at IS NOT NULL) AND (decided_by_auth_user_id IS NOT NULL) AND (decision_version >= 1))))"
-      },
-      {
-        "name": "demo_requests",
-        "constraint_name": "demo_requests_decision_version_check",
-        "definition": "CHECK ((decision_version >= 0))"
-      },
-      {
-        "name": "demo_requests",
-        "constraint_name": "demo_requests_email_check",
-        "definition": "CHECK ((((char_length(email) >= 3) AND (char_length(email) <= 255)) AND (POSITION(('@'::text) IN (email)) > 1)))"
-      },
-      {
-        "name": "demo_requests",
-        "constraint_name": "demo_requests_full_name_check",
-        "definition": "CHECK ((((char_length(full_name) >= 1) AND (char_length(full_name) <= 120)) AND (full_name = btrim(full_name))))"
-      },
-      {
-        "name": "demo_requests",
-        "constraint_name": "demo_requests_gym_name_check",
-        "definition": "CHECK ((((char_length(gym_name) >= 1) AND (char_length(gym_name) <= 150)) AND (gym_name = btrim(gym_name))))"
-      },
-      {
-        "name": "demo_requests",
-        "constraint_name": "demo_requests_idempotency_key_hash_check",
-        "definition": "CHECK ((idempotency_key_hash ~ '^[0-9a-f]{64}$'::text))"
-      },
-      {
-        "name": "demo_requests",
-        "constraint_name": "demo_requests_idempotency_key_hash_key",
-        "definition": "UNIQUE (idempotency_key_hash)"
-      },
-      {
-        "name": "demo_requests",
-        "constraint_name": "demo_requests_phone_check",
-        "definition": "CHECK ((phone ~ '^\\+[1-9][0-9]{7,14}$'::text))"
-      },
-      {
-        "name": "demo_requests",
-        "constraint_name": "demo_requests_pkey",
-        "definition": "PRIMARY KEY (id)"
-      },
-      {
-        "name": "demo_requests",
-        "constraint_name": "demo_requests_request_fingerprint_check",
-        "definition": "CHECK ((request_fingerprint ~ '^[0-9a-f]{64}$'::text))"
-      },
-      {
-        "name": "demo_requests",
-        "constraint_name": "demo_requests_status_check",
-        "definition": "CHECK ((status = ANY (ARRAY['pending'::text, 'rejected'::text, 'approved'::text])))"
-      },
-      {
-        "name": "idempotency_requests",
-        "constraint_name": "idempotency_requests_actor_auth_user_id_fkey",
-        "definition": "FOREIGN KEY (actor_auth_user_id) REFERENCES auth.users(id) ON DELETE RESTRICT"
-      },
-      {
-        "name": "idempotency_requests",
-        "constraint_name": "idempotency_requests_business_key",
-        "definition": "UNIQUE (organization_id, actor_auth_user_id, operation, idempotency_key)"
-      },
-      {
-        "name": "idempotency_requests",
-        "constraint_name": "idempotency_requests_hash_check",
-        "definition": "CHECK (((request_hash)::text ~ '^[0-9a-f]{64}$'::text))"
-      },
-      {
-        "name": "idempotency_requests",
-        "constraint_name": "idempotency_requests_key_check",
-        "definition": "CHECK ((btrim((idempotency_key)::text) <> ''::text))"
-      },
-      {
-        "name": "idempotency_requests",
-        "constraint_name": "idempotency_requests_operation_check",
-        "definition": "CHECK ((btrim((operation)::text) <> ''::text))"
-      },
-      {
-        "name": "idempotency_requests",
-        "constraint_name": "idempotency_requests_organization_id_fkey",
-        "definition": "FOREIGN KEY (organization_id) REFERENCES app.organizations(id) ON DELETE RESTRICT"
-      },
-      {
-        "name": "idempotency_requests",
-        "constraint_name": "idempotency_requests_pkey",
-        "definition": "PRIMARY KEY (id)"
-      },
-      {
-        "name": "idempotency_requests",
-        "constraint_name": "idempotency_requests_resource_type_check",
-        "definition": "CHECK ((btrim((resource_type)::text) <> ''::text))"
-      },
-      {
-        "name": "platform_admins",
-        "constraint_name": "platform_admins_auth_user_id_fkey",
-        "definition": "FOREIGN KEY (auth_user_id) REFERENCES auth.users(id)"
-      },
-      {
-        "name": "platform_admins",
-        "constraint_name": "platform_admins_granted_by_auth_user_id_fkey",
-        "definition": "FOREIGN KEY (granted_by_auth_user_id) REFERENCES auth.users(id)"
-      },
-      {
-        "name": "platform_admins",
-        "constraint_name": "platform_admins_pkey",
-        "definition": "PRIMARY KEY (auth_user_id)"
-      },
-      {
-        "name": "platform_admins",
-        "constraint_name": "platform_admins_revoked_by_auth_user_id_fkey",
-        "definition": "FOREIGN KEY (revoked_by_auth_user_id) REFERENCES auth.users(id)"
-      },
-      {
-        "name": "staff_invitations",
-        "constraint_name": "staff_invitations_email_normalized_check",
-        "definition": "CHECK (((target_email)::text = lower(btrim((target_email)::text))))"
-      },
-      {
-        "name": "staff_invitations",
-        "constraint_name": "staff_invitations_issued_by_auth_user_id_fkey",
-        "definition": "FOREIGN KEY (issued_by_auth_user_id) REFERENCES auth.users(id)"
-      },
-      {
-        "name": "staff_invitations",
-        "constraint_name": "staff_invitations_organization_id_fkey",
-        "definition": "FOREIGN KEY (organization_id) REFERENCES app.organizations(id)"
-      },
-      {
-        "name": "staff_invitations",
-        "constraint_name": "staff_invitations_pkey",
-        "definition": "PRIMARY KEY (id)"
-      },
-      {
-        "name": "staff_invitations",
-        "constraint_name": "staff_invitations_target_role_check",
-        "definition": "CHECK ((target_role = ANY (ARRAY['owner'::text, 'manager'::text])))"
-      }
-    ],
-    "indexes": [
-      {
-        "name": "audit_events",
-        "index_name": "audit_events_actor_idx",
-        "definition": "CREATE INDEX audit_events_actor_idx ON private.audit_events USING btree (actor_auth_user_id)"
-      },
-      {
-        "name": "audit_events",
-        "index_name": "audit_events_event_type_idx",
-        "definition": "CREATE INDEX audit_events_event_type_idx ON private.audit_events USING btree (event_type)"
-      },
-      {
-        "name": "audit_events",
-        "index_name": "audit_events_organization_idx",
-        "definition": "CREATE INDEX audit_events_organization_idx ON private.audit_events USING btree (organization_id)"
-      },
-      {
-        "name": "audit_events",
-        "index_name": "audit_events_pkey",
-        "definition": "CREATE UNIQUE INDEX audit_events_pkey ON private.audit_events USING btree (id)"
-      },
-      {
-        "name": "demo_request_rate_limits",
-        "index_name": "demo_request_rate_limits_pkey",
-        "definition": "CREATE UNIQUE INDEX demo_request_rate_limits_pkey ON private.demo_request_rate_limits USING btree (bucket_key)"
-      },
-      {
-        "name": "demo_request_rate_limits",
-        "index_name": "demo_request_rate_limits_window_idx",
-        "definition": "CREATE INDEX demo_request_rate_limits_window_idx ON private.demo_request_rate_limits USING btree (window_started_at)"
-      },
-      {
-        "name": "demo_requests",
-        "index_name": "demo_requests_idempotency_key_hash_key",
-        "definition": "CREATE UNIQUE INDEX demo_requests_idempotency_key_hash_key ON private.demo_requests USING btree (idempotency_key_hash)"
-      },
-      {
-        "name": "demo_requests",
-        "index_name": "demo_requests_pkey",
-        "definition": "CREATE UNIQUE INDEX demo_requests_pkey ON private.demo_requests USING btree (id)"
-      },
-      {
-        "name": "demo_requests",
-        "index_name": "demo_requests_status_submitted_idx",
-        "definition": "CREATE INDEX demo_requests_status_submitted_idx ON private.demo_requests USING btree (status, submitted_at)"
-      },
-      {
-        "name": "idempotency_requests",
-        "index_name": "idempotency_requests_business_key",
-        "definition": "CREATE UNIQUE INDEX idempotency_requests_business_key ON private.idempotency_requests USING btree (organization_id, actor_auth_user_id, operation, idempotency_key)"
-      },
-      {
-        "name": "idempotency_requests",
-        "index_name": "idempotency_requests_pkey",
-        "definition": "CREATE UNIQUE INDEX idempotency_requests_pkey ON private.idempotency_requests USING btree (id)"
-      },
-      {
-        "name": "idempotency_requests",
-        "index_name": "idempotency_requests_resource_idx",
-        "definition": "CREATE INDEX idempotency_requests_resource_idx ON private.idempotency_requests USING btree (organization_id, resource_type, resource_id)"
-      },
-      {
-        "name": "platform_admins",
-        "index_name": "platform_admins_pkey",
-        "definition": "CREATE UNIQUE INDEX platform_admins_pkey ON private.platform_admins USING btree (auth_user_id)"
-      },
-      {
-        "name": "staff_invitations",
-        "index_name": "staff_invitations_one_unconsumed_owner_per_org_uidx",
-        "definition": "CREATE UNIQUE INDEX staff_invitations_one_unconsumed_owner_per_org_uidx ON private.staff_invitations USING btree (organization_id) WHERE ((target_role = 'owner'::text) AND (consumed_at IS NULL) AND (revoked_at IS NULL))"
-      },
-      {
-        "name": "staff_invitations",
-        "index_name": "staff_invitations_organization_idx",
-        "definition": "CREATE INDEX staff_invitations_organization_idx ON private.staff_invitations USING btree (organization_id)"
-      },
-      {
-        "name": "staff_invitations",
-        "index_name": "staff_invitations_pkey",
-        "definition": "CREATE UNIQUE INDEX staff_invitations_pkey ON private.staff_invitations USING btree (id)"
-      },
-      {
-        "name": "staff_invitations",
-        "index_name": "staff_invitations_target_email_idx",
-        "definition": "CREATE INDEX staff_invitations_target_email_idx ON private.staff_invitations USING btree (target_email)"
-      },
-      {
-        "name": "staff_invitations",
-        "index_name": "staff_invitations_token_hash_uidx",
-        "definition": "CREATE UNIQUE INDEX staff_invitations_token_hash_uidx ON private.staff_invitations USING btree (token_hash)"
-      }
-    ],
-    "functions": [
-      {
-        "name": "apply_payment_reversal",
-        "arguments": "",
-        "returns": "trigger",
-        "source": "\nDECLARE\n  settlement_id uuid;\nBEGIN\n  SELECT s.id\n  INTO settlement_id\n  FROM app.period_settlements s\n  WHERE s.organization_id = NEW.organization_id\n    AND s.payment_id = NEW.payment_id\n  FOR UPDATE;\n\n  IF settlement_id IS NULL THEN\n    RAISE EXCEPTION 'payment has no current settlement'\n      USING ERRCODE = '23514';\n  END IF;\n\n  DELETE FROM app.period_settlements\n  WHERE id = settlement_id;\n\n  RETURN NEW;\nEND\n",
-        "language": "plpgsql",
-        "security_definer": true,
-        "configuration": [
-          "search_path=pg_catalog"
-        ],
-        "runtime_owned": false,
-        "runtime_execute": false
-      },
-      {
-        "name": "reject_financial_history_mutation",
-        "arguments": "",
-        "returns": "trigger",
-        "source": "\nBEGIN\n  RAISE EXCEPTION 'financial history is append-only'\n    USING ERRCODE = '55000';\nEND\n",
-        "language": "plpgsql",
-        "security_definer": false,
-        "configuration": [
-          "search_path=pg_catalog"
-        ],
-        "runtime_owned": false,
-        "runtime_execute": false
-      },
-      {
-        "name": "require_provisioning_owner_organization",
-        "arguments": "",
-        "returns": "trigger",
-        "source": "\nDECLARE organization_status text;\nBEGIN\n  IF current_user = 'gymtrack_runtime'\n    AND NEW.role = 'owner'\n    AND NEW.revoked_at IS NULL THEN\n    SELECT organization.status INTO organization_status\n      FROM app.organizations AS organization\n      WHERE organization.id = NEW.organization_id;\n    IF organization_status IS DISTINCT FROM 'provisioning' THEN\n      RAISE EXCEPTION 'Owner membership requires a provisioning organization'\n        USING ERRCODE = '42501';\n    END IF;\n  END IF;\n  RETURN NEW;\nEND;\n",
-        "language": "plpgsql",
-        "security_definer": false,
-        "configuration": [
-          "search_path=pg_catalog"
-        ],
-        "runtime_owned": false,
-        "runtime_execute": false
-      },
-      {
-        "name": "sync_membership_payment_snapshot",
-        "arguments": "",
-        "returns": "trigger",
-        "source": "\nDECLARE\n  has_period boolean;\nBEGIN\n  IF TG_OP = 'UPDATE' THEN\n    SELECT EXISTS (SELECT 1 FROM app.membership_periods p\n      WHERE p.organization_id = OLD.organization_id AND p.membership_id = OLD.id)\n      INTO has_period;\n    IF has_period AND (\n      NEW.membership_plan_id IS DISTINCT FROM OLD.membership_plan_id\n      OR NEW.start_date IS DISTINCT FROM OLD.start_date\n      OR NEW.end_date IS DISTINCT FROM OLD.end_date\n      OR NEW.price_minor IS DISTINCT FROM OLD.price_minor\n      OR NEW.interval_months IS DISTINCT FROM OLD.interval_months\n      OR NEW.calendar_rule_id IS DISTINCT FROM OLD.calendar_rule_id\n      OR NEW.currency IS DISTINCT FROM OLD.currency\n    ) THEN\n      RAISE EXCEPTION 'agreement has immutable coverage' USING ERRCODE = '23514';\n    END IF;\n  END IF;\n  IF TG_OP = 'INSERT' OR NEW.membership_plan_id IS DISTINCT FROM OLD.membership_plan_id THEN\n    SELECT round(p.price * 100)::bigint, p.duration_months, p.calendar_rule_id, p.currency\n      INTO NEW.price_minor, NEW.interval_months, NEW.calendar_rule_id, NEW.currency\n    FROM app.membership_plans p\n    WHERE p.organization_id = NEW.organization_id AND p.id = NEW.membership_plan_id;\n    IF NOT FOUND THEN\n      RAISE EXCEPTION 'plan unavailable' USING ERRCODE = '23503';\n    END IF;\n  ELSIF TG_OP = 'UPDATE' AND (\n    NEW.price_minor IS DISTINCT FROM OLD.price_minor\n    OR NEW.interval_months IS DISTINCT FROM OLD.interval_months\n    OR NEW.calendar_rule_id IS DISTINCT FROM OLD.calendar_rule_id\n    OR NEW.currency IS DISTINCT FROM OLD.currency\n  ) THEN\n    RAISE EXCEPTION 'agreement snapshot is immutable' USING ERRCODE = '23514';\n  END IF;\n  RETURN NEW;\nEND ",
-        "language": "plpgsql",
-        "security_definer": true,
-        "configuration": [
-          "search_path=pg_catalog"
-        ],
-        "runtime_owned": false,
-        "runtime_execute": false
-      },
-      {
-        "name": "validate_membership_period",
-        "arguments": "",
-        "returns": "trigger",
-        "source": "\nDECLARE\n  agreement app.memberships%ROWTYPE;\n  month_offset integer;\nBEGIN\n  IF TG_OP <> 'INSERT' THEN\n    IF EXISTS (SELECT 1 FROM app.payments p\n      WHERE p.organization_id = OLD.organization_id AND p.membership_period_id = OLD.id) THEN\n      RAISE EXCEPTION 'receipt coverage is immutable' USING ERRCODE = '23514';\n    END IF;\n    IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;\n  END IF;\n  SELECT * INTO agreement FROM app.memberships m\n  WHERE m.organization_id = NEW.organization_id AND m.site_id = NEW.site_id\n    AND m.customer_id = NEW.customer_id AND m.id = NEW.membership_id;\n  IF NOT FOUND THEN RAISE EXCEPTION 'agreement unavailable' USING ERRCODE = '23503'; END IF;\n  month_offset := (extract(year FROM NEW.starts_on)::integer - extract(year FROM agreement.start_date)::integer) * 12\n    + extract(month FROM NEW.starts_on)::integer - extract(month FROM agreement.start_date)::integer;\n  IF month_offset < 0 OR month_offset % agreement.interval_months <> 0\n    OR NEW.starts_on <> (agreement.start_date + make_interval(months => month_offset))::date\n    OR NEW.ends_on_exclusive <> (agreement.start_date + make_interval(months => month_offset + agreement.interval_months))::date\n    OR NEW.ends_on_exclusive > agreement.end_date + 1\n    OR NEW.due_date <> NEW.starts_on\n    OR NEW.price_minor <> agreement.price_minor\n    OR agreement.currency <> 'MAD'\n  THEN RAISE EXCEPTION 'coverage conflicts with agreement' USING ERRCODE = '23514'; END IF;\n  RETURN NEW;\nEND ",
-        "language": "plpgsql",
-        "security_definer": false,
-        "configuration": [
-          "search_path=pg_catalog"
-        ],
-        "runtime_owned": false,
-        "runtime_execute": false
-      },
-      {
-        "name": "validate_period_settlement",
-        "arguments": "",
-        "returns": "trigger",
-        "source": "\nDECLARE\n  period_status text;\n  period_price bigint;\n\n  payment_period_id uuid;\n  payment_amount bigint;\nBEGIN\n  SELECT\n    p.status,\n    p.price_minor\n  INTO\n    period_status,\n    period_price\n  FROM app.membership_periods p\n  WHERE p.organization_id = NEW.organization_id\n    AND p.id = NEW.membership_period_id\n  FOR UPDATE;\n\n  IF NOT FOUND THEN\n    RAISE EXCEPTION 'membership period not found'\n      USING ERRCODE = '23503';\n  END IF;\n\n  IF period_status <> 'expected' THEN\n    RAISE EXCEPTION 'period cannot be settled'\n      USING ERRCODE = '23514';\n  END IF;\n\n  SELECT\n    p.membership_period_id,\n    p.amount_minor\n  INTO\n    payment_period_id,\n    payment_amount\n  FROM app.payments p\n  WHERE p.organization_id = NEW.organization_id\n    AND p.id = NEW.payment_id;\n\n  IF NOT FOUND THEN\n    RAISE EXCEPTION 'payment not found'\n      USING ERRCODE = '23503';\n  END IF;\n\n  IF payment_period_id <> NEW.membership_period_id THEN\n    RAISE EXCEPTION 'payment belongs to another period'\n      USING ERRCODE = '23514';\n  END IF;\n\n  IF payment_amount <> period_price THEN\n    RAISE EXCEPTION 'payment amount must equal period price'\n      USING ERRCODE = '23514';\n  END IF;\n\n  RETURN NEW;\nEND\n",
-        "language": "plpgsql",
-        "security_definer": true,
-        "configuration": [
-          "search_path=pg_catalog"
-        ],
-        "runtime_owned": false,
-        "runtime_execute": false
-      }
-    ],
-    "triggers": [
-      {
-        "schema": "private",
-        "table": "idempotency_requests",
-        "name": "idempotency_requests_append_only_trigger",
-        "function": "reject_financial_history_mutation",
-        "before": true,
-        "row_level": true,
-        "on_insert": false,
-        "enabled": "O",
-        "definition": "CREATE TRIGGER idempotency_requests_append_only_trigger BEFORE DELETE OR UPDATE ON private.idempotency_requests FOR EACH ROW EXECUTE FUNCTION private.reject_financial_history_mutation()"
-      },
-      {
-        "schema": "app",
-        "table": "membership_periods",
-        "name": "membership_periods_validate_trigger",
-        "function": "validate_membership_period",
-        "before": true,
-        "row_level": true,
-        "on_insert": true,
-        "enabled": "O",
-        "definition": "CREATE TRIGGER membership_periods_validate_trigger BEFORE INSERT OR DELETE OR UPDATE ON app.membership_periods FOR EACH ROW EXECUTE FUNCTION private.validate_membership_period()"
-      },
-      {
-        "schema": "app",
-        "table": "memberships",
-        "name": "memberships_payment_snapshot_trigger",
-        "function": "sync_membership_payment_snapshot",
-        "before": true,
-        "row_level": true,
-        "on_insert": true,
-        "enabled": "O",
-        "definition": "CREATE TRIGGER memberships_payment_snapshot_trigger BEFORE INSERT OR UPDATE OF membership_plan_id, start_date, end_date, price_minor, interval_months, calendar_rule_id, currency ON app.memberships FOR EACH ROW EXECUTE FUNCTION private.sync_membership_payment_snapshot()"
-      },
-      {
-        "schema": "app",
-        "table": "payment_reversals",
-        "name": "payment_reversals_append_only_trigger",
-        "function": "reject_financial_history_mutation",
-        "before": true,
-        "row_level": true,
-        "on_insert": false,
-        "enabled": "O",
-        "definition": "CREATE TRIGGER payment_reversals_append_only_trigger BEFORE DELETE OR UPDATE ON app.payment_reversals FOR EACH ROW EXECUTE FUNCTION private.reject_financial_history_mutation()"
-      },
-      {
-        "schema": "app",
-        "table": "payment_reversals",
-        "name": "payment_reversals_apply_trigger",
-        "function": "apply_payment_reversal",
-        "before": true,
-        "row_level": true,
-        "on_insert": true,
-        "enabled": "O",
-        "definition": "CREATE TRIGGER payment_reversals_apply_trigger BEFORE INSERT ON app.payment_reversals FOR EACH ROW EXECUTE FUNCTION private.apply_payment_reversal()"
-      },
-      {
-        "schema": "app",
-        "table": "payments",
-        "name": "payments_append_only_trigger",
-        "function": "reject_financial_history_mutation",
-        "before": true,
-        "row_level": true,
-        "on_insert": false,
-        "enabled": "O",
-        "definition": "CREATE TRIGGER payments_append_only_trigger BEFORE DELETE OR UPDATE ON app.payments FOR EACH ROW EXECUTE FUNCTION private.reject_financial_history_mutation()"
-      },
-      {
-        "schema": "app",
-        "table": "period_settlements",
-        "name": "period_settlements_no_update_trigger",
-        "function": "reject_financial_history_mutation",
-        "before": true,
-        "row_level": true,
-        "on_insert": false,
-        "enabled": "O",
-        "definition": "CREATE TRIGGER period_settlements_no_update_trigger BEFORE UPDATE ON app.period_settlements FOR EACH ROW EXECUTE FUNCTION private.reject_financial_history_mutation()"
-      },
-      {
-        "schema": "app",
-        "table": "period_settlements",
-        "name": "period_settlements_validate_trigger",
-        "function": "validate_period_settlement",
-        "before": true,
-        "row_level": true,
-        "on_insert": true,
-        "enabled": "O",
-        "definition": "CREATE TRIGGER period_settlements_validate_trigger BEFORE INSERT ON app.period_settlements FOR EACH ROW EXECUTE FUNCTION private.validate_period_settlement()"
-      },
-      {
-        "schema": "app",
-        "table": "staff_memberships",
-        "name": "require_provisioning_owner_organization",
-        "function": "require_provisioning_owner_organization",
-        "before": true,
-        "row_level": true,
-        "on_insert": true,
-        "enabled": "O",
-        "definition": "CREATE TRIGGER require_provisioning_owner_organization BEFORE INSERT ON app.staff_memberships FOR EACH ROW EXECUTE FUNCTION private.require_provisioning_owner_organization()"
-      }
-    ],
-    "policies": [
-      {
-        "tablename": "audit_events",
-        "policyname": "audit_events_insert",
-        "permissive": "PERMISSIVE",
-        "roles": [
-          "gymtrack_runtime"
-        ],
-        "cmd": "INSERT",
-        "qual": null,
-        "with_check": "(actor_auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid)"
-      },
-      {
-        "tablename": "demo_request_rate_limits",
-        "policyname": "demo_request_rate_limits_expired_select",
-        "permissive": "PERMISSIVE",
-        "roles": [
-          "gymtrack_runtime"
-        ],
-        "cmd": "SELECT",
-        "qual": "(window_started_at < (now() - '24:00:00'::interval))",
-        "with_check": null
-      },
-      {
-        "tablename": "demo_request_rate_limits",
-        "policyname": "demo_request_rate_limits_runtime_delete",
-        "permissive": "PERMISSIVE",
-        "roles": [
-          "gymtrack_runtime"
-        ],
-        "cmd": "DELETE",
-        "qual": "(window_started_at < (now() - '24:00:00'::interval))",
-        "with_check": null
-      },
-      {
-        "tablename": "demo_request_rate_limits",
-        "policyname": "demo_request_rate_limits_runtime_insert",
-        "permissive": "PERMISSIVE",
-        "roles": [
-          "gymtrack_runtime"
-        ],
-        "cmd": "INSERT",
-        "qual": null,
-        "with_check": "(bucket_key = NULLIF(current_setting('gymtrack.demo_rate_bucket'::text, true), ''::text))"
-      },
-      {
-        "tablename": "demo_request_rate_limits",
-        "policyname": "demo_request_rate_limits_runtime_select",
-        "permissive": "PERMISSIVE",
-        "roles": [
-          "gymtrack_runtime"
-        ],
-        "cmd": "SELECT",
-        "qual": "(bucket_key = NULLIF(current_setting('gymtrack.demo_rate_bucket'::text, true), ''::text))",
-        "with_check": null
-      },
-      {
-        "tablename": "demo_request_rate_limits",
-        "policyname": "demo_request_rate_limits_runtime_update",
-        "permissive": "PERMISSIVE",
-        "roles": [
-          "gymtrack_runtime"
-        ],
-        "cmd": "UPDATE",
-        "qual": "(bucket_key = NULLIF(current_setting('gymtrack.demo_rate_bucket'::text, true), ''::text))",
-        "with_check": "(bucket_key = NULLIF(current_setting('gymtrack.demo_rate_bucket'::text, true), ''::text))"
-      },
-      {
-        "tablename": "demo_requests",
-        "policyname": "demo_requests_idempotency_select",
-        "permissive": "PERMISSIVE",
-        "roles": [
-          "gymtrack_runtime"
-        ],
-        "cmd": "SELECT",
-        "qual": "(idempotency_key_hash = NULLIF(current_setting('gymtrack.demo_request_idempotency_key_hash'::text, true), ''::text))",
-        "with_check": null
-      },
-      {
-        "tablename": "demo_requests",
-        "policyname": "demo_requests_public_insert",
-        "permissive": "PERMISSIVE",
-        "roles": [
-          "gymtrack_runtime"
-        ],
-        "cmd": "INSERT",
-        "qual": null,
-        "with_check": "((status = 'pending'::text) AND (decision_version = 0) AND (decided_at IS NULL) AND (decided_by_auth_user_id IS NULL))"
-      },
-      {
-        "tablename": "idempotency_requests",
-        "policyname": "idempotency_requests_actor_insert",
-        "permissive": "PERMISSIVE",
-        "roles": [
-          "gymtrack_runtime"
-        ],
-        "cmd": "INSERT",
-        "qual": null,
-        "with_check": "((actor_auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (EXISTS ( SELECT 1\n   FROM (app.staff_memberships m\n     JOIN app.organizations o ON ((o.id = m.organization_id)))\n  WHERE ((m.organization_id = idempotency_requests.organization_id) AND (m.auth_user_id = idempotency_requests.actor_auth_user_id) AND (m.revoked_at IS NULL) AND ((o.status)::text = 'active'::text)))))"
-      },
-      {
-        "tablename": "idempotency_requests",
-        "policyname": "idempotency_requests_actor_select",
-        "permissive": "PERMISSIVE",
-        "roles": [
-          "gymtrack_runtime"
-        ],
-        "cmd": "SELECT",
-        "qual": "((actor_auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (EXISTS ( SELECT 1\n   FROM app.staff_memberships m\n  WHERE ((m.organization_id = idempotency_requests.organization_id) AND (m.auth_user_id = idempotency_requests.actor_auth_user_id) AND (m.revoked_at IS NULL)))))",
-        "with_check": null
-      },
-      {
-        "tablename": "platform_admins",
-        "policyname": "platform_admins_self_select",
-        "permissive": "PERMISSIVE",
-        "roles": [
-          "gymtrack_runtime"
-        ],
-        "cmd": "SELECT",
-        "qual": "((auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (revoked_at IS NULL))",
-        "with_check": null
-      },
-      {
-        "tablename": "staff_invitations",
-        "policyname": "admin_staff_invitations_insert",
-        "permissive": "PERMISSIVE",
-        "roles": [
-          "gymtrack_runtime"
-        ],
-        "cmd": "INSERT",
-        "qual": null,
-        "with_check": "((target_role = 'owner'::text) AND (issued_by_auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (consumed_at IS NULL) AND (revoked_at IS NULL) AND (EXISTS ( SELECT 1\n   FROM private.platform_admins pa\n  WHERE ((pa.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (pa.revoked_at IS NULL)))) AND (EXISTS ( SELECT 1\n   FROM app.organizations o\n  WHERE ((o.id = staff_invitations.organization_id) AND ((o.status)::text = 'provisioning'::text)))) AND (NOT (EXISTS ( SELECT 1\n   FROM app.staff_memberships sm\n  WHERE ((sm.organization_id = staff_invitations.organization_id) AND (sm.role = 'owner'::text) AND (sm.revoked_at IS NULL))))))"
       },
       {
-        "tablename": "staff_invitations",
-        "policyname": "admin_staff_invitations_select",
-        "permissive": "PERMISSIVE",
-        "roles": [
-          "gymtrack_runtime"
-        ],
-        "cmd": "SELECT",
-        "qual": "(EXISTS ( SELECT 1\n   FROM private.platform_admins pa\n  WHERE ((pa.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (pa.revoked_at IS NULL))))",
-        "with_check": null
+        "name": "staff_role_permissions",
+        "index_name": "staff_role_permissions_pkey",
+        "definition": "CREATE UNIQUE INDEX staff_role_permissions_pkey ON app.staff_role_permissions USING btree (staff_role_id, permission_key)"
       },
       {
-        "tablename": "staff_invitations",
-        "policyname": "admin_staff_invitations_update",
-        "permissive": "PERMISSIVE",
-        "roles": [
-          "gymtrack_runtime"
-        ],
-        "cmd": "UPDATE",
-        "qual": "(EXISTS ( SELECT 1\n   FROM private.platform_admins pa\n  WHERE ((pa.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (pa.revoked_at IS NULL))))",
-        "with_check": "((revoked_at IS NOT NULL) AND (EXISTS ( SELECT 1\n   FROM private.platform_admins pa\n  WHERE ((pa.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (pa.revoked_at IS NULL)))))"
+        "name": "staff_roles",
+        "index_name": "staff_roles_org_id_key",
+        "definition": "CREATE UNIQUE INDEX staff_roles_org_id_key ON app.staff_roles USING btree (organization_id, id)"
       },
       {
-        "tablename": "staff_invitations",
-        "policyname": "invitation_recipient_consume_update",
-        "permissive": "PERMISSIVE",
-        "roles": [
-          "gymtrack_runtime"
-        ],
-        "cmd": "UPDATE",
-        "qual": "((target_role = 'owner'::text) AND ((target_email)::text = lower(NULLIF(current_setting('gymtrack.auth_email'::text, true), ''::text))) AND (token_hash = NULLIF(current_setting('gymtrack.invitation_token_hash'::text, true), ''::text)) AND (consumed_at IS NULL) AND (revoked_at IS NULL) AND (expires_at > now()))",
-        "with_check": "((target_role = 'owner'::text) AND ((target_email)::text = lower(NULLIF(current_setting('gymtrack.auth_email'::text, true), ''::text))) AND (token_hash = NULLIF(current_setting('gymtrack.invitation_token_hash'::text, true), ''::text)) AND (consumed_at IS NOT NULL) AND (revoked_at IS NULL) AND (expires_at > now()) AND (EXISTS ( SELECT 1\n   FROM app.staff_memberships membership\n  WHERE ((membership.organization_id = staff_invitations.organization_id) AND (membership.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (membership.role = 'owner'::text) AND (membership.revoked_at IS NULL)))))"
+        "name": "staff_roles",
+        "index_name": "staff_roles_org_name_uidx",
+        "definition": "CREATE UNIQUE INDEX staff_roles_org_name_uidx ON app.staff_roles USING btree (organization_id, lower(btrim((name)::text)))"
       },
       {
-        "tablename": "staff_invitations",
-        "policyname": "invitation_recipient_select",
-        "permissive": "PERMISSIVE",
-        "roles": [
-          "gymtrack_runtime"
-        ],
-        "cmd": "SELECT",
-        "qual": "((target_role = 'owner'::text) AND ((target_email)::text = lower(NULLIF(current_setting('gymtrack.auth_email'::text, true), ''::text))) AND (token_hash = NULLIF(current_setting('gymtrack.invitation_token_hash'::text, true), ''::text)))",
-        "with_check": null
+        "name": "staff_roles",
+        "index_name": "staff_roles_pkey",
+        "definition": "CREATE UNIQUE INDEX staff_roles_pkey ON app.staff_roles USING btree (id)"
       }
     ]
   },
@@ -2424,7 +2254,7 @@
         "gymtrack_runtime"
       ],
       "cmd": "SELECT",
-      "qual": "(EXISTS ( SELECT 1\n   FROM app.staff_memberships m\n  WHERE ((m.organization_id = customers.organization_id) AND (m.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (m.revoked_at IS NULL) AND ((m.role = 'owner'::text) OR ((m.role = 'manager'::text) AND (EXISTS ( SELECT 1\n           FROM app.site_assignments a\n          WHERE ((a.organization_id = customers.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = customers.site_id) AND (a.revoked_at IS NULL)))))))))",
+      "qual": "(EXISTS ( SELECT 1\n   FROM app.staff_memberships m\n  WHERE ((m.organization_id = customers.organization_id) AND (m.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (m.revoked_at IS NULL) AND ((m.role = 'owner'::text) OR ((m.role = 'manager'::text) AND (EXISTS ( SELECT 1\n           FROM app.site_assignments a\n          WHERE ((a.organization_id = customers.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = customers.site_id) AND (a.revoked_at IS NULL))))) OR ((m.custom_role_id IS NOT NULL) AND (EXISTS ( SELECT 1\n           FROM app.site_assignments a\n          WHERE ((a.organization_id = customers.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = customers.site_id) AND (a.revoked_at IS NULL)))) AND (EXISTS ( SELECT 1\n           FROM app.staff_role_permissions p\n          WHERE ((p.staff_role_id = m.custom_role_id) AND (p.permission_key = 'members.read'::text)))))))))",
       "with_check": null
     },
     {
@@ -2699,7 +2529,7 @@
         "gymtrack_runtime"
       ],
       "cmd": "SELECT",
-      "qual": "(EXISTS ( SELECT 1\n   FROM app.staff_memberships m\n  WHERE ((m.organization_id = sites.organization_id) AND ((m.role = 'owner'::text) OR ((m.role = 'manager'::text) AND (EXISTS ( SELECT 1\n           FROM app.site_assignments a\n          WHERE ((a.staff_membership_id = m.id) AND (a.organization_id = sites.organization_id) AND (a.site_id = sites.id)))))))))",
+      "qual": "(EXISTS ( SELECT 1\n   FROM app.staff_memberships m\n  WHERE ((m.organization_id = sites.organization_id) AND ((m.role = 'owner'::text) OR (((m.role = 'manager'::text) OR (m.custom_role_id IS NOT NULL)) AND (EXISTS ( SELECT 1\n           FROM app.site_assignments a\n          WHERE ((a.staff_membership_id = m.id) AND (a.organization_id = sites.organization_id) AND (a.site_id = sites.id)))))))))",
       "with_check": null
     },
     {
@@ -2754,8 +2584,8 @@
         "gymtrack_runtime"
       ],
       "cmd": "UPDATE",
-      "qual": "((organization_id = (NULLIF(current_setting('gymtrack.staff_admin_organization_id'::text, true), ''::text))::uuid) AND (role = 'manager'::text) AND (revoked_at IS NULL))",
-      "with_check": "((organization_id = (NULLIF(current_setting('gymtrack.staff_admin_organization_id'::text, true), ''::text))::uuid) AND (role = 'manager'::text) AND (revoked_at IS NOT NULL))"
+      "qual": "((organization_id = (NULLIF(current_setting('gymtrack.staff_admin_organization_id'::text, true), ''::text))::uuid) AND (role IS DISTINCT FROM 'owner'::text) AND (revoked_at IS NULL))",
+      "with_check": "((organization_id = (NULLIF(current_setting('gymtrack.staff_admin_organization_id'::text, true), ''::text))::uuid) AND (role IS DISTINCT FROM 'owner'::text) AND (revoked_at IS NOT NULL))"
     },
     {
       "tablename": "staff_memberships",
@@ -2766,6 +2596,28 @@
       ],
       "cmd": "SELECT",
       "qual": "((organization_id = (NULLIF(current_setting('gymtrack.staff_admin_organization_id'::text, true), ''::text))::uuid) AND (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text) IS NOT NULL))",
+      "with_check": null
+    },
+    {
+      "tablename": "staff_role_permissions",
+      "policyname": "staff_role_permissions_member_select",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "SELECT",
+      "qual": "(EXISTS ( SELECT 1\n   FROM (app.staff_roles r\n     JOIN app.staff_memberships m ON ((m.organization_id = r.organization_id)))\n  WHERE ((r.id = staff_role_permissions.staff_role_id) AND (m.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (m.revoked_at IS NULL))))",
+      "with_check": null
+    },
+    {
+      "tablename": "staff_roles",
+      "policyname": "staff_roles_member_select",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "SELECT",
+      "qual": "(EXISTS ( SELECT 1\n   FROM app.staff_memberships m\n  WHERE ((m.organization_id = staff_roles.organization_id) AND (m.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (m.revoked_at IS NULL))))",
       "with_check": null
     }
   ],
@@ -2981,6 +2833,24 @@
         "updateColumns": [
           "revoked_at"
         ]
+      },
+      {
+        "name": "staff_role_permissions",
+        "select": true,
+        "insert": false,
+        "update": false,
+        "delete": false,
+        "insertColumns": [],
+        "updateColumns": []
+      },
+      {
+        "name": "staff_roles",
+        "select": true,
+        "insert": false,
+        "update": false,
+        "delete": false,
+        "insertColumns": [],
+        "updateColumns": []
       }
     ],
     "privatePrivileges": [
@@ -2999,41 +2869,6 @@
           "resource_id",
           "metadata",
           "created_at"
-        ],
-        "updateColumns": []
-      },
-      {
-        "name": "demo_request_rate_limits",
-        "select": true,
-        "insert": true,
-        "update": true,
-        "delete": true,
-        "insertColumns": [
-          "bucket_key",
-          "window_started_at",
-          "request_count",
-          "updated_at"
-        ],
-        "updateColumns": [
-          "bucket_key",
-          "window_started_at",
-          "request_count",
-          "updated_at"
-        ]
-      },
-      {
-        "name": "demo_requests",
-        "select": false,
-        "insert": false,
-        "update": false,
-        "delete": false,
-        "insertColumns": [
-          "full_name",
-          "email",
-          "phone",
-          "gym_name",
-          "idempotency_key_hash",
-          "request_fingerprint"
         ],
         "updateColumns": []
       },

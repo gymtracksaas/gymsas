@@ -84,3 +84,16 @@ Revisit this acceptance when GYM-81 lands. The RBAC migration must change the
 `docs/architecture/gym-74-custom-rbac-catalog.md`. If a future change introduces a second writer of
 `gymtrack.staff_admin_organization_id`, or any path that binds it without live-Owner verification,
 this acceptance no longer holds.
+
+## Trigger fired — GYM-81 (19 October 2026)
+
+The GYM-81 expand migration (`supabase/migrations/20261019120000_rbac_foundation.sql`) performed
+exactly the required substitution: `owner_staff_deactivate_update` now uses
+`role IS DISTINCT FROM 'owner'` in both `USING` and `WITH CHECK`, and the Drizzle write predicate
+in `staff-write.service.ts` matches it. The accepted residual boundary described above is
+otherwise unchanged — the privileged setting still has one Owner-gated writer, the runtime role is
+still created `NOLOGIN` (an environment that needs the API to connect raises it to `LOGIN`, as DEV
+and the test harness do) and non-`BYPASSRLS` with `SELECT`-only access to the new role tables,
+`FORCE RLS` remains enabled, and the negative tests still pin the boundary. No second writer of
+`gymtrack.staff_admin_organization_id` was introduced. See
+[the GYM-81 foundation record](../architecture/gym-81-rbac-foundation.md#gym-85-compatibility).

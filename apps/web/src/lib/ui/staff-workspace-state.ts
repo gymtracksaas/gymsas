@@ -41,6 +41,10 @@ export function staffWorkspaceStateFor(
 ): StaffWorkspaceState {
   const active = organization.status === "active";
   const owner = organization.role === "owner";
+  // Site-scoped Member/Membership writes are API-enforced for legacy Owner and
+  // Manager staff only; a custom role's write routes declare no action permission
+  // yet (GYM-90/92), so the workspace must not offer them. Presentation only.
+  const customRole = organization.role === "custom";
   const sites = organization.sites;
   const operationalSiteChoices = active ? sites : [];
   const readContextSites = organization.status === "suspended" && owner ? sites : [];
@@ -48,7 +52,7 @@ export function staffWorkspaceStateFor(
   const capabilities = {
     operationalSiteChoices,
     readContextSites,
-    mayOfferSiteScopedWrites: active && sites.length > 0,
+    mayOfferSiteScopedWrites: active && !customRole && sites.length > 0,
     mayOfferPlanWrites: active && owner,
     // This signals navigation eligibility, not the existence of rows or
     // successful API authorization. Provisioning stays activation-first.

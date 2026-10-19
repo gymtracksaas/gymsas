@@ -36,6 +36,19 @@ test("staff roles are named the same way everywhere, and never widened", () => {
   assert.equal(staffRoleScope("manager").includes("every site"), false);
 });
 
+test("a custom role shows its own label and is never called Manager", () => {
+  // With the Owner-defined name.
+  assert.equal(staffRoleLabel("custom", "Front desk"), "Front desk");
+  // Without it, a truthful generic label — never "Manager".
+  assert.equal(staffRoleLabel("custom"), "Custom role");
+  assert.notEqual(staffRoleLabel("custom"), "Manager");
+  assert.match(staffRoleScope("custom"), /permissions an Owner granted/i);
+  assert.equal(staffRoleScope("custom").includes("Manager"), false);
+  const status = staffRoleStatus("custom", "Front desk");
+  assert.equal(status.label, "Front desk");
+  assert.equal(status.tone, "neutral");
+});
+
 test("a role status is carried by its label, with the tone only choosing a palette", () => {
   assert.deepEqual(staffRoleStatus("owner"), {
     tone: "info",
