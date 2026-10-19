@@ -1,45 +1,122 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
-import { getAdminApplication } from "@/lib/api/admin";
+import { loadApplicationDetail } from "./_components/application-detail-load.ts";
 import { RejectApplicationForm } from "./_components/reject-form";
+import { canRejectApplication, describeApplicationStatus } from "../_components/application-queue.ts";
 
 export const metadata: Metadata = { title: "Application" };
 export const dynamic = "force-dynamic";
 
+/**
+ * One Book a Demo application (GYM-77).
+ *
+ * The four states stay apart: a genuinely missing application renders the
+ * not-found page, a denied request renders the denial, and a service failure
+ * renders an unavailable state. None of them is presented as "not found".
+ */
 export default async function ApplicationDetailPage({
   params,
 }: {
   params: Promise<{ applicationId: string }>;
 }) {
   const { applicationId } = await params;
-  let application;
-  try {
-    application = await getAdminApplication(applicationId);
-  } catch {
-    notFound();
+  const load = await loadApplicationDetail(applicationId);
+
+  if (load.kind === "missing") notFound();
+
+  if (load.kind === "denied") {
+    return (
+      <section>
+        <h1 className="text-3xl font-semibold">Application</h1>
+        <p
+          role="alert"
+          className="mt-6 rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-rose-200"
+        >
+          {load.message}
+        </p>
+      </section>
+    );
   }
+
+  if (load.kind === "unavailable") {
+    return (
+      <section>
+        <h1 className="text-3xl font-semibold">Application</h1>
+        <p
+          role="alert"
+          className="mt-6 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-amber-100"
+        >
+          {load.message}
+        </p>
+      </section>
+    );
+  }
+
+  const application = load.application;
+  const decidable = canRejectApplication(application.status);
 
   return (
     <section>
       <h1 className="text-3xl font-semibold">Application</h1>
       <dl className="mt-6 grid gap-3 text-sm">
-        <div><dt className="text-slate-400">Full name</dt><dd>{application.fullName}</dd></div>
-        <div><dt className="text-slate-400">Email</dt><dd>{application.email}</dd></div>
-        <div><dt className="text-slate-400">Phone</dt><dd>{application.phone}</dd></div>
-        <div><dt className="text-slate-400">Gym</dt><dd>{application.gymName}</dd></div>
-        <div><dt className="text-slate-400">Status</dt><dd>{application.status}</dd></div>
-        <div><dt className="text-slate-400">Submitted</dt><dd>{application.submittedAt}</dd></div>
-        <div><dt className="text-slate-400">Decision version</dt><dd>{application.decisionVersion}</dd></div>
+        <div>
+          <dt className="text-slate-400">Full name</dt>
+          <dd>{application.fullName}</dd>
+        </div>
+        <div>
+          <dt className="text-slate-400">Email</dt>
+          <dd>{application.email}</dd>
+        </div>
+        <div>
+          <dt className="text-slate-400">Phone</dt>
+          <dd>{application.phone}</dd>
+        </div>
+        <div>
+          <dt className="text-slate-400">Gym</dt>
+          <dd>{application.gymName}</dd>
+        </div>
+        <div>
+          <dt className="text-slate-400">State</dt>
+          <dd>{describeApplicationStatus(application.status)}</dd>
+        </div>
+        <div>
+          <dt className="text-slate-400">Submitted</dt>
+          <dd>{application.submittedAt}</dd>
+        </div>
+        <div>
+          <dt className="text-slate-400">Decision version</dt>
+          <dd>{application.decisionVersion}</dd>
+        </div>
+        <div>
+          <dt className="text-slate-400">Decided at</dt>
+          <dd>{application.decidedAt ?? "Not decided"}</dd>
+        </div>
+        <div>
+          <dt className="text-slate-400">Decided by</dt>
+          <dd>{application.decidedByAuthUserId ?? "Not decided"}</dd>
+        </div>
       </dl>
-      <div className="mt-6 flex gap-3">
-        <button type="button" disabled className="rounded bg-slate-700 px-4 py-2 text-slate-400">
+
+      <div className="mt-6 flex flex-wrap items-start gap-3">
+        <button
+          type="button"
+          disabled
+          title="Approval and Owner provisioning are delivered by GYM-78."
+          className="rounded-lg bg-slate-700 px-4 py-2 text-slate-400"
+        >
           Approve (unavailable)
         </button>
-        <RejectApplicationForm
-          applicationId={application.id}
-          decisionVersion={application.decisionVersion}
-        />
+        {decidable ? (
+          <RejectApplicationForm
+            applicationId={application.id}
+            decisionVersion={application.decisionVersion}
+          />
+        ) : (
+          <p className="text-sm text-slate-400">
+            This application is already decided. Its decision state and audit trail are final.
+          </p>
+        )}
       </div>
     </section>
   );

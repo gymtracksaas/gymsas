@@ -38,6 +38,7 @@ const REAL_ROUTES = new Set([
   "/admin/organizations",
   "/admin/organizations/new",
   "/admin/organizations/org-1",
+  "/admin/applications",
   "/start",
   "/logout",
   "/dashboard",
@@ -290,12 +291,13 @@ test("a query string or fragment is not part of a destination's identity", () =>
   );
 });
 
-test("the two Admin sections are the whole section navigation", () => {
+test("the Admin sections are the whole section navigation", () => {
   assert.deepEqual(
     ADMIN_SECTION_DESTINATIONS.map((section) => [section.id, section.href]),
     [
       ["organizations", "/admin/organizations"],
       ["create_organization", "/admin/organizations/new"],
+      ["applications", "/admin/applications"],
     ],
   );
 });

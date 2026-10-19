@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  ADMIN_APPLICATIONS_PATH,
   ADMIN_ORGANIZATIONS_PATH,
   ADMIN_OVERVIEW_MAX_INFLIGHT_REQUESTS,
   AdminApiError,
@@ -24,17 +25,21 @@ import {
   describeAdminSiteState,
   describeReadinessRequirement,
   formatAdminLifecycleStatus,
+  getAdminApplication,
   getAdminOrganizationReadiness,
+  listAdminApplications,
   isAdminSessionFailure,
   issueOwnerInvitation,
   listAdminOrganizations,
   listAdminSites,
   loadAdminOrganizationOverviews,
   loadAdminOrganizationWorkspace,
+  normalizeAdminApplication,
   normalizeAdminOrganization,
   normalizeCreatedOwnerInvitation,
   normalizeOrganizationReadiness,
   normalizeOwnerInvitations,
+  rejectAdminApplication,
   revokeOwnerInvitation,
   suspendAdminOrganization,
   updateAdminOrganization,
@@ -1198,4 +1203,101 @@ test("lifecycle, site count and Owner state are presented from API facts only", 
     [],
   );
   assert.equal(multiple.kind, "owner_multiple");
+});
+
+// ===========================================================================
+// Application review (GYM-77)
+// ===========================================================================
+
+const APPLICATION = {
+  id: "app-1",
+  fullName: "Salma El Amrani",
+  email: "salma@example.ma",
+  phone: "+212612345678",
+  gymName: "Atlas Gym",
+  status: "pending",
+  decisionVersion: 0,
+  submittedAt: "2026-10-19T10:00:00.000Z",
+  updatedAt: "2026-10-19T10:00:00.000Z",
+  decidedAt: null,
+  decidedByAuthUserId: null,
+};
+
+test("the application queue is a page with the real total", async () => {
+  await withEnv(API_ENV, async () => {
+    const { fetcher, calls } = recorder({
+      [`https://api.example.test${ADMIN_APPLICATIONS_PATH}?status=pending&limit=25&offset=0`]: json({
+        applications: [APPLICATION],
+        total: 42,
+      }),
+    });
+    const page = await listAdminApplications("pending", 25, 0, {
+      fetcher,
+      resolveAuth: async () => authenticated,
+    });
+    assert.equal(page.total, 42);
+    assert.equal(page.applications.length, 1);
+    assert.equal(page.applications[0].fullName, "Salma El Amrani");
+    assert.equal(calls[0].init.method, "GET");
+  });
+});
+
+test("an application page without a total is a contract failure, not an empty queue", async () => {
+  await withEnv(API_ENV, async () => {
+    const { fetcher } = recorder({
+      [`https://api.example.test${ADMIN_APPLICATIONS_PATH}?status=pending&limit=25&offset=0`]: json({
+        applications: [APPLICATION],
+      }),
+    });
+    await assert.rejects(
+      listAdminApplications("pending", 25, 0, { fetcher, resolveAuth: async () => authenticated }),
+      AdminContractError,
+    );
+  });
+});
+
+test("an application answer that carries a technical receipt field is refused", async () => {
+  for (const forbidden of ["idempotencyKeyHash", "requestFingerprint"]) {
+    assert.throws(
+      () => normalizeAdminApplication({ ...APPLICATION, [forbidden]: "a".repeat(64) }),
+      AdminContractError,
+    );
+  }
+});
+
+test("a rejection always sends the expected decision version", async () => {
+  await withEnv(API_ENV, async () => {
+    const { fetcher, calls } = recorder({
+      [`https://api.example.test${ADMIN_APPLICATIONS_PATH}/app-1/reject`]: json({
+        ...APPLICATION,
+        status: "rejected",
+        decisionVersion: 1,
+      }),
+    });
+    const decided = await rejectAdminApplication("app-1", 0, {
+      fetcher,
+      resolveAuth: async () => authenticated,
+    });
+    assert.equal(decided.status, "rejected");
+    assert.equal(decided.decisionVersion, 1);
+    assert.equal(calls[0].init.method, "POST");
+    assert.deepEqual(JSON.parse(calls[0].init.body), { decisionVersion: 0 });
+  });
+});
+
+test("a missing application is a 404 and never an empty application", async () => {
+  await withEnv(API_ENV, async () => {
+    const { fetcher } = recorder({
+      [`https://api.example.test${ADMIN_APPLICATIONS_PATH}/app-1`]: json({ message: "not found" }, 404),
+    });
+    const error = await getAdminApplication("app-1", {
+      fetcher,
+      resolveAuth: async () => authenticated,
+    }).then(
+      () => null,
+      (caught) => caught,
+    );
+    assert.ok(error instanceof AdminApiError);
+    assert.equal(error.status, 404);
+  });
 });

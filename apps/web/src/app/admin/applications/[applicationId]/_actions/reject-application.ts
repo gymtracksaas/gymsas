@@ -1,19 +1,65 @@
 "use server";
 
-import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 
-import { rejectAdminApplication, isAdminSessionFailure } from "@/lib/api/admin";
+import {
+  adminApiErrorMessage,
+  adminApiErrorStatus,
+  isAdminSessionFailure,
+  rejectAdminApplication,
+} from "@/lib/api/admin";
 
-export async function rejectApplicationAction(formData: FormData) {
+/**
+ * The rejection of one Book a Demo application (GYM-77).
+ *
+ * The action carries the decision version the browser loaded. The API checks
+ * it against the stored version and refuses a stale decision, so a second
+ * click can never overwrite another Admin's decision.
+ *
+ * The action never resubmits anything by itself. A conflict re-reads the
+ * stored state and asks the Admin to confirm again.
+ */
+export interface RejectApplicationState {
+  readonly error: string | null;
+  readonly conflict: boolean;
+}
+
+export const initialRejectApplicationState: RejectApplicationState = {
+  error: null,
+  conflict: false,
+};
+
+export async function rejectApplicationAction(
+  _previous: RejectApplicationState,
+  formData: FormData,
+): Promise<RejectApplicationState> {
   const id = String(formData.get("id") ?? "");
-  const version = Number(formData.get("version"));
+  const rawVersion = formData.get("decisionVersion");
+  const decisionVersion =
+    typeof rawVersion === "string" && /^[0-9]+$/.test(rawVersion)
+      ? Number(rawVersion)
+      : Number.NaN;
+  if (!Number.isSafeInteger(decisionVersion) || decisionVersion < 0) {
+    return {
+      error:
+        "This application could not be rejected: the loaded decision version is missing.",
+      conflict: false,
+    };
+  }
+
   try {
-    await rejectAdminApplication(id, Number.isFinite(version) ? version : undefined);
+    await rejectAdminApplication(id, decisionVersion);
   } catch (error) {
     if (isAdminSessionFailure(error)) redirect("/login");
-    throw error;
+    const conflict = adminApiErrorStatus(error) === 409;
+    // The stored state is re-read so the page shows what is really stored now.
+    revalidatePath(`/admin/applications/${id}`);
+    revalidatePath("/admin/applications");
+    return { error: adminApiErrorMessage(error), conflict };
   }
+
+  revalidatePath(`/admin/applications/${id}`);
   revalidatePath("/admin/applications");
-  redirect("/admin/applications");
+  return { error: null, conflict: false };
 }

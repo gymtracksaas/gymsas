@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   Body,
   Controller,
   Get,
@@ -13,32 +12,44 @@ import { SupabaseJwtGuard } from '../auth/supabase-jwt.guard.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { PlatformAdminGuard } from '../platform-admin/platform-admin.guard.js';
 import { AdminApplicationsService } from './admin-applications.service.js';
+import {
+  adminApplicationId,
+  adminApplicationPagination,
+  adminApplicationStatusFilter,
+  adminRejectBody,
+} from './admin-applications.validation.js';
 
+/**
+ * Platform Admin review of Book a Demo applications.
+ *
+ * The review routes live under `/admin/applications`, not under the public
+ * `/demo-requests` intake path: the public surface stays a single anonymous
+ * submission and never gains a read, list or update route.
+ *
+ * Every input is validated here instead of being coerced: an invalid
+ * identifier, status, page window or decision version is a 400, an
+ * unauthenticated caller is a 401, a caller without current Platform Admin
+ * eligibility is a 403, a genuinely missing application is a 404 and a stale
+ * or already decided application is a 409.
+ */
 @UseGuards(SupabaseJwtGuard, PlatformAdminGuard)
-@Controller('demo-requests')
+@Controller('admin/applications')
 export class AdminApplicationsController {
   constructor(private readonly service: AdminApplicationsService) {}
 
   @Get()
   list(
     @CurrentUser() user: AuthenticatedUser,
-    @Query('status') status?: string,
-    @Query('limit') limitRaw?: string,
-    @Query('offset') offsetRaw?: string,
+    @Query() query: { status?: unknown; limit?: unknown; offset?: unknown },
   ) {
-    const normalizedStatus = status ?? 'pending';
-    const allowed = new Set(['pending', 'rejected', 'approved', 'all']);
-    if (!allowed.has(normalizedStatus)) {
-      throw new BadRequestException('Invalid status');
-    }
-    const limit = Math.min(Math.max(Number(limitRaw ?? 20) || 20, 1), 100);
-    const offset = Math.max(Number(offsetRaw ?? 0) || 0, 0);
-    return this.service.list(user.id, normalizedStatus, limit, offset);
+    const status = adminApplicationStatusFilter(query.status);
+    const { limit, offset } = adminApplicationPagination(query);
+    return this.service.list(user.id, status, limit, offset);
   }
 
   @Get(':id')
   get(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
-    return this.service.get(user.id, id);
+    return this.service.get(user.id, adminApplicationId(id));
   }
 
   @Post(':id/reject')
@@ -47,14 +58,7 @@ export class AdminApplicationsController {
     @Param('id') id: string,
     @Body() body: unknown,
   ) {
-    const raw =
-      body && typeof body === 'object' && !Array.isArray(body)
-        ? (body as Record<string, unknown>)
-        : {};
-    const versionCandidate =
-      raw.decisionVersion ?? raw.expectedDecisionVersion;
-    const expectedDecisionVersion =
-      typeof versionCandidate === 'number' ? versionCandidate : undefined;
-    return this.service.reject(user.id, id, expectedDecisionVersion);
+    const { decisionVersion } = adminRejectBody(body);
+    return this.service.reject(user.id, adminApplicationId(id), decisionVersion);
   }
 }
