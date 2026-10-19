@@ -1,30 +1,10 @@
 import type { INestApplication } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
 import { sql } from 'drizzle-orm';
 import request from 'supertest';
 import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
 import { authorizeAction } from '../src/authorization/authorize-action.js';
 import type { PermissionKey } from '../src/authorization/permission-catalog.js';
-import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
-import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { DatabaseService } from '../src/database/database.service.js';
-import { MeController } from '../src/me/me.controller.js';
-import { MeService } from '../src/me/me.service.js';
-import { MembersController } from '../src/members/members.controller.js';
-import { MembersReadService } from '../src/members/members-read.service.js';
-import { MembersWriteService } from '../src/members/members-write.service.js';
-import { MembershipPlansController } from '../src/membership-plans/membership-plans.controller.js';
-import { MembershipPlansReadService } from '../src/membership-plans/membership-plans-read.service.js';
-import { MembershipPlansWriteService } from '../src/membership-plans/membership-plans-write.service.js';
-import { MembershipsController } from '../src/memberships/memberships.controller.js';
-import { MembershipsReadService } from '../src/memberships/memberships-read.service.js';
-import { MembershipsWriteService } from '../src/memberships/memberships-write.service.js';
-import { FinancialReadService } from '../src/payments/financial-read.service.js';
-import { PaymentsController } from '../src/payments/financial.controller.js';
-import { PlatformAdminService } from '../src/platform-admin/platform-admin.service.js';
-import { StaffController } from '../src/staff/staff.controller.js';
-import { StaffReadService } from '../src/staff/staff-read.service.js';
-import { StaffWriteService } from '../src/staff/staff-write.service.js';
 import {
   customerFixture,
   expectDatabaseCode,
@@ -32,7 +12,11 @@ import {
   startCustomerPostgres,
   type CustomerPostgresHarness,
 } from './support/customer-postgres-harness.js';
-import { forbiddenBody, memberApi } from './support/member-api-client.js';
+import {
+  buildRbacTestApp,
+  forbiddenBody,
+  memberApi,
+} from './support/member-rbac-support.js';
 
 const { atlas, rif, atlasOne, atlasTwo, atlasOwner, atlasManager, dualUser, platformOnly } =
   customerFixture;
@@ -90,36 +74,6 @@ const evaluateAction = (
     authorizeAction(tx, { authUserId }, request, rollout),
   );
 
-async function buildApp(rollout: RbacRolloutState): Promise<INestApplication> {
-  const module = await Test.createTestingModule({
-    controllers: [
-      MembersController,
-      MembershipPlansController,
-      MembershipsController,
-      PaymentsController,
-      StaffController,
-      MeController,
-    ],
-    providers: [
-      SupabaseJwtGuard,
-      { provide: SupabaseJwtService, useValue: { verify: verifyJwt } },
-      { provide: RbacRolloutState, useValue: rollout },
-      { provide: MembersReadService, useValue: new MembersReadService(database, rollout) },
-      { provide: MembersWriteService, useValue: new MembersWriteService(database, rollout) },
-      { provide: MembershipPlansReadService, useValue: new MembershipPlansReadService(database) },
-      { provide: MembershipPlansWriteService, useValue: new MembershipPlansWriteService(database) },
-      { provide: MembershipsReadService, useValue: new MembershipsReadService(database) },
-      { provide: MembershipsWriteService, useValue: new MembershipsWriteService(database) },
-      { provide: FinancialReadService, useValue: new FinancialReadService(database) },
-      { provide: StaffReadService, useValue: new StaffReadService(database) },
-      { provide: StaffWriteService, useValue: new StaffWriteService(database) },
-      { provide: MeService, useValue: new MeService(database, new PlatformAdminService(), rollout) },
-    ],
-  }).compile();
-  const target = module.createNestApplication();
-  await target.init();
-  return target;
-}
 
 beforeAll(async () => {
   harness = await startCustomerPostgres();
@@ -145,8 +99,8 @@ beforeAll(async () => {
     (${id(110)},${atlas},${mRead},${atlasOne}),
     (${id(111)},${atlas},${mTarget},${atlasOne})`;
 
-  app = await buildApp(membersReadOnly);
-  disabledApp = await buildApp(disabledRollout);
+  app = await buildRbacTestApp({ database, rollout: membersReadOnly, verifyJwt });
+  disabledApp = await buildRbacTestApp({ database, rollout: disabledRollout, verifyJwt });
 }, 180000);
 
 afterAll(async () => {
