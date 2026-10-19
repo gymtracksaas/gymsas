@@ -10,6 +10,10 @@ import {
 } from "../../../lib/api/demo-client-address.ts";
 import { isIdempotencyKey } from "../../../lib/demo-requests/idempotency.ts";
 import {
+  BOUNDED_BODY_MAX_BYTES,
+  readBoundedJsonBody,
+} from "../../../lib/demo-requests/bounded-body.ts";
+import {
   DEMO_REQUEST_FIELDS,
   isBoundedDemoRequestBody,
 } from "../../../lib/demo-requests/validation.ts";
@@ -17,7 +21,7 @@ import {
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-const MAX_BODY_BYTES = 8_192;
+const MAX_BODY_BYTES = BOUNDED_BODY_MAX_BYTES;
 const NO_STORE = { "cache-control": "no-store" } as const;
 
 function failure(status: number, code: string, extra: Record<string, unknown> = {}) {
@@ -33,17 +37,13 @@ function failure(status: number, code: string, extra: Record<string, unknown> = 
  * validation and authorization boundary; this relay adds no identity.
  */
 export async function POST(request: Request): Promise<NextResponse> {
-  const declared = Number(request.headers.get("content-length") ?? "0");
-  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
-    return failure(413, "PAYLOAD_TOO_LARGE");
+  const read = await readBoundedJsonBody(request, MAX_BODY_BYTES);
+  if (!read.ok) {
+    return read.reason === "invalid"
+      ? failure(400, "VALIDATION_ERROR")
+      : failure(413, "PAYLOAD_TOO_LARGE");
   }
-
-  let payload: unknown;
-  try {
-    payload = await request.json();
-  } catch {
-    return failure(400, "VALIDATION_ERROR");
-  }
+  const payload = read.value;
 
   if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
     return failure(400, "VALIDATION_ERROR");

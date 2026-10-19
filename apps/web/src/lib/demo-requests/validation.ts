@@ -22,6 +22,8 @@ export const DEMO_REQUEST_LIMITS = {
   fullName: 120,
   email: 255,
   phone: 16,
+  /** Raw typed phone bound before whitespace/separator normalization. */
+  phoneInput: 40,
   gymName: 150,
 } as const;
 
@@ -118,7 +120,7 @@ export function isBoundedDemoRequestBody(value: unknown): value is DemoRequestVa
   return (
     value.fullName.length <= DEMO_REQUEST_LIMITS.fullName &&
     value.email.length <= DEMO_REQUEST_LIMITS.email &&
-    value.phone.length <= 30 &&
+    value.phone.length <= DEMO_REQUEST_LIMITS.phoneInput &&
     value.gymName.length <= DEMO_REQUEST_LIMITS.gymName
   );
 }

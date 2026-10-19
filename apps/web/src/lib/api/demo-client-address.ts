@@ -47,6 +47,10 @@ export function resolveDemoVisitorAddress(
   if (!forwarded) return undefined;
   const parts = forwarded.split(",").map((entry) => entry.trim());
   if (parts.some((entry) => entry.length === 0)) return undefined;
+  // Any non-address element makes the whole chain untrustworthy.
+  if (parts.some((entry) => normalizeForwardedAddress(entry) === undefined)) {
+    return undefined;
+  }
   if (parts.length < trustedProxyHops) return undefined;
   return normalizeForwardedAddress(parts[parts.length - trustedProxyHops]);
 }

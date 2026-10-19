@@ -127,7 +127,14 @@ export function resolveDemoRequestClientAddress(input: ClientAddressInput): stri
     const rawForwarded =
       headerValue(headers['x-forwarded-for']) ?? headerValue(headers['x-real-ip']);
     const chain = forwardedChain(rawForwarded);
-    if (chain && chain.length >= config.trustedProxyHops) {
+    if (!chain) return UNKNOWN_CLIENT_ADDRESS;
+    // Every forwarded entry must be a usable address. A chain containing a
+    // hostname or junk element is malformed, so the whole chain is discarded
+    // rather than selecting a plausible-looking neighbour.
+    if (chain.some((entry) => normalizeClientIp(entry) === undefined)) {
+      return UNKNOWN_CLIENT_ADDRESS;
+    }
+    if (chain.length >= config.trustedProxyHops) {
       const candidate = chain[chain.length - config.trustedProxyHops];
       return normalizeClientIp(candidate) ?? UNKNOWN_CLIENT_ADDRESS;
     }

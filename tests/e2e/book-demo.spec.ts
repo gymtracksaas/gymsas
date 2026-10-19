@@ -246,6 +246,33 @@ test("a missing retry key is rejected by the relay, not shown as success", async
   expect(result.body.code).toBe("IDEMPOTENCY_KEY_REQUIRED");
 });
 
+test("the relay rejects an oversized declared body before reading the key", async ({
+  page,
+}) => {
+  await page.goto("/book-demo");
+  const result = await page.evaluate(async () => {
+    const payload =
+      " ".repeat(9_000) +
+      JSON.stringify({
+        fullName: "Salma Test",
+        email: "salma.demo@example.invalid",
+        phone: "06 12 34 56 78",
+        gymName: "Salle Atlas Test",
+      });
+    const response = await fetch("/book-demo/submit", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "idempotency-key": "00000000-0000-4000-8000-000000000001",
+      },
+      body: payload,
+    });
+    return { status: response.status, body: await response.json() };
+  });
+  expect(result.status).toBe(413);
+  expect(result.body.code).toBe("PAYLOAD_TOO_LARGE");
+});
+
 test("the legacy invited-account signup page states that public signup is closed", async ({
   page,
 }) => {

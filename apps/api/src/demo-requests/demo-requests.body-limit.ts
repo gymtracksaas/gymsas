@@ -22,7 +22,19 @@ export type DemoRequestBodySize = 'ok' | 'too_large' | 'unverifiable';
 export function demoRequestBodySize(headers: {
   'content-length'?: unknown;
   'transfer-encoding'?: unknown;
+  'content-encoding'?: unknown;
 }): DemoRequestBodySize {
+  const contentEncoding = headers['content-encoding'];
+  if (contentEncoding !== undefined && contentEncoding !== null) {
+    const value = Array.isArray(contentEncoding)
+      ? contentEncoding.join(',')
+      : String(contentEncoding);
+    if (value.trim().length > 0 && value.toLowerCase() !== 'identity') {
+      // A compressed body hides its decoded size from the declared bound.
+      return 'unverifiable';
+    }
+  }
+
   const transferEncoding = headers['transfer-encoding'];
   if (transferEncoding !== undefined && transferEncoding !== null) {
     const value = Array.isArray(transferEncoding)
@@ -65,7 +77,7 @@ export function applyDemoRequestBodySizeGuard(app: NestExpressApplication): void
     ) => void;
   };
   instance.use((request, response, next) => {
-    const path = request.path ?? '';
+    const path = (request.path ?? '').toLowerCase();
     if (path !== '/demo-requests' && !path.startsWith('/demo-requests/')) {
       next();
       return;

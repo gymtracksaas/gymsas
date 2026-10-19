@@ -35,8 +35,13 @@ left unchanged so its delivery status is not rewritten.
 - The same-origin Route Handler `POST /book-demo/submit` checks the exact
   four-field shape and the retry key, then relays through an explicit anonymous
   server transport. It never resolves a session. Both the relay and the API
-  reject a declared body over 8 KiB or a body whose size cannot be verified
-  (chunked transfer-encoding) before parsing.
+  bound the request by actual bytes (8 KiB): the relay reads the stream with a
+  hard cap before parsing; the API installs a pre-parse guard that rejects a
+  declared length over 8 KiB, a compressed body whose decoded size is hidden,
+  and any unverifiable transfer encoding (for example `chunked`). The guard and
+  the error filter match the route case-insensitively, as Express routing does.
+  A streaming upload that exceeds the relay's cap may surface as a failed
+  request rather than a parsed 413; either way it never shows success.
 - `POST /demo-requests` (unversioned, NestJS) validates and normalizes, applies
   deployment-wide quotas, and inserts one pending row. A successful submission
   creates **one pending request and zero Auth users, organizations, staff
@@ -143,8 +148,8 @@ dependency remains.
   `test/demo-requests.e2e-spec.ts` (validation, unknown-field rejection,
   formatted and raw-bounded phone, idempotency, retry, pre-parse 8 KiB and
   chunked-rejection guard, 413/429/409/503 mapping, no public read, no identity
-  required or trusted). `pnpm check` is exit 0: web 606, API unit 369, API HTTP
-  47, delivery 126 pass + 5 environment-skipped.
+  required or trusted). `pnpm check` is exit 0: web 611, API unit 372, API HTTP
+  48, delivery 126 pass + 5 environment-skipped.
 - Real PostgreSQL (disposable, loopback only, PostgreSQL 17.11):
   `pnpm test:database` is 12 files / **189 passed**, including
   `test/demo-requests.integration.test.ts` (11 tests): one pending row with zero
@@ -154,15 +159,16 @@ dependency remains.
   delete, status injection, no `anon`/`authenticated`/`service_role` grants).
 - Web: Node tests for validation, idempotency, viewer address resolution, relay
   mapping/transport and the structural GYM-76 guards. Playwright
-  `tests/e2e/book-demo.spec.ts`: **16 passed** across desktop + Pixel 7,
+  `tests/e2e/book-demo.spec.ts`: **18 passed** across desktop + Pixel 7,
   including empty-input focus, exact four-field payload, rate-limit and 503
   retries reusing the same key, a malformed 2xx that is not shown as success,
-  and the invite-only `/signup` notice.
-- Independent final-SHA review of `012ebf0` (MR !89) was obtained from a
-  different provider. Its findings were fixed on this branch: pre-parse body
-  bound plus chunked rejection, no false success on a malformed 2xx, the
-  displayed international phone example accepted with a separate raw bound,
-  neutral ambiguity copy, and malformed forwarded chains failing closed.
+  an oversized body rejection, and the invite-only `/signup` notice.
+- Independent final-SHA reviews were obtained from different provider agents.
+  Round 1 findings were fixed (pre-parse/actual-byte body bound with chunked and
+  compressed rejection, no false success on a malformed 2xx, separate raw phone
+  bound, neutral ambiguity copy, malformed forwarded chains fail closed). Round 2
+  additionally required case-insensitive route matching for the guard/filter and
+  the relay's own stream cap; both are fixed and covered by tests.
 
 ## Not verified here
 

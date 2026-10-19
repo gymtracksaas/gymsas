@@ -109,6 +109,22 @@ describe('resolveDemoRequestClientAddress', () => {
     ).toBe(UNKNOWN_CLIENT_ADDRESS);
   });
 
+  it('fails closed when any forwarded element is not an address', () => {
+    for (const value of [
+      '198.51.100.66,not-an-ip',
+      'not-an-ip,203.0.113.7',
+      '198.51.100.66,example.com',
+    ]) {
+      expect(
+        resolveDemoRequestClientAddress({
+          headers: { 'x-forwarded-for': value },
+          socketAddress: '127.0.0.1',
+          config: twoHops,
+        }),
+      ).toBe(UNKNOWN_CLIENT_ADDRESS);
+    }
+  });
+
   it('fails closed when the forwarded chain contains an empty element', () => {
     for (const value of ['198.51.100.66,,203.0.113.1', ',203.0.113.1', '203.0.113.1,', ' , ']) {
       expect(

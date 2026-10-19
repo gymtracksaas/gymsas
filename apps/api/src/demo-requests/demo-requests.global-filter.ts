@@ -25,7 +25,10 @@ export class DemoRequestScopedExceptionFilter extends BaseExceptionFilter {
 
   catch(exception: unknown, host: ArgumentsHost): void {
     const request = host.switchToHttp().getRequest<Request>();
-    const path = request.path;
+    // Express route matching is case-insensitive by default, so the guard must
+    // be too; otherwise `/DEMO-REQUESTS` reaches the handler with the stock
+    // filter and a body-parser message that can echo raw input.
+    const path = request.path.toLowerCase();
     if (path !== '/demo-requests' && !path.startsWith('/demo-requests/')) {
       super.catch(exception, host);
       return;

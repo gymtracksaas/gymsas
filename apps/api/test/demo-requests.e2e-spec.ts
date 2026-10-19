@@ -157,6 +157,18 @@ describe('POST /demo-requests (public Book a Demo intake)', () => {
     expect(submit).not.toHaveBeenCalled();
   });
 
+  it('sanitizes a malformed body on alternate route casing', async () => {
+    const response = await request(app.getHttpServer())
+      .post('/DEMO-REQUESTS')
+      .set('Content-Type', 'application/json')
+      .set('Idempotency-Key', KEY)
+      .send('{secret:salma@example.invalid');
+    expect(response.status).toBe(400);
+    expect(response.body.code).toBe('VALIDATION_ERROR');
+    expect(JSON.stringify(response.body)).not.toContain('salma');
+    expect(submit).not.toHaveBeenCalled();
+  });
+
   it('returns a retryable 429 with Retry-After when a quota is exhausted', async () => {
     submit.mockRejectedValue(
       new DemoRequestError('RATE_LIMITED', { retryAfterSeconds: 120 }),

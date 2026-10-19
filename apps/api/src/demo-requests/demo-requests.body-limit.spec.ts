@@ -34,6 +34,20 @@ describe('demoRequestBodySize', () => {
     ).toBe('ok');
   });
 
+  it('rejects a compressed body whose decoded size is hidden', () => {
+    for (const contentEncoding of ['gzip', 'br', 'deflate', 'gzip, br']) {
+      expect(
+        demoRequestBodySize({
+          'content-encoding': contentEncoding,
+          'content-length': '10',
+        }),
+      ).toBe('unverifiable');
+    }
+    expect(
+      demoRequestBodySize({ 'content-encoding': 'identity', 'content-length': '10' }),
+    ).toBe('ok');
+  });
+
   it('rejects a malformed declared length', () => {
     for (const contentLength of ['abc', '-1', '1.5', '']) {
       const result = demoRequestBodySize({ 'content-length': contentLength });
@@ -72,18 +86,32 @@ function fakeResponse() {
 describe('applyDemoRequestBodySizeGuard', () => {
   it('rejects the demo route before parsing when the size is unverifiable', () => {
     const handler = guardHarness();
+    for (const headers of [
+      { "transfer-encoding": "chunked" },
+      { "content-encoding": "gzip", "content-length": "10" },
+    ]) {
+      const next = vi.fn();
+      const response = fakeResponse();
+      handler({ path: "/demo-requests", headers }, response, next);
+      expect(next).not.toHaveBeenCalled();
+      expect(response.status).toHaveBeenCalledWith(413);
+      expect(response.json).toHaveBeenCalledWith(
+        expect.objectContaining({ code: "PAYLOAD_TOO_LARGE" }),
+      );
+    }
+  });
+
+  it('matches the route case-insensitively, as Express does', () => {
+    const handler = guardHarness();
     const next = vi.fn();
     const response = fakeResponse();
     handler(
-      { path: "/demo-requests", headers: { "transfer-encoding": "chunked" } },
+      { path: "/DEMO-REQUESTS", headers: { "transfer-encoding": "chunked" } },
       response,
       next,
     );
     expect(next).not.toHaveBeenCalled();
     expect(response.status).toHaveBeenCalledWith(413);
-    expect(response.json).toHaveBeenCalledWith(
-      expect.objectContaining({ code: "PAYLOAD_TOO_LARGE" }),
-    );
   });
 
   it('rejects an over-bound demo body and passes bounded or unrelated requests through', () => {

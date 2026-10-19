@@ -92,5 +92,6 @@ test("isBoundedDemoRequestBody rejects oversized strings", () => {
     isBoundedDemoRequestBody({ ...VALID, fullName: "a".repeat(121) }),
     false,
   );
-  assert.equal(isBoundedDemoRequestBody({ ...VALID, phone: "1".repeat(31) }), false);
+  assert.equal(isBoundedDemoRequestBody({ ...VALID, phone: "1".repeat(41) }), false);
+  assert.equal(isBoundedDemoRequestBody({ ...VALID, phone: "1".repeat(40) }), true);
 });

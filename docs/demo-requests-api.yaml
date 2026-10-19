@@ -110,9 +110,10 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
         "413":
           description: |
-            The request declared more than 8 KiB, or used a transfer encoding
-            whose size cannot be verified (for example `chunked`). The bound is
-            enforced before the body is parsed.
+            The body exceeded 8 KiB, was compressed so its decoded size could
+            not be verified, or used a transfer encoding with no verifiable
+            size. The bound is enforced before the body is parsed. Alternative
+            route casing (`/DEMO-REQUESTS`) follows the same contract.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
