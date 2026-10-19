@@ -44,12 +44,20 @@ describe('normalizeClientIp', () => {
     expect(normalizeClientIp(input)).toBe(expected);
   });
 
-  it.each([[''], ['   '], ['not-an-ip'], ['999.1.1.1'], ['example.com'], ['203.0.113.7:notaport']])(
-    'rejects %j',
-    (input) => {
-      expect(normalizeClientIp(input)).toBeUndefined();
-    },
-  );
+  it.each([
+    [''],
+    ['   '],
+    ['not-an-ip'],
+    ['999.1.1.1'],
+    ['example.com'],
+    ['203.0.113.7:notaport'],
+    ['[2001:db8::1]garbage'],
+    ['[2001:db8::1]:'],
+    ['[2001:db8::1]:999999'],
+    ['[2001:db8::1'],
+  ])('rejects %j', (input) => {
+    expect(normalizeClientIp(input)).toBeUndefined();
+  });
 });
 
 describe('resolveDemoRequestClientAddress', () => {

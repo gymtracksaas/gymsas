@@ -76,6 +76,9 @@ export function normalizeClientIp(candidate: string | undefined): string | undef
   if (value.startsWith('[')) {
     const end = value.indexOf(']');
     if (end === -1) return undefined;
+    const rest = value.slice(end + 1);
+    // Only an optional `:port` may follow the bracketed literal.
+    if (rest.length > 0 && !/^:[0-9]{1,5}$/.test(rest)) return undefined;
     value = value.slice(1, end);
   } else if (isIP(value) === 0 && value.includes(':')) {
     // `host:port` only; a bare IPv6 literal already passed `isIP` above.

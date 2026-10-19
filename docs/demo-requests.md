@@ -148,7 +148,7 @@ dependency remains.
   `test/demo-requests.e2e-spec.ts` (validation, unknown-field rejection,
   formatted and raw-bounded phone, idempotency, retry, pre-parse 8 KiB and
   chunked-rejection guard, 413/429/409/503 mapping, no public read, no identity
-  required or trusted). `pnpm check` is exit 0: web 612, API unit 372, API HTTP
+  required or trusted). `pnpm check` is exit 0: web 613, API unit 376, API HTTP
   48, delivery 126 pass + 5 environment-skipped.
 - Real PostgreSQL (disposable, loopback only, PostgreSQL 17.11):
   `pnpm test:database` is 12 files / **189 passed**, including
@@ -159,17 +159,19 @@ dependency remains.
   delete, status injection, no `anon`/`authenticated`/`service_role` grants).
 - Web: Node tests for validation, idempotency, viewer address resolution, relay
   mapping/transport and the structural GYM-76 guards. Playwright
-  `tests/e2e/book-demo.spec.ts`: **20 passed** across desktop + Pixel 7,
+  `tests/e2e/book-demo.spec.ts`: **22 passed** across desktop + Pixel 7,
   including empty-input focus, exact four-field payload, rate-limit and 503
   retries reusing the same key, a malformed 2xx that is not shown as success,
-  oversized-body and over-bound-phone relay rejections, and the invite-only
-  `/signup` notice.
+  oversized-body and over-bound-phone rejections at the relay and in the form,
+  and the invite-only `/signup` notice.
 - Independent final-SHA reviews were obtained from different provider agents.
   Round 1 findings were fixed (pre-parse/actual-byte body bound with chunked and
   compressed rejection, no false success on a malformed 2xx, separate raw phone
   bound, neutral ambiguity copy, malformed forwarded chains fail closed). Round 2
   additionally required case-insensitive route matching for the guard/filter and
-  the relay's own stream cap; both are fixed and covered by tests.
+  the relay's own stream cap. Round 3 required complete bracket/optional-port
+  validation for forwarded addresses and the raw phone bound in the client form.
+  All are fixed and covered by tests.
 
 ## Not verified here
 

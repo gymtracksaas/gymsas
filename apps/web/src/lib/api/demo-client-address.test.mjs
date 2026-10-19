@@ -21,7 +21,18 @@ test("normalizeForwardedAddress handles ports, brackets and IPv4-mapped IPv6", (
   assert.equal(normalizeForwardedAddress("203.0.113.7:44321"), "203.0.113.7");
   assert.equal(normalizeForwardedAddress("[2001:DB8::1]:443"), "2001:db8::1");
   assert.equal(normalizeForwardedAddress("::ffff:198.51.100.9"), "198.51.100.9");
-  for (const value of ["", "   ", "not-an-ip", "999.1.1.1", "example.com", null, undefined]) {
+  for (const value of [
+    "",
+    "   ",
+    "not-an-ip",
+    "999.1.1.1",
+    "example.com",
+    "[2001:db8::1]garbage",
+    "[2001:db8::1]:",
+    "[2001:db8::1",
+    null,
+    undefined,
+  ]) {
     assert.equal(normalizeForwardedAddress(value), undefined, String(value));
   }
 });

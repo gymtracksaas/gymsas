@@ -24,6 +24,8 @@ export function normalizeForwardedAddress(value: string | null | undefined): str
   if (candidate.startsWith("[")) {
     const end = candidate.indexOf("]");
     if (end === -1) return undefined;
+    const rest = candidate.slice(end + 1);
+    if (rest.length > 0 && !/^:[0-9]{1,5}$/.test(rest)) return undefined;
     candidate = candidate.slice(1, end);
   } else if (isIP(candidate) === 0 && candidate.includes(":")) {
     const lastColon = candidate.lastIndexOf(":");

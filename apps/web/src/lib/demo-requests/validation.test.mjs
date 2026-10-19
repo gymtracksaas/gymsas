@@ -66,6 +66,17 @@ test("the phone validator accepts Moroccan local and E.164 forms", () => {
   }
 });
 
+test("the phone validator enforces the raw 40-character bound inline", () => {
+  const atBound = `+2126${" ".repeat(27)}12345678`;
+  const overBound = `+2126${" ".repeat(28)}12345678`;
+  assert.equal(atBound.length, 40);
+  assert.equal(overBound.length, 41);
+  assert.equal(validateDemoValues({ ...VALID, phone: atBound }).ok, true);
+  const result = validateDemoValues({ ...VALID, phone: overBound });
+  assert.equal(result.ok, false);
+  assert.match(result.errors.phone, /trop long/i);
+});
+
 test("isDemoRequestBody requires exactly the four approved string fields", () => {
   assert.equal(isDemoRequestBody(VALID), true);
   for (const value of [

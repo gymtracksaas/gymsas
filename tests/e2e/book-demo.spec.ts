@@ -298,6 +298,27 @@ test("the relay reports an over-bound raw phone as a phone field error", async (
   expect(result.body.fields).toEqual({ phone: "TOO_LONG" });
 });
 
+test("the form blocks an over-bound raw phone before submitting", async ({ page }) => {
+  await page.goto("/book-demo");
+  let intercepted = 0;
+  await page.route("**/book-demo/submit", async (route) => {
+    intercepted += 1;
+    await route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({ status: "pending" }),
+    });
+  });
+  await fillValid(page);
+  const phone = page.getByLabel("Téléphone");
+  const overBound = `+2126${" ".repeat(28)}12345678`;
+  await phone.fill(overBound);
+  await page.getByRole("button", { name: "Envoyer ma demande" }).click();
+  await expect(page.locator("p[role='alert']")).toContainText("trop long");
+  await expect(phone).toBeFocused();
+  expect(intercepted).toBe(0);
+});
+
 test("the legacy invited-account signup page states that public signup is closed", async ({
   page,
 }) => {
