@@ -105,6 +105,24 @@ export class DatabaseService implements OnModuleDestroy {
     });
   }
 
+  /**
+   * Writable transaction for the public, genuinely anonymous Book a Demo
+   * intake. This is the only path that intentionally binds no identity, and it
+   * is not a general-purpose anonymous accessor: the demo-request RLS policies
+   * allow one pending insert plus its own receipt and quota rows, and no
+   * protected business query may use it. The bounded statement and lock
+   * timeouts keep an unauthenticated request from pinning a pooled session.
+   */
+  async withAnonymousWrite<T>(
+    work: (tx: DatabaseTransaction) => Promise<T>,
+  ): Promise<T> {
+    return this.db.transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL statement_timeout = '5s'`);
+      await tx.execute(sql`SET LOCAL lock_timeout = '2s'`);
+      return work(tx);
+    });
+  }
+
   async checkReadiness(): Promise<DatabaseReadiness> {
     const result = await this.client`
       SELECT current_user, session_user, r.rolsuper, r.rolbypassrls,

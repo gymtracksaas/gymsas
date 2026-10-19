@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { APP_FILTER } from '@nestjs/core';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { DatabaseModule } from './database/database.module.js';
@@ -13,6 +14,8 @@ import { MembershipPlansModule } from './membership-plans/membership-plans.modul
 import { MembershipsModule } from './memberships/memberships.module.js';
 import { PaymentsModule } from './payments/payments.module.js';
 import { StaffModule } from './staff/staff.module.js';
+import { DemoRequestsModule } from './demo-requests/demo-requests.module.js';
+import { DemoRequestScopedExceptionFilter } from './demo-requests/demo-requests.global-filter.js';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
@@ -27,8 +30,12 @@ import { StaffModule } from './staff/staff.module.js';
     MembershipsModule,
     PaymentsModule,
     StaffModule,
+    DemoRequestsModule,
   ],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [
+    AppService,
+    { provide: APP_FILTER, useClass: DemoRequestScopedExceptionFilter },
+  ],
 })
 export class AppModule {}

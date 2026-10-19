@@ -33,7 +33,7 @@ export default function Home() {
               <a href="#fonctionnement">Fonctionnement</a>
             </nav>
             <div className={styles.actions}>
-              <Link className={`${styles.btn} ${styles["btn-dark"]}`} href="/login">Se connecter</Link>
+              <Link className={`${styles.btn} ${styles["btn-dark"]}`} href="/book-demo">Demander une démo</Link>
             </div>
           </div>
         </div>
@@ -45,8 +45,8 @@ export default function Home() {
             <h1><span>Votre salle,</span> <span>sous contrôle.</span></h1>
             <p className={styles.lead}>Suivez vos adhérents, enregistrez les paiements en MAD et préparez vos relances, au même endroit.</p>
             <div className={styles.cta}>
-              <Link className={`${styles.btn} ${styles["btn-dark"]}`} href="/login">Se connecter</Link>
-              <a className={`${styles.btn} ${styles["btn-white"]}`} href="#fonctionnement">Voir comment ça marche</a>
+              <Link className={`${styles.btn} ${styles["btn-dark"]}`} href="/book-demo">Demander une démo</Link>
+              <Link className={`${styles.btn} ${styles["btn-white"]}`} href="/login">Se connecter</Link>
             </div>
 
             <section id="apercu" className={styles.board} aria-labelledby="apercu-titre">
@@ -137,9 +137,12 @@ export default function Home() {
 
         <section className={styles.close} aria-labelledby="close-titre">
           <div className={styles.wrap}><div className={styles.panel}>
-            <h2 id="close-titre">Accédez à votre espace de gestion.</h2>
-            <p>Connectez-vous pour retrouver vos adhérents, vos paiements et vos relances.</p>
-            <Link className={`${styles.btn} ${styles["btn-dark"]}`} href="/login">Se connecter</Link>
+            <h2 id="close-titre">Vous gérez une salle de sport ?</h2>
+            <p>Demandez une démo : notre équipe examinera votre demande et vous recontactera. Aucun rendez-vous n’est confirmé automatiquement.</p>
+            <div className={styles.cta}>
+              <Link className={`${styles.btn} ${styles["btn-white"]}`} href="/book-demo">Demander une démo</Link>
+              <Link className={`${styles.btn} ${styles["btn-white"]}`} href="/login">Se connecter</Link>
+            </div>
           </div></div>
         </section>
       </main>
@@ -148,7 +151,10 @@ export default function Home() {
         <div className={styles.wrap}>
           <a className={styles.brand} href="#top" aria-label="Gymtrack, haut de page">Gymtrack<span className={styles.dot} aria-hidden="true">.</span></a>
           <p>Gestion de salles de sport au Maroc.</p>
-          <Link className={styles.login} href="/login">Se connecter</Link>
+          <div className={styles.actions}>
+            <Link className={styles.login} href="/book-demo">Demander une démo</Link>
+            <Link className={styles.login} href="/login">Se connecter</Link>
+          </div>
         </div>
       </footer>
     </div>

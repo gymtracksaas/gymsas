@@ -7,6 +7,8 @@ import {
   MALFORMED_RESPONSE_CODE,
   NETWORK_FAILURE_CODE,
   NO_SESSION_CODE,
+  PUBLIC_DEMO_REQUEST_PATH,
+  requestGymtrackPublicApi,
   sanitizeApiErrorCode,
   tryRequestGymtrackApi,
   VERCEL_PROTECTION_BYPASS_HEADER,
@@ -369,4 +371,104 @@ test("GymtrackApiError is a real Error subclass with a stable identity", () => {
   assert.equal(error.status, 500);
   assert.equal(error.code, "X");
   assert.equal(error.message, "safe message");
+});
+
+const PUBLIC_KEY = "00000000-0000-4000-8000-000000000001";
+const PUBLIC_BODY = {
+  fullName: "Salma El Amrani",
+  email: "salma@example.ma",
+  phone: "+212612345678",
+  gymName: "Atlas Gym",
+};
+
+test("the anonymous transport sends no identity and only calls /demo-requests", async () => {
+  await withApiEnv(
+    { NEXT_PUBLIC_API_URL: "https://api.example.test", GYMTRACK_API_PROTECTION_BYPASS_SECRET: BYPASS_SECRET },
+    async () => {
+      let seen;
+      const result = await requestGymtrackPublicApi(PUBLIC_DEMO_REQUEST_PATH, {
+        body: PUBLIC_BODY,
+        idempotencyKey: PUBLIC_KEY,
+        clientAddress: "203.0.113.7",
+        relaySecret: "relay-secret",
+        fetcher: async (url, init) => {
+          seen = { url, init };
+          return Response.json({ status: "pending" }, { status: 201 });
+        },
+      });
+      assert.deepEqual(result, { status: 201, data: { status: "pending" } });
+      assert.equal(seen.url, "https://api.example.test/demo-requests");
+      assert.equal(seen.init.method, "POST");
+      assert.equal(seen.init.cache, "no-store");
+      assert.equal(seen.init.headers.Authorization, undefined);
+      assert.equal(seen.init.headers["Idempotency-Key"], PUBLIC_KEY);
+      assert.equal(seen.init.headers["x-gymtrack-demo-client-address"], "203.0.113.7");
+      assert.equal(seen.init.headers["x-gymtrack-demo-relay-secret"], "relay-secret");
+      assert.equal(seen.init.headers[VERCEL_PROTECTION_BYPASS_HEADER], BYPASS_SECRET);
+      assert.deepEqual(JSON.parse(seen.init.body), PUBLIC_BODY);
+    },
+  );
+});
+
+test("the anonymous transport refuses any other path", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    let called = false;
+    await assert.rejects(
+      () =>
+        requestGymtrackPublicApi("/members", {
+          body: PUBLIC_BODY,
+          idempotencyKey: PUBLIC_KEY,
+          fetcher: async () => {
+            called = true;
+            return Response.json({});
+          },
+        }),
+      (error) => error instanceof GymtrackApiError && error.status === 400,
+    );
+    assert.equal(called, false);
+  });
+});
+
+test("the anonymous transport keeps failures secret-free and never reports success", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    await assert.rejects(
+      () =>
+        requestGymtrackPublicApi(PUBLIC_DEMO_REQUEST_PATH, {
+          body: PUBLIC_BODY,
+          idempotencyKey: PUBLIC_KEY,
+          fetcher: async () => {
+            throw new Error(`connect failed to https://user:${ACCESS_TOKEN}@db.example`);
+          },
+        }),
+      (error) =>
+        error instanceof GymtrackApiError &&
+        error.code === NETWORK_FAILURE_CODE &&
+        !error.message.includes(ACCESS_TOKEN) &&
+        !error.message.includes("db.example"),
+    );
+
+    await assert.rejects(
+      () =>
+        requestGymtrackPublicApi(PUBLIC_DEMO_REQUEST_PATH, {
+          body: PUBLIC_BODY,
+          idempotencyKey: PUBLIC_KEY,
+          fetcher: async () => new Response("not json", { status: 200 }),
+        }),
+      (error) => error instanceof GymtrackApiError && error.code === MALFORMED_RESPONSE_CODE,
+    );
+  });
+});
+
+test("the anonymous transport reports an unconfigured API URL", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: undefined }, async () => {
+    await assert.rejects(
+      () =>
+        requestGymtrackPublicApi(PUBLIC_DEMO_REQUEST_PATH, {
+          body: PUBLIC_BODY,
+          idempotencyKey: PUBLIC_KEY,
+          fetcher: async () => Response.json({ status: "pending" }),
+        }),
+      (error) => error instanceof GymtrackApiError && error.code === API_URL_UNCONFIGURED_CODE,
+    );
+  });
 });

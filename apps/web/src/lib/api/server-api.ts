@@ -52,6 +52,8 @@ export const MALFORMED_RESPONSE_STATUS = 502;
 /** Upstream application error codes this web layer branches on. */
 export const INVITATION_INVALID_CODE = "INVITATION_INVALID";
 export const ACCOUNT_UNCONFIRMED_CODE = "ACCOUNT_UNCONFIRMED";
+/** The only path the public (identity-free) transport may call. */
+export const PUBLIC_DEMO_REQUEST_PATH = "/demo-requests";
 
 export type GymtrackApiFailureKind =
   /** No verified Supabase session, or the API answered 401. */
@@ -331,6 +333,109 @@ export async function requestGymtrackApi<T = unknown>(
   const { data } = await performGymtrackApiRequest<T>(path, init);
   return data;
 }
+
+export interface PublicGymtrackApiRequestInit {
+  /** Exact four-field demo-request body. Callers must not add secrets. */
+  body: unknown;
+  /** Client-generated technical retry key. */
+  idempotencyKey: string;
+  /** Visitor address relayed by the Route Handler, only with `relaySecret`. */
+  clientAddress?: string;
+  /** Server-only shared secret proving the relay hop. */
+  relaySecret?: string;
+  /** Defaults to the global `fetch`. Tests inject a stub. */
+  fetcher?: GymtrackApiFetcher;
+}
+
+export interface PublicGymtrackApiResult {
+  status: number;
+  data: unknown;
+}
+
+/**
+ * The explicit anonymous transport for the public Book a Demo submission.
+ *
+ * This is deliberately separate from `performGymtrackApiRequest`: it resolves
+ * no session, never fabricates an identity and never sends `Authorization`.
+ * It only calls the one unversioned public path, so it cannot be reused as a
+ * general way around the authenticated transport. Failure objects keep only a
+ * status and sanitized body for the caller to whitelist; provider/driver text
+ * is not returned.
+ */
+export async function requestGymtrackPublicApi(
+  path: string,
+  init: PublicGymtrackApiRequestInit,
+): Promise<PublicGymtrackApiResult> {
+  if (path !== PUBLIC_DEMO_REQUEST_PATH) {
+    throw new GymtrackApiError("validation", "Unsupported public API path.", {
+      status: 400,
+      code: "UNSUPPORTED_PUBLIC_PATH",
+    });
+  }
+  const url = resolveApiUrl(path);
+  if (!url) {
+    throw new GymtrackApiError(
+      "unconfigured",
+      "Gymtrack API base URL is not configured.",
+      { status: UNCONFIGURED_STATUS, code: API_URL_UNCONFIGURED_CODE },
+    );
+  }
+
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+    "Idempotency-Key": init.idempotencyKey,
+  };
+  const address = init.clientAddress?.trim();
+  if (address) headers["x-gymtrack-demo-client-address"] = address;
+  const relaySecret = init.relaySecret?.trim();
+  if (relaySecret) headers["x-gymtrack-demo-relay-secret"] = relaySecret;
+  const bypassSecret = resolveBypassSecret();
+  if (bypassSecret?.trim()) {
+    headers[VERCEL_PROTECTION_BYPASS_HEADER] = bypassSecret;
+  }
+
+  let body: string;
+  try {
+    const serialized = JSON.stringify(init.body);
+    if (serialized === undefined) throw new Error("not serializable");
+    body = serialized;
+  } catch {
+    throw new GymtrackApiError("validation", "Gymtrack request body is invalid.", {
+      status: 400,
+      code: "REQUEST_SERIALIZATION_FAILED",
+    });
+  }
+
+  const fetcher: GymtrackApiFetcher = init.fetcher ?? fetch;
+  let response: Response;
+  try {
+    response = await fetcher(url, {
+      method: "POST",
+      headers,
+      body,
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch {
+    throw new GymtrackApiError("unavailable", "Gymtrack API request failed.", {
+      status: NO_RESPONSE_STATUS,
+      code: NETWORK_FAILURE_CODE,
+    });
+  }
+
+  let data: unknown;
+  try {
+    data = await response.json();
+  } catch {
+    throw new GymtrackApiError(
+      "unavailable",
+      "Gymtrack API returned an unreadable response.",
+      { status: MALFORMED_RESPONSE_STATUS, code: MALFORMED_RESPONSE_CODE },
+    );
+  }
+  return { status: response.status, data };
+}
+
 
 /**
  * Result-returning wrapper. "Unauthenticated" and "configuration missing" stay

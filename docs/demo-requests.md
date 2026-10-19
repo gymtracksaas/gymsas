@@ -1,0 +1,208 @@
+# Public Book a Demo requests (GYM-76)
+
+Status: **implemented on branch `feat/76-book_a_demo`; draft MR !89, not merged
+and not hosted-verified.** Integrated `develop` at
+`a725a75a8198daecb2d7f82febbb71638948ceac` (GYM-81 / MR !88) via a normal merge;
+the demo migration was renamed from the colliding `20261019120000` to
+`20261019130000`, strictly after develop's RBAC migration. The SQL candidate
+below is registered but **not applied** to shared DEV (no authorized
+operator/credential/slot is available). Treat every code, SQL and test statement
+as source/local evidence unless a hosted receipt is attached later.
+
+The HTTP contract is [demo-requests-api.yaml](demo-requests-api.yaml). Product
+vocabulary is in [CONTEXT.md](../CONTEXT.md).
+
+## Approved product decisions
+
+The product owner answered both open GYM-72 questions on **2026-10-19** in the
+GYM-76 thread:
+
+| Decision | Approved rule |
+| --- | --- |
+| D4 — business duplicates | **Every distinct submission is recorded.** There is no email-based deduplication and no account-existence oracle. Only a technical retry with the same `Idempotency-Key` and identical normalized body is collapsed. |
+| D5 — wording | **"Demander une démo" is a request for review.** The team reviews and answers it. No appointment, calendar slot, approval or email delivery is promised. |
+
+These are recorded here, in the GYM-76 issue and in the MR. GYM-72's design
+register (`docs/architecture/sprint2-organization-onboarding-lifecycle.md`) is
+left unchanged so its delivery status is not rewritten.
+
+## Delivered behavior
+
+- The French public homepage links to `/book-demo` from the header, hero,
+  closing panel and footer. It no longer offers any public signup action.
+- `/book-demo` collects exactly four fields — full name, email address, phone
+  number and gym name — with visible labels, autocomplete tokens, inline errors,
+  a submitting state, a success state and explicit retryable failure messages.
+  No marketing field, consent checkbox, CAPTCHA service or email automation was
+  added; those need separate policy review.
+- The same-origin Route Handler `POST /book-demo/submit` checks the exact
+  four-field shape and the retry key, then relays through an explicit anonymous
+  server transport. It never resolves a session. Both the relay and the API
+  bound the request by actual bytes (8 KiB): the relay reads the stream with a
+  hard cap before parsing; the API installs a pre-parse guard that rejects a
+  declared length over 8 KiB, a compressed body whose decoded size is hidden,
+  and any unverifiable transfer encoding (for example `chunked`). The guard and
+  the error filter match the route case-insensitively, as Express routing does.
+  A streaming upload that exceeds the relay's cap may surface as a failed
+  request rather than a parsed 413; either way it never shows success.
+- `POST /demo-requests` (unversioned, NestJS) validates and normalizes, applies
+  deployment-wide quotas, and inserts one pending row. A successful submission
+  creates **one pending request and zero Auth users, organizations, staff
+  memberships or role grants**.
+- `GET`/`DELETE`/`PATCH /demo-requests` return 404: there is no public read,
+  list, update or delete surface.
+
+## Data and database boundary
+
+Forward SQL: `supabase/migrations/20261019130000_demo_requests.sql`, registered
+in `manifest.json` with a reviewed `scripts/db/catalogs/20261019130000.json`
+generated from the complete ordered schema: existing migrations → GYM-81 RBAC
+(`20261019120000_rbac_foundation.sql`) → demo requests. It was not copied from a
+pre-RBAC snapshot or manually combined. The RBAC migration, its checksum and its
+`scripts/db/catalogs/20261019120000.json` are preserved byte-for-byte; only the
+unapplied demo migration was renamed off the colliding `20261019120000` version.
+
+`private.demo_requests` (FORCE RLS, owner `postgres`) stores the four normalized
+fields, server-owned `id`/`status='pending'`/`decision_version=0`/timestamps, an
+`idempotency_key_hash` unique digest and a `request_fingerprint` digest. The
+decision columns (`decided_at`, `decided_by_auth_user_id`) and the status check
+constraint give GYM-77 a stable base. `private.demo_request_rate_limits` stores
+cross-instance quota counters keyed by a one-way digest.
+
+Runtime access is intentionally narrow:
+
+- `GRANT INSERT (full_name, email, phone, gym_name, idempotency_key_hash,
+  request_fingerprint)` only — status, id, timestamps and decision columns are
+  not insertable, so a caller cannot supply them.
+- `GRANT SELECT` only on the receipt, key digest and non-PII decision columns
+  needed by the idempotency comparison and insert policy. `email`, `phone`,
+  `full_name` and `gym_name` are not selectable by `gymtrack_runtime`.
+- No `UPDATE`, no `DELETE`, and no grant to `anon`, `authenticated` or
+  `service_role`.
+- The idempotency `SELECT` policy exposes only the row for the transaction-local
+  key digest the trusted API set; the quota table is scoped the same way.
+
+The API uses `DatabaseService.withAnonymousWrite`, which binds no identity and
+sets a 5 s statement timeout and 2 s lock timeout. It is deliberately separate
+from `withIdentity`/`withIdentityWrite`; no protected business query may use it.
+
+## Abuse protection
+
+- Counters live in PostgreSQL, not process memory, so the limit is
+  deployment-wide across Vercel instances. `INSERT ... ON CONFLICT DO UPDATE`
+  serializes concurrent instances on the counter row.
+- Explicit thresholds: **5 submissions per client address per 10 minutes** and
+  **60 submissions globally per hour**. Both are exported, testable constants in
+  `demo-requests.contract.ts`. The global counter is the backstop that address
+  rotation cannot escape.
+- Client addresses are never stored raw or logged: only
+  `sha256(address)` is used as a bucket key. Quota rows older than 24 h are
+  deleted opportunistically by a narrowly scoped DELETE policy.
+- Trusted address handling: the API trusts `x-forwarded-for` only for the
+  configured number of proxy hops, counted from the right, and fails closed to
+  a shared `unknown` bucket for malformed or short chains. Vercel overwrites
+  `x-forwarded-for` at its edge, so hosted deployments use one hop. The web
+  relay forwards the visitor address only with the server-only
+  `DEMO_REQUEST_RELAY_SECRET`; without it the API uses its own peer address.
+  Direct API calls are still allowed and are bounded by the same per-address and
+  global quotas.
+- Environment dependencies: `DEMO_REQUEST_RELAY_SECRET` (server-only, same
+  value in web and API) and `DEMO_REQUEST_TRUSTED_PROXY_HOPS` (default `1` when
+  `VERCEL=1`, otherwise `0`). See both `.env.example` files.
+
+## Retry, duplicate and failure semantics
+
+- Technical retry: the browser keeps the `Idempotency-Key` for an unchanged
+  payload. A same-key/same-body replay returns the same neutral receipt (200)
+  with no second row. A same-key/different-body request is 409 and changes
+  nothing. Two concurrent same-key requests serialize to one created row.
+- Business duplicate: a different key with the same email creates a second
+  pending row (approved D4); the Admin queue/GYM-77 resolves it. The response
+  never reveals whether an address already applied.
+- Failure: any database error, timeout or ambiguous outcome becomes 503 with a
+  fixed message that says the outcome could not be confirmed, not that the
+  request was not recorded. The browser keeps the same key so a safe retry is
+  neutral, and a 2xx without the documented `pending` receipt is also treated
+  as unconfirmed rather than success. `Retry-After` accompanies 429.
+- Browser deadline: the form wraps the relay `fetch` and the response body read
+  in one named 15 s deadline (`SUBMISSION_DEADLINE_MS`), which leaves the 10 s
+  upstream API transport room to complete normally. Aborting cancels a stalled
+  request or body read, clears the timer, re-enables the form and shows the same
+  neutral message; it never shows success, never resubmits automatically, and
+  preserves the idempotency key for the unchanged payload. A late completion
+  from a superseded attempt cannot overwrite the current screen.
+
+## Signup and invitation boundary
+
+`/signup` is retained because the legacy staff invitation flow needs invitees to
+create the Auth account tied to an invitation; the invitation remains browser-
+only and acceptance is unchanged. It now states that public gym signup is
+closed and links to `/book-demo`. A bare Auth signup still provisions no
+organization, Owner or staff membership, so it is not a path to gym access.
+
+GYM-87 owns the provider/invitation cutover: outstanding invitation policy,
+revoking or narrowing legacy first-Owner issuance, `/start` routing and the
+final `/signup` retirement. This ticket does not revoke invitations, disable
+provider signup globally, or claim complete signup retirement while that
+dependency remains.
+
+## Downstream contract
+
+- **GYM-77** consumes `private.demo_requests`: `id`, `full_name`, `email`,
+  `phone`, `gym_name`, `status`, `decision_version`, `submitted_at`,
+  `updated_at`, `decided_at`, `decided_by_auth_user_id`. It adds its own Admin
+  grants/policies and must not return `idempotency_key_hash` or
+  `request_fingerprint` as applicant data. List by `status, submitted_at`
+  (index present).
+- **GYM-78** adds the approved-request provisioning link and Owner policy. This
+  ticket does not implement approval, provisioning or any tenant grant.
+
+## Verification performed
+
+- API unit/HTTP: `src/demo-requests/*.spec.ts` and
+  `test/demo-requests.e2e-spec.ts` (validation, unknown-field rejection,
+  formatted and raw-bounded phone, idempotency, retry, pre-parse 8 KiB and
+  chunked-rejection guard, 413/429/409/503 mapping, no public read, no identity
+  required or trusted). `pnpm check` is exit 0 on the merged tree: web 626, API
+  unit 400, API HTTP 48, delivery 126 pass + 5 environment-skipped.
+- Real PostgreSQL (disposable, loopback only, PostgreSQL 17.11):
+  `pnpm test:database` is 13 files / **208 passed** after the RBAC merge,
+  including `test/demo-requests.integration.test.ts` (11 tests): one pending row
+  with zero Auth/organization/staff side effects, replay, changed-body conflict,
+  approved D4 duplicates, per-address and global quotas, concurrent same-key
+  serialization, quota cleanup and direct-runtime denial (PII read, update,
+  delete, status injection, no `anon`/`authenticated`/`service_role` grants).
+  `node scripts/db/check-history.mjs develop main` exits 0.
+- Web: Node tests for validation, idempotency, the submission deadline, viewer
+  address resolution, relay mapping/transport and the structural GYM-76 guards.
+  Playwright `tests/e2e/book-demo.spec.ts`: **24 passed** across desktop + Pixel
+  7, including empty-input focus, exact four-field payload, rate-limit and 503
+  retries reusing the same key, a malformed 2xx that is not shown as success,
+  oversized-body and over-bound-phone rejections, a stalled submission that hits
+  the browser deadline and retries with the same key, and the invite-only
+  `/signup` notice.
+- The merge preserves GYM-81’s RBAC schema, authorization, UI restrictions,
+  tests and default-disabled rollout; its migration, checksum and catalog are
+  byte-for-byte unchanged. RBAC/GYM-85 regression tests run in `pnpm check` and
+  `pnpm test:database` alongside the demo suites.
+- Independent final-SHA reviews were obtained from different provider agents.
+  Round 1 findings were fixed (pre-parse/actual-byte body bound with chunked and
+  compressed rejection, no false success on a malformed 2xx, separate raw phone
+  bound, neutral ambiguity copy, malformed forwarded chains fail closed). Round 2
+  additionally required case-insensitive route matching for the guard/filter and
+  the relay's own stream cap. Round 3 required complete bracket/optional-port
+  validation for forwarded addresses and the raw phone bound in the client form.
+  Round 4 required the port range check in both address parsers and a raw-length
+  check before trimming. Round 5 reviewed the final code head and returned
+  **READY with no findings**. All findings are fixed and covered by tests.
+
+## Not verified here
+
+No shared DEV SQL application, no hosted browser → API → PostgreSQL receipt,
+and no exact-head CircleCI/Vercel result were readable from this environment.
+Since the earlier GYM-76 review head (`34ad07a`) the branch merged `develop`
+`a725a75` (GYM-81 RBAC), renamed the unapplied demo migration to
+`20261019130000`, regenerated the combined catalog and added the browser
+submission deadline; all of that is code/SQL/test reviewed independently at the
+current head. Hosted acceptance and the shared DEV migration receipt remain
+outstanding; see the MR for the exact blockers.
