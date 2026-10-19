@@ -105,5 +105,5 @@ export function rateLimitMessage(retryAfterSeconds: number): string {
 }
 
 export function serviceFailureMessage(): string {
-  return "Le service est momentanément indisponible. Votre demande n’a pas été enregistrée. Réessayez dans quelques instants.";
+  return "Nous n’avons pas pu confirmer l’envoi de votre demande. Réessayez dans quelques instants avec les mêmes informations : la même demande ne sera pas dupliquée.";
 }

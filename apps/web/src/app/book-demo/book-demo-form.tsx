@@ -154,9 +154,15 @@ export default function BookDemoForm() {
     }
 
     const body = await readBody(response);
-    if (response.ok) {
+    if (response.ok && body?.status === "pending" && body.code === undefined) {
       attempt.current = null;
       setState({ kind: "success" });
+      return;
+    }
+    if (response.ok) {
+      // A 2xx that does not carry the documented pending receipt is not proof
+      // that the request was stored; keep the retry key and report unavailable.
+      setState({ kind: "problem", message: serviceFailureMessage() });
       return;
     }
 

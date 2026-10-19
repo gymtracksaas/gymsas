@@ -44,7 +44,8 @@ test("fixed messages never include a submitted value", () => {
   assert.match(unknownFieldMessage(), /non pris en charge/i);
   assert.match(conflictMessage(), /déjà été utilisée/i);
   assert.match(payloadTooLargeMessage(), /trop volumineuse/i);
-  assert.match(serviceFailureMessage(), /n’a pas été enregistrée/i);
+  assert.match(serviceFailureMessage(), /pas pu confirmer/i);
+  assert.match(serviceFailureMessage(), /ne sera pas dupliquée/i);
   assert.equal(serviceFailureMessage().includes("@"), false);
 });
 

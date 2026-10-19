@@ -109,6 +109,18 @@ describe('resolveDemoRequestClientAddress', () => {
     ).toBe(UNKNOWN_CLIENT_ADDRESS);
   });
 
+  it('fails closed when the forwarded chain contains an empty element', () => {
+    for (const value of ['198.51.100.66,,203.0.113.1', ',203.0.113.1', '203.0.113.1,', ' , ']) {
+      expect(
+        resolveDemoRequestClientAddress({
+          headers: { 'x-forwarded-for': value },
+          socketAddress: '127.0.0.1',
+          config: twoHops,
+        }),
+      ).toBe(UNKNOWN_CLIENT_ADDRESS);
+    }
+  });
+
   it('trusts the relayed visitor address only with the matching secret', () => {
     const headers = {
       'x-gymtrack-demo-relay-secret': 'relay-secret',

@@ -1,9 +1,11 @@
 import { Test, type TestingModule } from '@nestjs/testing';
 import type { INestApplication } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 
 import { AppModule } from '../src/app.module.js';
 import { DatabaseService } from '../src/database/database.service.js';
+import { applyDemoRequestBodySizeGuard } from '../src/demo-requests/demo-requests.body-limit.js';
 import { DemoRequestError } from '../src/demo-requests/demo-requests.contract.js';
 import { DemoRequestsService } from '../src/demo-requests/demo-requests.service.js';
 
@@ -31,6 +33,7 @@ describe('POST /demo-requests (public Book a Demo intake)', () => {
       .useValue({ submit })
       .compile();
     app = moduleFixture.createNestApplication();
+    applyDemoRequestBodySizeGuard(app as NestExpressApplication);
     await app.init();
   });
 

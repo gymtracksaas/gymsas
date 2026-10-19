@@ -109,7 +109,10 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "413":
-          description: Declared body exceeded the 8 KiB bound for this route.
+          description: |
+            The request declared more than 8 KiB, or used a transfer encoding
+            whose size cannot be verified (for example `chunked`). The bound is
+            enforced before the body is parsed.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -161,15 +164,21 @@ components:
           description: Trimmed; domain lowercased; the shared customer validator applies.
         phone:
           type: string
-          maxLength: 16
+          maxLength: 40
           description: |
-            Trimmed and normalized to E.164. Moroccan local `0[5-7]XXXXXXXX`
-            becomes `+212XXXXXXXXX`.
+            Raw input is bounded at 40 characters; it is trimmed and normalized
+            to E.164 (max 16 characters). Moroccan local `0[5-7]XXXXXXXX`
+            becomes `+212XXXXXXXXX`. Displayed formatting such as
+            `+212 6 12 34 56 78` is accepted.
         gymName:
           type: string
           minLength: 1
           maxLength: 150
           description: Trimmed and whitespace-collapsed.
+      description: |
+        Unknown properties are rejected with `UNKNOWN_FIELD`. The four fields
+        are the only accepted input; no status, organization, role, consent or
+        marketing field exists.
     PendingReceipt:
       type: object
       additionalProperties: false

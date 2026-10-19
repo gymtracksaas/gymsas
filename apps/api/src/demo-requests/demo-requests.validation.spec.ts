@@ -73,6 +73,25 @@ describe('parseDemoRequestBody', () => {
     });
   });
 
+  it('accepts the displayed formatted phone and bounds raw input separately', () => {
+    for (const phone of [
+      '06 12 34 56 78',
+      '0612345678',
+      '+212 6 12 34 56 78',
+      '+212612345678',
+    ]) {
+      const result = parseDemoRequestBody({ ...VALID, phone });
+      expect(result.ok).toBe(true);
+      if (result.ok) expect(result.input.phone).toBe('+212612345678');
+    }
+    const tooLongRaw = parseDemoRequestBody({ ...VALID, phone: `+1${'2'.repeat(39)}` });
+    expect(tooLongRaw).toEqual({
+      ok: false,
+      code: 'VALIDATION_ERROR',
+      fields: { phone: 'TOO_LONG' },
+    });
+  });
+
   it.each([
     { status: 'approved' },
     { organizationId: '00000000-0000-4000-8000-000000000001' },

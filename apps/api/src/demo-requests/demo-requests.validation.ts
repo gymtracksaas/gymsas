@@ -91,6 +91,45 @@ function scalarField<T>(
 }
 
 /**
+ * Phone needs its own path: the displayed international example contains
+ * separators, so the raw typed length is bounded separately and only the
+ * normalized E.164 value is held to the 16-character limit.
+ */
+function phoneField(
+  raw: unknown,
+  errors: DemoRequestFieldErrors,
+): string {
+  if (raw === undefined || raw === null || raw === '') {
+    errors.phone = 'REQUIRED';
+    return '';
+  }
+  if (typeof raw !== 'string') {
+    errors.phone = 'INVALID';
+    return '';
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    errors.phone = 'REQUIRED';
+    return '';
+  }
+  if (trimmed.length > DEMO_REQUEST_LIMITS.phoneInput) {
+    errors.phone = 'TOO_LONG';
+    return '';
+  }
+  try {
+    const normalized = String(normalizePhone(trimmed));
+    if (normalized.length > DEMO_REQUEST_LIMITS.phone) {
+      errors.phone = 'TOO_LONG';
+      return '';
+    }
+    return normalized;
+  } catch {
+    errors.phone = 'INVALID';
+    return '';
+  }
+}
+
+/**
  * Validate and normalize one public body.
  *
  * Unknown keys are rejected as a whole (no partial write), the four approved
@@ -118,13 +157,7 @@ export function parseDemoRequestBody(raw: unknown): DemoRequestValidation {
     normalizeEmail,
     (value) => value.length > DEMO_REQUEST_LIMITS.email,
   );
-  const phone = scalarField(
-    raw.phone,
-    'phone',
-    errors,
-    normalizePhone,
-    (value) => value.length > DEMO_REQUEST_LIMITS.phone,
-  );
+  const phone = phoneField(raw.phone, errors);
 
   if (Object.keys(errors).length > 0) {
     return { ok: false, code: 'VALIDATION_ERROR', fields: errors };

@@ -45,10 +45,8 @@ export function resolveDemoVisitorAddress(
   if (!Number.isInteger(trustedProxyHops) || trustedProxyHops <= 0) return undefined;
   const forwarded = headers.get("x-forwarded-for") ?? headers.get("x-real-ip");
   if (!forwarded) return undefined;
-  const chain = forwarded
-    .split(",")
-    .map((entry) => entry.trim())
-    .filter((entry) => entry.length > 0);
-  if (chain.length < trustedProxyHops) return undefined;
-  return normalizeForwardedAddress(chain[chain.length - trustedProxyHops]);
+  const parts = forwarded.split(",").map((entry) => entry.trim());
+  if (parts.some((entry) => entry.length === 0)) return undefined;
+  if (parts.length < trustedProxyHops) return undefined;
+  return normalizeForwardedAddress(parts[parts.length - trustedProxyHops]);
 }

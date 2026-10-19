@@ -32,9 +32,11 @@ left unchanged so its delivery status is not rewritten.
   a submitting state, a success state and explicit retryable failure messages.
   No marketing field, consent checkbox, CAPTCHA service or email automation was
   added; those need separate policy review.
-- The same-origin Route Handler `POST /book-demo/submit` bounds the body to
-  8 KiB, checks the exact four-field shape and the retry key, then relays
-  through an explicit anonymous server transport. It never resolves a session.
+- The same-origin Route Handler `POST /book-demo/submit` checks the exact
+  four-field shape and the retry key, then relays through an explicit anonymous
+  server transport. It never resolves a session. Both the relay and the API
+  reject a declared body over 8 KiB or a body whose size cannot be verified
+  (chunked transfer-encoding) before parsing.
 - `POST /demo-requests` (unversioned, NestJS) validates and normalizes, applies
   deployment-wide quotas, and inserts one pending row. A successful submission
   creates **one pending request and zero Auth users, organizations, staff
@@ -105,8 +107,10 @@ from `withIdentity`/`withIdentityWrite`; no protected business query may use it.
   pending row (approved D4); the Admin queue/GYM-77 resolves it. The response
   never reveals whether an address already applied.
 - Failure: any database error, timeout or ambiguous outcome becomes 503 with a
-  fixed message. The response never claims success, and the browser keeps the
-  same key so a safe retry is neutral. `Retry-After` accompanies 429.
+  fixed message that says the outcome could not be confirmed, not that the
+  request was not recorded. The browser keeps the same key so a safe retry is
+  neutral, and a 2xx without the documented `pending` receipt is also treated
+  as unconfirmed rather than success. `Retry-After` accompanies 429.
 
 ## Signup and invitation boundary
 
@@ -137,19 +141,33 @@ dependency remains.
 
 - API unit/HTTP: `src/demo-requests/*.spec.ts` and
   `test/demo-requests.e2e-spec.ts` (validation, unknown-field rejection,
-  idempotency, retry, rate limit, 413/429/409/503 mapping, no public read,
-  no identity required or trusted).
-- Real PostgreSQL (disposable, loopback only): `test/demo-requests.integration.test.ts`
-  covers one pending row with zero Auth/org/staff side effects, replay,
-  changed-body conflict, approved D4 duplicates, per-address and global quotas,
-  concurrent same-key serialization, quota cleanup and direct-runtime denial
-  (PII read, update, delete, status injection, no `anon`/`authenticated`/
-  `service_role` grants).
+  formatted and raw-bounded phone, idempotency, retry, pre-parse 8 KiB and
+  chunked-rejection guard, 413/429/409/503 mapping, no public read, no identity
+  required or trusted). `pnpm check` is exit 0: web 606, API unit 369, API HTTP
+  47, delivery 126 pass + 5 environment-skipped.
+- Real PostgreSQL (disposable, loopback only, PostgreSQL 17.11):
+  `pnpm test:database` is 12 files / **189 passed**, including
+  `test/demo-requests.integration.test.ts` (11 tests): one pending row with zero
+  Auth/organization/staff side effects, replay, changed-body conflict, approved
+  D4 duplicates, per-address and global quotas, concurrent same-key
+  serialization, quota cleanup and direct-runtime denial (PII read, update,
+  delete, status injection, no `anon`/`authenticated`/`service_role` grants).
 - Web: Node tests for validation, idempotency, viewer address resolution, relay
-  mapping/transport and the structural GYM-76 guards; plus the existing suites.
+  mapping/transport and the structural GYM-76 guards. Playwright
+  `tests/e2e/book-demo.spec.ts`: **16 passed** across desktop + Pixel 7,
+  including empty-input focus, exact four-field payload, rate-limit and 503
+  retries reusing the same key, a malformed 2xx that is not shown as success,
+  and the invite-only `/signup` notice.
+- Independent final-SHA review of `012ebf0` (MR !89) was obtained from a
+  different provider. Its findings were fixed on this branch: pre-parse body
+  bound plus chunked rejection, no false success on a malformed 2xx, the
+  displayed international phone example accepted with a separate raw bound,
+  neutral ambiguity copy, and malformed forwarded chains failing closed.
 
 ## Not verified here
 
-No shared DEV SQL application, no hosted browser → API → PostgreSQL receipt, no
-independent final-SHA review. Those remain required before this ticket is
-claimed done; see the MR for the exact blockers.
+No shared DEV SQL application, no hosted browser → API → PostgreSQL receipt.
+The independent review confirmed the exact-head CI result and deployed
+relay-secret/proxy configuration were not readable from the review environment.
+An independent final-SHA review of the post-fix head is still required before
+this ticket is claimed done; see the MR for the exact blockers.

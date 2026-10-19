@@ -179,13 +179,49 @@ test("a service failure never claims success and a retry can complete", async ({
 
   await fillValid(page);
   await page.getByRole("button", { name: "Envoyer ma demande" }).click();
-  await expect(page.locator("p[role='alert']")).toContainText("n’a pas été enregistrée");
+  await expect(page.locator("p[role='alert']")).toContainText("pas pu confirmer");
   await expect(
     page.getByRole("heading", { name: "Nous avons bien reçu votre demande" }),
   ).toHaveCount(0);
 
   await page.getByRole("button", { name: "Envoyer ma demande" }).click();
   await expect(page.getByRole("status")).toContainText("Demande envoyée");
+  expect(keys[0]).toBe(keys[1]);
+});
+
+test("a 2xx without the documented receipt is not shown as success", async ({ page }) => {
+  await page.goto("/book-demo");
+  const keys: (string | undefined)[] = [];
+  let call = 0;
+  await page.route("**/book-demo/submit", async (route) => {
+    keys.push(route.request().headers()["idempotency-key"]);
+    call += 1;
+    if (call === 1) {
+      await route.fulfill({
+        status: 200,
+        contentType: "text/plain",
+        body: "not-json",
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({ status: "pending" }),
+    });
+  });
+
+  await fillValid(page);
+  await page.getByRole("button", { name: "Envoyer ma demande" }).click();
+  await expect(page.locator("p[role='alert']")).toContainText("pas pu confirmer");
+  await expect(
+    page.getByRole("heading", { name: "Nous avons bien reçu votre demande" }),
+  ).toHaveCount(0);
+
+  // The retry key survives the malformed response, so the retry is neutral.
+  await page.getByRole("button", { name: "Envoyer ma demande" }).click();
+  await expect(page.getByRole("status")).toContainText("Demande envoyée");
+  expect(keys[0]).toBeTruthy();
   expect(keys[0]).toBe(keys[1]);
 });
 

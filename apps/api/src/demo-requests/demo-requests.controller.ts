@@ -10,10 +10,10 @@ import { ConfigService } from '@nestjs/config';
 import type { Request, Response } from 'express';
 
 import {
-  DEMO_REQUEST_MAX_BODY_BYTES,
   DEMO_REQUEST_PATH,
   DemoRequestError,
 } from './demo-requests.contract.js';
+import { demoRequestBodySize } from './demo-requests.body-limit.js';
 import {
   demoRequestConfig,
   resolveDemoRequestClientAddress,
@@ -24,13 +24,6 @@ import {
   parseDemoRequestBody,
   parseDemoRequestIdempotencyKey,
 } from './demo-requests.validation.js';
-
-function declaredBodyBytes(value: unknown): number | undefined {
-  const raw = Array.isArray(value) ? value[0] : value;
-  if (typeof raw !== 'string' || raw.trim().length === 0) return undefined;
-  const parsed = Number(raw);
-  return Number.isInteger(parsed) && parsed >= 0 ? parsed : undefined;
-}
 
 /**
  * Public, unauthenticated Book a Demo submission.
@@ -55,8 +48,7 @@ export class DemoRequestsController {
     @Body() body: unknown,
     @Res({ passthrough: true }) response: Response,
   ): Promise<{ status: 'pending' }> {
-    const declaredBytes = declaredBodyBytes(request.headers['content-length']);
-    if (declaredBytes !== undefined && declaredBytes > DEMO_REQUEST_MAX_BODY_BYTES) {
+    if (demoRequestBodySize(request.headers) !== 'ok') {
       throw new DemoRequestError('PAYLOAD_TOO_LARGE');
     }
 

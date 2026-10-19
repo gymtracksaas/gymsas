@@ -93,12 +93,12 @@ export function normalizeClientIp(candidate: string | undefined): string | undef
   return kind === 6 ? value.toLowerCase() : value;
 }
 
-function forwardedChain(value: string | undefined): string[] {
-  if (!value) return [];
-  return value
-    .split(',')
-    .map((entry) => entry.trim())
-    .filter((entry) => entry.length > 0);
+/** A chain with an empty element is malformed and is not trusted. */
+function forwardedChain(value: string | undefined): string[] | null {
+  if (!value) return null;
+  const parts = value.split(',').map((entry) => entry.trim());
+  if (parts.some((entry) => entry.length === 0)) return null;
+  return parts;
 }
 
 export interface ClientAddressInput {
@@ -124,10 +124,10 @@ export function resolveDemoRequestClientAddress(input: ClientAddressInput): stri
   }
 
   if (config.trustedProxyHops > 0) {
-    const chain = forwardedChain(
-      headerValue(headers['x-forwarded-for']) ?? headerValue(headers['x-real-ip']),
-    );
-    if (chain.length >= config.trustedProxyHops) {
+    const rawForwarded =
+      headerValue(headers['x-forwarded-for']) ?? headerValue(headers['x-real-ip']);
+    const chain = forwardedChain(rawForwarded);
+    if (chain && chain.length >= config.trustedProxyHops) {
       const candidate = chain[chain.length - config.trustedProxyHops];
       return normalizeClientIp(candidate) ?? UNKNOWN_CLIENT_ADDRESS;
     }

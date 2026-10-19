@@ -45,4 +45,11 @@ test("a malformed or absent header yields no forwarded address", () => {
     resolveDemoVisitorAddress(new Headers({ "x-real-ip": "203.0.113.7" }), 1),
     "203.0.113.7",
   );
+  for (const value of ["1.2.3.4,,5.6.7.8", ",1.2.3.4", "1.2.3.4,", " , "]) {
+    assert.equal(
+      resolveDemoVisitorAddress(new Headers({ "x-forwarded-for": value }), 1),
+      undefined,
+      value,
+    );
+  }
 });

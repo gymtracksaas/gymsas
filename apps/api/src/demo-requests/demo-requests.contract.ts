@@ -27,6 +27,8 @@ export const DEMO_REQUEST_LIMITS = {
   email: 255,
   /** E.164 maximum, including the leading `+`. */
   phone: 16,
+  /** Raw typed phone bound before whitespace/separator normalization. */
+  phoneInput: 40,
   gymName: 150,
 } as const;
 
