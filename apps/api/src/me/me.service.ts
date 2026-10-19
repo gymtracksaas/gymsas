@@ -166,10 +166,13 @@ export class MeService {
     tx: DatabaseTransaction,
     roleIds: readonly string[],
   ): Promise<Map<string, StaffRolePermissionKey[]>> {
+    // No custom roles means a real empty answer: return before touching the
+    // database so a user without a custom membership never issues the query.
+    if (roleIds.length === 0) return new Map();
+
     const byRole = new Map<string, StaffRolePermissionKey[]>(
       roleIds.map((id) => [id, []]),
     );
-    if (roleIds.length === 0) return byRole;
     const rows = await tx
       .select({
         staffRoleId: staffRolePermissions.staffRoleId,

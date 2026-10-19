@@ -5,6 +5,10 @@ import {
   type CustomerPermissionRequest,
 } from '../customer-domain/scope/customer-scope.js';
 import type { DatabaseTransaction } from '../database/database.service.js';
+import {
+  isPermissionAllowedForResource,
+  isPermissionKey,
+} from './permission-catalog.js';
 import { RbacRolloutState } from './rbac-rollout.js';
 
 /**
@@ -44,9 +48,16 @@ export type AuthorizationDecision =
  * row, never trusted from the request. Every unrecognised role, undeclared
  * action, missing grant and disabled rollout action denies.
  *
+ * The action binding is validated here for *every* principal, including Owner
+ * and Manager: a missing or unknown action key, or one that does not belong to
+ * the declared resource, denies before any scope is resolved. The legacy route
+ * wrappers (`withCustomerRead` / `withCustomerWrite`) deliberately stay
+ * unannotated and are unaffected — this precondition is the evaluator's own
+ * contract, not a new requirement on every existing wrapper.
+ *
  * This composes the same resolution and assertion the customer-scope helpers
  * use, so a direct caller and a `withCustomerRead`/`withCustomerWrite` route can
- * never diverge.
+ * never diverge in their role, tenant, site and lifecycle decisions.
  */
 export async function authorizeAction(
   tx: DatabaseTransaction,
@@ -54,12 +65,24 @@ export async function authorizeAction(
   request: AuthorizationRequest,
   rollout: RbacRolloutState = RbacRolloutState.disabled(),
 ): Promise<AuthorizationDecision> {
-  const { organizationId, intent, ...permissionRequest } = request;
+  const { organizationId, intent, resource, permission, siteId } = request;
+
+  // Canonical action binding. Denied for every principal, including Owner, so a
+  // caller cannot obtain an allow decision for an action it did not declare or
+  // for an action that belongs to another resource.
+  if (
+    permission === undefined ||
+    !isPermissionKey(permission) ||
+    !isPermissionAllowedForResource(resource, permission)
+  ) {
+    return { allowed: false, reason: 'forbidden' };
+  }
+
   try {
     const scope = await resolveScope(tx, principal.authUserId, organizationId);
     assertCustomerPermission(
       scope,
-      permissionRequest,
+      { resource, permission, ...(siteId === undefined ? {} : { siteId }) },
       intent === 'write',
       rollout,
     );

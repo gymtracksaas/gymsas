@@ -96,6 +96,16 @@ const api = (target: INestApplication, token: string, organizationId = atlas) =>
       .set('X-Organization-Id', organizationId),
 });
 
+/** Live decision from the shared evaluator inside the real identity transaction. */
+const evaluateAction = (
+  authUserId: string,
+  request: Parameters<typeof authorizeAction>[2],
+  rollout: RbacRolloutState = membersReadOnly,
+) =>
+  database.withIdentity(authUserId, (tx) =>
+    authorizeAction(tx, { authUserId }, request, rollout),
+  );
+
 async function buildApp(rollout: RbacRolloutState): Promise<INestApplication> {
   const module = await Test.createTestingModule({
     controllers: [
@@ -157,7 +167,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (app) await app.close();
-  if (disabledApp) await app.close();
+  if (disabledApp) await disabledApp.close();
   if (harness) await harness.close();
 });
 
@@ -239,15 +249,27 @@ describe('GYM-81 custom-role Member-read canary', () => {
       '/payments',
       '/staff',
     ]) {
-      await api(app, 'customMember').get(path).expect(403).expect(forbiddenBody);
+      const denied = await api(app, 'customMember')
+        .get(path)
+        .expect(403)
+        .expect(forbiddenBody);
+      expect(denied.status).toBe(403);
+      expect(denied.body).toEqual(forbiddenBody);
     }
-    await api(app, 'customMember')
+    const deniedWrite = await api(app, 'customMember')
       .post('/members')
       .send({ siteId: atlasOne, firstName: 'Denied', lastName: 'Denied' })
       .expect(403)
       .expect(forbiddenBody);
+    expect(deniedWrite.status).toBe(403);
+    expect(deniedWrite.body).toEqual(forbiddenBody);
     // Platform Admin capability is not customer access.
-    await api(app, 'platformOnly').get('/members').expect(403).expect(forbiddenBody);
+    const deniedPlatform = await api(app, 'platformOnly')
+      .get('/members')
+      .expect(403)
+      .expect(forbiddenBody);
+    expect(deniedPlatform.status).toBe(403);
+    expect(deniedPlatform.body).toEqual(forbiddenBody);
   });
 
   it('rejects a missing or invalid JWT before any handler', async () => {
@@ -290,18 +312,9 @@ describe('GYM-81 custom-role Member-read canary', () => {
     }
   });
 
-  it('lets the shared evaluator decide exactly as the route does', async () => {
-    const evaluate = (
-      authUserId: string,
-      request: Parameters<typeof authorizeAction>[2],
-      rollout: RbacRolloutState = membersReadOnly,
-    ) =>
-      database.withIdentity(authUserId, (tx) =>
-        authorizeAction(tx, { authUserId }, request, rollout),
-      );
-
+  it('applies the live role, tenant, site and lifecycle rules through the shared evaluator', async () => {
     await expect(
-      evaluate(customMember, {
+      evaluateAction(customMember, {
         organizationId: atlas,
         resource: 'members',
         permission: 'members.read',
@@ -309,7 +322,7 @@ describe('GYM-81 custom-role Member-read canary', () => {
       }),
     ).resolves.toEqual({ allowed: true });
     await expect(
-      evaluate(customMember, {
+      evaluateAction(customMember, {
         organizationId: atlas,
         resource: 'members',
         permission: 'members.read',
@@ -319,7 +332,7 @@ describe('GYM-81 custom-role Member-read canary', () => {
     ).resolves.toEqual({ allowed: false, reason: 'forbidden' });
     // Unknown action key.
     await expect(
-      evaluate(customMember, {
+      evaluateAction(customMember, {
         organizationId: atlas,
         resource: 'members',
         permission: 'members.destroy' as PermissionKey,
@@ -328,7 +341,7 @@ describe('GYM-81 custom-role Member-read canary', () => {
     ).resolves.toEqual({ allowed: false, reason: 'forbidden' });
     // Undeclared action.
     await expect(
-      evaluate(customMember, {
+      evaluateAction(customMember, {
         organizationId: atlas,
         resource: 'memberships',
         intent: 'read',
@@ -336,7 +349,7 @@ describe('GYM-81 custom-role Member-read canary', () => {
     ).resolves.toEqual({ allowed: false, reason: 'forbidden' });
     // Disabled rollout state.
     await expect(
-      evaluate(
+      evaluateAction(
         customMember,
         {
           organizationId: atlas,
@@ -349,7 +362,7 @@ describe('GYM-81 custom-role Member-read canary', () => {
     ).resolves.toEqual({ allowed: false, reason: 'forbidden' });
     // Absent grant.
     await expect(
-      evaluate(customNoGrant, {
+      evaluateAction(customNoGrant, {
         organizationId: atlas,
         resource: 'members',
         permission: 'members.read',
@@ -359,7 +372,7 @@ describe('GYM-81 custom-role Member-read canary', () => {
 
     // Legacy Owner and Manager keep equivalent decisions.
     await expect(
-      evaluate(atlasOwner, {
+      evaluateAction(atlasOwner, {
         organizationId: atlas,
         resource: 'members',
         permission: 'members.read',
@@ -367,7 +380,7 @@ describe('GYM-81 custom-role Member-read canary', () => {
       }),
     ).resolves.toEqual({ allowed: true });
     await expect(
-      evaluate(atlasManager, {
+      evaluateAction(atlasManager, {
         organizationId: atlas,
         resource: 'members',
         permission: 'members.read',
@@ -376,7 +389,7 @@ describe('GYM-81 custom-role Member-read canary', () => {
       }),
     ).resolves.toEqual({ allowed: true });
     await expect(
-      evaluate(atlasManager, {
+      evaluateAction(atlasManager, {
         organizationId: atlas,
         resource: 'members',
         permission: 'members.read',
@@ -384,6 +397,62 @@ describe('GYM-81 custom-role Member-read canary', () => {
         intent: 'read',
       }),
     ).resolves.toEqual({ allowed: false, reason: 'forbidden' });
+  });
+
+  it('applies the canonical action binding to Owner, Manager and custom alike', async () => {
+    // Owner, the site-assigned Manager, and the granted custom member; each is
+    // valid only within the site it is actually assigned.
+    const principals: ReadonlyArray<{
+      authUserId: string;
+      siteId: string;
+    }> = [
+      { authUserId: atlasOwner, siteId: atlasOne },
+      { authUserId: atlasManager, siteId: atlasOne },
+      { authUserId: customMember, siteId: atlasOne },
+    ];
+
+    for (const { authUserId, siteId } of principals) {
+      // A declared, resource-matched action resolves normally within scope.
+      await expect(
+        evaluateAction(authUserId, {
+          organizationId: atlas,
+          resource: 'members',
+          permission: 'members.read',
+          siteId,
+          intent: 'read',
+        }),
+      ).resolves.toEqual({ allowed: true });
+
+      // A missing action is denied for every principal, Owner included: the
+      // binding is validated before any scope is resolved.
+      await expect(
+        evaluateAction(authUserId, {
+          organizationId: atlas,
+          resource: 'members',
+          intent: 'read',
+        }),
+      ).resolves.toEqual({ allowed: false, reason: 'forbidden' });
+
+      // An unknown action key is denied for every principal.
+      await expect(
+        evaluateAction(authUserId, {
+          organizationId: atlas,
+          resource: 'members',
+          permission: 'members.destroy' as PermissionKey,
+          intent: 'read',
+        }),
+      ).resolves.toEqual({ allowed: false, reason: 'forbidden' });
+
+      // An action bound to a different resource is denied for every principal.
+      await expect(
+        evaluateAction(authUserId, {
+          organizationId: atlas,
+          resource: 'members',
+          permission: 'plans.read',
+          intent: 'read',
+        }),
+      ).resolves.toEqual({ allowed: false, reason: 'forbidden' });
+    }
   });
 
   it('surfaces an additive custom-role context without pretending it is manager', async () => {
@@ -434,16 +503,29 @@ describe('GYM-81 custom-role Member-read canary', () => {
     // not re-minted between the calls: the property under test is that every
     // request re-resolves the live membership and its grants, so a removed
     // permission denies on the very next request.
-    await api(app, 'customMember').get('/members').expect(200);
+    const before = await api(app, 'customMember').get('/members').expect(200);
+    expect(before.status).toBe(200);
+    expect(before.body.items.map((item: { id: string }) => item.id)).toEqual([
+      id(50),
+    ]);
     await admin`
       DELETE FROM app.staff_role_permissions
       WHERE staff_role_id = ${roleRead} AND permission_key = 'members.read'`;
     // The token was minted before the removal and is still cryptographically valid.
-    await api(app, 'customMember').get('/members').expect(403).expect(forbiddenBody);
+    const after = await api(app, 'customMember')
+      .get('/members')
+      .expect(403)
+      .expect(forbiddenBody);
+    expect(after.status).toBe(403);
+    expect(after.body).toEqual(forbiddenBody);
     await admin`
       INSERT INTO app.staff_role_permissions(staff_role_id, permission_key)
       VALUES (${roleRead}, 'members.read')`;
-    await api(app, 'customMember').get('/members').expect(200);
+    const restored = await api(app, 'customMember').get('/members').expect(200);
+    expect(restored.status).toBe(200);
+    expect(restored.body.items.map((item: { id: string }) => item.id)).toEqual([
+      id(50),
+    ]);
   });
 
   it('revokes the membership and drops the workspace on the next request', async () => {
@@ -542,6 +624,12 @@ describe('GYM-81 database constraints for one role per membership', () => {
       )
       .catch((error: unknown) => error);
     expectDatabaseCode(roleWrite, '42501');
+    // The denied insert left no row behind.
+    const roleRows = await admin`
+      SELECT id FROM app.staff_roles
+      WHERE organization_id = ${atlas} AND name = 'Runtime made this'`;
+    expect(roleRows).toHaveLength(0);
+
     const pairingWrite = await database
       .withIdentityWrite(atlasOwner, (tx) =>
         tx.execute(sql`UPDATE app.staff_memberships SET custom_role_id = ${roleRead}
@@ -549,5 +637,10 @@ describe('GYM-81 database constraints for one role per membership', () => {
       )
       .catch((error: unknown) => error);
     expectDatabaseCode(pairingWrite, '42501');
+    // The denied update left the pairing unchanged.
+    const pairingRows = await admin`
+      SELECT custom_role_id FROM app.staff_memberships WHERE id = ${mNoGrant}`;
+    expect(pairingRows).toHaveLength(1);
+    expect(pairingRows[0]).toMatchObject({ custom_role_id: roleNoGrant });
   });
 });

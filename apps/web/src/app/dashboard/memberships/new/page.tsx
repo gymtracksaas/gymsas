@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
+import { getMeContext } from "@/lib/api/me-context";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { MembershipFailure, MembershipShell } from "../_components/membership-state";
 import { MembershipForm } from "../_components/membership-form";
@@ -35,6 +36,15 @@ export default async function NewMembershipPage({ searchParams }: { searchParams
 }
 
 async function StandardCreation({ organizationId, filters }: { organizationId: string; filters: CreationFilters }) {
+  // The role is known from live context before any domain fetch, so an
+  // unsupported write surface is refused without issuing a request the API would
+  // deny. A custom role's Membership writes are not wired yet (GYM-92).
+  const context = await getMeContext();
+  const contextOrganization = context.ok
+    ? context.context.organizations.find((item) => item.id.toLowerCase() === organizationId)
+    : undefined;
+  if (contextOrganization?.role === "custom") return <MembershipShell organizationId={organizationId} title="Create membership"><p className="rounded-lg border border-amber-800 bg-amber-950/40 p-4 text-sm text-amber-100">This role does not include membership creation.</p></MembershipShell>;
+
   const membersQuery = new URLSearchParams({ limit: String(LIMIT), offset: "0", status: "active" });
   if (filters.siteId) membersQuery.set("siteId", filters.siteId);
   if (filters.memberQ) membersQuery.set("q", filters.memberQ);
