@@ -402,6 +402,10 @@ describe('GYM-90 action-specific Member enforcement', () => {
       .send({ firstName: 'Denied' })
       .expect(403)
       .expect(forbiddenBody);
+    // No denied request persisted anything.
+    const rows = await admin`SELECT count(*)::int AS count FROM app.customers
+      WHERE first_name = 'Denied'`;
+    expect(rows[0]?.count).toBe(0);
   });
 
   it('denies writes lacking the read co-grant without persisting anything', async () => {
@@ -585,6 +589,10 @@ describe('GYM-90 action-specific Member enforcement', () => {
       .patch(`/members/${id(50)}`)
       .send({ firstName: 'Atlas' })
       .expect(200);
+    // The denied patch never reached the row.
+    const unchanged = await admin`SELECT first_name FROM app.customers
+      WHERE id = ${id(50)}`;
+    expect(unchanged[0]?.first_name).toBe('Atlas');
   });
 
   it('keeps concurrent Member updates consistent under the organization lock', async () => {
@@ -819,6 +827,7 @@ describe('GYM-90 action-specific Member enforcement', () => {
   it('does not grant Membership creation from Member permissions', async () => {
     // The memberships routes declare no action permission yet (GYM-92 owns
     // them), so a combined Member role stays denied there.
+    const before = await admin`SELECT count(*)::int AS count FROM app.memberships`;
     await api(app, 'full').get('/memberships').expect(403).expect(forbiddenBody);
     await api(app, 'full')
       .post('/memberships')
@@ -831,6 +840,9 @@ describe('GYM-90 action-specific Member enforcement', () => {
       })
       .expect(403)
       .expect(forbiddenBody);
+    // No membership was created from a Member grant.
+    const after = await admin`SELECT count(*)::int AS count FROM app.memberships`;
+    expect(after[0]?.count).toBe(before[0]?.count);
   });
 
   it('hides stored-but-disabled write actions from context and denies them', async () => {
@@ -898,5 +910,12 @@ describe('GYM-90 action-specific Member enforcement', () => {
       .send({ firstName: 'Denied' })
       .expect(403)
       .expect(forbiddenBody);
+    // The disabled rollout persisted nothing and left the row untouched.
+    const rows = await admin`SELECT count(*)::int AS count FROM app.customers
+      WHERE first_name = 'Denied'`;
+    expect(rows[0]?.count).toBe(0);
+    const unchanged = await admin`SELECT first_name FROM app.customers
+      WHERE id = ${id(50)}`;
+    expect(unchanged[0]?.first_name).toBe('Atlas');
   });
 });

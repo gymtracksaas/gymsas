@@ -51,11 +51,12 @@ const KEY_ID = 'gymtrack-local-fixture-key';
 export const LOCAL_PUBLISHABLE_KEY = 'local-fixture-publishable-key';
 
 function base64Url(value: Buffer | string): string {
-  return Buffer.from(value)
-    .toString('base64')
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=+$/, '');
+  const base64 = Buffer.from(value).toString('base64');
+  // The padding is stripped without a regular expression: an anchored
+  // repetition over a long string backtracks super-linearly.
+  let end = base64.length;
+  while (end > 0 && base64[end - 1] === '=') end -= 1;
+  return base64.slice(0, end).replace(/\+/g, '-').replace(/\//g, '_');
 }
 
 function jsonResponse(response: ServerResponse, status: number, body: unknown): void {
