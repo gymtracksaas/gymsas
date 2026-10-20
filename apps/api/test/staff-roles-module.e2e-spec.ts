@@ -6,6 +6,7 @@ import { AdminAuditService } from '../src/admin-provisioning/admin-audit.service
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
 import { DatabaseModule } from '../src/database/database.module.js';
+import { DatabaseService } from '../src/database/database.service.js';
 import { StaffRolesModule } from '../src/staff-roles/staff-roles.module.js';
 import { StaffRolesReadService } from '../src/staff-roles/staff-roles-read.service.js';
 import { StaffRolesWriteService } from '../src/staff-roles/staff-roles-write.service.js';
@@ -54,12 +55,18 @@ describe('StaffRolesModule wiring (GYM-82)', () => {
       expect(read).toBeInstanceOf(StaffRolesReadService);
       expect(write).toBeInstanceOf(StaffRolesWriteService);
 
-      // The rollout state the read service holds is the one the module provides.
+      // The rollout state the read service holds is the one the module
+      // provides: the same instance the container resolves for the token, and
+      // the one built from the deployment configuration.
       const rollout = app.get(RbacRolloutState);
       expect(rollout.isActionEnabled('members.read')).toBe(true);
-      expect(
-        (read as unknown as { rbacRollout: RbacRolloutState }).rbacRollout,
-      ).toBe(rollout);
+      const injected = (read as unknown as { rbacRollout: RbacRolloutState })
+        .rbacRollout;
+      expect(injected).toBe(rollout);
+      // A default-constructed state would be empty and report every action as
+      // inactive; the injected instance carries the configured actions.
+      expect(injected.enabled()).toEqual(['members.read']);
+      expect(injected.customRolesEnabled).toBe(true);
 
       // The audit service the create path records its event with is the shared
       // one, not a second implementation.
@@ -69,6 +76,21 @@ describe('StaffRolesModule wiring (GYM-82)', () => {
     } finally {
       await app.close();
     }
+  });
+
+  it('fails at boot when the rollout provider is missing', async () => {
+    // The read service keeps the established default-constructor pattern of
+    // its sibling services, so this proves the default can never take over in
+    // the real module graph: without the exported provider Nest refuses to
+    // construct the service instead of silently activating nothing.
+    await expect(
+      Test.createTestingModule({
+        providers: [
+          StaffRolesReadService,
+          { provide: DatabaseService, useValue: {} },
+        ],
+      }).compile(),
+    ).rejects.toThrow(/RbacRolloutState/);
   });
 
   it('keeps the deployed default fail-closed when no action is activated', async () => {

@@ -64,6 +64,10 @@ function toStaffRole(
 export class StaffRolesReadService {
   constructor(
     private readonly database: DatabaseService,
+    // The same default-constructor pattern the Member, Plan and Membership
+    // services use. Nest still resolves the provider from the module graph and
+    // refuses to boot without it, so the default is a construction convenience
+    // and never a silent "nothing is activated" fallback.
     private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
   ) {}
 
