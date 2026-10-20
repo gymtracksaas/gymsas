@@ -5,8 +5,13 @@ set -euo pipefail
 
 mode="${1:-}"
 target="${2:-dev}"
+through="${3:-}"
 if [[ "$mode" != "list" && "$mode" != "dry-run" && "$mode" != "apply" ]]; then
-  printf '%s\n' 'Usage: scripts/db/migrate.sh <list|dry-run|apply> [dev|prod]; writes require the authorized serialized integration workflow.' >&2
+  printf '%s\n' 'Usage: scripts/db/migrate.sh <list|dry-run|apply> [dev|prod] [through-version]; writes require the authorized serialized integration workflow.' >&2
+  exit 2
+fi
+if [[ -n "$through" && "$mode" != "apply" ]]; then
+  printf '%s\n' 'A staged boundary only applies to the apply mode.' >&2
   exit 2
 fi
 if [[ -z "${MIGRATION_DATABASE_URL:-}" ]]; then
@@ -29,6 +34,10 @@ case "$mode" in
   list) node scripts/db/run-cli.mjs migration list ;;
   dry-run) node scripts/db/run-cli.mjs db push --dry-run --skip-vault ;;
   apply)
-    node scripts/db/apply-migrations.mjs "$target"
+    if [[ -n "$through" ]]; then
+      node scripts/db/apply-cutover-prefix.mjs "$target" "$through"
+    else
+      node scripts/db/apply-migrations.mjs "$target"
+    fi
     ;;
 esac

@@ -31,6 +31,7 @@
     "db:apply:dev": "node scripts/db/manual-dev.mjs",
     "test:database": "./scripts/db/test-isolated.sh",
     "test:e2e": "playwright test",
+    "qa:admin-journey": "node scripts/qa/local-admin-journey.mjs",
     "test:e2e:smoke": "playwright test --project=chromium-desktop --project=chromium-mobile --project=api",
     "test:e2e:accounts": "node --experimental-strip-types tests/e2e/require-accounts.ts && playwright test --project=chromium-accounts",
     "typecheck:e2e": "pnpm --filter api exec tsc --noEmit --project ../../tests/e2e/tsconfig.json",

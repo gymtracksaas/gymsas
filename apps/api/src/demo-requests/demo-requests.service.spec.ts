@@ -19,8 +19,13 @@ const KEY = '00000000-0000-4000-8000-000000000001';
 
 /**
  * The service calls `tx.execute` in a fixed order: cleanup, global counter
- * (set_config + upsert), address counter (set_config + upsert), idempotency
- * setting, insert, receipt read. Each queued value is the result of one call.
+ * (set_config + upsert), address counter (set_config + upsert), the
+ * transaction-local key setting, the application insert, the receipt insert
+ * and — only on the retry path — the receipt read.
+ *
+ * The application insert answers with an affected row count instead of a
+ * returned row: a returned row would have to satisfy the table's SELECT
+ * policies, and a public transaction has none.
  */
 function serviceWithResults(results: unknown[]): DemoRequestsService {
   const queue = [...results];
@@ -57,7 +62,7 @@ const quotaOk = [
 
 describe('DemoRequestsService', () => {
   it('creates exactly one pending request for a new key', async () => {
-    const service = serviceWithResults([...quotaOk, [{ inserted: 1 }]]);
+    const service = serviceWithResults([...quotaOk, { count: 1 }, undefined]);
     await expect(service.submit(INPUT, KEY, '203.0.113.7')).resolves.toEqual({
       kind: 'created',
     });
@@ -66,7 +71,7 @@ describe('DemoRequestsService', () => {
   it('reports a same-key/same-body retry as replayed', async () => {
     const service = serviceWithResults([
       ...quotaOk,
-      [],
+      { count: 0 },
       [{ request_fingerprint: demoRequestFingerprint(INPUT) }],
     ]);
     await expect(service.submit(INPUT, KEY, '203.0.113.7')).resolves.toEqual({
@@ -77,7 +82,7 @@ describe('DemoRequestsService', () => {
   it('rejects a same-key/different-body retry without reading applicant data', async () => {
     const service = serviceWithResults([
       ...quotaOk,
-      [],
+      { count: 0 },
       [{ request_fingerprint: 'f'.repeat(64) }],
     ]);
     await expect(service.submit(INPUT, KEY, '203.0.113.7')).rejects.toMatchObject({
@@ -86,8 +91,32 @@ describe('DemoRequestsService', () => {
     });
   });
 
+  it('records the receipt of a request created before the receipt relation existed', async () => {
+    // The receipt read finds nothing, the application row carries the digest,
+    // and the missing receipt is written so later retries use the receipt
+    // surface.
+    const service = serviceWithResults([
+      ...quotaOk,
+      { count: 0 },
+      [],
+      [{ request_fingerprint: demoRequestFingerprint(INPUT) }],
+      undefined,
+    ]);
+    await expect(service.submit(INPUT, KEY, '203.0.113.7')).resolves.toEqual({
+      kind: 'replayed',
+    });
+  });
+
   it('reports a missing receipt as a service failure, never as success', async () => {
-    const service = serviceWithResults([...quotaOk, [], []]);
+    const service = serviceWithResults([...quotaOk, { count: 0 }, [], []]);
+    await expect(service.submit(INPUT, KEY, '203.0.113.7')).rejects.toMatchObject({
+      code: 'SERVICE_UNAVAILABLE',
+      status: 503,
+    });
+  });
+
+  it('fails closed when the insert reports no affected row count', async () => {
+    const service = serviceWithResults([...quotaOk, {}]);
     await expect(service.submit(INPUT, KEY, '203.0.113.7')).rejects.toMatchObject({
       code: 'SERVICE_UNAVAILABLE',
       status: 503,

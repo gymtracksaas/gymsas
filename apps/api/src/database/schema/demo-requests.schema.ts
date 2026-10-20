@@ -32,3 +32,18 @@ export const demoRequestRateLimits = privateSchema.table('demo_request_rate_limi
   requestCount: integer('request_count').notNull().default(0),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+/**
+ * The technical receipt of a public Book a Demo submission.
+ *
+ * It holds the digest of the client idempotency key and the digest of the
+ * normalized body, and nothing else: no applicant field and no decision state.
+ * Keeping the public receipt read on this relation is what lets the applicant
+ * table expose its PII columns to the Platform Admin boundary only — a column
+ * privilege is table-wide while a policy only filters rows.
+ */
+export const demoRequestReceipts = privateSchema.table('demo_request_receipts', {
+  idempotencyKeyHash: text('idempotency_key_hash').primaryKey(),
+  requestFingerprint: text('request_fingerprint').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});

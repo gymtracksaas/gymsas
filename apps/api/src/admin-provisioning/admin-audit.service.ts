@@ -5,9 +5,13 @@ import type { DatabaseTransaction } from '../database/database.service.js';
 export type AdminAuditInput = {
   actorAuthUserId: string;
   eventType: string;
-  organizationId: string;
+  organizationId?: string | null;
   resourceType:
-    'organization' | 'site' | 'staff_invitation' | 'staff_membership';
+    | 'organization'
+    | 'site'
+    | 'staff_invitation'
+    | 'staff_membership'
+    | 'demo_request';
   resourceId: string;
   metadata?: Record<string, unknown>;
 };
@@ -18,7 +22,7 @@ export class AdminAuditService {
     await tx.insert(auditEvents).values({
       actorAuthUserId: event.actorAuthUserId,
       eventType: event.eventType,
-      organizationId: event.organizationId,
+      organizationId: event.organizationId ?? null,
       resourceType: event.resourceType,
       resourceId: event.resourceId,
       metadata: event.metadata ?? {},

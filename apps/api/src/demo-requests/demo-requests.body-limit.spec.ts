@@ -92,7 +92,7 @@ describe('applyDemoRequestBodySizeGuard', () => {
     ]) {
       const next = vi.fn();
       const response = fakeResponse();
-      handler({ path: "/demo-requests", headers }, response, next);
+      handler({ method: "POST", path: "/demo-requests", headers }, response, next);
       expect(next).not.toHaveBeenCalled();
       expect(response.status).toHaveBeenCalledWith(413);
       expect(response.json).toHaveBeenCalledWith(
@@ -106,7 +106,7 @@ describe('applyDemoRequestBodySizeGuard', () => {
     const next = vi.fn();
     const response = fakeResponse();
     handler(
-      { path: "/DEMO-REQUESTS", headers: { "transfer-encoding": "chunked" } },
+      { method: "POST", path: "/DEMO-REQUESTS", headers: { "transfer-encoding": "chunked" } },
       response,
       next,
     );
@@ -120,6 +120,7 @@ describe('applyDemoRequestBodySizeGuard', () => {
     const tooLargeNext = vi.fn();
     handler(
       {
+        method: "POST",
         path: "/demo-requests",
         headers: { "content-length": String(DEMO_REQUEST_MAX_BODY_BYTES + 1) },
       },
@@ -129,15 +130,15 @@ describe('applyDemoRequestBodySizeGuard', () => {
     expect(tooLarge.status).toHaveBeenCalledWith(413);
     expect(tooLargeNext).not.toHaveBeenCalled();
 
-    for (const [path, headers] of [
-      ["/demo-requests", { "content-length": "10" }],
-      ["/members", { "content-length": "999999" }],
-      ["/demo-requests", { "transfer-encoding": "chunked" }],
+    for (const [request, headers] of [
+      [{ method: "POST", path: "/demo-requests" }, { "content-length": "10" }],
+      [{ method: "GET", path: "/members" }, { "content-length": "999999" }],
+      [{ method: "POST", path: "/demo-requests" }, { "transfer-encoding": "chunked" }],
     ] as const) {
       const next = vi.fn();
       const response = fakeResponse();
-      handler({ path, headers }, response, next);
-      if (path === "/members") {
+      handler({ ...request, headers }, response, next);
+      if (request.path === "/members") {
         expect(next).toHaveBeenCalledTimes(1);
         expect(response.status).not.toHaveBeenCalled();
       } else if (headers["content-length"] === "10") {
@@ -145,6 +146,28 @@ describe('applyDemoRequestBodySizeGuard', () => {
       } else {
         expect(next).not.toHaveBeenCalled();
       }
+    }
+  });
+
+  it("leaves the Admin review routes under the same path untouched", () => {
+    // The Platform Admin review routes share the `/demo-requests` path. A
+    // chunked Admin request is not an oversized public submission and must not
+    // be refused with the public 413.
+    const handler = guardHarness();
+    for (const request of [
+      { method: "GET", path: "/demo-requests" },
+      { method: "GET", path: "/demo-requests/2b1f0f0a-0000-4000-8000-000000000001" },
+      { method: "POST", path: "/demo-requests/2b1f0f0a-0000-4000-8000-000000000001/reject" },
+    ]) {
+      const next = vi.fn();
+      const response = fakeResponse();
+      handler(
+        { ...request, headers: { "transfer-encoding": "chunked", "content-length": "999999" } },
+        response,
+        next,
+      );
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(response.status).not.toHaveBeenCalled();
     }
   });
 });

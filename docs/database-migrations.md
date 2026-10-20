@@ -52,8 +52,100 @@ Keep one applied-but-unmerged migration candidate at a time. The owner claims th
 
 A merge into `develop` records the already-applied migration; it does not apply it again. CI validates disposable PostgreSQL and repository history only. Verify deployed application compatibility separately.
 
-## Shared DEV coordination
+## Staged cutover apply (GYM-77)
 
+A cutover that has to stop between two migrations cannot use the plain apply:
+`db push --yes` installs every pending migration at once. The staged procedure
+installs exactly a validated registered prefix and stops at a reviewed
+boundary.
+
+```
+pnpm db:apply:dev --through 20261019170000   # stage one: the expand step
+# deploy the repaired API and stop the deployed service, then:
+pnpm db:apply:dev --through 20261019180000   # stage two: the correcting step
+```
+
+Both commands keep the interactive authorization of the plain apply: the
+operator types `APPLY DEV`, and the target, the creator contract, the
+credential separation and the advisory lock are verified first.
+
+What the staged procedure does, in order:
+
+1. the registered migration bytes and their checksums are verified, and the
+   reviewed candidate commit must not have moved;
+2. the **live** target is checked: its creator identity and role attributes,
+   its recorded migration history, and the full applicable snapshot/security
+   contract of that prefix: private and business catalogs, grants, runtime
+   attributes and memberships, policies and FORCE RLS. Named creator contracts
+   are resolved through the registered contract map; unknown names fail closed.
+   A target that drifted, was installed by the wrong role or carries a history
+   this branch does not know
+   about is refused **before the first migration statement**;
+3. the plan is computed from the actual applied history: the boundary has to
+   be a registered version, the applied history has to be a prefix of the
+   registered history, and the boundary may not be behind the applied head. A
+   boundary that *is* the applied head is allowed and installs nothing;
+4. every pending migration of the selected prefix is installed, one
+   transaction per migration, with the registered file text executed verbatim
+   and a writer-blocking lock on `private.demo_requests` held while it runs;
+5. the applied version is recorded in `supabase_migrations.schema_migrations`
+   in the shape the pinned Supabase CLI reads and writes — `version`, `name`
+   and the executed `statements` — and the row is read back with the CLI's own
+   query;
+6. the boundary is verified: the applied history ends at the boundary, every
+   applicant row has its technical receipt, and the live schema matches the
+   boundary's reviewed catalog, in a read-only transaction on the same
+   connection that holds the lock;
+7. only then is the secret-free receipt written. It names the commit, the
+   boundary, the applied versions and their checksums.
+
+A failed verification leaves no success receipt: the previous receipt is
+destroyed before the attempt.
+
+### The writer lock
+
+The lock is what makes a migration's own backfill atomic with respect to the
+writers that are still running: a legacy writer either committed before the
+backfill snapshot — and is covered by it — or is still blocked when the
+migration's policy change commits. The lock wait is bounded (30 s), so a stuck
+writer fails the step instead of hanging it.
+
+`20261019180000_admin_application_review_isolation.sql` may only be installed
+by this procedure. The plain apply path refuses it, because a plain
+`db push` would install it without the writer lock.
+
+### Recovery
+
+**A step that failed before the migration ran.** The target still carries the
+old history. Fix the cause and run the same command again; the procedure
+re-reads the history and continues from it.
+
+**A step with uncertain history recording after SQL execution.** Registered
+SQL commits before history recording. A failed insert or read-back does not
+prove the history row is absent. Do not replay migration SQL. Inspect live
+history and the complete reviewed catalog/security state for the affected
+version. If the row is already recorded, do not repair it. If it is absent,
+confirm all effects and obtain reviewed operator authorization before using
+the pinned CLI with the approved target credential:
+
+```
+node scripts/db/run-cli.mjs migration repair 20261019180000 --status applied
+```
+
+No command automatically repairs history. Re-run the same boundary after
+reviewed recovery; it verifies recorded migrations without executing them.
+
+**A target whose private catalog resembles the next unrecorded migration.**
+The procedure diagnoses possible committed-but-unrecorded SQL and refuses
+writes. A private-catalog match alone does not certify the target or authorize
+repair: inspect history and the full security state using the procedure above.
+
+**A step that failed during the verification.** The migration is applied and
+recorded; only the receipt is missing. Re-running the same boundary verifies
+it again and writes a fresh receipt, without running the migration a second
+time.
+
+## Shared DEV coordination
 - Git branches share one hosted DEV schema.
 - API-only work requires no SQL application.
 - Applied-but-unmerged migrations are tracked as coordination blockers.

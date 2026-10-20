@@ -20,17 +20,46 @@ export const migrationCreatorContracts = {
 export const pg17CreatorFixture = Object.freeze({ verified: true, name: 'gymtrack_migrator', kind: 'createrole16',
   grantor: 'postgres', serverMajor: 17 });
 
+export function resolveCreatorContract(contract = 'dev') {
+  if (typeof contract !== 'string') return contract;
+  const resolved = migrationCreatorContracts[contract];
+  assert.ok(Object.hasOwn(migrationCreatorContracts, contract) && resolved,
+    `Unknown migration-creator contract: ${contract}`);
+  return resolved;
+}
+
 export function verifyCreatorPrerequisites(state, contract) {
   assert.ok(contract?.verified, 'DEV creator contract unverified');
   assert.equal(contract.kind, 'createrole16');
   assert.equal(state.migrationCreator.currentUser, contract.name, 'Unexpected migration current_user');
   assert.equal(state.migrationCreator.sessionUser, contract.name, 'Unexpected migration session_user');
   assert.equal(state.migrationCreator.rolname, contract.name);
-  assert.equal(state.migrationCreator.rolsuper, false, 'Migration creator must not be superuser');
+  // The DEV creator is a role administrator, never a superuser. A disposable
+  // cluster whose bootstrap role is a superuser declares that in its contract.
+  assert.equal(
+    state.migrationCreator.rolsuper,
+    contract.superuser === true,
+    'Migration creator superuser attribute does not match the reviewed contract',
+  );
   assert.equal(state.migrationCreator.rolcreaterole, true, 'Migration creator requires CREATEROLE');
   assert.equal(state.migrationCreator.serverMajor, contract.serverMajor, 'Unsupported PostgreSQL version');
   assert.ok(state.migrationCreator.serverMajor >= 16, 'PostgreSQL 16+ is required for this creator contract');
   assert.equal(typeof contract.grantor, 'string');
+}
+
+/**
+ * Whether the live private schema is the reviewed schema of a catalog.
+ *
+ * The comparison is on the private schema, because that is where the staged
+ * cutover changes things. The application schema does not change between two
+ * registered versions, so it cannot tell two candidates apart.
+ */
+export function adminCatalogMatches(expected, state) {
+  if (!expected?.adminCatalog) return false;
+  return (
+    JSON.stringify(normalizeAdminCatalog(state.adminCatalog)) ===
+    JSON.stringify(normalizeAdminCatalog(expected.adminCatalog))
+  );
 }
 const approved = JSON.parse(readFileSync(new URL('../../supabase/migrations/manifest.json', import.meta.url), 'utf8'));
 const versions = Object.keys(approved).map(name => name.slice(0, 14));
@@ -124,14 +153,16 @@ function matchesTransitionalState(state, canonical) {
   }
 }
 
-export function verifySnapshot(phase, state, creatorContract = 'dev') {
+export function verifySnapshot(phase, state, creatorContract = 'dev', expectedVersions = versions) {
   // postgres-js Result arrays carry a custom prototype; compare catalog data.
   state = JSON.parse(JSON.stringify(state));
   assert.ok(['before', 'after'].includes(phase));
   const history = state.history.map(row => row.version);
   if (phase === 'after') {
-    // Post-apply proof requires the full reviewed catalog, in order.
-    assert.deepEqual(history, versions);
+    // Post-apply proof requires the full reviewed catalog, in order. A staged
+    // cutover proves the prefix it installed, so the expected history is the
+    // one the operator asked for.
+    assert.deepEqual(history, expectedVersions);
   } else {
     // Pre-apply proof accepts DEV at any reviewed prefix of the catalog
     // (pre-security, security-only, or already fully migrated); the exact
@@ -142,10 +173,7 @@ export function verifySnapshot(phase, state, creatorContract = 'dev') {
   const securityApplied = history.includes(versions[1]);
   const authFoundationApplied = history.includes(versions[2]);
   const runtimeApplied = history.includes(versions[3]);
-  const creator = typeof creatorContract === 'string'
-    ? migrationCreatorContracts[creatorContract]
-    : creatorContract;
-  if (typeof creatorContract === 'string') assert.ok(creator, `Unknown migration-creator contract: ${creatorContract}`);
+  const creator = resolveCreatorContract(creatorContract);
   verifyCreatorPrerequisites(state, creator);
   if (history.length === 0) {
     assert.equal(phase, 'before');
@@ -284,7 +312,7 @@ export function verifySnapshot(phase, state, creatorContract = 'dev') {
 }
 
 export async function inspectCatalog(tx, creatorContract = 'dev') {
-      const creator = typeof creatorContract === 'string' ? migrationCreatorContracts[creatorContract] : creatorContract;
+      const creator = resolveCreatorContract(creatorContract);
       assert.ok(creator?.verified, 'DEV creator contract unverified');
       const [server] = await tx`SELECT current_setting('server_version_num')::int AS version`;
       const tablePrivileges = server.version >= 170000
@@ -580,7 +608,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     const contract = migrationCreatorContracts[target];
     assert.ok(contract?.verified, 'Migration creator contract unverified');
     verifyMigrationTarget(target);
-    const proof = verifySnapshot(process.argv[2], await inspect(target), target);
+    // A staged cutover proves the prefix it installed, so the expected history
+    // stops at the requested boundary.
+    const boundary = process.argv[3];
+    const expectedVersions = boundary
+      ? versions.slice(0, versions.indexOf(boundary) + 1)
+      : versions;
+    if (boundary && expectedVersions.length !== versions.indexOf(boundary) + 1) {
+      throw new Error('Unknown migration boundary.');
+    }
+    const proof = verifySnapshot(process.argv[2], await inspect(target), target, expectedVersions);
     process.stdout.write(`DEV catalog verification: ${JSON.stringify(proof)}\n`);
   } catch (error) {
     if (error?.message === 'DEV creator contract unverified') {

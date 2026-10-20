@@ -57,6 +57,22 @@ export interface AdminSite {
   readonly updatedAt: string;
 }
 
+export type DemoApplicationStatus = "pending" | "rejected" | "approved";
+
+export interface AdminApplication {
+  readonly id: string;
+  readonly fullName: string;
+  readonly email: string;
+  readonly phone: string;
+  readonly gymName: string;
+  readonly status: DemoApplicationStatus;
+  readonly decisionVersion: number;
+  readonly submittedAt: string;
+  readonly updatedAt: string;
+  readonly decidedAt: string | null;
+  readonly decidedByAuthUserId: string | null;
+}
+
 export interface OrganizationReadiness {
   readonly siteCount: number;
   readonly activeOwnerCount: number;
@@ -417,6 +433,49 @@ export function normalizeCreatedOwnerInvitation(
   return { ...normalizeOwnerInvitation(record), token };
 }
 
+
+export function normalizeAdminApplication(value: unknown): AdminApplication {
+  const context = "application";
+  const record = contractObject(value, context);
+  // The technical receipt columns are never part of an Admin answer. If the
+  // API ever sends one, the browser refuses the response instead of rendering
+  // it.
+  for (const forbidden of ["idempotencyKeyHash", "requestFingerprint"]) {
+    if (forbidden in record) {
+      contractFail(`${context} carries a technical receipt field.`);
+    }
+  }
+  const status = record["status"];
+  if (status !== "pending" && status !== "rejected" && status !== "approved") {
+    contractFail(`${context} has an unknown status.`);
+  }
+  const decisionVersion = record["decisionVersion"];
+  if (typeof decisionVersion !== "number" || !Number.isInteger(decisionVersion) || decisionVersion < 0) {
+    contractFail(`${context} has an invalid decisionVersion.`);
+  }
+  return {
+    id: contractText(record, "id", context),
+    fullName: contractText(record, "fullName", context),
+    email: contractText(record, "email", context),
+    phone: contractText(record, "phone", context),
+    gymName: contractText(record, "gymName", context),
+    status,
+    decisionVersion,
+    submittedAt: contractTimestamp(record, "submittedAt", context),
+    updatedAt: contractTimestamp(record, "updatedAt", context),
+    decidedAt:
+      record["decidedAt"] === null || record["decidedAt"] === undefined
+        ? null
+        : contractTimestamp(record, "decidedAt", context),
+    decidedByAuthUserId: contractNullableText(record, "decidedByAuthUserId", context),
+  };
+}
+
+export function normalizeAdminApplications(value: unknown): AdminApplication[] {
+  return contractArray(value, "applications").map((item) => normalizeAdminApplication(item));
+}
+
+
 // ---------------------------------------------------------------------------
 // Request-body builders — the only place that decides which fields are sent.
 //
@@ -555,6 +614,8 @@ export function buildOwnerInvitationBody(email: string): { email: string } {
 // ---------------------------------------------------------------------------
 
 export const ADMIN_ORGANIZATIONS_PATH = "/v1/admin/organizations";
+
+export const ADMIN_APPLICATIONS_PATH = "/admin/applications";
 
 export function adminOrganizationPath(organizationId: string): string {
   return `${ADMIN_ORGANIZATIONS_PATH}/${encodeURIComponent(organizationId)}`;
@@ -725,6 +786,80 @@ export async function revokeOwnerInvitation(
 // There is deliberately no aggregate `/v1/admin/organizations-summary`
 // endpoint. The small Wave-1 dataset is composed from the existing calls.
 // ---------------------------------------------------------------------------
+
+
+/**
+ * One page of the application review queue.
+ *
+ * `total` is the number of applications the filter matches, not the number of
+ * rows in this page, so the browser can tell "there is nothing more" from
+ * "this page is the last one" and can offer real pagination.
+ */
+export interface AdminApplicationPage {
+  readonly applications: readonly AdminApplication[];
+  readonly total: number;
+}
+
+export function normalizeAdminApplicationPage(value: unknown): AdminApplicationPage {
+  const context = "application page";
+  const record = contractObject(value, context);
+  const applications = contractArray(record["applications"], context).map((item) =>
+    normalizeAdminApplication(item),
+  );
+  const total = record["total"];
+  if (typeof total !== "number" || !Number.isInteger(total) || total < 0) {
+    contractFail(`${context} has an invalid total.`);
+  }
+  return { applications, total };
+}
+
+export async function listAdminApplications(
+  status: string = "pending",
+  limit: number = 20,
+  offset: number = 0,
+  deps: AdminRequestDependencies = {},
+): Promise<AdminApplicationPage> {
+  const query = `?status=${encodeURIComponent(status)}&limit=${limit}&offset=${offset}`;
+  return normalizeAdminApplicationPage(
+    await requestAdminApi<unknown>(`${ADMIN_APPLICATIONS_PATH}${query}`, deps),
+  );
+}
+
+export async function getAdminApplication(
+  id: string,
+  deps: AdminRequestDependencies = {},
+): Promise<AdminApplication> {
+  return normalizeAdminApplication(
+    await requestAdminApi<unknown>(
+      `${ADMIN_APPLICATIONS_PATH}/${encodeURIComponent(id)}`,
+      deps,
+    ),
+  );
+}
+
+/**
+ * Reject one application.
+ *
+ * The expected decision version is mandatory. It is the optimistic concurrency
+ * token of the decision: without it a stale Admin could decide an application
+ * another Admin already decided, so the request is never sent without one.
+ */
+export async function rejectAdminApplication(
+  id: string,
+  decisionVersion: number,
+  deps: AdminRequestDependencies = {},
+): Promise<AdminApplication> {
+  return normalizeAdminApplication(
+    await requestAdminApi<unknown>(
+      `${ADMIN_APPLICATIONS_PATH}/${encodeURIComponent(id)}/reject`,
+      {
+        ...deps,
+        method: "POST",
+        body: { decisionVersion },
+      },
+    ),
+  );
+}
 
 export interface AdminOrganizationOverview {
   readonly organization: AdminOrganization;
@@ -1006,6 +1141,18 @@ export function formatAdminTimestamp(value: string): string {
 
 export function isAdminSessionFailure(error: unknown): boolean {
   return error instanceof AdminApiError && error.status === 401;
+}
+
+/**
+ * The HTTP status of an Admin failure, or 0 when the request never reached the
+ * API.
+ *
+ * The status is what separates a genuinely missing application (404) from a
+ * denied request (403) and from a service failure (5xx). An outage must never
+ * be reported as "not found".
+ */
+export function adminApiErrorStatus(error: unknown): number {
+  return error instanceof AdminApiError ? error.status : 0;
 }
 
 /**

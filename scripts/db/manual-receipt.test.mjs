@@ -42,7 +42,18 @@ after(() => rmSync(repo, { recursive: true, force: true }));
 
 function fixtureSql(record) {
   const connection = async strings => {
-    record.push(strings[0].includes('try_advisory_lock') ? 'lock' : 'unlock');
+    const query = strings[0];
+    if (query.includes('try_advisory_lock')) {
+      record.push('lock');
+      return [{ acquired: true }];
+    }
+    if (query.includes('schema_migrations')) {
+      // The applied history read of the plain apply path. The fixture starts
+      // with an empty history, so every registered migration is pending.
+      record.push('history');
+      return [];
+    }
+    record.push('unlock');
     return [{ acquired: true }];
   };
   connection.release = () => record.push('release');
