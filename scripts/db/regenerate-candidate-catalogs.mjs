@@ -13,11 +13,18 @@ const stack = createAcceptanceStack();
 let sql, inspector;
 try {
   verifyLocalMigrations();
+  // A candidate whose catalog is already on origin/develop or origin/main is frozen:
+  // it is skipped, never rewritten. Only the remaining candidates are captured.
+  const frozen = new Set();
   for (const ref of ['origin/develop', 'origin/main']) {
-    const frozen = new Set(execFileSync('git', ['ls-tree', '-r', '--name-only', ref, 'scripts/db/catalogs'], { encoding: 'utf8' }).trim().split('\n'));
+    const paths = new Set(execFileSync('git', ['ls-tree', '-r', '--name-only', ref, 'scripts/db/catalogs'], { encoding: 'utf8' }).trim().split('\n'));
     for (const version of candidates) {
-      if (frozen.has(`scripts/db/catalogs/${version}.json`)) throw new Error(`Refusing to rewrite frozen catalog ${version} on ${ref}`);
+      if (paths.has(`scripts/db/catalogs/${version}.json`)) frozen.add(version);
     }
+  }
+  const writable = new Set([...candidates].filter(version => !frozen.has(version)));
+  for (const version of candidates) {
+    if (frozen.has(version)) console.log(`Skipping frozen candidate catalog ${version}: it already exists on origin/develop or origin/main`);
   }
   const server = createServer();
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -46,7 +53,10 @@ try {
     }
     if (version === '20261001100914') await sql.unsafe('GRANT gymtrack_runtime TO gymtrack_migrator WITH ADMIN TRUE, INHERIT FALSE, SET FALSE');
     const state = await inspector.begin('read only', tx => inspectCatalog(tx, pg17CreatorFixture));
-    if (candidates.has(version)) {
+    if (writable.has(version)) {
+      // Belt and braces: a frozen catalog is never written, even if the writable
+      // set is changed later.
+      if (frozen.has(version)) throw new Error(`Refusing to rewrite frozen catalog ${version}`);
       const catalog = { businessCatalog: state.businessCatalog, adminCatalog: state.adminCatalog, policies: state.policies,
         runtime: { grants: state.runtimePrivileges, privatePrivileges: state.runtimePrivatePrivileges,
           privateSchemaUsage: state.runtimePrivateSchemaUsage, privateSchemaCreate: state.runtimePrivateSchemaCreate } };
