@@ -754,6 +754,109 @@ describe('GYM-92 action-specific Membership enforcement', () => {
       .expect(200);
   });
 
+  it('answers the relation projection with null relations for a role that may not read them', async () => {
+    // include=relations is a Membership read with nullable relations by
+    // contract. A role that holds memberships.read but neither members.read
+    // nor plans.read still gets its membership rows; the relations are null
+    // and no hidden row leaks through the projection.
+    const relations = await api(app, 'lookup')
+      .get('/memberships?include=relations')
+      .expect(200);
+    const items = relations.body.items as Array<{ id: string; member: unknown; plan: unknown }>;
+    expect(items.length).toBeGreaterThan(0);
+    for (const item of items) {
+      expect(item.member).toBeNull();
+      expect(item.plan).toBeNull();
+    }
+    // Nothing of the unreadable relations is projected: no plan name appears.
+    expect(JSON.stringify(relations.body)).not.toContain('Atlas Monthly');
+    // The same projection for a role that holds both reads carries them.
+    const allowed = await api(app, 'full')
+      .get('/memberships?include=relations')
+      .expect(200);
+    const allowedItems = allowed.body.items as Array<{ member: unknown; plan: unknown }>;
+    expect(
+      allowedItems.some((item) => item.member !== null && item.plan !== null),
+    ).toBe(true);
+  });
+
+  it('refuses a custom-role date change even when the agreement carries no coverage', async () => {
+    // The narrowing under review (GYM-92): a custom role cannot observe
+    // app.membership_periods, so the API refuses every plan or date
+    // correction uniformly. This agreement carries NO coverage at all, which
+    // proves the refusal is not a coverage answer: it cannot be read as "this
+    // agreement is protected", and it never reveals whether coverage exists.
+    // The narrowing is pending GYM-93, which owns the custom-role branch on
+    // the periods; it is not a permanent rule.
+    const uncovered = id(271);
+    await admin`INSERT INTO app.memberships(
+      id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date
+    ) VALUES (
+      ${uncovered}, ${atlas}, ${atlasOne}, ${id(50)}, ${id(60)}, '2026-10-01', '2026-11-01'
+    )`;
+    const periods = await admin`SELECT id FROM app.membership_periods
+      WHERE membership_id = ${uncovered}`;
+    expect(periods).toEqual([]);
+
+    const denied = await api(app, 'full')
+      .patch(`/memberships/${uncovered}`)
+      .send({ endDate: '2026-12-01' })
+      .expect(403);
+    expect(denied.body).toEqual(forbiddenBody);
+    const stored = await admin`SELECT end_date::text AS end_date
+      FROM app.memberships WHERE id = ${uncovered}`;
+    expect(stored[0]?.end_date).toBe('2026-11-01');
+
+    // The recorded status is not an agreement and stays writable.
+    const patched = await api(app, 'full')
+      .patch(`/memberships/${uncovered}`)
+      .send({ status: 'suspended' })
+      .expect(200);
+    expect(patched.body).toMatchObject({ id: uncovered, status: 'suspended' });
+  });
+
+  it('keeps the tenant, site and customer keys immutable at the database level for a custom role', async () => {
+    // The UPDATE policy's WITH CHECK re-tests the row predicates; it does not
+    // itself forbid these columns. The database-level guarantee is the
+    // runtime column grant (20261004120849_customer_memberships.sql:84:
+    // GRANT UPDATE (membership_plan_id, start_date, end_date, status,
+    // updated_at)), which withholds UPDATE on organization_id, site_id and
+    // customer_id from gymtrack_runtime. The proof runs as the restricted
+    // runtime role with the API's own checks bypassed.
+    const rejectedOrganization = await database
+      .withIdentityWrite(uFull, (tx) =>
+        tx.execute(sql`UPDATE app.memberships SET organization_id = ${rif}
+          WHERE id = ${id(70)} AND organization_id = ${atlas}`),
+      )
+      .catch((error: unknown) => error);
+    expectDatabaseCode(rejectedOrganization, '42501');
+
+    const rejectedSite = await database
+      .withIdentityWrite(uFull, (tx) =>
+        tx.execute(sql`UPDATE app.memberships SET site_id = ${atlasTwo}
+          WHERE id = ${id(70)} AND organization_id = ${atlas}`),
+      )
+      .catch((error: unknown) => error);
+    expectDatabaseCode(rejectedSite, '42501');
+
+    const rejectedCustomer = await database
+      .withIdentityWrite(uFull, (tx) =>
+        tx.execute(sql`UPDATE app.memberships SET customer_id = ${id(51)}
+          WHERE id = ${id(70)} AND organization_id = ${atlas}`),
+      )
+      .catch((error: unknown) => error);
+    expectDatabaseCode(rejectedCustomer, '42501');
+
+    // The row still carries its original keys.
+    const stored = await admin`SELECT organization_id, site_id, customer_id
+      FROM app.memberships WHERE id = ${id(70)}`;
+    expect(stored[0]).toMatchObject({
+      organization_id: atlas,
+      site_id: atlasOne,
+      customer_id: id(50),
+    });
+  });
+
   it('keeps the database agreement protection independent of the caller', async () => {
     // The owed PostgreSQL proof: even when the API checks are bypassed, the
     // agreement trigger rejects the change for a caller that cannot read the
