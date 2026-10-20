@@ -157,7 +157,9 @@ export async function applyMigrationFile(connection, { migration, text }) {
   try {
     await connection.unsafe(`SET LOCAL lock_timeout = '${lockTimeoutSeconds}s'`);
     await connection.unsafe(`SET LOCAL statement_timeout = '${statementTimeoutSeconds}s'`);
-    await connection.unsafe(`LOCK TABLE ${CUTOVER_LOCK_RELATION} IN ACCESS EXCLUSIVE MODE`);
+    if (CUTOVER_WRITER_LOCK_VERSIONS.includes(migration.version)) {
+      await connection.unsafe(`LOCK TABLE ${CUTOVER_LOCK_RELATION} IN ACCESS EXCLUSIVE MODE`);
+    }
     await connection.unsafe(text);
   } catch (error) {
     // The failed statement aborted the transaction: roll it back so the lock is
