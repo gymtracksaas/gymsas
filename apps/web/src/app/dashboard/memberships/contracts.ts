@@ -4,6 +4,8 @@ import { customGrantedPermissions } from "../members/contracts.ts";
 
 export const MEMBERSHIP_STATUSES = ["active", "expired", "cancelled", "suspended"] as const;
 export type MembershipStatus = typeof MEMBERSHIP_STATUSES[number];
+const isMembershipStatus = (value: string): value is MembershipStatus =>
+  (MEMBERSHIP_STATUSES as readonly string[]).includes(value);
 
 export interface Membership {
   id: string;
@@ -192,6 +194,15 @@ export function canUpdateMembership(organization: MeContextOrganization): boolea
  * branch that would make it answerable). The plan field is therefore
  * read-only for a custom role, and the web never submits a changed plan for
  * one. Legacy Owner/Manager staff keep their existing rule.
+ *
+ * This predicate duplicates a server rule on purpose: the repository has no
+ * shared package, so the web cannot import the API's decision. The
+ * authoritative rule is the API's `canObserveMembershipCoverage` in
+ * `apps/api/src/memberships/memberships-write.service.ts`, which denies a
+ * custom role any agreement correction. GYM-93 owns the custom-role branch on
+ * `app.membership_periods`; when that branch lands, the coverage becomes
+ * observable for a custom role and this predicate must be revisited with the
+ * server rule it mirrors.
  */
 export function canChangeMembershipPlan(organization: MeContextOrganization): boolean {
   if (organization.status !== "active" || organization.sites.length === 0) {
@@ -285,6 +296,29 @@ export interface MembershipFormFields {
 }
 
 /**
+ * The submitted membership fields, or null when the form is incomplete.
+ *
+ * The submitted values are untrusted: they are trimmed, the dates must be real
+ * calendar dates in a valid range, and the status must be a known one. The
+ * plan and the dates of a locked (agreement-fixed) form are submitted with
+ * their recorded values, which the update body then compares with the record
+ * so an unchanged agreement is never sent as a change.
+ */
+export function membershipFormFields(data: FormData): MembershipFormFields | null {
+  const value = (key: string): string => {
+    const item = data.get(key);
+    return typeof item === "string" ? item.trim() : "";
+  };
+  const status = value("status");
+  const planId = value("planId");
+  const startDate = value("startDate");
+  const endDate = value("endDate");
+  if (!planId || !validMembershipDate(startDate) || !validMembershipDate(endDate) || endDate < startDate ||
+      !isMembershipStatus(status)) return null;
+  return { planId, startDate, endDate, status };
+}
+
+/**
  * The PATCH body for a membership update.
  *
  * The plan is sent only when it changes. The API requires `plans.read` for a
@@ -371,4 +405,45 @@ export function membershipFailureMessage(
     case "contract-error": return "The service returned an unexpected membership response.";
     case "unavailable": return "Memberships are temporarily unavailable. Try again shortly.";
   }
+}
+
+/**
+ * How a dependent relation read ends for the membership detail page.
+ *
+ * - "denied": the caller may not read the relation (403). The row may well
+ *   exist; this role may not see it.
+ * - "missing": the relation is not there, or not in the caller's scope (404).
+ * - "failed": anything else — an outage, a malformed answer, a validation
+ *   error. The page fails on it: an outage must never be presented as an
+ *   unreadable relation.
+ */
+export type MembershipRelationOutcome = "denied" | "missing" | "failed";
+
+export function membershipRelationOutcome(failure: CustomerFailure): MembershipRelationOutcome {
+  if (failure === "forbidden") return "denied";
+  if (failure === "not-found") return "missing";
+  return "failed";
+}
+
+/**
+ * The label the detail page shows for a relation it could not read.
+ *
+ * A denial and a missing relation are told apart: a denial names the role's
+ * limit, a missing relation stays "unavailable". A failed read has no label —
+ * the page fails instead of showing one.
+ */
+export function membershipRelationLabel(
+  failure: CustomerFailure,
+  relation: "member" | "plan" | "duration",
+): string {
+  const outcome = membershipRelationOutcome(failure);
+  if (outcome === "failed") throw new Error("A failed relation read is not an unreadable relation");
+  if (outcome === "denied") {
+    if (relation === "member") return "Member not permitted for your role";
+    if (relation === "plan") return "Plan not permitted for your role";
+    return "Not permitted for your role";
+  }
+  if (relation === "member") return "Member unavailable";
+  if (relation === "plan") return "Plan unavailable";
+  return "Unavailable";
 }

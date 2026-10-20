@@ -35,8 +35,9 @@ export default async function MembershipsPage({ searchParams }: { searchParams: 
     validateResponse: membershipRelationsPageValidator(organizationId, { limit: MEMBERSHIP_PAGE_SIZE, ...filters }),
     // The list is a Membership read: a role without the memberships.read grant
     // is refused before the request leaves the browser, exactly as the API
-    // would refuse it.
-    authorizeOrganization: (organization) => canReadMemberships(organization),
+    // would refuse it. The predicate itself is the one the rule is tested
+    // with, so the page and its check cannot drift apart.
+    authorizeOrganization: canReadMemberships,
   });
   if (!result.ok) {
     return <MembershipFailure failure={result.failure} message={await membershipRefusalMessage(result.failure, organizationId, "read")} />;

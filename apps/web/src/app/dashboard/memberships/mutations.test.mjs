@@ -1,0 +1,188 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { createMembership, updateMembership } from "./mutations.ts";
+import { membershipFormFields } from "./contracts.ts";
+
+const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const organizationId = id(1);
+const siteId = id(2);
+const memberId = id(3);
+const planId = id(4);
+const membershipId = id(5);
+
+const membership = {
+  id: membershipId, organizationId, siteId, memberId, planId,
+  startDate: "2026-10-01", endDate: "2026-10-31", status: "active",
+  createdAt: "2026-10-01T00:00:00.000Z", updatedAt: "2026-10-01T00:00:00.000Z",
+};
+
+const site = { id: siteId, name: "Centre", timezone: "Africa/Casablanca" };
+const owner = { id: organizationId, name: "Gym", role: "owner", status: "active", sites: [site] };
+const custom = (permissions) => ({
+  ...owner,
+  role: "custom",
+  customRole: { id: id(9), name: "Membership role", permissions },
+});
+const creator = custom(["memberships.create", "memberships.read", "members.read", "plans.read"]);
+const createOnly = custom(["memberships.create"]);
+const editor = custom(["memberships.read", "memberships.update"]);
+
+/**
+ * A requester that behaves like the real adapter: the feature rule runs on
+ * the fresh context before the request is dispatched, and a rule that refuses
+ * stops it without a call. `refusal` answers one method (or every method when
+ * no method is named), `response` replaces the answered body.
+ */
+function requester({ organization = owner, refusal = null, contextUnavailable = false, response = null } = {}) {
+  const calls = [];
+  const request = async (input) => {
+    const method = input.method ?? "GET";
+    calls.push({ path: input.path, method, body: input.body });
+    if (contextUnavailable) return { ok: false, failure: "forbidden" };
+    if (input.authorizeOrganization && !input.authorizeOrganization(organization)) {
+      return { ok: false, failure: "forbidden" };
+    }
+    if (refusal && (!refusal.method || refusal.method === method)) {
+      return { ok: false, failure: refusal.failure };
+    }
+    const value = response ?? (method === "GET" ? membership : { ...membership, ...(input.body ?? {}) });
+    try {
+      return { ok: true, data: input.validateResponse(value), organization, organizationId };
+    } catch {
+      return { ok: false, failure: "contract-error" };
+    }
+  };
+  return { request, calls };
+}
+
+const fields = { planId, startDate: membership.startDate, endDate: membership.endDate, status: "active" };
+
+test("a custom role refused by the API is told what it cannot do, not that it has no access", async () => {
+  // A role that holds the create action but not the co-grants the API
+  // requires: the rule refuses it before dispatch, and the message names the
+  // missing capability instead of the organization.
+  const withoutCoGrants = requester({ organization: createOnly });
+  const refused = await createMembership(withoutCoGrants.request, {
+    organizationId, siteId, memberId, fields,
+  });
+  assert.equal(refused.ok, false);
+  assert.equal(refused.message, "Your role cannot create memberships in this organization.");
+  assert.equal(withoutCoGrants.calls.length, 1, "the refusal happens before the request is dispatched");
+
+  // A role that holds every grant the creation needs and is still refused by
+  // the API: the refusal is site-scoped, and the message says so.
+  const refusedAtSite = requester({ organization: creator, refusal: { failure: "forbidden" } });
+  const siteScoped = await createMembership(refusedAtSite.request, {
+    organizationId, siteId, memberId, fields,
+  });
+  assert.equal(siteScoped.ok, false);
+  assert.equal(siteScoped.message, "Your role cannot create a membership at this site.");
+
+  // A legacy role keeps the historical wording: its denials are organization
+  // and site scoped, and the API says nothing more specific.
+  const legacy = requester({ organization: owner, refusal: { failure: "forbidden" } });
+  const legacyRefusal = await createMembership(legacy.request, {
+    organizationId, siteId, memberId, fields,
+  });
+  assert.equal(legacyRefusal.ok, false);
+  assert.equal(legacyRefusal.message, "You do not have access to this organization or site.");
+
+  // A refusal whose context could not be read keeps the generic wording: the
+  // web never invents an authorization conclusion it cannot prove.
+  const unreadable = requester({ contextUnavailable: true });
+  const generic = await createMembership(unreadable.request, {
+    organizationId, siteId, memberId, fields,
+  });
+  assert.equal(generic.ok, false);
+  assert.equal(generic.message, "You do not have access to this organization or site.");
+});
+
+test("a created membership is confirmed against the submitted agreement", async () => {
+  const { request, calls } = requester({ organization: creator });
+  const created = await createMembership(request, { organizationId, siteId, memberId, fields });
+  assert.equal(created.ok, true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, "POST");
+  assert.deepEqual(calls[0].body, { siteId, memberId, ...fields });
+
+  // A response that does not match the submitted agreement is never reported
+  // as a success: the write stays uncertain.
+  const mismatched = requester({ organization: creator, response: membership });
+  const wrong = await createMembership(mismatched.request, {
+    organizationId, siteId, memberId, fields: { ...fields, status: "suspended" },
+  });
+  assert.equal(wrong.ok, false);
+  assert.equal(wrong.outcomeUnknown, true);
+});
+
+test("the agreement-locked form submits the recorded agreement, so the update is a status-only change", async () => {
+  // The locked form submits the recorded plan and the recorded dates as
+  // read-only values, and only the status changes.
+  const form = new FormData();
+  form.set("organizationId", organizationId);
+  form.set("membershipId", membershipId);
+  form.set("planId", membership.planId);
+  form.set("startDate", membership.startDate);
+  form.set("endDate", membership.endDate);
+  form.set("status", "suspended");
+  const submitted = membershipFormFields(form);
+  assert.deepEqual(submitted, {
+    planId: membership.planId, startDate: membership.startDate, endDate: membership.endDate, status: "suspended",
+  });
+
+  const { request, calls } = requester({ organization: editor });
+  const updated = await updateMembership(request, { organizationId, membershipId, fields: submitted });
+  assert.equal(updated.ok, true);
+  assert.equal(calls.length, 2, "the record is read back before it is written");
+  assert.equal(calls[1].method, "PATCH");
+  // The plan is not named, so the API is never asked for the plans.read
+  // co-grant a plan-named request needs, and the unchanged dates are not a
+  // change the agreement guard would refuse.
+  assert.deepEqual(calls[1].body, {
+    startDate: membership.startDate, endDate: membership.endDate, status: "suspended",
+  });
+  assert.equal("planId" in calls[1].body, false);
+});
+
+test("a role that may not change the plan never sends a plan-named request", async () => {
+  const { request, calls } = requester({ organization: editor });
+  const refused = await updateMembership(request, {
+    organizationId,
+    membershipId,
+    fields: { planId: id(6), startDate: membership.startDate, endDate: membership.endDate, status: "active" },
+  });
+  assert.equal(refused.ok, false);
+  assert.match(refused.message, /recorded status only/);
+  assert.equal(calls.length, 1, "no write is dispatched for a refused agreement correction");
+});
+
+test("an update that the API refuses is described by what the role holds", async () => {
+  const { request, calls } = requester({ organization: editor, refusal: { method: "PATCH", failure: "forbidden" } });
+  const refused = await updateMembership(request, {
+    organizationId,
+    membershipId,
+    fields: { planId: membership.planId, startDate: membership.startDate, endDate: membership.endDate, status: "suspended" },
+  });
+  assert.equal(refused.ok, false);
+  assert.match(refused.message, /recorded status only/);
+  assert.equal(calls.length, 2);
+
+  // A legacy role keeps the historical wording.
+  const legacy = requester({ organization: owner, refusal: { method: "PATCH", failure: "forbidden" } });
+  const legacyRefusal = await updateMembership(legacy.request, {
+    organizationId,
+    membershipId,
+    fields: { planId: membership.planId, startDate: membership.startDate, endDate: membership.endDate, status: "suspended" },
+  });
+  assert.equal(legacyRefusal.ok, false);
+  assert.equal(legacyRefusal.message, "You do not have access to this organization or site.");
+});
+
+test("an uncertain write blocks the form instead of reporting a success", async () => {
+  const { request } = requester({ organization: creator, refusal: { failure: "uncertain-mutation" } });
+  const outcome = await createMembership(request, { organizationId, siteId, memberId, fields });
+  assert.equal(outcome.ok, false);
+  assert.equal(outcome.outcomeUnknown, true);
+  assert.match(outcome.message, /could not confirm/);
+});

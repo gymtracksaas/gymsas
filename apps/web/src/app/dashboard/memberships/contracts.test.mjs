@@ -252,10 +252,13 @@ test("mutation response must match the requested membership identity and fields"
 });
 
 test("an unknown create outcome blocks a second submission until the list is checked", () => {
+  // The write itself lives in ./mutations.ts and is asserted there by
+  // behaviour: an uncertain write reports outcomeUnknown, and a response that
+  // does not match the submitted agreement is never reported as a success
+  // (see ./mutations.test.mjs). What remains here is the guard the action
+  // applies to a state that is already unknown, and the form that blocks
+  // itself.
   assert.match(createAction, /if \(state\.outcomeUnknown\) return state/);
-  assert.match(createAction, /result\.failure === "uncertain-mutation" \? \{ outcomeUnknown: true \}/);
-  assert.match(createAction, /membershipMutationMatches\(result\.data/);
-  assert.match(createAction, /membershipMutationMatches/);
   assert.match(form, /disabled=\{Boolean\(state\.outcomeUnknown\)\}/);
   assert.match(form, /Check the membership record/);
 });
