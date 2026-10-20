@@ -105,7 +105,9 @@ destroyed before the attempt.
 ### Coordinated GYM-77 / GYM-90 / GYM-91 operator checklist
 
 This is an operator handoff, not evidence that shared DEV has been inspected
-or changed. Keep custom-role activation disabled throughout this cutover.
+or changed. Keep custom-role activation disabled throughout this cutover. The
+new Admin application review surfaces are unavailable between the two stages
+by design; see step 4.
 
 1. Audit DEV read-only with the approved operator identity: actual recorded
    history, the complete applicable catalog/security contract, and the currently
@@ -121,20 +123,31 @@ or changed. Keep custom-role activation disabled throughout this cutover.
 3. With separate authorization and the approved migration credential, apply
    through `20261019170000` using the staged command above. Retain its receipt
    and restricted-runtime verification. Do not proceed on an uncertain result.
-4. Deploy the repaired API through the authorized delivery procedure, verify
-   its exact revision and readiness, and retire/drain all legacy writers.
-   Confirm public submit/replay/conflict and Admin decision compatibility.
-   Only then authorize the staged apply through `20261019180000`.
-5. Retain both receipts, verify the final catalog and restricted runtime,
-   and run hosted public/Admin and Member/Plan browser acceptance with owned
-   synthetic fixtures. Record deployed revision, outcomes and cleanup. Grants
-   remain inactive until a separately authorized RBAC activation.
+4. Deploy the repaired API through the authorized delivery procedure and
+   verify its exact revision and readiness. Verify public submit, same-body
+   replay and changed-body conflict against that revision. Confirm every
+   legacy writer is retired/drained.
+   The new Admin application review surfaces are **temporarily unavailable**
+   at this intermediate boundary: `20261019170000` revokes the applicant PII
+   columns that the Admin queue, detail and rejection projection reads, and
+   `20261019180000` restores them. That window is expected, is not a failed
+   stage and must not be used as a success gate. Only then authorize the
+   staged apply through `20261019180000`.
+5. After `20261019180000`: retain both receipts and verify the final catalog,
+   the receipt relation and the restricted runtime state. Then verify a
+   successful Admin queue/detail/rejection, the decision-version conflict, the
+   atomic audit event and non-Admin denial. Perform the remaining hosted
+   public/Member/Plan acceptance under the appropriate separately authorized
+   rollout conditions, with owned synthetic fixtures. Record deployed
+   revision, outcomes and cleanup. Keep custom-role activation disabled
+   unless it is separately authorized.
 
 If API deployment or writer retirement fails after stage one, remain at
-`20261019170000`; repair delivery and repeat compatibility checks before stage
-two. If stage two fails before SQL execution, keep the repaired API and retry
-after resolving the preflight/lock cause. For uncertain history or missing
-verification receipts, use the recovery procedure below without replaying SQL.
+`20261019170000`; repair delivery and repeat the public compatibility checks
+before stage two. If stage two fails before SQL execution, keep the repaired
+API and retry after resolving the preflight/lock cause. For uncertain history
+or missing verification receipts, use the recovery procedure below without
+replaying SQL.
 After stage two, legacy writers must stay retired: an application rollback
 does not undo SQL or restore their PII privileges. Repair forward with the
 reviewed API or a separately reviewed forward migration; never reset history.

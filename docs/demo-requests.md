@@ -114,6 +114,15 @@ The forward corrections are:
   transaction reads **zero** rows of `private.demo_requests` even with the
   matching receipt digest.
 
+Between the two steps the Platform Admin read of applicant PII does not exist:
+the expand step revoked those applicant columns and only the correcting step
+restores them. The Admin application review surfaces are therefore **temporarily
+unavailable** at that intermediate boundary. That window is expected and is not
+a failure of either step, and it is not a success gate for stage one. The
+public submit/replay/conflict path is unaffected there, because it never reads
+an applicant column back. The exact operator order is in the migration runbook:
+[Coordinated GYM-77 / GYM-90 / GYM-91 operator checklist](database-migrations.md#coordinated-gym-77--gym-90--gym-91-operator-checklist).
+
 ### The cutover, and the race it has to close
 
 The correcting step removes the public receipt policy. If a legacy writer
