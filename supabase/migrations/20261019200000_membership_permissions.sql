@@ -132,8 +132,16 @@ CREATE POLICY memberships_staff_insert ON app.memberships
 
 -- ---------------------------------------------------------------------------
 -- UPDATE: legacy Owner/Manager branch plus a memberships.update custom branch.
--- USING gates the old row, WITH CHECK the new row; tenant/site/customer keys
--- stay immutable because the persistence contract never writes them (GYM-39).
+-- USING gates the old row, WITH CHECK the new row.
+--
+-- The policy's WITH CHECK does NOT by itself prevent a mutation of
+-- organization_id, site_id or customer_id: it re-tests the legacy/custom
+-- predicates against the new row, and a new row that still satisfies them
+-- passes. The database-level immutability guarantee is the runtime column
+-- grant in 20261004120849_customer_memberships.sql:84
+-- (GRANT UPDATE (membership_plan_id, start_date, end_date, status, updated_at)),
+-- which withholds UPDATE on the tenant/site/customer columns from
+-- gymtrack_runtime. The persistence contract also never writes them (GYM-39).
 -- ---------------------------------------------------------------------------
 DROP POLICY memberships_staff_update ON app.memberships;
 
