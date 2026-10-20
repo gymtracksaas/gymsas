@@ -55,6 +55,24 @@ const utcIsoTimestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 export const MIGRATION_HISTORY_SELECT =
   'SELECT version, coalesce(name, \'\') as name, statements FROM supabase_migrations.schema_migrations';
 
+function operatorFailure(phase, version, action, cause) {
+  const diagnostic = `Staged cutover ${phase}${version ? ` (${version})` : ''}: ${action}`;
+  const error = new Error(diagnostic, { cause });
+  error.operatorMessage = diagnostic;
+  error.phase = phase;
+  error.version = version;
+  return error;
+}
+
+function historyRecovery(version, cause) {
+  return operatorFailure('history recording uncertain', version,
+    'Schema may be committed; history recording or read-back did not complete. Do not replay migration SQL. '
+    + 'Inspect live history and the full reviewed catalog/security state. If the version is absent and its complete '
+    + 'effects are confirmed, obtain reviewed operator authorization before using '
+    + `node scripts/db/run-cli.mjs migration repair ${version} --status applied. `
+    + 'If already recorded, do not repair; correct any drift and re-run the same boundary for verification.', cause);
+}
+
 function readManifest(cwd) {
   return JSON.parse(readFileSync(resolvePath(cwd, manifestPath), 'utf8'));
 }
@@ -176,31 +194,25 @@ export function assertNoWriterLockedMigrationPending({ pendingVersions }) {
  * anything is written.
  */
 export async function verifyLivePreconditions({ connection, plan, appliedHistory, creatorContract = 'dev' }) {
-  const { inspectCatalog, verifyCreatorPrerequisites, adminCatalogMatches, loadCatalog } =
+  const { inspectCatalog, verifySnapshot, adminCatalogMatches, loadCatalog, resolveCreatorContract } =
     await import('./verify-state.mjs');
-  const state = await inspectCatalog(connection, creatorContract);
-  verifyCreatorPrerequisites(state, creatorContract);
-
-  const appliedHead = appliedHistory.at(-1);
-  if (appliedHead !== undefined) {
-    const expected = loadCatalog(appliedHead);
-    if (!adminCatalogMatches(expected, state)) {
-      // Is the live schema the schema of the next pending version? Then the
-      // migration committed and its history row was lost. It must never be
-      // run again.
-      const ahead = plan.pending[0];
-      if (ahead && adminCatalogMatches(loadCatalog(ahead.version), state)) {
-        throw new Error(
-          `The schema of ${ahead.version} is committed but its history row is missing. `
-          + 'Do not run the migration again. Inspect the live schema, then record the applied '
-          + `version with the pinned CLI (node scripts/db/run-cli.mjs migration repair ${ahead.version} --status applied) `
-          + 'and re-run the staged procedure to write the receipt.',
-        );
-      }
-      throw new Error(
-        'The live schema does not match the recorded migration history. No migration was applied.',
-      );
+  let state;
+  try {
+    const creator = resolveCreatorContract(creatorContract);
+    state = await inspectCatalog(connection, creator);
+    verifySnapshot('before', state, creator);
+  } catch (cause) {
+    const appliedHead = appliedHistory.at(-1);
+    const ahead = plan.pending[0];
+    // This comparison diagnoses a possible lost history row only. It never
+    // replaces the complete snapshot/security proof or authorizes a repair.
+    if (state && appliedHead && ahead && !adminCatalogMatches(loadCatalog(appliedHead), state)
+      && adminCatalogMatches(loadCatalog(ahead.version), state)) {
+      throw historyRecovery(ahead.version, cause);
     }
+    throw operatorFailure('pre-write verification', ahead?.version ?? appliedHead,
+      'Target does not match the recorded migration history or creator/security contract. '
+      + 'No migration SQL ran. Inspect and correct the target before retrying.', cause);
   }
   return state;
 }
@@ -318,23 +330,27 @@ export async function applyCutoverPrefix({
           'utf8',
         );
         const statements = splitMigrationStatements(text);
-        await applyMigration(connection, { migration, text });
+        try {
+          await applyMigration(connection, { migration, text });
+        } catch (cause) {
+          throw operatorFailure('migration execution uncertain', migration.version,
+            'Execution failed; rollback was attempted. Inspect live schema and history before retrying. '
+            + 'Do not replay SQL unless the prior transaction is confirmed rolled back.', cause);
+        }
         try {
           await recordVersion(connection, { migration, statements });
         } catch (error) {
-          // The registered file committed the schema, so the history row is the
-          // only thing missing. The migration must not be run again: the
-          // operator has to record the applied version and re-verify.
-          throw new Error(
-            `The schema of ${migration.version} is committed but its history row is missing `
-            + `(${error?.message ?? error}). Do not run the migration again. Inspect the live schema, `
-            + `then record the applied version with the pinned CLI (node scripts/db/run-cli.mjs `
-            + `migration repair ${migration.version} --status applied) and re-run the staged procedure.`,
-          );
+          throw historyRecovery(migration.version, error);
         }
       }
 
-      await verifyBoundary({ boundary: plan.boundary, connection, environment, creatorContract });
+      try {
+        await verifyBoundary({ boundary: plan.boundary, connection, environment, creatorContract });
+      } catch (cause) {
+        throw operatorFailure('post-verification', plan.boundary,
+          'The selected migrations are recorded, but verification failed. Inspect and correct the target, '
+          + `then re-run the same boundary ${plan.boundary} for re-verification without duplicate SQL/history.`, cause);
+      }
       writeSuccessReceipt(
         buildCutoverReceipt({
           environment,
@@ -352,16 +368,16 @@ export async function applyCutoverPrefix({
   }
 }
 
-async function main() {
-  const target = process.argv[2];
-  const throughVersion = process.argv[3];
+export async function main({ argv = process.argv, execute = applyCutoverPrefix, authorize = assertWriteContext, verifyTarget = verifyMigrationTarget } = {}) {
+  const target = argv[2];
+  const throughVersion = argv[3];
   const manual = process.env.GYMTRACK_MANUAL_DEV === 'confirmed' && !process.env.CI;
   try {
     if (!throughVersion) throw new Error('The staged cutover needs an explicit boundary version.');
-    assertWriteContext(target);
-    verifyMigrationTarget(target);
+    authorize(target);
+    verifyTarget(target);
     const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
-    await applyCutoverPrefix({
+    await execute({
       environment: target,
       throughVersion,
       openSql: () => require('postgres')(process.env.MIGRATION_DATABASE_URL, {

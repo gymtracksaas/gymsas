@@ -1,6 +1,31 @@
 import { execFileSync } from 'node:child_process';
-import { rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+
+// Used by the journey and its startup regression. Ownership precedes initdb
+// and pg_ctl: start may launch the server even when its caller reports failure.
+export function startOwnedPostgres(stack, { pgBin, port, run = execFileSync }) {
+  const directory = mkdtempSync(join(tmpdir(), 'gymtrack-admin-journey-'));
+  const cluster = stack.trackCluster({ pgBin, directory, dataDir: join(directory, 'data'), startupAttempted: false });
+  run(join(pgBin, 'initdb'), ['-D', cluster.dataDir, '-U', 'postgres', '-A', 'trust', '--no-locale', '-E', 'UTF8']);
+  cluster.startupAttempted = true;
+  run(join(pgBin, 'pg_ctl'), ['-D', cluster.dataDir, '-l', join(directory, 'server.log'),
+    '-o', `-h 127.0.0.1 -p ${port} -k ${directory}`, '-w', 'start']);
+  return cluster;
+}
+
+function clusterStopped(cluster) {
+  try {
+    execFileSync(join(cluster.pgBin, 'pg_ctl'), ['-D', cluster.dataDir, 'status'],
+      { stdio: 'ignore', timeout: 10_000 });
+    return false;
+  } catch (error) {
+    // pg_ctl: 3 = not running, 4 = inaccessible/unknown data directory.
+    if (error.status === 3) return true;
+    throw error;
+  }
+}
 
 /**
  * The lifecycle of a local acceptance stack (GYM-77).
@@ -105,28 +130,31 @@ export function createAcceptanceStack(options = {}) {
     }
 
     if (cluster) {
-      let stopped = false;
+      let stopped = cluster.startupAttempted === false;
       try {
-        execFileSync(
-          join(cluster.pgBin, 'pg_ctl'),
-          ['-D', cluster.dataDir, '-m', 'immediate', '-w', 'stop'],
-          { stdio: 'ignore', timeout: 60_000 },
-        );
-        stopped = true;
+        if (!stopped && !clusterStopped(cluster)) {
+          execFileSync(join(cluster.pgBin, 'pg_ctl'),
+            ['-D', cluster.dataDir, '-m', 'immediate', '-w', 'stop'],
+            { stdio: 'ignore', timeout: 60_000 });
+        }
+        if (!stopped) stopped = clusterStopped(cluster);
       } catch (caught) {
-        failures.push(`PostgreSQL did not confirm its shutdown: ${caught?.message ?? caught}`);
+        failures.push(`PostgreSQL did not confirm its shutdown; preserved ${cluster.directory}: ${caught?.message ?? caught}`);
       }
-      if (stopped && failures.length === 0) {
-        rmSync(cluster.directory, { recursive: true, force: true });
+      if (stopped) {
+        try { rmSync(cluster.directory, { recursive: true, force: true }); }
+        catch (caught) {
+          preservedPath = cluster.directory;
+          failures.push(`Could not remove owned directory ${cluster.directory}: ${caught?.message ?? caught}`);
+        }
       } else {
-        // The shutdown is unknown, so the directory is preserved and its path is
-        // reported: an operator can inspect it instead of guessing.
         preservedPath = cluster.directory;
       }
     }
 
     if (error) {
       if (failures.length > 0) error.cleanupFailures = [...failures];
+      if (preservedPath) error.preservedPath = preservedPath;
       throw error;
     }
     if (failures.length > 0) {

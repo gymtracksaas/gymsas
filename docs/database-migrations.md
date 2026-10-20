@@ -74,9 +74,12 @@ What the staged procedure does, in order:
 1. the registered migration bytes and their checksums are verified, and the
    reviewed candidate commit must not have moved;
 2. the **live** target is checked: its creator identity and role attributes,
-   its recorded migration history, and its live private schema against the
-   reviewed catalog of the recorded history. A target that drifted, was
-   installed by the wrong role or carries a history this branch does not know
+   its recorded migration history, and the full applicable snapshot/security
+   contract of that prefix: private and business catalogs, grants, runtime
+   attributes and memberships, policies and FORCE RLS. Named creator contracts
+   are resolved through the registered contract map; unknown names fail closed.
+   A target that drifted, was installed by the wrong role or carries a history
+   this branch does not know
    about is refused **before the first migration statement**;
 3. the plan is computed from the actual applied history: the boundary has to
    be a registered version, the applied history has to be a prefix of the
@@ -117,24 +120,25 @@ by this procedure. The plain apply path refuses it, because a plain
 old history. Fix the cause and run the same command again; the procedure
 re-reads the history and continues from it.
 
-**A step that failed after the migration committed.** A registered file ends
-its own transaction, so the schema is committed before the history row is
-written. If the history row cannot be written, the run fails closed and says
-so: the migration is not replayed, because a migration is not required to be
-idempotent. The operator has to confirm that the live schema is the reviewed
-schema of that version and then record the applied version with the pinned
-CLI:
+**A step with uncertain history recording after SQL execution.** Registered
+SQL commits before history recording. A failed insert or read-back does not
+prove the history row is absent. Do not replay migration SQL. Inspect live
+history and the complete reviewed catalog/security state for the affected
+version. If the row is already recorded, do not repair it. If it is absent,
+confirm all effects and obtain reviewed operator authorization before using
+the pinned CLI with the approved target credential:
 
 ```
 node scripts/db/run-cli.mjs migration repair 20261019180000 --status applied
 ```
 
-The next run of the same boundary then finds the version applied, installs
-nothing and re-verifies the boundary.
+No command automatically repairs history. Re-run the same boundary after
+reviewed recovery; it verifies recorded migrations without executing them.
 
-**A target whose live schema is ahead of its recorded history.** The staged
-procedure refuses it before it writes anything and names the version whose
-history row is missing. The same repair command records it.
+**A target whose private catalog resembles the next unrecorded migration.**
+The procedure diagnoses possible committed-but-unrecorded SQL and refuses
+writes. A private-catalog match alone does not certify the target or authorize
+repair: inspect history and the full security state using the procedure above.
 
 **A step that failed during the verification.** The migration is applied and
 recorded; only the receipt is missing. Re-running the same boundary verifies

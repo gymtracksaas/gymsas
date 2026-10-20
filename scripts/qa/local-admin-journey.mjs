@@ -1,10 +1,9 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 
-import { createAcceptanceStack } from './acceptance-stack.mjs';
+import { createAcceptanceStack, startOwnedPostgres } from './acceptance-stack.mjs';
 
 /**
  * The local acceptance stack for the Platform Admin application review journey
@@ -78,24 +77,10 @@ async function waitForHttp(url, timeoutMs = 60000) {
 }
 
 const stack = createAcceptanceStack();
-const clusterDirectory = mkdtempSync(join(tmpdir(), 'gymtrack-admin-journey-'));
-const apiPidFile = join(clusterDirectory, 'api.pid');
-const databasePort = await freePort();
-
 try {
-  // 1. The disposable database with the registered migrations.
-  run(join(pgBin, 'initdb'), [
-    '-D', join(clusterDirectory, 'data'), '-U', 'postgres', '-A', 'trust', '--no-locale', '-E', 'UTF8',
-  ]);
-  run(join(pgBin, 'pg_ctl'), [
-    '-D', join(clusterDirectory, 'data'), '-l', join(clusterDirectory, 'server.log'),
-    '-o', `-h 127.0.0.1 -p ${databasePort} -k ${clusterDirectory}`, '-w', 'start',
-  ]);
-  stack.trackCluster({
-    pgBin,
-    dataDir: join(clusterDirectory, 'data'),
-    directory: clusterDirectory,
-  });
+  const databasePort = await freePort();
+  const { directory: clusterDirectory } = startOwnedPostgres(stack, { pgBin, port: databasePort, run });
+  const apiPidFile = join(clusterDirectory, 'api.pid');
 
   const admin = postgres({
     host: '127.0.0.1', port: databasePort, database: 'postgres', user: 'postgres', max: 1, onnotice: () => {},

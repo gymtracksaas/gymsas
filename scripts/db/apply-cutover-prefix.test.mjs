@@ -209,7 +209,7 @@ test('a changed candidate fails before anything is installed', async () => {
 test('a failed verification cannot leave a success receipt behind', async () => {
   await assert.rejects(
     attempt({ failVerification: true }),
-    /Boundary verification failed/,
+    /post-verification/,
   );
   assert.equal(existsSync(receiptPath), false);
 });
@@ -217,7 +217,7 @@ test('a failed verification cannot leave a success receipt behind', async () => 
 test('a history row that cannot be written is reported as the ambiguous state it is', async () => {
   await assert.rejects(
     attempt({ failRecording: true }),
-    /committed but its history row is missing/,
+    /history recording uncertain/,
   );
   assert.equal(existsSync(receiptPath), false);
 });

@@ -20,6 +20,14 @@ export const migrationCreatorContracts = {
 export const pg17CreatorFixture = Object.freeze({ verified: true, name: 'gymtrack_migrator', kind: 'createrole16',
   grantor: 'postgres', serverMajor: 17 });
 
+export function resolveCreatorContract(contract = 'dev') {
+  if (typeof contract !== 'string') return contract;
+  const resolved = migrationCreatorContracts[contract];
+  assert.ok(Object.hasOwn(migrationCreatorContracts, contract) && resolved,
+    `Unknown migration-creator contract: ${contract}`);
+  return resolved;
+}
+
 export function verifyCreatorPrerequisites(state, contract) {
   assert.ok(contract?.verified, 'DEV creator contract unverified');
   assert.equal(contract.kind, 'createrole16');
@@ -165,10 +173,7 @@ export function verifySnapshot(phase, state, creatorContract = 'dev', expectedVe
   const securityApplied = history.includes(versions[1]);
   const authFoundationApplied = history.includes(versions[2]);
   const runtimeApplied = history.includes(versions[3]);
-  const creator = typeof creatorContract === 'string'
-    ? migrationCreatorContracts[creatorContract]
-    : creatorContract;
-  if (typeof creatorContract === 'string') assert.ok(creator, `Unknown migration-creator contract: ${creatorContract}`);
+  const creator = resolveCreatorContract(creatorContract);
   verifyCreatorPrerequisites(state, creator);
   if (history.length === 0) {
     assert.equal(phase, 'before');
@@ -307,7 +312,7 @@ export function verifySnapshot(phase, state, creatorContract = 'dev', expectedVe
 }
 
 export async function inspectCatalog(tx, creatorContract = 'dev') {
-      const creator = typeof creatorContract === 'string' ? migrationCreatorContracts[creatorContract] : creatorContract;
+      const creator = resolveCreatorContract(creatorContract);
       assert.ok(creator?.verified, 'DEV creator contract unverified');
       const [server] = await tx`SELECT current_setting('server_version_num')::int AS version`;
       const tablePrivileges = server.version >= 170000
