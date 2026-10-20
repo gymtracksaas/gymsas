@@ -26,9 +26,8 @@
 --      bound to the transaction's verified `gymtrack.auth_user_id`), and
 --   2. the organization is active.
 --
--- A permission insert additionally has to target the role the same
--- transaction just created, so this grant can never change a role that
--- already exists.
+-- A permission insert additionally has to target a role inserted in the same
+-- transaction, so this grant can never change a role that already exists.
 --
 -- A policy on `app.staff_roles` may subquery `app.staff_memberships`: the
 -- PostgreSQL "infinite recursion detected in policy" limitation applies to a
@@ -85,14 +84,22 @@ CREATE POLICY staff_roles_owner_insert ON app.staff_roles
 --    staff_roles subquery is evaluated under the member SELECT policy, so a
 --    role of another organization is not even visible to this caller.
 --
---    The role must additionally have been created by THIS transaction:
---    `app.staff_roles.created_at` defaults to `now()`, which is exactly
---    `transaction_timestamp()`, so a role inserted earlier has an earlier
---    `created_at`. This is what keeps the runtime grant a creation capability
---    only: a role that already exists, and in particular an assigned role,
---    can be read but never have a permission attached to it through this
---    migration. Changing the permissions of an assigned role is GYM-84's
---    surface and needs its own reviewed policy.
+--    The role must additionally have been inserted in THIS transaction:
+--    `app.staff_roles.created_at` defaults to `now()`, and `now()` IS
+--    `transaction_timestamp()` in PostgreSQL, so the comparison is exact and a
+--    role inserted earlier has an earlier `created_at`. This is what keeps the
+--    runtime grant a creation capability only: a role that already exists, and
+--    in particular an assigned role, can be read but never have a permission
+--    attached to it through this migration. Note what this does and does not
+--    prove: it proves the role was inserted in this transaction, not that this
+--    request created it — a second role inserted earlier in the same
+--    transaction would satisfy it too. The API inserts exactly one role per
+--    transaction, so the two facts coincide there. Changing the permissions of
+--    an assigned role is GYM-84's surface and needs its own reviewed policy.
+--
+--    The permission insert must stay inside the same `withIdentityWrite`
+--    transaction as the role insert: the transaction timestamp is what binds
+--    the grant to the role.
 -- ---------------------------------------------------------------------------
 CREATE POLICY staff_role_permissions_owner_insert ON app.staff_role_permissions
   FOR INSERT TO gymtrack_runtime
