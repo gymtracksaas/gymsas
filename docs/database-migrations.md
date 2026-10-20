@@ -52,8 +52,60 @@ Keep one applied-but-unmerged migration candidate at a time. The owner claims th
 
 A merge into `develop` records the already-applied migration; it does not apply it again. CI validates disposable PostgreSQL and repository history only. Verify deployed application compatibility separately.
 
-## Shared DEV coordination
+## Staged cutover apply (GYM-77)
 
+A cutover that has to stop between two migrations cannot use the plain apply:
+`db push --yes` installs every pending migration at once. The staged procedure
+installs exactly a validated registered prefix and stops at a reviewed
+boundary.
+
+```
+pnpm db:apply:dev --through 20261019170000   # stage one: the expand step
+# deploy the repaired API, then:
+pnpm db:apply:dev --through 20261019180000   # stage two: the correcting step
+```
+
+Both commands keep the interactive authorization of the plain apply: the
+operator types `APPLY DEV`, the target, the creator contract, the credential
+separation and the advisory lock are verified first, and the applied history
+is read from the target rather than assumed.
+
+What the staged procedure does, in order, and refuses before it writes:
+
+1. the registered migration bytes and their checksums are verified, and the
+   reviewed candidate commit must not have moved;
+2. the plan is computed from the **actual** applied history: the boundary has
+   to be a registered version, the applied history has to be a prefix of the
+   registered history, and the boundary may not be behind the applied head;
+3. every pending migration of the selected prefix is installed, one
+   transaction per migration, with the registered file text executed verbatim;
+4. the applied version is recorded in `supabase_migrations.schema_migrations`
+   the way the migration CLI records it;
+5. the boundary is verified: the applied history ends at the boundary, every
+   applicant row has its technical receipt, and the live schema matches the
+   boundary's reviewed catalog;
+6. only then is the secret-free receipt written. It names the commit, the
+   boundary, the applied versions and their checksums. A failed verification
+   leaves no success receipt: the previous receipt is destroyed before the
+   attempt.
+
+The staged procedure holds a writer-blocking lock on `private.demo_requests`
+while it installs a migration. That is what makes a migration's own backfill
+atomic with respect to the writers that are still running: a writer either
+committed before the lock — and is covered by the backfill — or is still
+blocked when the migration's policy change commits. The lock wait is bounded
+(30 s), so a stuck writer fails the step instead of hanging it.
+
+`20261019180000_admin_application_review_isolation.sql` may only be installed
+by this procedure. The plain apply path refuses it, because a plain
+`db push` would install it without the writer lock.
+
+Recovery: a failed staged apply leaves the target at the last version that
+committed. Inspect the applied history and the live catalog, fix the cause,
+and run the same command again; the procedure re-reads the history and
+continues from it. A staged apply never rewrites an applied migration.
+
+## Shared DEV coordination
 - Git branches share one hosted DEV schema.
 - API-only work requires no SQL application.
 - Applied-but-unmerged migrations are tracked as coordination blockers.

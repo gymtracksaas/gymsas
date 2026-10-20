@@ -42,7 +42,7 @@ export default defineConfig({
   projects: [
     {
       name: "chromium-desktop",
-      testMatch: /(?:authentication|legacy-regression|book-demo)\.spec\.ts/,
+      testMatch: /(?:authentication|legacy-regression|book-demo|admin-applications)\.spec\.ts/,
       use: { ...devices["Desktop Chrome"] },
     },
     {

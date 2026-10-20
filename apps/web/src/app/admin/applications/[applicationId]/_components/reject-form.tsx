@@ -3,9 +3,22 @@
 import { useActionState, useEffect, useRef, useState } from "react";
 
 import {
-  initialRejectApplicationState,
   rejectApplicationAction,
+  type RejectApplicationState,
 } from "../_actions/reject-application";
+
+/**
+ * The state of the form before anything was sent.
+ *
+ * It lives here rather than in the Server Action module: every runtime export
+ * of a "use server" file reaches the browser as a server reference, so a plain
+ * object exported from there would arrive as a reference proxy instead of the
+ * state itself.
+ */
+const INITIAL_STATE: RejectApplicationState = {
+  error: null,
+  conflict: false,
+};
 
 /**
  * Reject one Book a Demo application (GYM-77).
@@ -32,7 +45,7 @@ export function RejectApplicationForm({
 }) {
   const [state, formAction, pending] = useActionState(
     rejectApplicationAction,
-    initialRejectApplicationState,
+    INITIAL_STATE,
   );
   const [confirming, setConfirming] = useState(false);
   const confirmRef = useRef<HTMLButtonElement | null>(null);

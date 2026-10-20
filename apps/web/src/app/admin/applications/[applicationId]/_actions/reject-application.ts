@@ -19,16 +19,17 @@ import {
  *
  * The action never resubmits anything by itself. A conflict re-reads the
  * stored state and asks the Admin to confirm again.
+ *
+ * This module is a Server Action module, so every runtime export has to be an
+ * async function: the browser receives the exports as server references, and a
+ * plain value would arrive as a reference proxy instead of the value itself.
+ * The initial state therefore lives in the client component, and only the
+ * type of the result is shared from here.
  */
 export interface RejectApplicationState {
   readonly error: string | null;
   readonly conflict: boolean;
 }
-
-export const initialRejectApplicationState: RejectApplicationState = {
-  error: null,
-  conflict: false,
-};
 
 export async function rejectApplicationAction(
   _previous: RejectApplicationState,
@@ -56,7 +57,12 @@ export async function rejectApplicationAction(
     // The stored state is re-read so the page shows what is really stored now.
     revalidatePath(`/admin/applications/${id}`);
     revalidatePath("/admin/applications");
-    return { error: adminApiErrorMessage(error), conflict };
+    return {
+      error: conflict
+        ? "This application was already decided. The stored state has been reloaded; confirm again to decide it."
+        : adminApiErrorMessage(error),
+      conflict,
+    };
   }
 
   revalidatePath(`/admin/applications/${id}`);

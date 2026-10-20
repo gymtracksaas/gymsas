@@ -114,12 +114,33 @@ The forward corrections are:
   transaction reads **zero** rows of `private.demo_requests` even with the
   matching receipt digest.
 
-The correcting step needs the repaired API to be deployed first: the deployed
-service reads its receipt from `private.demo_requests` under the policy that
-the correcting step drops, so its same-key retry path stops working once the
-step is applied. The cutover is therefore: apply the expand step, deploy the
-repaired API, apply the correcting step. Both versions belong to one branch and
-one merge request.
+### The cutover, and the race it has to close
+
+The correcting step removes the public receipt policy. If a legacy writer
+commits an applicant row after that step's backfill but before the policy is
+gone, the row has no technical receipt, and the repaired service can no longer
+heal it: the legacy receipt policy is the only way it could read the digest,
+so a retry of that key would answer with a service failure instead of a
+replay.
+
+"Deploy the new API first" does not close that race on its own: an old
+instance can still be accepting requests, and a transaction it already
+started can still commit. The staged cutover closes it with a lock instead of
+with an assumption:
+
+- the staged procedure holds a writer-blocking lock on
+  `private.demo_requests` in the same transaction that installs the correcting
+  migration, so a legacy writer either committed before the backfill snapshot
+  — and is covered by it — or is still blocked when the policy disappears;
+- the lock wait is bounded, so a stuck writer fails the step rather than
+  hanging it;
+- the boundary proof then re-reads the target and fails if any applicant row
+  has no receipt, so a cutover that did not reach the invariant is reported
+  instead of being declared done.
+
+The exact commands, the deployment precondition between the two steps and the
+recovery behaviour are documented in
+[the migration runbook](database-migrations.md#staged-cutover-apply-gym-77).
 
 The API uses `DatabaseService.withAnonymousWrite`, which binds no identity and
 sets a 5 s statement timeout and 2 s lock timeout. It is deliberately separate

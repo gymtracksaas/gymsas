@@ -124,14 +124,16 @@ function matchesTransitionalState(state, canonical) {
   }
 }
 
-export function verifySnapshot(phase, state, creatorContract = 'dev') {
+export function verifySnapshot(phase, state, creatorContract = 'dev', expectedVersions = versions) {
   // postgres-js Result arrays carry a custom prototype; compare catalog data.
   state = JSON.parse(JSON.stringify(state));
   assert.ok(['before', 'after'].includes(phase));
   const history = state.history.map(row => row.version);
   if (phase === 'after') {
-    // Post-apply proof requires the full reviewed catalog, in order.
-    assert.deepEqual(history, versions);
+    // Post-apply proof requires the full reviewed catalog, in order. A staged
+    // cutover proves the prefix it installed, so the expected history is the
+    // one the operator asked for.
+    assert.deepEqual(history, expectedVersions);
   } else {
     // Pre-apply proof accepts DEV at any reviewed prefix of the catalog
     // (pre-security, security-only, or already fully migrated); the exact
@@ -580,7 +582,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     const contract = migrationCreatorContracts[target];
     assert.ok(contract?.verified, 'Migration creator contract unverified');
     verifyMigrationTarget(target);
-    const proof = verifySnapshot(process.argv[2], await inspect(target), target);
+    // A staged cutover proves the prefix it installed, so the expected history
+    // stops at the requested boundary.
+    const boundary = process.argv[3];
+    const expectedVersions = boundary
+      ? versions.slice(0, versions.indexOf(boundary) + 1)
+      : versions;
+    if (boundary && expectedVersions.length !== versions.indexOf(boundary) + 1) {
+      throw new Error('Unknown migration boundary.');
+    }
+    const proof = verifySnapshot(process.argv[2], await inspect(target), target, expectedVersions);
     process.stdout.write(`DEV catalog verification: ${JSON.stringify(proof)}\n`);
   } catch (error) {
     if (error?.message === 'DEV creator contract unverified') {
