@@ -162,6 +162,65 @@ test("a create refused for a non-active organization names the organization", as
   assert.equal(legacyRefused.message, "This organization is read-only while it is inactive.");
 });
 
+test("a create refused in a non-active organization names the missing grant first", async () => {
+  // The API checks the role's grants before the organization state, so a role
+  // that lacks one of the four create grants is told which capability it
+  // lacks. The organization state alone would not be the reason it was
+  // refused, so it must not be the reason it is told.
+  const inactive = requester({ organization: { ...createOnly, status: "suspended" } });
+  const refused = await createMembership(inactive.request, {
+    organizationId, siteId, memberId, fields,
+  });
+  assert.equal(refused.ok, false);
+  assert.equal(refused.message, "Your role cannot create memberships in this organization.");
+});
+
+test("an update refusal names the reason the API would answer", async () => {
+  const statusFields = {
+    planId: membership.planId, startDate: membership.startDate,
+    endDate: membership.endDate, status: "suspended",
+  };
+
+  // A role that holds the update grants: the organization is read-only, and
+  // the API answers the same condition with ORGANIZATION_NOT_ACTIVE.
+  const inactive = requester({ organization: { ...editor, status: "suspended" } });
+  const refused = await updateMembership(inactive.request, {
+    organizationId, membershipId, fields: statusFields,
+  });
+  assert.equal(refused.ok, false);
+  assert.equal(refused.message, "This organization is read-only while it is inactive.");
+
+  // A role that lacks one of the update grants is told which capability it
+  // lacks: the API checks the grants before the organization state.
+  const withoutUpdate = requester({ organization: { ...custom(["memberships.read"]), status: "suspended" } });
+  const grantRefused = await updateMembership(withoutUpdate.request, {
+    organizationId, membershipId, fields: statusFields,
+  });
+  assert.equal(grantRefused.ok, false);
+  assert.equal(grantRefused.message, "Your role cannot edit memberships in this organization.");
+
+  // A legacy role is refused the same way in a non-active organization: the
+  // API answers ORGANIZATION_NOT_ACTIVE for every role, and the legacy
+  // wording named the site, which was never the reason.
+  const legacy = requester({ organization: { ...owner, status: "suspended" } });
+  const legacyRefused = await updateMembership(legacy.request, {
+    organizationId, membershipId, fields: statusFields,
+  });
+  assert.equal(legacyRefused.ok, false);
+  assert.equal(legacyRefused.message, "This organization is read-only while it is inactive.");
+
+  // An active organization and a site the role is not assigned to: the
+  // refusal is site-scoped, and it keeps the historical wording.
+  const elsewhere = requester({
+    organization: { ...editor, sites: [{ id: id(7), name: "Other", timezone: "Africa/Casablanca" }] },
+  });
+  const siteRefused = await updateMembership(elsewhere.request, {
+    organizationId, membershipId, fields: statusFields,
+  });
+  assert.equal(siteRefused.ok, false);
+  assert.equal(siteRefused.message, "You cannot edit memberships at this site.");
+});
+
 test("a created membership is confirmed against the submitted agreement", async () => {
   const { request, calls } = requester({ organization: creator });
   const created = await createMembership(request, { organizationId, siteId, memberId, fields });

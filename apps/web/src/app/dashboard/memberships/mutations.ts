@@ -3,12 +3,12 @@ import type { MeContextOrganization } from "@/lib/api/me-context";
 import {
   canChangeMembershipPlan,
   canCreateMembershipAtSite,
-  canUpdateMembership,
   canUpdateMembershipAtSite,
   membershipFailureMessage,
   membershipForbiddenMessage,
   membershipMutationMatches,
   membershipUpdateBody,
+  membershipWriteRefusalMessage,
   validateMembership,
   type Membership,
   type MembershipFormFields,
@@ -33,9 +33,10 @@ export type MembershipMutationOutcome =
  * context that check used is kept, so a refusal is described by what the role
  * actually holds instead of the generic wording — exactly like the update
  * path. A refusal whose context could not be read keeps the generic message
- * rather than inventing an authorization conclusion. A refusal in a
- * non-active organization names the organization as read-only, because that —
- * not the site or the role's grants — is the reason it was refused.
+ * rather than inventing an authorization conclusion. A refusal names its
+ * reason in the API's own order: a role that lacks a grant of the route is
+ * told which capability it lacks, and a role that holds the route's grants
+ * is told that the organization is read-only when it is not active.
  */
 export async function createMembership(
   request: CustomerApiRequester,
@@ -54,20 +55,19 @@ export async function createMembership(
     },
   });
   if (!result.ok) {
-    // A non-active organization refuses every write, for every role: the
-    // organization is read-only, so the refusal is about the organization and
-    // not about the site or the role's grants. The API answers the same
-    // condition with ORGANIZATION_NOT_ACTIVE, which carries the same wording.
-    const readOnlyOrganization = result.failure === "forbidden" &&
-      effective !== undefined && effective.status !== "active";
+    // A "forbidden" refusal is decided by the caller's effective context, so
+    // it names the reason the API would have answered, in the API's own
+    // order: the role's grants, then the organization state, then the site
+    // scope. Any other failure keeps its own wording.
+    const message = result.failure === "forbidden" && effective !== undefined
+      ? membershipWriteRefusalMessage(effective, "create")
+      : membershipFailureMessage(
+        result.failure,
+        effective ? { organization: effective, capability: "create" } : undefined,
+      );
     return {
       ok: false,
-      message: readOnlyOrganization
-        ? membershipFailureMessage("organization-inactive")
-        : membershipFailureMessage(
-          result.failure,
-          effective ? { organization: effective, capability: "create" } : undefined,
-        ),
+      message,
       ...(result.failure === "uncertain-mutation" ? { outcomeUnknown: true } : {}),
     };
   }
@@ -90,6 +90,11 @@ export async function createMembership(
  * update. The body carries the plan only when the form changed it: a role that
  * may not change the plan gets no plan-named request, because the API would
  * refuse it and would need the `plans.read` co-grant for it.
+ *
+ * A refusal names its reason in the API's own order — the role's grants, then
+ * the organization state, then the site scope — so a refusal in a non-active
+ * organization names the organization as read-only instead of the role's
+ * limits.
  */
 export async function updateMembership(
   request: CustomerApiRequester,
@@ -106,14 +111,11 @@ export async function updateMembership(
     return { ok: false, message: membershipFailureMessage("contract-error") };
   }
   if (!canUpdateMembershipAtSite(current.organization, current.data.siteId)) {
-    // Either the role does not hold the grants this operation needs, or it is
-    // not assigned to this site. A custom role is told which, because the
-    // historical wording names the site and would be untrue for it. Legacy
-    // Owner/Manager wording is unchanged.
-    const message = current.organization.role === "custom" && !canUpdateMembership(current.organization)
-      ? membershipForbiddenMessage(current.organization, "update")
-      : "You cannot edit memberships at this site.";
-    return { ok: false, message };
+    // The refusal names the reason the API would have answered, in the API's
+    // own order: the role's grants, then the organization state, then the
+    // site scope. A non-active organization is read-only for every role, so
+    // it is named as the reason instead of the role's limits or the site.
+    return { ok: false, message: membershipWriteRefusalMessage(current.organization, "update") };
   }
 
   const body = membershipUpdateBody(current.data, input.fields);

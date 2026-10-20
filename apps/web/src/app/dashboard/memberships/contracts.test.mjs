@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { canChangeMembershipPlan, canCreateMembership, canCreateMembershipAtSite, canDisplayMembershipSite, canFilterMembershipsByMember, canReadMemberships, canUpdateMembership, canUpdateMembershipAtSite, MEMBERSHIP_MEMBER_FILTER_UNAVAILABLE, membershipFailureMessage, membershipForbiddenMessage, membershipMutationMatches, membershipPlanOptions, membershipRelationsMatch, membershipUpdateBody, validateMembership, validateMembershipPage, validatePlan, validMembershipDate } from "./contracts.ts";
+import { canChangeMembershipPlan, canCreateMembership, canCreateMembershipAtSite, canDisplayMembershipSite, canFilterMembershipsByMember, canReadMemberships, canUpdateMembership, canUpdateMembershipAtSite, MEMBERSHIP_MEMBER_FILTER_UNAVAILABLE, membershipFailureMessage, membershipForbiddenMessage, membershipMutationMatches, membershipPlanOptions, membershipRelationsMatch, membershipUpdateBody, membershipWriteRefusalMessage, validateMembership, validateMembershipPage, validatePlan, validMembershipDate } from "./contracts.ts";
 import { membershipFilters, workspaceHref } from "./navigation.ts";
 
 const createAction = readFileSync(new URL("./actions.ts", import.meta.url), "utf8");
@@ -163,6 +163,32 @@ test("a refused membership operation is described by what the role actually hold
   assert.equal(membershipFailureMessage("forbidden", { organization: editor, capability: "update" }), refused);
   assert.equal(membershipFailureMessage("forbidden"), "You do not have access to this organization or site.");
   assert.equal(membershipFailureMessage("not-found", { organization: editor, capability: "update" }), "This membership or a related record is unavailable in the selected organization.");
+});
+
+test("a refused write names its reason in the API's own order", () => {
+  const site = { id: membership.siteId, name: "S", timezone: "Africa/Casablanca" };
+  const owner = { id: ORG, name: "Gym", role: "owner", status: "active", sites: [site] };
+  const creator = { ...owner, role: "custom", customRole: { id: "role-4", name: "Creator", permissions: ["memberships.read", "memberships.create", "members.read", "plans.read"] } };
+  const createOnly = { ...owner, role: "custom", customRole: { id: "role-2", name: "Create-only", permissions: ["memberships.create"] } };
+  const editor = { ...owner, role: "custom", customRole: { id: "role-5", name: "Editor", permissions: ["memberships.read", "memberships.update"] } };
+  const reader = { ...owner, role: "custom", customRole: { id: "role-1", name: "Reader", permissions: ["memberships.read"] } };
+
+  // The grants come first: a role that lacks one is told which capability it
+  // lacks, whatever the organization state is.
+  assert.equal(membershipWriteRefusalMessage(createOnly, "create"), "Your role cannot create memberships in this organization.");
+  assert.equal(membershipWriteRefusalMessage(reader, "update"), "Your role cannot edit memberships in this organization.");
+  // The organization state comes next: a role that holds the route's grants
+  // is told that the organization is read-only.
+  assert.equal(membershipWriteRefusalMessage({ ...creator, status: "suspended" }, "create"), "This organization is read-only while it is inactive.");
+  assert.equal(membershipWriteRefusalMessage({ ...editor, status: "suspended" }, "update"), "This organization is read-only while it is inactive.");
+  // A legacy role holds the grants implicitly, so the organization state is
+  // the only reason left for it.
+  assert.equal(membershipWriteRefusalMessage({ ...owner, status: "suspended" }, "update"), "This organization is read-only while it is inactive.");
+  // The site scope comes last: a role that holds the grants in an active
+  // organization is refused for the site.
+  assert.equal(membershipWriteRefusalMessage(creator, "create"), "Your role cannot create a membership at this site.");
+  assert.equal(membershipWriteRefusalMessage(editor, "update"), "You cannot edit memberships at this site.");
+  assert.equal(membershipWriteRefusalMessage(owner, "create"), "You do not have access to this organization or site.");
 });
 
 test("a read that names a member is refused for the member read", () => {

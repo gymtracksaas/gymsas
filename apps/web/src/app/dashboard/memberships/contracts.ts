@@ -265,6 +265,35 @@ function customRoleHolds(
   return permissions.every((permission) => granted.includes(permission));
 }
 
+/**
+ * The Membership write capabilities a write refusal can be about.
+ *
+ * A read refusal is decided by other rules — a read that names a member is
+ * refused for the member read — so it has no place in the write refusal
+ * order.
+ */
+export type MembershipWriteCapability = "create" | "update";
+
+/**
+ * Whether the caller's role holds every grant the capability requires.
+ *
+ * The API checks the grants first in its refusal order, so this answer alone
+ * decides between "the role lacks a grant" and "the role would otherwise have
+ * been allowed". A custom role is governed by the granted catalogue keys; a
+ * legacy Owner/Manager holds them implicitly, because the legacy branch of
+ * the server's check reads no catalogue key.
+ *
+ * The organization state and the site scope are not part of this answer: the
+ * server checks them after the grants.
+ */
+function roleHoldsMembershipGrants(
+  organization: MeContextOrganization,
+  capability: MembershipWriteCapability,
+): boolean {
+  if (organization.role !== "custom") return true;
+  return customRoleHolds(organization, membershipCapabilityGrants[capability]);
+}
+
 function siteAssigned(organization: MeContextOrganization, siteId: string): boolean {
   return organization.sites.some(
     (site) => site.id.toLowerCase() === siteId.toLowerCase(),
@@ -443,6 +472,49 @@ export function membershipFailureMessage(
     case "contract-error": return "The service returned an unexpected membership response.";
     case "unavailable": return "Memberships are temporarily unavailable. Try again shortly.";
   }
+}
+
+/**
+ * The wording for a refused Membership write.
+ *
+ * The API decides a write refusal in one order: the role's grants, then the
+ * organization state, then the site scope. This names the first of the three
+ * that applies, so the refusal names the cause the server would have
+ * answered.
+ *
+ * - A role that lacks a grant of the route is told which capability it lacks.
+ *   The server checks the grants before the organization state, so the
+ *   organization state is not the reason it was refused.
+ * - A role that holds the route's grants is told that the organization is
+ *   read-only when the organization is not active. The server answers the
+ *   same condition with ORGANIZATION_NOT_ACTIVE, whose own message names the
+ *   same condition in the API's wording: the two agree on the condition, not
+ *   on the string.
+ * - A role that holds the grants in an active organization is refused for the
+ *   site scope, and is told so.
+ *
+ * The server checks the site scope after the organization state, so a refusal
+ * in a non-active organization never names the site.
+ */
+export function membershipWriteRefusalMessage(
+  organization: MeContextOrganization,
+  capability: MembershipWriteCapability,
+): string {
+  if (!roleHoldsMembershipGrants(organization, capability)) {
+    // The role itself lacks a grant this operation needs.
+    return membershipForbiddenMessage(organization, capability);
+  }
+  if (organization.status !== "active") {
+    // The organization is read-only for every write, for every role.
+    return membershipFailureMessage("organization-inactive");
+  }
+  if (capability === "update") {
+    // The historical wording for an update refused at a site, for every role.
+    return "You cannot edit memberships at this site.";
+  }
+  // A creation refused at a site keeps the wording the create path has always
+  // used for the caller's role.
+  return membershipForbiddenMessage(organization, "create");
 }
 
 /**
