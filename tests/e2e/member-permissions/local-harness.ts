@@ -425,8 +425,10 @@ export type PgCtlRunner = (args: readonly string[]) => PgCtlOutcome;
  * The documented `pg_ctl` exit statuses.
  *
  * `status` exits 0 when the server is running, 3 when it is not running, and
- * 4 when there is no usable data directory. Every other status is unexpected
- * and is treated as an unknown state rather than as "stopped".
+ * 4 when it could not access the data directory. Only 0 and 3 settle the
+ * state of the cluster: status 4 means the cluster could not be inspected at
+ * all, so the shutdown cannot be confirmed and the state stays unknown. Every
+ * other status is unexpected and is treated as unknown too.
  */
 const PG_CTL_RUNNING = 0;
 const PG_CTL_NOT_RUNNING = 3;
@@ -467,8 +469,9 @@ export type ClusterInspection = {
 /**
  * Inspect the cluster under a data directory.
  *
- * Only a documented status settles the state: an execution failure or an
- * unexpected status leaves the state unknown, so nothing is removed on a
+ * Only a documented status settles the state: 0 means running and 3 means
+ * confirmed stopped. An execution failure, an inaccessible data directory or
+ * any unexpected status leaves the state unknown, so nothing is removed on a
  * guess.
  */
 export function inspectCluster(
@@ -481,11 +484,14 @@ export function inspectCluster(
     return { state: 'unknown', cause: outcome.error.message };
   }
   if (outcome.status === PG_CTL_RUNNING) return { state: 'running' };
-  if (
-    outcome.status === PG_CTL_NOT_RUNNING ||
-    outcome.status === PG_CTL_NO_DATA_DIRECTORY
-  ) {
+  if (outcome.status === PG_CTL_NOT_RUNNING) {
     return { state: 'stopped' };
+  }
+  if (outcome.status === PG_CTL_NO_DATA_DIRECTORY) {
+    return {
+      state: 'unknown',
+      cause: 'pg_ctl could not access the data directory (exit status 4)',
+    };
   }
   return {
     state: 'unknown',

@@ -249,41 +249,59 @@ test.describe("GYM-90 harness lifecycle", () => {
     const forced = new Error('forced startup failure');
     const cleanupFailure = new Error('cluster release failed');
     let clusterDirectory: string | undefined;
+    let clusterPort: number | undefined;
 
-    const error = await startMemberAcceptanceHarness(['members.read'], {
-      // Force the owned cluster release to fail, without touching PostgreSQL.
-      stopCluster: (directory) => {
-        clusterDirectory = directory;
-        throw cleanupFailure;
-      },
-      onStage: (stage, context) => {
-        if (stage === 'before-migrations') {
-          clusterDirectory = context.clusterDirectory;
-          throw forced;
+    try {
+      const error = await startMemberAcceptanceHarness(['members.read'], {
+        // Force the owned cluster release to fail, without touching PostgreSQL.
+        stopCluster: (directory) => {
+          // The owned directory is recorded here as well, so the teardown
+          // still knows it when the failure happened before the stage hook.
+          clusterDirectory ??= directory;
+          throw cleanupFailure;
+        },
+        onStage: (stage, context) => {
+          if (stage === 'before-migrations') {
+            clusterDirectory = context.clusterDirectory;
+            clusterPort = context.clusterPort;
+            throw forced;
+          }
+        },
+      }).then(
+        () => undefined,
+        (thrown: unknown) => thrown,
+      );
+
+      // The startup error remains the thrown error.
+      expect(error).toBe(forced);
+      expect((error as Error).message).toBe('forced startup failure');
+      // The cleanup failure is reported against its own label, without replacing
+      // the original cause.
+      const failures = (error as { cleanupFailures?: CleanupFailure[] }).cleanupFailures ?? [];
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.label).toBe('disposable cluster');
+      expect(failures[0]?.error).toBe(cleanupFailure);
+      // The other cleanup steps were still attempted: Auth was released even
+      // though the cluster release failed.
+      expect(await portAccepts(LOCAL_AUTH_PORT)).toBe(false);
+      // The directory of the cluster that could not be released is kept.
+      expect(clusterDirectory).toBeDefined();
+      expect(existsSync(clusterDirectory!)).toBe(true);
+    } finally {
+      // The real teardown: this cluster is a real PostgreSQL, so it is stopped
+      // before its directory goes away. The directory is never removed as a
+      // fallback: if the shutdown cannot be confirmed, the directory is kept
+      // and this test fails with its path.
+      if (clusterDirectory !== undefined) {
+        stopDisposableCluster(clusterDirectory);
+        // The cluster is gone: its port refuses connections and its directory
+        // no longer exists.
+        expect(existsSync(clusterDirectory)).toBe(false);
+        if (clusterPort !== undefined) {
+          expect(await portAccepts(clusterPort)).toBe(false);
         }
-      },
-    }).then(
-      () => undefined,
-      (thrown: unknown) => thrown,
-    );
-
-    // The startup error remains the thrown error.
-    expect(error).toBe(forced);
-    expect((error as Error).message).toBe('forced startup failure');
-    // The cleanup failure is reported against its own label, without replacing
-    // the original cause.
-    const failures = (error as { cleanupFailures?: CleanupFailure[] }).cleanupFailures ?? [];
-    expect(failures).toHaveLength(1);
-    expect(failures[0]?.label).toBe('disposable cluster');
-    expect(failures[0]?.error).toBe(cleanupFailure);
-    // The other cleanup steps were still attempted: Auth was released even
-    // though the cluster release failed.
-    expect(await portAccepts(LOCAL_AUTH_PORT)).toBe(false);
-    // The directory of the cluster that could not be released is kept.
-    expect(clusterDirectory).toBeDefined();
-    expect(existsSync(clusterDirectory!)).toBe(true);
-    // The leaked directory is this harness's own; remove it so the run is clean.
-    rmSync(clusterDirectory!, { recursive: true, force: true });
+      }
+    }
     expect(clusterDirectories()).toEqual(before);
   });
 
@@ -430,6 +448,74 @@ test.describe("GYM-90 disposable cluster state", () => {
       expect(failure).toBeInstanceOf(Error);
       expect((failure as Error).message).toContain(directory);
       expect(existsSync(directory)).toBe(true);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("an inaccessible data directory is unknown, and the directory is preserved", () => {
+    const directory = mkdtempSync(join(tmpdir(), 'gymtrack-gym90-state-'));
+    const dataDirectory = join(directory, 'data');
+    mkdirSafe(dataDirectory);
+    try {
+      const failure = (() => {
+        try {
+          stopDisposableCluster(directory, fakePgCtl([{ kind: 'exited', status: 4 }]));
+          return undefined;
+        } catch (thrown) {
+          return thrown;
+        }
+      })();
+      expect(failure).toBeInstanceOf(Error);
+      // The path and the cause are reported.
+      expect((failure as Error).message).toContain(directory);
+      expect((failure as Error).message).toContain('exit status 4');
+      // The directory is kept: an inaccessible data directory is not a
+      // confirmed shutdown.
+      expect(existsSync(directory)).toBe(true);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("a shutdown that the final inspection cannot confirm preserves the directory", () => {
+    const directory = mkdtempSync(join(tmpdir(), 'gymtrack-gym90-state-'));
+    const dataDirectory = join(directory, 'data');
+    mkdirSafe(dataDirectory);
+    try {
+      // status -> running, stop -> ok, status -> inaccessible data directory.
+      const failure = (() => {
+        try {
+          stopDisposableCluster(
+            directory,
+            fakePgCtl([
+              { kind: 'exited', status: 0 },
+              { kind: 'exited', status: 0 },
+              { kind: 'exited', status: 4 },
+            ]),
+          );
+          return undefined;
+        } catch (thrown) {
+          return thrown;
+        }
+      })();
+      expect(failure).toBeInstanceOf(Error);
+      expect((failure as Error).message).toContain(directory);
+      expect(existsSync(directory)).toBe(true);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("a confirmed not-running status still permits the directory to be removed", () => {
+    const directory = mkdtempSync(join(tmpdir(), 'gymtrack-gym90-state-'));
+    const dataDirectory = join(directory, 'data');
+    mkdirSafe(dataDirectory);
+    try {
+      // status -> not running: nothing is running, so nothing is stopped and
+      // the directory is released.
+      stopDisposableCluster(directory, fakePgCtl([{ kind: 'exited', status: 3 }]));
+      expect(existsSync(directory)).toBe(false);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
