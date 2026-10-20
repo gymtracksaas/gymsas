@@ -60,4 +60,32 @@ describe('implemented actions registry', () => {
     expect(keys).toContain('memberships.create');
     expect(keys).toContain('memberships.update');
   });
+
+  it('is the agreed superset of the GYM-82 staff-role copy', () => {
+    // The owner-role work (GYM-82) carries its own version of this registry
+    // without the membership keys. GYM-92's migration lands first in the
+    // integration order, so this copy is the superset: on integration the
+    // GYM-82 copy is deleted in favour of this one. The invariant that keeps
+    // that integration safe is that nothing the GYM-82 copy holds is lost
+    // here.
+    const gym82Copy = [
+      'members.create',
+      'members.read',
+      'members.update',
+      'plans.read',
+    ] as const satisfies readonly PermissionKey[];
+    for (const key of gym82Copy) {
+      expect(implementedActions).toContain(key);
+    }
+    expect(new Set(implementedActions)).toEqual(
+      new Set<PermissionKey>([
+        ...gym82Copy,
+        'memberships.create',
+        'memberships.read',
+        'memberships.update',
+      ]),
+    );
+    // A strict superset: the three Membership bindings are the only addition.
+    expect(implementedActions.length).toBe(gym82Copy.length + 3);
+  });
 });
