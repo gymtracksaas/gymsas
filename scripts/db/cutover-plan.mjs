@@ -68,16 +68,22 @@ export function buildMigrationPlan({ manifest, appliedHistory, throughVersion })
   if (boundaryIndex < 0) {
     throw new Error(`Unknown migration boundary: ${throughVersion}.`);
   }
-  if (boundaryIndex < applied.length) {
+  // The boundary may not be behind the applied head: those versions are
+  // already installed and cannot be installed again. A boundary that *is* the
+  // applied head is allowed: it re-verifies the boundary and writes a fresh
+  // receipt without running any migration again.
+  const appliedHead = applied.at(-1);
+  if (appliedHead !== undefined && boundaryIndex < versions.indexOf(appliedHead)) {
     throw new Error('The migration boundary is behind the applied migration history.');
   }
 
   const selected = registered.slice(0, boundaryIndex + 1);
+  const appliedCount = Math.min(applied.length, selected.length);
   return {
     boundary: throughVersion,
     selected,
-    alreadyApplied: selected.slice(0, applied.length),
-    pending: selected.slice(applied.length),
+    alreadyApplied: selected.slice(0, appliedCount),
+    pending: selected.slice(appliedCount),
     checksums: Object.fromEntries(selected.map((entry) => [entry.name, entry.checksum])),
   };
 }

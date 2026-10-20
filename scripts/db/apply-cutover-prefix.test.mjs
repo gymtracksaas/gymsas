@@ -16,10 +16,11 @@ import {
  * The staged cutover procedure (GYM-77).
  *
  * The procedure installs exactly a validated registered prefix and stops at the
- * boundary. These tests use a temporary repository and fake database, so they
+ * boundary. These tests use a temporary repository and a fake database, so they
  * prove the procedure's decisions — which migrations are installed, what is
  * refused before a write, and what a receipt may claim — without a hosted
- * database.
+ * database. The real PostgreSQL behaviour is proved by
+ * `cutover-apply.test.mjs`.
  */
 
 const files = {
@@ -38,7 +39,7 @@ before(() => {
   mkdirSync(join(repo, dirname(manifestPath)), { recursive: true });
   const manifest = {};
   for (const [name, text] of Object.entries(files)) {
-    writeFileSync(join(repo, manifestPath.replace('manifest.json', ''), name), text);
+    writeFileSync(join(repo, 'supabase/migrations', name), text);
     manifest[name] = createHash('sha256').update(text).digest('hex');
   }
   writeFileSync(join(repo, manifestPath), JSON.stringify(manifest, null, 2) + '\n');
@@ -65,13 +66,17 @@ function verifyFixtureMigrations() {
   }
 }
 
-function fixtureClient() {
+function fixtureConnection() {
   const statements = [];
-  return {
-    statements,
-    unsafe: async (text) => { statements.push(text); return []; },
-    end: async () => undefined,
+  const connection = async (strings) => {
+    statements.push(strings[0]);
+    return [];
   };
+  connection.unsafe = async (text) => {
+    statements.push(text);
+    return [];
+  };
+  return { connection, statements };
 }
 
 /**
@@ -81,19 +86,23 @@ async function attempt({
   throughVersion = '20261019170000',
   appliedHistory = ['20261019130000', '20261019140000'],
   failVerification = false,
+  failRecording = false,
   verifyMigrations = verifyFixtureMigrations,
   moveCandidate = false,
 } = {}) {
   const applied = [];
   const recorded = [];
   const verified = [];
-  const sql = fixtureClient();
+  const { connection, statements } = fixtureConnection();
   let candidateReads = 0;
   await applyCutoverPrefix({
     environment: 'dev',
     throughVersion,
     cwd: repo,
-    openSql: () => sql,
+    openSql: () => ({
+      end: async () => undefined,
+      reserve: async () => connection,
+    }),
     readCandidate: () => {
       candidateReads += 1;
       const sha = String(runTrustedProcess('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' })).trim();
@@ -104,16 +113,20 @@ async function attempt({
       };
     },
     verifyMigrations,
-    lock: async (_sql, work) => work(),
+    lock: async (_sql, work) => work(connection),
     readHistory: async () => [...appliedHistory],
-    applyMigration: async (_sql, { migration }) => { applied.push(migration.version); },
-    recordVersion: async (_sql, { migration }) => { recorded.push(migration.version); },
+    applyMigration: async (_connection, { migration }) => { applied.push(migration.version); },
+    recordVersion: async (_connection, { migration }) => {
+      if (failRecording) throw new Error('the history row could not be written');
+      recorded.push(migration.version);
+    },
+    verifyPreconditions: async () => undefined,
     verifyBoundary: async ({ boundary }) => {
       verified.push(boundary);
       if (failVerification) throw new Error('Boundary verification failed.');
     },
   });
-  return { applied, recorded, verified, statements: sql.statements };
+  return { applied, recorded, verified, statements };
 }
 
 test('the first stage stops at its boundary and never installs the correcting migration', async () => {
@@ -197,6 +210,14 @@ test('a failed verification cannot leave a success receipt behind', async () => 
   await assert.rejects(
     attempt({ failVerification: true }),
     /Boundary verification failed/,
+  );
+  assert.equal(existsSync(receiptPath), false);
+});
+
+test('a history row that cannot be written is reported as the ambiguous state it is', async () => {
+  await assert.rejects(
+    attempt({ failRecording: true }),
+    /committed but its history row is missing/,
   );
   assert.equal(existsSync(receiptPath), false);
 });

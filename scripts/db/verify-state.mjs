@@ -26,11 +26,32 @@ export function verifyCreatorPrerequisites(state, contract) {
   assert.equal(state.migrationCreator.currentUser, contract.name, 'Unexpected migration current_user');
   assert.equal(state.migrationCreator.sessionUser, contract.name, 'Unexpected migration session_user');
   assert.equal(state.migrationCreator.rolname, contract.name);
-  assert.equal(state.migrationCreator.rolsuper, false, 'Migration creator must not be superuser');
+  // The DEV creator is a role administrator, never a superuser. A disposable
+  // cluster whose bootstrap role is a superuser declares that in its contract.
+  assert.equal(
+    state.migrationCreator.rolsuper,
+    contract.superuser === true,
+    'Migration creator superuser attribute does not match the reviewed contract',
+  );
   assert.equal(state.migrationCreator.rolcreaterole, true, 'Migration creator requires CREATEROLE');
   assert.equal(state.migrationCreator.serverMajor, contract.serverMajor, 'Unsupported PostgreSQL version');
   assert.ok(state.migrationCreator.serverMajor >= 16, 'PostgreSQL 16+ is required for this creator contract');
   assert.equal(typeof contract.grantor, 'string');
+}
+
+/**
+ * Whether the live private schema is the reviewed schema of a catalog.
+ *
+ * The comparison is on the private schema, because that is where the staged
+ * cutover changes things. The application schema does not change between two
+ * registered versions, so it cannot tell two candidates apart.
+ */
+export function adminCatalogMatches(expected, state) {
+  if (!expected?.adminCatalog) return false;
+  return (
+    JSON.stringify(normalizeAdminCatalog(state.adminCatalog)) ===
+    JSON.stringify(normalizeAdminCatalog(expected.adminCatalog))
+  );
 }
 const approved = JSON.parse(readFileSync(new URL('../../supabase/migrations/manifest.json', import.meta.url), 'utf8'));
 const versions = Object.keys(approved).map(name => name.slice(0, 14));

@@ -142,6 +142,13 @@ The exact commands, the deployment precondition between the two steps and the
 recovery behaviour are documented in
 [the migration runbook](database-migrations.md#staged-cutover-apply-gym-77).
 
+The staged procedure checks the live target before it writes anything: the
+creator identity and role attributes, the recorded migration history, and the
+live private schema against the reviewed catalog of the recorded history. A
+target whose schema is ahead of its history — a migration that committed
+while its history row was lost — is refused with the version named, and the
+migration is never run again.
+
 The API uses `DatabaseService.withAnonymousWrite`, which binds no identity and
 sets a 5 s statement timeout and 2 s lock timeout. It is deliberately separate
 from `withIdentity`/`withIdentityWrite`; no protected business query may use it.

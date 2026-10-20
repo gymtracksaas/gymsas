@@ -40,6 +40,45 @@ test('a second stage resumes from the actual applied boundary', () => {
   assert.equal(plan.alreadyApplied.length, 3);
 });
 
+test('a boundary earlier than the applied head is refused', () => {
+  assert.throws(
+    () => buildMigrationPlan({
+      manifest,
+      appliedHistory: ['20261019130000', '20261019140000', '20261019170000'],
+      throughVersion: '20261019140000',
+    }),
+    /behind the applied migration history/,
+  );
+  assert.throws(
+    () => buildMigrationPlan({
+      manifest,
+      appliedHistory: ['20261019130000', '20261019140000'],
+      throughVersion: '20261019130000',
+    }),
+    /behind the applied migration history/,
+  );
+  // The boundary that *is* the applied head is allowed: it re-verifies the
+  // boundary and installs nothing.
+  assert.doesNotThrow(() =>
+    buildMigrationPlan({
+      manifest,
+      appliedHistory: ['20261019130000'],
+      throughVersion: '20261019130000',
+    }),
+  );
+});
+
+test('a boundary equal to the applied head is allowed and installs nothing', () => {
+  const plan = buildMigrationPlan({
+    manifest,
+    appliedHistory: ['20261019130000', '20261019140000'],
+    throughVersion: '20261019140000',
+  });
+  assert.equal(plan.boundary, '20261019140000');
+  assert.deepEqual(plan.pending, []);
+  assert.equal(plan.alreadyApplied.length, 2);
+});
+
 test('an unknown boundary is refused', () => {
   assert.throws(
     () => buildMigrationPlan({ manifest, appliedHistory: [], throughVersion: '20261019999999' }),
@@ -67,17 +106,6 @@ test('a history gap is refused', () => {
       throughVersion: '20261019180000',
     }),
     /not registered/,
-  );
-});
-
-test('a boundary behind the applied history is refused', () => {
-  assert.throws(
-    () => buildMigrationPlan({
-      manifest,
-      appliedHistory: ['20261019130000', '20261019140000', '20261019170000'],
-      throughVersion: '20261019140000',
-    }),
-    /behind the applied migration history/,
   );
 });
 

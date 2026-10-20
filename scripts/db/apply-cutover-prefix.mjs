@@ -13,6 +13,7 @@ import {
   CUTOVER_LOCK_RELATION,
   CUTOVER_WRITER_LOCK_VERSIONS,
 } from './cutover-plan.mjs';
+import { splitMigrationStatements } from './sql-statements.mjs';
 
 /**
  * The staged cutover apply (GYM-77).
@@ -29,9 +30,18 @@ import {
  *      not protect the backfill, so the lock is taken in the same transaction
  *      that installs the migration.
  *
- * The registered SQL is executed verbatim. The executor only wraps it in a
- * transaction that holds the writer lock, and it records the applied version in
- * the migration history the same way the migration CLI does.
+ * The registered SQL is executed verbatim. The executor does not assume that
+ * its own transaction survives the registered file's `COMMIT`: a registered
+ * file that ends its transaction commits the schema, and the history row is
+ * recorded afterwards. That leaves one ambiguous state — the schema committed
+ * while the history row is missing — and the executor detects it before it
+ * writes anything, because a migration whose schema is already installed must
+ * never be run again.
+ *
+ * The migration history is written in the shape the pinned Supabase CLI reads
+ * and writes: `version`, `name` and the executed `statements`. The CLI's own
+ * read query is used to verify the row, so the recorded history is exactly
+ * what `supabase migration list` and `supabase migration repair` expect.
  */
 
 export const manifestPath = 'supabase/migrations/manifest.json';
@@ -40,6 +50,10 @@ const receiptSchemaVersion = 1;
 const lockTimeoutSeconds = 30;
 const statementTimeoutSeconds = 120;
 const utcIsoTimestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+/** The pinned CLI's own history read. */
+export const MIGRATION_HISTORY_SELECT =
+  'SELECT version, coalesce(name, \'\') as name, statements FROM supabase_migrations.schema_migrations';
 
 function readManifest(cwd) {
   return JSON.parse(readFileSync(resolvePath(cwd, manifestPath), 'utf8'));
@@ -78,9 +92,33 @@ function writeSuccessReceipt(receipt, path) {
 }
 
 /** The versions the target has already applied, in order. */
-export async function readAppliedHistory(sql) {
-  const rows = await sql`SELECT version FROM supabase_migrations.schema_migrations ORDER BY version`;
+export async function readAppliedHistory(connection) {
+  const rows = await connection`SELECT version FROM supabase_migrations.schema_migrations ORDER BY version`;
   return rows.map((row) => String(row.version));
+}
+
+/**
+ * Record an applied version the way the pinned Supabase CLI records it.
+ *
+ * The CLI stores the version, the migration name without its version prefix
+ * and the executed statements, and reads them back with
+ * `MIGRATION_HISTORY_SELECT`. The row is read back with that same query, so
+ * the recorded history is proven to be readable by the CLI.
+ */
+export async function recordAppliedVersion(connection, { migration, statements }) {
+  const name = migration.name.replace(/^\d{14}_/, '').replace(/\.sql$/, '');
+  await connection.unsafe(
+    'INSERT INTO supabase_migrations.schema_migrations(version, name, statements) VALUES ($1, $2, $3::text[])',
+    [migration.version, name, statements],
+  );
+  const rows = await connection.unsafe(`${MIGRATION_HISTORY_SELECT} WHERE version = $1`, [
+    migration.version,
+  ]);
+  const row = rows[0];
+  if (!row || String(row.version) !== migration.version || String(row.name) !== name) {
+    throw new Error('The recorded migration history is not readable in the expected shape.');
+  }
+  return row;
 }
 
 /**
@@ -90,48 +128,26 @@ export async function readAppliedHistory(sql) {
  * holds the writer lock, so the migration's own backfill and its policy change
  * happen while no legacy writer can commit an applicant row. The registered
  * bytes on disk are never rewritten.
+ *
+ * A registered file that ends its own transaction commits the schema, so the
+ * executor does not assume its transaction is still open afterwards: the
+ * history row is recorded in a statement of its own, and a failure there is
+ * reported as the ambiguous state it is.
  */
-export async function applyMigrationFile(sql, { migration, text }) {
-  await sql.unsafe('BEGIN');
+export async function applyMigrationFile(connection, { migration, text }) {
+  await connection.unsafe('BEGIN');
   try {
-    await sql.unsafe(`SET LOCAL lock_timeout = '${lockTimeoutSeconds}s'`);
-    await sql.unsafe(`SET LOCAL statement_timeout = '${statementTimeoutSeconds}s'`);
-    await sql.unsafe(`LOCK TABLE ${CUTOVER_LOCK_RELATION} IN ACCESS EXCLUSIVE MODE`);
-    await sql.unsafe(text);
+    await connection.unsafe(`SET LOCAL lock_timeout = '${lockTimeoutSeconds}s'`);
+    await connection.unsafe(`SET LOCAL statement_timeout = '${statementTimeoutSeconds}s'`);
+    await connection.unsafe(`LOCK TABLE ${CUTOVER_LOCK_RELATION} IN ACCESS EXCLUSIVE MODE`);
+    await connection.unsafe(text);
   } catch (error) {
-    // The failed statement aborted the transaction; ending it releases the lock.
-    await sql.unsafe('COMMIT').catch(() => undefined);
+    // The failed statement aborted the transaction: roll it back so the lock is
+    // released and nothing is half applied.
+    await connection.unsafe('ROLLBACK').catch(() => undefined);
     throw error;
   }
-  // The registered file ends its own transaction, so the lock is already
-  // released here. The extra COMMIT is harmless when it is not needed.
-  await sql.unsafe('COMMIT').catch(() => undefined);
   return migration.version;
-}
-
-/** Record an applied version the way the migration CLI records it. */
-export async function recordAppliedVersion(sql, { migration, text }) {
-  const columns = await sql`SELECT column_name FROM information_schema.columns
-    WHERE table_schema = 'supabase_migrations' AND table_name = 'schema_migrations'`;
-  const names = columns.map((row) => String(row.column_name));
-  if (!names.includes('version')) {
-    throw new Error('The migration history table does not record versions.');
-  }
-  const selected = ['version'];
-  const values = [migration.version];
-  if (names.includes('name')) {
-    selected.push('name');
-    values.push(migration.name);
-  }
-  if (names.includes('statements')) {
-    selected.push('statements');
-    values.push(text);
-  }
-  const placeholders = selected.map((_, index) => `$${index + 1}`).join(', ');
-  await sql.unsafe(
-    `INSERT INTO supabase_migrations.schema_migrations (${selected.join(', ')}) VALUES (${placeholders})`,
-    values,
-  );
 }
 
 /**
@@ -151,10 +167,110 @@ export function assertNoWriterLockedMigrationPending({ pendingVersions }) {
 }
 
 /**
+ * The live checks that run before the first migration statement.
+ *
+ * The URL and the manifest are not enough: the target's own creator identity,
+ * its recorded history and its live schema are checked against the reviewed
+ * expectations, so a target that drifted, was installed by the wrong role or
+ * carries a history this branch does not know about is refused before
+ * anything is written.
+ */
+export async function verifyLivePreconditions({ connection, plan, appliedHistory, creatorContract = 'dev' }) {
+  const { inspectCatalog, verifyCreatorPrerequisites, adminCatalogMatches, loadCatalog } =
+    await import('./verify-state.mjs');
+  const state = await inspectCatalog(connection, creatorContract);
+  verifyCreatorPrerequisites(state, creatorContract);
+
+  const appliedHead = appliedHistory.at(-1);
+  if (appliedHead !== undefined) {
+    const expected = loadCatalog(appliedHead);
+    if (!adminCatalogMatches(expected, state)) {
+      // Is the live schema the schema of the next pending version? Then the
+      // migration committed and its history row was lost. It must never be
+      // run again.
+      const ahead = plan.pending[0];
+      if (ahead && adminCatalogMatches(loadCatalog(ahead.version), state)) {
+        throw new Error(
+          `The schema of ${ahead.version} is committed but its history row is missing. `
+          + 'Do not run the migration again. Inspect the live schema, then record the applied '
+          + `version with the pinned CLI (node scripts/db/run-cli.mjs migration repair ${ahead.version} --status applied) `
+          + 'and re-run the staged procedure to write the receipt.',
+        );
+      }
+      throw new Error(
+        'The live schema does not match the recorded migration history. No migration was applied.',
+      );
+    }
+  }
+  return state;
+}
+
+/**
+ * The boundary proof of a staged apply.
+ *
+ * It checks that the target really carries the planned prefix, that every
+ * applicant row has its technical receipt — the invariant the correcting
+ * migration depends on — and that the live schema matches the boundary's
+ * reviewed catalog.
+ */
+export async function verifyCutoverBoundary({ boundary, connection, environment, creatorContract = 'dev', verifyCatalog = verifyCatalogAtBoundary }) {
+  const history = await readAppliedHistory(connection);
+  if (history.at(-1) !== boundary) {
+    throw new Error('The applied migration history does not end at the planned boundary.');
+  }
+  const [missing] = await connection`SELECT count(*)::int AS missing FROM private.demo_requests d
+    WHERE NOT EXISTS (
+      SELECT 1 FROM private.demo_request_receipts r
+      WHERE r.idempotency_key_hash = d.idempotency_key_hash
+    )`;
+  if (Number(missing?.missing ?? 0) !== 0) {
+    throw new Error('An applicant row has no technical receipt; the cutover is incomplete.');
+  }
+  const [mismatched] = await connection`SELECT count(*)::int AS mismatched FROM private.demo_requests d
+    JOIN private.demo_request_receipts r ON r.idempotency_key_hash = d.idempotency_key_hash
+    WHERE r.request_fingerprint <> d.request_fingerprint`;
+  if (Number(mismatched?.mismatched ?? 0) !== 0) {
+    throw new Error('A technical receipt does not match its applicant row; the cutover is incomplete.');
+  }
+  await verifyCatalog({ boundary, connection, environment, creatorContract });
+  return { environment, boundary, history };
+}
+
+/**
+ * The catalog proof of a staged apply.
+ *
+ * The live schema has to match the reviewed catalog of the boundary the apply
+ * stopped at, not the catalog of the newest registered migration. The check
+ * runs on the same reserved connection that holds the advisory lock, in an
+ * explicit read-only transaction that is rolled back when it fails.
+ */
+export async function verifyCatalogAtBoundary({ boundary, connection, environment, creatorContract = 'dev' }) {
+  const { inspectCatalog, verifySnapshot, registeredMigrationVersions } =
+    await import('./verify-state.mjs');
+  const registered = registeredMigrationVersions();
+  const boundaryIndex = registered.indexOf(boundary);
+  if (boundaryIndex < 0) {
+    throw new Error(`Unknown migration boundary: ${boundary}.`);
+  }
+  const expectedVersions = registered.slice(0, boundaryIndex + 1);
+  await connection.unsafe('BEGIN TRANSACTION READ ONLY');
+  try {
+    const state = await inspectCatalog(connection, creatorContract);
+    verifySnapshot('after', state, creatorContract, expectedVersions);
+    await connection.unsafe('COMMIT');
+  } catch (error) {
+    await connection.unsafe('ROLLBACK').catch(() => undefined);
+    throw error;
+  }
+  return { environment, boundary };
+}
+
+/**
  * Install a validated registered prefix and stop at the boundary.
  *
  * The order is the point: the manifest and the candidate are verified before
- * the first write, the plan is computed from the *actual* applied history, and
+ * the first write, the live target is checked against the reviewed
+ * expectations, the plan is computed from the *actual* applied history, and
  * the receipt is written only after the boundary verified. A failed
  * verification therefore cannot leave a success receipt behind.
  */
@@ -171,7 +287,9 @@ export async function applyCutoverPrefix({
   readHistory = readAppliedHistory,
   applyMigration = applyMigrationFile,
   recordVersion = recordAppliedVersion,
+  verifyPreconditions = verifyLivePreconditions,
   verifyBoundary = verifyCutoverBoundary,
+  creatorContract = 'dev',
 }) {
   const receiptPath = resolvePath(cwd, receipt);
   // Stale success evidence is destroyed before the attempt, so a later failure
@@ -183,21 +301,40 @@ export async function applyCutoverPrefix({
   const manifest = readManifest(cwd);
   const sql = openSql();
   try {
-    // The same session holds the advisory lock throughout the application.
+    // The same session holds the lock throughout the application and the
+    // verification, and the work runs on that reserved connection.
     await lock(sql, async (connection) => {
       const history = await readHistory(connection);
       const plan = buildMigrationPlan({ manifest, appliedHistory: history, throughVersion });
       // The reviewed candidate must not have moved since it was captured.
       assertCandidateUnchanged(candidate, readCandidate({ cwd }));
+      // The live target has to match the reviewed expectations before the first
+      // migration statement runs.
+      await verifyPreconditions({ connection, plan, appliedHistory: history, creatorContract });
+
       for (const migration of plan.pending) {
         const text = readFileSync(
           resolvePath(cwd, 'supabase/migrations', migration.name),
           'utf8',
         );
+        const statements = splitMigrationStatements(text);
         await applyMigration(connection, { migration, text });
-        await recordVersion(connection, { migration, text });
+        try {
+          await recordVersion(connection, { migration, statements });
+        } catch (error) {
+          // The registered file committed the schema, so the history row is the
+          // only thing missing. The migration must not be run again: the
+          // operator has to record the applied version and re-verify.
+          throw new Error(
+            `The schema of ${migration.version} is committed but its history row is missing `
+            + `(${error?.message ?? error}). Do not run the migration again. Inspect the live schema, `
+            + `then record the applied version with the pinned CLI (node scripts/db/run-cli.mjs `
+            + `migration repair ${migration.version} --status applied) and re-run the staged procedure.`,
+          );
+        }
       }
-      await verifyBoundary({ boundary: plan.boundary, sql: connection, environment });
+
+      await verifyBoundary({ boundary: plan.boundary, connection, environment, creatorContract });
       writeSuccessReceipt(
         buildCutoverReceipt({
           environment,
@@ -213,60 +350,6 @@ export async function applyCutoverPrefix({
   } finally {
     await sql.end({ timeout: 5 });
   }
-}
-
-/**
- * The boundary proof of a staged apply.
- *
- * It checks that the target really carries the planned prefix, that every
- * applicant row has its technical receipt — the invariant the correcting
- * migration depends on — and that the live schema matches the boundary's
- * reviewed catalog.
- */
-export async function verifyCutoverBoundary({ boundary, sql, environment, verifyCatalog = verifyCatalogAtBoundary }) {
-  const history = await readAppliedHistory(sql);
-  if (history.at(-1) !== boundary) {
-    throw new Error('The applied migration history does not end at the planned boundary.');
-  }
-  const [missing] = await sql`SELECT count(*)::int AS missing FROM private.demo_requests d
-    WHERE NOT EXISTS (
-      SELECT 1 FROM private.demo_request_receipts r
-      WHERE r.idempotency_key_hash = d.idempotency_key_hash
-    )`;
-  if (Number(missing?.missing ?? 0) !== 0) {
-    throw new Error('An applicant row has no technical receipt; the cutover is incomplete.');
-  }
-  const [mismatched] = await sql`SELECT count(*)::int AS mismatched FROM private.demo_requests d
-    JOIN private.demo_request_receipts r ON r.idempotency_key_hash = d.idempotency_key_hash
-    WHERE r.request_fingerprint <> d.request_fingerprint`;
-  if (Number(mismatched?.mismatched ?? 0) !== 0) {
-    throw new Error('A technical receipt does not match its applicant row; the cutover is incomplete.');
-  }
-  await verifyCatalog({ boundary, sql, environment });
-  return { environment, boundary, history };
-}
-
-/**
- * The catalog proof of a staged apply.
- *
- * The live schema has to match the reviewed catalog of the boundary the apply
- * stopped at, not the catalog of the newest registered migration.
- */
-export async function verifyCatalogAtBoundary({ boundary, sql, environment }) {
-  const { inspectCatalog, verifySnapshot, registeredMigrationVersions } = await import('./verify-state.mjs');
-  const history = await readAppliedHistory(sql);
-  const registered = registeredMigrationVersions();
-  const boundaryIndex = registered.indexOf(boundary);
-  if (boundaryIndex < 0) {
-    throw new Error(`Unknown migration boundary: ${boundary}.`);
-  }
-  // The live schema has to match the reviewed catalog of the boundary the
-  // apply stopped at, and the applied history has to be exactly the registered
-  // prefix up to that boundary.
-  const expectedVersions = registered.slice(0, boundaryIndex + 1);
-  const state = await sql.begin('read only', (tx) => inspectCatalog(tx, 'dev'));
-  verifySnapshot('after', state, 'dev', expectedVersions);
-  return { environment, boundary, history };
 }
 
 async function main() {

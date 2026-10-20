@@ -1,8 +1,10 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+
+import { createAcceptanceStack } from './acceptance-stack.mjs';
 
 /**
  * The local acceptance stack for the Platform Admin application review journey
@@ -20,7 +22,8 @@ import { tmpdir } from 'node:os';
  *
  * Nothing here reaches a hosted service: the cluster is loopback only, the
  * Auth provider is in-process, and every identity and application is owned by
- * the run.
+ * the run. Every acquired resource is recorded with the stack helper, so a
+ * failure during startup still releases what was already created.
  */
 
 const repo = new URL('../../', import.meta.url).pathname;
@@ -74,38 +77,28 @@ async function waitForHttp(url, timeoutMs = 60000) {
   throw new Error(`Timed out waiting for ${url}.`);
 }
 
-const cluster = mkdtempSync(join(tmpdir(), 'gymtrack-admin-journey-'));
-const apiPidFile = join(cluster, 'api.pid');
-const port = await freePort();
-const started = [];
-let provider;
-
-function cleanup() {
-  for (const child of started) {
-    if (child.exitCode === null) child.kill('SIGTERM');
-  }
-  try {
-    execFileSync(join(pgBin, 'pg_ctl'), ['-D', join(cluster, 'data'), '-m', 'immediate', 'stop'], {
-      stdio: 'ignore',
-    });
-  } catch {
-    // The cluster may already be stopped.
-  }
-  rmSync(cluster, { recursive: true, force: true });
-}
+const stack = createAcceptanceStack();
+const clusterDirectory = mkdtempSync(join(tmpdir(), 'gymtrack-admin-journey-'));
+const apiPidFile = join(clusterDirectory, 'api.pid');
+const databasePort = await freePort();
 
 try {
   // 1. The disposable database with the registered migrations.
   run(join(pgBin, 'initdb'), [
-    '-D', join(cluster, 'data'), '-U', 'postgres', '-A', 'trust', '--no-locale', '-E', 'UTF8',
+    '-D', join(clusterDirectory, 'data'), '-U', 'postgres', '-A', 'trust', '--no-locale', '-E', 'UTF8',
   ]);
   run(join(pgBin, 'pg_ctl'), [
-    '-D', join(cluster, 'data'), '-l', join(cluster, 'server.log'),
-    '-o', `-h 127.0.0.1 -p ${port} -k ${cluster}`, '-w', 'start',
+    '-D', join(clusterDirectory, 'data'), '-l', join(clusterDirectory, 'server.log'),
+    '-o', `-h 127.0.0.1 -p ${databasePort} -k ${clusterDirectory}`, '-w', 'start',
   ]);
+  stack.trackCluster({
+    pgBin,
+    dataDir: join(clusterDirectory, 'data'),
+    directory: clusterDirectory,
+  });
 
   const admin = postgres({
-    host: '127.0.0.1', port, database: 'postgres', user: 'postgres', max: 1, onnotice: () => {},
+    host: '127.0.0.1', port: databasePort, database: 'postgres', user: 'postgres', max: 1, onnotice: () => {},
   });
   await admin.unsafe(
     `CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
@@ -128,8 +121,10 @@ try {
   await admin.end({ timeout: 5 });
 
   // 2. The local Auth provider.
-  provider = await startLocalAuthProvider(
-    identities.map(({ subject, email }) => ({ subject, email })),
+  stack.trackProvider(
+    await startLocalAuthProvider(
+      identities.map(({ subject, email }) => ({ subject, email })),
+    ),
   );
 
   const env = {
@@ -140,7 +135,7 @@ try {
     E2E_WEB_BASE_URL: `http://127.0.0.1:${webPort}`,
     E2E_API_BASE_URL: `http://127.0.0.1:${apiPort}`,
     E2E_TIMEOUT_MS: '60000',
-    E2E_SUPABASE_URL: provider.url,
+    E2E_SUPABASE_URL: stack.owned().provider.url,
     E2E_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_local_acceptance',
     E2E_ADMIN_EMAIL: identities[0].email,
     E2E_ADMIN_PASSWORD: password,
@@ -148,13 +143,13 @@ try {
     E2E_SECOND_ADMIN_EMAIL: identities[1].email,
     E2E_NON_ADMIN_EMAIL: identities[2].email,
     E2E_API_PID_FILE: apiPidFile,
-    NEXT_PUBLIC_SUPABASE_URL: provider.url,
+    NEXT_PUBLIC_SUPABASE_URL: stack.owned().provider.url,
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_local_acceptance',
     NEXT_PUBLIC_API_URL: `http://127.0.0.1:${apiPort}`,
     GYMTRACK_API_PROTECTION_BYPASS_SECRET: 'local-acceptance-bypass',
-    SUPABASE_URL: provider.url,
+    SUPABASE_URL: stack.owned().provider.url,
     SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_local_acceptance',
-    DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${port}/postgres?max=1`,
+    DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${databasePort}/postgres?max=1`,
     DEMO_REQUEST_TRUSTED_PROXY_HOPS: '1',
     PORT: String(apiPort),
     CORS_ALLOWED_ORIGINS: `http://127.0.0.1:${webPort}`,
@@ -166,34 +161,38 @@ try {
   run('pnpm', ['build:web'], { cwd: repo, env, stdio: ['ignore', 'pipe', 'pipe'] });
 
   // 4. The API and the web application.
-  const api = spawn('node', ['apps/api/dist/main.js'], { cwd: repo, env, stdio: 'inherit' });
-  started.push(api);
+  const api = stack.trackChild(spawn('node', ['apps/api/dist/main.js'], { cwd: repo, env, stdio: 'inherit' }));
   writeFileSync(apiPidFile, String(api.pid ?? ''));
   await waitForHttp(`http://127.0.0.1:${apiPort}/health`);
 
-  const web = spawn(
-    'node',
-    ['apps/web/node_modules/next/dist/bin/next', 'start', 'apps/web', '--hostname', '127.0.0.1', '--port', String(webPort)],
-    { cwd: repo, env, stdio: 'inherit' },
+  stack.trackChild(
+    spawn(
+      'node',
+      ['apps/web/node_modules/next/dist/bin/next', 'start', 'apps/web', '--hostname', '127.0.0.1', '--port', String(webPort)],
+      { cwd: repo, env, stdio: 'inherit' },
+    ),
   );
-  started.push(web);
   await waitForHttp(`http://127.0.0.1:${webPort}/login`);
 
   // 5. The journey.
-  const child = spawn(
-    'pnpm',
-    [
-      'exec', 'playwright', 'test', 'tests/e2e/admin-applications.spec.ts',
-      '--project=chromium-desktop',
-      ...(process.env.E2E_JOURNEY_ARGS ? process.env.E2E_JOURNEY_ARGS.split(' ') : []),
-    ],
-    { cwd: repo, env, stdio: 'inherit' },
+  const journey = stack.trackChild(
+    spawn(
+      'pnpm',
+      [
+        'exec', 'playwright', 'test', 'tests/e2e/admin-applications.spec.ts',
+        '--project=chromium-desktop',
+        ...(process.env.E2E_JOURNEY_ARGS ? process.env.E2E_JOURNEY_ARGS.split(' ') : []),
+      ],
+      { cwd: repo, env, stdio: 'inherit' },
+    ),
   );
-  started.push(child);
   process.exitCode = await new Promise((resolve) => {
-    child.once('exit', (value) => resolve(value ?? 1));
+    journey.once('exit', (value) => resolve(value ?? 1));
   });
+} catch (error) {
+  // The stack helper keeps the original failure and attaches the cleanup
+  // failures to it.
+  await stack.teardown(error);
 } finally {
-  if (provider) await provider.close();
-  cleanup();
+  await stack.teardown();
 }

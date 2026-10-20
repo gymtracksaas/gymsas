@@ -61,49 +61,85 @@ boundary.
 
 ```
 pnpm db:apply:dev --through 20261019170000   # stage one: the expand step
-# deploy the repaired API, then:
+# deploy the repaired API and stop the deployed service, then:
 pnpm db:apply:dev --through 20261019180000   # stage two: the correcting step
 ```
 
 Both commands keep the interactive authorization of the plain apply: the
-operator types `APPLY DEV`, the target, the creator contract, the credential
-separation and the advisory lock are verified first, and the applied history
-is read from the target rather than assumed.
+operator types `APPLY DEV`, and the target, the creator contract, the
+credential separation and the advisory lock are verified first.
 
-What the staged procedure does, in order, and refuses before it writes:
+What the staged procedure does, in order:
 
 1. the registered migration bytes and their checksums are verified, and the
    reviewed candidate commit must not have moved;
-2. the plan is computed from the **actual** applied history: the boundary has
-   to be a registered version, the applied history has to be a prefix of the
-   registered history, and the boundary may not be behind the applied head;
-3. every pending migration of the selected prefix is installed, one
-   transaction per migration, with the registered file text executed verbatim;
-4. the applied version is recorded in `supabase_migrations.schema_migrations`
-   the way the migration CLI records it;
-5. the boundary is verified: the applied history ends at the boundary, every
+2. the **live** target is checked: its creator identity and role attributes,
+   its recorded migration history, and its live private schema against the
+   reviewed catalog of the recorded history. A target that drifted, was
+   installed by the wrong role or carries a history this branch does not know
+   about is refused **before the first migration statement**;
+3. the plan is computed from the actual applied history: the boundary has to
+   be a registered version, the applied history has to be a prefix of the
+   registered history, and the boundary may not be behind the applied head. A
+   boundary that *is* the applied head is allowed and installs nothing;
+4. every pending migration of the selected prefix is installed, one
+   transaction per migration, with the registered file text executed verbatim
+   and a writer-blocking lock on `private.demo_requests` held while it runs;
+5. the applied version is recorded in `supabase_migrations.schema_migrations`
+   in the shape the pinned Supabase CLI reads and writes — `version`, `name`
+   and the executed `statements` — and the row is read back with the CLI's own
+   query;
+6. the boundary is verified: the applied history ends at the boundary, every
    applicant row has its technical receipt, and the live schema matches the
-   boundary's reviewed catalog;
-6. only then is the secret-free receipt written. It names the commit, the
-   boundary, the applied versions and their checksums. A failed verification
-   leaves no success receipt: the previous receipt is destroyed before the
-   attempt.
+   boundary's reviewed catalog, in a read-only transaction on the same
+   connection that holds the lock;
+7. only then is the secret-free receipt written. It names the commit, the
+   boundary, the applied versions and their checksums.
 
-The staged procedure holds a writer-blocking lock on `private.demo_requests`
-while it installs a migration. That is what makes a migration's own backfill
-atomic with respect to the writers that are still running: a writer either
-committed before the lock — and is covered by the backfill — or is still
-blocked when the migration's policy change commits. The lock wait is bounded
-(30 s), so a stuck writer fails the step instead of hanging it.
+A failed verification leaves no success receipt: the previous receipt is
+destroyed before the attempt.
+
+### The writer lock
+
+The lock is what makes a migration's own backfill atomic with respect to the
+writers that are still running: a legacy writer either committed before the
+backfill snapshot — and is covered by it — or is still blocked when the
+migration's policy change commits. The lock wait is bounded (30 s), so a stuck
+writer fails the step instead of hanging it.
 
 `20261019180000_admin_application_review_isolation.sql` may only be installed
 by this procedure. The plain apply path refuses it, because a plain
 `db push` would install it without the writer lock.
 
-Recovery: a failed staged apply leaves the target at the last version that
-committed. Inspect the applied history and the live catalog, fix the cause,
-and run the same command again; the procedure re-reads the history and
-continues from it. A staged apply never rewrites an applied migration.
+### Recovery
+
+**A step that failed before the migration ran.** The target still carries the
+old history. Fix the cause and run the same command again; the procedure
+re-reads the history and continues from it.
+
+**A step that failed after the migration committed.** A registered file ends
+its own transaction, so the schema is committed before the history row is
+written. If the history row cannot be written, the run fails closed and says
+so: the migration is not replayed, because a migration is not required to be
+idempotent. The operator has to confirm that the live schema is the reviewed
+schema of that version and then record the applied version with the pinned
+CLI:
+
+```
+node scripts/db/run-cli.mjs migration repair 20261019180000 --status applied
+```
+
+The next run of the same boundary then finds the version applied, installs
+nothing and re-verifies the boundary.
+
+**A target whose live schema is ahead of its recorded history.** The staged
+procedure refuses it before it writes anything and names the version whose
+history row is missing. The same repair command records it.
+
+**A step that failed during the verification.** The migration is applied and
+recorded; only the receipt is missing. Re-running the same boundary verifies
+it again and writes a fresh receipt, without running the migration a second
+time.
 
 ## Shared DEV coordination
 - Git branches share one hosted DEV schema.
