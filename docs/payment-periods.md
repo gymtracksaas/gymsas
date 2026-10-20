@@ -71,6 +71,14 @@ creating coverage. Once a period exists, plan/date changes to that agreement are
 rejected; recorded status changes remain available. Renewal creates its own new
 agreement under GYM-68.
 
+An organization-defined custom role cannot observe a membership's coverage:
+`app.membership_periods` is readable only by legacy Owner and Manager staff, so
+an empty period read is not evidence that no coverage exists. Such a role is
+therefore refused any plan or date correction of an existing membership instead
+of being told whether coverage exists, and it may still change the recorded
+status. The database trigger that rejects a protected agreement change stays
+the last line of defence for every caller.
+
 ## Test the implemented slice
 
 Run `pnpm check:api`. With optional disposable PostgreSQL 17 binaries, set
