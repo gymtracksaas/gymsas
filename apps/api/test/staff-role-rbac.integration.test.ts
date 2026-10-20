@@ -41,6 +41,9 @@ import {
  *   - a Manager, a revoked membership, a Platform Admin without a gym Owner
  *     membership and a caller with no membership are denied, and a forged
  *     organization header grants nothing;
+ *   - a revoked Owner membership and a custom-role staff member are denied on
+ *     every route, and a Platform Admin who also holds a live gym Owner
+ *     membership is allowed by that membership, not by the platform label;
  *   - a role of another organization is neither listed nor readable;
  *   - the runtime cannot UPDATE or DELETE a role, cannot grant a permission
  *     to another organization's role, and the member SELECT policies, the
@@ -61,6 +64,9 @@ const jwtUsers: Record<string, string> = {
   noStaff: id(19),
   rifOwner: id(200),
   customStaff: id(202),
+  revokedOwner: id(205),
+  platformOwner: id(207),
+  customRoleStaff: id(210),
 };
 const verifyJwt = async (token: string) => {
   const userId = jwtUsers[token];
@@ -74,6 +80,16 @@ const rifOwnerMembership = id(201);
 const customStaffUser = id(202);
 const customStaffMembership = id(203);
 const customStaffAssignment = id(204);
+// The principal matrix (GYM-82): a revoked Owner, a Platform Admin who also
+// holds a live gym Owner membership, and a custom-role staff member.
+const revokedOwnerUser = id(205);
+const revokedOwnerMembership = id(206);
+const platformOwnerUser = id(207);
+const platformOwnerMembership = id(208);
+const platformOwnerOrganization = id(209);
+const customRoleStaffUser = id(210);
+const customRoleStaffMembership = id(211);
+const customRoleStaffRole = id(212);
 
 const forbiddenBody = {
   statusCode: 403,
@@ -154,6 +170,28 @@ beforeAll(async () => {
   await admin`INSERT INTO app.staff_memberships
     (id,organization_id,auth_user_id,role,revoked_at)
     VALUES (${rifOwnerMembership},${rif},${rifOwnerUser},'owner',NULL)`;
+
+  // Owned synthetic fixtures for the principal matrix: a revoked Owner
+  // membership, a Platform Admin who also holds a live gym Owner membership
+  // (in an organization of their own, because an organization has at most one
+  // active Owner), and a custom-role staff member.
+  await admin`INSERT INTO auth.users VALUES
+    (${revokedOwnerUser}), (${platformOwnerUser}), (${customRoleStaffUser})`;
+  await admin`INSERT INTO app.staff_memberships
+    (id,organization_id,auth_user_id,role,revoked_at)
+    VALUES (${revokedOwnerMembership},${atlas},${revokedOwnerUser},'owner','2020-01-01T00:00:00Z')`;
+  await admin`INSERT INTO app.organizations(id,name,slug,status)
+    VALUES (${platformOwnerOrganization},'Owner Platform','owner-platform-scope','active')`;
+  await admin`INSERT INTO private.platform_admins(auth_user_id)
+    VALUES (${platformOwnerUser})`;
+  await admin`INSERT INTO app.staff_memberships
+    (id,organization_id,auth_user_id,role,revoked_at)
+    VALUES (${platformOwnerMembership},${platformOwnerOrganization},${platformOwnerUser},'owner',NULL)`;
+  await admin`INSERT INTO app.staff_roles (id,organization_id,name,catalog_version)
+    VALUES (${customRoleStaffRole},${atlas},'Custom role staff fixture',1)`;
+  await admin`INSERT INTO app.staff_memberships
+    (id,organization_id,auth_user_id,role,custom_role_id,revoked_at)
+    VALUES (${customRoleStaffMembership},${atlas},${customRoleStaffUser},NULL,${customRoleStaffRole},NULL)`;
 
   const module = await Test.createTestingModule({
     controllers: [
@@ -294,6 +332,55 @@ describe('Owner role management through real restricted-role PostgreSQL (GYM-82)
       await api(token).get('/staff-roles/permissions').expect(403);
     }
     expect((await roleRows(atlas)).length).toBe(before.length);
+  });
+
+  it('denies a revoked Owner membership on every route', async () => {
+    // The membership row still says 'owner', but it is revoked. The live
+    // membership is the entitlement, so a revoked one grants nothing — and the
+    // denial happens before any lookup, so no role id is disclosed.
+    const before = await roleRows(atlas);
+    await api('revokedOwner').get('/staff-roles').expect(403).expect(forbiddenBody);
+    await api('revokedOwner').get('/staff-roles/permissions').expect(403).expect(forbiddenBody);
+    await api('revokedOwner').get(`/staff-roles/${id(999)}`).expect(403).expect(forbiddenBody);
+    await api('revokedOwner')
+      .post('/staff-roles', { name: 'Revoked owner role', permissions: [] })
+      .expect(403).expect(forbiddenBody);
+    expect((await roleRows(atlas)).length).toBe(before.length);
+  });
+
+  it('denies a custom-role staff member on every route', async () => {
+    // A custom role grants catalogue actions, never role administration: the
+    // role directory is structurally ungrantable.
+    const before = await roleRows(atlas);
+    await api('customRoleStaff').get('/staff-roles').expect(403).expect(forbiddenBody);
+    await api('customRoleStaff').get('/staff-roles/permissions').expect(403).expect(forbiddenBody);
+    await api('customRoleStaff').get(`/staff-roles/${id(999)}`).expect(403).expect(forbiddenBody);
+    await api('customRoleStaff')
+      .post('/staff-roles', { name: 'Custom role staff role', permissions: [] })
+      .expect(403).expect(forbiddenBody);
+    expect((await roleRows(atlas)).length).toBe(before.length);
+  });
+
+  it('allows a Platform Admin who holds a live gym Owner membership', async () => {
+    // Authorized by the membership, not by the platform-admin label: the
+    // platform capability alone grants nothing (see 'platformOnly' above),
+    // and the live Owner membership is what opens this organization.
+    const list = await api('platformOwner', platformOwnerOrganization)
+      .get('/staff-roles').expect(200);
+    expect(list.body.items).toEqual([]);
+    await api('platformOwner', platformOwnerOrganization)
+      .get('/staff-roles/permissions').expect(200);
+
+    const created = await api('platformOwner', platformOwnerOrganization)
+      .post('/staff-roles', { name: 'Platform owner role', permissions: ['members.read'] })
+      .expect(201);
+    expect(created.body.organizationId).toBe(platformOwnerOrganization);
+    expect(created.body.permissions).toEqual(['members.read']);
+
+    const detail = await api('platformOwner', platformOwnerOrganization)
+      .get(`/staff-roles/${created.body.id}`).expect(200);
+    expect(detail.body.id).toBe(created.body.id);
+    expect(detail.body.permissions).toEqual(['members.read']);
   });
 
   it('never treats the organization header as entitlement', async () => {
@@ -632,13 +719,19 @@ describe('existing behaviour the role slice must not break (GYM-82)', () => {
   it('keeps the protected Owner, the organizations and the staff rows intact', async () => {
     const owner = await admin`SELECT revoked_at FROM app.staff_memberships WHERE id = ${id(32)}`;
     expect(owner[0]?.revoked_at).toBeNull();
-    const organizations = await admin`SELECT id, status FROM app.organizations ORDER BY id`;
+    const organizations = await admin`SELECT id, status FROM app.organizations
+      WHERE id IN (${atlas}, ${rif}, ${suspendedOrg}, ${provisioningOrg}) ORDER BY id`;
     expect(organizations.map((row) => row.status)).toEqual([
       'active',
       'active',
       'suspended',
       'provisioning',
     ]);
+    // The organization this suite owns for the platform-admin matrix is active
+    // and stays that way.
+    const owned = await admin`SELECT status FROM app.organizations
+      WHERE id = ${platformOwnerOrganization}`;
+    expect(owned[0]?.status).toBe('active');
     const memberships =
       await admin`SELECT count(*)::int AS count FROM app.staff_memberships`;
     expect(memberships[0]?.count).toBeGreaterThan(0);
