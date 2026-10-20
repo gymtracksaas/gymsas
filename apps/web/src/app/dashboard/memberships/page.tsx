@@ -6,11 +6,11 @@ import type { MeContextOrganization } from "@/lib/api/me-context";
 import { MembershipFailure, MembershipShell } from "./_components/membership-state";
 import { MembershipList, MembershipPagination } from "./_components/membership-list";
 import { MemberFilter } from "./_components/member-filter";
-import { canCreateMembership, canDisplayMembershipSite, canFilterMembershipsByMember } from "./contracts";
+import { canCreateMembership, canDisplayMembershipSite, canFilterMembershipsByMember, canReadMemberships } from "./contracts";
 import { EFFECTIVE_MEMBERSHIP_STATUSES, membershipStatusLabel } from "./validity";
 import { membershipRelationsPageValidator } from "./relations";
 import { membershipFilters, MEMBERSHIP_PAGE_SIZE, workspaceHref, type SearchValues } from "./navigation";
-import { selectedOrganization } from "./workspace";
+import { selectedOrganization, membershipRefusalMessage } from "./workspace";
 
 export const dynamic = "force-dynamic";
 const PATH = "/dashboard/memberships";
@@ -33,8 +33,14 @@ export default async function MembershipsPage({ searchParams }: { searchParams: 
   const result = await request({
     path: `/memberships?${query}`, organizationId,
     validateResponse: membershipRelationsPageValidator(organizationId, { limit: MEMBERSHIP_PAGE_SIZE, ...filters }),
+    // The list is a Membership read: a role without the memberships.read grant
+    // is refused before the request leaves the browser, exactly as the API
+    // would refuse it.
+    authorizeOrganization: (organization) => canReadMemberships(organization),
   });
-  if (!result.ok) return <MembershipFailure failure={result.failure} />;
+  if (!result.ok) {
+    return <MembershipFailure failure={result.failure} message={await membershipRefusalMessage(result.failure, organizationId, "read")} />;
+  }
   const { organization, data } = result;
   if (organization.role !== "owner" && data.items.some((item) => !canDisplayMembershipSite(organization, item.siteId))) {
     return <MembershipFailure failure="contract-error" />;

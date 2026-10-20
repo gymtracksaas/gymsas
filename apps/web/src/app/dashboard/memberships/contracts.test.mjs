@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { canCreateMembership, canCreateMembershipAtSite, canDisplayMembershipSite, canFilterMembershipsByMember, canReadMemberships, canUpdateMembership, canUpdateMembershipAtSite, membershipMutationMatches, membershipPlanOptions, membershipRelationsMatch, validateMembership, validateMembershipPage, validatePlan, validMembershipDate } from "./contracts.ts";
+import { canChangeMembershipPlan, canCreateMembership, canCreateMembershipAtSite, canDisplayMembershipSite, canFilterMembershipsByMember, canReadMemberships, canUpdateMembership, canUpdateMembershipAtSite, membershipFailureMessage, membershipForbiddenMessage, membershipMutationMatches, membershipPlanOptions, membershipRelationsMatch, membershipUpdateBody, validateMembership, validateMembershipPage, validatePlan, validMembershipDate } from "./contracts.ts";
 import { membershipFilters, workspaceHref } from "./navigation.ts";
 
 const createAction = readFileSync(new URL("./actions.ts", import.meta.url), "utf8");
@@ -79,16 +79,90 @@ test("historical suspended Manager memberships remain visible while active scope
   assert.equal(canDisplayMembershipSite({ ...manager, status: "active" }, membership.siteId), false);
 });
 
-test("custom-role read-only context is enforced on the membership create and edit surfaces", () => {
-  // The list/detail links are gated by the split capabilities (asserted below);
-  // these pages are reachable by direct URL, so they must refuse too.
-  const create = readFileSync(new URL("./new/page.tsx", import.meta.url), "utf8");
-  const edit = readFileSync(new URL("./[membershipId]/edit/page.tsx", import.meta.url), "utf8");
-  const detail = readFileSync(new URL("./[membershipId]/page.tsx", import.meta.url), "utf8");
-  assert.match(create, /canCreateMembership\(contextOrganization\)/);
-  assert.match(create, /does not include membership creation/);
-  assert.match(edit, /!canUpdateMembershipAtSite\(membershipResult\.organization, membership\.siteId\)/);
-  assert.match(detail, /canUpdateMembershipAtSite\(membershipResult\.organization, membership\.siteId\)/);
+test("the create and edit surfaces are offered to a custom role only with the API's own grants", () => {
+  const site = { id: membership.siteId, name: "S", timezone: "Africa/Casablanca" };
+  const base = { id: ORG, name: "Gym", role: "custom", status: "active", sites: [site] };
+  // The API requires the action grant plus the memberships.read echo co-grant
+  // for every write, and the cross-resource reads a creation depends on.
+  const createOnly = { ...base, customRole: { id: "role-2", name: "Create-only", permissions: ["memberships.create"] } };
+  const creator = { ...base, customRole: { id: "role-4", name: "Creator", permissions: ["memberships.read", "memberships.create", "members.read", "plans.read"] } };
+  const updateOnly = { ...base, customRole: { id: "role-3", name: "Update-only", permissions: ["memberships.update"] } };
+  const editor = { ...base, customRole: { id: "role-5", name: "Editor", permissions: ["memberships.read", "memberships.update"] } };
+
+  // A write grant alone is refused by the API, so the web offers no form.
+  assert.equal(canCreateMembership(createOnly), false);
+  assert.equal(canUpdateMembership(updateOnly), false);
+  assert.equal(canCreateMembership(creator), true);
+  assert.equal(canCreateMembershipAtSite(creator, membership.siteId), true);
+  // The API requires exactly memberships.update and memberships.read for a
+  // PATCH: the web must not ask for more than that, or it would block a role
+  // the API accepts from the whole edit surface.
+  assert.equal(canUpdateMembership(editor), true);
+  assert.equal(canUpdateMembershipAtSite(editor, membership.siteId), true);
+  assert.equal(canUpdateMembershipAtSite(editor, "00000000-0000-4000-8000-000000000009"), false);
+});
+
+test("the plan of an existing membership is offered only where the API would accept a change", () => {
+  const site = { id: membership.siteId, name: "S", timezone: "Africa/Casablanca" };
+  const owner = { id: ORG, name: "Gym", role: "owner", status: "active", sites: [site] };
+  const manager = { ...owner, role: "manager" };
+  const editor = { ...owner, role: "custom", customRole: { id: "role-5", name: "Editor", permissions: ["memberships.read", "memberships.update", "plans.read"] } };
+  // A legacy role keeps the plan choice. A custom role never gets one, with or
+  // without plans.read: the API refuses a plan correction it cannot observe
+  // the billing coverage for.
+  assert.equal(canChangeMembershipPlan(owner), true);
+  assert.equal(canChangeMembershipPlan(manager), true);
+  assert.equal(canChangeMembershipPlan(editor), false);
+  // An inactive organization is read-only for everyone.
+  assert.equal(canChangeMembershipPlan({ ...owner, status: "suspended" }), false);
+});
+
+test("a form that submits the recorded plan and dates produces a status-only update", () => {
+  // The agreement guard compares the submitted agreement with the recorded
+  // one, so the unchanged plan and dates a locked form submits are not a
+  // change. The plan is omitted from the body, so the API is never asked for
+  // the plans.read co-grant it needs only for a plan-named request.
+  const body = membershipUpdateBody(membership, {
+    planId: membership.planId,
+    startDate: membership.startDate,
+    endDate: membership.endDate,
+    status: "suspended",
+  });
+  assert.deepEqual(body, { startDate: membership.startDate, endDate: membership.endDate, status: "suspended" });
+  assert.equal("planId" in body, false);
+  // A real plan change is carried, so the API applies its plan-read co-grant.
+  const changed = membershipUpdateBody(membership, {
+    planId: "00000000-0000-4000-8000-000000000006",
+    startDate: membership.startDate,
+    endDate: membership.endDate,
+    status: "suspended",
+  });
+  assert.equal(changed.planId, "00000000-0000-4000-8000-000000000006");
+});
+
+test("a refused membership operation is described by what the role actually holds", () => {
+  const site = { id: membership.siteId, name: "S", timezone: "Africa/Casablanca" };
+  const owner = { id: ORG, name: "Gym", role: "owner", status: "active", sites: [site] };
+  const editor = { ...owner, role: "custom", customRole: { id: "role-5", name: "Editor", permissions: ["memberships.read", "memberships.update"] } };
+  const reader = { ...owner, role: "custom", customRole: { id: "role-1", name: "Reader", permissions: ["memberships.read"] } };
+  const memberReader = { ...owner, role: "custom", customRole: { id: "role-7", name: "Member reader", permissions: ["members.read"] } };
+
+  // A legacy role keeps the historical wording.
+  assert.equal(membershipForbiddenMessage(owner, "update"), "You do not have access to this organization or site.");
+  // A role that holds the update grant is never told it has no access to the
+  // organization: it is told what the API refused.
+  const refused = membershipForbiddenMessage(editor, "update");
+  assert.notEqual(refused, "You do not have access to this organization or site.");
+  assert.match(refused, /recorded status only/);
+  // A role that holds the read grant but not the write grant is told what it
+  // cannot do, not that the whole organization is closed to it.
+  assert.equal(membershipForbiddenMessage(reader, "update"), "Your role cannot edit memberships in this organization.");
+  assert.equal(membershipForbiddenMessage(memberReader, "read"), "Your role cannot read memberships in this organization.");
+  // The failure message carries the same wording, and the context-free
+  // message keeps the historical one.
+  assert.equal(membershipFailureMessage("forbidden", { organization: editor, capability: "update" }), refused);
+  assert.equal(membershipFailureMessage("forbidden"), "You do not have access to this organization or site.");
+  assert.equal(membershipFailureMessage("not-found", { organization: editor, capability: "update" }), "This membership or a related record is unavailable in the selected organization.");
 });
 
 test("membership read, create and update are separate capabilities", () => {
@@ -150,22 +224,11 @@ test("a custom role is offered exactly the membership actions it is granted", ()
   // The member filter needs the member read.
   assert.equal(canFilterMembershipsByMember(readOnly), false);
   assert.equal(canFilterMembershipsByMember(creator), true);
-});
-
-test("the membership write surfaces use the split capabilities, not one write-only rule", () => {
-  const list = readFileSync(new URL("./page.tsx", import.meta.url), "utf8");
-  const detail = readFileSync(new URL("./[membershipId]/page.tsx", import.meta.url), "utf8");
-  const edit = readFileSync(new URL("./[membershipId]/edit/page.tsx", import.meta.url), "utf8");
-  const create = readFileSync(new URL("./new/page.tsx", import.meta.url), "utf8");
-  const prefilled = readFileSync(new URL("./prefilled-creation.ts", import.meta.url), "utf8");
-  assert.match(list, /canCreateMembership\(organization\)/);
-  assert.doesNotMatch(list, /organization\.role !== "custom"/);
-  assert.match(detail, /canUpdateMembershipAtSite/);
-  assert.match(edit, /canUpdateMembershipAtSite/);
-  assert.match(create, /canCreateMembership\(contextOrganization\)/);
-  assert.match(prefilled, /canCreateMembershipAtSite/);
-  assert.doesNotMatch(prefilled, /canManageMembershipSite/);
-  assert.doesNotMatch(createAction, /canManageMembershipSite/);
+  // The membership list is a Membership read: a role without that grant is
+  // refused the list, exactly as the API refuses it.
+  const memberReader = { ...base, customRole: { id: "role-7", name: "Member reader", permissions: ["members.read"] } };
+  assert.equal(canReadMemberships(memberReader), false);
+  assert.equal(canReadMemberships(readOnly), true);
 });
 
 test("membership detail rejects unrelated Member or Plan responses", () => {

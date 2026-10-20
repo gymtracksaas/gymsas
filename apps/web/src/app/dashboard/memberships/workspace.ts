@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getMeContext } from "@/lib/api/me-context";
 import type { CustomerFailure } from "@/lib/api/customer-api";
+import { membershipFailureMessage, type MembershipCapability } from "./contracts";
 
 export async function selectedOrganization(value: string | string[] | undefined, path: string): Promise<{ organizationId: string | string[] } | { failure: CustomerFailure }> {
   if (value !== undefined) return { organizationId: value };
@@ -14,4 +15,30 @@ export async function selectedOrganization(value: string | string[] | undefined,
   if (context.context.organizations.length > 1) redirect("/select-organization");
   const id = context.context.organizations[0].id;
   redirect(`${path}?organization=${encodeURIComponent(id)}`);
+}
+
+/**
+ * The user-visible message for a refused membership operation.
+ *
+ * The effective permission context decides the words: a caller that holds the
+ * grants the route requires is never told it has no access to the
+ * organization. The context is resolved on the failure path only, and an
+ * unreadable context falls back to the generic wording instead of inventing an
+ * authorization conclusion.
+ */
+export async function membershipRefusalMessage(
+  failure: CustomerFailure,
+  organizationId: string | string[] | undefined,
+  capability: MembershipCapability,
+): Promise<string> {
+  if (failure !== "forbidden" || typeof organizationId !== "string") {
+    return membershipFailureMessage(failure);
+  }
+  const context = await getMeContext();
+  if (!context.ok) return membershipFailureMessage(failure);
+  const organization = context.context.organizations.find(
+    (item) => item.id.toLowerCase() === organizationId.toLowerCase(),
+  );
+  if (!organization) return membershipFailureMessage(failure);
+  return membershipFailureMessage(failure, { organization, capability });
 }

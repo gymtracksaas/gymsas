@@ -3,10 +3,10 @@ import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { MembershipFailure, MembershipShell } from "../../_components/membership-state";
 import { MembershipForm } from "../../_components/membership-form";
 import { updateMembershipAction } from "../../actions";
-import { canUpdateMembershipAtSite, membershipPlanOptions, validatePlan, validatePlanPage, validUuid, type Page, type Plan } from "../../contracts";
+import { canChangeMembershipPlan, canUpdateMembershipAtSite, membershipPlanOptions, validatePlan, validatePlanPage, validUuid, type Page, type Plan } from "../../contracts";
 import { validateMembershipRead } from "../../validity";
 import { MembershipValidityView } from "../../_components/membership-validity";
-import { selectedOrganization } from "../../workspace";
+import { selectedOrganization, membershipRefusalMessage } from "../../workspace";
 import { searchText } from "../../navigation";
 
 export const dynamic = "force-dynamic";
@@ -24,7 +24,9 @@ export default async function EditMembershipPage({ params, searchParams }: { par
 
   const requestCustomerApi = createCustomerApiRequester();
   const membershipResult = await requestCustomerApi({ path: `/memberships/${membershipId}`, organizationId, validateResponse: validateMembershipRead });
-  if (!membershipResult.ok) return <MembershipFailure failure={membershipResult.failure} />;
+  if (!membershipResult.ok) {
+    return <MembershipFailure failure={membershipResult.failure} message={await membershipRefusalMessage(membershipResult.failure, organizationId, "update")} />;
+  }
   if (membershipResult.data.id.toLowerCase() !== membershipId.toLowerCase()) return <MembershipFailure failure="contract-error" />;
   const membership = membershipResult.data;
   // The write capability is checked before the dependent plan choices are
@@ -36,22 +38,37 @@ export default async function EditMembershipPage({ params, searchParams }: { par
   }
   const plansQuery = new URLSearchParams({ limit: String(LIMIT), offset: "0", isActive: "true" });
   if (planQ) plansQuery.set("q", planQ);
-  const plansResult = await requestCustomerApi<Page<Plan>>({ path: `/membership-plans?${plansQuery}`, organizationId: membershipResult.organizationId, validateResponse: (value) => validatePlanPage(value, { limit: LIMIT, offset: 0 }) });
-  if (!plansResult.ok) return <MembershipFailure failure={plansResult.failure} />;
-  let plans = plansResult.data.items;
-  if (!plans.some((plan) => plan.id.toLowerCase() === membership.planId.toLowerCase())) {
+  // The plan of an existing membership is fixed for a role that may not change
+  // it: the API refuses a plan correction for such a caller, so the form
+  // offers no plan choice and the page needs no plan list. The recorded plan is
+  // read for its label only, and a role that may not read plans simply has no
+  // label — it is never told it has no access to the organization.
+  const agreementLocked = !canChangeMembershipPlan(membershipResult.organization);
+  let plans: Plan[];
+  let morePlans = false;
+  if (agreementLocked) {
     const currentPlan = await requestCustomerApi({ path: `/membership-plans/${membership.planId}`, organizationId: membershipResult.organizationId, validateResponse: validatePlan });
-    if (!currentPlan.ok) return <MembershipFailure failure={currentPlan.failure} />;
-    if (currentPlan.data.id.toLowerCase() !== membership.planId.toLowerCase() || currentPlan.data.organizationId.toLowerCase() !== membershipResult.organizationId) return <MembershipFailure failure="contract-error" />;
-    plans = [currentPlan.data, ...plans];
+    if (currentPlan.ok) {
+      if (currentPlan.data.id.toLowerCase() !== membership.planId.toLowerCase() || currentPlan.data.organizationId.toLowerCase() !== membershipResult.organizationId) return <MembershipFailure failure="contract-error" />;
+      plans = [currentPlan.data];
+    } else {
+      if (currentPlan.failure !== "forbidden") return <MembershipFailure failure={currentPlan.failure} />;
+      plans = [];
+    }
+  } else {
+    const plansResult = await requestCustomerApi<Page<Plan>>({ path: `/membership-plans?${plansQuery}`, organizationId: membershipResult.organizationId, validateResponse: (value) => validatePlanPage(value, { limit: LIMIT, offset: 0 }) });
+    if (!plansResult.ok) return <MembershipFailure failure={plansResult.failure} />;
+    morePlans = plansResult.data.hasMore;
+    plans = plansResult.data.items;
+    if (!plans.some((plan) => plan.id.toLowerCase() === membership.planId.toLowerCase())) {
+      const currentPlan = await requestCustomerApi({ path: `/membership-plans/${membership.planId}`, organizationId: membershipResult.organizationId, validateResponse: validatePlan });
+      if (!currentPlan.ok) return <MembershipFailure failure={currentPlan.failure} />;
+      if (currentPlan.data.id.toLowerCase() !== membership.planId.toLowerCase() || currentPlan.data.organizationId.toLowerCase() !== membershipResult.organizationId) return <MembershipFailure failure="contract-error" />;
+      plans = [currentPlan.data, ...plans];
+    }
   }
   if (membership.organizationId.toLowerCase() !== membershipResult.organizationId || plans.some((plan) => plan.organizationId.toLowerCase() !== membershipResult.organizationId)) return <MembershipFailure failure="contract-error" />;
   plans = membershipPlanOptions(plans, membership.planId);
-  // A custom role may not correct an existing membership agreement: the API
-  // refuses a plan or date change for a role that cannot observe the
-  // membership's billing coverage. The form therefore offers the recorded
-  // status only.
-  const agreementLocked = membershipResult.organization.role === "custom";
   return <MembershipShell organizationId={membershipResult.organizationId} title="Edit membership">
     <MembershipValidityView membership={membership} />
     <p className="text-sm text-slate-300">Member, site, and organization are fixed. Dates remain exact calendar dates, and plan duration does not change them.</p>
@@ -59,12 +76,12 @@ export default async function EditMembershipPage({ params, searchParams }: { par
     <section className="rounded-2xl border border-slate-800 bg-slate-900 p-5 sm:p-7">
       <MembershipForm action={updateMembershipAction} organizationId={membershipResult.organizationId} membership={membership} agreementLocked={agreementLocked} plans={plans.map((plan) => ({ id: plan.id, name: plan.name, price: plan.price, currency: plan.currency, isActive: plan.isActive }))} />
     </section>
-    <form className="grid gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-4 sm:grid-cols-[1fr_auto]" method="GET">
+    {agreementLocked ? null : <form className="grid gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-4 sm:grid-cols-[1fr_auto]" method="GET">
       <input name="organization" type="hidden" value={membershipResult.organizationId} />
       <label className="text-sm text-slate-200" htmlFor="planQ">Find another plan<input className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-white" defaultValue={planQ} id="planQ" maxLength={100} name="planQ" /></label>
       <button className="rounded-lg bg-emerald-500 px-4 py-2.5 font-semibold text-slate-950" type="submit">Load plans</button>
-    </form>
-    {plansResult.data.hasMore ? <p className="text-sm text-slate-400">More than 100 plans match. Search to find additional plans.</p> : null}
+    </form>}
+    {morePlans ? <p className="text-sm text-slate-400">More than 100 plans match. Search to find additional plans.</p> : null}
     <Link className="text-sm text-emerald-300 underline" href={`/dashboard/memberships/${encodeURIComponent(membership.id)}?organization=${encodeURIComponent(membershipResult.organizationId)}`}>Cancel</Link>
   </MembershipShell>;
 }

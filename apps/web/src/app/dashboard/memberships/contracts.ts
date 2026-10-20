@@ -163,9 +163,14 @@ export function canCreateMembershipAtSite(
  * Whether the selected organization's context permits editing a membership.
  *
  * Legacy Owner/Manager staff keep their existing presentation rule. A custom
- * role additionally needs the effective `memberships.update` grant, the
- * `memberships.read` echo co-grant and `plans.read` for the plan choices the
- * edit form offers. A write-only role is offered no control and no form.
+ * role additionally needs the effective `memberships.update` grant and the
+ * `memberships.read` echo co-grant — the same two grants the API requires on
+ * `PATCH /memberships/:membershipId`.
+ *
+ * `plans.read` is deliberately NOT required here: the API requires it only when
+ * the request names a plan, and the web never names a plan it may not change
+ * (see `canChangeMembershipPlan`). Requiring it unconditionally would block a
+ * role that the API accepts from the entire edit surface.
  */
 export function canUpdateMembership(organization: MeContextOrganization): boolean {
   if (organization.status !== "active" || organization.sites.length === 0) {
@@ -175,8 +180,24 @@ export function canUpdateMembership(organization: MeContextOrganization): boolea
   return customRoleHolds(organization, [
     "memberships.update",
     "memberships.read",
-    "plans.read",
   ]);
+}
+
+/**
+ * Whether the plan of an existing membership may be changed by this caller.
+ *
+ * The API refuses a plan correction for an organization-defined custom role
+ * whatever it holds: such a caller cannot observe the membership's billing
+ * coverage, so the correction is refused uniformly (GYM-93 owns the period
+ * branch that would make it answerable). The plan field is therefore
+ * read-only for a custom role, and the web never submits a changed plan for
+ * one. Legacy Owner/Manager staff keep their existing rule.
+ */
+export function canChangeMembershipPlan(organization: MeContextOrganization): boolean {
+  if (organization.status !== "active" || organization.sites.length === 0) {
+    return false;
+  }
+  return organization.role !== "custom";
 }
 
 /**
@@ -255,7 +276,90 @@ export function membershipPlanOptions(plans: Plan[], currentPlanId: string): Pla
   return plans.filter((plan) => plan.isActive || plan.id.toLowerCase() === currentPlanId.toLowerCase());
 }
 
-export function membershipFailureMessage(failure: CustomerFailure): string {
+/** The fields the membership form submits. */
+export interface MembershipFormFields {
+  planId: string;
+  startDate: string;
+  endDate: string;
+  status: MembershipStatus;
+}
+
+/**
+ * The PATCH body for a membership update.
+ *
+ * The plan is sent only when it changes. The API requires `plans.read` for a
+ * request that names a plan, so a caller that may not change the plan must not
+ * be asked for that grant — and the agreement guard compares the submitted
+ * dates with the recorded ones, so unchanged dates are not a change. A form
+ * that submits the recorded plan and the recorded dates therefore produces a
+ * body the API reads as a status-only change.
+ */
+export function membershipUpdateBody(
+  current: Pick<Membership, "planId" | "startDate" | "endDate">,
+  fields: MembershipFormFields,
+): { planId?: string; startDate: string; endDate: string; status: MembershipStatus } {
+  return {
+    ...(fields.planId.toLowerCase() !== current.planId.toLowerCase() ? { planId: fields.planId } : {}),
+    startDate: fields.startDate,
+    endDate: fields.endDate,
+    status: fields.status,
+  };
+}
+
+/**
+ * The Membership capability a surface exercises, and the catalogue keys the API
+ * requires for it. Mirrors the API's own checks so the web never claims a
+ * capability the API would refuse, and never refuses one it would accept.
+ */
+export type MembershipCapability = "read" | "create" | "update";
+
+export const membershipCapabilityGrants: Record<MembershipCapability, readonly string[]> = {
+  read: ["memberships.read"],
+  create: ["memberships.create", "memberships.read", "members.read", "plans.read"],
+  update: ["memberships.update", "memberships.read"],
+};
+
+/**
+ * The denial a caller with this effective context must be told.
+ *
+ * The API stays the authority: this only decides which words describe a
+ * refusal the API already made. A caller that demonstrably holds the grants
+ * the route requires is never told "you do not have access to this
+ * organization or site" — that wording is untrue for a role that may act on
+ * the organization. Such a caller is told what the API actually refused.
+ */
+export function membershipForbiddenMessage(
+  organization: MeContextOrganization,
+  capability: MembershipCapability,
+): string {
+  // A legacy Owner/Manager keeps the historical wording: its denials are
+  // organization and site scoped, and the API says nothing more specific.
+  if (organization.role !== "custom") {
+    return "You do not have access to this organization or site.";
+  }
+  if (!customRoleHolds(organization, membershipCapabilityGrants[capability])) {
+    // The role itself lacks the grant this operation needs. It may still act on
+    // the organization in other ways, so it is not told it has no access to it.
+    if (capability === "create") return "Your role cannot create memberships in this organization.";
+    if (capability === "update") return "Your role cannot edit memberships in this organization.";
+    return "Your role cannot read memberships in this organization.";
+  }
+  if (capability === "update") {
+    return "Your role can change the recorded status only. The plan and the dates of an existing membership are fixed for it, because the billing coverage behind them is not readable for this role.";
+  }
+  if (capability === "create") {
+    return "Your role cannot create a membership at this site.";
+  }
+  return "Your role cannot read every membership this request asks for.";
+}
+
+export function membershipFailureMessage(
+  failure: CustomerFailure,
+  context?: { organization: MeContextOrganization; capability: MembershipCapability },
+): string {
+  if (failure === "forbidden" && context) {
+    return membershipForbiddenMessage(context.organization, context.capability);
+  }
   switch (failure) {
     case "unauthenticated": return "Your session has ended. Sign in again.";
     case "forbidden": return "You do not have access to this organization or site.";

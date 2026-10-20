@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createCustomerApiRequester, requestCustomerApi } from "@/lib/api/customer-api";
-import { canCreateMembershipAtSite, canUpdateMembershipAtSite, membershipFailureMessage, membershipMutationMatches, validateMembership, validMembershipDate, type Membership, type MembershipStatus } from "./contracts";
+import { canChangeMembershipPlan, canCreateMembershipAtSite, canUpdateMembership, canUpdateMembershipAtSite, membershipFailureMessage, membershipForbiddenMessage, membershipMutationMatches, membershipUpdateBody, validateMembership, validMembershipDate, type Membership, type MembershipStatus } from "./contracts";
 
 export interface MembershipFormState { message: string | null; outcomeUnknown?: boolean }
 export type MembershipFormAction = (state: MembershipFormState, data: FormData) => Promise<MembershipFormState>;
@@ -57,19 +57,32 @@ export async function updateMembershipAction(state: MembershipFormState, data: F
   if (current.data.id.toLowerCase() !== membershipId.toLowerCase() || current.data.organizationId.toLowerCase() !== current.organizationId.toLowerCase()) {
     return { message: membershipFailureMessage("contract-error") };
   }
-  if (!canUpdateMembershipAtSite(current.organization, current.data.siteId)) return { ...EMPTY, message: "You cannot edit memberships at this site." };
+  if (!canUpdateMembershipAtSite(current.organization, current.data.siteId)) {
+    // Either the role does not hold the grants this operation needs, or it is
+    // not assigned to this site. A custom role is told which, because the
+    // historical wording names the site and would be untrue for it. Legacy
+    // Owner/Manager wording is unchanged.
+    const message = current.organization.role === "custom" && !canUpdateMembership(current.organization)
+      ? membershipForbiddenMessage(current.organization, "update")
+      : "You cannot edit memberships at this site.";
+    return { ...EMPTY, message };
+  }
+
+  // The body carries the plan only when the form changed it. A role that may
+  // not change the plan gets no plan-named request: the API would refuse it
+  // (a custom role cannot observe the coverage behind a plan correction),
+  // and the refusal is reported with the truthful message instead.
+  const body = membershipUpdateBody(current.data, fields);
+  if (body.planId !== undefined && !canChangeMembershipPlan(current.organization)) {
+    return { ...EMPTY, message: membershipForbiddenMessage(current.organization, "update") };
+  }
 
   const result = await requestInAction<Membership>({
     path: `/memberships/${membershipId}`, organizationId: current.organizationId, method: "PATCH",
-    body: {
-      ...(fields.planId.toLowerCase() !== current.data.planId.toLowerCase() ? { planId: fields.planId } : {}),
-      startDate: fields.startDate,
-      endDate: fields.endDate,
-      status: fields.status,
-    }, validateResponse: validateMembership,
+    body, validateResponse: validateMembership,
     authorizeOrganization: (organization) => canUpdateMembershipAtSite(organization, current.data.siteId),
   });
-  if (!result.ok) return { ...EMPTY, message: membershipFailureMessage(result.failure), ...(result.failure === "uncertain-mutation" ? { outcomeUnknown: true } : {}) };
+  if (!result.ok) return { ...EMPTY, message: membershipFailureMessage(result.failure, { organization: current.organization, capability: "update" }), ...(result.failure === "uncertain-mutation" ? { outcomeUnknown: true } : {}) };
   if (!membershipMutationMatches(result.data, {
     id: membershipId, organizationId: current.organizationId, siteId: current.data.siteId,
     memberId: current.data.memberId, planId: fields.planId, startDate: fields.startDate, endDate: fields.endDate, status: fields.status,
