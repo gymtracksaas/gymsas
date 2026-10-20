@@ -624,12 +624,12 @@ describe('database boundary of the role tables (GYM-82)', () => {
     expect(summary).not.toContain('staff_roles.INSERT:created_at');
 
     // The column-scoped grants above must not be a table-wide write in
-    // disguise. `information_schema.column_privileges` cannot settle that:
-    // `app.staff_role_permissions.created_at` is outside the granted column
-    // list, so a table-level INSERT would still look like the grants proven
-    // above. Read the table-level ACL of the restricted runtime role
-    // directly instead: it may never insert, update or delete a whole role
-    // row.
+    // disguise. The assertions above are not exhaustive over the summary:
+    // they use `toContain` plus filters, and they never assert the absence of
+    // `staff_role_permissions.INSERT:created_at`, so a table-level INSERT on
+    // that table would still have looked like the grants proven above. Read
+    // the table-level ACL of the restricted runtime role directly instead: it
+    // may never insert, update or delete a whole role row.
     const [tablePrivileges] = await admin`SELECT
       has_table_privilege('gymtrack_runtime', 'app.staff_roles', 'INSERT') AS roles_insert,
       has_table_privilege('gymtrack_runtime', 'app.staff_role_permissions', 'INSERT') AS permissions_insert,
