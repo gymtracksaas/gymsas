@@ -38,7 +38,7 @@ Run `pnpm check` for application, delivery/script and contract checks before com
 
 Steps 7-9 use the authorized migration credential separately from runtime credentials. Node `--env-file` may load the approved credential file as data; never source it, print it, or place the migration URL in an app env file. The interactive command verifies the DEV target and registered checksums, plans, locks where configured, applies and verifies. The ignored secret-free migration receipt is local evidence, not production approval.
 
-Step 10 uses restricted API `DATABASE_URL`; `node scripts/db/verify-api-runtime.mjs` reports that login's identity proof. Merge the exact applied SQL, manifest and catalog promptly into `develop`: until then older CI can reject newer DEV history. Active GitLab YAML contains no migration or delivery jobs, and no CircleCI migration workflow exists. CI does not apply app SQL. Agents test the local API/web against shared DEV; provider deployment and hosted acceptance belong to the owner.
+Step 10 uses restricted API `DATABASE_URL`; after the GYM-77 final boundary, run `node scripts/db/verify-api-runtime.mjs --catalog-version=20261019180000` to check that login against the reviewed catalog. The verifier defaults to the 170000 catalog, so pass the exact applied catalog version when checking another boundary. Merge the exact applied SQL, manifest and catalog promptly into `develop`: until then older CI can reject newer DEV history. Active GitLab YAML contains no migration or delivery jobs, and no CircleCI migration workflow exists. CI does not apply app SQL. Agents test the local API/web against shared DEV; provider deployment and hosted acceptance belong to the owner.
 
 ## Risk policy and MR evidence
 
