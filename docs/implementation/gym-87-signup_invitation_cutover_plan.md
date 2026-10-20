@@ -15,6 +15,7 @@ proposed as done here.
 | Baseline reviewed | `develop` @ `5904c7cb198754cda93fd2efbc9ef7f4a217e524` (MR !94 merged GYM-77/90/91) |
 | Branch | `docs/87-signup_invitation_cutover_plan` |
 | Worktree | `/home/ubuntu/gymsas-gym87` (created from freshly fetched `origin/develop`) |
+| Scoped commit | `a86aa5dccfe6989086c90861d4d4ded2b4a0269e` — one file, `docs/implementation/gym-87-signup_invitation_cutover_plan.md`. Independent review findings are folded into the follow-up commit on the same branch. |
 | Phase | Source inventory, cutover design, decision packets, regression planning. **No application or migration changes.** |
 | Companion records | [Sprint 2 onboarding lifecycle](../architecture/sprint2-organization-onboarding-lifecycle.md) (D1–D11), [GYM-73 temporary-password contract](../security/gym-73-temporary-password-onboarding.md) (D1–D14) |
 
@@ -49,7 +50,7 @@ any holder of the publishable key can call the provider directly. The design
 record states this: "Hiding signup links is insufficient; direct provider
 signup creates identity only, and direct old Owner acceptance must not confer
 unapproved tenant access"
-(`docs/architecture/sprint2-organization-onboarding-lifecycle.md:335-336`).
+(`docs/architecture/sprint2-organization-onboarding-lifecycle.md:335-337`).
 Creation **C** is the only thing that confers a tenant, and its server-side
 enforcement is what a cutover must change — not the button that starts it.
 
@@ -83,7 +84,7 @@ decision (GYM-72 D9/D11, GYM-73, GYM-78). Every `RETIRE` is **gated** — see
 | W15 | Unauthenticated invitee | `GET /signup` (link "Create account") | `inviteViewFor({state:"sign-in-required"})` → `apps/web/src/app/invite/invite-receiver.tsx:113` | none | n/a | Would create an Auth account (creation **A**) | **OPEN** | `apps/web/src/lib/ui/invite.ts:142`; `apps/web/src/lib/ui/invite.test.mjs:74` |
 | W16 | Signed-in, no staff membership | `GET /invite` (link) | `noAccessState()` → `apps/web/src/app/no-access/page.tsx:43` | none | n/a | none | KEEP | `apps/web/src/lib/ui/staff-shell.ts:233` |
 | W17 | Anonymous | `GET /signup` (direct URL) | `getRequestAuth()` → `<SignupForm authenticated>` → `submitSignup` | server: verified session only; client: **provider** `signUp` | provider call with publishable key | **Creates a Supabase Auth account for any email** | **RETIRE** (gated) | `apps/web/src/app/signup/page.tsx:27`; `apps/web/src/app/signup/page.tsx:34`; `apps/web/src/app/signup/signup-form.tsx:64-72` |
-| W18 | Anonymous / signed-in | `GET /login` | `LoginForm` → `supabase.auth.signInWithPassword` | Supabase Auth; proxy moves a signed-in visitor to `/start` (`apps/web/src/lib/auth/proxy-routing.ts:77-79`) | n/a | Establishes a session | KEEP | `apps/web/src/app/login/page.tsx:22`; `apps/web/src/app/login/login-form.tsx:82-85` |
+| W18 | Anonymous / signed-in | `GET /login` | `LoginForm` → `supabase.auth.signInWithPassword` | Supabase Auth; proxy moves a signed-in visitor to `/start` (`apps/web/src/lib/auth/proxy-routing.ts:77-79`) | n/a | Establishes a session | KEEP | `apps/web/src/app/login/page.tsx:22`; `apps/web/src/app/login/login-form.tsx:38-41` |
 | W19 | Unauthenticated invitee | `GET /invite` + `#token=…` | `InviteReceiver` → `captureInvitationFromLocation` → `POST /invite/resolve` | none at the page; the API decides | browser-only; token never reaches a server request line | Persists the pending token in `localStorage` | **OPEN** | `apps/web/src/app/invite/page.tsx:23`; `apps/web/src/lib/invitations/fragment.ts:2-7` |
 | W20 | Browser (same origin) | `POST /invite/resolve` | `apps/web/src/lib/invitations/client-bridge.ts:70-80` → `POST /v1/staff-invitations/resolve` | server transport adds the verified bearer + Vercel bypass | API: `withIdentity` read-only; RLS `invitation_recipient_select` | none (read) | KEEP | `apps/web/src/app/invite/resolve/route.ts:22`; `apps/web/src/lib/invitations/contract.ts:14` |
 | W21 | Browser (same origin) | `POST /invite/accept` | `apps/web/src/lib/invitations/client-bridge.ts:82-92` → `POST /v1/staff-invitations/accept` | server transport bearer; the API decides confirmed-account / email / role | API: one `withIdentityWrite` tx; RLS `invitation_recipient_owner_insert` (`supabase/migrations/20261002182000_accept_owner_invitation.sql:43-61`) | **Grants the Owner membership** (creation **C**) | KEEP | `apps/web/src/app/invite/accept/route.ts:22`; `apps/web/src/lib/invitations/contract.ts:15` |
@@ -113,7 +114,20 @@ decision (GYM-72 D9/D11, GYM-73, GYM-78). Every `RETIRE` is **gated** — see
 > `href="/signup"` misses both. The landing page has **no** signup link at
 > all, and that is pinned by `apps/web/src/lib/gym-76-architecture.test.mjs:44-49`.
 
-### 2.2 API routes (28 paths)
+### 2.2 API routes relevant to acquisition and access (27 routes + 1
+confirmed-absent route)
+
+> **Scope of this table.** It covers the routes that participate in
+> acquisition, identity, invitation, provisioning, lifecycle and access
+> decisions — the surface GYM-87 can change. The remaining **18
+> customer-domain routes** (`members` ×4, `memberships` ×4, `membership-plans`
+> ×4, `payments`/`financial` ×6) are **out of scope**: they are read/write
+> business operations behind an existing live-membership scope, they confer no
+> acquisition entitlement, and they are guarded by `@CustomerDomainHttp()` →
+> `UseGuards(SupabaseJwtGuard)`
+> (`apps/api/src/customer-domain/contracts/customer-http.decorator.ts:12-18`)
+> plus the `x-organization-id` tenant header. They are named here so that no
+> route is left unreviewed, not because a cutover touches them.
 
 | # | Actor | Route / method | Caller | Guard | Service | Transaction / RLS / grant | Side effect | Disposition | Source |
 |---|---|---|---|---|---|---|---|---|---|
@@ -141,20 +155,25 @@ decision (GYM-72 D9/D11, GYM-73, GYM-78). Every `RETIRE` is **gated** — see
 | A22 | **Anonymous** | `POST /demo-requests` | Public browser | **none** | `submit` | `withAnonymousWrite`; RLS `demo_requests_public_insert`; column-scoped INSERT | INSERT pending request only | KEEP | `apps/api/src/demo-requests/demo-requests.controller.ts:45` |
 | A23 | Owner of the org | `GET /staff` | Browser | `SupabaseJwtGuard` | `StaffReadService.list` | `withCustomerRead`; RLS `owner_staff_directory_select` | none | KEEP | `apps/api/src/staff/staff.controller.ts:35` |
 | A24 | Owner of the org | `GET /staff/:staffMembershipId` | Browser | same | `StaffReadService.get` | same | none | KEEP | `apps/api/src/staff/staff.controller.ts:45` |
-| A25 | Owner of the org | `POST /staff/:staffMembershipId/deactivate` | Browser | same | `StaffWriteService.deactivate` | `withCustomerWrite` + org mutex; RLS `owner_staff_deactivate_update` restricted to `role='manager'` | UPDATE `revoked_at` | KEEP | `apps/api/src/staff/staff.controller.ts:56`; `supabase/migrations/20261018085222_owner_staff_deactivation.sql:45-58` |
+| A25 | Owner of the org | `POST /staff/:staffMembershipId/deactivate` | Browser | same | `StaffWriteService.deactivate` | `withCustomerWrite` + org mutex; RLS `owner_staff_deactivate_update` — live predicate `role IS DISTINCT FROM 'owner'` (Managers **and** custom-role staff; the protected Owner is excluded) | UPDATE `revoked_at` | KEEP | `apps/api/src/staff/staff.controller.ts:56`; `supabase/migrations/20261019120000_rbac_foundation.sql:148-163` |
 | A26 | Anyone | `GET /` | — | none | `AppService` | none | none | KEEP | `apps/api/src/app.controller.ts:9` |
 | A27 | Anyone | `GET /health` | — | none | — | none | none | KEEP | `apps/api/src/app.controller.ts:14` |
 | A28 | Anyone | `GET /health/database` | — | none | `DatabaseService.checkReadiness` | reads `pg_roles`/`pg_class` | none | KEEP | `apps/api/src/app.controller.ts:19`; `apps/api/src/database/database.service.ts:126-160` |
 
-**API tally: 28 routes — KEEP 22 (A15 carries an OPEN activation-actor
-decision) · REPLACE 2 (A4, A5) · RETIRE 0 · OPEN 4 (A2, A11, A15, A20).**
+**API tally: 27 routes + 1 confirmed-absent route — KEEP 23 (A15 carries an
+OPEN activation-actor decision, noted on its own row and **not** counted as
+OPEN) · REPLACE 2 (A4, A5) · RETIRE 0 · OPEN 3 (A2, A11, A20).** A20 is a
+route that is confirmed **absent**, not a route that is kept.
 
 > **No API route is reachable by an unauthenticated caller except A22
 > (`POST /demo-requests`), A26, A27 and A28.** Every invitation, provisioning,
 > lifecycle and application route is behind `SupabaseJwtGuard`; the Admin ones
 > additionally behind `PlatformAdminGuard`, which re-checks live
 > `private.platform_admins` membership per request
-> (`apps/api/src/platform-admin/platform-admin.guard.ts:21-39`).
+> (`apps/api/src/platform-admin/platform-admin.guard.ts:21-39`). The
+> customer-domain routes that are **out of scope** for this map (§2.2 note)
+> are also guarded, by `@CustomerDomainHttp()` → `UseGuards(SupabaseJwtGuard)`
+> (`apps/api/src/customer-domain/contracts/customer-http.decorator.ts:12-18`).
 
 ### 2.3 Database seams
 
@@ -166,12 +185,12 @@ decision) · REPLACE 2 (A4, A5) · RETIRE 0 · OPEN 4 (A2, A11, A15, A20).**
 | `require_provisioning_owner_organization()` trigger | `supabase/migrations/20261002182000_accept_owner_invitation.sql:103-131` | `BEFORE INSERT` only; refuses an Owner unless the org is `provisioning` | A GYM-78-approved org *is* `provisioning` at Owner-creation time, so this trigger already admits it — keep as is |
 | `staff_memberships_single_active_owner_uidx` | `supabase/migrations/20260930120000_auth_access_foundation.sql:99-100`; Drizzle `apps/api/src/database/schema/staff-memberships.schema.ts:77-79` | **At most** one active Owner per org (partial on `revoked_at IS NULL`) | The real "one Owner" guard; "exactly one" is application-level only |
 | `staff_memberships_active_member_uidx` | `supabase/migrations/20260930120000_auth_access_foundation.sql:96-97` | One active membership per (org, user) | Does **not** prevent the same person being Owner in two orgs (GYM-73 D7) |
-| `staff_invitations_one_unconsumed_owner_per_org_uidx` | `supabase/migrations/20261002181000_owner_invitation_runtime_access.sql:58-60` | One unconsumed/unrevoked owner invitation per org — **expiry is not in the predicate** | An expired-but-unrevoked legacy invitation still blocks new first-Owner issuance for that org |
+| `staff_invitations_one_unconsumed_owner_per_org_uidx` | `supabase/migrations/20261002181000_owner_invitation_runtime_access.sql:58-60` | One unconsumed/unrevoked owner invitation per org — **expiry is not in the predicate** | The index slot is **not** blocked by an expired row through the API, because `issueOrReplace` revokes every prior unconsumed/unrevoked owner invitation (expired ones included) in the same transaction before the INSERT (`apps/api/src/owner-invitations/owner-invitations.service.ts:157-168`). The expiry-agnostic predicate still matters for a **direct runtime insert** of a second pending owner invitation |
 | `admin_staff_invitations_insert` / `_update` / `_select` | `supabase/migrations/20261002181000_owner_invitation_runtime_access.sql:6-12`, `:15-37`, `:40-54` | Platform-Admin issuance / revoke / list | The source of Owner-capable tokens; narrowing it is additive forward SQL |
 | `GRANT SELECT, INSERT ON private.staff_invitations` (table level) | `supabase/migrations/20261002181000_owner_invitation_runtime_access.sql:63` | The runtime role reads **every** column, including `token_hash` | The cheapest direct reduction of the DB bypass surface (§5) |
 | `GRANT INSERT (organization_id, auth_user_id, role) ON app.staff_memberships` | `supabase/migrations/20261002182000_accept_owner_invitation.sql:93` | The only Owner-INSERT privilege | Must be revoked or re-scoped in the same migration that closes the legacy path |
-| `GRANT UPDATE (revoked_at)` + `owner_staff_deactivate_update` | `supabase/migrations/20261018085222_owner_staff_deactivation.sql:45-58`, `:62` | One-way deactivation of **Managers only** | This is what currently prevents the runtime from revoking an Owner — the only thing holding the "at most one Owner" invariant closed against a mutation |
-| `admin_sites_insert` | `supabase/migrations/20261002114404_reconcile_admin_metadata_schema.sql:234-238` | **No** organization-status or provenance condition | The "new-flow Admin site bypass" the design record requires to be denied (`docs/architecture/sprint2-organization-onboarding-lifecycle.md:358`) |
+| `GRANT UPDATE (revoked_at)` + `owner_staff_deactivate_update` | grant: `supabase/migrations/20261018085222_owner_staff_deactivation.sql:62`; **live policy**: `supabase/migrations/20261019120000_rbac_foundation.sql:148-163` (it DROPS and recreates the earlier `:45-58` policy with `role IS DISTINCT FROM 'owner'`) | One-way deactivation of Managers **and** custom-role staff (`role IS NULL`); the protected Owner is excluded | This is what currently prevents the runtime from revoking an Owner — the only thing holding the "at most one Owner" invariant closed against a mutation |
+| `admin_sites_insert` | `supabase/migrations/20261002114404_reconcile_admin_metadata_schema.sql:234-238` | **No** organization-status or provenance condition | The "new-flow Admin site bypass" the design record requires to be denied (`docs/architecture/sprint2-organization-onboarding-lifecycle.md:359`) |
 | `FORCE ROW LEVEL SECURITY` on every business/private table | `supabase/migrations/20261001100914_database_security_foundation.sql:38-45`; `supabase/migrations/20261002114404_reconcile_admin_metadata_schema.sql:174-179`; `supabase/migrations/20261019130000_demo_requests.sql:98-101` | Row-level enforcement for a non-owner, non-BYPASSRLS role | Keep. No `GRANT … TO anon \| authenticated \| service_role` exists anywhere in `supabase/migrations/` |
 | `private.demo_requests` | `supabase/migrations/20261019130000_demo_requests.sql:19-73` | The application record a GYM-78 approval would link to | It has **no** `organization_id`; the linkage does not exist yet |
 | `private.staff_invitations` | `supabase/migrations/20261002114404_reconcile_admin_metadata_schema.sql:111-125` | The invitation record | It has **no** application/request linkage column |
@@ -183,10 +202,16 @@ decision) · REPLACE 2 (A4, A5) · RETIRE 0 · OPEN 4 (A2, A11, A15, A20).**
 
 | Class | Count | Paths |
 |---|---|---|
-| **KEEP** | 50 | 28 web (W1–W10, W12–W14, W16, W18, W20–W31, W34) + 22 API (A1, A3, A6–A10, A12–A21, A23–A28) |
+| **KEEP** | 51 | 28 web (W1–W10, W12–W14, W16, W18, W20–W31, W34) + 23 API (A1, A3, A6–A10, A12–A19, A21–A28) |
 | **REPLACE** | 3 | W11 (`/login` → "Create account" link), A4 (`POST /v1/staff-invitations/resolve`), A5 (`POST /v1/staff-invitations/accept`) |
 | **RETIRE** | 1 | W17 (`GET /signup` route and form) |
-| **OPEN** | 8 | W15, W19, W32, W33 · A2, A11, A15, A20 |
+| **OPEN** | 7 | W15, W19, W32, W33 · A2, A11, A20 |
+
+**Counting rule.** A path is counted in exactly one class. A15 is **KEEP**
+with an open decision noted on its own row (the GYM-72 D2 activation-actor
+question); it is not also counted as OPEN. A20 is a confirmed-**absent**
+route and is counted only as OPEN. Web total 28 + 1 + 1 + 4 = 34; API total
+23 + 2 + 0 + 3 = 28 rows, of which 27 are routes and one (A20) is absent.
 
 ### 3.1 The three classes this cutover must keep apart
 
@@ -208,7 +233,9 @@ decision) · REPLACE 2 (A4, A5) · RETIRE 0 · OPEN 4 (A2, A11, A15, A20).**
 | Retired path | Gate | Why it cannot be retired first |
 |---|---|---|
 | W17 `GET /signup` | GYM-78/79/80 delivered **and** the replacement account journey exists (GYM-73 D5/D6/D13 decided) | GYM-78/79/80 are not delivered. Removing the only account-creation path today would strand a real invitee who has a link but no account, while the Admin Approve button is still disabled (`apps/web/src/app/admin/applications/[applicationId]/page.tsx:102-109`) — the acquisition funnel would end in a queue with no command |
-| A4/A5 `POST /v1/staff-invitations/{resolve,accept}` | A GYM-78 approved-request Owner-INSERT path exists **and** the `invitation_recipient_owner_insert` policy is replaced or revoked in the same forward migration | A5 is the only API path that can create an Owner (§4.2). Closing the route while the policy stays leaves a direct-SQL Owner mint open; closing the policy first would strand outstanding legacy invitees |
+| W15 the invite-side "Create account" link | **D9 decided** **and** the chosen option's account journey identified | W15 is **OPEN**, not RETIRE. Under D9 option A (grandfather) a legacy invitee still needs to create the account that lets them accept, so the link must survive until the decided journey replaces it. This is why the cutover splits it into its own phase (§10 Phase 4b) |
+| A4/A5 `POST /v1/staff-invitations/{resolve,accept}` | **D9 decided**, the chosen legacy handling implemented, a GYM-78 approved-request Owner-INSERT path exists, **and** the `invitation_recipient_owner_insert` policy is replaced or revoked in the same forward migration | A5 is the only API path that can create an Owner (§4.2). Closing the route while the policy stays leaves a direct-SQL Owner mint open; closing the policy first would strand outstanding legacy invitees. The policy replacement is therefore in **Phase 7**, not Phase 2a (§10) |
+| A2 legacy issuance / A11 Admin site creation | **D9 decided** and the decided option implemented | Both are the unapproved-acquisition surface (§7.3). Under D9 option A the Admin site path is what makes a grandfathered tenant operational (§6.2 option A), so A11 must be closed before option A is safe |
 
 ---
 
@@ -221,12 +248,12 @@ implementation worker would execute, per disposition class.
 
 | Disposition | Proposed file change | Nature |
 |---|---|---|
-| RETIRE W17 | Delete `apps/web/src/app/signup/page.tsx`, `apps/web/src/app/signup/signup-form.tsx`; delete `apps/web/src/lib/auth/signup-submit.ts`; remove `SIGNUP_PATH` from `apps/web/src/lib/auth/auth-flow.ts:25`; remove `"/signup"` from `PUBLIC_AUTH_ROUTES` (`apps/web/src/lib/auth/proxy-routing.ts:39`) **and** from `PROXY_MATCHER` (`apps/web/src/lib/auth/proxy-routing.ts:52`) **and** from the literal copy in `apps/web/src/proxy.ts:84` | Application code; no SQL; no provider call |
+| RETIRE W17 | Delete `apps/web/src/app/signup/page.tsx` and `apps/web/src/app/signup/signup-form.tsx`; delete `apps/web/src/lib/auth/signup-submit.ts` and its test `apps/web/src/lib/auth/signup-submit.test.mjs`; remove `"/signup"` from `PUBLIC_AUTH_ROUTES` (`apps/web/src/lib/auth/proxy-routing.ts:39`) **and** from `PROXY_MATCHER` (`apps/web/src/lib/auth/proxy-routing.ts:52`) **and** from the literal copy in `apps/web/src/proxy.ts:84`; update the three `/signup` pins in `apps/web/src/lib/auth/proxy-routing.test.mjs:35`, `:41`, `:48`; remove the `/signup` entry from the href whitelist in `apps/web/src/lib/ui/staff-shell.test.mjs:176` | Application code; no SQL; no provider call. The dead `SIGNUP_PATH` constant (`apps/web/src/lib/auth/auth-flow.ts:25`) is removed in the cleanup phase (§10 Phase 8), not here |
 | REPLACE W11 | Repoint the login cross-navigation action in `apps/web/src/lib/ui/auth.ts:149` to the decided replacement journey | Application code + copy decision |
-| REPLACE A4/A5 | Narrow `OwnerInvitationAcceptanceService.accept` (`apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts:132-233`) with a server-side provenance precondition, **and** in the same forward migration replace or revoke `invitation_recipient_owner_insert` (`supabase/migrations/20261002182000_accept_owner_invitation.sql:43-61`), `invitation_recipient_consume_update` (`:65-89`), the invitation read policies (`:5-11`, `supabase/migrations/20261002114404_reconcile_admin_metadata_schema.sql:17-24`, `:29-38`) and `GRANT INSERT (organization_id, auth_user_id, role)` (`:93`) | Application + **additive forward SQL only** |
+| REPLACE A4/A5 | Narrow `OwnerInvitationAcceptanceService.accept` (`apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts:132-233`) with a server-side provenance precondition, **and** — only once the legacy path is being closed — in the *same* new forward migration **drop** the policies defined at `supabase/migrations/20261002182000_accept_owner_invitation.sql:43-61` (`invitation_recipient_owner_insert`), `:65-89` (`invitation_recipient_consume_update`), the invitation read policies at `:5-11` (`invitation_recipient_select`), `:17-24` (`invitation_recipient_organization_select`) and `:29-38` (`invitation_recipient_active_owner_select`) — all five in that one file — and `GRANT INSERT (organization_id, auth_user_id, role)` at `:93` | Application + **additive forward SQL only**. The applied migration `supabase/migrations/20261002114404_reconcile_admin_metadata_schema.sql` is canonical history and is **never** edited (`supabase/migrations/README.md:5`) |
 | OPEN A2 | Narrow `admin_staff_invitations_insert` (`supabase/migrations/20261002181000_owner_invitation_runtime_access.sql:15-37`) to require a linked, approved application, and/or narrow `OwnerInvitationsService.issueOrReplace` (`apps/api/src/owner-invitations/owner-invitations.service.ts:113-208`) | Application + additive forward SQL; **decision D9 first** |
 | OPEN A11 | Add an organization-status/provenance condition to `admin_sites_insert` (`supabase/migrations/20261002114404_reconcile_admin_metadata_schema.sql:234-238`) and/or to `createSite` (`apps/api/src/admin-provisioning/admin-provisioning.service.ts:248-273`) | Additive forward SQL; **decision D9/D2 first** |
-| — (hardening, optional) | Narrow `GRANT SELECT ON private.staff_invitations` to columns that exclude `token_hash` (`supabase/migrations/20261002181000_owner_invitation_runtime_access.sql:63`); add an invoker trigger binding `auth_user_id` to the invitation email via `auth.users` | Additive/narrowing forward SQL; security-reviewer decision (§5) |
+| — (hardening, optional) | Add an invoker trigger on `app.staff_memberships` binding the inserted `auth_user_id` to the invitation email via `auth.users` (see §5.3 option (ii)). **Do not** narrow `GRANT SELECT ON private.staff_invitations` to exclude `token_hash` (`supabase/migrations/20261002181000_owner_invitation_runtime_access.sql:63`): both `resolve` and `accept` filter on the digest (`apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts:108`, `:145`) and PostgreSQL requires `SELECT` on a referenced column, so such a grant breaks the lookup rather than securing it | Additive forward SQL; security-reviewer decision (§5) |
 
 ### 4.2 Why the legacy acceptance path cannot simply be "hidden"
 
@@ -263,11 +290,15 @@ login is not privileged, so the DB cannot distinguish "the API set this" from
 organization; (b) an Owner row can only be inserted by the runtime role with
 column privileges limited to `(organization_id, auth_user_id, role)`; (c) that
 insert must be accompanied by a pending invitation row and a `provisioning`
-organization; (d) no browser-facing role can touch any of it.
+organization; (d) the inserted `auth_user_id` must be an **existing Auth
+principal**, because of the FK `staff_memberships_auth_user_id_fkey`
+(`supabase/migrations/20260930120000_auth_access_foundation.sql:86-91`); (e)
+no browser-facing role can touch any of it.
 
-**What the database does not guarantee:** that the Owner is the invited
-person; that the account is confirmed; that the invitation came through an
-approved application; or that the actor is who the audit row says.
+**What the database does not guarantee:** that the Owner is the *invited*
+person — the FK proves the identity **exists**, not that it is the invitee or
+that it is confirmed; that the invitation came through an approved
+application; or that the actor is who the audit row says.
 
 ### 5.2 Concrete mechanisms (all require the runtime DB credential — none is
 publicly reachable)
@@ -275,12 +306,12 @@ publicly reachable)
 | # | Mechanism | Evidence | Blast radius |
 |---|---|---|---|
 | **M1** | Platform-Admin impersonation through `gymtrack.auth_user_id`: every Admin policy tests `EXISTS (… FROM private.platform_admins pa WHERE pa.auth_user_id = current_setting('gymtrack.auth_user_id', true)::uuid …)` | `supabase/migrations/20261002181000_owner_invitation_runtime_access.sql:10`, `:24`, `:44`, `:51`; `supabase/migrations/20261002114404_reconcile_admin_metadata_schema.sql:206`; `supabase/migrations/20261019140000_admin_application_review.sql:26` | The whole Admin surface. Not a public bypass — it requires the runtime credential |
-| **M2** | The Owner-INSERT policy does not bind the Auth account to the invitation: it matches `auth_user_id`, invitation email, token digest and organization **from GUCs only**, with no `auth.users` reference | `supabase/migrations/20261002182000_accept_owner_invitation.sql:43-61` | One Owner per provisioning organization, attributed to the wrong person. The API closes this (`apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts:159-164`); the DB does not |
-| **M3** | No confirmation or email binding in SQL: the only confirmation evidence is the API's provider round-trip | `apps/api/src/owner-invitations/current-auth-account.service.ts:69-70`; `supabase/migrations/20261002182000_accept_owner_invitation.sql:103-124` | An Owner for an unconfirmed account, at the DB layer only |
+| **M2** | The Owner-INSERT policy does not bind the Auth account to the invitation: it matches `auth_user_id`, invitation email, token digest and organization **from GUCs only**, with no `auth.users` reference | `supabase/migrations/20261002182000_accept_owner_invitation.sql:43-61` | One Owner per provisioning organization, attributed to the **wrong existing** Auth principal — the FK `staff_memberships_auth_user_id_fkey` still requires a real `auth.users` row (`supabase/migrations/20260930120000_auth_access_foundation.sql:86-91`), so this cannot mint a non-existent identity. The API closes the email match (`apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts:159-164`); the DB does not |
+| **M3** | No confirmation or email binding in SQL: the only confirmation evidence is the API's provider round-trip | `apps/api/src/owner-invitations/current-auth-account.service.ts:69-70`; `supabase/migrations/20261002182000_accept_owner_invitation.sql:103-124` | An Owner row for an **unconfirmed** existing Auth account, at the DB layer only. The FK proves the account exists, not that it is confirmed |
 | **M4** | Token secrecy is a server-side convention: the runtime role has **table-level** `SELECT` on `private.staff_invitations`, including `token_hash` | `supabase/migrations/20261002181000_owner_invitation_runtime_access.sql:63` | A compromised runtime credential can read every pending digest. The digest is not usable against the API (the API needs the preimage) |
 | **M5** | Legacy issuance is a privileged acquisition path with no application linkage — there is no linkage column or table to check | `supabase/migrations/20261002181000_owner_invitation_runtime_access.sql:15-37`; `supabase/migrations/20261002114404_reconcile_admin_metadata_schema.sql:111-125`; `supabase/migrations/20261019130000_demo_requests.sql:19-73` | An Admin can create a first Owner for an org that never passed a dashboard decision |
-| **M6** | `staff_invitations_one_unconsumed_owner_per_org_uidx` ignores expiry | `supabase/migrations/20261002181000_owner_invitation_runtime_access.sql:58-60`; consequence at `apps/api/src/owner-invitations/owner-invitations.service.ts:157-168` | An expired-but-unrevoked legacy invitation blocks new first-Owner issuance for that organization |
-| **M7** | `require_provisioning_owner_organization()` is `BEFORE INSERT` only; there is no equivalent guard on `UPDATE` | `supabase/migrations/20261002182000_accept_owner_invitation.sql:129-131` | Closed in practice by privilege — the only `UPDATE` grant on `app.staff_memberships` is `GRANT UPDATE (revoked_at)` restricted to `role='manager'` (`supabase/migrations/20261018085222_owner_staff_deactivation.sql:45-58`, `:62`) |
+| **M6** | `staff_invitations_one_unconsumed_owner_per_org_uidx` ignores expiry | `supabase/migrations/20261002181000_owner_invitation_runtime_access.sql:58-60`; the API-side replace at `apps/api/src/owner-invitations/owner-invitations.service.ts:157-168` | Through the API, issuance is **not** blocked: `issueOrReplace` revokes every prior unconsumed/unrevoked owner invitation — expired ones included, there is no `expires_at` condition — in the same transaction before the INSERT, so the index slot is freed. The residual is that the **expiry-agnostic predicate** also governs a *direct runtime insert* of a second pending owner invitation, which the API never performs |
+| **M7** | `require_provisioning_owner_organization()` is `BEFORE INSERT` only; there is no equivalent guard on `UPDATE` | `supabase/migrations/20261002182000_accept_owner_invitation.sql:129-131` | Closed in practice by privilege — the only `UPDATE` grant on `app.staff_memberships` is `GRANT UPDATE (revoked_at)` (`supabase/migrations/20261018085222_owner_staff_deactivation.sql:62`), and the live policy `owner_staff_deactivate_update` requires `role IS DISTINCT FROM 'owner'` (`supabase/migrations/20261019120000_rbac_foundation.sql:148-163`), so an Owner row cannot be revoked by the runtime |
 | **M8** | The audit actor is self-asserted: `audit_events_insert` requires `actor_auth_user_id = current_setting('gymtrack.auth_user_id')::uuid` | `supabase/migrations/20261002114404_reconcile_admin_metadata_schema.sql:192-195` | A direct runtime client can attribute a change to any uuid, or write no audit at all |
 
 **Closed today, and worth keeping closed:** `gymtrack_runtime` is
@@ -297,9 +328,9 @@ destructive migration, a table drop or an Auth-table operation.
 
 | Option | Change | Effect |
 |---|---|---|
-| **(i)** | Narrow the runtime grant so `token_hash` is not readable at table level (`supabase/migrations/20261002181000_owner_invitation_runtime_access.sql:63`) | Cheapest direct reduction of M2/M4. No data loss |
-| **(ii)** | Add an invoker trigger on `app.staff_memberships` (alongside `require_provisioning_owner_organization`, `:103-131`) that verifies the GUC email against `auth.users.email` for the `auth_user_id` being inserted | Closes M2/M3 at the DB layer; requires a new forward grant on `auth.users` |
-| **(iii)** | Replace `invitation_recipient_owner_insert` (`:43-61`) with an approved-request Owner-INSERT policy when the legacy path is closed | Required by §4.2 whichever D9 option is chosen; also the seam that makes the provenance rule real |
+| **(i)** | **Not safe as previously assumed.** Excluding `token_hash` from a column-scoped `GRANT SELECT` (`supabase/migrations/20261002181000_owner_invitation_runtime_access.sql:63`) **breaks** the digest lookup: PostgreSQL requires `SELECT` on a column referenced in a `WHERE` clause, and both `resolve` and `accept` filter on it (`apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts:108`, `:145`). The safe form is to keep `token_hash` privileged and drop table-level `SELECT` on the *remaining* columns, or to move the digest lookup into a `SECURITY DEFINER` function owned by a role outside `gymtrack_runtime` | Reduces M4's exposure of the other columns without breaking the lookup. **No data loss**, but it is no longer "the cheapest direct reduction" of M2 — option (ii) is |
+| **(ii)** | Add an invoker trigger on `app.staff_memberships` (alongside `require_provisioning_owner_organization`, `supabase/migrations/20261002182000_accept_owner_invitation.sql:103-131`) that verifies the GUC email against `auth.users.email` for the `auth_user_id` being inserted. This **builds on** the existing FK `staff_memberships_auth_user_id_fkey` (`supabase/migrations/20260930120000_auth_access_foundation.sql:86-91`), which already proves the identity exists — the trigger binds the *email*, not only the id | Closes M2/M3 at the DB layer; requires a new forward grant on `auth.users` |
+| **(iii)** | Replace `invitation_recipient_owner_insert` (`supabase/migrations/20261002182000_accept_owner_invitation.sql:43-61`) with an approved-request Owner-INSERT policy — **conditional on the legacy path being closed** (§4.1, §10 Phase 2b) | Required by §4.2 whichever D9 option is chosen; also the seam that makes the provenance rule real. Must not be applied before D9 is decided and the legacy handling is live, or outstanding legacy invitees are stranded |
 
 ### 5.4 Explicitly forbidden
 
@@ -340,18 +371,18 @@ policy refuse it (`supabase/migrations/20261002182000_accept_owner_invitation.sq
 
 | Option | Mechanism | Seams touched | Risk to existing Owners/Managers | What must be true to be safe |
 |---|---|---|---|---|
-| **A. Grandfather** | Outstanding pending invitations stay valid and may still be accepted after the cutover | None in the API; DB unchanged | **High** — a legacy invitation still creates an Owner for an organization with **no approved application** (the unapproved acquisition of `docs/architecture/sprint2-organization-onboarding-lifecycle.md:291`). Existing Owners/Managers are unaffected; the same email could become Owner in two orgs (GYM-73 D7) | The product accepts that legacy invitees can still become Owners without a dashboard approval; GYM-73 D7 is resolved; the 72 h TTL bounds exposure; a grandfathered tenant still cannot be activated without a site (`apps/api/src/admin-lifecycle/admin-lifecycle.service.ts:74-75`) |
+| **A. Grandfather** | Outstanding pending invitations stay valid and may still be accepted after the cutover | None in the API; DB unchanged | **High** — a legacy invitation still creates an Owner for an organization with **no approved application** (the unapproved acquisition of `docs/architecture/sprint2-organization-onboarding-lifecycle.md:291`). Existing Owners/Managers are unaffected; the same email could become Owner in two orgs (GYM-73 D7) | The product accepts that legacy invitees can still become Owners without a dashboard approval; GYM-73 D7 is resolved; the 72 h TTL bounds exposure. **A grandfathered tenant is only non-operational while it has zero sites** — `POST /v1/admin/organizations/:id/sites` (A11) adds a site to a `provisioning` organization with **no** provenance or status condition, and `activate` then needs only `siteCount ≥ 1` **and** `activeOwnerCount === 1` (`apps/api/src/admin-lifecycle/admin-lifecycle.service.ts:74-77`), both of which a legacy invitation can satisfy. Under option A, **A11 must be closed first, or this risk statement must say explicitly that a grandfathered legacy tenant can reach `active`** |
 | **B. Reissue through the approval flow** | The invitee is re-provisioned by GYM-78 (Auth + Owner + credential) instead of consuming the legacy token; the legacy token is revoked | The GYM-78 provisioning path; the **existing** revoke route (`apps/api/src/owner-invitations/owner-invitations.controller.ts:40`); an additive application↔organization↔invitation linkage | **Medium** — the invitee must be reconciled by email against an existing Auth account (GYM-73 D6, fail-closed hold); a mid-onboarding Owner/Manager could be stranded if re-issue fails | GYM-73 D6/D7 approved; the GYM-78 orchestrator and the credential gate exist; the re-issue is idempotent and never creates a second Owner; a durable attempt/reconciliation record exists |
 | **C. Revoke with notice** | All outstanding legacy invitations are revoked, with a communication to the invitee | The existing per-invitation revoke route + audit (`apps/api/src/owner-invitations/owner-invitations.service.ts:235-245`); a **bulk** path is needed (Admin actor + one audit event, or a migration-owned UPDATE — a hosted write, **not** authorized here) | **Medium-high** — an invitee who already created their Auth account loses the only path to an Owner and becomes a "confirmed email, no tenant" identity (§7.1) and a later D6 collision risk | The invitee can be re-onboarded through option B or a self-serve re-request; the notice channel exists; revocation is **not** deletion (row and audit remain); the bulk operation is attributable to a named actor and audited |
-| **D. Let expire** | Do nothing; the 72 h TTL closes the window | None | **Low** operationally, but the window stays open for up to 72 h after the cutover, and expired-but-unrevoked rows keep occupying `staff_invitations_one_unconsumed_owner_per_org_uidx` (`supabase/migrations/20261002181000_owner_invitation_runtime_access.sql:58-60`), blocking a new first-Owner issuance for that org | The cutover can tolerate a ≤72 h window in which an unapproved Owner can be created; the expired-row/slot interaction is handled; the activation gate keeps such tenants non-operational |
+| **D. Let expire** | Do nothing; the 72 h TTL closes the window | None | **Low** operationally, but the window stays open for up to 72 h after the cutover, during which an outstanding legacy invitation can still be accepted and create an Owner. Expired-but-unrevoked rows do **not** block a later API issuance — `issueOrReplace` revokes them first (`apps/api/src/owner-invitations/owner-invitations.service.ts:157-168`) — but they linger as historical rows and still occupy the expiry-agnostic index predicate for a direct runtime insert (`supabase/migrations/20261002181000_owner_invitation_runtime_access.sql:58-60`) | The cutover can tolerate a ≤72 h window in which an unapproved Owner can be created; the residual index interaction is understood rather than open; note that a legacy tenant is only non-operational while it has **zero sites** (§7.3) |
 
 ### 6.3 The other three dimensions the packet must cover
 
 | Dimension | State today | What must be decided |
 |---|---|---|
 | **Approved / unapproved / legacy provisioning org** | `app.organizations.status` is `provisioning`/`active`/`suspended` (`apps/api/src/database/schema/organizations.schema.ts:15-18`); **nothing in the schema can express "this org came from an approved application"** — `private.staff_invitations` has no application column and `private.demo_requests` has no organization column | Whether a provisioning org without an approved-application linkage may still accept a legacy Owner (this is the whole of A vs. B/C) |
-| **Existing active Owner** | `issueOrReplace` refuses when an active Owner exists (`apps/api/src/owner-invitations/owner-invitations.service.ts:144-155`); `accept` re-checks (`apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts:177-188`); the DB index is the backstop (`:227-232`) | Whether a pending invitation for an org that already has an Owner is revoked as hygiene, or simply left to expire (harmless — acceptance is refused) |
-| **Confirmed / unconfirmed / shared Auth identity** | Confirmation is enforced by the API's provider round-trip (`apps/api/src/owner-invitations/current-auth-account.service.ts:69-70`; `apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts:30-36`). The same email may be Owner in two organizations, because `staff_memberships_active_member_uidx` is scoped to `(organization_id, auth_user_id)` (`supabase/migrations/20260930120000_auth_access_foundation.sql:96-97`) | GYM-73 **D6** (existing-email collision, fail-closed hold) and **D7** (shared identity across organizations) — both OPEN (`docs/security/gym-73-temporary-password-onboarding.md:371-372`) |
+| **Existing active Owner** | `issueOrReplace` refuses when an active Owner exists (`apps/api/src/owner-invitations/owner-invitations.service.ts:144-155`); `accept` re-checks (`apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts:177-188`); the DB index is the backstop (`supabase/migrations/20260930120000_auth_access_foundation.sql:99-100`), surfaced to the API as the `23505` mapping at `apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts:227-232` | Whether a pending invitation for an org that already has an Owner is revoked as hygiene, or simply left to expire (harmless — acceptance is refused) |
+| **Confirmed / unconfirmed / shared Auth identity** | Confirmation is enforced by the API's provider round-trip (`apps/api/src/owner-invitations/current-auth-account.service.ts:69-70`; the check itself is `verifyConfirmedAccount` at `apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts:57-60`, whose `403 ACCOUNT_UNCONFIRMED` factory is at `:30-36`). The same email may be Owner in two organizations, because `staff_memberships_active_member_uidx` is scoped to `(organization_id, auth_user_id)` (`supabase/migrations/20260930120000_auth_access_foundation.sql:96-97`) | GYM-73 **D6** (existing-email collision, fail-closed hold) and **D7** (shared identity across organizations) — both OPEN (`docs/security/gym-73-temporary-password-onboarding.md:371-372`) |
 
 > **D-number collision warning.** GYM-72's D9 (outstanding invitations) and
 > GYM-73's D9 (change execution path) are **different decisions with the
@@ -367,10 +398,13 @@ policy refuse it (`supabase/migrations/20261002182000_accept_owner_invitation.sq
 `supabase.auth.signUp` creates a provider account and nothing else
 (`apps/web/src/lib/auth/signup-submit.ts:63-67`). On first login the account
 holds a valid JWT but no membership row, so every business query returns
-nothing. `GET /v1/me/context` answers `200` with
-`{ organizations: [], platformAdmin: false }` — asserted at
-`apps/api/test/database-security.integration.test.ts:899-900` and stated in
-the controller comment (`apps/api/src/me/me.controller.ts:16-18`).
+nothing. `GET /v1/me/context` answers `200` with a **three-key** body
+`{ user: { id, email? }, organizations: [], platformAdmin: false }`
+(`apps/api/src/me/me.service.ts:108-115`). The integration test asserts the
+empty `organizations` list for a membership-less and an unknown identity
+(`apps/api/test/database-security.integration.test.ts:899-900`); the
+`platformAdmin: false` half is stated in the controller comment
+(`apps/api/src/me/me.controller.ts:16-18`).
 
 **Blast radius: no tenant access is conferred.** The risk is *identity
 litter*: a growing set of provider accounts with no tenant, which later
@@ -379,17 +413,68 @@ collide with GYM-73 D6 and with the GYM-78 approved-request Owner INSERT.
 surface already denies everything. Stopping *new* identities is a
 **provider-side signup setting** decision (§9), not an application change.
 
+### 7.1a The shipped `/signup` copy asserts an invitation binding the code
+does not implement
+
+This is a **live** finding at the reviewed SHA, independent of the cutover.
+
+| Where | What it asserts |
+|---|---|
+| `apps/web/src/lib/ui/auth.ts:100` | "Public gym signup is closed. This page only creates the account tied to your invitation; accept the invitation from the same browser." |
+| `apps/web/src/lib/ui/auth.ts:94` | "Gymtrack accounts are created from an invitation, so the address you use must be one an organization invited." |
+| `apps/web/src/lib/ui/auth.ts:63`, `:68` | The field is labelled "Invited email address" with the hint "Use the address your Gymtrack invitation was sent to." |
+| `CONTEXT.md:44-46` | "The legacy `/signup` route remains only to create the account tied to a staff invitation; GYM-87 owns its provider/invitation cutover." |
+| `tests/e2e/book-demo.spec.ts:369-378` | The E2E canary asserts the "public gym signup is closed" text and the `/book-demo` link — it **pins** the claim |
+
+**What the code does.** `submitSignup` passes only `email`, `password` and
+`emailRedirectTo` to `supabase.auth.signUp`
+(`apps/web/src/lib/auth/signup-submit.ts:63-67`). The pending invitation is
+read only to choose the **post-session destination**
+(`postAuthDestination(hasPendingInvitation)` → `/invite`,
+`apps/web/src/lib/auth/auth-flow.ts:52-58`); it never gates creation. The
+page performs no invitation check of any kind
+(`apps/web/src/app/signup/page.tsx:27-34`).
+
+**Consequence.** The account-creation restriction is **copy-only today**. The
+app asserts an invitation-bound entitlement it does not enforce, and a
+browser can create an account for **any** email. The E2E canary currently
+pins the untrue text, so the claim is green in CI while being false in
+production.
+
+**What GYM-87 must do (and can do now, without GYM-78/79/80).** Two
+independent corrections, both within GYM-87's own scope:
+
+1. **Make the copy true.** Either the copy stops claiming a restriction the
+   code does not apply, or the copy is kept and the restriction is enforced.
+   Which one is a product decision (§14 item 8), but the *current* mismatch
+   must not survive the preparation phase.
+2. **Correct `CONTEXT.md:44-46`** or record explicitly that it continues to
+   describe the intended end state rather than the current behavior — the
+   domain context is the document a later reader trusts about the route's
+   scope.
+
+Neither correction disables signup or changes application behavior; both are
+documentation and copy changes. Enforcement of the restriction — i.e. an
+invitation-scoped account creation — would be an API change and is **not**
+authorized here.
+
 ### 7.2 Outstanding legacy tokens across a cutover
 
 Covered by the decision packet (§6). Two concrete traps:
 
-1. An **expired but unrevoked** legacy invitation still occupies
+1. An **expired but unrevoked** legacy invitation still matches the
+   expiry-agnostic index predicate
    `staff_invitations_one_unconsumed_owner_per_org_uidx`
-   (`supabase/migrations/20261002181000_owner_invitation_runtime_access.sql:58-60`),
-   and therefore **blocks any new first-Owner issuance** for that organization
-   until it is explicitly revoked
+   (`supabase/migrations/20261002181000_owner_invitation_runtime_access.sql:58-60`).
+   It does **not** block a later API issuance, because `issueOrReplace`
+   revokes every prior unconsumed/unrevoked owner invitation — expired ones
+   included, there is no `expires_at` condition — in the same transaction
+   before the INSERT
    (`apps/api/src/owner-invitations/owner-invitations.service.ts:157-168`).
-   This is the most easily missed cutover consequence.
+   The residual consequence is narrower and must not be overstated: the
+   expiry-agnostic predicate also governs a **direct runtime insert** of a
+   second pending owner invitation, and an expired legacy row lingers as a
+   historical record that the D9 policy must account for.
 2. A **pending** token for an email that GYM-78 later provisions produces two
    Owner memberships for one email across two organizations (§7.9).
 
@@ -400,11 +485,19 @@ may carry a first-Owner invitation
 (`supabase/migrations/20261002181000_owner_invitation_runtime_access.sql:27-30`);
 acceptance checks only `status='provisioning'` plus "no active Owner"
 (`apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts:168-175`,
-`:177-188`). There is no linkage column or table. Such an org cannot be
-activated (zero sites → `apps/api/src/admin-lifecycle/admin-lifecycle.service.ts:74-75`),
-so it is not operational — but a legacy Owner can still be minted in it.
+`:177-188`). There is no linkage column or table. While it has **zero
+sites** such an org cannot be activated
+(`apps/api/src/admin-lifecycle/admin-lifecycle.service.ts:74-75`), so it is
+not operational — **but that is not a durable invariant**: A11
+(`POST /v1/admin/organizations/:id/sites`) adds a site to a `provisioning`
+organization with **no** provenance or status condition
+(`supabase/migrations/20261002114404_reconcile_admin_metadata_schema.sql:234-238`),
+and a legacy Owner plus one site satisfies `activate`'s two preconditions
+(`apps/api/src/admin-lifecycle/admin-lifecycle.service.ts:74-77`). A legacy
+Owner can therefore be minted in it **and** the tenant can reach `active`.
 **Smallest forward correction: additive** — a nullable linkage written by the
-GYM-78 path and read by the acceptance path (never browser-supplied).
+GYM-78 path and read by the acceptance path (never browser-supplied), plus the
+A11 provenance condition (§4.1).
 
 ### 7.4 An existing active Owner holding a legacy pending invitation
 
@@ -423,7 +516,7 @@ row simply lingers as a stale pending token until it expires.
 | Attack | Defence | Evidence |
 |---|---|---|
 | Wrong email | The **live provider** email is compared to `invitation.targetEmail` | `apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts:159-164`; `apps/api/test/database-security.integration.test.ts:615-618` |
-| Unconfirmed account | `403 ACCOUNT_UNCONFIRMED` | `apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts:30-36`; `apps/api/test/database-security.integration.test.ts:621-622` |
+| Unconfirmed account | `403 ACCOUNT_UNCONFIRMED` | `apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts:57-60` (the `403` factory at `:30-36`); `apps/api/test/database-security.integration.test.ts:621-622` |
 | Forged / malformed token | 43 base64url chars, then a `sha256` digest lookup | `apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts:46-51`, `:139-147`; `apps/api/test/database-security.integration.test.ts:619-620` |
 | Cross-organization token confusion | The organization is derived from the invitation row, never from the caller; the DB binds `organization_id` to the GUC the API sets **from that row** | `apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts:139-147`, `:166`; `apps/api/test/database-security.integration.test.ts:603-613` |
 | Cross-tenant read before acceptance | The invitee sees no org/site/membership rows | `apps/api/test/database-security.integration.test.ts:589-594` |
@@ -438,15 +531,28 @@ cross-email and confirmation checks entirely, because the policies read GUCs.
 |---|---|---|
 | Two simultaneous `accept` calls, same invitation | The org mutex serializes them; one fulfils, one is rejected; one Owner row, `consumed: true`, one audit row | `apps/api/test/database-security.integration.test.ts:629-657` |
 | Two simultaneous `accept` calls, different invitations, same org | The second finds an active Owner and fails; the index is the backstop | `apps/api/test/database-security.integration.test.ts:659-677` |
-| `accept` concurrent with `issueOrReplace` | Both take the same advisory mutex (`apps/api/src/admin-provisioning/organization-write-lock.ts:7-14`); the index protects the replace-then-insert sequence | `apps/api/test/database-security.integration.test.ts:510-516` |
-| `accept` concurrent with `activate` | `activate` requires ≥1 site and exactly one active Owner (`apps/api/src/admin-lifecycle/admin-lifecycle.service.ts:74-77`); a zero-site org cannot be activated, so the racing activation fails | as above |
+| `accept` concurrent with `issueOrReplace` | Both take the same advisory mutex (`apps/api/src/admin-provisioning/organization-write-lock.ts:7-14`); the index protects the replace-then-insert sequence | **No existing test covers this race.** The nearest evidence is the org-mutex serialization proven at `apps/api/test/database-security.integration.test.ts:629-657` and the two-concurrent-`issueOrReplace` case at `:510-516` (which is *issue vs issue*, not accept vs issue). This is a **future case** (§12.2 R5) |
+| `accept` concurrent with `activate` | `activate` requires ≥1 site and exactly one active Owner (`apps/api/src/admin-lifecycle/admin-lifecycle.service.ts:74-77`); a zero-site org cannot be activated, so the racing activation fails | **No existing test covers this race** — the same nearest evidence as the row above; a **future case** |
 | `accept` concurrent with a direct runtime insert (M2) | The partial unique index is the last line; one transaction gets `23505` | `supabase/migrations/20260930120000_auth_access_foundation.sql:99-100` |
+| The GYM-78 approval provisioning concurrent with a legacy `accept` for the same organization | Both would take the same organization mutex; the index and the API's "no active Owner" check decide | **No existing test covers this race** — a **future case** (§12.2 R5) |
 
 **Residual gap:** the invariant is **"at most one"**, not "exactly one" — the
 index is partial on `revoked_at IS NULL`, so revoking the last Owner opens the
-slot. The runtime role cannot revoke an Owner today
-(`supabase/migrations/20261018085222_owner_staff_deactivation.sql:45-58`), so
-this is closed by privilege, not by constraint. GYM-75/85 own that review.
+slot. The runtime role cannot revoke an Owner today: the live policy
+`owner_staff_deactivate_update` requires `role IS DISTINCT FROM 'owner'`
+(`supabase/migrations/20261019120000_rbac_foundation.sql:148-163`), and the
+API refuses the protected Owner
+(`apps/api/test/staff-deactivation.integration.test.ts:271-273`). This is
+therefore closed by privilege, not by constraint.
+
+A second mutation path exists and is not covered by that privilege: the FK
+`staff_memberships_auth_user_id_fkey` is `ON DELETE CASCADE`
+(`supabase/migrations/20260930120000_auth_access_foundation.sql:86-91`), so
+**deleting the Auth principal** removes the Owner membership and reopens the
+index slot, leaving a `provisioning` organization with zero active Owners
+(`activate` then fails on `activeOwnerCount !== 1`). This is a
+provider-side operation, it is inside GYM-73 D6/D7 and GYM-75/85's scope, and
+GYM-87 does not authorize any Auth deletion.
 
 ### 7.7 Direct access to a retired legacy route ("hiding the button" failure)
 
@@ -467,20 +573,23 @@ same forward migration (§4.2).
 | Old web bundle → new API (route removed) | NestJS answers `404`; the relay maps unknown statuses to `502` and the strict parsers return `null`, so the UI shows a transport failure, never a false success | `apps/web/src/lib/invitations/contract.ts:178-199`; `apps/web/src/lib/invitations/contract.ts:149-176` |
 | New web bundle → old API | Same `404` path; if the response contract changes, the strict parsers reject it | as above |
 | Old tab with a still-valid session | The API is stateless per request; the JWT stays valid until it expires, and a still-mounted retired route keeps working for that tab | `apps/api/src/auth/supabase-jwt.guard.ts:29-49` |
-| Stale pending token in `localStorage` | The record lives at most **one hour** (`apps/web/src/lib/invitations/pending-invitation-store.ts:41`) against a 72 h invitation lifetime (`apps/web/src/lib/invitations/contract.ts:31`); a revoked token resolves to `invalid` and the token is cleared | `apps/web/src/lib/invitations/outcome.ts:33-35`; `apps/web/src/lib/invitations/pending-invitation-store.test.mjs:85-93` |
+| Stale pending token in `localStorage` | The record lives at most **one hour** (`apps/web/src/lib/invitations/pending-invitation-store.ts:41`) against a 72 h invitation lifetime (`apps/web/src/lib/invitations/contract.ts:31`); a revoked token resolves to `invalid` and the token is cleared (`apps/web/src/lib/invitations/outcome.ts:33-35`; `apps/web/src/lib/invitations/outcome.test.mjs:41-46`), and a locally expired record is removed from storage (`apps/web/src/lib/invitations/pending-invitation-store.test.mjs:85-93`) | `apps/web/src/lib/invitations/outcome.ts:33-35`; `apps/web/src/lib/invitations/pending-invitation-store.test.mjs:85-93` |
 
 **Smallest forward correction:** return a **deliberate, documented** terminal
 status for the retired operation rather than an ambiguous `404`, and keep the
 terminal-vs-transport vocabulary explicit. This is an application-level change
 only; the web parsers already tolerate a terminal `400`
-(`apps/web/src/lib/invitations/contract.ts:58-79`).
+(`relayHttpStatusFor`, `apps/web/src/lib/invitations/contract.ts:182-197` —
+`case "invalid": return 400`).
 
 **Highest-probability silent web regression:** editing the proxy matcher for
 the signup removal and accidentally dropping `"/invite/:path*"`, which is the
 entry that refreshes the Supabase session for the invite page and its POST
 relays (`apps/web/src/lib/auth/proxy-routing.ts:54-56`). The drift guard
 (`apps/web/src/lib/auth/proxy-routing.test.mjs:57-68`) catches a mismatch
-between the two matcher copies but **not** a consistent-but-wrong list.
+between the two matcher copies but **not** a consistent-but-wrong list — the
+exact-list guard at `:35`, `:41` and `:48` is the one that pins the contents
+and must be updated with the list.
 
 ### 7.9 An approved application provisions an Owner while a legacy invitation
 for the same email is still pending
@@ -496,10 +605,14 @@ token. **Neither path currently knows about the other.**
 | Same organization, invitation still pending after the GYM-78 Owner | The invitation stays pending and unconsumed, and keeps occupying the index slot (irrelevant for a provisioned org, but it shows the index is not expiry-aware) |
 
 **Smallest forward correction:** (i) revoke the legacy invitation for the
-provisioned organization (the existing mechanism, §6); (ii) if the same email
-should not be an Owner elsewhere, that is the D7 shared-identity decision, not
-a technical default; (iii) server-side, make acceptance refuse when the
-target email already holds an active Owner membership in **any** organization.
+provisioned organization (the existing mechanism, §6). (ii) If the same email
+should not be an Owner elsewhere, that is the **GYM-73 D7 shared-identity
+decision**, not a technical default — it is OPEN
+(`docs/security/gym-73-temporary-password-onboarding.md:372`) and this plan
+does not decide it. (iii) *If and only if* D7 is decided as "one Owner
+identity across organizations", the acceptance precondition becomes a
+cross-organization active-Owner lookup for the target email; that change is
+**gated on D7** (§14 item 4) and is **not authorised by this plan**.
 
 ### 7.10 Service outage and access decisions
 
@@ -520,7 +633,7 @@ None of the three is delivered. Their absence is what gates every RETIRE.
 |---|---|---|---|
 | **GYM-78** | Approval provisions exactly one gym and a protected Owner, bound to the submitted applicant email, with **no** site | `/admin/applications` list/detail/reject only; **no** approve route (A20); the Approve button is a literal `disabled` element (`apps/web/src/app/admin/applications/[applicationId]/page.tsx:102-109`) | There is no **application → operation → organization → Auth principal** linkage, no durable request→organization record, and no approved-request Owner-INSERT policy. `private.demo_requests` has no `organization_id`; `private.staff_invitations` has no application id |
 | **GYM-79** | The approved Owner receives an emailed initial credential and must change it before normal operations | No credential issuance, no password-change state, no gate. `StartDestination` has no such member (`apps/web/src/lib/auth/start-routing.ts:35-47`); grep finds no password route/mutation anywhere in `apps/web` | The **trusted Auth-administration boundary does not exist**: the repo has **no** Auth admin credential (`apps/api/.env.example:1-11` lists no secret key), and `CurrentAuthAccountService` is read-only against `/auth/v1/user` (`apps/api/src/owner-invitations/current-auth-account.service.ts:30-36`) — it is **not** a user-creation adapter |
-| **GYM-80** | The Owner creates the first site after the first login | `AdminLifecycleService.activate` refuses `siteCount < 1` (`apps/api/src/admin-lifecycle/admin-lifecycle.service.ts:74-75`); `createSite` is Platform-Admin-only (`apps/api/src/admin-provisioning/admin-provisioning.controller.ts:17-19`); `MeService` returns no operational site choices for a provisioning Owner (`apps/api/src/me/me.service.ts:124-130`) | **A zero-site approved org cannot be activated by any actor.** The onboarding design requires the first site to be Owner-created, and the Admin path must be denied for new-flow provenance (`docs/architecture/sprint2-organization-onboarding-lifecycle.md:313-315`, `:358`) |
+| **GYM-80** | The Owner creates the first site after the first login | `AdminLifecycleService.activate` refuses `siteCount < 1` (`apps/api/src/admin-lifecycle/admin-lifecycle.service.ts:74-75`); `createSite` is Platform-Admin-only (`apps/api/src/admin-provisioning/admin-provisioning.controller.ts:17-19`); `MeService` returns no operational site choices for a provisioning Owner (`apps/api/src/me/me.service.ts:124-130`) | **A zero-site approved org cannot be activated by any actor.** The onboarding design requires the first site to be Owner-created, and the Admin path must be denied for new-flow provenance (`docs/architecture/sprint2-organization-onboarding-lifecycle.md:313-315`, `:359`) |
 | **GYM-77** (delivered) | Platform Admin reviews and rejects gym applications | `/admin/applications` list/detail/reject with a `decisionVersion` conditional and a PII-safe projection | Unchanged and preserved. Approve stays disabled |
 
 **What GYM-87 must not do:** implement mocked product success, add dangling
@@ -565,14 +678,35 @@ credential and first-site flow works before the only valid path is retired.
 | Phase | Action | Gate to enter | Owner |
 |---|---|---|---|
 | **0** | Land this plan; obtain D9, D6/D7 and the D2/D11 decisions | This document reviewed and the decisions recorded | Product owner + security reviewer |
+| **0b** | **Make the shipped `/signup` copy and `CONTEXT.md:44-46` truthful** (§7.1a) — either the copy stops claiming an invitation binding the code does not apply, or the mismatch is recorded as an open product decision. Copy and documentation only; **no** signup disable, **no** behavior change | Phase 0 may proceed in parallel — this does not depend on GYM-78/79/80 | Product owner (copy) + GYM-87 owner (CONTEXT.md) |
 | **1** | Deliver GYM-78 (approval → one org + one protected Owner, zero sites) and GYM-79 (emailed credential + forced change) and GYM-80 (Owner first site) | Phase 0 decisions; GYM-73 trusted boundary | GYM-78/79/80 owners |
-| **2** | Add the application↔organization↔invitation linkage and the approved-request Owner-INSERT policy (**additive forward SQL**), and replace `invitation_recipient_owner_insert` in the *same* migration | Phase 1 complete; migration ownership claimed; isolated PostgreSQL acceptance | API + SQL owner |
-| **3** | Add the **server-side provenance precondition** to the acceptance path, so an unlinked legacy invitation is refused **even while the route is still mounted** | Phase 2 applied and verified | API owner |
-| **4** | Retire the web `/signup` route and its two links; make the copy truthful; rewrite the E2E canary `tests/e2e/book-demo.spec.ts:369-378` and the unit canaries `apps/web/src/lib/ui/auth.test.mjs:143`, `apps/web/src/lib/ui/invite.test.mjs:74` | Phase 3 in place — a direct `POST /v1/staff-invitations/accept` on an unlinked org must already fail | Web owner |
-| **5** | Retire or constrain the legacy issuance route (A2) and the Admin site-creation bypass (A11) under the chosen D9 option | Phase 2 linkage live; D9 decided | API + SQL owner |
+| **2a** | Add the application↔organization↔invitation linkage and the approved-request Owner-INSERT policy as **additive forward SQL only**. **No existing policy, grant or route is changed in this phase** — the legacy acceptance path keeps working exactly as it does today | Phase 1 complete; migration ownership claimed; isolated PostgreSQL acceptance | API + SQL owner |
+| **3** | Add the **server-side provenance precondition** to the acceptance path, so an unlinked legacy invitation is refused **even while the route is still mounted** | Phase 2a applied and verified | API owner |
+| **4** | Retire the web `/signup` **route and the login-side "Create account" link (W11)** only; rewrite the E2E canary `tests/e2e/book-demo.spec.ts:369-378`, the unit canary `apps/web/src/lib/ui/auth.test.mjs:143`, the three `/signup` pins in `apps/web/src/lib/auth/proxy-routing.test.mjs:35`, `:41`, `:48`, and the href whitelist in `apps/web/src/lib/ui/staff-shell.test.mjs:176` | Phase 3 in place — a direct `POST /v1/staff-invitations/accept` on an unlinked org must already fail; **and** the decided replacement account journey exists | Web owner |
+| **4b** | Retire or repoint the **invite-side** "Create account" link (W15) | **D9 decided**; the chosen option's account journey identified (GYM-79 credential or an invitation-scoped creation flow); GYM-73 D6 decided | Web owner, with the product owner |
+| **5** | Retire or constrain the legacy issuance route (A2) and the Admin site-creation bypass (A11) under the chosen D9 option | Phase 2a linkage live; D9 decided | API + SQL owner |
 | **6** | Apply the **provider-side** signup setting, if the policy requires it, through the environment owner | Explicit environment-owner authorization and a dated read | Environment owner |
 | **7** | Retire the legacy acceptance route (A4/A5) and the web `/invite` receiver, if the chosen D9 option permits | Phases 3 and 5 verified | API + web owner |
-| **8** | Cleanup: remove the dead signup code, the unused `SIGNUP_PATH` constant and the retired copy | Phase 4 complete and stable | Web owner |
+| **8** | Cleanup: remove the dead signup code, the unused `SIGNUP_PATH` constant (`apps/web/src/lib/auth/auth-flow.ts:25`) and the retired copy | Phase 4 complete and stable | Web owner |
+
+**Two orderings that must not be broken.**
+
+- **Phase 2a and Phase 7 are not the same phase.** The Owner-INSERT policy
+  replacement (§5.3 option (iii), §4.1) is **withdrawn from Phase 2** and
+  belongs to **Phase 7**, because it is the step that removes the legacy
+  acceptance path. Applying it earlier would strand every outstanding legacy
+  invitation before D9 is decided, without notice and without a reissue.
+- **Phase 4 does not touch W15.** The invite-side "Create account" link is
+  **OPEN** (§2.1) and D9-blocked (§13 P1); retiring it under D9 option A
+  would remove the only app-mediated way for a grandfathered invitee to
+  create the account they need in order to accept. It is handled in Phase 4b.
+
+**Two cutover inputs that need their own row.**
+
+| Input | Required behavior | Where it is handled |
+|---|---|---|
+| **A retained old link re-opened after retirement** — an invitee re-opens `/invite#token=…` after the receiver or the acceptance route is retired | The link must produce the deliberate terminal verdict of §7.8, never a false success and never a silent loop; the fragment must still be stripped before any request | §7.8, §12.2 R10/R11 |
+| **A retry after a terminal refusal** — the invitee retries acceptance after the API refused it (e.g. the account was not yet confirmed) | The token is preserved for a non-terminal outcome and cleared only for a terminal one (`apps/web/src/lib/invitations/outcome.ts:28-47`); a retry must never re-enter an invitation loop | §7.8, §12.2 R11 |
 
 **Mixed-revision safety during phases 3–7.** The API is deployed independently
 of the web. A refusal must be a **deliberate terminal status**, never an
@@ -602,6 +736,21 @@ so a refusal cannot half-apply.
   actor and one audit event.
 - **No blanket revocation and no blanket grandfathering** is assumed anywhere
   in this plan; both remain D9 choices (§6.2).
+- **Account recovery is not delivered by this cutover and must not be
+  implied.** There is **no** password-reset or recovery route in
+  `apps/web/src/app` at the reviewed SHA — the route directories are `admin`,
+  `auth`, `book-demo`, `dashboard`, `invite`, `login`, `logout`, `no-access`,
+  `no-sites`, `select-organization`, `signup`, `start`, and the only
+  `password` references in the web app are the two credential fields, the
+  `signInWithPassword` call and one copy string. The invite screen says so
+  itself: "No resend endpoint exists, so the honest actions are: re-check once
+  the visitor says they have confirmed, or go sign in"
+  (`apps/web/src/lib/ui/invite.ts:159-160`). "Preserving login" therefore
+  does **not** mean "delivering recovery" — GYM-73 D3 (resend/reissue) and D4
+  (lost-password recovery before the first change) own it. A user who
+  created an account and then lost the credential has **no** inventoried
+  path, and the forward-fix list above does not cover it. The honest-copy
+  answer for that state is part of decision item 11 (§14).
 
 ### 11.2 Ownership checklist
 
@@ -614,6 +763,7 @@ so a refusal cannot half-apply.
 | 5 | GYM-79 credential + gate | GYM-79 owner | Ticket scope | The GYM-79 acceptance evidence |
 | 6 | GYM-80 first site | GYM-80 owner | Ticket scope | The GYM-80 acceptance evidence |
 | 7 | Forward SQL (linkage, policy replacement, grant narrowing) | SQL owner | Migration ownership claim per `docs/database-migrations.md` | Isolated PostgreSQL acceptance + apply receipt |
+| 7b | Account recovery (GYM-73 D3/D4) for a user who holds no usable credential | Product owner + security | Product/security signoff | The GYM-73 recovery decision and its evidence |
 | 8 | Auth-admin credential + mail provider | Environment owner + config repo (`-gymsas-config`, `main`) | Config delivery | A dated config-repo read; **not** a source change |
 | 9 | Provider Auth signup setting (if required) | Environment owner | Explicit environment-owner authorization | A dated provider read per target |
 | 10 | Web retirement + copy rewrite | Web owner | Ticket scope | The rewritten canaries and a browser journey |
@@ -630,7 +780,7 @@ so a refusal cannot half-apply.
 | `apps/web/src/lib/auth/signup-submit.test.mjs` | The exact `signUp` call and `emailRedirectTo`; no token/return target; the three result kinds; provider errors collapse to the generic error; a null session is not success | Deleting the module fails the import — a loud, immediate signal | Source-read only (not executed) |
 | `apps/web/src/lib/auth/auth-flow.test.mjs` | `AUTH_ENTRY_PATH`, `CALLBACK_PATH`; `emailRedirectTo` normalization; no token/`?`/`#`; neutral messaging; `postAuthDestination(true) === "/invite"` | Any accidental return target or token in a redirect URL | Source-read only |
 | `apps/web/src/lib/auth/callback-flow.test.mjs` | Exactly one parameter `code`; blank code is missing; success → `/start` with cookie writes forwarded; a failed exchange still forwards cleared cookies; `next`/`returnTo`/`redirect`/`continue`/`state` cannot steer the destination; provider noise never reflected | A regression in the **shared** callback during a signup retirement | Source-read only |
-| `apps/web/src/lib/auth/proxy-routing.test.mjs` | The exact `PROTECTED_PREFIXES` and `PUBLIC_AUTH_ROUTES` lists; the matcher entries; the `apps/web/src/proxy.ts` drift guard; cookie-preserving redirects; query/hash dropped; session headers carried | Removing `/signup` from only one of the two matcher copies | Source-read only |
+| `apps/web/src/lib/auth/proxy-routing.test.mjs` | The exact `PROTECTED_PREFIXES` and `PUBLIC_AUTH_ROUTES` lists; the matcher entries; the `apps/web/src/proxy.ts` drift guard; cookie-preserving redirects; query/hash dropped; session headers carried | Two distinct things: (a) **one-sided matcher drift** between `apps/web/src/lib/auth/proxy-routing.ts` and `apps/web/src/proxy.ts` (`:57-68`); (b) **the exact list contents** — `/signup` is pinned at `:35` (`isProtectedPath("/signup") === false`), `:41` (the `PUBLIC_AUTH_ROUTES` deep-equality) and `:48` (`PROXY_MATCHER.includes("/signup")`), so removing `/signup` from **both** matcher copies still fails this file until those three pins are updated | Source-read only |
 | `apps/web/src/lib/auth/start-routing.test.mjs` | The full input→destination matrix; the invitation outranks every context; unavailable ≠ forbidden ≠ no-access; the minimal client projection | A new password-change / first-site / provenance-hold branch that is not added here. **GYM-73 T5 states this file must be extended** (`docs/security/gym-73-temporary-password-onboarding.md:346`) | Source-read only |
 | `apps/web/src/lib/invitations/bridge.test.mjs` | Resolve/accept post exactly `{token}` with the bearer and `cache: "no-store"`; the token never appears in the URL; the Vercel bypass stays server-side; the failure vocabulary; network failure and missing config → `unavailable`, never `invalid` | A change in how the legacy relay talks to the API — the exact surface D9 cuts over | Source-read only |
 | `apps/web/src/lib/invitations/pending-invitation-store.test.mjs` | Lexical shape; versioned namespaced key; the TTL; expired record removal; invalid tokens never written; storage failures degrade; the store never leaves a token in another key | The one-hour TTL vs. the 72 h invitation lifetime | Source-read only |
@@ -649,6 +799,10 @@ so a refusal cannot half-apply.
 | `apps/api/test/admin-applications.e2e-spec.ts` | 401/403 and "service not called"; the projection excludes `idempotency`/`fingerprint`; 400 for a malformed `decisionVersion`; 404 for a missing application; 409 for a stale decision | The Admin application contract and its PII projection | In-process HTTP — **no DB** |
 | `apps/api/src/owner-invitations/owner-invitations.service.spec.ts` | `normalizeInvitationEmail`; `isPendingInvitation` = unconsumed **and** unrevoked **and** unexpired | The unit-level definition of "pending" that the D9 policy references | Pure functions — **no DB** |
 | `apps/api/src/owner-invitations/current-auth-account.service.spec.ts` | The exact provider endpoint, headers and the `apikey` + caller-JWT pairing; unconfirmed → `confirmed: false`; 503 for missing config, network failure, non-2xx, invalid JSON and a **different** Auth identity | The live identity check that a cutover must preserve | `fetch` stubbed — **no network** |
+| `apps/api/test/staff-deactivation.integration.test.ts` | The API **refuses** to deactivate the protected Owner (`:271-273`) and deactivates a Manager (`:230`) | A change to the deactivation policy or grant during the cutover silently opening Owner revocation — the invariant §7.6 relies on | **PLANNED ONLY** — real PostgreSQL |
+| `apps/api/test/staff-deactivation-upgrade.integration.test.ts` | Applies `supabase/migrations/20261018085222_owner_staff_deactivation.sql` to an existing database | A forward migration that changes the deactivation grant or policy must not break the upgrade path | **PLANNED ONLY** — real PostgreSQL |
+| `apps/api/test/rbac-canary.integration.test.ts` | The canonical action binding applies to Owner, Manager and **custom** alike (`:343`); a custom-role context is surfaced additively without pretending to be manager (`:399`) | The **custom-role staff** actor class in R13 — the web routing projection (`{status, platformAdmin, organizationCount}`) cannot distinguish roles, so custom-role coverage lives here | **PLANNED ONLY** — real PostgreSQL with an activated rollout |
+| `apps/api/src/me/me.service.spec.ts` | The context projection: live membership resolution, the fail-closed role handling, the provisioning-Owner zero-site representation | The `/v1/me/context` shape that A21 depends on, including the `user` key | Source-read only |
 | `apps/api/test/database-security.integration.test.ts` | The real RLS/constraint proof: the restricted role is not superuser/BYPASSRLS/owner; invitation issue/replace/list/revoke with the no-active-Owner guard, the 72 h TTL, the sha256 digest, the "raw token never stored" proof, concurrent issue → one pending, audit-failure rollback; acceptance only for the confirmed invited account (wrong email, bad token, unconfirmed 403, existing Owner, revoked, expired, active/suspended orgs); the `42501` trigger error proven by a **direct runtime INSERT**; rollback on membership/consume/audit failure; the cross-organization RLS boundary; a pre-acceptance invitee sees no rows; `me.getContext` for provisioning/suspended owners and managers | **The file that would detect a cutover regression at the DB layer.** A change to the acceptance SQL must be reflected here | **PLANNED ONLY** — refuses to start unless `GYMTRACK_TEST_DATABASE_SOCKET` begins with `/tmp/gymtrack-rls.` (`apps/api/test/database-security.integration.test.ts:18-23`); needs a disposable PostgreSQL 17 |
 | `apps/api/test/admin-applications.integration.test.ts` | Real-PostgreSQL review behavior against `private.demo_requests` | Partially — the review half, not the provisioning half | **PLANNED ONLY** |
 | `apps/api/test/qa72-lifecycle.integration.test.ts` | Real-PostgreSQL provisioning + lifecycle readiness/activation semantics | The activation-gate regression if readiness changes | **PLANNED ONLY** |
@@ -663,22 +817,23 @@ implementation — **not written or executed here**)
 | # | Scenario | Layer | Existing anchor |
 |---|---|---|---|
 | R1 | Direct `GET /signup` after retirement — the route is gone or returns a deliberate redirect, and no account can be created from the app | Web | `tests/e2e/book-demo.spec.ts:369-378` (rewrite) |
-| R2 | Direct `POST /v1/staff-invitations/accept` with a valid outstanding legacy token on an **unlinked** org — refused | API + DB | `apps/api/test/database-security.integration.test.ts:679-697` |
-| R3 | Direct `POST /v1/staff-invitations/accept` with a valid token on a **linked and approved** org — accepted, one Owner | API + DB | `apps/api/test/owner-invitation-acceptance.e2e-spec.ts` |
+| R2 | Direct `POST /v1/staff-invitations/accept` with a valid outstanding legacy token on an **unlinked** org — refused | API + DB | **No existing anchor** — the closest cases are the revoked/expired refusals at `apps/api/test/database-security.integration.test.ts:679-697`, which do not test an *unlinked* organization. **Future case** |
+| R3 | Direct `POST /v1/staff-invitations/accept` with a valid token on a **linked and approved** org — accepted, one Owner | API + DB | `apps/api/test/owner-invitation-acceptance.e2e-spec.ts` (transport contract only; the provenance half is new) |
 | R4 | Two concurrent acceptances for the same org — exactly one Owner, no duplicate audit | API + DB | `apps/api/test/database-security.integration.test.ts:629-657` |
-| R5 | Accept concurrent with the GYM-78 approval provisioning — no second Owner, no duplicate org | API + DB | `apps/api/test/database-security.integration.test.ts:510-516` |
+| R5 | Accept concurrent with the GYM-78 approval provisioning, and accept concurrent with `issueOrReplace` — no second Owner, no duplicate org | API + DB | **No existing anchor** — `:510-516` is *issue vs issue*, not accept vs issue. The nearest real evidence is the org-mutex serialization at `apps/api/test/database-security.integration.test.ts:629-657` and the index backstop at `supabase/migrations/20260930120000_auth_access_foundation.sql:99-100`. **Future case** |
 | R6 | Expired / revoked / consumed legacy token — refused, and the invitation is not silently deleted | API + DB | `apps/api/test/database-security.integration.test.ts:649-650`, `:679-697` |
-| R7 | An expired-but-unrevoked invitation no longer blocks new first-Owner issuance (the index-predicate correction) | DB | `apps/api/src/owner-invitations/owner-invitations.service.ts:157-168` |
+| R7 | A direct runtime INSERT of a second pending owner invitation is rejected by `staff_invitations_one_unconsumed_owner_per_org_uidx` **even when the existing row is expired** (the index predicate is expiry-agnostic) — and, through the API, an expired legacy row does not block issuance because `issueOrReplace` revokes it first | DB | `supabase/migrations/20261002181000_owner_invitation_runtime_access.sql:58-60`; `apps/api/src/owner-invitations/owner-invitations.service.ts:157-168` |
 | R8 | Cross-org / cross-email / forged token — refused with no partial write | API + DB | `apps/api/test/database-security.integration.test.ts:603-613`, `:615-622` |
-| R9 | A direct-SQL runtime client that sets the GUCs — the new policy/trigger refuses it | DB | `apps/api/test/database-security.integration.test.ts:699-744` |
+| R9 | A direct-SQL runtime client that sets the GUCs — the **provisioning-organization trigger** refuses the Owner INSERT (this proves the trigger, not the policy) | DB | `apps/api/test/database-security.integration.test.ts:699-744` |
 | R10 | Old web bundle → new API and new web bundle → old API — a deliberate terminal status, never a false success | Web + API | `apps/web/src/lib/invitations/contract.ts:178-199` |
-| R11 | A stale `localStorage` pending token after a D9 revocation — the terminal "no longer valid" state, token cleared, no invitation loop | Web | `apps/web/src/lib/invitations/outcome.test.mjs:41-46` |
+| R11 | A stale `localStorage` pending token after a D9 revocation — the terminal "no longer valid" state, token cleared, no invitation loop. **A retry after a non-terminal refusal (e.g. not yet confirmed) preserves the token and must not re-enter the loop** | Web | `apps/web/src/lib/invitations/outcome.test.mjs:41-46`; `apps/web/src/lib/invitations/outcome.ts:28-47` |
 | R12 | `/start` with a pending invitation **and** an active credential gate — the gate wins; the invitation does not loop | Web | `apps/web/src/lib/auth/start-routing.test.mjs:12-29` (extend) |
-| R13 | Existing Owner, Manager, custom-role staff, Platform Admin, dual-access and no-access actors all keep their destinations | Web | `apps/web/src/lib/auth/start-routing.test.mjs:31-123` |
+| R13a | Existing Owner, Manager, Platform Admin, dual-access and no-access actors keep their destinations | Web | `apps/web/src/lib/auth/start-routing.test.mjs:31-123` |
+| R13b | **Custom-role staff** keeps its context and its access during the cutover — the web routing projection (`{status, platformAdmin, organizationCount}`, `apps/web/src/lib/auth/start-routing.ts:29-33`) **cannot** distinguish roles, so this is anchored on the API side | API + DB | `apps/api/test/rbac-canary.integration.test.ts:343`, `:399`; `apps/api/src/me/me.service.spec.ts` |
 | R14 | Login, logout, callback, cookie refresh and the proxy redirect for every actor class | Web + browser | `apps/web/src/lib/auth/callback-flow.test.mjs`; `apps/web/src/lib/auth/logout-flow.test.mjs`; `tests/e2e/existing-accounts.spec.ts` |
 | R15 | A service outage during the cutover — unavailable, never "no access" and never "invalid invitation" | Web | `apps/web/src/lib/auth/start-routing.test.mjs:56-69` |
-| R16 | The Admin site-creation path is denied for a new-flow (provenance) organization | API + DB | `apps/api/test/admin-provisioning.e2e-spec.ts:68-100` |
-| R17 | A provider-level `signUp` from a non-app client — the identity exists but confers no tenant; `/v1/me/context` returns an empty organization list | API | `apps/api/test/database-security.integration.test.ts:899-900` |
+| R16 | The Admin site-creation path is **denied for a new-flow (provenance) organization** | API + DB | **No existing anchor for the provenance half** — `apps/api/test/admin-provisioning.e2e-spec.ts:68-100` proves only that the route is Platform-Admin-only (401/403), not that a provenance organization is refused. **Future case** |
+| R17 | A provider-level `signUp` from a non-app client — the identity exists but confers no tenant; `/v1/me/context` returns an empty `organizations` list | API | `apps/api/test/database-security.integration.test.ts:899-900` (asserts the empty list; the `platformAdmin: false` half is the controller comment, `apps/api/src/me/me.controller.ts:16-18`) |
 
 ### 12.3 Evidence labelling
 
@@ -706,6 +861,8 @@ implementation — **not written or executed here**)
 | P8 | The environment owner's decision on the provider Auth signup setting | The claim "public signup is closed" | **OPEN** — environment owner, separate authorization and evidence |
 | P9 | An isolated-PostgreSQL acceptance environment available for the RLS changes | P7 | **Not available in this phase** |
 | P10 | The D9 revocation/notice channel (if option C) and a named attributable actor | A2/A3 bulk operation | **OPEN** — product owner + security |
+| P11 | GYM-73 D3 (resend/reissue) and D4 (lost-password recovery before the first change) decided, plus the honest copy for a user with no usable credential | §7.1a, §11.1, Phase 4/4b, W11, W15 | **OPEN** — product owner + security. No recovery route exists in the app today (§11.1) |
+| P12 | The shipped `/signup` copy (`apps/web/src/lib/ui/auth.ts:100`) and `CONTEXT.md:44-46` reconciled with the code | Phase 0b, Phase 4 | **OPEN** — product owner (copy) + GYM-87 owner (CONTEXT.md) |
 
 ---
 
@@ -748,7 +905,25 @@ names the question, the owner, and what it unblocks.
    option C.
 10. **Whether the DB should bind the accepted `auth_user_id` to the
     invitation's email** (§5.3 options (i)–(iii)). *Owner:* security
-    reviewer. *Unblocks:* the M2/M3 hardening.
+    reviewer. *Unblocks:* the M2/M3 hardening. Note that the *identity
+    existence* binding already exists (the FK
+    `staff_memberships_auth_user_id_fkey`); the open question is the
+    *email* binding and whether a column-scoped `SELECT` is safe at all
+    given the digest lookup.
+11. **Account recovery for a user who holds no usable credential** — after a
+    signup retirement, an invitee who created an account and then lost the
+    credential has **no** inventoried path: there is no password-reset or
+    recovery route in `apps/web/src/app` at this SHA (§11.1). Is the answer a
+    provider-native reset, a GYM-73 D4 reissue, or an honest "ask an
+    administrator" message? *Owner:* product owner + security; depends on
+    GYM-73 D3/D4. *Unblocks:* the honest copy for that state, and the
+    recovery path the cutover must not break.
+12. **Which copy is true** — the shipped `/signup` copy and `CONTEXT.md:44-46`
+    assert an invitation-bound account creation the code does not enforce
+    (§7.1a). Does the copy stop claiming it, or does an invitation-scoped
+    account-creation operation get built (an API change, out of scope for
+    GYM-87's preparation)? *Owner:* product owner (copy) + GYM-87 owner
+    (CONTEXT.md). *Unblocks:* Phase 0b and Phase 4.
 
 ---
 
@@ -771,13 +946,28 @@ names the question, the owner, and what it unblocks.
   publicly reachable.
 - **This is not proof of SQL safety and not proof of delivery.** It is a
   plan at a stated SHA.
+- **Two independent reviews were run against the first committed SHA**
+  (`a86aa5dccfe6989086c90861d4d4ded2b4a0269e`): one on security/bypass
+  analysis, legacy compatibility and cutover ordering, one on source
+  accuracy, acceptance-criteria/DoD coverage and regression-plan quality.
+  Both returned "approved with required fixes"; every blocking, major and
+  minor finding that was source-verifiable is folded in, and the material
+  corrections were: the expired-invitation "blocks issuance" claim (false at
+  the cited source), the live deactivation policy (the cited one was
+  `DROP`ped), the Owner-INSERT policy file reference in §4.1, the
+  A20/A15 disposition double-count, the Phase 2 / Phase 4 ordering gates, the
+  "a grandfathered tenant cannot be activated" invariant, the `/v1/me/context`
+  body shape, the `auth.users` FK that M2/M3 must acknowledge, the
+  column-grant constraint on option (i), the scope of the route map, and the
+  account-recovery gap. A re-review of the final SHA is recorded in the
+  handoff.
 
 ---
 
 ## 16. Related documents
 
 - [Root engineering guidance](../../AGENTS.md) — boundaries, branch conventions, commands
-- [Product and domain context](../../CONTEXT.md) — "Supabase Auth user", "Organization", "Member", "Staff membership"; the `/signup` and Book a Demo scope
+- [Product and domain context](../../CONTEXT.md) — "Supabase Auth user", "Organization", "Member", "Staff membership"; the Book a Demo scope (`CONTEXT.md:42-44`) and the legacy `/signup` scope statement (`CONTEXT.md:44-46`) that §7.1a finds unfaithful to the code
 - [Sprint 2 organization onboarding lifecycle](../architecture/sprint2-organization-onboarding-lifecycle.md) — the D1–D11 decision register and the transition model GYM-87 implements
 - [GYM-73 temporary-password onboarding contract](../security/gym-73-temporary-password-onboarding.md) — the D1–D14 decision register and the trusted Auth boundary
 - [Database and authorization boundary](../agents/database-security.md) — the GUC trust root
