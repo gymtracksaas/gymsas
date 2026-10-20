@@ -7,17 +7,43 @@ import { execFileSync } from 'node:child_process';
 
 // Explicit candidate versions only: frozen develop/main catalogs are never rewritten.
 const candidates = new Set(['20261019140000', '20261019150000', '20261019160000', '20261019170000', '20261019180000', '20261019200000']);
+// Catalog versions that already exist on develop or main. They are frozen: the
+// run never writes them, it only skips them.
+const frozenCandidates = new Set();
 const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
 const postgres = require('postgres');
 const stack = createAcceptanceStack();
 let sql, inspector;
+
+/**
+ * Refuse to write a catalog whose bytes are frozen on develop or main.
+ *
+ * The write site enforces the same invariant as the planning step, so a bug in
+ * the writable-set derivation cannot silently rewrite a released catalog.
+ */
+function assertWritableCatalog(version) {
+  if (frozenCandidates.has(version)) throw new Error(`Refusing to write frozen catalog ${version}`);
+}
 try {
   verifyLocalMigrations();
+  // A candidate whose catalog already exists on develop or main is frozen: its
+  // bytes are the released ones and are never rewritten. Such a candidate is
+  // skipped, not written, and the run continues with the candidates that are
+  // still writable. The write itself refuses a frozen version as well, so the
+  // invariant holds at the point of write and not only at the point of
+  // planning.
+  const frozenOn = new Map();
   for (const ref of ['origin/develop', 'origin/main']) {
-    const frozen = new Set(execFileSync('git', ['ls-tree', '-r', '--name-only', ref, 'scripts/db/catalogs'], { encoding: 'utf8' }).trim().split('\n'));
+    const existing = new Set(execFileSync('git', ['ls-tree', '-r', '--name-only', ref, 'scripts/db/catalogs'], { encoding: 'utf8' }).trim().split('\n'));
     for (const version of candidates) {
-      if (frozen.has(`scripts/db/catalogs/${version}.json`)) throw new Error(`Refusing to rewrite frozen catalog ${version} on ${ref}`);
+      if (!existing.has(`scripts/db/catalogs/${version}.json`)) continue;
+      frozenCandidates.add(version);
+      frozenOn.set(version, [...(frozenOn.get(version) ?? []), ref]);
     }
+  }
+  const writable = new Set([...candidates].filter((version) => !frozenCandidates.has(version)));
+  for (const [version, refs] of frozenOn) {
+    console.log(`Skipping frozen candidate catalog ${version}: it is already registered on ${refs.join(' and ')} and is never rewritten.`);
   }
   const server = createServer();
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -46,7 +72,8 @@ try {
     }
     if (version === '20261001100914') await sql.unsafe('GRANT gymtrack_runtime TO gymtrack_migrator WITH ADMIN TRUE, INHERIT FALSE, SET FALSE');
     const state = await inspector.begin('read only', tx => inspectCatalog(tx, pg17CreatorFixture));
-    if (candidates.has(version)) {
+    if (writable.has(version)) {
+      assertWritableCatalog(version);
       const catalog = { businessCatalog: state.businessCatalog, adminCatalog: state.adminCatalog, policies: state.policies,
         runtime: { grants: state.runtimePrivileges, privatePrivileges: state.runtimePrivatePrivileges,
           privateSchemaUsage: state.runtimePrivateSchemaUsage, privateSchemaCreate: state.runtimePrivateSchemaCreate } };
