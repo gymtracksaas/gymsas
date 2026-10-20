@@ -2,9 +2,9 @@ import Link from "next/link";
 
 import { ActionLink } from "@/components/actions";
 import { requestCustomerApi } from "@/lib/api/customer-api";
-import { validateMembershipPlanPage, validPlanUuid, type MembershipPlanPage } from "./contracts";
+import { planReadDeniedMessage, validateMembershipPlanPage, validPlanUuid, type MembershipPlanPage } from "./contracts";
 import { PlanFailure, PlanShell } from "./_components/plan-state";
-import { ensurePlanSelection } from "./workspace";
+import { ensurePlanSelection, planWorkspace } from "./workspace";
 
 export const dynamic = "force-dynamic";
 const LIMIT = 25;
@@ -44,7 +44,16 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
     organizationId,
     validateResponse: (value) => validateMembershipPlanPage(value, { limit: LIMIT, offset }),
   });
-  if (!result.ok) return <PlanFailure failure={result.failure} />;
+  if (!result.ok) {
+    if (result.failure === "forbidden") {
+      // The API is authoritative. Fresh context names the real reason for the
+      // denial, so the page never claims an outage for a permission decision.
+      const workspace = await planWorkspace(params.organization);
+      const organization = "organization" in workspace ? workspace.organization : undefined;
+      return <PlanFailure failure="forbidden" message={planReadDeniedMessage(organization)} />;
+    }
+    return <PlanFailure failure={result.failure} />;
+  }
   if (result.data.items.some((plan) => plan.organizationId.toLowerCase() !== result.organizationId)) {
     return <PlanFailure failure="contract-error" />;
   }
@@ -58,7 +67,9 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
       <div className="flex flex-wrap items-start justify-between gap-4">
         <p className="max-w-2xl text-sm leading-relaxed text-slate-300">
           {result.organization.status === "active"
-            ? "Plans describe the available membership terms. Managers can view plans; Owners can manage them."
+            ? result.organization.role === "custom"
+              ? "Your role can view the membership plans of this organization. Only an Owner can create or change them."
+              : "Plans describe the available membership terms. Managers can view plans; Owners can manage them."
             : "This organization is read-only. You can view plans allowed by your current access."}
         </p>
         {canWrite ? <ActionLink emphasis="primary" href={`/dashboard/plans/new?organization=${encodeURIComponent(result.organizationId)}`}>Add plan</ActionLink> : null}
