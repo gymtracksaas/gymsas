@@ -270,6 +270,15 @@ export type CustomerOperation = {
    */
   permission?: PermissionKey;
   /**
+   * An additional catalogue action required alongside `permission` for a
+   * write. GYM-90 declares `members.read` here: the contracted POST/PATCH
+   * echo reads the affected row back through the SELECT policy, which stays
+   * keyed on `members.read` only (a write grant never implies general read).
+   * Missing either grant denies with FORBIDDEN. Legacy Owner/Manager staff
+   * are unaffected: the legacy branch below ignores catalogue keys.
+   */
+  alsoRequire?: PermissionKey;
+  /**
    * Custom-role rollout gate. Omitting it is the disabled state, so a route
    * that does not opt in denies every custom principal.
    */
@@ -346,6 +355,21 @@ export async function withCustomerWrite<T>(
       true,
       rollout,
     );
+    // Co-required grant (GYM-90 write-without-read boundary): resolved in the
+    // same transaction, against the same live scope, as a read so lifecycle
+    // applies but no write is implied.
+    if (operation.alsoRequire !== undefined) {
+      assertCustomerPermission(
+        scope,
+        {
+          resource: operation.resource,
+          permission: operation.alsoRequire,
+          ...(identity.siteId === undefined ? {} : { siteId: identity.siteId }),
+        },
+        false,
+        rollout,
+      );
+    }
     return work(tx, scope);
   });
 }

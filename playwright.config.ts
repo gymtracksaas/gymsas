@@ -42,7 +42,7 @@ export default defineConfig({
   projects: [
     {
       name: "chromium-desktop",
-      testMatch: /(?:authentication|legacy-regression|book-demo)\.spec\.ts/,
+      testMatch: /(?:authentication|legacy-regression|book-demo|admin-applications)\.spec\.ts/,
       use: { ...devices["Desktop Chrome"] },
     },
     {
@@ -54,6 +54,14 @@ export default defineConfig({
     {
       name: "chromium-accounts",
       testMatch: /existing-accounts\.spec\.ts/,
+      use: { ...devices["Desktop Chrome"] },
+    },
+    {
+      // GYM-90 local browser acceptance. This project starts its own
+      // disposable database, API and web server, so it never uses the shared
+      // QA servers.
+      name: "chromium-member-permissions",
+      testMatch: /(?:member-(?:permissions|rollout|lifecycle)|plan-permissions)\.spec\.ts/,
       use: { ...devices["Desktop Chrome"] },
     },
   ],

@@ -9,6 +9,10 @@ import { verifyLocalMigrations } from './verify-state.mjs';
 import { applySteps } from './apply-steps.mjs';
 import { withMigrationLock } from './migration-lock.mjs';
 import { assertCandidateUnchanged, buildCandidate, readCandidateState } from './migration-candidate.mjs';
+import {
+  assertNoWriterLockedMigrationPending,
+  readAppliedHistory,
+} from './apply-cutover-prefix.mjs';
 
 export const manifestPath = 'supabase/migrations/manifest.json';
 export const receiptFile = 'migration-dev-receipt.json';
@@ -67,7 +71,8 @@ export function prepareGuard({ manual, candidate, manifest, cwd = process.cwd(),
 
 export async function applyRegisteredMigrations({ environment, manual, cwd = process.cwd(), openSql,
   run: runStep = run, now = () => new Date().toISOString(), receipt = receiptFile,
-  readCandidate = readCandidateState, verifyMigrations = verifyLocalMigrations, lock = withMigrationLock }) {
+  readCandidate = readCandidateState, verifyMigrations = verifyLocalMigrations, lock = withMigrationLock,
+  readHistory = readAppliedHistory }) {
   const receiptPath = resolvePath(cwd, receipt);
   // Stale success evidence is destroyed before the attempt, so a later failure
   // cannot leave an earlier run's receipt standing as current.
@@ -81,7 +86,14 @@ export async function applyRegisteredMigrations({ environment, manual, cwd = pro
   const sql = openSql();
   try {
     // The same session holds the lock throughout local and CI application.
-    await lock(sql, async () => {
+    await lock(sql, async (connection) => {
+      // A migration that changes what a legacy writer can see may only be
+      // installed by the staged cutover, which holds the writer lock.
+      const history = await readHistory(connection);
+      const registered = Object.keys(JSON.parse(manifest)).map((name) => name.slice(0, 14));
+      assertNoWriterLockedMigrationPending({
+        pendingVersions: registered.filter((version) => !history.includes(version)),
+      });
       await applySteps({ run: runStep, manual,
         verifyFiles: prepareGuard({ manual, candidate, manifest, cwd, readCandidate, verifyMigrations }) });
       if (manual) {

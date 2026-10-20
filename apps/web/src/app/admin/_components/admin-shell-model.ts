@@ -40,6 +40,7 @@ export const LOGOUT_PATH = "/logout";
 export type AdminDestinationId =
   | "organizations"
   | "create_organization"
+  | "applications"
   | "switch_workspace"
   | "log_out";
 
@@ -86,6 +87,14 @@ export const ADMIN_SECTION_DESTINATIONS = [
     href: "/admin/organizations/new",
     description: "Add a new organization and start onboarding a gym.",
     match: "exact",
+    method: "get",
+  },
+  {
+    id: "applications",
+    label: "Applications",
+    href: "/admin/applications",
+    description: "Book a Demo requests waiting for a Platform Admin decision.",
+    match: "prefix",
     method: "get",
   },
 ] as const satisfies readonly AdminDestination[];

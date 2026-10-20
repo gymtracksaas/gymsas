@@ -1,0 +1,132 @@
+/**
+ * Shared setup for the custom-role acceptance suites.
+ *
+ * The Member read canary (GYM-81) and the Member action suite (GYM-90) prove
+ * the same rollout behaviour on different routes, so the request client, the
+ * error contract they assert and the application they exercise live here once.
+ */
+import type { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+
+import { RbacRolloutState } from '../../src/authorization/rbac-rollout.js';
+import { SupabaseJwtGuard } from '../../src/auth/supabase-jwt.guard.js';
+import { SupabaseJwtService } from '../../src/auth/supabase-jwt.service.js';
+import { DatabaseService } from '../../src/database/database.service.js';
+import { MembersController } from '../../src/members/members.controller.js';
+import { MembersReadService } from '../../src/members/members-read.service.js';
+import { MembersWriteService } from '../../src/members/members-write.service.js';
+import { MembershipPlansController } from '../../src/membership-plans/membership-plans.controller.js';
+import { MembershipPlansReadService } from '../../src/membership-plans/membership-plans-read.service.js';
+import { MembershipPlansWriteService } from '../../src/membership-plans/membership-plans-write.service.js';
+import { MembershipsController } from '../../src/memberships/memberships.controller.js';
+import { MembershipsReadService } from '../../src/memberships/memberships-read.service.js';
+import { MembershipsWriteService } from '../../src/memberships/memberships-write.service.js';
+import { MeController } from '../../src/me/me.controller.js';
+import { MeService } from '../../src/me/me.service.js';
+import { PlatformAdminService } from '../../src/platform-admin/platform-admin.service.js';
+import { StaffController } from '../../src/staff/staff.controller.js';
+import { StaffReadService } from '../../src/staff/staff-read.service.js';
+import { StaffWriteService } from '../../src/staff/staff-write.service.js';
+import { FinancialReadService } from '../../src/payments/financial-read.service.js';
+import { PaymentsController } from '../../src/payments/financial.controller.js';
+
+import { customerFixture } from './customer-postgres-harness.js';
+
+const { atlas } = customerFixture;
+
+/** A 403 denial body, identical for every denied action. */
+export const forbiddenBody = {
+  statusCode: 403,
+  error: 'Forbidden',
+  code: 'FORBIDDEN',
+  message: 'Access denied',
+};
+
+/** A 404 body, used where an authorized caller must not learn of the row. */
+export const notFoundBody = {
+  statusCode: 404,
+  error: 'Not Found',
+  code: 'NOT_FOUND',
+  message: 'Resource not found',
+};
+
+/** A 409 body, used where the organization is not active for writes. */
+export const inactiveBody = {
+  statusCode: 409,
+  error: 'Conflict',
+  code: 'ORGANIZATION_NOT_ACTIVE',
+  message: 'Organization is not active',
+};
+
+/**
+ * A request client bound to one synthetic token and organization.
+ *
+ * The token is the synthetic subject the test server resolves; the
+ * organization header is only ever the caller's own organization, because the
+ * server binds it to the live membership.
+ */
+export const memberApi = (
+  target: INestApplication,
+  token: string,
+  organizationId: string = atlas,
+) => ({
+  get: (path: string) =>
+    request(target.getHttpServer())
+      .get(path)
+      .set('Authorization', 'Bearer ' + token)
+      .set('X-Organization-Id', organizationId),
+  post: (path: string) =>
+    request(target.getHttpServer())
+      .post(path)
+      .set('Authorization', 'Bearer ' + token)
+      .set('X-Organization-Id', organizationId),
+  patch: (path: string) =>
+    request(target.getHttpServer())
+      .patch(path)
+      .set('Authorization', 'Bearer ' + token)
+      .set('X-Organization-Id', organizationId),
+});
+
+/**
+ * Build the application the custom-role suites exercise.
+ *
+ * Every business route is registered, including the ones a given suite does
+ * not assert, so an unmigrated route is demonstrably denied rather than
+ * absent.
+ */
+export async function buildRbacTestApp(options: {
+  database: DatabaseService;
+  rollout: RbacRolloutState;
+  verifyJwt: (token: string) => Promise<{ id: string }>;
+}): Promise<INestApplication> {
+  const { database, rollout, verifyJwt } = options;
+  const module = await Test.createTestingModule({
+    controllers: [
+      MembersController,
+      MembershipPlansController,
+      MembershipsController,
+      PaymentsController,
+      StaffController,
+      MeController,
+    ],
+    providers: [
+      SupabaseJwtGuard,
+      { provide: SupabaseJwtService, useValue: { verify: verifyJwt } },
+      { provide: RbacRolloutState, useValue: rollout },
+      { provide: MembersReadService, useValue: new MembersReadService(database, rollout) },
+      { provide: MembersWriteService, useValue: new MembersWriteService(database, rollout) },
+      { provide: MembershipPlansReadService, useValue: new MembershipPlansReadService(database) },
+      { provide: MembershipPlansWriteService, useValue: new MembershipPlansWriteService(database) },
+      { provide: MembershipsReadService, useValue: new MembershipsReadService(database) },
+      { provide: MembershipsWriteService, useValue: new MembershipsWriteService(database) },
+      { provide: FinancialReadService, useValue: new FinancialReadService(database) },
+      { provide: StaffReadService, useValue: new StaffReadService(database) },
+      { provide: StaffWriteService, useValue: new StaffWriteService(database) },
+      { provide: MeService, useValue: new MeService(database, new PlatformAdminService(), rollout) },
+    ],
+  }).compile();
+  const target = module.createNestApplication();
+  await target.init();
+  return target;
+}

@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 
-import { DatabaseService } from '../database/database.service.js';
+import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
 import {
   DEMO_REQUEST_RATE_LIMITS,
   DemoRequestError,
@@ -21,6 +21,23 @@ export type DemoRequestSubmitResult =
   | { readonly kind: 'created' }
   | { readonly kind: 'replayed' };
 
+/**
+ * Number of rows the last statement changed.
+ *
+ * The public insert must not use `RETURNING`: PostgreSQL applies the table's
+ * SELECT policies to a returned row, and after the isolation migration the
+ * applicant table has no policy that admits a public transaction. The affected
+ * row count is therefore the only reliable signal that the application row was
+ * created rather than skipped by the unique key.
+ */
+function affectedRows(result: unknown): number {
+  const count = (result as { count?: unknown } | null | undefined)?.count;
+  if (typeof count !== 'number') {
+    throw new Error('demo request insert returned no affected row count');
+  }
+  return count;
+}
+
 @Injectable()
 export class DemoRequestsService {
   constructor(private readonly database: DatabaseService) {}
@@ -29,10 +46,13 @@ export class DemoRequestsService {
    * Persist one pending Book a Demo request.
    *
    * The whole path runs in one anonymous transaction: cross-instance quota
-   * counters, the idempotency receipt and the pending row commit or roll back
-   * together. No Auth user, organization, staff membership or role is created.
-   * Any unexpected database failure (including the bounded statement timeout)
-   * becomes a service-unavailable error, never a fabricated success.
+   * counters, the application row and its technical receipt commit or roll
+   * back together. The application row is created first and the receipt is
+   * written in the same transaction, so a failure can never leave a receipt
+   * behind that would make a later retry look successful. No Auth user,
+   * organization, staff membership or role is created. Any unexpected database
+   * failure (including the bounded statement timeout) becomes a
+   * service-unavailable error, never a fabricated success.
    */
   async submit(
     input: DemoRequestInput,
@@ -70,36 +90,45 @@ export class DemoRequestsService {
           });
         }
 
-        // The idempotency SELECT policy is scoped to this transaction-local key
-        // digest, so the receipt read can never become a general read surface.
+        // The receipt policies are scoped to this transaction-local key digest,
+        // so neither receipt read can become a general read surface.
         await tx.execute(
           sql`SELECT set_config('gymtrack.demo_request_idempotency_key_hash', ${keyHash}, true)`,
         );
 
-        const inserted = await tx.execute<{ inserted: number }>(sql`
+        // The application row is the authoritative record and its unique key
+        // arbitrates concurrent submissions of the same key. No `RETURNING`
+        // clause is used: a returned row would have to satisfy the table's
+        // SELECT policies, and a public transaction has none.
+        const inserted = await tx.execute(sql`
           INSERT INTO private.demo_requests
             (full_name, email, phone, gym_name, idempotency_key_hash, request_fingerprint)
           VALUES
             (${input.fullName}, ${input.email}, ${input.phone}, ${input.gymName},
              ${keyHash}, ${fingerprint})
-          ON CONFLICT (idempotency_key_hash) DO NOTHING
-          RETURNING 1 AS inserted
+          ON CONFLICT DO NOTHING
         `);
-        if (inserted.length > 0) {
+        if (affectedRows(inserted) === 1) {
+          // The technical receipt carries the key digest and the body digest
+          // only. It is written in the same transaction as the application row.
+          await tx.execute(sql`
+            INSERT INTO private.demo_request_receipts
+              (idempotency_key_hash, request_fingerprint)
+            VALUES (${keyHash}, ${fingerprint})
+            ON CONFLICT (idempotency_key_hash) DO NOTHING
+          `);
           return { kind: 'created' } as const;
         }
 
-        const [existing] = await tx.execute<{ request_fingerprint: string }>(sql`
-          SELECT request_fingerprint
-          FROM private.demo_requests
-          WHERE idempotency_key_hash = ${keyHash}
-        `);
-        if (!existing) {
+        // The key was already used. The stored body digest decides between a
+        // replay of the same body and a conflicting body.
+        const stored = await this.readStoredFingerprint(tx, keyHash);
+        if (!stored) {
           // A conflict with no readable receipt is an internal inconsistency,
           // not proof that the earlier request succeeded.
           throw new Error('demo request receipt missing');
         }
-        if (existing.request_fingerprint !== fingerprint) {
+        if (stored !== fingerprint) {
           throw new DemoRequestError('IDEMPOTENCY_CONFLICT');
         }
         return { kind: 'replayed' } as const;
@@ -109,5 +138,40 @@ export class DemoRequestsService {
       // Never surface a database or driver message; never report success.
       throw new DemoRequestError('SERVICE_UNAVAILABLE');
     }
+  }
+
+  /**
+   * The body digest recorded for a key.
+   *
+   * The receipt relation is the receipt surface. While the deployed service is
+   * still the one serving submissions, an application can exist without a
+   * receipt; the fallback reads the digest from the application table and
+   * records the missing receipt so later retries use the receipt surface.
+   */
+  private async readStoredFingerprint(
+    tx: DatabaseTransaction,
+    keyHash: string,
+  ): Promise<string | undefined> {
+    const [receipt] = await tx.execute<{ request_fingerprint: string }>(sql`
+      SELECT request_fingerprint
+      FROM private.demo_request_receipts
+      WHERE idempotency_key_hash = ${keyHash}
+    `);
+    if (receipt) return receipt.request_fingerprint;
+
+    const [application] = await tx.execute<{ request_fingerprint: string }>(sql`
+      SELECT request_fingerprint
+      FROM private.demo_requests
+      WHERE idempotency_key_hash = ${keyHash}
+    `);
+    if (!application) return undefined;
+
+    await tx.execute(sql`
+      INSERT INTO private.demo_request_receipts
+        (idempotency_key_hash, request_fingerprint)
+      VALUES (${keyHash}, ${application.request_fingerprint})
+      ON CONFLICT (idempotency_key_hash) DO NOTHING
+    `);
+    return application.request_fingerprint;
   }
 }

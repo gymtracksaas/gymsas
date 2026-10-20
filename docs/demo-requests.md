@@ -82,9 +82,88 @@ Runtime access is intentionally narrow:
 - The idempotency `SELECT` policy exposes only the row for the transaction-local
   key digest the trusted API set; the quota table is scoped the same way.
 
+### The technical receipt relation (GYM-77)
+
+A column privilege in PostgreSQL is table-wide while a row-level policy only
+filters rows, so the exposure surface of a table is "granted column x visible
+row". The public receipt read and the Platform Admin read of applicant PII
+therefore cannot live on the same table: the receipt policy is permissive and
+key-scoped, so a table that also carries applicant PII would expose that PII
+to every runtime transaction holding the matching digest.
+
+`private.demo_request_receipts` (FORCE RLS, owner `postgres`) is that technical
+receipt. It holds `idempotency_key_hash` (primary key), `request_fingerprint`
+and `created_at` — digests only, no applicant field and no decision state.
+Runtime may `SELECT` and `INSERT` only those two digest columns, and the
+hash-scoped `SELECT`/`INSERT` policies admit only the transaction-local key the
+trusted API set. The applicant PII stays on `private.demo_requests`, where it
+is readable through the Platform Admin eligibility policies only.
+
+The forward corrections are:
+
+- `20261019170000_demo_request_receipts.sql` — the expand step. It creates the
+  receipt relation, backfills the receipts of the applications that already
+  exist, and removes the reviewed table-wide PII privilege. The deployed public
+  service keeps working: it still inserts the receipt columns of
+  `private.demo_requests` and still reads `request_fingerprint` from it.
+- `20261019180000_admin_application_review_isolation.sql` — the correcting
+  step. It backfills the receipts of applications the deployed service created
+  after the expand step, moves the public receipt read onto the receipt
+  relation (`DROP POLICY demo_requests_idempotency_select`) and restores the
+  Platform Admin read of applicant PII. After it, a non-Admin runtime
+  transaction reads **zero** rows of `private.demo_requests` even with the
+  matching receipt digest.
+
+Between the two steps the Platform Admin read of applicant PII does not exist:
+the expand step revoked those applicant columns and only the correcting step
+restores them. The Admin application review surfaces are therefore **temporarily
+unavailable** at that intermediate boundary. That window is expected and is not
+a failure of either step, and it is not a success gate for stage one. The
+public submit/replay/conflict path is unaffected there, because it never reads
+an applicant column back. The exact operator order is in the migration runbook:
+[Coordinated GYM-77 / GYM-90 / GYM-91 operator checklist](database-migrations.md#coordinated-gym-77--gym-90--gym-91-operator-checklist).
+
+### The cutover, and the race it has to close
+
+The correcting step removes the public receipt policy. If a legacy writer
+commits an applicant row after that step's backfill but before the policy is
+gone, the row has no technical receipt, and the repaired service can no longer
+heal it: the legacy receipt policy is the only way it could read the digest,
+so a retry of that key would answer with a service failure instead of a
+replay.
+
+"Deploy the new API first" does not close that race on its own: an old
+instance can still be accepting requests, and a transaction it already
+started can still commit. The staged cutover closes it with a lock instead of
+with an assumption:
+
+- the staged procedure holds a writer-blocking lock on
+  `private.demo_requests` in the same transaction that installs the correcting
+  migration, so a legacy writer either committed before the backfill snapshot
+  — and is covered by it — or is still blocked when the policy disappears;
+- the lock wait is bounded, so a stuck writer fails the step rather than
+  hanging it;
+- the boundary proof then re-reads the target and fails if any applicant row
+  has no receipt, so a cutover that did not reach the invariant is reported
+  instead of being declared done.
+
+The exact commands, the deployment precondition between the two steps and the
+recovery behaviour are documented in
+[the migration runbook](database-migrations.md#staged-cutover-apply-gym-77).
+
+The staged procedure checks the live target before it writes anything: the
+creator identity and role attributes, the recorded migration history, and the
+live private schema against the reviewed catalog of the recorded history. A
+target whose schema is ahead of its history — a migration that committed
+while its history row was lost — is refused with the version named, and the
+migration is never run again.
+
 The API uses `DatabaseService.withAnonymousWrite`, which binds no identity and
 sets a 5 s statement timeout and 2 s lock timeout. It is deliberately separate
 from `withIdentity`/`withIdentityWrite`; no protected business query may use it.
+The application row and its technical receipt are written in that one
+transaction, so a failure can never leave a receipt that makes a later retry
+look successful.
 
 ## Abuse protection
 
@@ -153,7 +232,12 @@ dependency remains.
   `updated_at`, `decided_at`, `decided_by_auth_user_id`. It adds its own Admin
   grants/policies and must not return `idempotency_key_hash` or
   `request_fingerprint` as applicant data. List by `status, submitted_at`
-  (index present).
+  (index present). The applicant PII is readable through the Platform Admin
+  boundary only; the technical receipt it compares lives on
+  `private.demo_request_receipts`, so the receipt read carries no applicant
+  field. The Admin review routes live under `/admin/applications`, not under
+  the public `/demo-requests` path, so the public intake surface stays a
+  single anonymous submission.
 - **GYM-78** adds the approved-request provisioning link and Owner policy. This
   ticket does not implement approval, provisioning or any tenant grant.
 

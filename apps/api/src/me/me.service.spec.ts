@@ -341,6 +341,50 @@ describe('MeService custom roles (GYM-81 additive context)', () => {
     const result = await service.getContext({ id: 'user-1' });
     expect(result.organizations).toEqual([]);
   });
+
+  it('exposes only rollout-activated actions, never stored-but-disabled keys', async () => {
+    // The role stores read + create + update, but this deployment activates
+    // only members.read: context must carry the effective set so the web
+    // offers no control the API would deny.
+    const execute = vi
+      .fn()
+      .mockResolvedValueOnce([customMembership])
+      .mockResolvedValueOnce([
+        { id: 'site-a1', name: 'Atlas One', timezone: 'UTC' },
+      ]);
+    const where = vi.fn().mockResolvedValue([
+      { staffRoleId: 'role-1', key: 'members.read' },
+      { staffRoleId: 'role-1', key: 'members.create' },
+      { staffRoleId: 'role-1', key: 'members.update' },
+    ]);
+    const tx = {
+      execute,
+      select: vi.fn(() => ({ from: vi.fn(() => ({ where })) })),
+    };
+    const databaseService = {
+      withIdentity: vi.fn((_id, work) => work(tx)),
+    } as unknown as DatabaseService;
+    const platformAdminService = {
+      isEligible: vi.fn().mockResolvedValue(false),
+    } as unknown as PlatformAdminService;
+    const service = new MeService(
+      databaseService,
+      platformAdminService,
+      new RbacRolloutState(['members.read']),
+    );
+
+    const result = await service.getContext({ id: 'user-1' });
+    expect(result.organizations).toEqual([
+      expect.objectContaining({
+        role: 'custom',
+        customRole: {
+          id: 'role-1',
+          name: 'Front desk',
+          permissions: ['members.read'],
+        },
+      }),
+    ]);
+  });
 });
 
 /** Flattens a drizzle SQL object's chunks into raw text + bound params. */

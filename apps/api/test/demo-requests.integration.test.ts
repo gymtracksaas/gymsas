@@ -199,12 +199,26 @@ describe('demo request intake against real PostgreSQL', () => {
       await service.submit(INPUT, idempotencyKey, '203.0.113.50');
       const keyHash = demoRequestKeyHash(idempotencyKey);
 
-      await expect(
-        runtime`SELECT email FROM private.demo_requests WHERE idempotency_key_hash = ${keyHash}`,
-      ).rejects.toMatchObject({ code: '42501' });
-      await expect(
-        runtime`UPDATE private.demo_requests SET status = 'approved' WHERE idempotency_key_hash = ${keyHash}`,
-      ).rejects.toMatchObject({ code: '42501' });
+      // Applicant PII is readable through the Platform Admin boundary only. The
+      // denial is now row visibility rather than a missing column privilege:
+      // runtime may hold the column, but no policy exposes an application row
+      // to a non-Admin transaction. The assertion is the strong one: even a
+      // transaction that holds the matching receipt digest sees no row.
+      const visible = await runtime.begin(async (tx) => {
+        await tx`SELECT set_config('gymtrack.demo_request_idempotency_key_hash', ${keyHash}, true)`;
+        return tx`SELECT email, full_name, phone, gym_name FROM private.demo_requests`;
+      });
+      expect(visible).toEqual([]);
+
+      // A decision cannot be injected either: the update may touch the row, but
+      // no policy admits the row to a non-Admin transaction.
+      const updated = await runtime.begin(async (tx) => {
+        await tx`SELECT set_config('gymtrack.demo_request_idempotency_key_hash', ${keyHash}, true)`;
+        return tx`UPDATE private.demo_requests SET status = 'approved'
+          WHERE idempotency_key_hash = ${keyHash} RETURNING status`;
+      });
+      expect(updated).toEqual([]);
+
       await expect(
         runtime`DELETE FROM private.demo_requests WHERE idempotency_key_hash = ${keyHash}`,
       ).rejects.toMatchObject({ code: '42501' });
@@ -221,16 +235,30 @@ describe('demo request intake against real PostgreSQL', () => {
       const keyHash = demoRequestKeyHash(idempotencyKey);
 
       const withoutScope = await runtime`
-        SELECT request_fingerprint FROM private.demo_requests
+        SELECT request_fingerprint FROM private.demo_request_receipts
         WHERE idempotency_key_hash = ${keyHash}`;
       expect(withoutScope.length).toBe(0);
 
       const scoped = await runtime.begin(async (tx) => {
         await tx`SELECT set_config('gymtrack.demo_request_idempotency_key_hash', ${keyHash}, true)`;
-        return tx`SELECT request_fingerprint FROM private.demo_requests
+        return tx`SELECT request_fingerprint FROM private.demo_request_receipts
           WHERE idempotency_key_hash = ${keyHash}`;
       });
       expect(scoped).toEqual([{ request_fingerprint: demoRequestFingerprint(INPUT) }]);
+    });
+
+    it('keeps the technical receipt free of applicant fields', async () => {
+      const [columns] = await harness.admin`SELECT array_agg(a.attname ORDER BY a.attnum) AS names
+        FROM pg_attribute a
+        JOIN pg_class c ON c.oid = a.attrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'private' AND c.relname = 'demo_request_receipts'
+          AND a.attnum > 0 AND NOT a.attisdropped`;
+      expect(columns.names).toEqual([
+        'idempotency_key_hash',
+        'request_fingerprint',
+        'created_at',
+      ]);
     });
 
     it('grants no direct access to anon, authenticated or service_role', async () => {
@@ -240,7 +268,10 @@ describe('demo request intake against real PostgreSQL', () => {
         has_table_privilege('service_role', 'private.demo_requests', 'SELECT') AS service_select,
         has_table_privilege('anon', 'private.demo_requests', 'INSERT') AS anon_insert,
         has_table_privilege('authenticated', 'private.demo_requests', 'INSERT') AS auth_insert,
-        has_table_privilege('service_role', 'private.demo_requests', 'INSERT') AS service_insert`;
+        has_table_privilege('service_role', 'private.demo_requests', 'INSERT') AS service_insert,
+        has_table_privilege('anon', 'private.demo_request_receipts', 'SELECT') AS anon_receipt,
+        has_table_privilege('authenticated', 'private.demo_request_receipts', 'SELECT') AS auth_receipt,
+        has_table_privilege('service_role', 'private.demo_request_receipts', 'SELECT') AS service_receipt`;
       expect(Object.values(rows[0]).every((value) => value === false)).toBe(true);
     });
   });

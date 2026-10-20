@@ -4,6 +4,7 @@ import {
   DEMO_REQUEST_MAX_BODY_BYTES,
   DemoRequestError,
 } from './demo-requests.contract.js';
+import { isPublicDemoIntakeRequest } from './demo-request-route.js';
 
 /**
  * Bring the public route's declared body size under an explicit bound.
@@ -51,6 +52,7 @@ export function demoRequestBodySize(headers: {
 }
 
 interface MinimalRequest {
+  method?: string;
   path?: string;
   headers: Record<string, HeaderValue>;
 }
@@ -63,7 +65,8 @@ interface MinimalResponse {
 
 /**
  * Install the guard on the Express instance before `app.init()`/`listen()`.
- * Only `/demo-requests` is affected; every other path passes through untouched.
+ * Only the public intake operation is affected; every other request passes
+ * through untouched.
  */
 export function applyDemoRequestBodySizeGuard(app: NestExpressApplication): void {
   const instance = app.getHttpAdapter().getInstance() as {
@@ -72,8 +75,10 @@ export function applyDemoRequestBodySizeGuard(app: NestExpressApplication): void
     ) => void;
   };
   instance.use((request, response, next) => {
-    const path = (request.path ?? '').toLowerCase();
-    if (path !== '/demo-requests' && !path.startsWith('/demo-requests/')) {
+    // The bound belongs to the public intake operation. The Platform Admin
+    // review routes share the `/demo-requests` path, and a chunked Admin
+    // request must not be refused as an oversized public submission.
+    if (!isPublicDemoIntakeRequest(request)) {
       next();
       return;
     }

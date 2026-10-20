@@ -1,4 +1,5 @@
 import type { CustomerFailure, ResponseValidator } from "@/lib/api/customer-api";
+import type { MeContextOrganization } from "@/lib/api/me-context";
 
 export interface MembershipPlan {
   id: string;
@@ -85,6 +86,63 @@ export const validateMembershipPlanPage = (
 
 export function validPlanUuid(value: string | undefined): value is string {
   return value !== undefined && UUID.test(value);
+}
+
+/**
+ * Granted catalogue keys for a custom-role organization, from the live
+ * `customRole` block of `GET /v1/me/context`. Empty for legacy roles: Owner
+ * and Manager access is enforced by the API from the live membership, not from
+ * a permission list, so this helper only answers the custom-role question.
+ *
+ * The context carries EFFECTIVE grants only: the role's stored keys
+ * intersected with the actions this deployment has activated. A stored but
+ * disabled key therefore never appears here.
+ *
+ * A render hint only — every operation still resolves access on the server.
+ */
+export function customGrantedPermissions(
+  organization: MeContextOrganization,
+): readonly string[] {
+  if (organization.role !== "custom") return [];
+  return organization.customRole?.permissions ?? [];
+}
+
+/**
+ * Whether the selected organization may read Plans.
+ *
+ * Legacy Owner and Manager staff keep their existing behaviour: Plan reads are
+ * organization-wide and always permitted for them. A custom role additionally
+ * needs the effective `plans.read` grant, because the API denies every Plan
+ * read for a custom role that does not hold it.
+ *
+ * Presentation only: the API enforces the live grant again on every request,
+ * so a grant removed after this page was rendered is still denied.
+ */
+export function canReadPlans(organization: MeContextOrganization): boolean {
+  if (organization.role !== "custom") return true;
+  return customGrantedPermissions(organization).includes("plans.read");
+}
+
+/**
+ * The message shown when a Plan read was denied.
+ *
+ * The API is authoritative: it decides whether the read is allowed. The
+ * organization is resolved from fresh context so the copy names the real
+ * reason instead of one generic sentence: no access to the organization at
+ * all, no Plan-read grant for the role, or a grant that changed between the
+ * context read and the request.
+ */
+export function planReadDeniedMessage(
+  organization: MeContextOrganization | undefined,
+): string {
+  if (!organization) return "You do not have access to this organization.";
+  if (organization.role !== "custom") {
+    return "You do not have permission to view plans in this organization.";
+  }
+  if (!canReadPlans(organization)) {
+    return "Your role does not include permission to view membership plans.";
+  }
+  return "Your access to plans changed. Reload the page and try again.";
 }
 
 export function planFailureMessage(failure: CustomerFailure): string {

@@ -15,6 +15,7 @@ import { MembershipsModule } from './memberships/memberships.module.js';
 import { PaymentsModule } from './payments/payments.module.js';
 import { StaffModule } from './staff/staff.module.js';
 import { DemoRequestsModule } from './demo-requests/demo-requests.module.js';
+import { AdminApplicationsModule } from './admin-applications/admin-applications.module.js';
 import { DemoRequestScopedExceptionFilter } from './demo-requests/demo-requests.global-filter.js';
 @Module({
   imports: [
@@ -31,6 +32,7 @@ import { DemoRequestScopedExceptionFilter } from './demo-requests/demo-requests.
     PaymentsModule,
     StaffModule,
     DemoRequestsModule,
+    AdminApplicationsModule,
   ],
   controllers: [AppController],
   providers: [
