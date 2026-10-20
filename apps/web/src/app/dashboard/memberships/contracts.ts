@@ -1,5 +1,6 @@
 import type { CustomerFailure, ResponseValidator } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
+import { customGrantedPermissions } from "../members/contracts.ts";
 
 export const MEMBERSHIP_STATUSES = ["active", "expired", "cancelled", "suspended"] as const;
 export type MembershipStatus = typeof MEMBERSHIP_STATUSES[number];
@@ -110,17 +111,120 @@ export function validUuid(value: string | undefined): value is string {
 }
 
 /**
- * Whether the selected organization's context permits a Membership write at a site.
+ * Whether the selected organization's context permits a Membership read.
  *
- * Membership create/update is enforced by the API for legacy Owner and Manager
- * staff only: a custom role's write routes declare no action permission yet
- * (GYM-92 owns them), so the API denies them. Offering the control anyway would
- * be an untrue affordance, so a custom role is excluded here until that ticket
- * wires real per-role UI. This is a presentation rule, never authorization.
+ * Legacy Owner/Manager staff keep their existing rule (a read is allowed at
+ * the sites their live membership grants, including a suspended organization's
+ * historical rows). A custom role additionally needs the effective
+ * `memberships.read` grant. Presentation only: the API re-resolves the grant
+ * on every request.
  */
-export function canManageMembershipSite(organization: MeContextOrganization, siteId: string): boolean {
-  return organization.role !== "custom" && organization.status === "active" &&
-    organization.sites.some((site) => site.id.toLowerCase() === siteId.toLowerCase());
+export function canReadMemberships(organization: MeContextOrganization): boolean {
+  if (organization.role !== "custom") return true;
+  return customRoleHolds(organization, ["memberships.read"]);
+}
+
+/**
+ * Whether the selected organization's context permits Membership creation.
+ *
+ * Legacy Owner/Manager staff keep their existing presentation rule (an active
+ * organization with at least one authorized site). A custom role additionally
+ * needs the effective `memberships.create` grant plus every co-grant the API
+ * requires for the same operation: the `memberships.read` echo co-grant and
+ * the cross-resource `members.read` and `plans.read` co-grants the create
+ * reads its Member and Plan through. A role missing any of them is offered no
+ * control and no form.
+ */
+export function canCreateMembership(organization: MeContextOrganization): boolean {
+  if (organization.status !== "active" || organization.sites.length === 0) {
+    return false;
+  }
+  if (organization.role !== "custom") return true;
+  return customRoleHolds(organization, [
+    "memberships.create",
+    "memberships.read",
+    "members.read",
+    "plans.read",
+  ]);
+}
+
+/**
+ * Whether the selected organization's context permits Membership creation at
+ * one site. Same rule as `canCreateMembership`, bound to the requested site.
+ */
+export function canCreateMembershipAtSite(
+  organization: MeContextOrganization,
+  siteId: string,
+): boolean {
+  return canCreateMembership(organization) && siteAssigned(organization, siteId);
+}
+
+/**
+ * Whether the selected organization's context permits editing a membership.
+ *
+ * Legacy Owner/Manager staff keep their existing presentation rule. A custom
+ * role additionally needs the effective `memberships.update` grant, the
+ * `memberships.read` echo co-grant and `plans.read` for the plan choices the
+ * edit form offers. A write-only role is offered no control and no form.
+ */
+export function canUpdateMembership(organization: MeContextOrganization): boolean {
+  if (organization.status !== "active" || organization.sites.length === 0) {
+    return false;
+  }
+  if (organization.role !== "custom") return true;
+  return customRoleHolds(organization, [
+    "memberships.update",
+    "memberships.read",
+    "plans.read",
+  ]);
+}
+
+/**
+ * Whether the selected organization's context permits editing the membership
+ * at a site. Same rule as `canUpdateMembership`, bound to the membership's
+ * site.
+ */
+export function canUpdateMembershipAtSite(
+  organization: MeContextOrganization,
+  siteId: string,
+): boolean {
+  return canUpdateMembership(organization) && siteAssigned(organization, siteId);
+}
+
+/**
+ * Whether the caller may filter memberships by member.
+ *
+ * The API resolves the filtered Member through the Member policies, so a
+ * custom role needs `members.read` for the filter to be answerable at all.
+ */
+export function canFilterMembershipsByMember(
+  organization: MeContextOrganization,
+): boolean {
+  if (organization.role !== "custom") return true;
+  return customRoleHolds(organization, ["members.read"]);
+}
+
+/**
+ * Whether a custom role holds every listed catalogue key.
+ *
+ * The keys come from the live `customRole` block of `GET /v1/me/context`,
+ * which the API already intersects with this deployment's activated actions,
+ * so a stored-but-disabled grant never reaches the browser. Presentation only:
+ * the API enforces the same rule live on every request.
+ */
+function customRoleHolds(
+  organization: MeContextOrganization,
+  permissions: readonly string[],
+): boolean {
+  if (organization.role !== "custom") return false;
+  const granted = customGrantedPermissions(organization);
+  return permissions.every((permission) => granted.includes(permission));
+}
+
+function siteAssigned(organization: MeContextOrganization, siteId: string): boolean {
+  return organization.sites.some(
+    (site) => site.id.toLowerCase() === siteId.toLowerCase(),
+  );
 }
 
 export function canDisplayMembershipSite(organization: MeContextOrganization, siteId: string): boolean {

@@ -6,7 +6,7 @@ import { MembershipFailure, MembershipShell } from "../_components/membership-st
 import { MembershipForm } from "../_components/membership-form";
 import { PrefilledMembership } from "../_components/prefilled-membership";
 import { createMembershipAction } from "../actions";
-import { validateMemberPage, validatePlanPage } from "../contracts";
+import { canCreateMembership, validateMemberPage, validatePlanPage } from "../contracts";
 import { searchId, searchText, workspaceHref, type SearchValues } from "../navigation";
 import { selectedOrganization } from "../workspace";
 
@@ -36,14 +36,19 @@ export default async function NewMembershipPage({ searchParams }: { searchParams
 }
 
 async function StandardCreation({ organizationId, filters }: { organizationId: string; filters: CreationFilters }) {
-  // The role is known from live context before any domain fetch, so an
-  // unsupported write surface is refused without issuing a request the API would
-  // deny. A custom role's Membership writes are not wired yet (GYM-92).
+  // The capability is known from live context before any domain fetch, so an
+  // unsupported write surface is refused without issuing a request the API
+  // would deny. A custom role needs the live memberships.create grant plus the
+  // read co-grants the API requires for the same operation.
   const context = await getMeContext();
-  const contextOrganization = context.ok
-    ? context.context.organizations.find((item) => item.id.toLowerCase() === organizationId)
-    : undefined;
-  if (contextOrganization?.role === "custom") return <MembershipShell organizationId={organizationId} title="Create membership"><p className="rounded-lg border border-amber-800 bg-amber-950/40 p-4 text-sm text-amber-100">This role does not include membership creation.</p></MembershipShell>;
+  if (!context.ok) {
+    return <MembershipFailure failure={context.reason === "unauthenticated" ? "unauthenticated" : context.reason === "forbidden" ? "forbidden" : "unavailable"} />;
+  }
+  const contextOrganization = context.context.organizations.find((item) => item.id.toLowerCase() === organizationId);
+  if (!contextOrganization) return <MembershipFailure failure="forbidden" />;
+  if (!canCreateMembership(contextOrganization)) {
+    return <MembershipShell organizationId={organizationId} title="Create membership"><p className="rounded-lg border border-amber-800 bg-amber-950/40 p-4 text-sm text-amber-100">{contextOrganization.status !== "active" ? `This organization is read-only while it is in the ${contextOrganization.status} state.` : contextOrganization.role === "custom" ? "This role does not include membership creation." : "No active authorized site is available for membership creation."}</p></MembershipShell>;
+  }
 
   const membersQuery = new URLSearchParams({ limit: String(LIMIT), offset: "0", status: "active" });
   if (filters.siteId) membersQuery.set("siteId", filters.siteId);

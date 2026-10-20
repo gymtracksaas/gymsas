@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createCustomerApiRequester, requestCustomerApi } from "@/lib/api/customer-api";
-import { canManageMembershipSite, membershipFailureMessage, membershipMutationMatches, validateMembership, validMembershipDate, type Membership, type MembershipStatus } from "./contracts";
+import { canCreateMembershipAtSite, canUpdateMembershipAtSite, membershipFailureMessage, membershipMutationMatches, validateMembership, validMembershipDate, type Membership, type MembershipStatus } from "./contracts";
 
 export interface MembershipFormState { message: string | null; outcomeUnknown?: boolean }
 export type MembershipFormAction = (state: MembershipFormState, data: FormData) => Promise<MembershipFormState>;
@@ -33,7 +33,7 @@ export async function createMembershipAction(state: MembershipFormState, data: F
   const result = await requestCustomerApi<Membership>({
     path: "/memberships", organizationId, method: "POST",
     body: { siteId, memberId, ...fields }, validateResponse: validateMembership,
-    authorizeOrganization: (organization) => canManageMembershipSite(organization, siteId),
+    authorizeOrganization: (organization) => canCreateMembershipAtSite(organization, siteId),
   });
   if (!result.ok) return { ...EMPTY, message: membershipFailureMessage(result.failure), ...(result.failure === "uncertain-mutation" ? { outcomeUnknown: true } : {}) };
   if (!membershipMutationMatches(result.data, { organizationId: result.organizationId, siteId, memberId, ...fields })) {
@@ -57,7 +57,7 @@ export async function updateMembershipAction(state: MembershipFormState, data: F
   if (current.data.id.toLowerCase() !== membershipId.toLowerCase() || current.data.organizationId.toLowerCase() !== current.organizationId.toLowerCase()) {
     return { message: membershipFailureMessage("contract-error") };
   }
-  if (!canManageMembershipSite(current.organization, current.data.siteId)) return { ...EMPTY, message: "You cannot edit memberships at this site." };
+  if (!canUpdateMembershipAtSite(current.organization, current.data.siteId)) return { ...EMPTY, message: "You cannot edit memberships at this site." };
 
   const result = await requestInAction<Membership>({
     path: `/memberships/${membershipId}`, organizationId: current.organizationId, method: "PATCH",
@@ -67,7 +67,7 @@ export async function updateMembershipAction(state: MembershipFormState, data: F
       endDate: fields.endDate,
       status: fields.status,
     }, validateResponse: validateMembership,
-    authorizeOrganization: (organization) => canManageMembershipSite(organization, current.data.siteId),
+    authorizeOrganization: (organization) => canUpdateMembershipAtSite(organization, current.data.siteId),
   });
   if (!result.ok) return { ...EMPTY, message: membershipFailureMessage(result.failure), ...(result.failure === "uncertain-mutation" ? { outcomeUnknown: true } : {}) };
   if (!membershipMutationMatches(result.data, {

@@ -3,7 +3,7 @@ import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { MembershipFailure, MembershipShell } from "../../_components/membership-state";
 import { MembershipForm } from "../../_components/membership-form";
 import { updateMembershipAction } from "../../actions";
-import { canManageMembershipSite, membershipPlanOptions, validatePlan, validatePlanPage, validUuid, type Page, type Plan } from "../../contracts";
+import { canUpdateMembershipAtSite, membershipPlanOptions, validatePlan, validatePlanPage, validUuid, type Page, type Plan } from "../../contracts";
 import { validateMembershipRead } from "../../validity";
 import { MembershipValidityView } from "../../_components/membership-validity";
 import { selectedOrganization } from "../../workspace";
@@ -27,6 +27,13 @@ export default async function EditMembershipPage({ params, searchParams }: { par
   if (!membershipResult.ok) return <MembershipFailure failure={membershipResult.failure} />;
   if (membershipResult.data.id.toLowerCase() !== membershipId.toLowerCase()) return <MembershipFailure failure="contract-error" />;
   const membership = membershipResult.data;
+  // The write capability is checked before the dependent plan choices are
+  // fetched: a permission revoked after the list loaded lands here with a
+  // read-only screen instead of a plan request the API would deny anyway, and
+  // the update Server Action re-checks the live context again before writing.
+  if (!canUpdateMembershipAtSite(membershipResult.organization, membership.siteId)) {
+    return <MembershipShell organizationId={membershipResult.organizationId} title="Edit membership"><p className="rounded-lg border border-amber-800 bg-amber-950/40 p-4 text-sm text-amber-100">Memberships at this organization or site are read-only.</p></MembershipShell>;
+  }
   const plansQuery = new URLSearchParams({ limit: String(LIMIT), offset: "0", isActive: "true" });
   if (planQ) plansQuery.set("q", planQ);
   const plansResult = await requestCustomerApi<Page<Plan>>({ path: `/membership-plans?${plansQuery}`, organizationId: membershipResult.organizationId, validateResponse: (value) => validatePlanPage(value, { limit: LIMIT, offset: 0 }) });
@@ -40,12 +47,17 @@ export default async function EditMembershipPage({ params, searchParams }: { par
   }
   if (membership.organizationId.toLowerCase() !== membershipResult.organizationId || plans.some((plan) => plan.organizationId.toLowerCase() !== membershipResult.organizationId)) return <MembershipFailure failure="contract-error" />;
   plans = membershipPlanOptions(plans, membership.planId);
-  if (!canManageMembershipSite(membershipResult.organization, membership.siteId)) return <MembershipShell organizationId={membershipResult.organizationId} title="Edit membership"><p className="rounded-lg border border-amber-800 bg-amber-950/40 p-4 text-sm text-amber-100">Memberships at this organization or site are read-only.</p></MembershipShell>;
+  // A custom role may not correct an existing membership agreement: the API
+  // refuses a plan or date change for a role that cannot observe the
+  // membership's billing coverage. The form therefore offers the recorded
+  // status only.
+  const agreementLocked = membershipResult.organization.role === "custom";
   return <MembershipShell organizationId={membershipResult.organizationId} title="Edit membership">
     <MembershipValidityView membership={membership} />
     <p className="text-sm text-slate-300">Member, site, and organization are fixed. Dates remain exact calendar dates, and plan duration does not change them.</p>
+    {agreementLocked ? <p className="text-sm text-slate-300">This role can change the recorded status only. The plan and the dates of an existing membership are fixed for it, because the billing coverage behind them is not readable for this role.</p> : null}
     <section className="rounded-2xl border border-slate-800 bg-slate-900 p-5 sm:p-7">
-      <MembershipForm action={updateMembershipAction} organizationId={membershipResult.organizationId} membership={membership} plans={plans.map((plan) => ({ id: plan.id, name: plan.name, price: plan.price, currency: plan.currency, isActive: plan.isActive }))} />
+      <MembershipForm action={updateMembershipAction} organizationId={membershipResult.organizationId} membership={membership} agreementLocked={agreementLocked} plans={plans.map((plan) => ({ id: plan.id, name: plan.name, price: plan.price, currency: plan.currency, isActive: plan.isActive }))} />
     </section>
     <form className="grid gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-4 sm:grid-cols-[1fr_auto]" method="GET">
       <input name="organization" type="hidden" value={membershipResult.organizationId} />

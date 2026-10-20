@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { canDisplayMembershipSite, canManageMembershipSite, membershipMutationMatches, membershipPlanOptions, membershipRelationsMatch, validateMembership, validateMembershipPage, validatePlan, validMembershipDate } from "./contracts.ts";
+import { canCreateMembership, canCreateMembershipAtSite, canDisplayMembershipSite, canFilterMembershipsByMember, canReadMemberships, canUpdateMembership, canUpdateMembershipAtSite, membershipMutationMatches, membershipPlanOptions, membershipRelationsMatch, validateMembership, validateMembershipPage, validatePlan, validMembershipDate } from "./contracts.ts";
 import { membershipFilters, workspaceHref } from "./navigation.ts";
 
 const createAction = readFileSync(new URL("./actions.ts", import.meta.url), "utf8");
@@ -80,28 +80,92 @@ test("historical suspended Manager memberships remain visible while active scope
 });
 
 test("custom-role read-only context is enforced on the membership create and edit surfaces", () => {
-  // The list/detail links are gated by canManageMembershipSite (asserted above);
+  // The list/detail links are gated by the split capabilities (asserted below);
   // these pages are reachable by direct URL, so they must refuse too.
   const create = readFileSync(new URL("./new/page.tsx", import.meta.url), "utf8");
   const edit = readFileSync(new URL("./[membershipId]/edit/page.tsx", import.meta.url), "utf8");
   const detail = readFileSync(new URL("./[membershipId]/page.tsx", import.meta.url), "utf8");
-  assert.match(create, /contextOrganization\?\.role === "custom"[\s\S]*does not include membership creation/);
-  assert.match(edit, /!canManageMembershipSite\(membershipResult\.organization/);
-  assert.match(detail, /canManageMembershipSite\(membershipResult\.organization/);
+  assert.match(create, /canCreateMembership\(contextOrganization\)/);
+  assert.match(create, /does not include membership creation/);
+  assert.match(edit, /!canUpdateMembershipAtSite\(membershipResult\.organization, membership\.siteId\)/);
+  assert.match(detail, /canUpdateMembershipAtSite\(membershipResult\.organization, membership\.siteId\)/);
 });
 
-test("a custom role is not offered membership write affordances", () => {
-  // Membership writes are API-enforced for legacy Owner/Manager only; a custom
-  // role's write routes declare no action permission yet (GYM-92), so the UI
-  // must not offer create/edit even at an assigned site.
-  const owner = { id: ORG, name: "Gym", role: "owner", status: "active", sites: [{ id: membership.siteId, name: "S", timezone: "Africa/Casablanca" }] };
-  assert.equal(canManageMembershipSite(owner, membership.siteId), true);
-  assert.equal(canManageMembershipSite({ ...owner, role: "manager" }, membership.siteId), true);
-  assert.equal(canManageMembershipSite({ ...owner, role: "custom" }, membership.siteId), false);
-  // Inactive-organization restrictions still apply unchanged.
-  assert.equal(canManageMembershipSite({ ...owner, role: "custom", status: "suspended" }, membership.siteId), false);
-  assert.equal(canManageMembershipSite({ ...owner, status: "suspended" }, membership.siteId), false);
-  assert.equal(canManageMembershipSite(owner, "00000000-0000-4000-8000-000000000009"), false);
+test("membership read, create and update are separate capabilities", () => {
+  const site = { id: membership.siteId, name: "S", timezone: "Africa/Casablanca" };
+  const owner = { id: ORG, name: "Gym", role: "owner", status: "active", sites: [site] };
+  const manager = { ...owner, role: "manager" };
+  const otherSite = "00000000-0000-4000-8000-000000000009";
+
+  // Legacy Owner/Manager behaviour is unchanged: an active organization with an
+  // assigned site may read, create and update memberships there.
+  assert.equal(canReadMemberships(owner), true);
+  assert.equal(canReadMemberships(manager), true);
+  assert.equal(canCreateMembership(owner), true);
+  assert.equal(canCreateMembershipAtSite(owner, membership.siteId), true);
+  assert.equal(canCreateMembershipAtSite(owner, otherSite), false);
+  assert.equal(canUpdateMembership(manager), true);
+  assert.equal(canUpdateMembershipAtSite(manager, membership.siteId), true);
+  assert.equal(canUpdateMembershipAtSite(manager, otherSite), false);
+  // An inactive organization keeps its reads but loses every write.
+  assert.equal(canReadMemberships({ ...manager, status: "suspended" }), true);
+  assert.equal(canCreateMembership({ ...manager, status: "suspended" }), false);
+  assert.equal(canUpdateMembership({ ...manager, status: "suspended" }), false);
+  assert.equal(canUpdateMembership({ ...manager, sites: [] }), false);
+  // A member filter needs the member read for a custom role only.
+  assert.equal(canFilterMembershipsByMember(owner), true);
+});
+
+test("a custom role is offered exactly the membership actions it is granted", () => {
+  const site = { id: membership.siteId, name: "S", timezone: "Africa/Casablanca" };
+  const base = { id: ORG, name: "Gym", role: "custom", status: "active", sites: [site] };
+  const readOnly = { ...base, customRole: { id: "role-1", name: "Reader", permissions: ["memberships.read"] } };
+  // A write grant alone offers nothing: the API requires the memberships.read
+  // echo co-grant, and creation additionally reads a Member and a Plan.
+  const createOnly = { ...base, customRole: { id: "role-2", name: "Create-only", permissions: ["memberships.create"] } };
+  const updateOnly = { ...base, customRole: { id: "role-3", name: "Update-only", permissions: ["memberships.update"] } };
+  const creator = { ...base, customRole: { id: "role-4", name: "Creator", permissions: ["memberships.read", "memberships.create", "members.read", "plans.read"] } };
+  const editor = { ...base, customRole: { id: "role-5", name: "Editor", permissions: ["memberships.read", "memberships.update", "plans.read"] } };
+  const combined = { ...base, customRole: { id: "role-6", name: "Full", permissions: ["memberships.read", "memberships.create", "memberships.update", "members.read", "plans.read"] } };
+
+  assert.equal(canReadMemberships(readOnly), true);
+  assert.equal(canCreateMembership(readOnly), false);
+  assert.equal(canUpdateMembership(readOnly), false);
+  assert.equal(canCreateMembership(createOnly), false);
+  assert.equal(canUpdateMembership(createOnly), false);
+  assert.equal(canUpdateMembership(updateOnly), false);
+  assert.equal(canCreateMembership(creator), true);
+  assert.equal(canCreateMembershipAtSite(creator, membership.siteId), true);
+  assert.equal(canCreateMembershipAtSite(creator, "00000000-0000-4000-8000-000000000009"), false);
+  assert.equal(canUpdateMembership(creator), false);
+  assert.equal(canUpdateMembership(editor), true);
+  assert.equal(canUpdateMembershipAtSite(editor, membership.siteId), true);
+  assert.equal(canCreateMembership(editor), false);
+  assert.equal(canCreateMembership(combined), true);
+  assert.equal(canUpdateMembership(combined), true);
+  // Lifecycle and site assignment still gate granted roles.
+  assert.equal(canCreateMembership({ ...combined, status: "suspended", sites: [] }), false);
+  assert.equal(canUpdateMembership({ ...combined, status: "suspended", sites: [] }), false);
+  assert.equal(canUpdateMembershipAtSite({ ...combined, sites: [] }, membership.siteId), false);
+  // The member filter needs the member read.
+  assert.equal(canFilterMembershipsByMember(readOnly), false);
+  assert.equal(canFilterMembershipsByMember(creator), true);
+});
+
+test("the membership write surfaces use the split capabilities, not one write-only rule", () => {
+  const list = readFileSync(new URL("./page.tsx", import.meta.url), "utf8");
+  const detail = readFileSync(new URL("./[membershipId]/page.tsx", import.meta.url), "utf8");
+  const edit = readFileSync(new URL("./[membershipId]/edit/page.tsx", import.meta.url), "utf8");
+  const create = readFileSync(new URL("./new/page.tsx", import.meta.url), "utf8");
+  const prefilled = readFileSync(new URL("./prefilled-creation.ts", import.meta.url), "utf8");
+  assert.match(list, /canCreateMembership\(organization\)/);
+  assert.doesNotMatch(list, /organization\.role !== "custom"/);
+  assert.match(detail, /canUpdateMembershipAtSite/);
+  assert.match(edit, /canUpdateMembershipAtSite/);
+  assert.match(create, /canCreateMembership\(contextOrganization\)/);
+  assert.match(prefilled, /canCreateMembershipAtSite/);
+  assert.doesNotMatch(prefilled, /canManageMembershipSite/);
+  assert.doesNotMatch(createAction, /canManageMembershipSite/);
 });
 
 test("membership detail rejects unrelated Member or Plan responses", () => {
