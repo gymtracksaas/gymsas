@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 
 import { requestCustomerApi } from "@/lib/api/customer-api";
-import { canManageMemberSite, memberResponseValidator, memberEditHref, validUuid, type Member } from "../contracts";
+import { canEditMemberSite, memberResponseValidator, memberEditHref, validUuid, type Member } from "../contracts";
 import { MemberFailure, MemberShell } from "../_components/member-state";
 import { selectedOrganization } from "../workspace";
 import { MemberMemberships } from "../_components/member-memberships";
@@ -27,7 +27,13 @@ export default async function MemberDetailPage({ params, searchParams }: {
   if (!result.ok) return <MemberFailure failure={result.failure} />;
   const member = result.data;
   const organization = result.organization;
-  const canEdit = canManageMemberSite(organization, member.siteId);
+  const canEdit = canEditMemberSite(organization, member.siteId);
+  // Membership creation stays governed by its own memberships.create grant
+  // (GYM-92): a Member update grant must never imply it. Until that ticket
+  // wires the membership capability, the control stays legacy-only, exactly as
+  // before — this preserves the GYM-92 boundary rather than broadening it.
+  const canCreateMembership =
+    organization.role !== "custom" && canEdit && member.status === "active";
   const site = organization.sites.find((entry) => entry.id.toLowerCase() === member.siteId.toLowerCase());
 
   return <MemberShell organizationId={result.organizationId} title={`${member.firstName} ${member.lastName}`}>
@@ -52,7 +58,7 @@ export default async function MemberDetailPage({ params, searchParams }: {
     <section aria-labelledby="member-memberships-title" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h2 className="text-xl font-semibold" id="member-memberships-title">Memberships</h2>
-        {canEdit && member.status === "active" ? <Link className="rounded-lg bg-emerald-500 px-4 py-2.5 font-semibold text-slate-950"
+        {canCreateMembership ? <Link className="rounded-lg bg-emerald-500 px-4 py-2.5 font-semibold text-slate-950"
           href={workspaceHref("/dashboard/memberships/new", result.organizationId, { memberId: member.id })}>Create membership</Link> : null}
       </div>
       <Suspense fallback={<p role="status">Loading memberships…</p>}>

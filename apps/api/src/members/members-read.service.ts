@@ -12,10 +12,11 @@ import { requireMemberSite } from './member-site-access.js';
 import { literalSearchPattern } from '../customer-domain/validation/query.js';
 
 /**
- * `members.read` is the GYM-81 custom-role canary: the single business route
- * that declares an explicit action permission. Every other customer route omits
- * `permission`, so a custom role can never reach it until its own domain ticket
- * (GYM-90–93) declares and tests one.
+ * `members.read` is the GYM-81 custom-role canary route binding, completed for
+ * writes by GYM-90: every Member route now declares its exact action
+ * permission. Sibling customer routes (plans, memberships, financial) still
+ * declare none, so a custom role can never reach them until their own domain
+ * ticket (GYM-91–93) declares and tests one.
  *
  * The rollout state is injected; its default (used by direct construction) is
  * the disabled state, so custom roles are denied unless a deployment has

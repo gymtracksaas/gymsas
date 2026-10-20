@@ -116,3 +116,27 @@ Configuration/reporting choices follow the official
 [reporter](https://playwright.dev/docs/test-reporters) and
 [CI](https://playwright.dev/docs/ci) references. The installed Playwright version,
 not an online example, owns available options.
+
+## Local Member permission acceptance (GYM-90)
+
+`member-permissions/` is a self-contained browser suite for the custom-role
+Member permissions. It needs no hosted credential, no shared DEV database and
+no service-role key: it starts its own disposable PostgreSQL cluster, the
+built API and the built web application on loopback, and drives the real
+browser against the real sign-in form.
+
+```sh
+bash tests/e2e/member-permissions/run.sh
+```
+
+The runner builds the API and the web application against the local origins
+the harness serves (`NEXT_PUBLIC_*` values are inlined into the browser
+bundle at build time, so the build and the harness must agree), then runs the
+`chromium-member-permissions` Playwright project. It is a developer-facing
+acceptance tool, not a CI gate: CircleCI's application and database validation
+remain the required gate, and hosted acceptance is still separate.
+
+The auth server in `local-auth-server.ts` is a fixture, not a credential
+store. It serves the project's JWKS and password grant so the application's own
+verification code runs unchanged, and it signs tokens for the synthetic
+fixture identities only.

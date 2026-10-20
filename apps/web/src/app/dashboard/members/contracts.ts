@@ -124,17 +124,90 @@ export function memberEditHref(memberId: string, organizationId: string): string
 }
 
 /**
- * Whether the selected organization's context permits a Member write at a site.
+ * Granted catalogue keys for a custom-role organization, from the live
+ * `customRole` block of `GET /v1/me/context`. Empty for legacy roles: Owner
+ * and Manager access is enforced by the API from the live membership, not from
+ * a permission list, so this helper only answers the custom-role question.
  *
- * Member create/update is enforced by the API for legacy Owner and Manager staff
- * only: a custom role's write routes declare no action permission yet (GYM-90
- * owns them), so the API denies them. Offering the control anyway would be an
- * untrue affordance, so a custom role is excluded here until that ticket wires
- * real per-role UI. This is a presentation rule, never authorization.
+ * A render hint only — every operation still resolves access on the server.
  */
-export function canManageMemberSite(organization: MeContextOrganization, siteId: string): boolean {
-  return organization.role !== "custom" &&
-    organization.status === "active" && organization.sites.some(
-      (site) => site.id.toLowerCase() === siteId.toLowerCase(),
-    );
+export function customGrantedPermissions(
+  organization: MeContextOrganization,
+): readonly string[] {
+  if (organization.role !== "custom") return [];
+  return organization.customRole?.permissions ?? [];
+}
+
+/**
+ * Effective Member write capability for a custom role: the action grant plus
+ * the read co-grant the API requires. Exported for the creation page's
+ * denied-reason selection; the create/edit gates above are the control rules.
+ */
+export function customRoleAllows(
+  organization: MeContextOrganization,
+  permission: "members.create" | "members.update",
+): boolean {
+  // Mirror of the API co-grant rule: a write needs its action grant plus the
+  // read co-grant the contracted echo requires. Runtime context permissions
+  // are already filtered to rollout-activated actions, so only stored grants
+  // are visible here — and a write-only stored grant still offers nothing.
+  const granted = customGrantedPermissions(organization);
+  return granted.includes(permission) && granted.includes("members.read");
+}
+
+function siteAssigned(organization: MeContextOrganization, siteId: string): boolean {
+  return organization.sites.some(
+    (site) => site.id.toLowerCase() === siteId.toLowerCase(),
+  );
+}
+
+/**
+ * Whether the selected organization's context permits Member creation.
+ *
+ * Legacy Owner/Manager staff keep their existing presentation rule (active
+ * organization with at least one authorized site); a custom role additionally
+ * needs the effective members.create grant plus the members.read co-grant the
+ * API requires, so a write-only role is offered no control and no form.
+ * Presentation only: the API enforces the live grants again on dispatch.
+ */
+export function canCreateMember(organization: MeContextOrganization): boolean {
+  if (organization.status !== "active" || organization.sites.length === 0) {
+    return false;
+  }
+  return (
+    organization.role !== "custom" || customRoleAllows(organization, "members.create")
+  );
+}
+
+/**
+ * Whether the selected organization's context permits Member creation at one
+ * site. Same rule as `canCreateMember`, bound to the requested site.
+ */
+export function canCreateMemberAtSite(
+  organization: MeContextOrganization,
+  siteId: string,
+): boolean {
+  return canCreateMember(organization) && siteAssigned(organization, siteId);
+}
+
+/**
+ * Whether the selected organization's context permits editing the member at a
+ * site.
+ *
+ * Legacy Owner/Manager staff keep their existing presentation rule; a custom
+ * role additionally needs the effective members.update grant plus the
+ * members.read co-grant, so a write-only role is offered no control and no
+ * form. Presentation only — the API enforces the live grants on every
+ * request.
+ */
+export function canEditMemberSite(
+  organization: MeContextOrganization,
+  siteId: string,
+): boolean {
+  if (organization.status !== "active" || !siteAssigned(organization, siteId)) {
+    return false;
+  }
+  return (
+    organization.role !== "custom" || customRoleAllows(organization, "members.update")
+  );
 }
