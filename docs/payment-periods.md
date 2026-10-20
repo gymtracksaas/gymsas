@@ -76,8 +76,20 @@ An organization-defined custom role cannot observe a membership's coverage:
 an empty period read is not evidence that no coverage exists. Such a role is
 therefore refused any plan or date correction of an existing membership instead
 of being told whether coverage exists, and it may still change the recorded
-status. The database trigger that rejects a protected agreement change stays
-the last line of defence for every caller.
+status. The refusal is uniform: it is identical whether the membership carries
+coverage or not, so it never reveals the existence of a period, a receipt or a
+settlement to a role that may not read them. The database trigger that rejects
+a protected agreement change stays the last line of defence for every caller.
+
+Concretely, a custom role that holds `memberships.update` (together with the
+`memberships.read` echo co-grant the API requires) may change only the
+recorded status of an existing membership; a plan or date correction is
+refused with 403 FORBIDDEN and nothing is persisted. This is a narrowing
+pending GYM-93, which owns the custom-role branch on `app.membership_periods`
+and therefore the point at which the coverage becomes observable for such a
+caller; it is not a permanent rule. The full dependency matrix and the shipped
+capability are recorded in
+[GYM-92 Membership permissions](../architecture/gym-92-membership-permissions.md).
 
 ## Test the implemented slice
 
