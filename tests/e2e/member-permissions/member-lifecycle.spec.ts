@@ -25,6 +25,7 @@ import {
   stopDisposableCluster,
   stopOwnedChild,
   type CleanupFailure,
+  type ClusterInspection,
   type HarnessStage,
   type PgCtlOutcome,
   type PgCtlRunner,
@@ -370,157 +371,129 @@ test.describe("GYM-90 owned child shutdown", () => {
 
 test.describe("GYM-90 disposable cluster state", () => {
   test("an inspection failure preserves the directory and reports the cause", () => {
-    const directory = mkdtempSync(join(tmpdir(), 'gymtrack-gym90-state-'));
-    mkdirSafe(join(directory, 'data'));
-    try {
-      const failure = (() => {
-        try {
-          stopDisposableCluster(
-            directory,
-            fakePgCtl([{ kind: 'failed', error: new Error('pg_ctl missing') }]),
-          );
-          return undefined;
-        } catch (thrown) {
-          return thrown;
-        }
-      })();
-      expect(failure).toBeInstanceOf(Error);
-      // The directory is kept, and the path and cause are reported.
-      expect((failure as Error).message).toContain(directory);
-      expect((failure as Error).message).toContain('pg_ctl missing');
-      expect(existsSync(directory)).toBe(true);
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-    }
+    const outcome = cleanupFixture([
+      { kind: 'failed', error: new Error('pg_ctl missing') },
+    ]);
+    expect(outcome.error).toBeInstanceOf(Error);
+    // The directory is kept, and the path and cause are reported.
+    expect(outcome.error?.message).toContain(outcome.directory);
+    expect(outcome.error?.message).toContain('pg_ctl missing');
+    expect(outcome.preserved).toBe(true);
   });
 
   test("an unexpected pg_ctl status is treated as unknown, not as stopped", () => {
-    const directory = mkdtempSync(join(tmpdir(), 'gymtrack-gym90-state-'));
-    mkdirSafe(join(directory, 'data'));
-    try {
-      expect(
-        inspectCluster(join(directory, 'data'), fakePgCtl([{ kind: 'exited', status: 9 }])),
-      ).toEqual({ state: 'unknown', cause: 'pg_ctl status exited with 9' });
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-    }
+    const { inspection } = inspectFixture([{ kind: 'exited', status: 9 }]);
+    expect(inspection).toEqual({
+      state: 'unknown',
+      cause: 'pg_ctl status exited with 9',
+    });
   });
 
   test("a confirmed shutdown permits the directory to be removed", () => {
-    const directory = mkdtempSync(join(tmpdir(), 'gymtrack-gym90-state-'));
-    const dataDirectory = join(directory, 'data');
-    mkdirSafe(dataDirectory);
-    try {
-      // status -> running, stop -> ok, status -> not running.
-      stopDisposableCluster(
-        directory,
-        fakePgCtl([
-          { kind: 'exited', status: 0 },
-          { kind: 'exited', status: 0 },
-          { kind: 'exited', status: 3 },
-        ]),
-      );
-      expect(existsSync(directory)).toBe(false);
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-    }
+    // status -> running, stop -> ok, status -> not running.
+    const outcome = cleanupFixture([
+      { kind: 'exited', status: 0 },
+      { kind: 'exited', status: 0 },
+      { kind: 'exited', status: 3 },
+    ]);
+    expect(outcome.error).toBeUndefined();
+    expect(outcome.preserved).toBe(false);
   });
 
   test("a failed shutdown preserves the directory and reports it", () => {
-    const directory = mkdtempSync(join(tmpdir(), 'gymtrack-gym90-state-'));
-    const dataDirectory = join(directory, 'data');
-    mkdirSafe(dataDirectory);
-    try {
-      const failure = (() => {
-        try {
-          stopDisposableCluster(
-            directory,
-            fakePgCtl([
-              { kind: 'exited', status: 0 },
-              { kind: 'exited', status: 1 },
-            ]),
-          );
-          return undefined;
-        } catch (thrown) {
-          return thrown;
-        }
-      })();
-      expect(failure).toBeInstanceOf(Error);
-      expect((failure as Error).message).toContain(directory);
-      expect(existsSync(directory)).toBe(true);
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-    }
+    const outcome = cleanupFixture([
+      { kind: 'exited', status: 0 },
+      { kind: 'exited', status: 1 },
+    ]);
+    expect(outcome.error).toBeInstanceOf(Error);
+    expect(outcome.error?.message).toContain(outcome.directory);
+    expect(outcome.preserved).toBe(true);
   });
 
   test("an inaccessible data directory is unknown, and the directory is preserved", () => {
-    const directory = mkdtempSync(join(tmpdir(), 'gymtrack-gym90-state-'));
-    const dataDirectory = join(directory, 'data');
-    mkdirSafe(dataDirectory);
-    try {
-      const failure = (() => {
-        try {
-          stopDisposableCluster(directory, fakePgCtl([{ kind: 'exited', status: 4 }]));
-          return undefined;
-        } catch (thrown) {
-          return thrown;
-        }
-      })();
-      expect(failure).toBeInstanceOf(Error);
-      // The path and the cause are reported.
-      expect((failure as Error).message).toContain(directory);
-      expect((failure as Error).message).toContain('exit status 4');
-      // The directory is kept: an inaccessible data directory is not a
-      // confirmed shutdown.
-      expect(existsSync(directory)).toBe(true);
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-    }
+    const outcome = cleanupFixture([{ kind: 'exited', status: 4 }]);
+    expect(outcome.error).toBeInstanceOf(Error);
+    // The path and the cause are reported.
+    expect(outcome.error?.message).toContain(outcome.directory);
+    expect(outcome.error?.message).toContain('exit status 4');
+    // The directory is kept: an inaccessible data directory is not a
+    // confirmed shutdown.
+    expect(outcome.preserved).toBe(true);
   });
 
   test("a shutdown that the final inspection cannot confirm preserves the directory", () => {
-    const directory = mkdtempSync(join(tmpdir(), 'gymtrack-gym90-state-'));
-    const dataDirectory = join(directory, 'data');
-    mkdirSafe(dataDirectory);
-    try {
-      // status -> running, stop -> ok, status -> inaccessible data directory.
-      const failure = (() => {
-        try {
-          stopDisposableCluster(
-            directory,
-            fakePgCtl([
-              { kind: 'exited', status: 0 },
-              { kind: 'exited', status: 0 },
-              { kind: 'exited', status: 4 },
-            ]),
-          );
-          return undefined;
-        } catch (thrown) {
-          return thrown;
-        }
-      })();
-      expect(failure).toBeInstanceOf(Error);
-      expect((failure as Error).message).toContain(directory);
-      expect(existsSync(directory)).toBe(true);
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-    }
+    // status -> running, stop -> ok, status -> inaccessible data directory.
+    const outcome = cleanupFixture([
+      { kind: 'exited', status: 0 },
+      { kind: 'exited', status: 0 },
+      { kind: 'exited', status: 4 },
+    ]);
+    expect(outcome.error).toBeInstanceOf(Error);
+    expect(outcome.error?.message).toContain(outcome.directory);
+    expect(outcome.preserved).toBe(true);
   });
 
   test("a confirmed not-running status still permits the directory to be removed", () => {
-    const directory = mkdtempSync(join(tmpdir(), 'gymtrack-gym90-state-'));
-    const dataDirectory = join(directory, 'data');
-    mkdirSafe(dataDirectory);
-    try {
-      // status -> not running: nothing is running, so nothing is stopped and
-      // the directory is released.
-      stopDisposableCluster(directory, fakePgCtl([{ kind: 'exited', status: 3 }]));
-      expect(existsSync(directory)).toBe(false);
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-    }
+    // status -> not running: nothing is running, so nothing is stopped and
+    // the directory is released.
+    const outcome = cleanupFixture([{ kind: 'exited', status: 3 }]);
+    expect(outcome.error).toBeUndefined();
+    expect(outcome.preserved).toBe(false);
   });
 });
+
+/** The outcome of a cluster cleanup against a fixture directory. */
+type ClusterCleanupOutcome = {
+  /** The fixture directory the cleanup ran against. */
+  directory: string;
+  /** The error the cleanup threw, if it failed. */
+  error: Error | undefined;
+  /** Whether the directory was still there after the cleanup. */
+  preserved: boolean;
+};
+
+/**
+ * Run the cluster cleanup against a fixture directory with fixed `pg_ctl`
+ * outcomes, and report what happened to the directory.
+ *
+ * The fixture is removed afterwards, whatever the cleanup decided.
+ */
+function cleanupFixture(
+  outcomes: readonly PgCtlOutcome[],
+): ClusterCleanupOutcome {
+  const directory = mkdtempSync(join(tmpdir(), 'gymtrack-gym90-state-'));
+  mkdirSafe(join(directory, 'data'));
+  try {
+    stopDisposableCluster(directory, fakePgCtl(outcomes));
+    return { directory, error: undefined, preserved: existsSync(directory) };
+  } catch (thrown) {
+    return {
+      directory,
+      error: thrown as Error,
+      preserved: existsSync(directory),
+    };
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+/** Inspect a fixture data directory with fixed `pg_ctl` outcomes. */
+function inspectFixture(outcomes: readonly PgCtlOutcome[]): {
+  inspection: ClusterInspection;
+} {
+  const directory = mkdtempSync(join(tmpdir(), 'gymtrack-gym90-state-'));
+  mkdirSafe(join(directory, 'data'));
+  try {
+    return {
+      inspection: inspectCluster(
+        join(directory, 'data'),
+        fakePgCtl(outcomes),
+      ),
+    };
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
 
 /** Create a directory for the fixture, ignoring an existing one. */
 function mkdirSafe(path: string): void {
