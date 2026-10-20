@@ -48,6 +48,25 @@ export interface StaffRolePermissionCatalog {
   items: StaffRolePermission[];
 }
 
+/**
+ * The role form's state and action shape.
+ *
+ * They live here, in an ordinary module, because a `"use server"` file may
+ * only export runtime async functions: the initial form state and the action
+ * signature are ordinary values and types, not server actions.
+ */
+export interface RoleFormState {
+  message: string | null;
+}
+
+export type RoleFormAction = (
+  state: RoleFormState,
+  data: FormData,
+) => Promise<RoleFormState>;
+
+/** The state of a role form that has not been submitted yet. */
+export const EMPTY_ROLE_FORM_STATE: RoleFormState = { message: null };
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const text = (value: unknown): value is string => typeof value === "string";
 

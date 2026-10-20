@@ -5,22 +5,14 @@ import { redirect } from "next/navigation";
 
 import { requestCustomerApi } from "@/lib/api/customer-api";
 import {
+  EMPTY_ROLE_FORM_STATE,
   roleDetailHref,
   roleFailureMessage,
   staffRoleResponseValidator,
+  type RoleFormState,
   type StaffRoleDefinition,
 } from "./contracts";
 
-export interface RoleFormState {
-  message: string | null;
-}
-
-export type RoleFormAction = (
-  state: RoleFormState,
-  data: FormData,
-) => Promise<RoleFormState>;
-
-const EMPTY_STATE: RoleFormState = { message: null };
 const value = (data: FormData, key: string): string => {
   const entry = data.get(key);
   return typeof entry === "string" ? entry.trim() : "";
@@ -49,10 +41,10 @@ export async function createRoleAction(
     .getAll("permissions")
     .filter((entry): entry is string => typeof entry === "string");
   if (!organizationId) {
-    return { ...EMPTY_STATE, message: "Choose an organization before saving a role." };
+    return { ...EMPTY_ROLE_FORM_STATE, message: "Choose an organization before saving a role." };
   }
   if (!name) {
-    return { ...EMPTY_STATE, message: "Enter a name for the role." };
+    return { ...EMPTY_ROLE_FORM_STATE, message: "Enter a name for the role." };
   }
 
   const result = await requestCustomerApi<StaffRoleDefinition>({
@@ -67,7 +59,7 @@ export async function createRoleAction(
     authorizeOrganization: (organization) =>
       organization.role === "owner" && organization.status === "active",
   });
-  if (!result.ok) return { ...EMPTY_STATE, message: roleFailureMessage(result.failure) };
+  if (!result.ok) return { ...EMPTY_ROLE_FORM_STATE, message: roleFailureMessage(result.failure) };
 
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/roles");

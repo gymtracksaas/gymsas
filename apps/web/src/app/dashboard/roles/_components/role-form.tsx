@@ -3,12 +3,13 @@
 import { useActionState, useState } from "react";
 
 import { FORM_SUBMIT_CLASS } from "@/components/actions";
-import type { RoleFormAction } from "../actions";
 import {
+  EMPTY_ROLE_FORM_STATE,
   isSelectablePermission,
   permissionAvailability,
   permissionAvailabilityLabel,
   permissionGroupsOf,
+  type RoleFormAction,
   type StaffRolePermissionCatalog,
 } from "../contracts";
 
@@ -33,7 +34,10 @@ export function RoleForm({
   organizationId: string;
   catalog: StaffRolePermissionCatalog;
 }) {
-  const [state, formAction, pending] = useActionState(action, { message: null });
+  const [state, formAction, pending] = useActionState(
+    action,
+    EMPTY_ROLE_FORM_STATE,
+  );
   const [name, setName] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const groups = permissionGroupsOf(catalog);

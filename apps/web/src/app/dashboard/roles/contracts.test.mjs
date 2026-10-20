@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import {
   canCreateRole,
+  EMPTY_ROLE_FORM_STATE,
   isSelectablePermission,
   permissionAvailability,
   permissionAvailabilityLabel,
@@ -172,6 +173,10 @@ test("role failure copy stays truthful and distinct", () => {
   assert.match(roleFailureMessage("conflict"), /already exists/i);
   assert.match(roleFailureMessage("organization-inactive"), /read-only/i);
   assert.match(roleFailureMessage("unavailable"), /temporarily unavailable/i);
+});
+
+test("the role form starts from an empty state", () => {
+  assert.deepEqual(EMPTY_ROLE_FORM_STATE, { message: null });
 });
 
 test("role destinations carry only organization context", () => {

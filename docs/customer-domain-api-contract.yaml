@@ -10,6 +10,10 @@ info:
     membership. X-Organization-Id requests a scope and grants no permission.
     Owners have organization-wide access. Managers can read organization plans,
     cannot write plans, and access members/memberships only at assigned sites.
+    The gym Owner defines the organization's custom roles in an Owner-only role
+    directory. A stored role grants nothing until an implemented route binds
+    its catalogue actions and the deployment activates them; creating a role
+    assigns no staff member.
     Platform Admin alone grants no access. Suspended organizations retain reads
     according to RLS; all mutations require active organization status.
     PostgreSQL RLS is the final guard. No physical deletion is supported.
