@@ -61,7 +61,7 @@ boundary.
 
 ```
 pnpm db:apply:dev --through 20261019170000   # stage one: the expand step
-# deploy the repaired API and stop the deployed service, then:
+# deploy the repaired API; retire/drain every legacy writer, then:
 pnpm db:apply:dev --through 20261019180000   # stage two: the correcting step
 ```
 
@@ -101,6 +101,43 @@ What the staged procedure does, in order:
 
 A failed verification leaves no success receipt: the previous receipt is
 destroyed before the attempt.
+
+### Coordinated GYM-77 / GYM-90 / GYM-91 operator checklist
+
+This is an operator handoff, not evidence that shared DEV has been inspected
+or changed. Keep custom-role activation disabled throughout this cutover.
+
+1. Audit DEV read-only with the approved operator identity: actual recorded
+   history, the complete applicable catalog/security contract, and the currently
+   deployed API revision and writer population. Reconcile discrepancies before
+   claiming the single applied-but-unmerged candidate slot in Linear.
+2. Pin the independently reviewed integration commit, green isolated CI,
+   registered SQL versions/checksums and cumulative catalogs. The candidate
+   includes Admin foundation at `20261019140000`, Member policies at
+   `20261019150000`, Plan read policy at `20261019160000`, receipts/PII privilege
+   revocation at `20261019170000`, and final isolation at `20261019180000`.
+   Verify the actual history is a supported prefix; never assume branch merge
+   order describes hosted history. A non-prefix requires reviewed recovery.
+3. With separate authorization and the approved migration credential, apply
+   through `20261019170000` using the staged command above. Retain its receipt
+   and restricted-runtime verification. Do not proceed on an uncertain result.
+4. Deploy the repaired API through the authorized delivery procedure, verify
+   its exact revision and readiness, and retire/drain all legacy writers.
+   Confirm public submit/replay/conflict and Admin decision compatibility.
+   Only then authorize the staged apply through `20261019180000`.
+5. Retain both receipts, verify the final catalog and restricted runtime,
+   and run hosted public/Admin and Member/Plan browser acceptance with owned
+   synthetic fixtures. Record deployed revision, outcomes and cleanup. Grants
+   remain inactive until a separately authorized RBAC activation.
+
+If API deployment or writer retirement fails after stage one, remain at
+`20261019170000`; repair delivery and repeat compatibility checks before stage
+two. If stage two fails before SQL execution, keep the repaired API and retry
+after resolving the preflight/lock cause. For uncertain history or missing
+verification receipts, use the recovery procedure below without replaying SQL.
+After stage two, legacy writers must stay retired: an application rollback
+does not undo SQL or restore their PII privileges. Repair forward with the
+reviewed API or a separately reviewed forward migration; never reset history.
 
 ### The writer lock
 

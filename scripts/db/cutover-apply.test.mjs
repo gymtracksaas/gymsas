@@ -137,7 +137,7 @@ const skip = enabled ? false : 'PostgreSQL 17 binaries are not available.';
 test('the earlier supported prefix applies only its missing stages', { skip }, async () => {
   const cluster = await startExpandedCluster({ startingPrefix: '20261019140000' });
   try {
-    assert.deepEqual(await runStaged(cluster), [expand, boundary]);
+    assert.deepEqual(await runStaged(cluster), ['20261019150000', '20261019160000', expand, boundary]);
     assert.deepEqual(await runStaged(cluster), []);
   } finally { await cluster.stop(); }
 });

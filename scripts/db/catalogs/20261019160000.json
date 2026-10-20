@@ -2462,6 +2462,28 @@
       },
       {
         "tablename": "demo_requests",
+        "policyname": "demo_requests_platform_admin_select",
+        "permissive": "PERMISSIVE",
+        "roles": [
+          "gymtrack_runtime"
+        ],
+        "cmd": "SELECT",
+        "qual": "(EXISTS ( SELECT 1\n   FROM private.platform_admins pa\n  WHERE ((pa.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (pa.revoked_at IS NULL))))",
+        "with_check": null
+      },
+      {
+        "tablename": "demo_requests",
+        "policyname": "demo_requests_platform_admin_update",
+        "permissive": "PERMISSIVE",
+        "roles": [
+          "gymtrack_runtime"
+        ],
+        "cmd": "UPDATE",
+        "qual": "(EXISTS ( SELECT 1\n   FROM private.platform_admins pa\n  WHERE ((pa.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (pa.revoked_at IS NULL))))",
+        "with_check": "(EXISTS ( SELECT 1\n   FROM private.platform_admins pa\n  WHERE ((pa.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (pa.revoked_at IS NULL))))"
+      },
+      {
+        "tablename": "demo_requests",
         "policyname": "demo_requests_public_insert",
         "permissive": "PERMISSIVE",
         "roles": [
@@ -2480,7 +2502,7 @@
         ],
         "cmd": "INSERT",
         "qual": null,
-        "with_check": "((actor_auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (EXISTS ( SELECT 1 FROM (app.staff_memberships m JOIN app.organizations o ON ((o.id = m.organization_id))) WHERE ((m.organization_id = idempotency_requests.organization_id) AND (m.auth_user_id = idempotency_requests.actor_auth_user_id) AND (m.revoked_at IS NULL) AND ((o.status)::text = 'active'::text)))))"
+        "with_check": "((actor_auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (EXISTS ( SELECT 1\n   FROM (app.staff_memberships m\n     JOIN app.organizations o ON ((o.id = m.organization_id)))\n  WHERE ((m.organization_id = idempotency_requests.organization_id) AND (m.auth_user_id = idempotency_requests.actor_auth_user_id) AND (m.revoked_at IS NULL) AND ((o.status)::text = 'active'::text)))))"
       },
       {
         "tablename": "idempotency_requests",
@@ -2490,7 +2512,7 @@
           "gymtrack_runtime"
         ],
         "cmd": "SELECT",
-        "qual": "((actor_auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (EXISTS ( SELECT 1 FROM app.staff_memberships m WHERE ((m.organization_id = idempotency_requests.organization_id) AND (m.auth_user_id = idempotency_requests.actor_auth_user_id) AND (m.revoked_at IS NULL)))))",
+        "qual": "((actor_auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (EXISTS ( SELECT 1\n   FROM app.staff_memberships m\n  WHERE ((m.organization_id = idempotency_requests.organization_id) AND (m.auth_user_id = idempotency_requests.actor_auth_user_id) AND (m.revoked_at IS NULL)))))",
         "with_check": null
       },
       {
@@ -2513,7 +2535,7 @@
         ],
         "cmd": "INSERT",
         "qual": null,
-        "with_check": "((target_role = 'owner'::text) AND (issued_by_auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (consumed_at IS NULL) AND (revoked_at IS NULL) AND (EXISTS ( SELECT 1 FROM private.platform_admins pa WHERE ((pa.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (pa.revoked_at IS NULL)))) AND (EXISTS ( SELECT 1 FROM app.organizations o WHERE ((o.id = staff_invitations.organization_id) AND ((o.status)::text = 'provisioning'::text)))) AND (NOT (EXISTS ( SELECT 1 FROM app.staff_memberships sm WHERE ((sm.organization_id = staff_invitations.organization_id) AND (sm.role = 'owner'::text) AND (sm.revoked_at IS NULL))))))"
+        "with_check": "((target_role = 'owner'::text) AND (issued_by_auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (consumed_at IS NULL) AND (revoked_at IS NULL) AND (EXISTS ( SELECT 1\n   FROM private.platform_admins pa\n  WHERE ((pa.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (pa.revoked_at IS NULL)))) AND (EXISTS ( SELECT 1\n   FROM app.organizations o\n  WHERE ((o.id = staff_invitations.organization_id) AND ((o.status)::text = 'provisioning'::text)))) AND (NOT (EXISTS ( SELECT 1\n   FROM app.staff_memberships sm\n  WHERE ((sm.organization_id = staff_invitations.organization_id) AND (sm.role = 'owner'::text) AND (sm.revoked_at IS NULL))))))"
       },
       {
         "tablename": "staff_invitations",
@@ -2523,7 +2545,7 @@
           "gymtrack_runtime"
         ],
         "cmd": "SELECT",
-        "qual": "(EXISTS ( SELECT 1 FROM private.platform_admins pa WHERE ((pa.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (pa.revoked_at IS NULL))))",
+        "qual": "(EXISTS ( SELECT 1\n   FROM private.platform_admins pa\n  WHERE ((pa.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (pa.revoked_at IS NULL))))",
         "with_check": null
       },
       {
@@ -2534,8 +2556,8 @@
           "gymtrack_runtime"
         ],
         "cmd": "UPDATE",
-        "qual": "(EXISTS ( SELECT 1 FROM private.platform_admins pa WHERE ((pa.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (pa.revoked_at IS NULL))))",
-        "with_check": "((revoked_at IS NOT NULL) AND (EXISTS ( SELECT 1 FROM private.platform_admins pa WHERE ((pa.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (pa.revoked_at IS NULL)))))"
+        "qual": "(EXISTS ( SELECT 1\n   FROM private.platform_admins pa\n  WHERE ((pa.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (pa.revoked_at IS NULL))))",
+        "with_check": "((revoked_at IS NOT NULL) AND (EXISTS ( SELECT 1\n   FROM private.platform_admins pa\n  WHERE ((pa.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (pa.revoked_at IS NULL)))))"
       },
       {
         "tablename": "staff_invitations",
@@ -2546,7 +2568,7 @@
         ],
         "cmd": "UPDATE",
         "qual": "((target_role = 'owner'::text) AND ((target_email)::text = lower(NULLIF(current_setting('gymtrack.auth_email'::text, true), ''::text))) AND (token_hash = NULLIF(current_setting('gymtrack.invitation_token_hash'::text, true), ''::text)) AND (consumed_at IS NULL) AND (revoked_at IS NULL) AND (expires_at > now()))",
-        "with_check": "((target_role = 'owner'::text) AND ((target_email)::text = lower(NULLIF(current_setting('gymtrack.auth_email'::text, true), ''::text))) AND (token_hash = NULLIF(current_setting('gymtrack.invitation_token_hash'::text, true), ''::text)) AND (consumed_at IS NOT NULL) AND (revoked_at IS NULL) AND (expires_at > now()) AND (EXISTS ( SELECT 1 FROM app.staff_memberships membership WHERE ((membership.organization_id = staff_invitations.organization_id) AND (membership.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (membership.role = 'owner'::text) AND (membership.revoked_at IS NULL)))))"
+        "with_check": "((target_role = 'owner'::text) AND ((target_email)::text = lower(NULLIF(current_setting('gymtrack.auth_email'::text, true), ''::text))) AND (token_hash = NULLIF(current_setting('gymtrack.invitation_token_hash'::text, true), ''::text)) AND (consumed_at IS NOT NULL) AND (revoked_at IS NULL) AND (expires_at > now()) AND (EXISTS ( SELECT 1\n   FROM app.staff_memberships membership\n  WHERE ((membership.organization_id = staff_invitations.organization_id) AND (membership.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (membership.role = 'owner'::text) AND (membership.revoked_at IS NULL)))))"
       },
       {
         "tablename": "staff_invitations",
@@ -2571,7 +2593,7 @@
       ],
       "cmd": "INSERT",
       "qual": null,
-      "with_check": "((EXISTS ( SELECT 1\n   FROM app.staff_memberships m\n  WHERE ((m.organization_id = customers.organization_id) AND (m.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (m.revoked_at IS NULL) AND ((m.role = 'owner'::text) OR ((m.role = 'manager'::text) AND (EXISTS ( SELECT 1\n           FROM app.site_assignments a\n          WHERE ((a.organization_id = customers.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = customers.site_id) AND (a.revoked_at IS NULL))))))))) AND (EXISTS ( SELECT 1\n   FROM app.organizations o\n  WHERE ((o.id = customers.organization_id) AND ((o.status)::text = 'active'::text)))))"
+      "with_check": "(((EXISTS ( SELECT 1\n   FROM app.staff_memberships m\n  WHERE ((m.organization_id = customers.organization_id) AND (m.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (m.revoked_at IS NULL) AND ((m.role = 'owner'::text) OR ((m.role = 'manager'::text) AND (EXISTS ( SELECT 1\n           FROM app.site_assignments a\n          WHERE ((a.organization_id = customers.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = customers.site_id) AND (a.revoked_at IS NULL))))))))) AND (EXISTS ( SELECT 1\n   FROM app.organizations o\n  WHERE ((o.id = customers.organization_id) AND ((o.status)::text = 'active'::text))))) OR ((EXISTS ( SELECT 1\n   FROM app.staff_memberships m\n  WHERE ((m.organization_id = customers.organization_id) AND (m.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (m.revoked_at IS NULL) AND (m.custom_role_id IS NOT NULL) AND (EXISTS ( SELECT 1\n           FROM app.site_assignments a\n          WHERE ((a.organization_id = customers.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = customers.site_id) AND (a.revoked_at IS NULL)))) AND (EXISTS ( SELECT 1\n           FROM app.staff_role_permissions p\n          WHERE ((p.staff_role_id = m.custom_role_id) AND (p.permission_key = 'members.create'::text))))))) AND (EXISTS ( SELECT 1\n   FROM app.organizations o\n  WHERE ((o.id = customers.organization_id) AND ((o.status)::text = 'active'::text))))))"
     },
     {
       "tablename": "customers",
@@ -2592,8 +2614,8 @@
         "gymtrack_runtime"
       ],
       "cmd": "UPDATE",
-      "qual": "((EXISTS ( SELECT 1\n   FROM app.staff_memberships m\n  WHERE ((m.organization_id = customers.organization_id) AND (m.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (m.revoked_at IS NULL) AND ((m.role = 'owner'::text) OR ((m.role = 'manager'::text) AND (EXISTS ( SELECT 1\n           FROM app.site_assignments a\n          WHERE ((a.organization_id = customers.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = customers.site_id) AND (a.revoked_at IS NULL))))))))) AND (EXISTS ( SELECT 1\n   FROM app.organizations o\n  WHERE ((o.id = customers.organization_id) AND ((o.status)::text = 'active'::text)))))",
-      "with_check": "((EXISTS ( SELECT 1\n   FROM app.staff_memberships m\n  WHERE ((m.organization_id = customers.organization_id) AND (m.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (m.revoked_at IS NULL) AND ((m.role = 'owner'::text) OR ((m.role = 'manager'::text) AND (EXISTS ( SELECT 1\n           FROM app.site_assignments a\n          WHERE ((a.organization_id = customers.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = customers.site_id) AND (a.revoked_at IS NULL))))))))) AND (EXISTS ( SELECT 1\n   FROM app.organizations o\n  WHERE ((o.id = customers.organization_id) AND ((o.status)::text = 'active'::text)))))"
+      "qual": "(((EXISTS ( SELECT 1\n   FROM app.staff_memberships m\n  WHERE ((m.organization_id = customers.organization_id) AND (m.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (m.revoked_at IS NULL) AND ((m.role = 'owner'::text) OR ((m.role = 'manager'::text) AND (EXISTS ( SELECT 1\n           FROM app.site_assignments a\n          WHERE ((a.organization_id = customers.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = customers.site_id) AND (a.revoked_at IS NULL))))))))) AND (EXISTS ( SELECT 1\n   FROM app.organizations o\n  WHERE ((o.id = customers.organization_id) AND ((o.status)::text = 'active'::text))))) OR ((EXISTS ( SELECT 1\n   FROM app.staff_memberships m\n  WHERE ((m.organization_id = customers.organization_id) AND (m.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (m.revoked_at IS NULL) AND (m.custom_role_id IS NOT NULL) AND (EXISTS ( SELECT 1\n           FROM app.site_assignments a\n          WHERE ((a.organization_id = customers.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = customers.site_id) AND (a.revoked_at IS NULL)))) AND (EXISTS ( SELECT 1\n           FROM app.staff_role_permissions p\n          WHERE ((p.staff_role_id = m.custom_role_id) AND (p.permission_key = 'members.update'::text))))))) AND (EXISTS ( SELECT 1\n   FROM app.organizations o\n  WHERE ((o.id = customers.organization_id) AND ((o.status)::text = 'active'::text))))))",
+      "with_check": "(((EXISTS ( SELECT 1\n   FROM app.staff_memberships m\n  WHERE ((m.organization_id = customers.organization_id) AND (m.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (m.revoked_at IS NULL) AND ((m.role = 'owner'::text) OR ((m.role = 'manager'::text) AND (EXISTS ( SELECT 1\n           FROM app.site_assignments a\n          WHERE ((a.organization_id = customers.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = customers.site_id) AND (a.revoked_at IS NULL))))))))) AND (EXISTS ( SELECT 1\n   FROM app.organizations o\n  WHERE ((o.id = customers.organization_id) AND ((o.status)::text = 'active'::text))))) OR ((EXISTS ( SELECT 1\n   FROM app.staff_memberships m\n  WHERE ((m.organization_id = customers.organization_id) AND (m.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (m.revoked_at IS NULL) AND (m.custom_role_id IS NOT NULL) AND (EXISTS ( SELECT 1\n           FROM app.site_assignments a\n          WHERE ((a.organization_id = customers.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = customers.site_id) AND (a.revoked_at IS NULL)))) AND (EXISTS ( SELECT 1\n           FROM app.staff_role_permissions p\n          WHERE ((p.staff_role_id = m.custom_role_id) AND (p.permission_key = 'members.update'::text))))))) AND (EXISTS ( SELECT 1\n   FROM app.organizations o\n  WHERE ((o.id = customers.organization_id) AND ((o.status)::text = 'active'::text))))))"
     },
     {
       "tablename": "membership_periods",
@@ -3232,7 +3254,13 @@
           "idempotency_key_hash",
           "request_fingerprint"
         ],
-        "updateColumns": []
+        "updateColumns": [
+          "status",
+          "decision_version",
+          "decided_at",
+          "decided_by_auth_user_id",
+          "updated_at"
+        ]
       },
       {
         "name": "idempotency_requests",

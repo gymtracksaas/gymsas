@@ -200,6 +200,7 @@ export type LocalHarness = {
   adminDatabaseUrl: string;
   /** Run a statement as the database superuser (fixture administration only). */
   adminSql: (statement: string) => void;
+  stopApi: () => Promise<void>;
   stop: () => Promise<void>;
 };
 
@@ -348,6 +349,7 @@ export async function startLocalMemberHarness(
     return {
       adminDatabaseUrl,
       adminSql,
+      stopApi: () => stopOwnedChild(api),
       stop: async () => {
         if (stopped) return;
         stopped = true;
