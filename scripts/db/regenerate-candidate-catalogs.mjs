@@ -6,7 +6,7 @@ import { inspectCatalog, pg17CreatorFixture, verifyLocalMigrations, verifySnapsh
 import { execFileSync } from 'node:child_process';
 
 // Explicit candidate versions only: frozen develop/main catalogs are never rewritten.
-const candidates = new Set(['20261019140000', '20261019150000', '20261019160000', '20261019170000', '20261019180000']);
+const candidates = new Set(['20261019140000', '20261019150000', '20261019160000', '20261019170000', '20261019180000', '20261019210000']);
 const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
 const postgres = require('postgres');
 const stack = createAcceptanceStack();
