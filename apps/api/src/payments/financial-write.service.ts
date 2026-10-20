@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
+import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import {
   DatabaseService,
   type DatabaseTransaction,
@@ -15,9 +16,39 @@ import { generatePeriod } from './period-command.js';
 import type { CreatePeriod } from './validation.js';
 import type { CommandIdentity } from './idempotency.js';
 
+/**
+ * Financial writes for legacy Owner/Manager staff and, since GYM-93, for
+ * custom roles holding the exact action permission of the route.
+ *
+ * `POST /membership-periods` declares `periods.generate` as its action. It
+ * also declares the co-grants its own work needs, and each of them is
+ * source-backed:
+ *
+ * - `periods.read` (same resource). The contracted response is the created
+ *   period, read back through `app.membership_periods`, whose SELECT policy is
+ *   keyed on `periods.read`. A write grant never implies general read, so the
+ *   co-grant is required.
+ * - `memberships.read` (cross resource). The command reads the agreement it
+ *   generates the period for, and the database trigger
+ *   `private.validate_membership_period()` reads `app.memberships` under RLS
+ *   as well, so a membership read grant is genuinely required.
+ * - `members.read` (cross resource). The command reads the Member behind the
+ *   agreement and requires an active Member before it writes.
+ *
+ * A missing grant is a FORBIDDEN denial raised before the work callback runs,
+ * so a denied call writes no period, no idempotency receipt and no audit
+ * event.
+ *
+ * The rollout state is injected; its default (used by direct construction) is
+ * the disabled state, so custom roles are denied unless a deployment has
+ * explicitly activated the exact action.
+ */
 @Injectable()
 export class FinancialWriteService {
-  constructor(private readonly database: DatabaseService) {}
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
+  ) {}
 
   async period(
     user: AuthenticatedUser,
@@ -49,7 +80,21 @@ export class FinancialWriteService {
       return await withCustomerWrite(
         this.database,
         user,
-        { organizationHeader: organizationId, resource: 'memberships' },
+        {
+          organizationHeader: organizationId,
+          // Financial routes share the `memberships` customer resource, which
+          // owns `periods.*` and `payments.read` in the catalogue.
+          resource: 'memberships',
+          permission: 'periods.generate',
+          alsoRequire: 'periods.read',
+          alsoRequireAcross: [
+            { resource: 'memberships', permission: 'memberships.read' },
+            { resource: 'members', permission: 'members.read' },
+          ],
+          rbacRollout: this.rbacRollout,
+          // No site is declared: the command scopes itself to the agreement it
+          // resolves, and a legacy Manager keeps its existing behaviour.
+        },
         async (tx, scope) => {
           // All app business mutations share the organization mutex acquired by
           // withCustomerWrite. A period lock additionally names the cash resource

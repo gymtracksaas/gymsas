@@ -1,0 +1,388 @@
+/**
+ * Database-free harness for the financial services (GYM-93).
+ *
+ * The financial read and write services are exercised against a fake
+ * `DatabaseService` that serves the Drizzle chains they actually use
+ * (`select().from().innerJoin().leftJoin().where()`, `orderBy().limit().offset()`,
+ * `execute()` and `insert()`), so the authorization contract can be asserted
+ * without a database.
+ *
+ * The fixture expresses what the live state resolves to: the staff membership
+ * row, the organization status, the site assignments, the stored role
+ * permission keys and the rows the financial query returns.
+ *
+ * Two properties matter for the entitlement question and are modelled here
+ * rather than assumed:
+ *
+ * - The organization header is a claim, not a grant. The staff membership row
+ *   is returned only when the claimed organization AND the verified user id
+ *   both match the row, so a forged organization header resolves to no live
+ *   membership and is denied exactly like a real database would deny it.
+ * - Every data-mutating statement is recorded, so a denied operation can be
+ *   shown to have written no period, no idempotency receipt and no audit
+ *   event. The organization mutex is a lock, not a write, and is recorded
+ *   separately.
+ */
+import { getTableName } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
+
+import type {
+  DatabaseService,
+  DatabaseTransaction,
+} from '../database/database.service.js';
+import type { PaymentState } from './validation.js';
+
+export type FakeStaffMembership = {
+  id: string;
+  authUserId: string;
+  organizationId: string;
+  role: 'owner' | 'manager' | null;
+  customRoleId: string | null;
+};
+
+export type FakePeriod = {
+  id: string;
+  organizationId: string;
+  siteId: string;
+  customerId: string;
+  membershipId: string;
+  startsOn: string;
+  endsOnExclusive: string;
+  dueDate: string;
+  priceMinor: bigint;
+  status: 'expected' | 'exempt' | 'cancelled';
+  exemptReason: string | null;
+  createdAt: Date;
+};
+
+export type FakePeriodRow = {
+  period: FakePeriod;
+  state: PaymentState;
+  paymentId: string | null;
+  timezone: string;
+  localDate: string;
+};
+
+export type FakeReversal = {
+  id: string;
+  organizationId: string;
+  paymentId: string;
+  reversedByAuthUserId: string;
+  reason: string;
+  reversedAt: Date;
+};
+
+export type FakePayment = {
+  id: string;
+  organizationId: string;
+  membershipPeriodId: string;
+  amountMinor: bigint;
+  currency: string;
+  method: string;
+  receivedAt: Date;
+  recordedAt: Date;
+  recordedByAuthUserId: string;
+  collectedSiteId: string;
+  backdateReason: string | null;
+};
+
+export type FakePaymentRow = {
+  payment: FakePayment;
+  siteId: string;
+  memberId: string;
+  membershipId: string;
+  state: PaymentState;
+  reversal: FakeReversal | null;
+};
+
+export type FakeAgreement = {
+  id: string;
+  organizationId: string;
+  siteId: string;
+  customerId: string;
+  membershipPlanId: string;
+  startDate: string;
+  endDate: string;
+  priceMinor: bigint;
+  intervalMonths: number;
+  calendarRuleId: string;
+  currency: string;
+  status: 'active' | 'expired' | 'cancelled' | 'suspended';
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+export type FinancialFixture = {
+  /** The live staff membership of the caller, or null when there is none. */
+  membership: FakeStaffMembership | null;
+  organizationId: string;
+  organizationStatus: 'active' | 'suspended' | 'provisioning';
+  /** Catalogue keys stored on the caller's custom role. */
+  grantedPermissionKeys: string[];
+  /** Sites the caller's staff membership is assigned to. */
+  siteIds: string[];
+  /** Rows the period query returns. */
+  periods: FakePeriodRow[];
+  /** Rows the payment query returns. */
+  payments: FakePaymentRow[];
+  /** The agreement a period is generated for. */
+  agreement: FakeAgreement | null;
+  /** Status of the Member behind the agreement. */
+  memberStatus: 'active' | 'inactive' | null;
+  /** A previous idempotency receipt for the same actor and key. */
+  previousCommand: { resourceId?: string; requestHash: string } | null;
+  /** The period an INSERT INTO app.membership_periods creates. */
+  insertedPeriod: FakePeriod | null;
+  /** A table whose insert fails, to model a failing receipt or audit write. */
+  failInsertTable: string | null;
+};
+
+export type RecordedWrite = {
+  kind: 'insert' | 'statement';
+  /** The table written to, when the write is a Drizzle insert. */
+  table: string | null;
+  /** The SQL text, when the write is a raw statement. */
+  sql: string | null;
+  /** The inserted values, when the write is a Drizzle insert. */
+  values: unknown;
+};
+
+export type FinancialHarness = {
+  database: DatabaseService;
+  fixture: FinancialFixture;
+  /** Every data-mutating statement the transaction performed. */
+  writes: RecordedWrite[];
+  /** Every SQL statement the transaction performed, locks included. */
+  statements: string[];
+  /** The tables every resolved select read from, in order. */
+  selects: string[];
+};
+
+const dialect = new PgDialect();
+
+/** Bound parameters of the conditions a query carries, for entitlement checks. */
+function conditionParams(conditions: readonly unknown[]): unknown[] {
+  const params: unknown[] = [];
+  for (const condition of conditions) {
+    if (condition === undefined || condition === null) continue;
+    try {
+      params.push(...dialect.sqlToQuery(condition as never).params);
+    } catch {
+      // A condition the fake cannot introspect contributes no parameters.
+    }
+  }
+  return params;
+}
+
+type SelectBuilder = {
+  from: (table: unknown) => SelectBuilder;
+  innerJoin: (table: unknown, condition?: unknown) => SelectBuilder;
+  leftJoin: (table: unknown, condition?: unknown) => SelectBuilder;
+  where: (condition?: unknown) => SelectBuilder;
+  orderBy: (...columns: unknown[]) => SelectBuilder;
+  limit: (count: number) => SelectBuilder;
+  offset: (count: number) => SelectBuilder;
+  $dynamic: () => SelectBuilder;
+  then: <TResult1 = unknown, TResult2 = never>(
+    onfulfilled?: ((value: unknown[]) => TResult1 | PromiseLike<TResult1>) | null,
+    onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
+  ) => PromiseLike<TResult1 | TResult2>;
+};
+
+/**
+ * A chainable, awaitable stand-in for a Drizzle select.
+ *
+ * The rows are resolved when the builder is awaited, so the chain order the
+ * services use (`where` then `orderBy`/`limit`/`offset`, or `limit` alone)
+ * behaves like the real builder.
+ */
+function selectBuilder(
+  resolve: (table: string | null, params: unknown[]) => unknown[],
+): SelectBuilder {
+  let table: string | null = null;
+  const conditions: unknown[] = [];
+  let limit: number | undefined;
+  let offset = 0;
+
+  const builder: SelectBuilder = {
+    from(next) {
+      table = getTableName(next as never);
+      return builder;
+    },
+    innerJoin(_next, condition) {
+      if (condition !== undefined) conditions.push(condition);
+      return builder;
+    },
+    leftJoin(_next, condition) {
+      if (condition !== undefined) conditions.push(condition);
+      return builder;
+    },
+    where(condition) {
+      if (condition !== undefined) conditions.push(condition);
+      return builder;
+    },
+    orderBy() {
+      return builder;
+    },
+    limit(count) {
+      limit = count;
+      return builder;
+    },
+    offset(count) {
+      offset = count;
+      return builder;
+    },
+    $dynamic() {
+      return builder;
+    },
+    // The Drizzle query builder this fake stands in for is itself a thenable,
+    // and the services await it directly, so the fake must be one too.
+    // oxlint-disable-next-line unicorn/no-thenable
+    then(onfulfilled, onrejected) {
+      const rows = resolve(table, conditionParams(conditions));
+      const paged =
+        limit === undefined
+          ? rows.slice(offset)
+          : rows.slice(offset, offset + limit);
+      return Promise.resolve(paged).then(onfulfilled, onrejected);
+    },
+  };
+  return builder;
+}
+/**
+ * Whether a row's site is visible to the caller's scope.
+ *
+ * This mirrors the query predicate the financial reads use: an Owner sees the
+ * whole organization, every other role sees only its assigned sites, and a
+ * role assigned to no site sees nothing. The fake applies it so the legacy
+ * contract (an empty list, never a denial) is observable.
+ */
+function siteVisible(fixture: FinancialFixture, siteId: string): boolean {
+  const membership = fixture.membership;
+  if (membership === null) return false;
+  if (membership.role === 'owner') return true;
+  return fixture.siteIds.includes(siteId);
+}
+
+function rowsFor(
+  fixture: FinancialFixture,
+  table: string | null,
+  params: unknown[],
+): unknown[] {
+  switch (table) {
+    case 'staff_memberships': {
+      const membership = fixture.membership;
+      // The organization header is a claim: the row is only visible when the
+      // claimed organization and the verified user both match it.
+      if (
+        membership === null ||
+        !params.includes(membership.organizationId) ||
+        !params.includes(membership.authUserId)
+      )
+        return [];
+      return [
+        {
+          id: membership.id,
+          role: membership.role,
+          customRoleId: membership.customRoleId,
+        },
+      ];
+    }
+    case 'organizations': {
+      if (!params.includes(fixture.organizationId)) return [];
+      return [{ status: fixture.organizationStatus }];
+    }
+    case 'staff_role_permissions':
+      return fixture.grantedPermissionKeys.map((key) => ({ key }));
+    case 'site_assignments':
+      return fixture.siteIds.map((siteId) => ({ siteId }));
+    case 'membership_periods':
+      return fixture.periods.filter((row) =>
+        siteVisible(fixture, row.period.siteId),
+      );
+    case 'payments':
+      return fixture.payments.filter((row) => siteVisible(fixture, row.siteId));
+    case 'memberships': {
+      const agreement = fixture.agreement;
+      if (agreement === null) return [];
+      if (!siteVisible(fixture, agreement.siteId)) return [];
+      return [agreement];
+    }
+    case 'customers': {
+      if (fixture.memberStatus === null) return [];
+      const site = fixture.agreement?.siteId;
+      if (site === undefined || !siteVisible(fixture, site)) return [];
+      return [{ status: fixture.memberStatus }];
+    }
+    case 'idempotency_requests':
+      return fixture.previousCommand === null ? [] : [fixture.previousCommand];
+    default:
+      return [];
+  }
+}
+
+/**
+ * Build the fake database the financial services run against.
+ *
+ * The returned harness exposes the fixture (mutable, so a test can change the
+ * live state between calls), the recorded writes and the recorded statements.
+ */
+export function financialHarness(fixture: FinancialFixture): FinancialHarness {
+  const writes: RecordedWrite[] = [];
+  const statements: string[] = [];
+  const selects: string[] = [];
+
+  const tx = {
+    select: () =>
+      selectBuilder((table, params) => {
+        if (table !== null) selects.push(table);
+        return rowsFor(fixture, table, params);
+      }),
+    insert: (table: unknown) => ({
+      values: async (values: unknown) => {
+        const name = getTableName(table as never);
+        writes.push({
+          kind: 'insert',
+          table: name,
+          sql: null,
+          values,
+        });
+        if (fixture.failInsertTable === name)
+          throw { code: 'XX000', message: 'write failed' };
+        return [];
+      },
+    }),
+    execute: async (statement: unknown) => {
+      const query = dialect.sqlToQuery(statement as never);
+      statements.push(query.sql);
+      if (/pg_advisory_xact_lock/.test(query.sql)) return [];
+      if (!/^\s*insert/i.test(query.sql)) return [];
+      writes.push({ kind: 'statement', table: null, sql: query.sql, values: null });
+      // The created period becomes visible to the read-back.
+      const created = fixture.insertedPeriod;
+      if (created !== null) {
+        fixture.periods.push({
+          period: created,
+          state: 'unpaid',
+          paymentId: null,
+          timezone: 'Africa/Casablanca',
+          localDate: '2026-01-15',
+        });
+        return [{ id: created.id }];
+      }
+      return [];
+    },
+  };
+
+  const identity = async <T>(
+    _authUserId: string,
+    work: (transaction: DatabaseTransaction) => Promise<T>,
+  ): Promise<T> => work(tx as unknown as DatabaseTransaction);
+
+  const database = {
+    withIdentity: identity,
+    withIdentityWrite: identity,
+  } as unknown as DatabaseService;
+
+  return { database, fixture, writes, statements, selects };
+}

@@ -120,7 +120,7 @@ export async function buildRbacTestApp(options: {
       { provide: MembershipPlansWriteService, useValue: new MembershipPlansWriteService(database) },
       { provide: MembershipsReadService, useValue: new MembershipsReadService(database) },
       { provide: MembershipsWriteService, useValue: new MembershipsWriteService(database) },
-      { provide: FinancialReadService, useValue: new FinancialReadService(database) },
+      { provide: FinancialReadService, useValue: new FinancialReadService(database, rollout) },
       { provide: StaffReadService, useValue: new StaffReadService(database) },
       { provide: StaffWriteService, useValue: new StaffWriteService(database) },
       { provide: MeService, useValue: new MeService(database, new PlatformAdminService(), rollout) },
