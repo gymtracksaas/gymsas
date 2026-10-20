@@ -92,3 +92,7 @@ rather than a refusal the caller can act on. GYM-93 owns that decision.
 - The isolated PostgreSQL acceptance for the custom-role cases lives in
   `apps/api/test/membership-rbac.integration.test.ts` and runs only in the
   database-validation job; it is not proven by a local unit run.
+- The `"use server"` relay in `apps/web/src/app/dashboard/memberships/actions.ts`
+  has no automated test: the Node test runner cannot import it (`next/cache` is
+  unresolvable outside Next), so it is browser evidence only. The write logic
+  it calls is covered in `./mutations.test.mjs`.

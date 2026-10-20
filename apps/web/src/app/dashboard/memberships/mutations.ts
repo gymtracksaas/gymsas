@@ -33,7 +33,9 @@ export type MembershipMutationOutcome =
  * context that check used is kept, so a refusal is described by what the role
  * actually holds instead of the generic wording — exactly like the update
  * path. A refusal whose context could not be read keeps the generic message
- * rather than inventing an authorization conclusion.
+ * rather than inventing an authorization conclusion. A refusal in a
+ * non-active organization names the organization as read-only, because that —
+ * not the site or the role's grants — is the reason it was refused.
  */
 export async function createMembership(
   request: CustomerApiRequester,
@@ -52,12 +54,20 @@ export async function createMembership(
     },
   });
   if (!result.ok) {
+    // A non-active organization refuses every write, for every role: the
+    // organization is read-only, so the refusal is about the organization and
+    // not about the site or the role's grants. The API answers the same
+    // condition with ORGANIZATION_NOT_ACTIVE, which carries the same wording.
+    const readOnlyOrganization = result.failure === "forbidden" &&
+      effective !== undefined && effective.status !== "active";
     return {
       ok: false,
-      message: membershipFailureMessage(
-        result.failure,
-        effective ? { organization: effective, capability: "create" } : undefined,
-      ),
+      message: readOnlyOrganization
+        ? membershipFailureMessage("organization-inactive")
+        : membershipFailureMessage(
+          result.failure,
+          effective ? { organization: effective, capability: "create" } : undefined,
+        ),
       ...(result.failure === "uncertain-mutation" ? { outcomeUnknown: true } : {}),
     };
   }

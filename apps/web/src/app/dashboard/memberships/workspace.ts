@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { getMeContext } from "@/lib/api/me-context";
 import type { CustomerFailure } from "@/lib/api/customer-api";
-import { membershipFailureMessage, type MembershipCapability } from "./contracts";
+import { membershipFailureMessage, type MembershipCapability, type MembershipRequest } from "./contracts";
 
 export async function selectedOrganization(value: string | string[] | undefined, path: string): Promise<{ organizationId: string | string[] } | { failure: CustomerFailure }> {
   if (value !== undefined) return { organizationId: value };
@@ -24,12 +24,14 @@ export async function selectedOrganization(value: string | string[] | undefined,
  * grants the route requires is never told it has no access to the
  * organization. The context is resolved on the failure path only, and an
  * unreadable context falls back to the generic wording instead of inventing an
- * authorization conclusion.
+ * authorization conclusion. The request states what it asked for, because a
+ * read that names a member is refused for the member read.
  */
 export async function membershipRefusalMessage(
   failure: CustomerFailure,
   organizationId: string | string[] | undefined,
   capability: MembershipCapability,
+  request: MembershipRequest = {},
 ): Promise<string> {
   if (failure !== "forbidden" || typeof organizationId !== "string") {
     return membershipFailureMessage(failure);
@@ -40,5 +42,5 @@ export async function membershipRefusalMessage(
     (item) => item.id.toLowerCase() === organizationId.toLowerCase(),
   );
   if (!organization) return membershipFailureMessage(failure);
-  return membershipFailureMessage(failure, { organization, capability });
+  return membershipFailureMessage(failure, { organization, capability, request });
 }

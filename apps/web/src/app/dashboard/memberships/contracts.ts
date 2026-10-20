@@ -237,6 +237,18 @@ export function canFilterMembershipsByMember(
 }
 
 /**
+ * The wording for a Membership read by member that the caller's role cannot
+ * make.
+ *
+ * The API resolves the filtered Member through the Member policies, so the
+ * `members.read` co-grant decides that read. The list page hides the filter
+ * with the same words, so the page and the refusal never disagree about the
+ * reason.
+ */
+export const MEMBERSHIP_MEMBER_FILTER_UNAVAILABLE =
+  "Your role cannot read members, so memberships cannot be filtered by member here.";
+
+/**
  * Whether a custom role holds every listed catalogue key.
  *
  * The keys come from the live `customRole` block of `GET /v1/me/context`,
@@ -354,6 +366,19 @@ export const membershipCapabilityGrants: Record<MembershipCapability, readonly s
 };
 
 /**
+ * What the refused request itself asked for, when that changes the reason.
+ *
+ * A Membership read that names a member is refused for a different reason
+ * than a plain read: the API resolves the filtered Member through the Member
+ * policies, so the `members.read` co-grant decides it. The web never guesses
+ * this fact — the request states whether it names a member.
+ */
+export interface MembershipRequest {
+  /** The read names a member, so the member read decides the refusal. */
+  memberFiltered?: boolean;
+}
+
+/**
  * The denial a caller with this effective context must be told.
  *
  * The API stays the authority: this only decides which words describe a
@@ -365,6 +390,7 @@ export const membershipCapabilityGrants: Record<MembershipCapability, readonly s
 export function membershipForbiddenMessage(
   organization: MeContextOrganization,
   capability: MembershipCapability,
+  request: MembershipRequest = {},
 ): string {
   // A legacy Owner/Manager keeps the historical wording: its denials are
   // organization and site scoped, and the API says nothing more specific.
@@ -384,15 +410,27 @@ export function membershipForbiddenMessage(
   if (capability === "create") {
     return "Your role cannot create a membership at this site.";
   }
+  // A read that names a member is refused for the member read, not for the
+  // membership read: the API resolves the filtered Member through the Member
+  // policies, so the member-read co-grant decides it. The rule that hides the
+  // filter on the list page is the same one, so the two never disagree.
+  if (request.memberFiltered && !canFilterMembershipsByMember(organization)) {
+    return MEMBERSHIP_MEMBER_FILTER_UNAVAILABLE;
+  }
   return "Your role cannot read every membership this request asks for.";
 }
 
 export function membershipFailureMessage(
   failure: CustomerFailure,
-  context?: { organization: MeContextOrganization; capability: MembershipCapability },
+  context?: {
+    organization: MeContextOrganization;
+    capability: MembershipCapability;
+    /** What the refused request asked for, when that changes the reason. */
+    request?: MembershipRequest;
+  },
 ): string {
   if (failure === "forbidden" && context) {
-    return membershipForbiddenMessage(context.organization, context.capability);
+    return membershipForbiddenMessage(context.organization, context.capability, context.request);
   }
   switch (failure) {
     case "unauthenticated": return "Your session has ended. Sign in again.";

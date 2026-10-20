@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
+import { createCustomerApiRequester } from "../../../lib/api/customer-api.ts";
 import { createMembership, updateMembership } from "./mutations.ts";
 import { membershipFormFields } from "./contracts.ts";
 
@@ -10,6 +11,8 @@ const siteId = id(2);
 const memberId = id(3);
 const planId = id(4);
 const membershipId = id(5);
+const userId = id(10);
+const API_URL = "https://api.example.test";
 
 const membership = {
   id: membershipId, organizationId, siteId, memberId, planId,
@@ -58,6 +61,17 @@ function requester({ organization = owner, refusal = null, contextUnavailable = 
 
 const fields = { planId, startDate: membership.startDate, endDate: membership.endDate, status: "active" };
 
+async function withApiEnv(fn) {
+  const previous = process.env.NEXT_PUBLIC_API_URL;
+  process.env.NEXT_PUBLIC_API_URL = API_URL;
+  try {
+    return await fn();
+  } finally {
+    if (previous === undefined) delete process.env.NEXT_PUBLIC_API_URL;
+    else process.env.NEXT_PUBLIC_API_URL = previous;
+  }
+}
+
 test("a custom role refused by the API is told what it cannot do, not that it has no access", async () => {
   // A role that holds the create action but not the co-grants the API
   // requires: the rule refuses it before dispatch, and the message names the
@@ -68,7 +82,7 @@ test("a custom role refused by the API is told what it cannot do, not that it ha
   });
   assert.equal(refused.ok, false);
   assert.equal(refused.message, "Your role cannot create memberships in this organization.");
-  assert.equal(withoutCoGrants.calls.length, 1, "the refusal happens before the request is dispatched");
+  assert.equal(withoutCoGrants.calls.length, 1, "one attempt is recorded; the fake requester records the attempt before the rule refuses it");
 
   // A role that holds every grant the creation needs and is still refused by
   // the API: the refusal is site-scoped, and the message says so.
@@ -96,6 +110,56 @@ test("a custom role refused by the API is told what it cannot do, not that it ha
   });
   assert.equal(generic.ok, false);
   assert.equal(generic.message, "You do not have access to this organization or site.");
+});
+
+test("a refused create never leaves the browser", async () => {
+  // The real adapter, not the fake one: the feature rule runs on the fresh
+  // context, and a rule that refuses stops the request before the transport
+  // is reached. The transport therefore sees the context read and nothing
+  // else.
+  await withApiEnv(async () => {
+    const calls = [];
+    const fetcher = async (url, init) => {
+      calls.push(`${init.method ?? "GET"} ${url}`);
+      if (url.endsWith("/v1/me/context")) {
+        return Response.json({
+          user: { id: userId, email: "staff@example.test" },
+          organizations: [createOnly],
+          platformAdmin: false,
+        });
+      }
+      return Response.json(membership);
+    };
+    const request = createCustomerApiRequester({
+      resolveAuth: async () => ({ user: { id: userId, email: "staff@example.test" }, accessToken: "verified-token" }),
+      fetcher,
+    });
+    const refused = await createMembership(request, { organizationId, siteId, memberId, fields });
+    assert.equal(refused.ok, false);
+    assert.equal(refused.message, "Your role cannot create memberships in this organization.");
+    assert.deepEqual(calls, [`GET ${API_URL}/v1/me/context`], "the write is never dispatched");
+  });
+});
+
+test("a create refused for a non-active organization names the organization", async () => {
+  // The organization is read-only, so the refusal is about the organization
+  // and not about the site or about the role's grants: the role holds every
+  // grant the creation needs.
+  const inactive = requester({ organization: { ...creator, status: "suspended" } });
+  const refused = await createMembership(inactive.request, {
+    organizationId, siteId, memberId, fields,
+  });
+  assert.equal(refused.ok, false);
+  assert.equal(refused.message, "This organization is read-only while it is inactive.");
+
+  // The same holds for a legacy role: a non-active organization refuses
+  // every write, for every role.
+  const legacy = requester({ organization: { ...owner, status: "suspended" } });
+  const legacyRefused = await createMembership(legacy.request, {
+    organizationId, siteId, memberId, fields,
+  });
+  assert.equal(legacyRefused.ok, false);
+  assert.equal(legacyRefused.message, "This organization is read-only while it is inactive.");
 });
 
 test("a created membership is confirmed against the submitted agreement", async () => {

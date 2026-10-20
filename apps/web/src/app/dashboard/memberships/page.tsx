@@ -6,7 +6,7 @@ import type { MeContextOrganization } from "@/lib/api/me-context";
 import { MembershipFailure, MembershipShell } from "./_components/membership-state";
 import { MembershipList, MembershipPagination } from "./_components/membership-list";
 import { MemberFilter } from "./_components/member-filter";
-import { canCreateMembership, canDisplayMembershipSite, canFilterMembershipsByMember, canReadMemberships } from "./contracts";
+import { canCreateMembership, canDisplayMembershipSite, canFilterMembershipsByMember, canReadMemberships, MEMBERSHIP_MEMBER_FILTER_UNAVAILABLE } from "./contracts";
 import { EFFECTIVE_MEMBERSHIP_STATUSES, membershipStatusLabel } from "./validity";
 import { membershipRelationsPageValidator } from "./relations";
 import { membershipFilters, MEMBERSHIP_PAGE_SIZE, workspaceHref, type SearchValues } from "./navigation";
@@ -40,7 +40,9 @@ export default async function MembershipsPage({ searchParams }: { searchParams: 
     authorizeOrganization: canReadMemberships,
   });
   if (!result.ok) {
-    return <MembershipFailure failure={result.failure} message={await membershipRefusalMessage(result.failure, organizationId, "read")} />;
+    // A read that names a member is refused for the member read, so the
+    // refusal names it: the request itself states that it filters by member.
+    return <MembershipFailure failure={result.failure} message={await membershipRefusalMessage(result.failure, organizationId, "read", { memberFiltered: Boolean(filters.memberId) })} />;
   }
   const { organization, data } = result;
   if (organization.role !== "owner" && data.items.some((item) => !canDisplayMembershipSite(organization, item.siteId))) {
@@ -58,7 +60,7 @@ export default async function MembershipsPage({ searchParams }: { searchParams: 
     <ListFilters organization={organization} filters={filters} />
     <Suspense fallback={<p role="status">Loading member search…</p>}>
       {canFilterByMember ? <MemberFilter organizationId={organizationId} filters={filters} request={request} /> :
-        <p className="rounded-2xl border border-slate-800 bg-slate-900 p-4 text-sm text-slate-300">Your role cannot read members, so memberships cannot be filtered by member here.</p>}
+        <p className="rounded-2xl border border-slate-800 bg-slate-900 p-4 text-sm text-slate-300">{MEMBERSHIP_MEMBER_FILTER_UNAVAILABLE}</p>}
     </Suspense>
     {organization.status !== "active" ? <p className="rounded-lg border border-amber-800 bg-amber-950/40 p-4 text-sm text-amber-100">Membership changes are unavailable while this organization is in the {organization.status} state.</p> : null}
     {data.items.length ? <MembershipList items={data.items} organizationId={organizationId} /> :

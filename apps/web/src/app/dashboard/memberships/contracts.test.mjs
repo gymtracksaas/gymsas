@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { canChangeMembershipPlan, canCreateMembership, canCreateMembershipAtSite, canDisplayMembershipSite, canFilterMembershipsByMember, canReadMemberships, canUpdateMembership, canUpdateMembershipAtSite, membershipFailureMessage, membershipForbiddenMessage, membershipMutationMatches, membershipPlanOptions, membershipRelationsMatch, membershipUpdateBody, validateMembership, validateMembershipPage, validatePlan, validMembershipDate } from "./contracts.ts";
+import { canChangeMembershipPlan, canCreateMembership, canCreateMembershipAtSite, canDisplayMembershipSite, canFilterMembershipsByMember, canReadMemberships, canUpdateMembership, canUpdateMembershipAtSite, MEMBERSHIP_MEMBER_FILTER_UNAVAILABLE, membershipFailureMessage, membershipForbiddenMessage, membershipMutationMatches, membershipPlanOptions, membershipRelationsMatch, membershipUpdateBody, validateMembership, validateMembershipPage, validatePlan, validMembershipDate } from "./contracts.ts";
 import { membershipFilters, workspaceHref } from "./navigation.ts";
 
 const createAction = readFileSync(new URL("./actions.ts", import.meta.url), "utf8");
@@ -163,6 +163,36 @@ test("a refused membership operation is described by what the role actually hold
   assert.equal(membershipFailureMessage("forbidden", { organization: editor, capability: "update" }), refused);
   assert.equal(membershipFailureMessage("forbidden"), "You do not have access to this organization or site.");
   assert.equal(membershipFailureMessage("not-found", { organization: editor, capability: "update" }), "This membership or a related record is unavailable in the selected organization.");
+});
+
+test("a read that names a member is refused for the member read", () => {
+  const site = { id: membership.siteId, name: "S", timezone: "Africa/Casablanca" };
+  const owner = { id: ORG, name: "Gym", role: "owner", status: "active", sites: [site] };
+  const reader = { ...owner, role: "custom", customRole: { id: "role-1", name: "Reader", permissions: ["memberships.read"] } };
+  const memberReader = { ...owner, role: "custom", customRole: { id: "role-8", name: "Member reader", permissions: ["memberships.read", "members.read"] } };
+
+  // The API resolves the filtered Member through the Member policies, so the
+  // member read decides a read that names a member: the refusal names it.
+  assert.equal(membershipForbiddenMessage(reader, "read", { memberFiltered: true }), "Your role cannot read members, so memberships cannot be filtered by member here.");
+  assert.equal(membershipForbiddenMessage(reader, "read", { memberFiltered: true }), MEMBERSHIP_MEMBER_FILTER_UNAVAILABLE);
+  // A plain read keeps the scope wording.
+  assert.equal(membershipForbiddenMessage(reader, "read"), "Your role cannot read every membership this request asks for.");
+  // A role that holds the member read is never refused for it.
+  assert.equal(membershipForbiddenMessage(memberReader, "read", { memberFiltered: true }), "Your role cannot read every membership this request asks for.");
+  // A legacy role keeps the historical wording: no catalogue key binds it.
+  assert.equal(membershipForbiddenMessage(owner, "read", { memberFiltered: true }), "You do not have access to this organization or site.");
+  // The failure message carries the same wording.
+  assert.equal(membershipFailureMessage("forbidden", { organization: reader, capability: "read", request: { memberFiltered: true } }), MEMBERSHIP_MEMBER_FILTER_UNAVAILABLE);
+});
+
+test("the list page states the member filter in the refusal it renders", () => {
+  // The list page is a Server Component the Node test runner cannot import,
+  // so the wiring it carries is asserted on the source: the refusal has to
+  // know whether the request named a member, and the page and the refusal
+  // share one wording for the filter they hide.
+  const list = readFileSync(new URL("./page.tsx", import.meta.url), "utf8");
+  assert.match(list, /memberFiltered: Boolean\(filters\.memberId\)/);
+  assert.match(list, /\{MEMBERSHIP_MEMBER_FILTER_UNAVAILABLE\}/);
 });
 
 test("membership read, create and update are separate capabilities", () => {
