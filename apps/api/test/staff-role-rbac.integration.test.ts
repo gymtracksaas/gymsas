@@ -45,6 +45,8 @@ import {
  *     every route, and a Platform Admin who also holds a live gym Owner
  *     membership is allowed by that membership, not by the platform label;
  *   - a role of another organization is neither listed nor readable;
+ *   - the runtime's role writes are column-scoped, with no table-level
+ *     INSERT, UPDATE or DELETE on the role tables;
  *   - the runtime cannot UPDATE or DELETE a role, cannot grant a permission
  *     to another organization's role, and the member SELECT policies, the
  *     reserved-name CHECK, the unique index and FORCE RLS are untouched;
@@ -620,6 +622,29 @@ describe('database boundary of the role tables (GYM-82)', () => {
     // The role id and the timestamps stay the database's to generate.
     expect(summary).not.toContain('staff_roles.INSERT:id');
     expect(summary).not.toContain('staff_roles.INSERT:created_at');
+
+    // The column-scoped grants above must not be a table-wide write in
+    // disguise. `information_schema.column_privileges` cannot settle that:
+    // `app.staff_role_permissions.created_at` is outside the granted column
+    // list, so a table-level INSERT would still look like the grants proven
+    // above. Read the table-level ACL of the restricted runtime role
+    // directly instead: it may never insert, update or delete a whole role
+    // row.
+    const [tablePrivileges] = await admin`SELECT
+      has_table_privilege('gymtrack_runtime', 'app.staff_roles', 'INSERT') AS roles_insert,
+      has_table_privilege('gymtrack_runtime', 'app.staff_role_permissions', 'INSERT') AS permissions_insert,
+      has_table_privilege('gymtrack_runtime', 'app.staff_roles', 'UPDATE') AS roles_update,
+      has_table_privilege('gymtrack_runtime', 'app.staff_role_permissions', 'UPDATE') AS permissions_update,
+      has_table_privilege('gymtrack_runtime', 'app.staff_roles', 'DELETE') AS roles_delete,
+      has_table_privilege('gymtrack_runtime', 'app.staff_role_permissions', 'DELETE') AS permissions_delete`;
+    expect(tablePrivileges).toEqual({
+      roles_insert: false,
+      permissions_insert: false,
+      roles_update: false,
+      permissions_update: false,
+      roles_delete: false,
+      permissions_delete: false,
+    });
   });
 
   it('denies a runtime UPDATE and DELETE of a role', async () => {
