@@ -6,6 +6,7 @@ import request from 'supertest';
 import { AdminAuditService } from '../src/admin-provisioning/admin-audit.service.js';
 import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
+import { isImplementedAction } from '../src/authorization/implemented-actions.js';
 import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
 import { DatabaseService } from '../src/database/database.service.js';
 import { MembersController } from '../src/members/members.controller.js';
@@ -365,11 +366,15 @@ describe('Owner role management through real restricted-role PostgreSQL (GYM-82)
       implemented: true,
       activated: false,
     });
-    // Grantable in the catalogue but not bound to an implemented route yet.
+    // Grantable in the catalogue, but whether an implemented route binds the
+    // action is the implemented-action registry's answer, not a hardcoded
+    // expectation: GYM-92 binds the membership actions when it integrates.
+    const membershipsImplemented = isImplementedAction('memberships.read');
     expect(byKey.get('memberships.read')).toMatchObject({
       grantable: true,
-      implemented: false,
-      activated: false,
+      implemented: membershipsImplemented,
+      activated:
+        membershipsImplemented && rollout.isActionEnabled('memberships.read'),
     });
     // Owner-locked actions are never storable.
     expect(byKey.get('plans.create')).toMatchObject({

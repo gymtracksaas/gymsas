@@ -248,12 +248,16 @@ describe('staff role directory HTTP contract (GYM-82)', () => {
   });
 
   it('rejects unknown, duplicate, protected and unimplemented permission keys', async () => {
+    // The unimplemented case uses a grantable key that NO implemented route
+    // binds on this branch or on GYM-92's, so the expectation holds whichever
+    // implemented-action registry is in the tree: the period keys belong to
+    // the Finance routes, which land with GYM-93.
     for (const permissions of [
       ['members.destroy'],
       ['members.read', 'members.read'],
       ['plans.create'],
       ['plans.update'],
-      ['memberships.read'],
+      ['periods.read'],
       ['payments.read'],
     ]) {
       await request(app.getHttpServer())

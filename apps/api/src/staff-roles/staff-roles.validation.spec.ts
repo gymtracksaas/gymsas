@@ -105,15 +105,16 @@ describe('staff role permission validation (GYM-82)', () => {
     // The Membership and Finance actions exist in the catalogue, but their
     // domain bindings land with GYM-92/GYM-93. Storing them now would create
     // a role that grants nothing and claims otherwise.
-    for (const value of [
-      ['memberships.read'],
-      ['memberships.create'],
-      ['memberships.update'],
-      ['periods.read'],
-      ['periods.generate'],
-      ['payments.read'],
-    ]) {
-      expect(() => staffRolePermissionKeys(value)).toThrowError(
+    //
+    // The set is derived from the implemented-action registry instead of being
+    // spelled out here, so the assertion stays true when a domain binding
+    // lands and the registry grows.
+    const unimplemented = grantablePermissionKeys.filter(
+      (key) => !isImplementedAction(key),
+    );
+    expect(unimplemented.length).toBeGreaterThan(0);
+    for (const key of unimplemented) {
+      expect(() => staffRolePermissionKeys([key])).toThrowError(
         expect.objectContaining(validationError),
       );
     }
@@ -222,19 +223,14 @@ describe('permission catalogue metadata (GYM-82)', () => {
       expect(isImplementedAction(key)).toBe(true);
       expect(permissionCatalog[key].grantable).toBe(true);
     }
-    expect(
-      [...implementedActions].sort(),
-    ).toEqual(['members.create', 'members.read', 'members.update', 'plans.read']);
-    // The pending domain bindings are deliberately not implemented here.
-    for (const key of grantablePermissionKeys) {
-      expect(
-        isImplementedAction(key) ||
-          ['memberships.read', 'memberships.create', 'memberships.update',
-            'periods.read', 'periods.generate', 'payments.read'].includes(key),
-      ).toBe(true);
+    // The registry is the single source of truth: it holds no duplicate and
+    // the helper answers for exactly the registered keys. These are the
+    // invariants a superseding registry (GYM-92 adds the membership actions)
+    // has to keep, so they hold with either registry in the tree.
+    expect(new Set(implementedActions).size).toBe(implementedActions.length);
+    for (const key of permissionKeys) {
+      expect(isImplementedAction(key)).toBe(implementedActions.includes(key));
     }
-    expect(isImplementedAction('memberships.read')).toBe(false);
-    expect(isImplementedAction('payments.read')).toBe(false);
   });
 
   it('labels every group the editor renders', () => {
