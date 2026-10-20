@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 
 import { createAcceptanceStack, startOwnedPostgres } from './acceptance-stack.mjs';
 
@@ -36,6 +36,10 @@ const pgBin = process.env.GYMTRACK_TEST_PG_BIN ?? '/usr/lib/postgresql/17/bin';
 const webPort = Number(process.env.QA_WEB_PORT ?? 3100);
 const apiPort = Number(process.env.QA_API_PORT ?? 3101);
 const password = 'local-acceptance-password';
+const pnpmEntry = process.env.npm_execpath;
+if (!pnpmEntry || !isAbsolute(pnpmEntry)) {
+  throw new Error('Run this journey through pnpm qa:admin-journey so its pinned executable is available.');
+}
 
 const identities = [
   { subject: '00000000-0000-4000-8000-00000000a001', email: 'platform-admin@example.invalid', admin: true },
@@ -142,17 +146,17 @@ try {
 
   // 3. The built application. The web build inlines the public values, so the
   //    build and the run share them.
-  run('pnpm', ['build:api'], { cwd: repo, env, stdio: ['ignore', 'pipe', 'pipe'] });
-  run('pnpm', ['build:web'], { cwd: repo, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  run(process.execPath, [pnpmEntry, 'build:api'], { cwd: repo, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  run(process.execPath, [pnpmEntry, 'build:web'], { cwd: repo, env, stdio: ['ignore', 'pipe', 'pipe'] });
 
   // 4. The API and the web application.
-  const api = stack.trackChild(spawn('node', ['apps/api/dist/main.js'], { cwd: repo, env, stdio: 'inherit' }));
+  const api = stack.trackChild(spawn(process.execPath, ['apps/api/dist/main.js'], { cwd: repo, env, stdio: 'inherit' }));
   writeFileSync(apiPidFile, String(api.pid ?? ''));
   await waitForHttp(`http://127.0.0.1:${apiPort}/health`);
 
   stack.trackChild(
     spawn(
-      'node',
+      process.execPath,
       ['apps/web/node_modules/next/dist/bin/next', 'start', 'apps/web', '--hostname', '127.0.0.1', '--port', String(webPort)],
       { cwd: repo, env, stdio: 'inherit' },
     ),
@@ -162,8 +166,9 @@ try {
   // 5. The journey.
   const journey = stack.trackChild(
     spawn(
-      'pnpm',
+      process.execPath,
       [
+        pnpmEntry,
         'exec', 'playwright', 'test', 'tests/e2e/admin-applications.spec.ts',
         '--project=chromium-desktop',
         ...(process.env.E2E_JOURNEY_ARGS ? process.env.E2E_JOURNEY_ARGS.split(' ') : []),

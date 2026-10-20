@@ -28,11 +28,7 @@ export interface LocalAuthProvider {
 }
 
 function base64url(value: Buffer | string): string {
-  return Buffer.from(value)
-    .toString("base64")
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
+  return Buffer.from(value).toString("base64url");
 }
 
 interface Claims {
