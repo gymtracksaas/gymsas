@@ -56,14 +56,40 @@ enforcement is what a cutover must change — not the button that starts it.
 
 ---
 
-## 2. Complete acquisition and access map
+## 2. Acquisition and access map
 
 Dispositions in this section are **proposals for the coordinator**, not
 decisions. `OPEN` marks a path whose final shape needs a product or security
 decision (GYM-72 D9/D11, GYM-73, GYM-78). Every `RETIRE` is **gated** — see
 §4.2.
 
+**What "complete" means here, and what it does not.** This section maps
+**every path that participates in acquisition, identity, invitation,
+provisioning, lifecycle and access decisions** — the surface GYM-87 can
+change. The app has **35 web routes** (30 pages + 5 route handlers) and
+**44 API route handlers**; §2.1 maps 18 web routes plus 16 acquisition
+*links*, and §2.2 maps 27 API routes. The remaining **17 web routes** and
+**17 API routes** are named and bounded in the scope notes below, so no
+route is left silently unreviewed. The W-rows are **paths**, a mix of routes
+and the links that reach them; the disposition matrix counts paths, not
+routes.
+
 ### 2.1 Web entry points (34 paths)
+
+> **Scope of this table.** The rows below cover every acquisition and access
+> path in the web app: the marketing and demo links, `/signup`, `/login`,
+> `/invite` and its POST relays, the auth callback, logout, `/start` and the
+> workspace decisions, and the Admin review, organization and invitation
+> surfaces. The **17 web routes not listed here** are the customer-workspace
+> screens and their two sibling pages — `admin/organizations` (the Admin
+> directory whose API twin **A6** *is* inventoried), `book-demo` (the page
+> whose submission relay **W10** *is* inventoried), the home page
+> (`apps/web/src/app/page.tsx`, whose links are W1–W9), and the 12 `dashboard/members`,
+> `dashboard/memberships`, `dashboard/plans` and `dashboard/staff` screens.
+> They are authenticated business surfaces behind `getMeContext()`; they
+> confer no acquisition entitlement. `dashboard/staff` is the web surface of
+> **A25** (staff deactivation), whose policy this plan re-cites in §5.2 M7
+> and §7.6 — so that pair is covered transitively, not left unreviewed.
 
 | # | Actor | Route / method | Caller → service | Identity check | Transaction / RLS / grant | Side effect | Disposition | Source |
 |---|---|---|---|---|---|---|---|---|
@@ -119,15 +145,16 @@ confirmed-absent route)
 
 > **Scope of this table.** It covers the routes that participate in
 > acquisition, identity, invitation, provisioning, lifecycle and access
-> decisions — the surface GYM-87 can change. The remaining **18
-> customer-domain routes** (`members` ×4, `memberships` ×4, `membership-plans`
-> ×4, `payments`/`financial` ×6) are **out of scope**: they are read/write
-> business operations behind an existing live-membership scope, they confer no
-> acquisition entitlement, and they are guarded by `@CustomerDomainHttp()` →
-> `UseGuards(SupabaseJwtGuard)`
+> decisions — the surface GYM-87 can change. The remaining **17
+> customer-domain routes** (`members` ×4, `memberships` ×4,
+> `membership-plans` ×4, `membership-periods` ×3, `payments` ×2) are **out of
+> scope**: they are read/write business operations behind an existing
+> live-membership scope, they confer no acquisition entitlement, and they are
+> guarded by `@CustomerDomainHttp()` → `UseGuards(SupabaseJwtGuard)`
 > (`apps/api/src/customer-domain/contracts/customer-http.decorator.ts:12-18`)
 > plus the `x-organization-id` tenant header. They are named here so that no
-> route is left unreviewed, not because a cutover touches them.
+> route is left unreviewed, not because a cutover touches them. 27 mapped +
+> 17 out of scope = the app's 44 route handlers.
 
 | # | Actor | Route / method | Caller | Guard | Service | Transaction / RLS / grant | Side effect | Disposition | Source |
 |---|---|---|---|---|---|---|---|---|---|
@@ -209,9 +236,12 @@ route that is confirmed **absent**, not a route that is kept.
 
 **Counting rule.** A path is counted in exactly one class. A15 is **KEEP**
 with an open decision noted on its own row (the GYM-72 D2 activation-actor
-question); it is not also counted as OPEN. A20 is a confirmed-**absent**
-route and is counted only as OPEN. Web total 28 + 1 + 1 + 4 = 34; API total
-23 + 2 + 0 + 3 = 28 rows, of which 27 are routes and one (A20) is absent.
+question); it is not also counted as OPEN. **A21** is **KEEP** with an open
+note on its own row as well (GYM-73 D11 — whether `/v1/me/context` stays
+allowlisted while a credential gate is set); it is not counted as OPEN
+either. A20 is a confirmed-**absent** route and is counted only as OPEN. Web
+total 28 + 1 + 1 + 4 = 34; API total 23 + 2 + 0 + 3 = 28 rows, of which 27
+are routes and one (A20) is absent.
 
 ### 3.1 The three classes this cutover must keep apart
 
@@ -248,12 +278,12 @@ implementation worker would execute, per disposition class.
 
 | Disposition | Proposed file change | Nature |
 |---|---|---|
-| RETIRE W17 | Delete `apps/web/src/app/signup/page.tsx` and `apps/web/src/app/signup/signup-form.tsx`; delete `apps/web/src/lib/auth/signup-submit.ts` and its test `apps/web/src/lib/auth/signup-submit.test.mjs`; remove `"/signup"` from `PUBLIC_AUTH_ROUTES` (`apps/web/src/lib/auth/proxy-routing.ts:39`) **and** from `PROXY_MATCHER` (`apps/web/src/lib/auth/proxy-routing.ts:52`) **and** from the literal copy in `apps/web/src/proxy.ts:84`; update the three `/signup` pins in `apps/web/src/lib/auth/proxy-routing.test.mjs:35`, `:41`, `:48`; remove the `/signup` entry from the href whitelist in `apps/web/src/lib/ui/staff-shell.test.mjs:176` | Application code; no SQL; no provider call. The dead `SIGNUP_PATH` constant (`apps/web/src/lib/auth/auth-flow.ts:25`) is removed in the cleanup phase (§10 Phase 8), not here |
+| RETIRE W17 | Delete `apps/web/src/app/signup/page.tsx` and `apps/web/src/app/signup/signup-form.tsx`; delete `apps/web/src/lib/auth/signup-submit.ts` and its test `apps/web/src/lib/auth/signup-submit.test.mjs`; remove `"/signup"` from `PUBLIC_AUTH_ROUTES` (`apps/web/src/lib/auth/proxy-routing.ts:39`) **and** from `PROXY_MATCHER` (`apps/web/src/lib/auth/proxy-routing.ts:52`) **and** from the literal copy in `apps/web/src/proxy.ts:84`; update the three `/signup` pins in `apps/web/src/lib/auth/proxy-routing.test.mjs:35`, `:41`, `:48`; remove the `/signup` entry from the href whitelist in `apps/web/src/lib/ui/staff-shell.test.mjs:176` | Application code; no SQL; no provider call. **Gated on §10 Phase 4c**: the route is deleted only once neither W11 nor W15 still points at it. The dead `SIGNUP_PATH` constant (`apps/web/src/lib/auth/auth-flow.ts:25`) is removed in the cleanup phase (§10 Phase 8), not here |
 | REPLACE W11 | Repoint the login cross-navigation action in `apps/web/src/lib/ui/auth.ts:149` to the decided replacement journey | Application code + copy decision |
-| REPLACE A4/A5 | Narrow `OwnerInvitationAcceptanceService.accept` (`apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts:132-233`) with a server-side provenance precondition, **and** — only once the legacy path is being closed — in the *same* new forward migration **drop** the policies defined at `supabase/migrations/20261002182000_accept_owner_invitation.sql:43-61` (`invitation_recipient_owner_insert`), `:65-89` (`invitation_recipient_consume_update`), the invitation read policies at `:5-11` (`invitation_recipient_select`), `:17-24` (`invitation_recipient_organization_select`) and `:29-38` (`invitation_recipient_active_owner_select`) — all five in that one file — and `GRANT INSERT (organization_id, auth_user_id, role)` at `:93` | Application + **additive forward SQL only**. The applied migration `supabase/migrations/20261002114404_reconcile_admin_metadata_schema.sql` is canonical history and is **never** edited (`supabase/migrations/README.md:5`) |
+| REPLACE A4/A5 | Narrow `OwnerInvitationAcceptanceService.accept` (`apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts:132-233`) with a server-side provenance precondition, **and** — only once the legacy path is being closed (§10 Phase 7) — in the *same* new forward migration **drop** the policies defined at `supabase/migrations/20261002182000_accept_owner_invitation.sql:43-61` (`invitation_recipient_owner_insert`), `:65-89` (`invitation_recipient_consume_update`), the invitation read policies at `:5-11` (`invitation_recipient_select`), `:17-24` (`invitation_recipient_organization_select`) and `:29-38` (`invitation_recipient_active_owner_select`) — all five in that one file — and `GRANT INSERT (organization_id, auth_user_id, role)` at `:93` | Application + **additive forward SQL only**. The applied migration `supabase/migrations/20261002114404_reconcile_admin_metadata_schema.sql` is canonical registered history and is **never** edited (`supabase/migrations/README.md:5`); the rule that applied SQL is never rewritten is `supabase/migrations/README.md:7` |
 | OPEN A2 | Narrow `admin_staff_invitations_insert` (`supabase/migrations/20261002181000_owner_invitation_runtime_access.sql:15-37`) to require a linked, approved application, and/or narrow `OwnerInvitationsService.issueOrReplace` (`apps/api/src/owner-invitations/owner-invitations.service.ts:113-208`) | Application + additive forward SQL; **decision D9 first** |
 | OPEN A11 | Add an organization-status/provenance condition to `admin_sites_insert` (`supabase/migrations/20261002114404_reconcile_admin_metadata_schema.sql:234-238`) and/or to `createSite` (`apps/api/src/admin-provisioning/admin-provisioning.service.ts:248-273`) | Additive forward SQL; **decision D9/D2 first** |
-| — (hardening, optional) | Add an invoker trigger on `app.staff_memberships` binding the inserted `auth_user_id` to the invitation email via `auth.users` (see §5.3 option (ii)). **Do not** narrow `GRANT SELECT ON private.staff_invitations` to exclude `token_hash` (`supabase/migrations/20261002181000_owner_invitation_runtime_access.sql:63`): both `resolve` and `accept` filter on the digest (`apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts:108`, `:145`) and PostgreSQL requires `SELECT` on a referenced column, so such a grant breaks the lookup rather than securing it | Additive forward SQL; security-reviewer decision (§5) |
+| — (hardening, optional) | Add an invoker trigger on `app.staff_memberships` binding the inserted `auth_user_id` to the invitation email via `auth.users` (see §5.3 option (ii)). **Do not** narrow `GRANT SELECT ON private.staff_invitations` to exclude `token_hash` (`supabase/migrations/20261002181000_owner_invitation_runtime_access.sql:63`): `resolve` and `accept` filter on the digest (`apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts:108`, `:145`) and `accept`/`revoke` do full-row selects (`:153-157`; `apps/api/src/owner-invitations/owner-invitations.service.ts:223-227`), and PostgreSQL requires `SELECT` on a referenced column — such a grant breaks the flows rather than securing them | Additive forward SQL; security-reviewer decision (§5) |
 
 ### 4.2 Why the legacy acceptance path cannot simply be "hidden"
 
@@ -328,9 +358,9 @@ destructive migration, a table drop or an Auth-table operation.
 
 | Option | Change | Effect |
 |---|---|---|
-| **(i)** | **Not safe as previously assumed.** Excluding `token_hash` from a column-scoped `GRANT SELECT` (`supabase/migrations/20261002181000_owner_invitation_runtime_access.sql:63`) **breaks** the digest lookup: PostgreSQL requires `SELECT` on a column referenced in a `WHERE` clause, and both `resolve` and `accept` filter on it (`apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts:108`, `:145`). The safe form is to keep `token_hash` privileged and drop table-level `SELECT` on the *remaining* columns, or to move the digest lookup into a `SECURITY DEFINER` function owned by a role outside `gymtrack_runtime` | Reduces M4's exposure of the other columns without breaking the lookup. **No data loss**, but it is no longer "the cheapest direct reduction" of M2 — option (ii) is |
+| **(i)** | **Not viable as a grant narrowing.** Excluding `token_hash` from a column-scoped `GRANT SELECT` (`supabase/migrations/20261002181000_owner_invitation_runtime_access.sql:63`) **breaks** the flows that need it: PostgreSQL requires `SELECT` on a column referenced in a `WHERE` clause, and `resolve`/`accept` filter on the digest (`apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts:108`, `:145`); `accept` and `revoke` additionally do **full-row** selects (`apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts:153-157`; `apps/api/src/owner-invitations/owner-invitations.service.ts:223-227`), which a column-scoped grant would also fail. The only workable form is to move the invitation lookups into a `SECURITY DEFINER` function owned by a role outside `gymtrack_runtime` — a larger change than a grant edit | **Net effect on M4 is small**, and the cost is a privileged function. Option (ii) is the better trade for the same goal; option (i) is recorded as *considered and set aside*, not as a cheap win |
 | **(ii)** | Add an invoker trigger on `app.staff_memberships` (alongside `require_provisioning_owner_organization`, `supabase/migrations/20261002182000_accept_owner_invitation.sql:103-131`) that verifies the GUC email against `auth.users.email` for the `auth_user_id` being inserted. This **builds on** the existing FK `staff_memberships_auth_user_id_fkey` (`supabase/migrations/20260930120000_auth_access_foundation.sql:86-91`), which already proves the identity exists — the trigger binds the *email*, not only the id | Closes M2/M3 at the DB layer; requires a new forward grant on `auth.users` |
-| **(iii)** | Replace `invitation_recipient_owner_insert` (`supabase/migrations/20261002182000_accept_owner_invitation.sql:43-61`) with an approved-request Owner-INSERT policy — **conditional on the legacy path being closed** (§4.1, §10 Phase 2b) | Required by §4.2 whichever D9 option is chosen; also the seam that makes the provenance rule real. Must not be applied before D9 is decided and the legacy handling is live, or outstanding legacy invitees are stranded |
+| **(iii)** | Replace `invitation_recipient_owner_insert` (`supabase/migrations/20261002182000_accept_owner_invitation.sql:43-61`) with an approved-request Owner-INSERT policy — **conditional on the legacy path being closed** (§4.1, §10 **Phase 7**) | Required by §4.2 whichever D9 option is chosen; also the seam that makes the provenance rule real. Must not be applied before D9 is decided and the legacy handling is live, or outstanding legacy invitees are stranded. Phase 7 drops the invitation policies and revokes the `GRANT INSERT` in the **same** migration |
 
 ### 5.4 Explicitly forbidden
 
@@ -401,7 +431,8 @@ holds a valid JWT but no membership row, so every business query returns
 nothing. `GET /v1/me/context` answers `200` with a **three-key** body
 `{ user: { id, email? }, organizations: [], platformAdmin: false }`
 (`apps/api/src/me/me.service.ts:108-115`). The integration test asserts the
-empty `organizations` list for a membership-less and an unknown identity
+empty `organizations` list for an identity whose membership was **revoked**
+and for an unknown id
 (`apps/api/test/database-security.integration.test.ts:899-900`); the
 `platformAdmin: false` half is stated in the controller comment
 (`apps/api/src/me/me.controller.ts:16-18`).
@@ -437,26 +468,34 @@ page performs no invitation check of any kind
 
 **Consequence.** The account-creation restriction is **copy-only today**. The
 app asserts an invitation-bound entitlement it does not enforce, and a
-browser can create an account for **any** email. The E2E canary currently
-pins the untrue text, so the claim is green in CI while being false in
-production.
+browser can create an account for **any** email. The E2E canary pins the
+untrue text, so the claim is **asserted by a test while being false in
+production** — note that the Playwright suite is not part of `pnpm check`
+(`.circleci/config.yml:50` runs `pnpm check` only, and `pnpm check` does
+not include `test:e2e`), so the canary is not a CI gate in its own right.
 
-**What GYM-87 must do (and can do now, without GYM-78/79/80).** Two
-independent corrections, both within GYM-87's own scope:
+**What GYM-87 can do now, without GYM-78/79/80.** Two independent
+corrections, both within GYM-87's own scope:
 
-1. **Make the copy true.** Either the copy stops claiming a restriction the
-   code does not apply, or the copy is kept and the restriction is enforced.
-   Which one is a product decision (§14 item 8), but the *current* mismatch
-   must not survive the preparation phase.
+1. **Make the copy true by removing the false claim.** The copy stops
+   asserting an invitation binding the code does not apply. The *other*
+   branch — keep the copy and enforce the restriction — would be an
+   invitation-scoped account-creation operation, i.e. an API change, and is
+   **not authorized here**; that branch is a product decision recorded in
+   §14 item 12, and until it is taken the copy must not claim the
+   restriction. Either way the *current* mismatch must not survive the
+   preparation phase.
 2. **Correct `CONTEXT.md:44-46`** or record explicitly that it continues to
    describe the intended end state rather than the current behavior — the
    domain context is the document a later reader trusts about the route's
    scope.
 
 Neither correction disables signup or changes application behavior; both are
-documentation and copy changes. Enforcement of the restriction — i.e. an
-invitation-scoped account creation — would be an API change and is **not**
-authorized here.
+documentation and copy changes. The E2E canary that pins the copy
+(`tests/e2e/book-demo.spec.ts:369-378`) must be rewritten **in the same
+phase** as the copy change, or it will fail against the corrected text
+(Phase 0b, §10). Enforcement of the restriction — i.e. an invitation-scoped
+account creation — would be an API change and is **not** authorized here.
 
 ### 7.2 Outstanding legacy tokens across a cutover
 
@@ -678,35 +717,43 @@ credential and first-site flow works before the only valid path is retired.
 | Phase | Action | Gate to enter | Owner |
 |---|---|---|---|
 | **0** | Land this plan; obtain D9, D6/D7 and the D2/D11 decisions | This document reviewed and the decisions recorded | Product owner + security reviewer |
-| **0b** | **Make the shipped `/signup` copy and `CONTEXT.md:44-46` truthful** (§7.1a) — either the copy stops claiming an invitation binding the code does not apply, or the mismatch is recorded as an open product decision. Copy and documentation only; **no** signup disable, **no** behavior change | Phase 0 may proceed in parallel — this does not depend on GYM-78/79/80 | Product owner (copy) + GYM-87 owner (CONTEXT.md) |
+| **0b** | **Make the shipped `/signup` copy and `CONTEXT.md:44-46` truthful** (§7.1a) — the copy stops claiming an invitation binding the code does not apply, or the mismatch is recorded as an open product decision (§14 item 12). Copy and documentation only; **no** signup disable, **no** behavior change. **Rewrite the E2E canary that pins the copy** (`tests/e2e/book-demo.spec.ts:369-378`) in the same phase | Phase 0 may proceed in parallel — this does not depend on GYM-78/79/80 | Product owner (copy) + GYM-87 owner (CONTEXT.md) |
 | **1** | Deliver GYM-78 (approval → one org + one protected Owner, zero sites) and GYM-79 (emailed credential + forced change) and GYM-80 (Owner first site) | Phase 0 decisions; GYM-73 trusted boundary | GYM-78/79/80 owners |
 | **2a** | Add the application↔organization↔invitation linkage and the approved-request Owner-INSERT policy as **additive forward SQL only**. **No existing policy, grant or route is changed in this phase** — the legacy acceptance path keeps working exactly as it does today | Phase 1 complete; migration ownership claimed; isolated PostgreSQL acceptance | API + SQL owner |
 | **3** | Add the **server-side provenance precondition** to the acceptance path, so an unlinked legacy invitation is refused **even while the route is still mounted** | Phase 2a applied and verified | API owner |
-| **4** | Retire the web `/signup` **route and the login-side "Create account" link (W11)** only; rewrite the E2E canary `tests/e2e/book-demo.spec.ts:369-378`, the unit canary `apps/web/src/lib/ui/auth.test.mjs:143`, the three `/signup` pins in `apps/web/src/lib/auth/proxy-routing.test.mjs:35`, `:41`, `:48`, and the href whitelist in `apps/web/src/lib/ui/staff-shell.test.mjs:176` | Phase 3 in place — a direct `POST /v1/staff-invitations/accept` on an unlinked org must already fail; **and** the decided replacement account journey exists | Web owner |
-| **4b** | Retire or repoint the **invite-side** "Create account" link (W15) | **D9 decided**; the chosen option's account journey identified (GYM-79 credential or an invitation-scoped creation flow); GYM-73 D6 decided | Web owner, with the product owner |
+| **4** | Repoint the **login-side** "Create account" link (W11) to the decided journey. The `/signup` **route is not deleted in this phase** while the invite-side link (W15) still points at it — deleting it would leave W15 dangling, and a dangling link to a removed route is forbidden (§8). Update the unit canary `apps/web/src/lib/ui/auth.test.mjs:143` | Phase 3 in place — a direct `POST /v1/staff-invitations/accept` on an unlinked org must already fail; **and** the decided replacement account journey exists | Web owner |
+| **4b** | Repoint or remove the **invite-side** "Create account" link (W15). It is **not** removed before D9 — under D9 option A it is still the only app-mediated way for a grandfathered invitee to create the account they need in order to accept. Update the unit canary `apps/web/src/lib/ui/invite.test.mjs:74` | **D9 decided**; the chosen option's account journey identified (GYM-79 credential or an invitation-scoped creation flow); GYM-73 D6 decided | Web owner, with the product owner |
+| **4c** | **Now** delete the `/signup` route and form (`apps/web/src/app/signup/page.tsx`, `apps/web/src/app/signup/signup-form.tsx`) and `apps/web/src/lib/auth/signup-submit.ts`; remove `"/signup"` from `PUBLIC_AUTH_ROUTES` (`apps/web/src/lib/auth/proxy-routing.ts:39`), from `PROXY_MATCHER` (`:52`) and from the literal copy in `apps/web/src/proxy.ts:84`; update the three `/signup` pins in `apps/web/src/lib/auth/proxy-routing.test.mjs:35`, `:41`, `:48` and the href whitelist in `apps/web/src/lib/ui/staff-shell.test.mjs:176`; rewrite the E2E canary `tests/e2e/book-demo.spec.ts:369-378` | **No remaining link points at `/signup`** — W11 (Phase 4) and W15 (Phase 4b) are both repointed. The route is never deleted while a live link targets it | Web owner |
 | **5** | Retire or constrain the legacy issuance route (A2) and the Admin site-creation bypass (A11) under the chosen D9 option | Phase 2a linkage live; D9 decided | API + SQL owner |
 | **6** | Apply the **provider-side** signup setting, if the policy requires it, through the environment owner | Explicit environment-owner authorization and a dated read | Environment owner |
-| **7** | Retire the legacy acceptance route (A4/A5) and the web `/invite` receiver, if the chosen D9 option permits | Phases 3 and 5 verified | API + web owner |
-| **8** | Cleanup: remove the dead signup code, the unused `SIGNUP_PATH` constant (`apps/web/src/lib/auth/auth-flow.ts:25`) and the retired copy | Phase 4 complete and stable | Web owner |
+| **7** | **Close the legacy acceptance path in the database, not only in the API.** In **one** new forward migration: drop `invitation_recipient_owner_insert` (`supabase/migrations/20261002182000_accept_owner_invitation.sql:43-61`), `invitation_recipient_consume_update` (`:65-89`) and the three invitation read policies (`:5-11`, `:17-24`, `:29-38` of the same file), and revoke `GRANT INSERT (organization_id, auth_user_id, role)` on `app.staff_memberships` (`:93`); add the approved-request Owner-INSERT policy in the same migration. **Then** retire the routes A4/A5 and the web `/invite` receiver | Phases 3 and 5 verified; **D9 decided** and the chosen legacy handling live; migration ownership claimed; isolated PostgreSQL acceptance | API + SQL owner |
+| **8** | Cleanup: remove the unused `SIGNUP_PATH` constant (`apps/web/src/lib/auth/auth-flow.ts:25`) and any remaining retired copy | Phase 4c complete and stable | Web owner |
 
 **Two orderings that must not be broken.**
 
-- **Phase 2a and Phase 7 are not the same phase.** The Owner-INSERT policy
-  replacement (§5.3 option (iii), §4.1) is **withdrawn from Phase 2** and
-  belongs to **Phase 7**, because it is the step that removes the legacy
+- **Phase 2a and Phase 7 are not the same phase, and Phase 7 carries the
+  database closure.** The Owner-INSERT policy replacement (§5.3 option (iii),
+  §4.1) belongs to **Phase 7**, because it is the step that removes the legacy
   acceptance path. Applying it earlier would strand every outstanding legacy
-  invitation before D9 is decided, without notice and without a reissue.
-- **Phase 4 does not touch W15.** The invite-side "Create account" link is
-  **OPEN** (§2.1) and D9-blocked (§13 P1); retiring it under D9 option A
-  would remove the only app-mediated way for a grandfathered invitee to
-  create the account they need in order to accept. It is handled in Phase 4b.
+  invitation before D9 is decided, without notice and without a reissue. It
+  is not optional either: Phase 7 **must** drop the invitation policies and
+  revoke the `GRANT INSERT` in the same forward migration that adds the
+  approved-request policy, or closing the route while the policy stays leaves
+  the direct-SQL Owner mint live (§4.2).
+- **Phase 4, 4b and 4c are one sequence, and no link may dangle.** The
+  `/signup` **route** is deleted only in **Phase 4c**, and only once neither
+  W11 (Phase 4) nor W15 (Phase 4b) still points at it. A link to a removed
+  route is a dangling link, which §8 forbids. The invite-side link is **not
+  removed** before D9 — under D9 option A it is still the only app-mediated
+  way for a grandfathered invitee to create the account they need in order to
+  accept.
 
 **Two cutover inputs that need their own row.**
 
 | Input | Required behavior | Where it is handled |
 |---|---|---|
-| **A retained old link re-opened after retirement** — an invitee re-opens `/invite#token=…` after the receiver or the acceptance route is retired | The link must produce the deliberate terminal verdict of §7.8, never a false success and never a silent loop; the fragment must still be stripped before any request | §7.8, §12.2 R10/R11 |
-| **A retry after a terminal refusal** — the invitee retries acceptance after the API refused it (e.g. the account was not yet confirmed) | The token is preserved for a non-terminal outcome and cleared only for a terminal one (`apps/web/src/lib/invitations/outcome.ts:28-47`); a retry must never re-enter an invitation loop | §7.8, §12.2 R11 |
+| **A retained old link re-opened after retirement** — an invitee re-opens `/invite#token=…` after the receiver or the acceptance route is retired | The link must produce the deliberate terminal verdict of §7.8, never a false success and never a silent loop; the fragment must still be stripped before any request | §7.8; **§12.2 R18** (its own regression row) |
+| **A retry after a terminal refusal** — the invitee retries acceptance after the API refused it (e.g. the account was not yet confirmed) | The token is preserved for a non-terminal outcome and cleared only for a terminal one (`apps/web/src/lib/invitations/outcome.ts:28-47`); a retry must never re-enter an invitation loop | §7.8; §12.2 R11 |
 
 **Mixed-revision safety during phases 3–7.** The API is deployed independently
 of the web. A refusal must be a **deliberate terminal status**, never an
@@ -740,11 +787,19 @@ so a refusal cannot half-apply.
   implied.** There is **no** password-reset or recovery route in
   `apps/web/src/app` at the reviewed SHA — the route directories are `admin`,
   `auth`, `book-demo`, `dashboard`, `invite`, `login`, `logout`, `no-access`,
-  `no-sites`, `select-organization`, `signup`, `start`, and the only
-  `password` references in the web app are the two credential fields, the
-  `signInWithPassword` call and one copy string. The invite screen says so
-  itself: "No resend endpoint exists, so the honest actions are: re-check once
-  the visitor says they have confirmed, or go sign in"
+  `no-sites`, `select-organization`, `signup`, `start`. The only `password`
+  references in the web app are the two credential fields
+  (`apps/web/src/lib/ui/auth.ts:49-54`, the `autoComplete` union at `:28-29`),
+  the two form payloads and the `signInWithPassword` call
+  (`apps/web/src/app/login/login-form.tsx:38-40`;
+  `apps/web/src/app/signup/signup-form.tsx:45`, `:66`;
+  `apps/web/src/lib/auth/signup-submit.ts:26`, `:45`), three copy strings
+  (`apps/web/src/lib/ui/auth.ts:93`, `:116`;
+  `apps/web/src/app/admin/admin-forms.tsx:606`) and one unrelated
+  URL-parse guard on a credential-bearing origin
+  (`apps/web/src/lib/api/admin-invitation-link.ts:74`). The invite screen
+  says so itself: "No resend endpoint exists, so the honest actions are:
+  re-check once the visitor says they have confirmed, or go sign in"
   (`apps/web/src/lib/ui/invite.ts:159-160`). "Preserving login" therefore
   does **not** mean "delivering recovery" — GYM-73 D3 (resend/reissue) and D4
   (lost-password recovery before the first change) own it. A user who
@@ -833,7 +888,8 @@ implementation — **not written or executed here**)
 | R14 | Login, logout, callback, cookie refresh and the proxy redirect for every actor class | Web + browser | `apps/web/src/lib/auth/callback-flow.test.mjs`; `apps/web/src/lib/auth/logout-flow.test.mjs`; `tests/e2e/existing-accounts.spec.ts` |
 | R15 | A service outage during the cutover — unavailable, never "no access" and never "invalid invitation" | Web | `apps/web/src/lib/auth/start-routing.test.mjs:56-69` |
 | R16 | The Admin site-creation path is **denied for a new-flow (provenance) organization** | API + DB | **No existing anchor for the provenance half** — `apps/api/test/admin-provisioning.e2e-spec.ts:68-100` proves only that the route is Platform-Admin-only (401/403), not that a provenance organization is refused. **Future case** |
-| R17 | A provider-level `signUp` from a non-app client — the identity exists but confers no tenant; `/v1/me/context` returns an empty `organizations` list | API | `apps/api/test/database-security.integration.test.ts:899-900` (asserts the empty list; the `platformAdmin: false` half is the controller comment, `apps/api/src/me/me.controller.ts:16-18`) |
+| R17 | A provider-level `signUp` from a non-app client — the identity exists but confers no tenant; `/v1/me/context` returns an empty `organizations` list | API | `apps/api/test/database-security.integration.test.ts:899-900` (asserts the empty list for a **revoked** membership and for an unknown id; the `platformAdmin: false` half is the controller comment, `apps/api/src/me/me.controller.ts:16-18`) |
+| R18 | A **retained old link** — an invitee re-opens `/invite#token=…` after the receiver or the acceptance route is retired — gets the deliberate terminal verdict, not a false success and not an invitation loop, and the fragment is still stripped before any request | Web + API | `apps/web/src/lib/invitations/fragment.test.mjs:105-122`; `apps/web/src/lib/invitations/outcome.test.mjs:41-46`; `apps/web/src/lib/invitations/contract.ts:182-197` |
 
 ### 12.3 Evidence labelling
 
@@ -862,7 +918,7 @@ implementation — **not written or executed here**)
 | P9 | An isolated-PostgreSQL acceptance environment available for the RLS changes | P7 | **Not available in this phase** |
 | P10 | The D9 revocation/notice channel (if option C) and a named attributable actor | A2/A3 bulk operation | **OPEN** — product owner + security |
 | P11 | GYM-73 D3 (resend/reissue) and D4 (lost-password recovery before the first change) decided, plus the honest copy for a user with no usable credential | §7.1a, §11.1, Phase 4/4b, W11, W15 | **OPEN** — product owner + security. No recovery route exists in the app today (§11.1) |
-| P12 | The shipped `/signup` copy (`apps/web/src/lib/ui/auth.ts:100`) and `CONTEXT.md:44-46` reconciled with the code | Phase 0b, Phase 4 | **OPEN** — product owner (copy) + GYM-87 owner (CONTEXT.md) |
+| P12 | The shipped `/signup` copy (`apps/web/src/lib/ui/auth.ts:100`) and `CONTEXT.md:44-46` reconciled with the code | Phase 0b, Phase 4/4c | **OPEN** — product owner (copy) + GYM-87 owner (CONTEXT.md) |
 
 ---
 
@@ -923,7 +979,7 @@ names the question, the owner, and what it unblocks.
     (§7.1a). Does the copy stop claiming it, or does an invitation-scoped
     account-creation operation get built (an API change, out of scope for
     GYM-87's preparation)? *Owner:* product owner (copy) + GYM-87 owner
-    (CONTEXT.md). *Unblocks:* Phase 0b and Phase 4.
+    (CONTEXT.md). *Unblocks:* Phase 0b and Phase 4c.
 
 ---
 
@@ -950,17 +1006,31 @@ names the question, the owner, and what it unblocks.
   (`a86aa5dccfe6989086c90861d4d4ded2b4a0269e`): one on security/bypass
   analysis, legacy compatibility and cutover ordering, one on source
   accuracy, acceptance-criteria/DoD coverage and regression-plan quality.
-  Both returned "approved with required fixes"; every blocking, major and
-  minor finding that was source-verifiable is folded in, and the material
-  corrections were: the expired-invitation "blocks issuance" claim (false at
-  the cited source), the live deactivation policy (the cited one was
-  `DROP`ped), the Owner-INSERT policy file reference in §4.1, the
-  A20/A15 disposition double-count, the Phase 2 / Phase 4 ordering gates, the
-  "a grandfathered tenant cannot be activated" invariant, the `/v1/me/context`
-  body shape, the `auth.users` FK that M2/M3 must acknowledge, the
-  column-grant constraint on option (i), the scope of the route map, and the
-  account-recovery gap. A re-review of the final SHA is recorded in the
-  handoff.
+  Both returned "approved with required fixes". The material corrections
+  folded in from that round were: the expired-invitation "blocks issuance"
+  claim (false at the cited source), the live deactivation policy (the cited
+  one had been `DROP`ped), the Owner-INSERT policy file reference in §4.1,
+  the A20/A15 disposition double-count, the Phase 2 / Phase 4 ordering
+  gates, the "a grandfathered tenant cannot be activated" invariant, the
+  `/v1/me/context` body shape, the `auth.users` FK that M2/M3 must
+  acknowledge, the column-grant constraint on option (i), the scope of the
+  route map, and the account-recovery gap.
+- **Both reviewers then re-reviewed the amended plan** and found further
+  defects, all of which are corrected in this revision: the database closure
+  was not actually scheduled in any phase (Phase 7 now names the policy
+  drops and the `GRANT INSERT` revocation explicitly), Phase 4 deleted
+  `/signup` while the invite-side link still pointed at it (the route
+  deletion is now Phase 4c, after both links are repointed), §5.3 option
+  (i)'s "safe form" still did not work (it is now recorded as considered and
+  set aside), the web side of the route map had no scope note, the
+  out-of-scope route counts were wrong, the §7.1a copy finding pointed at
+  the wrong decision item, the "green in CI" claim was not true of the
+  Playwright suite, and the "only password references" claim was
+  incomplete.
+- **What the reviews do not establish.** A review is a read of the source by
+  another agent; it is **not** proof that the plan is correct, not proof of
+  SQL safety, and not evidence of delivery. The reviewer verdict and the
+  exact final SHA are recorded in the handoff, not here.
 
 ---
 
