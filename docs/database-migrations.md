@@ -14,6 +14,8 @@ Local web and API development use shared Supabase DEV Auth and PostgreSQL. No de
 
 Copy approved runtime values from the config team's secret channel into ignored app-specific files. The doctor reports whether these files exist; it never reads their contents or probes hosted connectivity. `DATABASE_URL` stays API-only and uses `gymtrack_runtime`. Do not put `MIGRATION_DATABASE_URL` in `.env`, `.env.local`, web config, or persistent shell profiles; migration credentials are a separate operator capability.
 
+An authorized agent may load `/home/ubuntu/gymsas/.env.dev` as data with Node's `--env-file` support for an approved DEV migration. Do not source or display the file, dump the environment, or ask its owner to repeat credential values. Confirm only that `MIGRATION_DATABASE_URL` is present and that the target is DEV; keep it out of API/web runtime.
+
 ## Author and apply
 
 1. Read the Linear issue, dependencies and active shared-DEV blockers.
@@ -24,19 +26,19 @@ Copy approved runtime values from the config team's secret channel into ignored 
 6. Run `pnpm db:register`.
 7. Review/update the generated `scripts/db/catalogs/<version>.json`. Registration copies prior expectations; it does not infer the new schema.
 8. Run the relevant local checks, review SQL/catalog/checksums, and create a clean commit containing the migration candidate. Routine compatible migrations may be applied before CI after SQL review and authorization. Risky changes require successful isolated database CI for the exact SQL/catalog candidate before application; see the risk policy below. Open a draft MR to obtain that CI, then record the later apply receipt in the same MR.
-9. Coordinate the owner and reviewer in Linear; verify the candidate commit is current, clean, committed, and is the only applied-but-unmerged candidate. Inject approved DEV `MIGRATION_DATABASE_URL` into the current operator process from the approved secret channel, separately from runtime env.
-10. Inspect target and pending state: `bash scripts/db/migrate.sh list dev` and `bash scripts/db/migrate.sh dry-run dev`. Confirm project target, ordered versions, checksums, and expected pending SQL before proceeding.
-11. Apply: `pnpm db:apply:dev`. The authorized operator explicitly confirms `APPLY DEV` in an interactive terminal. The wrapper verifies target, checksums, shared lock, pre/post state and creator contract.
-12. Inspect successful post-verification and ignored `migration-dev-receipt.json`; capture apply commit SHA, versions/checksums, DEV target, verification output and receipt identity without copying credentials. Stop on any failed or partial result; inspect live history/catalog before recovery and do not rewrite or reapply SQL.
-13. Run the branch API against DEV with restricted runtime credentials; verify `/health/database` and targeted behavior.
-14. Test the old deployed API's compatibility with the new schema, and check intended success and denial behavior using owned synthetic fixtures.
-15. Push the already-applied candidate promptly and include receipt/checksum evidence in the MR. If merge strategy changes the commit SHA, map the applied commit and receipt to the exact final MR SHA while confirming the registered SQL bytes/checksums are unchanged. Record ordered versions and checksums across applied, final-MR, merged and deployed revisions; record that DEV is ahead of `develop` until merge. Keep exactly one applied-but-unmerged candidate; coordinate handoff/abandonment and reconcile the receipt rather than reapplying.
+9. Coordinate the owner and reviewer in Linear; verify the candidate commit is current, clean, committed, and is the only applied-but-unmerged candidate. Load approved DEV `MIGRATION_DATABASE_URL` from the credential file as data with Node `--env-file`, separately from runtime env.
+10. Inspect target and pending state with the pinned repository CLI and `pnpm db:plan dev`. Confirm project target, ordered versions, checksums, and expected pending SQL before proceeding.
+11. Apply with `pnpm db:apply:dev` (or the reviewed staged boundary when required). The authorized operator explicitly confirms `APPLY DEV` in an interactive terminal. The wrapper verifies target, checksums, shared lock, pre/post state and creator contract.
+12. Inspect successful post-verification and the secret-free receipt. Preserve each receipt separately before a later apply can replace it; capture apply commit SHA, versions/checksums, DEV target, verification result and receipt identity without copying credentials. Stop on any failed or partial result; inspect live history/catalog before recovery and do not rewrite or reapply SQL.
+13. Run the local API and web against DEV with restricted runtime credentials; verify `/health/database` and targeted behavior.
+14. Where the schema change requires overlapping-version compatibility, verify the deployed API revision and writer drain, then check intended success and denial behavior using owned synthetic fixtures.
+15. Push the candidate promptly and include receipt/checksum evidence in the MR. If merge strategy changes the commit SHA, map the applied commit and receipt to the exact final MR SHA while confirming the registered SQL bytes/checksums are unchanged. Record ordered versions and checksums across applied, final-MR, merged and deployed revisions; record that DEV is ahead of `develop` until merge. Keep exactly one applied-but-unmerged candidate; coordinate handoff/abandonment and reconcile the receipt rather than reapplying.
 
 Carry compatibility/integrity constraints, reviewed grants and policies in the SQL itself; avoid destructive changes during overlapping app revisions without a dedicated procedure. Registration records checksums and copies the prior catalog; review the registered checksums and the expected catalog/policy snapshot, because registration does not prove correctness. Never rewrite an applied SQL file or bless an unexpected catalog.
 
 Step 8 means `pnpm check` for application, delivery/script and contract checks. Disposable PostgreSQL/RLS acceptance is `pnpm test:database`, run in CircleCI or optionally on a workstation that already has PostgreSQL 17 binaries; it is not required for application development. See the [test command matrix](agents/testing-debugging.md#command-matrix). On Windows use the repository's Git Bash path for shell wrappers and check script prerequisites rather than assuming shell parity. CI checks historical SQL bytes and current-head history.
 
-Steps 9-12 use the authorized migration credential from the approved secret channel, not an app env file or chat. The wrapper accepts `list|dry-run|apply`; `pnpm db:plan` is the dry-run alias. The interactive command verifies the DEV target and registered checksums, dry-runs, locks, applies and verifies. The ignored secret-free `migration-dev-receipt.json` is local evidence, not production approval.
+Steps 9-12 use the authorized migration credential separately from runtime credentials. Node `--env-file` may load the approved credential file as data; never source it, print it, or place the migration URL in an app env file. The interactive command verifies the DEV target and registered checksums, plans, locks where configured, applies and verifies. The ignored secret-free migration receipt is local evidence, not production approval.
 
 Step 13 uses the restricted API `DATABASE_URL`; `node scripts/db/verify-api-runtime.mjs` reports that login's identity proof. Merge the exact applied SQL, manifest and catalog promptly into `develop`: until then older CI can reject newer DEV history. Active GitLab YAML contains no migration or delivery jobs, and no CircleCI migration workflow exists. Feature/MR jobs and previews never write hosted schemas. Do not apply hosted SQL as part of validation.
 
@@ -54,10 +56,11 @@ A merge into `develop` records the already-applied migration; it does not apply 
 
 ## Staged cutover apply (GYM-77)
 
-A cutover that has to stop between two migrations cannot use the plain apply:
+A cutover that has a specific compatibility boundary between migrations cannot use the plain apply:
 `db push --yes` installs every pending migration at once. The staged procedure
 installs exactly a validated registered prefix and stops at a reviewed
-boundary.
+boundary. This GYM-77 sequence is a delivery-specific compatibility
+requirement, not a required two-stage process for every migration.
 
 ```
 pnpm db:apply:dev --through 20261019170000   # stage one: the expand step
@@ -86,8 +89,10 @@ What the staged procedure does, in order:
    registered history, and the boundary may not be behind the applied head. A
    boundary that *is* the applied head is allowed and installs nothing;
 4. every pending migration of the selected prefix is installed, one
-   transaction per migration, with the registered file text executed verbatim
-   and a writer-blocking lock on `private.demo_requests` held while it runs;
+   transaction per migration, with the registered file text executed verbatim.
+   The writer-blocking lock on `private.demo_requests` is taken only for the
+   migration versions configured in `CUTOVER_WRITER_LOCK_VERSIONS` (currently
+   `20261019180000`), and is held through that migration's transaction;
 5. the applied version is recorded in `supabase_migrations.schema_migrations`
    in the shape the pinned Supabase CLI reads and writes — `version`, `name`
    and the executed `statements` — and the row is read back with the CLI's own
@@ -120,9 +125,10 @@ by design; see step 4.
    revocation at `20261019170000`, and final isolation at `20261019180000`.
    Verify the actual history is a supported prefix; never assume branch merge
    order describes hosted history. A non-prefix requires reviewed recovery.
-3. With separate authorization and the approved migration credential, apply
-   through `20261019170000` using the staged command above. Retain its receipt
-   and restricted-runtime verification. Do not proceed on an uncertain result.
+3. With this delivery's authorization and the approved DEV credential file
+   loaded as data with Node `--env-file`, apply through `20261019170000` using
+   the staged command above. Retain its receipt separately and record the
+   restricted-runtime verification. Do not proceed on an uncertain result.
 4. Deploy the repaired API through the authorized delivery procedure and
    verify its exact revision and readiness. Verify public submit, same-body
    replay and changed-body conflict against that revision. Confirm every
