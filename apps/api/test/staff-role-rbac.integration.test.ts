@@ -1,0 +1,641 @@
+import type { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { sql } from 'drizzle-orm';
+import request from 'supertest';
+
+import { AdminAuditService } from '../src/admin-provisioning/admin-audit.service.js';
+import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
+import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
+import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
+import { DatabaseService } from '../src/database/database.service.js';
+import { MembersController } from '../src/members/members.controller.js';
+import { MembersReadService } from '../src/members/members-read.service.js';
+import { StaffController } from '../src/staff/staff.controller.js';
+import { StaffReadService } from '../src/staff/staff-read.service.js';
+import { StaffWriteService } from '../src/staff/staff-write.service.js';
+import { StaffRolesController } from '../src/staff-roles/staff-roles.controller.js';
+import { StaffRolesReadService } from '../src/staff-roles/staff-roles-read.service.js';
+import { StaffRolesWriteService } from '../src/staff-roles/staff-roles-write.service.js';
+import {
+  customerFixture,
+  expectDatabaseCode,
+  id,
+  startCustomerPostgres,
+  type CustomerPostgresHarness,
+} from './support/customer-postgres-harness.js';
+
+/**
+ * GYM-82 — the Owner role directory against a real restricted-role PostgreSQL.
+ *
+ * The database is the last line of defence for this slice, so this suite runs
+ * everything through the real `gymtrack_runtime` connection with the real
+ * migrations applied, including the GYM-82 forward migration that adds the
+ * narrowly scoped INSERT grants and policies.
+ *
+ * It proves:
+ *   - the Owner can create a role, and the stored key set is exactly the
+ *     submitted, validated set (including the default-deny empty set);
+ *   - the role, its grants and its audit event are written atomically, and a
+ *     failing grant or audit write rolls all three back;
+ *   - a Manager, a revoked membership, a Platform Admin without a gym Owner
+ *     membership and a caller with no membership are denied, and a forged
+ *     organization header grants nothing;
+ *   - a role of another organization is neither listed nor readable;
+ *   - the runtime cannot UPDATE or DELETE a role, cannot grant a permission
+ *     to another organization's role, and the member SELECT policies, the
+ *     reserved-name CHECK, the unique index and FORCE RLS are untouched;
+ *   - the existing custom-role permission resolution and the GYM-85 staff
+ *     deactivation still work.
+ */
+const { atlas, rif, suspendedOrg, provisioningOrg, atlasOne } = customerFixture;
+
+const jwtUsers: Record<string, string> = {
+  owner: id(11),
+  manager: id(12),
+  dualManager: id(10),
+  platformOnly: id(14),
+  revokedManager: id(15),
+  suspendedOwner: id(16),
+  provisioningOwner: id(17),
+  noStaff: id(19),
+  rifOwner: id(200),
+  customStaff: id(202),
+};
+const verifyJwt = async (token: string) => {
+  const userId = jwtUsers[token];
+  if (!userId) throw new Error('Invalid synthetic JWT');
+  return { id: userId };
+};
+
+/** Fixtures this suite owns, outside the shared customer fixture. */
+const rifOwnerUser = id(200);
+const rifOwnerMembership = id(201);
+const customStaffUser = id(202);
+const customStaffMembership = id(203);
+const customStaffAssignment = id(204);
+
+const forbiddenBody = {
+  statusCode: 403,
+  error: 'Forbidden',
+  code: 'FORBIDDEN',
+  message: 'Access denied',
+};
+const notFoundBody = {
+  statusCode: 404,
+  error: 'Not Found',
+  code: 'NOT_FOUND',
+  message: 'Resource not found',
+};
+const conflictBody = {
+  statusCode: 409,
+  error: 'Conflict',
+  code: 'BUSINESS_CONFLICT',
+  message: 'Operation conflicts with current data',
+};
+const inactiveBody = {
+  statusCode: 409,
+  error: 'Conflict',
+  code: 'ORGANIZATION_NOT_ACTIVE',
+  message: 'Organization is not active',
+};
+
+let harness: CustomerPostgresHarness | undefined;
+let admin: CustomerPostgresHarness['admin'];
+let database: DatabaseService;
+let app: INestApplication;
+
+/** Read-only deployment for the custom-role resolution regression. */
+const rollout = new RbacRolloutState(['members.read']);
+
+const api = (token = 'owner', organizationId = atlas) => ({
+  get: (path: string) =>
+    request(app.getHttpServer())
+      .get(path)
+      .set('Authorization', 'Bearer ' + token)
+      .set('X-Organization-Id', organizationId),
+  post: (path: string, body?: Record<string, unknown>) => {
+    const call = request(app.getHttpServer())
+      .post(path)
+      .set('Authorization', 'Bearer ' + token)
+      .set('X-Organization-Id', organizationId);
+    return body === undefined ? call : call.send(body);
+  },
+});
+
+async function roleRows(organizationId: string): Promise<
+  Array<{ id: string; name: string; catalog_version: number }>
+> {
+  return admin`SELECT id, name, catalog_version FROM app.staff_roles
+    WHERE organization_id = ${organizationId} ORDER BY created_at, id`;
+}
+
+async function permissionRows(roleId: string): Promise<string[]> {
+  const rows = await admin`SELECT permission_key FROM app.staff_role_permissions
+    WHERE staff_role_id = ${roleId} ORDER BY permission_key`;
+  return rows.map((row) => row.permission_key as string);
+}
+
+async function auditRows(resourceId: string): Promise<
+  Array<{ actor_auth_user_id: string; event_type: string; resource_type: string }>
+> {
+  return admin`SELECT actor_auth_user_id, event_type, resource_type
+    FROM private.audit_events WHERE resource_id = ${resourceId}`;
+}
+
+beforeAll(async () => {
+  harness = await startCustomerPostgres();
+  admin = harness.admin;
+  database = harness.database;
+
+  // Owned synthetic fixtures: a second organization's Owner (the same role
+  // name in another gym must be allowed) and a custom-role staff member.
+  await admin`INSERT INTO auth.users VALUES (${rifOwnerUser}), (${customStaffUser})`;
+  await admin`INSERT INTO app.staff_memberships
+    (id,organization_id,auth_user_id,role,revoked_at)
+    VALUES (${rifOwnerMembership},${rif},${rifOwnerUser},'owner',NULL)`;
+
+  const module = await Test.createTestingModule({
+    controllers: [
+      StaffRolesController,
+      StaffController,
+      MembersController,
+    ],
+    providers: [
+      SupabaseJwtGuard,
+      { provide: SupabaseJwtService, useValue: { verify: verifyJwt } },
+      { provide: RbacRolloutState, useValue: rollout },
+      {
+        provide: StaffRolesReadService,
+        useValue: new StaffRolesReadService(database, rollout),
+      },
+      {
+        provide: StaffRolesWriteService,
+        useValue: new StaffRolesWriteService(database, new AdminAuditService()),
+      },
+      { provide: StaffReadService, useValue: new StaffReadService(database) },
+      { provide: StaffWriteService, useValue: new StaffWriteService(database) },
+      {
+        provide: MembersReadService,
+        useValue: new MembersReadService(database, rollout),
+      },
+    ],
+  }).compile();
+  app = module.createNestApplication();
+  await app.init();
+}, 180000);
+
+afterAll(async () => {
+  if (app) await app.close();
+  if (harness) await harness.close();
+});
+
+describe('Owner role management through real restricted-role PostgreSQL (GYM-82)', () => {
+  it('connects through the real restricted runtime role', async () => {
+    const roles = await database.db.execute(
+      sql.raw('SELECT current_user, session_user'),
+    );
+    expect(roles[0]).toMatchObject({
+      current_user: 'gymtrack_runtime',
+      session_user: 'gymtrack_runtime',
+    });
+  });
+
+  it('creates a role and stores exactly the submitted permission keys', async () => {
+    const created = await api().post('/staff-roles', {
+      name: '  Front desk  ',
+      permissions: ['plans.read', 'members.read'],
+    }).expect(201).expect('Cache-Control', 'private, no-store');
+
+    expect(created.body).toMatchObject({
+      organizationId: atlas,
+      name: 'Front desk',
+      catalogVersion: 1,
+      permissions: ['members.read', 'plans.read'],
+    });
+    expect(typeof created.body.id).toBe('string');
+    expect(Number.isFinite(Date.parse(created.body.createdAt))).toBe(true);
+
+    const rows = await roleRows(atlas);
+    const stored = rows.find((row) => row.id === created.body.id);
+    expect(stored).toMatchObject({ name: 'Front desk', catalog_version: 1 });
+    expect(await permissionRows(created.body.id)).toEqual([
+      'members.read',
+      'plans.read',
+    ]);
+
+    // Exactly one audit event, recorded in the same transaction.
+    const audits = await auditRows(created.body.id);
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({
+      actor_auth_user_id: id(11),
+      event_type: 'staff_role.created',
+      resource_type: 'staff_role',
+    });
+  });
+
+  it('creates a default-deny role with no permission selected', async () => {
+    const created = await api().post('/staff-roles', {
+      name: 'Reception',
+      permissions: [],
+    }).expect(201);
+    expect(created.body.permissions).toEqual([]);
+    expect(await permissionRows(created.body.id)).toEqual([]);
+    expect(await auditRows(created.body.id)).toHaveLength(1);
+  });
+
+  it('answers a repeated normalized name with a stable conflict and no second role', async () => {
+    const before = await roleRows(atlas);
+    await api().post('/staff-roles', { name: 'Reception', permissions: [] })
+      .expect(409).expect(conflictBody);
+    // Case- and whitespace-insensitive, exactly like the database index.
+    await api().post('/staff-roles', { name: '  reception ', permissions: [] })
+      .expect(409).expect(conflictBody);
+    expect((await roleRows(atlas)).length).toBe(before.length);
+  });
+
+  it('lets two concurrent creations of the same name produce one role and one conflict', async () => {
+    const name = `Concurrent ${Date.now()}`;
+    const [first, second] = await Promise.all([
+      api().post('/staff-roles', { name, permissions: ['members.read'] }),
+      api().post('/staff-roles', { name, permissions: [] }),
+    ]);
+    const statuses = [first.status, second.status].sort((a, b) => a - b);
+    expect(statuses).toEqual([201, 409]);
+
+    const rows = await admin`SELECT id FROM app.staff_roles WHERE name = ${name}`;
+    expect(rows).toHaveLength(1);
+    const roleId = rows[0]!.id as string;
+    // The loser wrote nothing: no second grant set and no second audit event.
+    expect(await auditRows(roleId)).toHaveLength(1);
+  });
+
+  it('allows the same normalized name in another organization', async () => {
+    const created = await api('rifOwner', rif)
+      .post('/staff-roles', { name: 'Front desk', permissions: ['members.read'] })
+      .expect(201);
+    expect(created.body.organizationId).toBe(rif);
+    const rows = await roleRows(rif);
+    expect(rows.some((row) => row.name === 'Front desk')).toBe(true);
+  });
+
+  it('denies every principal without a live Owner membership', async () => {
+    const before = await roleRows(atlas);
+    for (const token of [
+      'manager',
+      'dualManager',
+      'platformOnly',
+      'revokedManager',
+      'noStaff',
+    ]) {
+      await api(token).post('/staff-roles', { name: 'Denied', permissions: [] })
+        .expect(403).expect(forbiddenBody);
+      await api(token).get('/staff-roles').expect(403);
+      await api(token).get('/staff-roles/permissions').expect(403);
+    }
+    expect((await roleRows(atlas)).length).toBe(before.length);
+  });
+
+  it('never treats the organization header as entitlement', async () => {
+    const before = (await roleRows(rif)).length;
+    await api('owner', rif).get('/staff-roles').expect(403).expect(forbiddenBody);
+    await api('owner', rif).post('/staff-roles', { name: 'Forged', permissions: [] })
+      .expect(403).expect(forbiddenBody);
+    await api('owner', id(999)).get('/staff-roles').expect(403);
+    expect((await roleRows(rif)).length).toBe(before);
+  });
+
+  it('refuses to create in an inactive or provisioning organization', async () => {
+    await api('suspendedOwner', suspendedOrg)
+      .post('/staff-roles', { name: 'Suspended', permissions: [] })
+      .expect(409).expect(inactiveBody);
+    await api('provisioningOwner', provisioningOrg)
+      .post('/staff-roles', { name: 'Provisioning', permissions: [] })
+      .expect(409).expect(inactiveBody);
+  });
+
+  it('never discloses another organization role', async () => {
+    const foreign = await roleRows(rif);
+    const foreignId = foreign[0]!.id;
+    const response = await api().get(`/staff-roles/${foreignId}`).expect(404);
+    expect(response.body).toEqual(notFoundBody);
+    const absent = await api().get(`/staff-roles/${id(999)}`).expect(404);
+    expect(absent.body).toEqual(response.body);
+  });
+
+  it('lists only this organization roles, in a stable order with a hasMore page', async () => {
+    const list = await api().get('/staff-roles?limit=2&offset=0').expect(200);
+    expect(list.body.limit).toBe(2);
+    expect(list.body.offset).toBe(0);
+    expect(typeof list.body.hasMore).toBe('boolean');
+    for (const item of list.body.items) {
+      expect(item.organizationId).toBe(atlas);
+      expect(Array.isArray(item.permissions)).toBe(true);
+      expect(Object.keys(item).sort()).toEqual([
+        'catalogVersion',
+        'createdAt',
+        'id',
+        'name',
+        'organizationId',
+        'permissions',
+      ]);
+    }
+    const second = await api().get('/staff-roles?limit=2&offset=2').expect(200);
+    const firstIds = list.body.items.map((item: { id: string }) => item.id);
+    const secondIds = second.body.items.map((item: { id: string }) => item.id);
+    expect(firstIds.filter((value: string) => secondIds.includes(value))).toEqual([]);
+  });
+
+  it('reports the permission catalogue with implementation and activation states', async () => {
+    const catalogue = await api().get('/staff-roles/permissions').expect(200);
+    expect(catalogue.body.catalogVersion).toBe(1);
+    const byKey = new Map<string, Record<string, unknown>>(
+      catalogue.body.items.map((item: Record<string, unknown>) => [
+        item.key as string,
+        item,
+      ]),
+    );
+    expect(byKey.get('members.read')).toMatchObject({
+      grantable: true,
+      implemented: true,
+      activated: true,
+    });
+    // Implemented but not activated in this deployment: a distinct, honest state.
+    expect(byKey.get('plans.read')).toMatchObject({
+      grantable: true,
+      implemented: true,
+      activated: false,
+    });
+    // Grantable in the catalogue but not bound to an implemented route yet.
+    expect(byKey.get('memberships.read')).toMatchObject({
+      grantable: true,
+      implemented: false,
+      activated: false,
+    });
+    // Owner-locked actions are never storable.
+    expect(byKey.get('plans.create')).toMatchObject({
+      grantable: false,
+      implemented: false,
+      activated: false,
+    });
+    // No cash collection, reversal or role/staff administration action exists.
+    for (const key of byKey.keys()) {
+      expect(key).not.toMatch(/cash|reversal|roles?\.|staff\./);
+    }
+  });
+
+  it('rolls the role, the grants and the audit event back when a grant write fails', async () => {
+    const before = await roleRows(atlas);
+    const auditsBefore =
+      await admin`SELECT count(*)::int AS count FROM private.audit_events`;
+    // The grant privilege is removed for the length of this request only.
+    await admin`REVOKE INSERT (staff_role_id, permission_key)
+      ON app.staff_role_permissions FROM gymtrack_runtime`;
+
+    await api().post('/staff-roles', {
+      name: `Rollback ${Date.now()}`,
+      permissions: ['members.read'],
+    }).expect(403).expect(forbiddenBody);
+
+    await admin`GRANT INSERT (staff_role_id, permission_key)
+      ON app.staff_role_permissions TO gymtrack_runtime`;
+
+    expect((await roleRows(atlas)).length).toBe(before.length);
+    const auditsAfter =
+      await admin`SELECT count(*)::int AS count FROM private.audit_events`;
+    expect(auditsAfter[0]?.count).toBe(auditsBefore[0]?.count);
+  });
+
+  it('rolls the role, the grants and the audit event back when the audit write fails', async () => {
+    const before = await roleRows(atlas);
+    const auditsBefore =
+      await admin`SELECT count(*)::int AS count FROM private.audit_events`;
+    await admin`REVOKE INSERT ON private.audit_events FROM gymtrack_runtime`;
+
+    await api().post('/staff-roles', {
+      name: `Audit rollback ${Date.now()}`,
+      permissions: ['members.read'],
+    }).expect(403).expect(forbiddenBody);
+
+    await admin`GRANT INSERT ON private.audit_events TO gymtrack_runtime`;
+
+    expect((await roleRows(atlas)).length).toBe(before.length);
+    const auditsAfter =
+      await admin`SELECT count(*)::int AS count FROM private.audit_events`;
+    expect(auditsAfter[0]?.count).toBe(auditsBefore[0]?.count);
+  });
+});
+
+/** Sentinel: roll a probe transaction back so no probe mutates fixture state. */
+class ProbeRollback extends Error {}
+
+/** Minimal shape of the postgres.js transaction tag the probes use. */
+type ProbeSql = <T extends Record<string, unknown> = Record<string, unknown>>(
+  strings: TemplateStringsArray,
+  ...values: readonly unknown[]
+) => Promise<T[]>;
+
+/**
+ * Run one statement as the real restricted runtime role inside a transaction
+ * whose verified identity is supplied by hand, then roll back.
+ */
+async function runtimeProbe<T>(
+  actorAuthUserId: string,
+  run: (tx: ProbeSql) => Promise<T>,
+): Promise<T> {
+  let value!: T;
+  await admin
+    .begin(async (tx) => {
+      await tx`SET LOCAL ROLE gymtrack_runtime`;
+      await tx`SELECT set_config('gymtrack.auth_user_id', ${actorAuthUserId}, true)`;
+      value = await run(tx as unknown as ProbeSql);
+      throw new ProbeRollback();
+    })
+    .catch((error: unknown) => {
+      if (!(error instanceof ProbeRollback)) throw error;
+    });
+  return value;
+}
+
+describe('database boundary of the role tables (GYM-82)', () => {
+  it('keeps the member SELECT policies, FORCE RLS and every role constraint', async () => {
+    const policies = await admin`SELECT tablename, policyname, cmd FROM pg_policies
+      WHERE schemaname = 'app'
+        AND tablename IN ('staff_roles', 'staff_role_permissions')
+      ORDER BY tablename, policyname`;
+    expect(policies).toEqual([
+      {
+        tablename: 'staff_role_permissions',
+        policyname: 'staff_role_permissions_member_select',
+        cmd: 'SELECT',
+      },
+      {
+        tablename: 'staff_role_permissions',
+        policyname: 'staff_role_permissions_owner_insert',
+        cmd: 'INSERT',
+      },
+      { tablename: 'staff_roles', policyname: 'staff_roles_member_select', cmd: 'SELECT' },
+      { tablename: 'staff_roles', policyname: 'staff_roles_owner_insert', cmd: 'INSERT' },
+    ]);
+
+    const relations = await admin`SELECT relname, relrowsecurity, relforcerowsecurity
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'app'
+        AND relname IN ('staff_roles', 'staff_role_permissions')`;
+    expect(relations).toHaveLength(2);
+    for (const relation of relations) {
+      expect(relation.relrowsecurity).toBe(true);
+      expect(relation.relforcerowsecurity).toBe(true);
+    }
+
+    const constraints = await admin`SELECT conname FROM pg_constraint
+      WHERE conrelid IN ('app.staff_roles'::regclass, 'app.staff_role_permissions'::regclass)`;
+    const names = constraints.map((row) => row.conname as string);
+    for (const expected of [
+      'staff_roles_name_check',
+      'staff_roles_reserved_name_check',
+      'staff_roles_catalog_version_check',
+      'staff_role_permissions_key_check',
+      'staff_role_permissions_pkey',
+      'staff_roles_pkey',
+    ]) {
+      expect(names).toContain(expected);
+    }
+
+    const indexes = await admin`SELECT indexname FROM pg_indexes
+      WHERE schemaname = 'app' AND indexname = 'staff_roles_org_name_uidx'`;
+    expect(indexes).toHaveLength(1);
+  });
+
+  it('grants the runtime exactly SELECT plus the two INSERT column lists', async () => {
+    const privileges = await admin`SELECT table_name, privilege_type, column_name
+      FROM information_schema.column_privileges
+      WHERE grantee = 'gymtrack_runtime'
+        AND table_schema = 'app'
+        AND table_name IN ('staff_roles', 'staff_role_permissions')
+      ORDER BY table_name, privilege_type, column_name`;
+    const summary = privileges.map(
+      (row) => `${row.table_name}.${row.privilege_type}:${row.column_name}`,
+    );
+    expect(summary).toContain('staff_roles.INSERT:organization_id');
+    expect(summary).toContain('staff_roles.INSERT:name');
+    expect(summary).toContain('staff_roles.INSERT:catalog_version');
+    expect(summary).toContain('staff_role_permissions.INSERT:staff_role_id');
+    expect(summary).toContain('staff_role_permissions.INSERT:permission_key');
+    expect(summary).toContain('staff_roles.SELECT:id');
+    expect(summary).toContain('staff_role_permissions.SELECT:permission_key');
+    expect(summary.filter((entry) => entry.includes('UPDATE'))).toEqual([]);
+    expect(summary.filter((entry) => entry.includes('DELETE'))).toEqual([]);
+    // The role id and the timestamps stay the database's to generate.
+    expect(summary).not.toContain('staff_roles.INSERT:id');
+    expect(summary).not.toContain('staff_roles.INSERT:created_at');
+  });
+
+  it('denies a runtime UPDATE and DELETE of a role', async () => {
+    const updated = await runtimeProbe(id(11), (tx) =>
+      tx`UPDATE app.staff_roles SET name = 'renamed' WHERE organization_id = ${atlas}`,
+    ).catch((error: unknown) => error);
+    expectDatabaseCode(updated, '42501');
+    const deleted = await runtimeProbe(id(11), (tx) =>
+      tx`DELETE FROM app.staff_roles WHERE organization_id = ${atlas}`,
+    ).catch((error: unknown) => error);
+    expectDatabaseCode(deleted, '42501');
+  });
+
+  it('denies a runtime grant against another organization role', async () => {
+    const foreign = await roleRows(rif);
+    const foreignId = foreign[0]!.id;
+    const denied = await runtimeProbe(id(11), (tx) =>
+      tx`INSERT INTO app.staff_role_permissions (staff_role_id, permission_key)
+        VALUES (${foreignId}, 'members.read')`,
+    ).catch((error: unknown) => error);
+    expectDatabaseCode(denied, '42501');
+  });
+
+  it('denies a runtime grant against a role that already exists', async () => {
+    // The role was created by an earlier request, so attaching a permission to
+    // it now is a change to an existing role rather than part of a creation.
+    // Changing the permissions of an assigned role is GYM-84's surface.
+    const created = await api().post('/staff-roles', {
+      name: `Existing ${Date.now()}`,
+      permissions: [],
+    }).expect(201);
+    const roleId = created.body.id as string;
+    const denied = await runtimeProbe(id(11), (tx) =>
+      tx`INSERT INTO app.staff_role_permissions (staff_role_id, permission_key)
+        VALUES (${roleId}, 'members.read')`,
+    ).catch((error: unknown) => error);
+    expectDatabaseCode(denied, '42501');
+    expect(await permissionRows(roleId)).toEqual([]);
+  });
+
+  it('denies a runtime role insert without a live Owner membership', async () => {
+    const byManager = await runtimeProbe(id(12), (tx) =>
+      tx`INSERT INTO app.staff_roles (organization_id, name, catalog_version)
+        VALUES (${atlas}, 'Manager made role', 1)`,
+    ).catch((error: unknown) => error);
+    expectDatabaseCode(byManager, '42501');
+
+    const byPlatformAdmin = await runtimeProbe(id(14), (tx) =>
+      tx`INSERT INTO app.staff_roles (organization_id, name, catalog_version)
+        VALUES (${atlas}, 'Platform made role', 1)`,
+    ).catch((error: unknown) => error);
+    expectDatabaseCode(byPlatformAdmin, '42501');
+
+    const inInactiveOrganization = await runtimeProbe(id(11), (tx) =>
+      tx`INSERT INTO app.staff_roles (organization_id, name, catalog_version)
+        VALUES (${suspendedOrg}, 'Inactive org role', 1)`,
+    ).catch((error: unknown) => error);
+    expectDatabaseCode(inInactiveOrganization, '42501');
+  });
+});
+
+describe('existing behaviour the role slice must not break (GYM-82)', () => {
+  it('still resolves a custom role permission for its own staff member', async () => {
+    const created = await api().post('/staff-roles', {
+      name: `Members only ${Date.now()}`,
+      permissions: ['members.read'],
+    }).expect(201);
+    const roleId = created.body.id as string;
+
+    await admin`INSERT INTO app.staff_memberships
+      (id, organization_id, auth_user_id, role, custom_role_id, revoked_at)
+      VALUES (${customStaffMembership}, ${atlas}, ${customStaffUser}, NULL, ${roleId}, NULL)`;
+    await admin`INSERT INTO app.site_assignments
+      (id, organization_id, staff_membership_id, site_id)
+      VALUES (${customStaffAssignment}, ${atlas}, ${customStaffMembership}, ${atlasOne})`;
+
+    // The stored grant is what the live evaluator resolves.
+    const members = await api('customStaff', atlas).get('/members').expect(200);
+    expect(
+      members.body.items.map((item: { id: string }) => item.id),
+    ).toContain(id(50));
+
+    // Removing the grant denies the next request with an unchanged token.
+    await admin`DELETE FROM app.staff_role_permissions
+      WHERE staff_role_id = ${roleId} AND permission_key = 'members.read'`;
+    await api('customStaff', atlas).get('/members').expect(403).expect(forbiddenBody);
+  });
+
+  it('still deactivates staff through the GYM-85 path', async () => {
+    const response = await api().post(`/staff/${id(33)}/deactivate`).expect(200);
+    expect(response.body.changed).toBe(true);
+    const audits = await admin`SELECT count(*)::int AS count FROM private.audit_events
+      WHERE resource_id = ${id(33)}`;
+    expect(audits[0]?.count).toBe(1);
+  });
+
+  it('keeps the protected Owner, the organizations and the staff rows intact', async () => {
+    const owner = await admin`SELECT revoked_at FROM app.staff_memberships WHERE id = ${id(32)}`;
+    expect(owner[0]?.revoked_at).toBeNull();
+    const organizations = await admin`SELECT id, status FROM app.organizations ORDER BY id`;
+    expect(organizations.map((row) => row.status)).toEqual([
+      'active',
+      'active',
+      'suspended',
+      'provisioning',
+    ]);
+    const memberships =
+      await admin`SELECT count(*)::int AS count FROM app.staff_memberships`;
+    expect(memberships[0]?.count).toBeGreaterThan(0);
+  });
+});

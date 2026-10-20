@@ -1,0 +1,305 @@
+import type { CustomerFailure, ResponseValidator } from "@/lib/api/customer-api";
+import type { MeContextOrganization } from "@/lib/api/me-context";
+
+/**
+ * Owner role-directory contracts (GYM-82).
+ *
+ * A role is a definition: a name, the catalogue version it was authored
+ * against and the permission keys stored on it. Nothing here assigns a role to
+ * a staff member; assigned-role editing is GYM-84's surface.
+ *
+ * `permissions` are the *stored* keys. They are not "effective" permissions:
+ * a stored key only grants access once its action is implemented by a route
+ * and activated for the deployment. The catalogue metadata carries those two
+ * states separately, so the UI can never present a stored key as a working
+ * permission.
+ */
+export interface StaffRoleDefinition {
+  id: string;
+  organizationId: string;
+  name: string;
+  catalogVersion: number;
+  /** Stored catalogue keys, sorted. */
+  permissions: string[];
+  createdAt: string;
+}
+
+export interface StaffRolePage {
+  items: StaffRoleDefinition[];
+  limit: number;
+  offset: number;
+  hasMore: boolean;
+}
+
+export interface StaffRolePermission {
+  key: string;
+  label: string;
+  group: string;
+  boundary: "site" | "organization";
+  grantable: boolean;
+  /** An implemented route binds this action today. */
+  implemented: boolean;
+  /** This deployment activates the action for custom roles. */
+  activated: boolean;
+}
+
+export interface StaffRolePermissionCatalog {
+  catalogVersion: number;
+  items: StaffRolePermission[];
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const text = (value: unknown): value is string => typeof value === "string";
+
+function validTimestamp(value: unknown): value is string {
+  return (
+    text(value) &&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(value) &&
+    Number.isFinite(Date.parse(value))
+  );
+}
+
+export const validateStaffRole: ResponseValidator<StaffRoleDefinition> = (value) => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Invalid staff role");
+  }
+  const record = value as Record<string, unknown>;
+  if (
+    !text(record.id) ||
+    !UUID.test(record.id) ||
+    !text(record.organizationId) ||
+    !UUID.test(record.organizationId) ||
+    !text(record.name) ||
+    record.name.trim().length === 0 ||
+    typeof record.catalogVersion !== "number" ||
+    !Number.isInteger(record.catalogVersion) ||
+    record.catalogVersion < 1 ||
+    !Array.isArray(record.permissions) ||
+    !record.permissions.every((key) => text(key) && key.trim().length > 0) ||
+    !validTimestamp(record.createdAt)
+  ) {
+    throw new Error("Invalid staff role");
+  }
+  return {
+    id: record.id,
+    organizationId: record.organizationId,
+    name: record.name,
+    catalogVersion: record.catalogVersion,
+    permissions: [...(record.permissions as string[])],
+    createdAt: record.createdAt,
+  } as StaffRoleDefinition;
+};
+
+export const validateStaffRolePage: ResponseValidator<StaffRolePage> = (value) => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Invalid staff role page");
+  }
+  const record = value as Record<string, unknown>;
+  if (
+    !Array.isArray(record.items) ||
+    typeof record.limit !== "number" ||
+    !Number.isInteger(record.limit) ||
+    typeof record.offset !== "number" ||
+    !Number.isInteger(record.offset) ||
+    typeof record.hasMore !== "boolean"
+  ) {
+    throw new Error("Invalid staff role page");
+  }
+  return {
+    items: record.items.map(validateStaffRole),
+    limit: record.limit,
+    offset: record.offset,
+    hasMore: record.hasMore,
+  };
+};
+
+export const validateStaffRolePermissionCatalog: ResponseValidator<StaffRolePermissionCatalog> = (
+  value,
+) => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Invalid permission catalogue");
+  }
+  const record = value as Record<string, unknown>;
+  if (
+    typeof record.catalogVersion !== "number" ||
+    !Number.isInteger(record.catalogVersion) ||
+    record.catalogVersion < 1 ||
+    !Array.isArray(record.items)
+  ) {
+    throw new Error("Invalid permission catalogue");
+  }
+  const items: StaffRolePermission[] = [];
+  for (const raw of record.items) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      throw new Error("Invalid permission catalogue");
+    }
+    const item = raw as Record<string, unknown>;
+    if (
+      !text(item.key) ||
+      item.key.trim().length === 0 ||
+      !text(item.label) ||
+      item.label.trim().length === 0 ||
+      !text(item.group) ||
+      item.group.trim().length === 0 ||
+      (item.boundary !== "site" && item.boundary !== "organization") ||
+      typeof item.grantable !== "boolean" ||
+      typeof item.implemented !== "boolean" ||
+      typeof item.activated !== "boolean"
+    ) {
+      throw new Error("Invalid permission catalogue");
+    }
+    items.push({
+      key: item.key,
+      label: item.label,
+      group: item.group,
+      boundary: item.boundary,
+      grantable: item.grantable,
+      implemented: item.implemented,
+      activated: item.activated,
+    });
+  }
+  return { catalogVersion: record.catalogVersion, items };
+};
+
+export function staffRoleResponseValidator(
+  organizationId: string,
+  expectedRoleId?: string,
+): ResponseValidator<StaffRoleDefinition> {
+  const expectedOrganizationId = organizationId.toLowerCase();
+  return (value) => {
+    const role = validateStaffRole(value);
+    if (
+      role.organizationId.toLowerCase() !== expectedOrganizationId ||
+      (expectedRoleId && role.id.toLowerCase() !== expectedRoleId.toLowerCase())
+    ) {
+      throw new Error("Wrong role identity or organization");
+    }
+    return role;
+  };
+}
+
+export function staffRolePageResponseValidator(
+  organizationId: string,
+  limit: number,
+  offset: number,
+): ResponseValidator<StaffRolePage> {
+  const expectedOrganizationId = organizationId.toLowerCase();
+  return (value) => {
+    const page = validateStaffRolePage(value);
+    if (
+      page.limit !== limit ||
+      page.offset !== offset ||
+      page.items.length > limit ||
+      page.items.some((role) => role.organizationId.toLowerCase() !== expectedOrganizationId)
+    ) {
+      throw new Error("Invalid staff role page scope or bounds");
+    }
+    return page;
+  };
+}
+
+/**
+ * Why a permission can or cannot be stored on a new role.
+ *
+ * These are four different facts, and collapsing them would be dishonest:
+ *  - `owner-only` — the catalogue never lets a custom role hold it;
+ *  - `unavailable` — no implemented route binds it yet, so storing it would
+ *    create a role that grants nothing;
+ *  - `not-activated` — an implemented route binds it, but this deployment has
+ *    not activated it for custom roles; the role may store it and it still
+ *    grants nothing;
+ *  - `active` — implemented and activated: the stored key grants access.
+ */
+export type PermissionAvailability =
+  | "owner-only"
+  | "unavailable"
+  | "not-activated"
+  | "active";
+
+export function permissionAvailability(
+  permission: StaffRolePermission,
+): PermissionAvailability {
+  if (!permission.grantable) return "owner-only";
+  if (!permission.implemented) return "unavailable";
+  return permission.activated ? "active" : "not-activated";
+}
+
+/** Only an implemented, grantable action may be stored on a new role. */
+export function isSelectablePermission(permission: StaffRolePermission): boolean {
+  return permission.grantable && permission.implemented;
+}
+
+export function permissionAvailabilityLabel(
+  availability: PermissionAvailability,
+): string {
+  switch (availability) {
+    case "owner-only":
+      return "Owner only — cannot be assigned to a custom role.";
+    case "unavailable":
+      return "Not available yet — no implemented operation uses this permission.";
+    case "not-activated":
+      return "Implemented but not activated. Storing it does not enable access yet.";
+    case "active":
+      return "Available and activated for custom staff.";
+  }
+}
+
+/** Group the catalogue for rendering, preserving the server's group order. */
+export function permissionGroupsOf(
+  catalog: StaffRolePermissionCatalog,
+): Array<{ group: string; permissions: StaffRolePermission[] }> {
+  const groups: Array<{ group: string; permissions: StaffRolePermission[] }> = [];
+  for (const permission of catalog.items) {
+    const existing = groups.find((entry) => entry.group === permission.group);
+    if (existing) existing.permissions.push(permission);
+    else groups.push({ group: permission.group, permissions: [permission] });
+  }
+  return groups;
+}
+
+/**
+ * The Owner-only creation affordance. Organization-wide role management does
+ * not need an assigned site, and an inactive organization is read-only.
+ */
+export function canCreateRole(organization: MeContextOrganization): boolean {
+  return organization.role === "owner" && organization.status === "active";
+}
+
+export function validUuid(value: string | undefined): value is string {
+  return value !== undefined && UUID.test(value);
+}
+
+export function roleFailureMessage(failure: CustomerFailure): string {
+  switch (failure) {
+    case "unauthenticated":
+      return "Your session has ended. Sign in again.";
+    case "forbidden":
+      return "Only the gym Owner can manage roles.";
+    case "validation":
+      return "Check the role name and permissions and try again.";
+    case "not-found":
+      return "This role is unavailable in the selected organization.";
+    case "organization-inactive":
+      return "This organization is read-only while it is inactive, so roles cannot change.";
+    case "conflict":
+      return "A role with this name already exists in this gym.";
+    case "uncertain-mutation":
+      return "We could not confirm whether the role was saved. Reload before trying again.";
+    case "contract-error":
+      return "The service returned an unexpected role response.";
+    case "unavailable":
+      return "Role management is temporarily unavailable. Try again shortly.";
+  }
+}
+
+export function roleListHref(organizationId: string, query = ""): string {
+  return `/dashboard/roles?organization=${encodeURIComponent(organizationId)}${query}`;
+}
+
+export function roleDetailHref(roleId: string, organizationId: string): string {
+  return `/dashboard/roles/${encodeURIComponent(roleId)}?organization=${encodeURIComponent(organizationId)}`;
+}
+
+export function roleCreateHref(organizationId: string): string {
+  return `/dashboard/roles/new?organization=${encodeURIComponent(organizationId)}`;
+}

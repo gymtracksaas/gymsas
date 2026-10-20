@@ -1,0 +1,199 @@
+import { Injectable } from '@nestjs/common';
+import { and, asc, eq, inArray } from 'drizzle-orm';
+import type { AuthenticatedUser } from '../auth/auth-user.js';
+import { isImplementedAction } from '../authorization/implemented-actions.js';
+import {
+  PERMISSION_CATALOG_VERSION,
+  permissionCatalog,
+} from '../authorization/permission-catalog.js';
+import { RbacRolloutState } from '../authorization/rbac-rollout.js';
+import {
+  DatabaseService,
+  type DatabaseTransaction,
+} from '../database/database.service.js';
+import {
+  staffRolePermissions,
+  staffRoles,
+} from '../database/schema/staff-roles.schema.js';
+import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
+import { withCustomerRead } from '../customer-domain/scope/customer-scope.js';
+import type {
+  StaffRoleDefinition,
+  StaffRolePage,
+  StaffRolePermission,
+  StaffRolePermissionCatalog,
+} from './staff-roles.contracts.js';
+import {
+  permissionGroupLabel,
+  permissionMetadataFor,
+  permissionMetadataKeys,
+} from './permission-metadata.js';
+import type { StaffRoleQuery } from './staff-roles.validation.js';
+
+type StaffRoleRow = typeof staffRoles.$inferSelect;
+
+function toStaffRole(
+  row: StaffRoleRow,
+  permissions: string[],
+): StaffRoleDefinition {
+  return {
+    id: row.id,
+    organizationId: row.organizationId,
+    name: row.name,
+    catalogVersion: row.catalogVersion,
+    permissions,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+/**
+ * Owner role directory reads (GYM-82).
+ *
+ * Role administration is an Owner-only surface. The routes declare the
+ * protected `staff` resource and no catalogue action, so the shared scope
+ * helper resolves the caller's live membership and denies every Manager,
+ * custom-role and Platform-Admin-only principal. No role grant can widen
+ * that boundary: `staff` allows no permission key at all.
+ *
+ * Reads never expose another organization's role: the query is scoped to the
+ * organization the live membership resolved, and the database's member SELECT
+ * policies stay in place so custom staff can still resolve their own
+ * permissions.
+ */
+@Injectable()
+export class StaffRolesReadService {
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
+  ) {}
+
+  async list(
+    user: AuthenticatedUser,
+    organizationId: string,
+    query: StaffRoleQuery,
+  ): Promise<StaffRolePage> {
+    return withCustomerRead(
+      this.database,
+      user,
+      { organizationHeader: organizationId, resource: 'staff' },
+      async (tx, scope) => {
+        const rows = await tx
+          .select()
+          .from(staffRoles)
+          .where(eq(staffRoles.organizationId, scope.organizationId))
+          // Stable order with an id tie-breaker: two roles created in the same
+          // transaction-timestamp tick still page deterministically.
+          .orderBy(asc(staffRoles.createdAt), asc(staffRoles.id))
+          .limit(query.limit + 1)
+          .offset(query.offset);
+        const hasMore = rows.length > query.limit;
+        const page = rows.slice(0, query.limit);
+        const stored = await this.loadPermissions(
+          tx,
+          page.map((row) => row.id),
+        );
+        return {
+          items: page.map((row) =>
+            toStaffRole(row, stored.get(row.id) ?? []),
+          ),
+          limit: query.limit,
+          offset: query.offset,
+          hasMore,
+        };
+      },
+    );
+  }
+
+  async get(
+    user: AuthenticatedUser,
+    organizationId: string,
+    roleId: string,
+  ): Promise<StaffRoleDefinition> {
+    return withCustomerRead(
+      this.database,
+      user,
+      { organizationHeader: organizationId, resource: 'staff' },
+      async (tx, scope) => {
+        const [row] = await tx
+          .select()
+          .from(staffRoles)
+          .where(
+            and(
+              eq(staffRoles.organizationId, scope.organizationId),
+              eq(staffRoles.id, roleId),
+            ),
+          );
+        // A role id from another organization is indistinguishable from an
+        // unknown id: the query is scoped to the resolved organization.
+        if (!row) throw new CustomerDomainError('NOT_FOUND');
+        const stored = await this.loadPermissions(tx, [row.id]);
+        return toStaffRole(row, stored.get(row.id) ?? []);
+      },
+    );
+  }
+
+  /**
+   * The permission catalogue as the role editor may see it.
+   *
+   * This is a static description of what a custom role may hold, not a
+   * capability list of the caller: `implemented` says an implemented route
+   * binds the action, `activated` says this deployment activates it for
+   * custom roles. A key that is implemented but not activated is a distinct,
+   * honest state: the role may store it, and it still grants nothing until
+   * the action is activated.
+   */
+  async permissionCatalogMetadata(
+    user: AuthenticatedUser,
+    organizationId: string,
+  ): Promise<StaffRolePermissionCatalog> {
+    return withCustomerRead(
+      this.database,
+      user,
+      { organizationHeader: organizationId, resource: 'staff' },
+      async () => {
+        const items: StaffRolePermission[] = permissionMetadataKeys.map(
+          (key) => {
+            const definition = permissionCatalog[key];
+            const presentation = permissionMetadataFor(key);
+            const implemented = isImplementedAction(key);
+            return {
+              key,
+              label: presentation.label,
+              group: permissionGroupLabel(presentation.group),
+              boundary: definition.boundary,
+              grantable: definition.grantable,
+              implemented,
+              // Only an implemented action can be activated: a rollout entry
+              // for an action no route binds must not be presented as
+              // available.
+              activated: implemented && this.rbacRollout.isActionEnabled(key),
+            };
+          },
+        );
+        return { catalogVersion: PERMISSION_CATALOG_VERSION, items };
+      },
+    );
+  }
+
+  private async loadPermissions(
+    tx: DatabaseTransaction,
+    roleIds: string[],
+  ): Promise<Map<string, string[]>> {
+    const stored = new Map<string, string[]>();
+    if (roleIds.length === 0) return stored;
+    const rows = await tx
+      .select({
+        staffRoleId: staffRolePermissions.staffRoleId,
+        permissionKey: staffRolePermissions.permissionKey,
+      })
+      .from(staffRolePermissions)
+      .where(inArray(staffRolePermissions.staffRoleId, roleIds));
+    for (const row of rows) {
+      const keys = stored.get(row.staffRoleId) ?? [];
+      keys.push(row.permissionKey);
+      stored.set(row.staffRoleId, keys);
+    }
+    for (const keys of stored.values()) keys.sort((a, b) => a.localeCompare(b));
+    return stored;
+  }
+}

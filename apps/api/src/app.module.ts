@@ -14,6 +14,7 @@ import { MembershipPlansModule } from './membership-plans/membership-plans.modul
 import { MembershipsModule } from './memberships/memberships.module.js';
 import { PaymentsModule } from './payments/payments.module.js';
 import { StaffModule } from './staff/staff.module.js';
+import { StaffRolesModule } from './staff-roles/staff-roles.module.js';
 import { DemoRequestsModule } from './demo-requests/demo-requests.module.js';
 import { AdminApplicationsModule } from './admin-applications/admin-applications.module.js';
 import { DemoRequestScopedExceptionFilter } from './demo-requests/demo-requests.global-filter.js';
@@ -31,6 +32,7 @@ import { DemoRequestScopedExceptionFilter } from './demo-requests/demo-requests.
     MembershipsModule,
     PaymentsModule,
     StaffModule,
+    StaffRolesModule,
     DemoRequestsModule,
     AdminApplicationsModule,
   ],
