@@ -67,14 +67,20 @@ export class OwnedResources {
   }
 }
 
-/** Attach cleanup failures to the original error without replacing it. */
-function attachCleanupFailures<T extends Error>(
+/**
+ * Attach cleanup failures to the original error without replacing it.
+ *
+ * Nested cleanup keeps both sets: an inner failure recorded on the error is
+ * preserved when an outer cleanup failure is attached afterwards.
+ */
+export function attachCleanupFailures<T extends Error>(
   error: T,
   failures: CleanupFailure[],
 ): T {
   if (failures.length > 0) {
+    const existing = (error as ErrorWithCleanupFailures).cleanupFailures ?? [];
     Object.defineProperty(error, 'cleanupFailures', {
-      value: failures,
+      value: [...existing, ...failures],
       enumerable: false,
       configurable: true,
       writable: true,
@@ -228,6 +234,11 @@ export type HarnessOptions = {
   withWeb?: boolean;
   /** Test seam invoked as each resource is acquired. */
   onStage?: (stage: HarnessStage, context: HarnessStageContext) => void;
+  /**
+   * Test seam replacing the cluster release, so a cleanup failure can be
+   * forced without disturbing PostgreSQL itself.
+   */
+  stopCluster?: (directory: string) => void;
 };
 
 /**
@@ -250,6 +261,7 @@ export async function startMemberAcceptanceHarness(
     const harness = await startLocalMemberHarness(activatedActions, {
       withWeb: options.withWeb ?? true,
       ...(options.onStage ? { onStage: options.onStage } : {}),
+      ...(options.stopCluster ? { stopCluster: options.stopCluster } : {}),
     });
     let stopped = false;
     return {
@@ -297,7 +309,7 @@ export async function startLocalMemberHarness(
 ): Promise<LocalHarness> {
   const owned = new OwnedResources();
   try {
-    const cluster = await startDisposableCluster(owned, options.onStage);
+    const cluster = await startDisposableCluster(owned, options);
     const adminDatabaseUrl = `postgresql://postgres@127.0.0.1:${cluster.port}/postgres`;
     const adminSql = (statement: string): void => {
       runSql(adminDatabaseUrl, statement);
@@ -362,7 +374,7 @@ type DisposableCluster = { directory: string; port: number };
  */
 async function startDisposableCluster(
   owned: OwnedResources,
-  onStage?: (stage: HarnessStage, context: HarnessStageContext) => void,
+  options: HarnessOptions = {},
 ): Promise<DisposableCluster> {
   for (const program of ['initdb', 'pg_ctl']) {
     if (!existsSync(join(PG_BIN, program))) {
@@ -372,7 +384,9 @@ async function startDisposableCluster(
     }
   }
   const directory = mkdtempSync(join(tmpdir(), 'gymtrack-gym90-'));
-  owned.own('disposable cluster', () => stopDisposableCluster(directory));
+  owned.own('disposable cluster', () =>
+    (options.stopCluster ?? stopDisposableCluster)(directory),
+  );
   const port = await freePort();
   execFileSync(join(PG_BIN, 'initdb'), [
     '-D',
@@ -395,41 +409,125 @@ async function startDisposableCluster(
     '-w',
     'start',
   ], { stdio: 'ignore' });
-  onStage?.('cluster-started', { clusterPort: port, clusterDirectory: directory });
+  options.onStage?.('cluster-started', { clusterPort: port, clusterDirectory: directory });
   return { directory, port };
 }
 
-/** Whether the cluster under this data directory is still running. */
-function clusterIsRunning(dataDirectory: string): boolean {
-  if (!existsSync(dataDirectory)) return false;
+/** How a `pg_ctl` invocation ended. */
+export type PgCtlOutcome =
+  | { kind: 'exited'; status: number }
+  | { kind: 'failed'; error: Error };
+
+/** Runs `pg_ctl` with the given arguments and reports how it ended. */
+export type PgCtlRunner = (args: readonly string[]) => PgCtlOutcome;
+
+/**
+ * The documented `pg_ctl` exit statuses.
+ *
+ * `status` exits 0 when the server is running, 3 when it is not running, and
+ * 4 when there is no usable data directory. Every other status is unexpected
+ * and is treated as an unknown state rather than as "stopped".
+ */
+const PG_CTL_RUNNING = 0;
+const PG_CTL_NOT_RUNNING = 3;
+const PG_CTL_NO_DATA_DIRECTORY = 4;
+
+/** Run `pg_ctl` and report how it ended, without throwing. */
+function runPgCtl(args: readonly string[]): PgCtlOutcome {
   try {
-    execFileSync(join(PG_BIN, 'pg_ctl'), ['-D', dataDirectory, 'status'], {
-      stdio: 'ignore',
-    });
-    return true;
-  } catch {
-    return false;
+    execFileSync(join(PG_BIN, 'pg_ctl'), args, { stdio: 'ignore' });
+    return { kind: 'exited', status: 0 };
+  } catch (error) {
+    const failure = error as {
+      status?: number | null;
+      signal?: NodeJS.Signals | null;
+      message?: string;
+    };
+    // A non-zero exit is a status; a missing binary, a permission problem or
+    // a killed process is not, and must not be read as "stopped".
+    if (typeof failure.status === 'number') {
+      return { kind: 'exited', status: failure.status };
+    }
+    return {
+      kind: 'failed',
+      error: new Error(failure.message ?? String(error)),
+    };
   }
+}
+
+/** The state of the cluster under a data directory. */
+export type ClusterState = 'running' | 'stopped' | 'unknown';
+
+export type ClusterInspection = {
+  state: ClusterState;
+  /** Why the state is unknown. */
+  cause?: string;
+};
+
+/**
+ * Inspect the cluster under a data directory.
+ *
+ * Only a documented status settles the state: an execution failure or an
+ * unexpected status leaves the state unknown, so nothing is removed on a
+ * guess.
+ */
+export function inspectCluster(
+  dataDirectory: string,
+  run: PgCtlRunner = runPgCtl,
+): ClusterInspection {
+  if (!existsSync(dataDirectory)) return { state: 'stopped' };
+  const outcome = run(['-D', dataDirectory, 'status']);
+  if (outcome.kind === 'failed') {
+    return { state: 'unknown', cause: outcome.error.message };
+  }
+  if (outcome.status === PG_CTL_RUNNING) return { state: 'running' };
+  if (
+    outcome.status === PG_CTL_NOT_RUNNING ||
+    outcome.status === PG_CTL_NO_DATA_DIRECTORY
+  ) {
+    return { state: 'stopped' };
+  }
+  return {
+    state: 'unknown',
+    cause: `pg_ctl status exited with ${outcome.status}`,
+  };
 }
 
 /**
  * Stop the cluster and release its directory.
  *
  * The shutdown must be confirmed before the directory is removed: a cluster
- * that could not be stopped keeps its directory, and the failure is reported
- * rather than swallowed.
+ * that could not be inspected or stopped keeps its directory, and the failure
+ * is reported rather than swallowed. The caller keeps releasing the other
+ * resources.
  */
-function stopDisposableCluster(directory: string): void {
+export function stopDisposableCluster(
+  directory: string,
+  run: PgCtlRunner = runPgCtl,
+): void {
   const dataDirectory = join(directory, 'data');
-  if (clusterIsRunning(dataDirectory)) {
-    execFileSync(
-      join(PG_BIN, 'pg_ctl'),
-      ['-D', dataDirectory, '-m', 'immediate', '-w', 'stop'],
-      { stdio: 'pipe', timeout: 30_000 },
+  const before = inspectCluster(dataDirectory, run);
+  if (before.state === 'unknown') {
+    throw new Error(
+      `The disposable cluster at ${directory} could not be inspected (${before.cause}); its directory was kept.`,
     );
-    if (clusterIsRunning(dataDirectory)) {
+  }
+  if (before.state === 'running') {
+    const outcome = run(['-D', dataDirectory, '-m', 'immediate', '-w', 'stop']);
+    if (outcome.kind === 'failed') {
       throw new Error(
-        `The disposable cluster at ${directory} did not confirm its shutdown; its directory was kept.`,
+        `The disposable cluster at ${directory} could not be stopped (${outcome.error.message}); its directory was kept.`,
+      );
+    }
+    if (outcome.status !== 0 && outcome.status !== PG_CTL_NOT_RUNNING) {
+      throw new Error(
+        `The disposable cluster at ${directory} did not confirm its shutdown (pg_ctl stop exited with ${outcome.status}); its directory was kept.`,
+      );
+    }
+    const after = inspectCluster(dataDirectory, run);
+    if (after.state !== 'stopped') {
+      throw new Error(
+        `The disposable cluster at ${directory} did not confirm its shutdown (${after.cause ?? 'it is still running'}); its directory was kept.`,
       );
     }
   }
@@ -549,12 +647,29 @@ function runSql(adminDatabaseUrl: string, statement: string): void {
   ], { stdio: 'pipe' });
 }
 
-/** A child process this harness owns, with its exit observed. */
-type OwnedChild = {
+/**
+ * The parts of a child process this harness needs in order to stop it.
+ *
+ * It is deliberately narrow: the label identifies the child in a failure, and
+ * the accessors stay live so a real process is never reported as stopped
+ * before it actually exited.
+ */
+export type StoppableChild = {
+  /** Identifies the child in a cleanup failure. */
   label: string;
-  child: ChildProcess;
-  /** Resolves once the child has exited or failed to spawn. */
+  /** The owned process id, or undefined when the process never started. */
+  pid: number | undefined;
+  /** Whether the child is still running right now. */
+  isRunning: () => boolean;
+  /** Signal exactly this child. */
+  kill: (signal: NodeJS.Signals) => boolean;
+  /** Resolves once the child has exited. */
   exited: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
+};
+
+/** A child process this harness owns, with its exit observed. */
+type OwnedChild = StoppableChild & {
+  child: ChildProcess;
   /** The spawn error, when the process could not be started at all. */
   spawnError: Error | undefined;
 };
@@ -564,7 +679,7 @@ const delay = (ms: number): Promise<void> =>
 
 /** Resolve true when the child exits within the window, false on timeout. */
 async function raceExit(
-  owned: OwnedChild,
+  owned: StoppableChild,
   timeoutMs: number,
 ): Promise<boolean> {
   return Promise.race([
@@ -597,7 +712,17 @@ function startLocalServer(
       resolveExit = resolve;
     },
   );
-  const owned: OwnedChild = { label, child, exited, spawnError: undefined };
+  const owned: OwnedChild = {
+    label,
+    child,
+    get pid() {
+      return child.pid;
+    },
+    isRunning: () => child.exitCode === null && child.signalCode === null,
+    kill: (signal) => child.kill(signal),
+    exited,
+    spawnError: undefined,
+  };
   let settled = false;
   const settle = (code: number | null, signal: NodeJS.Signals | null): void => {
     if (settled) return;
@@ -620,13 +745,28 @@ function startLocalServer(
  * SIGTERM first; SIGKILL only for this exact child if it does not exit in
  * time. No process is ever matched by name or by port.
  */
-async function stopOwnedChild(owned: OwnedChild, timeoutMs = 5_000): Promise<void> {
-  if (owned.child.pid === undefined) return;
-  if (owned.child.exitCode !== null || owned.child.signalCode !== null) return;
-  owned.child.kill('SIGTERM');
+/**
+ * Stop one owned child and confirm that it is gone.
+ *
+ * SIGTERM first; SIGKILL only for this exact child if it does not exit in
+ * time. No process is ever matched by name or by port. When the exit still
+ * cannot be confirmed, the failure is reported so the caller can keep
+ * releasing the other resources and surface the problem.
+ */
+export async function stopOwnedChild(
+  owned: StoppableChild,
+  options: { timeoutMs?: number } = {},
+): Promise<void> {
+  const timeoutMs = options.timeoutMs ?? 5_000;
+  if (owned.pid === undefined) return;
+  if (!owned.isRunning()) return;
+  owned.kill('SIGTERM');
   if (await raceExit(owned, timeoutMs)) return;
-  owned.child.kill('SIGKILL');
-  await raceExit(owned, timeoutMs);
+  owned.kill('SIGKILL');
+  if (await raceExit(owned, timeoutMs)) return;
+  throw new Error(
+    `The ${owned.label} (pid ${owned.pid}) did not exit after SIGTERM and SIGKILL; it was left for the operating system to reap.`,
+  );
 }
 
 function startApiProcess(

@@ -12,15 +12,23 @@
  */
 import { expect, test } from "@playwright/test";
 import { createConnection, createServer, type Server, type Socket } from "node:net";
-import { readdirSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import {
   LOCAL_API_PORT,
   OwnedResources,
+  attachCleanupFailures,
+  inspectCluster,
   startMemberAcceptanceHarness,
+  stopDisposableCluster,
+  stopOwnedChild,
   type CleanupFailure,
   type HarnessStage,
+  type PgCtlOutcome,
+  type PgCtlRunner,
+  type StoppableChild,
 } from "./local-harness.ts";
 import { LOCAL_AUTH_PORT } from "./local-auth-server.ts";
 
@@ -50,14 +58,56 @@ async function portAccepts(port: number): Promise<boolean> {
 }
 
 /** Bind a loopback port, failing loudly instead of hanging. */
-async function listenOn(
-  server: Server,
-  port: number,
-): Promise<void> {
+async function listenOn(server: Server, port: number): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     server.listen({ port, host: '127.0.0.1', reuseAddr: true }, resolve);
   });
+}
+
+/**
+ * A child this harness owns, with a controllable exit.
+ *
+ * `exitsOn` lists the signals after which the child is considered gone, which
+ * makes the graceful, escalated and unresponsive cases deterministic.
+ */
+function fakeChild(
+  label: string,
+  exitsOn: readonly NodeJS.Signals[],
+): StoppableChild & { signals: NodeJS.Signals[] } {
+  const signals: NodeJS.Signals[] = [];
+  let running = true;
+  let resolveExit!: (value: { code: number | null; signal: NodeJS.Signals | null }) => void;
+  const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
+    (resolve) => {
+      resolveExit = resolve;
+    },
+  );
+  return {
+    label,
+    pid: 4242,
+    isRunning: () => running,
+    kill: (signal) => {
+      signals.push(signal);
+      if (exitsOn.includes(signal)) {
+        running = false;
+        resolveExit({ code: null, signal });
+      }
+      return true;
+    },
+    exited,
+    signals,
+  };
+}
+
+/** A `pg_ctl` runner that reports the given outcomes in order. */
+function fakePgCtl(outcomes: readonly PgCtlOutcome[]): PgCtlRunner {
+  let index = 0;
+  return () => {
+    const outcome = outcomes[Math.min(index, outcomes.length - 1)];
+    index += 1;
+    return outcome;
+  };
 }
 
 test.describe("GYM-90 harness lifecycle", () => {
@@ -194,23 +244,199 @@ test.describe("GYM-90 harness lifecycle", () => {
     }
   });
 
-  test("cleanup failures are attached to the startup error rather than replacing it", async () => {
-    const forced = new Error('forced failure with a cleanup problem');
+  test("a startup failure keeps the original error and reports the cleanup failure", async () => {
+    const before = clusterDirectories();
+    const forced = new Error('forced startup failure');
+    const cleanupFailure = new Error('cluster release failed');
+    let clusterDirectory: string | undefined;
+
     const error = await startMemberAcceptanceHarness(['members.read'], {
-      onStage: (stage: HarnessStage) => {
-        if (stage === 'cluster-started') throw forced;
+      // Force the owned cluster release to fail, without touching PostgreSQL.
+      stopCluster: (directory) => {
+        clusterDirectory = directory;
+        throw cleanupFailure;
+      },
+      onStage: (stage, context) => {
+        if (stage === 'before-migrations') {
+          clusterDirectory = context.clusterDirectory;
+          throw forced;
+        }
       },
     }).then(
       () => undefined,
       (thrown: unknown) => thrown,
     );
 
+    // The startup error remains the thrown error.
     expect(error).toBe(forced);
-    // The original error keeps its own message and type.
-    expect((error as Error).message).toBe('forced failure with a cleanup problem');
-    const failures = (error as { cleanupFailures?: CleanupFailure[] }).cleanupFailures;
-    // Nothing failed to clean up here, so the property is absent rather than
-    // empty and misleading.
-    expect(failures ?? []).toEqual([]);
+    expect((error as Error).message).toBe('forced startup failure');
+    // The cleanup failure is reported against its own label, without replacing
+    // the original cause.
+    const failures = (error as { cleanupFailures?: CleanupFailure[] }).cleanupFailures ?? [];
+    expect(failures).toHaveLength(1);
+    expect(failures[0]?.label).toBe('disposable cluster');
+    expect(failures[0]?.error).toBe(cleanupFailure);
+    // The other cleanup steps were still attempted: Auth was released even
+    // though the cluster release failed.
+    expect(await portAccepts(LOCAL_AUTH_PORT)).toBe(false);
+    // The directory of the cluster that could not be released is kept.
+    expect(clusterDirectory).toBeDefined();
+    expect(existsSync(clusterDirectory!)).toBe(true);
+    // The leaked directory is this harness's own; remove it so the run is clean.
+    rmSync(clusterDirectory!, { recursive: true, force: true });
+    expect(clusterDirectories()).toEqual(before);
+  });
+
+  test("nested cleanup failures are preserved, not replaced", async () => {
+    // The inner harness records its own cleanup failure on the startup error;
+    // the outer cleanup then fails as well. Both must survive.
+    const owned = new OwnedResources();
+    const inner = new Error('inner startup failure');
+    const innerCleanup = new Error('inner cleanup failed');
+    const outerCleanup = new Error('outer cleanup failed');
+
+    // Reproduce the attachment the harness performs, then attach an outer
+    // failure to the same error.
+    const failures = await owned.clean();
+    expect(failures).toEqual([]);
+    const withInner = Object.defineProperty(inner, 'cleanupFailures', {
+      value: [{ label: 'disposable cluster', error: innerCleanup }],
+      enumerable: false,
+      configurable: true,
+      writable: true,
+    });
+    const merged = attachCleanupFailures(withInner as Error, [
+      { label: 'auth server', error: outerCleanup },
+    ]);
+    const recorded = (merged as { cleanupFailures?: CleanupFailure[] }).cleanupFailures ?? [];
+    expect(recorded).toHaveLength(2);
+    expect(recorded[0]?.error).toBe(innerCleanup);
+    expect(recorded[1]?.label).toBe('auth server');
+    expect(recorded[1]?.error).toBe(outerCleanup);
   });
 });
+
+test.describe("GYM-90 owned child shutdown", () => {
+  test("a child that exits on SIGTERM is stopped without escalation", async () => {
+    const child = fakeChild('API process', ['SIGTERM']);
+    await stopOwnedChild(child, { timeoutMs: 500 });
+    expect(child.signals).toEqual(['SIGTERM']);
+  });
+
+  test('a child that ignores SIGTERM is escalated to SIGKILL, and the escalation is confirmed', async () => {
+    const child = fakeChild('API process', ['SIGKILL']);
+    await stopOwnedChild(child, { timeoutMs: 500 });
+    expect(child.signals).toEqual(['SIGTERM', 'SIGKILL']);
+  });
+
+  test("a child that survives both signals is reported as a cleanup failure", async () => {
+    const child = fakeChild('API process', []);
+    const failure = await stopOwnedChild(child, { timeoutMs: 50 }).then(
+      () => undefined,
+      (thrown: unknown) => thrown,
+    );
+    expect(failure).toBeInstanceOf(Error);
+    // The failure identifies the owned child.
+    expect((failure as Error).message).toContain('API process');
+    expect((failure as Error).message).toContain('4242');
+    expect(child.signals).toEqual(['SIGTERM', 'SIGKILL']);
+  });
+
+  test("a child that never started is not signalled", async () => {
+    const child = fakeChild('API process', []);
+    const withoutPid: StoppableChild = { ...child, pid: undefined };
+    await stopOwnedChild(withoutPid, { timeoutMs: 50 });
+    expect(child.signals).toEqual([]);
+  });
+});
+
+test.describe("GYM-90 disposable cluster state", () => {
+  test("an inspection failure preserves the directory and reports the cause", () => {
+    const directory = mkdtempSync(join(tmpdir(), 'gymtrack-gym90-state-'));
+    mkdirSafe(join(directory, 'data'));
+    try {
+      const failure = (() => {
+        try {
+          stopDisposableCluster(
+            directory,
+            fakePgCtl([{ kind: 'failed', error: new Error('pg_ctl missing') }]),
+          );
+          return undefined;
+        } catch (thrown) {
+          return thrown;
+        }
+      })();
+      expect(failure).toBeInstanceOf(Error);
+      // The directory is kept, and the path and cause are reported.
+      expect((failure as Error).message).toContain(directory);
+      expect((failure as Error).message).toContain('pg_ctl missing');
+      expect(existsSync(directory)).toBe(true);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("an unexpected pg_ctl status is treated as unknown, not as stopped", () => {
+    const directory = mkdtempSync(join(tmpdir(), 'gymtrack-gym90-state-'));
+    mkdirSafe(join(directory, 'data'));
+    try {
+      expect(
+        inspectCluster(join(directory, 'data'), fakePgCtl([{ kind: 'exited', status: 9 }])),
+      ).toEqual({ state: 'unknown', cause: 'pg_ctl status exited with 9' });
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("a confirmed shutdown permits the directory to be removed", () => {
+    const directory = mkdtempSync(join(tmpdir(), 'gymtrack-gym90-state-'));
+    const dataDirectory = join(directory, 'data');
+    mkdirSafe(dataDirectory);
+    try {
+      // status -> running, stop -> ok, status -> not running.
+      stopDisposableCluster(
+        directory,
+        fakePgCtl([
+          { kind: 'exited', status: 0 },
+          { kind: 'exited', status: 0 },
+          { kind: 'exited', status: 3 },
+        ]),
+      );
+      expect(existsSync(directory)).toBe(false);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("a failed shutdown preserves the directory and reports it", () => {
+    const directory = mkdtempSync(join(tmpdir(), 'gymtrack-gym90-state-'));
+    const dataDirectory = join(directory, 'data');
+    mkdirSafe(dataDirectory);
+    try {
+      const failure = (() => {
+        try {
+          stopDisposableCluster(
+            directory,
+            fakePgCtl([
+              { kind: 'exited', status: 0 },
+              { kind: 'exited', status: 1 },
+            ]),
+          );
+          return undefined;
+        } catch (thrown) {
+          return thrown;
+        }
+      })();
+      expect(failure).toBeInstanceOf(Error);
+      expect((failure as Error).message).toContain(directory);
+      expect(existsSync(directory)).toBe(true);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+});
+
+/** Create a directory for the fixture, ignoring an existing one. */
+function mkdirSafe(path: string): void {
+  mkdirSync(path, { recursive: true });
+}
