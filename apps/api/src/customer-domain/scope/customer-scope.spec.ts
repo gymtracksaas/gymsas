@@ -8,6 +8,7 @@ import { customers } from '../../database/schema/index.js';
 import type { PermissionKey } from '../../authorization/permission-catalog.js';
 import { RbacRolloutState } from '../../authorization/rbac-rollout.js';
 import {
+  assertCustomerCoGrant,
   assertCustomerPermission,
   customerPredicate,
   withCustomerRead,
@@ -504,5 +505,124 @@ describe('custom-role action authorization (the GYM-81 decision surface)', () =>
       await withCustomerWrite(legacy.database, user, operation, legacyWork);
       expect(legacyWork).toHaveBeenCalledTimes(1);
     }
+  });
+
+  it('requires a cross-resource co-grant for a route that reads another resource', async () => {
+    // A Membership write reads the Member and the Plan it references. Those
+    // keys belong to their own resources, so they are declared as cross-resource
+    // co-grants instead of loosening the resource check.
+    const membershipActions = new RbacRolloutState([
+      'memberships.read',
+      'memberships.create',
+      'members.read',
+      'plans.read',
+    ]);
+    const operation = {
+      organizationHeader: org,
+      resource: 'memberships' as const,
+      permission: 'memberships.create' as const,
+      alsoRequire: 'memberships.read' as const,
+      alsoRequireAcross: [
+        { resource: 'members' as const, permission: 'members.read' as const },
+        { resource: 'membership-plans' as const, permission: 'plans.read' as const },
+      ],
+      siteId: org,
+      rbacRollout: membershipActions,
+    };
+    const grantRows = (keys: string[]) => [
+      [{ id: 'm-custom', role: null, customRoleId: 'role-1' }],
+      [{ status: 'active' }],
+      keys.map((key) => ({ key })),
+      [{ siteId: org }],
+    ];
+    // Every grant present: the write proceeds.
+    const granted = harness(
+      grantRows([
+        'memberships.create',
+        'memberships.read',
+        'members.read',
+        'plans.read',
+      ]),
+    );
+    const work = vi.fn();
+    await withCustomerWrite(granted.database, user, operation, work);
+    expect(work).toHaveBeenCalledTimes(1);
+
+    // A missing members.read co-grant denies before any write work.
+    const withoutMembers = harness(
+      grantRows(['memberships.create', 'memberships.read', 'plans.read']),
+    );
+    const deniedMembers = vi.fn();
+    await expect(
+      withCustomerWrite(withoutMembers.database, user, operation, deniedMembers),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(deniedMembers).not.toHaveBeenCalled();
+
+    // A missing plans.read co-grant denies as well.
+    const withoutPlans = harness(
+      grantRows(['memberships.create', 'memberships.read', 'members.read']),
+    );
+    const deniedPlans = vi.fn();
+    await expect(
+      withCustomerWrite(withoutPlans.database, user, operation, deniedPlans),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(deniedPlans).not.toHaveBeenCalled();
+
+    // A co-grant whose action is not activated in this deployment denies:
+    // the co-grant follows the same rollout gate as the route's own action.
+    const readOnlyDeployment = harness(
+      grantRows([
+        'memberships.create',
+        'memberships.read',
+        'members.read',
+        'plans.read',
+      ]),
+    );
+    await expect(
+      withCustomerWrite(readOnlyDeployment.database, user, {
+        ...operation,
+        rbacRollout: new RbacRolloutState(['memberships.read', 'memberships.create']),
+      }, vi.fn()),
+    ).rejects.toMatchObject({ status: 403 });
+
+    // Legacy Owner/Manager staff are unaffected by the cross-resource
+    // co-grants: the legacy branch ignores catalogue keys.
+    for (const role of ['owner', 'manager'] as const) {
+      const legacy = harness([
+        [{ id: 'm-legacy', role, customRoleId: null }],
+        [{ status: 'active' }],
+        ...(role === 'owner' ? [] : [[{ siteId: org }]]),
+      ]);
+      const legacyWork = vi.fn();
+      await withCustomerWrite(legacy.database, user, operation, legacyWork);
+      expect(legacyWork).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('asserts a conditional cross-resource co-grant inside the route', () => {
+    const plansReadEnabled = new RbacRolloutState(['plans.read']);
+    const coGrant = {
+      resource: 'membership-plans' as const,
+      permission: 'plans.read' as const,
+    };
+    // Granted and activated: the dependent read is allowed.
+    expect(() =>
+      assertCustomerCoGrant(customMember(['plans.read']), coGrant, plansReadEnabled),
+    ).not.toThrow();
+    // The grant is missing: the dependent read is denied.
+    expect(() =>
+      assertCustomerCoGrant(customMember([]), coGrant, plansReadEnabled),
+    ).toThrow();
+    // The grant is stored but the action is not activated: still denied.
+    expect(() =>
+      assertCustomerCoGrant(customMember(['plans.read']), coGrant, RbacRolloutState.disabled()),
+    ).toThrow();
+    // Legacy staff are not affected by a co-grant at all.
+    expect(() =>
+      assertCustomerCoGrant(owner, coGrant, plansReadEnabled),
+    ).not.toThrow();
+    expect(() =>
+      assertCustomerCoGrant(manager, coGrant, plansReadEnabled),
+    ).not.toThrow();
   });
 });
