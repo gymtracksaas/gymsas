@@ -245,6 +245,66 @@ function assertCustomRolePermission(
     throw new CustomerDomainError('FORBIDDEN');
 }
 
+/**
+ * A co-grant on another resource.
+ *
+ * `alsoRequire` on a `CustomerOperation` is a same-resource co-grant: its key
+ * is checked against the operation's own resource. A co-grant that belongs to a
+ * different resource (a Membership write that must read a Member or a Plan)
+ * cannot be expressed that way, and loosening the resource check would let a
+ * route claim a permission it does not own. A co-grant therefore names the
+ * resource that owns its permission.
+ */
+export type CustomerPermissionCoGrant = {
+  /** The resource whose catalogue namespace owns `permission`. */
+  resource: CustomerResource;
+  /** The exact catalogue action required on that resource. */
+  permission: PermissionKey;
+};
+
+/**
+ * Assert one cross-resource co-grant against the live scope.
+ *
+ * The co-grant is resolved as a READ on its own resource: it authorizes
+ * reading that resource's rows for this operation, never writing them. Legacy
+ * Owner/Manager staff are unaffected — the legacy branch of
+ * `assertCustomerPermission` ignores catalogue keys — so a route can call this
+ * unconditionally without changing legacy behaviour.
+ *
+ * A route uses this when the co-grant is conditional (it depends on the
+ * request payload, e.g. a Membership update that only reads a Plan when the
+ * plan changes). Unconditional co-grants belong on the operation as
+ * `alsoRequireAcross` and are asserted by the wrappers.
+ */
+export function assertCustomerCoGrant(
+  scope: CustomerScope,
+  coGrant: CustomerPermissionCoGrant,
+  rollout: RbacRolloutState = RbacRolloutState.disabled(),
+): void {
+  assertCustomerPermission(
+    scope,
+    { resource: coGrant.resource, permission: coGrant.permission },
+    false,
+    rollout,
+  );
+}
+
+/**
+ * Assert every cross-resource co-grant an operation declares.
+ *
+ * Same live scope, same transaction, read semantics: a co-grant never implies
+ * a write on the other resource.
+ */
+function assertCrossResourceCoGrants(
+  scope: CustomerScope,
+  operation: CustomerOperation,
+  rollout: RbacRolloutState,
+): void {
+  for (const coGrant of operation.alsoRequireAcross ?? []) {
+    assertCustomerCoGrant(scope, coGrant, rollout);
+  }
+}
+
 export function customerPredicate(
   scope: CustomerScope,
   columns: { organizationId: PgColumn; siteId?: PgColumn },
@@ -260,6 +320,16 @@ export function customerPredicate(
   )!;
 }
 
+/**
+ * A co-grant on another resource.
+ *
+ * `alsoRequire` on a `CustomerOperation` is a same-resource co-grant: its key
+ * is checked against the operation's own resource. A co-grant that belongs to a
+ * different resource (a Membership write that must read a Member or a Plan)
+ * cannot be expressed that way, and loosening the resource check would let a
+ * route claim a permission it does not own. A co-grant therefore names the
+ * resource that owns its permission.
+ */
 export type CustomerOperation = {
   organizationHeader: unknown;
   resource: CustomerResource;
@@ -278,6 +348,23 @@ export type CustomerOperation = {
    * are unaffected: the legacy branch below ignores catalogue keys.
    */
   alsoRequire?: PermissionKey;
+  /**
+   * Cross-resource co-grants: additional catalogue actions required alongside
+   * `permission`, each bound to the resource that owns it.
+   *
+   * A route needs this when it reads another resource's rows to do its own
+   * work — a Membership write reads the Member and the Plan it references.
+   * The co-grant is resolved in the same transaction, against the same live
+   * scope, and as a READ: it grants no write on the other resource and never
+   * implies one. Missing either grant denies with FORBIDDEN before any write.
+   * Legacy Owner/Manager staff are unaffected: the legacy branch ignores
+   * catalogue keys.
+   *
+   * Unlike the same-resource `alsoRequire`, which is a write-echo co-grant, a
+   * cross-resource co-grant applies to reads and writes alike: it always
+   * authorizes reading the other resource's rows for this operation.
+   */
+  alsoRequireAcross?: readonly CustomerPermissionCoGrant[];
   /**
    * Custom-role rollout gate. Omitting it is the disabled state, so a route
    * that does not opt in denies every custom principal.
@@ -330,6 +417,9 @@ export async function withCustomerRead<T>(
       false,
       rollout,
     );
+    // Cross-resource co-grants (GYM-92): this route reads another resource's
+    // rows, so the caller must hold that resource's own read action.
+    assertCrossResourceCoGrants(scope, operation, rollout);
     return work(tx, scope);
   });
 }
@@ -370,6 +460,10 @@ export async function withCustomerWrite<T>(
         rollout,
       );
     }
+    // Cross-resource co-grants (GYM-92): a Membership write reads the Member
+    // and the Plan it references, so those reads need their own grants on
+    // their own resources. Denied before any write work runs.
+    assertCrossResourceCoGrants(scope, operation, rollout);
     return work(tx, scope);
   });
 }

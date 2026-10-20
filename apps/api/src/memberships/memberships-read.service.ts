@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { and, desc, eq, type SQL } from 'drizzle-orm';
 
 import type { AuthenticatedUser } from '../auth/auth-user.js';
+import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import type { MembershipQuery } from '../customer-domain/contracts/requests.js';
 import {
   type MembershipWithRelations,
@@ -9,6 +10,7 @@ import {
 } from '../customer-domain/contracts/resources.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import {
+  assertCustomerCoGrant,
   customerPredicate,
   withCustomerRead,
 } from '../customer-domain/scope/customer-scope.js';
@@ -22,9 +24,30 @@ import {
 import type { MembershipRead, MembershipListRead } from '../customer-domain/contracts/membership-validity.js';
 import { membershipValiditySelection, toMembershipRead } from './membership-validity.js';
 
+/**
+ * `memberships.read` is the GYM-92 binding for the Membership read routes.
+ *
+ * Both reads are site-scoped: a custom role sees the memberships of the sites
+ * it is assigned to, exactly like a legacy Manager, and nothing else. The
+ * rollout state is injected; its default (used by direct construction) is the
+ * disabled state, so a custom role is denied unless a deployment has
+ * explicitly activated `memberships.read`.
+ *
+ * Cross-domain reads keep their own permissions:
+ *  - the optional `memberId` filter resolves a Member row to prove the filter
+ *    is in scope, so it needs the `members.read` grant. Without it the read
+ *    would answer NOT_FOUND for a member the caller may not read, which is a
+ *    misleading denial rather than a truthful one;
+ *  - `include=relations` projects optional Member and Plan summaries. Those
+ *    are nullable by contract, so an unavailable relation is reported as a null
+ *    summary instead of a denial, and no permission is implied by them.
+ */
 @Injectable()
 export class MembershipsReadService {
-  constructor(private readonly database: DatabaseService) {}
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
+  ) {}
 
   async list(
     user: AuthenticatedUser,
@@ -38,10 +61,21 @@ export class MembershipsReadService {
       {
         organizationHeader: organizationId,
         resource: 'memberships',
-        siteId: query.siteId,
+        permission: 'memberships.read',
+        rbacRollout: this.rbacRollout,
+        ...(query.siteId === undefined ? {} : { siteId: query.siteId }),
       },
       async (tx, scope) => {
         if (query.memberId !== undefined) {
+          // The filter names a Member, so the caller must be allowed to read
+          // Members: without the grant the scoped lookup below would answer
+          // NOT_FOUND for a member that exists.
+          assertCustomerCoGrant(
+            scope,
+            { resource: 'members', permission: 'members.read' },
+            this.rbacRollout,
+          );
+
           const [member] = await tx
             .select({
               id: customers.id,
@@ -159,6 +193,8 @@ export class MembershipsReadService {
       {
         organizationHeader: organizationId,
         resource: 'memberships',
+        permission: 'memberships.read',
+        rbacRollout: this.rbacRollout,
       },
       async (tx, scope) => {
         const [row] = await tx
