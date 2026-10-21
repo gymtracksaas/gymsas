@@ -15,7 +15,7 @@ proposed as done here.
 | Baseline reviewed | `develop` @ `5904c7cb198754cda93fd2efbc9ef7f4a217e524` (MR !94 merged GYM-77/90/91) |
 | Branch | `docs/87-signup_invitation_cutover_plan` |
 | Worktree | `/home/ubuntu/gymsas-gym87` (created from freshly fetched `origin/develop`) |
-| Scoped commit | `a86aa5dccfe6989086c90861d4d4ded2b4a0269e` — one file, `docs/implementation/gym-87-signup_invitation_cutover_plan.md`. Independent review findings are folded into the follow-up commit on the same branch. |
+| Scoped commit | The documentation commits on `docs/87-signup_invitation_cutover_plan` — one file, `docs/implementation/gym-87-signup_invitation_cutover_plan.md`, in three revisions (plan, then two review-fix revisions). The reviewed SHAs are `a86aa5d` (round 1), `55eec60` (round 2) and the branch tip; **the exact final SHA is recorded in the handoff**, not here, because naming it in the file it is in would make it stale |
 | Phase | Source inventory, cutover design, decision packets, regression planning. **No application or migration changes.** |
 | Companion records | [Sprint 2 onboarding lifecycle](../architecture/sprint2-organization-onboarding-lifecycle.md) (D1–D11), [GYM-73 temporary-password contract](../security/gym-73-temporary-password-onboarding.md) (D1–D14) |
 
@@ -67,12 +67,12 @@ decision (GYM-72 D9/D11, GYM-73, GYM-78). Every `RETIRE` is **gated** — see
 **every path that participates in acquisition, identity, invitation,
 provisioning, lifecycle and access decisions** — the surface GYM-87 can
 change. The app has **35 web routes** (30 pages + 5 route handlers) and
-**44 API route handlers**; §2.1 maps 18 web routes plus 16 acquisition
-*links*, and §2.2 maps 27 API routes. The remaining **17 web routes** and
-**17 API routes** are named and bounded in the scope notes below, so no
-route is left silently unreviewed. The W-rows are **paths**, a mix of routes
-and the links that reach them; the disposition matrix counts paths, not
-routes.
+**44 API route handlers**; §2.1 maps 18 web routes, 15 acquisition *links*
+and 1 disabled control (W33), and §2.2 maps 27 API routes. The remaining
+**17 web routes** and **17 API routes** are named and bounded in the scope
+notes below, so no route is left silently unreviewed. The W-rows are
+**paths**, a mix of routes, links and one control; the disposition matrix
+counts paths, not routes.
 
 ### 2.1 Web entry points (34 paths)
 
@@ -80,16 +80,27 @@ routes.
 > path in the web app: the marketing and demo links, `/signup`, `/login`,
 > `/invite` and its POST relays, the auth callback, logout, `/start` and the
 > workspace decisions, and the Admin review, organization and invitation
-> surfaces. The **17 web routes not listed here** are the customer-workspace
-> screens and their two sibling pages — `admin/organizations` (the Admin
-> directory whose API twin **A6** *is* inventoried), `book-demo` (the page
-> whose submission relay **W10** *is* inventoried), the home page
-> (`apps/web/src/app/page.tsx`, whose links are W1–W9), and the 12 `dashboard/members`,
-> `dashboard/memberships`, `dashboard/plans` and `dashboard/staff` screens.
-> They are authenticated business surfaces behind `getMeContext()`; they
-> confer no acquisition entitlement. `dashboard/staff` is the web surface of
-> **A25** (staff deactivation), whose policy this plan re-cites in §5.2 M7
-> and §7.6 — so that pair is covered transitively, not left unreviewed.
+> surfaces. The **17 web routes not listed here** fall into three groups with
+> **different** trust boundaries, which must not be conflated:
+>
+> - **2 public marketing routes** — the home page
+>   (`apps/web/src/app/page.tsx`, whose links are W1–W9) and the public
+>   acquisition page (`apps/web/src/app/book-demo/page.tsx`, whose submission
+>   relay **W10** *is* inventoried). **Neither reads `getMeContext()`**, and
+>   both are the public acquisition surface that must remain truthful after a
+>   signup retirement.
+> - **1 Admin route** — the organization directory
+>   (`apps/web/src/app/admin/organizations/page.tsx`), whose API twin **A6**
+>   *is* inventoried.
+> - **14 authenticated business routes** — the `dashboard/members` (4),
+>   `dashboard/memberships` (4), `dashboard/plans` (4) and `dashboard/staff`
+>   (2) screens. These are behind `getMeContext()`; they confer no
+>   acquisition entitlement. `dashboard/staff` is the web surface of **A25**
+>   (staff deactivation), whose policy this plan re-cites in §5.2 M7 and
+>   §7.6 — so that pair is covered transitively, not left unreviewed.
+>
+> 2 + 1 + 14 = 17 out of scope, plus the 18 mapped above = the app's 35
+> web routes.
 
 | # | Actor | Route / method | Caller → service | Identity check | Transaction / RLS / grant | Side effect | Disposition | Source |
 |---|---|---|---|---|---|---|---|---|
@@ -279,8 +290,9 @@ implementation worker would execute, per disposition class.
 | Disposition | Proposed file change | Nature |
 |---|---|---|
 | RETIRE W17 | Delete `apps/web/src/app/signup/page.tsx` and `apps/web/src/app/signup/signup-form.tsx`; delete `apps/web/src/lib/auth/signup-submit.ts` and its test `apps/web/src/lib/auth/signup-submit.test.mjs`; remove `"/signup"` from `PUBLIC_AUTH_ROUTES` (`apps/web/src/lib/auth/proxy-routing.ts:39`) **and** from `PROXY_MATCHER` (`apps/web/src/lib/auth/proxy-routing.ts:52`) **and** from the literal copy in `apps/web/src/proxy.ts:84`; update the three `/signup` pins in `apps/web/src/lib/auth/proxy-routing.test.mjs:35`, `:41`, `:48`; remove the `/signup` entry from the href whitelist in `apps/web/src/lib/ui/staff-shell.test.mjs:176` | Application code; no SQL; no provider call. **Gated on §10 Phase 4c**: the route is deleted only once neither W11 nor W15 still points at it. The dead `SIGNUP_PATH` constant (`apps/web/src/lib/auth/auth-flow.ts:25`) is removed in the cleanup phase (§10 Phase 8), not here |
-| REPLACE W11 | Repoint the login cross-navigation action in `apps/web/src/lib/ui/auth.ts:149` to the decided replacement journey | Application code + copy decision |
+| REPLACE W11 | Repoint the login cross-navigation action in `apps/web/src/lib/ui/auth.ts:149` to the decided replacement journey, and update the canary that pins it (`apps/web/src/lib/ui/auth.test.mjs:143`) | Application code + copy decision |
 | REPLACE A4/A5 | Narrow `OwnerInvitationAcceptanceService.accept` (`apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts:132-233`) with a server-side provenance precondition, **and** — only once the legacy path is being closed (§10 Phase 7) — in the *same* new forward migration **drop** the policies defined at `supabase/migrations/20261002182000_accept_owner_invitation.sql:43-61` (`invitation_recipient_owner_insert`), `:65-89` (`invitation_recipient_consume_update`), the invitation read policies at `:5-11` (`invitation_recipient_select`), `:17-24` (`invitation_recipient_organization_select`) and `:29-38` (`invitation_recipient_active_owner_select`) — all five in that one file — and `GRANT INSERT (organization_id, auth_user_id, role)` at `:93` | Application + **additive forward SQL only**. The applied migration `supabase/migrations/20261002114404_reconcile_admin_metadata_schema.sql` is canonical registered history and is **never** edited (`supabase/migrations/README.md:5`); the rule that applied SQL is never rewritten is `supabase/migrations/README.md:7` |
+| OPEN W15 | Repoint or remove the invite-side "Create account" link in `apps/web/src/lib/ui/invite.ts:142`, and update the canary that pins it (`apps/web/src/lib/ui/invite.test.mjs:74`) | Application code + copy decision. **Gated on D9** (§10 Phase 4b) — under D9 option A the link is still the only app-mediated way for a grandfathered invitee to create the account they need in order to accept |
 | OPEN A2 | Narrow `admin_staff_invitations_insert` (`supabase/migrations/20261002181000_owner_invitation_runtime_access.sql:15-37`) to require a linked, approved application, and/or narrow `OwnerInvitationsService.issueOrReplace` (`apps/api/src/owner-invitations/owner-invitations.service.ts:113-208`) | Application + additive forward SQL; **decision D9 first** |
 | OPEN A11 | Add an organization-status/provenance condition to `admin_sites_insert` (`supabase/migrations/20261002114404_reconcile_admin_metadata_schema.sql:234-238`) and/or to `createSite` (`apps/api/src/admin-provisioning/admin-provisioning.service.ts:248-273`) | Additive forward SQL; **decision D9/D2 first** |
 | — (hardening, optional) | Add an invoker trigger on `app.staff_memberships` binding the inserted `auth_user_id` to the invitation email via `auth.users` (see §5.3 option (ii)). **Do not** narrow `GRANT SELECT ON private.staff_invitations` to exclude `token_hash` (`supabase/migrations/20261002181000_owner_invitation_runtime_access.sql:63`): `resolve` and `accept` filter on the digest (`apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts:108`, `:145`) and `accept`/`revoke` do full-row selects (`:153-157`; `apps/api/src/owner-invitations/owner-invitations.service.ts:223-227`), and PostgreSQL requires `SELECT` on a referenced column — such a grant breaks the flows rather than securing them | Additive forward SQL; security-reviewer decision (§5) |
@@ -455,7 +467,7 @@ This is a **live** finding at the reviewed SHA, independent of the cutover.
 | `apps/web/src/lib/ui/auth.ts:94` | "Gymtrack accounts are created from an invitation, so the address you use must be one an organization invited." |
 | `apps/web/src/lib/ui/auth.ts:63`, `:68` | The field is labelled "Invited email address" with the hint "Use the address your Gymtrack invitation was sent to." |
 | `CONTEXT.md:44-46` | "The legacy `/signup` route remains only to create the account tied to a staff invitation; GYM-87 owns its provider/invitation cutover." |
-| `tests/e2e/book-demo.spec.ts:369-378` | The E2E canary asserts the "public gym signup is closed" text and the `/book-demo` link — it **pins** the claim |
+| `tests/e2e/book-demo.spec.ts:369-378` | The E2E canary asserts the page's "public gym signup is closed" sentence and the `/book-demo` link. It does **not** assert the invitation-binding clause, and it does **not** assert that the page cannot create an account — it is a tripwire for the retirement, not a proof of the restriction |
 
 **What the code does.** `submitSignup` passes only `email`, `password` and
 `emailRedirectTo` to `supabase.auth.signUp`
@@ -468,11 +480,14 @@ page performs no invitation check of any kind
 
 **Consequence.** The account-creation restriction is **copy-only today**. The
 app asserts an invitation-bound entitlement it does not enforce, and a
-browser can create an account for **any** email. The E2E canary pins the
-untrue text, so the claim is **asserted by a test while being false in
-production** — note that the Playwright suite is not part of `pnpm check`
-(`.circleci/config.yml:50` runs `pnpm check` only, and `pnpm check` does
-not include `test:e2e`), so the canary is not a CI gate in its own right.
+browser can create an account for **any** email. The E2E canary asserts the
+"public gym signup is closed" sentence and the demo link — it does **not**
+assert the invitation-binding clause, and it does **not** assert that the
+page cannot create an account, so it is a tripwire for the retirement rather
+than a proof of the restriction. Note also that the Playwright suite is not
+part of `pnpm check` (`.circleci/config.yml:50` runs `pnpm check` only, and
+`pnpm check` does not include `test:e2e`), so the canary is not a CI gate in
+its own right.
 
 **What GYM-87 can do now, without GYM-78/79/80.** Two independent
 corrections, both within GYM-87's own scope:
@@ -790,7 +805,9 @@ so a refusal cannot half-apply.
   `no-sites`, `select-organization`, `signup`, `start`. The only `password`
   references in the web app are the two credential fields
   (`apps/web/src/lib/ui/auth.ts:49-54`, the `autoComplete` union at `:28-29`),
-  the two form payloads and the `signInWithPassword` call
+  the shared field component's type union
+  (`apps/web/src/components/text-field.tsx:20`), the two form payloads and
+  the `signInWithPassword` call
   (`apps/web/src/app/login/login-form.tsx:38-40`;
   `apps/web/src/app/signup/signup-form.tsx:45`, `:66`;
   `apps/web/src/lib/auth/signup-submit.ts:26`, `:45`), three copy strings
@@ -1015,18 +1032,27 @@ names the question, the owner, and what it unblocks.
   `/v1/me/context` body shape, the `auth.users` FK that M2/M3 must
   acknowledge, the column-grant constraint on option (i), the scope of the
   route map, and the account-recovery gap.
-- **Both reviewers then re-reviewed the amended plan** and found further
-  defects, all of which are corrected in this revision: the database closure
-  was not actually scheduled in any phase (Phase 7 now names the policy
-  drops and the `GRANT INSERT` revocation explicitly), Phase 4 deleted
-  `/signup` while the invite-side link still pointed at it (the route
-  deletion is now Phase 4c, after both links are repointed), §5.3 option
-  (i)'s "safe form" still did not work (it is now recorded as considered and
-  set aside), the web side of the route map had no scope note, the
-  out-of-scope route counts were wrong, the §7.1a copy finding pointed at
-  the wrong decision item, the "green in CI" claim was not true of the
-  Playwright suite, and the "only password references" claim was
+- **Both reviewers then re-reviewed the amended plan and found further
+  defects.** The second round's corrections, all in this revision: the
+  database closure was not actually scheduled in any phase (Phase 7 now
+  names the policy drops and the `GRANT INSERT` revocation explicitly),
+  Phase 4 deleted `/signup` while the invite-side link still pointed at it
+  (the route deletion is now Phase 4c, after both links are repointed), §5.3
+  option (i)'s "safe form" still did not work (it is now recorded as
+  considered and set aside), the web side of the route map had no scope
+  note, the out-of-scope route counts were wrong, the §7.1a copy finding
+  pointed at the wrong decision item, the "green in CI" claim was not true
+  of the Playwright suite, and the "only password references" claim was
   incomplete.
+- **A third round found the remaining prose defects**, also corrected here:
+  the §2.1 scope note described the public marketing pages as authenticated
+  business surfaces (they do not read `getMeContext()` — they are the
+  public acquisition surface), the link/control counts in §2 were off by
+  one, the dashboard breakdown summed to the wrong total, the E2E canary
+  was said to pin the invitation-binding clause when it pins only the
+  "public gym signup is closed" sentence, the `password` enumeration still
+  missed `apps/web/src/components/text-field.tsx:20`, and §4.1 did not name
+  the two copy canaries.
 - **What the reviews do not establish.** A review is a read of the source by
   another agent; it is **not** proof that the plan is correct, not proof of
   SQL safety, and not evidence of delivery. The reviewer verdict and the
