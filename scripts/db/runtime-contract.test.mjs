@@ -1,11 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { latestRegisteredCatalog, loadCatalog } from './verify-state.mjs';
-import { verifyRuntimeProof } from './runtime-contract.mjs';
+import { latestRuntimeCatalogVersion, verifyRuntimeProof } from './runtime-contract.mjs';
 
 const catalog = latestRegisteredCatalog();
 const runtime = catalog.runtime;
-const latestVersion = '20261019180000';
+// The canonical matrix is the one of the latest REGISTERED catalog version,
+// which is what verifyRuntimeProof compares against by default. Pinning it to
+// a hardcoded version would compare a live proof of one version against the
+// expectations of another as soon as a new migration is registered.
+const latestVersion = latestRuntimeCatalogVersion;
 const restrictedVersion = '20261019170000';
 const selectedColumns = {
   '20261019170000': {
@@ -16,6 +20,16 @@ const selectedColumns = {
     'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
   },
   '20261019180000': {
+    'private.demo_requests': [
+      'id', 'full_name', 'email', 'phone', 'gym_name', 'status', 'decision_version',
+      'submitted_at', 'decided_at', 'decided_by_auth_user_id', 'updated_at',
+      'idempotency_key_hash', 'request_fingerprint',
+    ],
+    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
+  },
+  // GYM-82's 20261019210000 grants no SELECT, so the reviewed column-scoped
+  // SELECT grants are the ones 20261019180000 introduced.
+  '20261019210000': {
     'private.demo_requests': [
       'id', 'full_name', 'email', 'phone', 'gym_name', 'status', 'decision_version',
       'submitted_at', 'decided_at', 'decided_by_auth_user_id', 'updated_at',
