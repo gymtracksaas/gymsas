@@ -616,7 +616,14 @@ describe('GYM-92 action-specific Membership enforcement', () => {
       .expect(400);
     expect(rejected.body).toMatchObject({ code: 'VALIDATION_ERROR' });
     const after = await api(app, 'full').get(`/memberships/${id(70)}`).expect(200);
-    expect(after.body).toEqual(before.body);
+    // The validity is evaluated at request time, so two reads milliseconds
+    // apart carry different evaluatedAt instants. Every persisted field and
+    // every other validity field is compared; only that request-time instant
+    // is excluded, so a moved tenant or site key would still fail here.
+    expect({
+      ...after.body,
+      validity: { ...after.body.validity, evaluatedAt: before.body.validity.evaluatedAt },
+    }).toEqual(before.body);
   });
 
   it('fails a zero-site role closed on every route', async () => {
