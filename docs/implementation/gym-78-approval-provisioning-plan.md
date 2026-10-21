@@ -641,7 +641,7 @@ those belong in the audit event); no provider error body or SQL text
 | Route | Outcome | Status | Source of the meaning | Body |
 |---|---|---|---|---|
 | approve | Invalid id / body / decision version | **400** | `adminApplicationId` `:84-89`, `adminDecisionVersion` `:99-108`, `adminRejectBody` `:118-131` | Nest default; fixed message, no echoed input |
-| both | Unauthenticated | **401** | `SupabaseJwtGuard` `:36-38`, `:40-48` | Nest default; never the token |
+| all three | Unauthenticated | **401** | `SupabaseJwtGuard` `:36-38`, `:40-48` | Nest default; never the token |
 | all three | Ineligible or revoked Admin | **403** | `PlatformAdminGuard` `:34-36` and the in-transaction re-check `admin-applications.service.ts:161-163` | Fixed message; no hint about existence |
 | all three | Genuinely missing application | **404** | `NotFoundException('Application not found')`, only after the row is proven absent `:138`, `:188` | Fixed message |
 | approve | The application was decided by a **different** path (no operation row, conditional UPDATE matched nothing) | **409** | `ConflictException` `:190`, `:192` | Fixed message + a sanitized code (§9.3): `APPLICATION_DECISION_STALE` or `APPLICATION_ALREADY_DECIDED` |
@@ -653,7 +653,7 @@ those belong in the audit event); no provider error body or SQL text
 | retry | The operation needs reconciliation | **409** | the lease/attempt decision table below — a `reconciliation_required` operation is **not resumable**, so the retry leaves the state unchanged and answers the conflict | Fixed message + code `APPROVAL_RECONCILIATION_REQUIRED` |
 | retry | The operation is held by a security stop | **409** | B4 | Fixed message + code `APPROVAL_HELD` |
 | approve + retry | Auth admin adapter unavailable | **503** | Precedent: `CurrentAuthAccountService.authUnavailable` `:74-80` | Fixed message; no provider body. The GET route makes no provider call |
-| both | Unexpected server failure | **500** | Nest default (asserted `apps/api/test/admin-applications.e2e-spec.ts:193-199`) | Nest default; the web shows a fixed unavailable message |
+| all three | Unexpected server failure | **500** | Nest default (asserted `apps/api/test/admin-applications.e2e-spec.ts:193-199`) | Nest default; the web shows a fixed unavailable message |
 
 **The approve route never returns 409 for "already approved by this operation."** It
 returns the **recorded outcome** with `200`, because the decision was already committed by
@@ -1508,7 +1508,7 @@ claim the slot explicitly; **this preparation phase claims no SQL migration slot
 | Proposed endpoint, state/claim/idempotency/uniqueness, SQL ownership and Auth adapter contracts are concrete enough for a later worker without implementing them | §4, §7, §8.3 | **Met** |
 | Every DB/Auth/mail failure boundary has a recovery and concurrency case; legacy invitation race and protected Owner constraints are covered | §3, §5, §6 | **Met.** 18 failure/concurrency rows; the four blocked rows are marked as such |
 | Test plan reuses the named existing suites; no fabricated runtime proof | §10 | **Met.** The five named API suites plus the web Admin tests are inventoried with what they assert; the four gates are separated; **no result is claimed** |
-| Independent review checks source fidelity, decision gaps, minimal scope and feasibility; documentation link/diff checks pass | §14 | **Met.** 20 rounds of independent review are recorded in §14.1 with every finding and its resolution; the link check resolves 11/11 relative links and the diff check reports 1 file / 1984 insertions (§14.2) |
+| Independent review checks source fidelity, decision gaps, minimal scope and feasibility; documentation link/diff checks pass | §14 | **Met.** 21 rounds of independent review are recorded in §14.1 with every finding and its resolution; the link check resolves 11/11 relative links and the diff check reports 1 file / 1997 insertions (§14.2) |
 | Handoff includes baseline, commit, file changes, unresolved decisions and the proposed implementation sequence; reports **preparation complete / implementation blocked**, not GYM-78 Done | §12, §14, §15 | **Met** |
 
 **GYM-78 is NOT Done.** The product issue remains open; its implementation is blocked by
@@ -1560,6 +1560,17 @@ new private table (§4.2, §12.1).
 | R2-2 | §4.4 / §5.2: the external `createUser` step was unfenced and there was no "two workers" case, contradicting GYM-72 §E and GYM-73 §4.4, which both require a **lease** | Same fix as R1-4 and R1-5, plus the new §5.3 row 15 |
 | R2-3 | §4.4 / §5.2 / §3.3: the identity and GUC bound to the finalize were never specified, so the SQL-ownership contract was not concrete at the decisive step | Same fix as R1-2 |
 | R2-4 | §4.2 / §5.2 / §12.1: the credential-delivery handoff intent that GYM-72 §G assigns to GYM-78 had no proposed persistence | §4.2 now carries the intent as columns on the operation row (`credential_intent_status`, `credential_intent_generation`, `credential_intent_at`), states that it holds no plaintext, and keeps `private.credential_gate` in GYM-79; §5.2 C5 and §12.1 follow |
+
+R2 also raised ten non-blocking findings, all applied: the D4/D5 narrowing caveat carried
+into §1.3 with the GYM-72 register's own blocked-ticket list and approver set quoted
+(§11.2); the D5 blocked-set enumeration corrected; §11.2's D8 row reconciled with §7.2's
+open transport choice; the GYM-73 §4.3 operation-id divergence stated with its reason
+(§4.3 row 4); `organization_created`/`owner_created` marked **recovery-only** in the stage
+vocabulary (§4.2, §4.4, and the §4.2 CHECK that permits them); the slug-collision row
+added to §5.3 (row 18); the "only Auth user-management call" correction (§1.2); the
+**no magic-link substitution** prohibition added to §7.3; the migration-slot sequencing
+constraint against the staged GYM-77 review cutover added to §12.1 and §10.4; and the
+§1 / §11 duplication addressed by naming §11 as the authoritative matrix.
 
 **Round 2** — two **new** reviewers re-reviewed the corrected commit `605e4c8`:
 
@@ -1906,19 +1917,21 @@ new private table (§4.2, §12.1).
 | R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗-2 | §14.2 quoted the diff **stat bar** (`\| 1970 ++++++`); git prints a width-scaled graphic | §14.2 now quotes git's **summary line** only: `1 file changed, 1970 insertions(+)` |
 | R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗-3 | §4.4's status matrix used a `both` route label although there are **three** surfaces (approve, retry, GET), and the 503 row applies to approve + retry only | The matrix now distinguishes **all three** from **approve + retry** |
 
-**Round 21** (verification of the commit that carries this record) is reported in the task
-handoff.
+**Round 21** — a final verifier re-checked the commit `414e794`:
 
-R2 also raised ten non-blocking findings, all applied: the D4/D5 narrowing caveat carried
-into §1.3 with the GYM-72 register's own blocked-ticket list and approver set quoted
-(§11.2); the D5 blocked-set enumeration corrected; §11.2's D8 row reconciled with §7.2's
-open transport choice; the GYM-73 §4.3 operation-id divergence stated with its reason
-(§4.3 row 4); `organization_created`/`owner_created` marked **recovery-only** in the stage
-vocabulary (§4.2, §4.4, and the §4.2 CHECK that permits them); the slug-collision row
-added to §5.3 (row 18); the "only Auth user-management call" correction (§1.2); the
-**no magic-link substitution** prohibition added to §7.3; the migration-slot sequencing
-constraint against the staged GYM-77 review cutover added to §12.1 and §10.4; and the
-§1 / §11 duplication addressed by naming §11 as the authoritative matrix.
+| # | Verifier focus | Verdict on `414e794` | Blocking findings | Resolution |
+|---|---|---|---|---|
+| R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗ | Source accuracy, security, concurrency and recovery feasibility (final handover verification) | **APPROVE WITH FIXES** — the plan substance, evidence posture and scope discipline were handover-ready; two record-hygiene defects remained | 2 | Both fixed in the commit that carries this record |
+
+**Round-21 findings and their resolution.**
+
+| # | Finding | Resolution |
+|---|---|---|
+| R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗-1 | §14.1's round-1 "R2 also raised ten non-blocking findings…" paragraph had been left stranded at the end of the section, detached from the round-1 R2 table it refers to | The paragraph is moved back **directly after** the round-1 R2 findings table, keeping round 1 contiguous |
+| R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗-2 | §4.4's status matrix still used the `both` route label for 401 and 500, which apply to the approve, retry **and** GET surfaces | Both rows now read `all three` |
+
+**Round 22** (verification of the commit that carries this record) is reported in the task
+handoff.
 
 ### 14.2 Checks run in this phase
 
@@ -1928,7 +1941,7 @@ constraint against the staged GYM-77 review cutover added to §12.1 and §10.4; 
 | Worktree isolation | `git worktree add -b docs/78-approval_provisioning_plan /home/ubuntu/gymsas-gym78 5904c7c…` | Created from the fetched baseline; no other worktree touched, no ref reset, no force push, no shared branch checked out twice |
 | Working tree clean at the baseline | `git status --short` | Empty |
 | Documentation link check | a local relative-link resolver over this document's markdown links (every `](…)` target that is not `http(s)`, `mailto:` or a fragment, **excluding inline code spans**) | `relative links checked: 11` / `all relative links resolve` — 11 relative links, 0 missing |
-| Diff check | `git diff --stat 5904c7c… -- .` | git's summary line: `1 file changed, 1984 insertions(+)`. Only `docs/implementation/gym-78-approval-provisioning-plan.md` is touched |
+| Diff check | `git diff --stat 5904c7c… -- .` | git's summary line: `1 file changed, 1997 insertions(+)`. Only `docs/implementation/gym-78-approval-provisioning-plan.md` is touched |
 | Reviewer citation audit | two independent reviewers sampled ~70 (R1) and ~60 (R2) `path:line` citations in rounds 1–2; the round-3 verifiers sampled ~45; rounds 4–9 sampled a further ~60 — **~235 citations in total** | R1: all but one exact; the one error (R1-7) was fixed. R2: all sampled citations resolved. Later rounds: ~105 further citations re-checked (the round-3 ~45 plus the rounds 4–9 ~60), all resolving, including the three Owner-row policies and the `AGENTS.md:52` quotation |
 
 **Not run, by design:** `pnpm install`, `pnpm check`, `pnpm check:api`, `pnpm check:web`,
@@ -1947,8 +1960,8 @@ build, database or hosted result is claimed.**
 | Branch | `docs/78-approval_provisioning_plan` |
 | Worktree | `/home/ubuntu/gymsas-gym78` |
 | Files changed | `docs/implementation/gym-78-approval-provisioning-plan.md` (new; the only file in the diff) |
-| Commit chain | `64282ce978b0a6449ad56873742cef4743da4863` — the packet as reviewed by R1 and R2 (round 1). `605e4c8f4025085d2972f03d5b882e41b61c16ef` — the round-1 fixes, re-reviewed by R1′ and R2′ (round 2). `4b5d124849273430ca787947f48d5566d8a436b0` — the round-2 fixes, verified by R1″ and R2″ (round 3). `fb00365a8768f2109bed46cf2b2faef11e01b85e` — the round-3 fixes, verified by R1‴ and R2‴ (round 4). `4582c6186639d5847aa7454c4ff857f7de2eda78` — the round-4 fixes, verified by R1⁗ (round 5). `34f12c09bce15426cbda98670c0eece5480a48b3` — the round-5 fixes, verified by R1⁗⁗ (round 6). `26135f70841562fc0d2240e3277dac0b75f4ca02` — the round-6 fixes, verified by R1⁗⁗⁗ (round 7). `e7661824361d395113de61cf96b8c1be00f30307` — the round-7 fixes, re-reviewed by R1⁗⁗⁗⁗ and R2⁗⁗⁗⁗ (round 8). `c762efe6a484d50ce52242741da5f4d641145f40` — the round-8 fixes, verified by R1⁗⁗⁗⁗⁗ (round 9). `ffe9f61eb050615e3d272f109647c39f2831f6c8` — the round-9 fixes, verified by R1⁗⁗⁗⁗⁗⁗ (round 10). `6cc7140e71a350f95562a396a0b763c65e875a88` — the round-10 fixes, re-reviewed by R1⁗⁗⁗⁗⁗⁗⁗ and R2⁗⁗⁗⁗⁗⁗⁗ (round 11). `729c16cf8dc4e205eb9947148b98ca605f443ba8` — the round-11 fixes, verified by R1⁗⁗⁗⁗⁗⁗⁗⁗ (round 12). `0776872803272c270deff14997403d915515c643` — the round-12 fixes, verified by R1⁗⁗⁗⁗⁗⁗⁗⁗⁗ (round 13). `e7849b30eef994745f8e98cd0fe77f7158037c0f` — the round-13 fixes, re-reviewed by R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗ and R2⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗ (round 14). `802f335695d498847adf7c8929169323ed31eacf` — the round-14 fixes, verified by R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗ (round 15). `fdb6fd280eef2c242118faa2ae861c5997e3f8b5` — the round-15 fixes, verified by R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗ (round 16). `4a78ec725996557d814c4477922651ed7dd4df8b` — the round-16 fixes, verified by R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗ (round 17). `91115452e46289452679292b8755676c34d4944f` — the round-17 fixes, verified by R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗ (round 18). `562c657d69c62c2292762348bd27924b12306e46` — the round-18 fixes, verified by R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗ (round 19). `0f31a39e244a414ac3da4a26b6c84bdd1beb806b` — the round-19 fixes, verified by R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗ (round 20). The commit that carries this record applies the round-20 fixes and the round-20 record; its SHA and the round-21 verification verdict are reported in the task handoff |
-| Reviewer verdicts | R1: **APPROVE WITH FIXES**, 8 blocking findings, all fixed. R2: **APPROVE WITH FIXES**, 4 blocking findings, all fixed. R1′: **APPROVE WITH FIXES**, 10 blocking findings, all fixed. R2′: **APPROVE WITH FIXES**, 7 blocking findings, all fixed. R1″: **APPROVE WITH FIXES**, 13 blocking findings, all fixed. R2″: **APPROVE WITH FIXES**, 5 blocking findings, all fixed. R1‴: **APPROVE WITH FIXES**, 9 blocking findings, all fixed. R2‴: **APPROVE WITH FIXES**, 12 blocking findings, all fixed. R1⁗: **APPROVE WITH FIXES**, 9 blocking findings, all fixed. R1⁗⁗: **APPROVE WITH FIXES**, 7 blocking findings, all fixed. R1⁗⁗⁗: **APPROVE WITH FIXES**, 9 blocking findings, all fixed. R1⁗⁗⁗⁗: **APPROVE WITH FIXES**, 7 blocking findings, all fixed. R2⁗⁗⁗⁗: **APPROVE WITH FIXES**, 5 blocking findings, all fixed. R1⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 6 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 5 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 5 blocking findings, all fixed. R2⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 4 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 7 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 3 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 4 blocking findings, all fixed. R2⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 2 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 4 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 4 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 5 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 4 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 3 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 3 blocking findings, all fixed. See §14.1 |
+| Commit chain | `64282ce978b0a6449ad56873742cef4743da4863` — the packet as reviewed by R1 and R2 (round 1). `605e4c8f4025085d2972f03d5b882e41b61c16ef` — the round-1 fixes, re-reviewed by R1′ and R2′ (round 2). `4b5d124849273430ca787947f48d5566d8a436b0` — the round-2 fixes, verified by R1″ and R2″ (round 3). `fb00365a8768f2109bed46cf2b2faef11e01b85e` — the round-3 fixes, verified by R1‴ and R2‴ (round 4). `4582c6186639d5847aa7454c4ff857f7de2eda78` — the round-4 fixes, verified by R1⁗ (round 5). `34f12c09bce15426cbda98670c0eece5480a48b3` — the round-5 fixes, verified by R1⁗⁗ (round 6). `26135f70841562fc0d2240e3277dac0b75f4ca02` — the round-6 fixes, verified by R1⁗⁗⁗ (round 7). `e7661824361d395113de61cf96b8c1be00f30307` — the round-7 fixes, re-reviewed by R1⁗⁗⁗⁗ and R2⁗⁗⁗⁗ (round 8). `c762efe6a484d50ce52242741da5f4d641145f40` — the round-8 fixes, verified by R1⁗⁗⁗⁗⁗ (round 9). `ffe9f61eb050615e3d272f109647c39f2831f6c8` — the round-9 fixes, verified by R1⁗⁗⁗⁗⁗⁗ (round 10). `6cc7140e71a350f95562a396a0b763c65e875a88` — the round-10 fixes, re-reviewed by R1⁗⁗⁗⁗⁗⁗⁗ and R2⁗⁗⁗⁗⁗⁗⁗ (round 11). `729c16cf8dc4e205eb9947148b98ca605f443ba8` — the round-11 fixes, verified by R1⁗⁗⁗⁗⁗⁗⁗⁗ (round 12). `0776872803272c270deff14997403d915515c643` — the round-12 fixes, verified by R1⁗⁗⁗⁗⁗⁗⁗⁗⁗ (round 13). `e7849b30eef994745f8e98cd0fe77f7158037c0f` — the round-13 fixes, re-reviewed by R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗ and R2⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗ (round 14). `802f335695d498847adf7c8929169323ed31eacf` — the round-14 fixes, verified by R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗ (round 15). `fdb6fd280eef2c242118faa2ae861c5997e3f8b5` — the round-15 fixes, verified by R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗ (round 16). `4a78ec725996557d814c4477922651ed7dd4df8b` — the round-16 fixes, verified by R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗ (round 17). `91115452e46289452679292b8755676c34d4944f` — the round-17 fixes, verified by R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗ (round 18). `562c657d69c62c2292762348bd27924b12306e46` — the round-18 fixes, verified by R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗ (round 19). `0f31a39e244a414ac3da4a26b6c84bdd1beb806b` — the round-19 fixes, verified by R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗ (round 20). `414e794ba0cbe59c07b43b842a25f8eaeb18856d` — the round-20 fixes, verified by R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗ (round 21). The commit that carries this record applies the round-21 fixes and the round-21 record; its SHA and the round-22 verification verdict are reported in the task handoff |
+| Reviewer verdicts | R1: **APPROVE WITH FIXES**, 8 blocking findings, all fixed. R2: **APPROVE WITH FIXES**, 4 blocking findings, all fixed. R1′: **APPROVE WITH FIXES**, 10 blocking findings, all fixed. R2′: **APPROVE WITH FIXES**, 7 blocking findings, all fixed. R1″: **APPROVE WITH FIXES**, 13 blocking findings, all fixed. R2″: **APPROVE WITH FIXES**, 5 blocking findings, all fixed. R1‴: **APPROVE WITH FIXES**, 9 blocking findings, all fixed. R2‴: **APPROVE WITH FIXES**, 12 blocking findings, all fixed. R1⁗: **APPROVE WITH FIXES**, 9 blocking findings, all fixed. R1⁗⁗: **APPROVE WITH FIXES**, 7 blocking findings, all fixed. R1⁗⁗⁗: **APPROVE WITH FIXES**, 9 blocking findings, all fixed. R1⁗⁗⁗⁗: **APPROVE WITH FIXES**, 7 blocking findings, all fixed. R2⁗⁗⁗⁗: **APPROVE WITH FIXES**, 5 blocking findings, all fixed. R1⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 6 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 5 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 5 blocking findings, all fixed. R2⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 4 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 7 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 3 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 4 blocking findings, all fixed. R2⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 2 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 4 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 4 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 5 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 4 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 3 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 3 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 2 blocking findings, all fixed. See §14.1 |
 | Implementation status | **Blocked** by B1–B8 (§1.1, §1.2) |
 | Product issue status | **Not Done.** GYM-78 stays open. |
 | Deferred evidence | Real PostgreSQL (PG17) acceptance, hosted Auth, mail, browser, CI on the final SHA, and independent code/SQL review of the future implementation |
