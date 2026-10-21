@@ -506,7 +506,9 @@ async function visibleColumn(
     //   receipts.
     const owner = atlasOwner;
     const receipts = [paymentAtlasOne, paymentAtlasTwo].sort();
-    const settledPeriods = [periodAtlasOne, periodAtlasTwo].sort();
+    // The reversal removed the current settlement of its receipt, so exactly
+    // one current settlement row remains in the fixture.
+    const settledPeriods = [periodAtlasOne];
     const reversedReceipt = [paymentAtlasTwo];
 
     await expect(
@@ -541,8 +543,8 @@ async function visibleColumn(
       visibleColumn(uPeriodsRead, 'app.payment_reversals', 'payment_id'),
     ).resolves.toEqual([]);
 
-    // Both grants: the receipt and its reversal become visible, and the
-    // settlement on the other site follows that site's period.
+    // Both grants: the receipt and its reversal become visible, and the only
+    // current settlement stays the one the reversal did not remove.
     await expect(
       visibleColumn(uPaymentsRead, 'app.payments', 'id'),
     ).resolves.toEqual(receipts);
