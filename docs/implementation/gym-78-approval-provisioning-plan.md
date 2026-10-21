@@ -13,7 +13,7 @@ The Approve control stays disabled. No Auth user is created. No credential is is
 | Branch | `docs/78-approval_provisioning_plan` |
 | Worktree | `/home/ubuntu/gymsas-gym78` |
 | Linked decision registers | [GYM-72 lifecycle design](../architecture/sprint2-organization-onboarding-lifecycle.md) (D1–D11), [GYM-73 temporary-password contract](../security/gym-73-temporary-password-onboarding.md) (D1–D14) |
-| Blocking parents | GYM-72, GYM-73, GYM-77 (all tracker-`Done`; **all three registers still carry OPEN product/security decisions**) |
+| Blocking parents | GYM-72, GYM-73, GYM-77 (all tracker-`Done`; the **GYM-72 and GYM-73** decision registers still carry OPEN product/security decisions — GYM-77 has no register of its own) |
 
 A tracker-`Done` state on GYM-72/73/77 is **not** evidence that the decisions in their
 registers were approved. Nothing in this document closes a register row.
@@ -490,11 +490,12 @@ is closed.**
    - PROPOSED checks on the status/stage vocabularies, **`fence >= 0`, `attempt >= 0`**,
      and — **satisfiable** — "an `auth_user_id` exists when `status IN ('auth_pending',
      'finalized')`". The weaker "an `auth_user_id` exists once the operation leaves
-     `claimed`" would be **unsatisfiable**: an unknown Auth outcome and an email
-     collision both end in `reconciliation_required` **without** a recorded principal id
-     (§5.3 rows 4 and 5). A revoked approving Admin (§5.3 row 16) may end with or without
-     one, depending on whether the persist step committed first — which is why the check
-     is written against `auth_pending`/`finalized` and not against "left `claimed`".
+     `claimed`" would be **unsatisfiable**: an unknown Auth outcome (§5.3 row 4) and a
+     revoked approving Admin whose persist step may not have committed (§5.3 row 16) both
+     end in `reconciliation_required` **without** a recorded principal id. A revoked
+     approving Admin may end with or without one, depending on whether the persist step
+     committed first — which is why the check is written against `auth_pending`/`finalized`
+     and not against "left `claimed`".
    - PROPOSED unique indexes: `UNIQUE (application_id)`, `UNIQUE (organization_id)`,
      `UNIQUE (auth_user_id)` where not null.
    - PROPOSED `ENABLE ROW LEVEL SECURITY` + `FORCE ROW LEVEL SECURITY`, narrow column
@@ -642,7 +643,7 @@ those belong in the audit event); no provider error body or SQL text
 | approve | The application **was** decided by this operation | **200** | the replay rule below | The recorded status and stage, with `200` — **not** a conflict |
 | retry | The operation was resumed or was already complete | **200** | the lease/attempt decision table below | The recorded status and stage, with `200` |
 | GET | The application exists | **200** | — | The recorded status and stage, with `200` |
-| GET | The application has **no** operation row yet | **200** | the replay rule's third branch | An explicit "not started" stage, with `200` — **never** 404, because the application itself exists (§9.4) |
+| GET | The application has **no** operation row yet | **200** | the replay rule's third branch | **`"provisioning": null`** — the application exists and nothing has been claimed yet, so there is no operation state to report. **Never** a 404, and **never** a fabricated "not started" stage: the persisted `status`/`stage` vocabularies have no such value (§4.2), so the client contract represents "nothing claimed" as a **null** `provisioning` object |
 | retry | An operation is already running (live lease) | **409** | the lease/attempt decision table below | Fixed message + code `APPROVAL_IN_PROGRESS` |
 | retry | The operation needs reconciliation | **409** | the lease/attempt decision table below — a `reconciliation_required` operation is **not resumable**, so the retry leaves the state unchanged and answers the conflict | Fixed message + code `APPROVAL_RECONCILIATION_REQUIRED` |
 | retry | The operation is held by a security stop | **409** | B4 | Fixed message + code `APPROVAL_HELD` |
@@ -799,7 +800,7 @@ provisioning Owner has no business write path
 | 11 | Audit write failure | DB | No partial SQL success is ever reported | The audit insert shares the transaction with the mutation, so a failing audit rolls the mutation back. Proven today for reject (`apps/api/test/admin-applications.integration.test.ts:250-264`), org creation (`apps/api/test/database-security.integration.test.ts:316-329`) and invitation acceptance (`:788-802`) | Real PostgreSQL |
 | 12 | Request timeout after commit | DB + transport | A timeout does not imply rollback and does not authorize a new resource | The client retries the same command with the same `decisionVersion`; the API takes the **replay** branch (§4.4) and returns the recorded outcome (`../architecture/sprint2-organization-onboarding-lifecycle.md:287`). **A replay reports the state; it does not progress a crashed operation** — resuming one is the explicit Admin recovery command (§8.3, §8.4) | Real PostgreSQL |
 | 13 | Retry after any of the above | DB + Auth | One operation per application; one organization per approved application; one protected Owner per organization; one principal per operation | The retry route re-reads the application and the operation row, re-checks Admin eligibility and approval, and then applies the **lease/attempt decision table** (§4.4) — which is what decides whether it may continue, must reconcile, or must refuse with `APPROVAL_IN_PROGRESS`. It never creates a second operation, organization, Owner or principal | Real PostgreSQL + hosted Auth |
-| 14 | Identity collision with a *pre-existing* multi-gym identity | Auth | No credential overwrite, no silent takeover | **BLOCKED by B3.** The recommended minimal option is fail-closed hold; the alternative (reuse the identity with no credential change) needs product + security sign-off | Product decision |
+| 14 | Identity collision with a *pre-existing* multi-gym identity | Auth | No credential overwrite, no silent takeover | **BLOCKED by B3.** The recommended minimal option is the one stated in §11.1's B3 row (an **UNAPPROVED** recommendation); this row does not state a competing one | Product decision |
 | 15 | **Two concurrent workers on one claimed operation** (a client retry racing the original request, or two retry callers) | Auth + DB | **At most one Auth principal per operation.** `UNIQUE (auth_user_id)` cannot prevent two `createUser` calls | The **lease** (§4.3 row 6) is taken **before** the provider call. A worker that finds a live lease gets **409 `APPROVAL_IN_PROGRESS`** and never calls the provider. A worker that finds no lease or an expired lease applies the lease/attempt decision table (§4.4): with **`attempt = 0`** it may continue, with **`attempt >= 1`** it moves the operation to `reconciliation_required` and **never calls the provider**. **A stale worker never writes**: the reconciliation write is performed by the worker that holds the current lease (or by the retry route after taking it), because §4.3 row 6 requires a stale worker to abort without writing | Real PostgreSQL + hosted Auth |
 | 16 | **The approving Admin is revoked between the claim and the finalize** | DB | A revoked Admin decides nothing further | Every step re-reads eligibility **inside** its transaction (the pattern at `admin-applications.service.ts:161-163`). The finalize binds the approving Admin's identity, and the org INSERT policy (`20261002114404:210-214`) requires a **live** platform admin — so a revoked Admin makes the finalize fail closed rather than silently complete. The operation moves to `reconciliation_required` with a safe code (the principal id **may or may not** be recorded by then, depending on whether step 3 committed). The operation is **not resumable** until the provider question is answered (B6); the next eligible Admin sees the reconciliation notice (§8.4 state 4) | Real PostgreSQL |
 | 17 | **The reserved organization id already exists** (`23505` on the primary key) | DB | The approval never adopts a foreign organization | The reserved id is generated server-side; a collision is treated as an internal inconsistency, not as an existing organization to attach to. The outcome is **known**, so the operation moves to `failed` | Real PostgreSQL |
@@ -1003,20 +1004,22 @@ export async function retryAdminApplicationProvisioning(id: string, deps = {}): 
 **PROPOSED: the retry command is a separate Admin action, never an automatic resubmit.**
 Replaying the *approve* command reports the recorded state and does not progress a
 crashed operation (§4.4, §5.3 row 12). Resuming one is this explicit command, reached
-from the **stalled `claimed`** state or the resumable **`failed`** state in the Admin UI
-(§8.4). It is **not** reachable from `reconciliation_required`, because that operation is
-not resumable (§4.4's decision table) — that state shows an escalation notice instead. It
-is never triggered by a resubmit, a page refresh or a client timer.
+from the **stalled `claimed` or `auth_pending`** state or the resumable **`failed`** state
+in the Admin UI (§8.4). It is **not** reachable from `reconciliation_required`, because
+that operation is not resumable (§4.4's decision table) — that state shows an escalation
+notice instead. It is never triggered by a resubmit, a page refresh or a client timer.
 
 **PROPOSED strictness** — every field required *by key*; a wrong type, an unknown enum
 value, a non-integer count, a missing key or an unparseable value throws
-`AdminContractError`. The **nullable** fields are exactly: `operationId` (null until the
-operation is claimed), `failureCode` (null while there is no failure), `leaseExpiresAt`
-(null while no lease is held), and — in the `application` object — `decidedAt` and
-`decidedByAuthUserId` (null while the application is pending; the existing normalizer
-already permits them through `contractNullableText`, `admin.ts:294-303`). Every other
-field is required and non-null — including `organizationId`, which is **reserved at claim
-time** (§4.4 step 1) and is therefore never null on an existing operation.
+`AdminContractError`. The **nullable** fields are exactly: the whole **`provisioning`
+object** (null when no operation row exists yet — the GET "not started" case, §4.4's
+matrix), `operationId` (null until the operation is claimed), `failureCode` (null while
+there is no failure), `leaseExpiresAt` (null while no lease is held), and — in the
+`application` object — `decidedAt` and `decidedByAuthUserId` (null while the application is
+pending; the existing normalizer already permits them through `contractNullableText`,
+`admin.ts:294-303`). Every other field is required and non-null — including
+`organizationId`, which is **reserved at claim time** (§4.4 step 1) and is therefore never
+null on an existing operation.
 
 **PROPOSED: the `provisioning.stage` normalizer must accept the full persisted stage
 vocabulary** — `claimed | principal_created | finalized | organization_created |
@@ -1061,12 +1064,12 @@ shared helper and apply it in the new normalizer — a single mechanism, not a s
 |---|---|---|---|---|
 | 1 | idle / confirm | `status === "pending"` (`application-queue.ts:128-130`) | A two-step confirm that **names the consequence** before the click | The panel must not say the gym exists |
 | 2 | in-flight | the action is running (`reject-form.tsx:46-49`, `:108`, `:129`) | A disabled confirm button with a progress label | No success state while the request is in the air |
-| 3 | approved — provisioning pending | the persisted operation status (`claimed` or `auth_pending`) | GYM-72's mandated wording: "**approval accepted — provisioning pending/failed**" (`../architecture/sprint2-organization-onboarding-lifecycle.md:127-128`). **A persisted `claimed` state whose lease is gone is not "in progress" any more** — it is a stalled claim, so this state also carries the **"Retry provisioning"** control (§8.3), because without it a crashed claim would render as "pending" forever | Never "onboarding completed"; never "the Owner can log in"; never "a credential was sent" |
+| 3 | approved — provisioning pending | the persisted operation status (`claimed` or `auth_pending`) | GYM-72's mandated wording: "**approval accepted — provisioning pending/failed**" (`../architecture/sprint2-organization-onboarding-lifecycle.md:127-128`). **A persisted `claimed` or `auth_pending` row whose lease is gone is not "in progress" any more** — it is a stalled attempt, so this state also carries the **"Retry provisioning"** control (§8.3), because without it a crashed claim would render as "pending" forever. A `claimed` row is resumable only when `attempt = 0`; an `auth_pending` row is always resumable, because the principal id is recorded (§4.4's decision table) | Never "onboarding completed"; never "the Owner can log in"; never "a credential was sent" |
 | 4 | approved — needs reconciliation | the persisted operation status is `reconciliation_required` | A distinct "needs reconciliation" state with a safe message. **No retry control**: the operation is **not resumable** until B6 answers whether the provider can be reconciled (§4.4's decision table), so offering one would always answer 409. The Admin is told it needs reconciliation, not told to try again | Never an automatic retry; never a retry affordance on a non-resumable operation; never a claim that an external side effect was rolled back |
 | 4b | approved — failed with a **known** outcome | the persisted operation status is `failed` | The "failed" state with a safe message **and** the **"Retry provisioning"** control — a `failed` operation is resumable from its recorded stage (§4.4) | Never a blind retry of the approve command; never a claim that an external side effect was rolled back |
 | 5 | stale version | 409 + `APPLICATION_DECISION_STALE` | The reject conflict pattern: the confirmation closes, the stored state is re-read, the Admin confirms again (`reject-form.tsx:65-74`, `reject-application.ts:56-65`) | Never an automatic resubmit with the new version |
 | 6 | already decided by another Admin | 409 `APPLICATION_ALREADY_DECIDED`, **or** the detail load shows a decided application with **no** operation row | "Another Admin already decided this application." + the re-read stored decision | Never a competing decision; never a 409 that implies the command failed |
-| 7 | the approve command replayed | the approve route returns **200** with the recorded outcome (§4.4) | The **recorded provisioning state** — the same states 3, 4, 8 and 13 — and nothing else. A replay is not an error and must not be rendered as one | Never a 409 for a replay; never an implication that the command did not run |
+| 7 | the approve command replayed | the approve route returns **200** with the recorded outcome (§4.4) | The **recorded provisioning state** — the same states 3, 4, 4b, 8 and 13 — and nothing else. A replay is not an error and must not be rendered as one | Never a 409 for a replay; never an implication that the command did not run |
 | 8 | provisioning complete | the persisted operation status is `finalized` | "Provisioning complete. The gym and its protected Owner exist, and the gym has no site yet." | Never "the gym is active" — the organization is `provisioning` with **zero** sites, so it cannot be activated (`admin-lifecycle.service.ts:74-75`); never "the Owner can sign in" (the credential flow is GYM-79) |
 | 9 | denied (403) | `status === 403` | The existing fixed sentence (`admin.ts:1173`) | Never rendered as "not found" |
 | 10 | missing (404) | `status === 404` | The not-found page (`page.tsx:26`) | Never rendered as an outage |
@@ -1098,7 +1101,7 @@ prose parsing, `apps/web/src/lib/api/admin-architecture.test.mjs:188-194`):
 | approved — pending | "Approval accepted. Gymtrack is provisioning the gym and its Owner." |
 | approved — failed (known outcome) | "Approval was accepted, but provisioning did not finish at a known stage. An Admin can retry provisioning." |
 | reconciliation required | "This application needs reconciliation. Gymtrack did not confirm the outcome, so no automatic retry will be sent and no retry can be started until the outcome is reconciled." |
-| retry provisioning (explicit Admin action) | "Retry provisioning" — an explicit command that resumes the same operation (§8.3), offered from the **stalled `claimed`** state and from the resumable **`failed`** state. It is **not** offered from `reconciliation_required`, which is not resumable |
+| retry provisioning (explicit Admin action) | "Retry provisioning" — an explicit command that resumes the same operation (§8.3), offered from the **stalled `claimed`/`auth_pending`** state and from the resumable **`failed`** state. It is **not** offered from `reconciliation_required`, which is not resumable |
 | stale version | "The stored decision moved on. The application was reloaded; confirm again to approve with the current version." |
 | already decided by another Admin | "Another Admin already decided this application. The stored decision was reloaded." |
 | in progress (live lease) | "Approval is already in progress for this application." |
@@ -1166,7 +1169,8 @@ one needs patience, the other needs a recovery step:
 | (a) stale decision version | 409 `APPLICATION_DECISION_STALE` on the approve route | "the stored decision moved on; reload and confirm again" | "Review the readiness requirements" → wrong instruction |
 | (b) decided by another path (e.g. rejected) | 409 `APPLICATION_ALREADY_DECIDED` on the approve route | "another Admin already decided this" | same wrong message |
 | (c) an operation is already running (live lease) | 409 `APPROVAL_IN_PROGRESS` on the **retry** route | "approval is in progress" — a **wait**, not an error | same wrong message |
-| (d) failed / reconciliation required | 409 `APPROVAL_RECONCILIATION_REQUIRED` on the **retry** route | "an Admin must reconcile this" | same wrong message |
+| (d) the outcome is unknown (`reconciliation_required`) | 409 `APPROVAL_RECONCILIATION_REQUIRED` on the **retry** route | "an Admin must reconcile this" | same wrong message |
+| (d') a **known** failure (`failed`) | the retry route resumes it and answers **200** with the recorded state | "provisioning stopped at a known stage; an Admin can retry it" | same wrong message — and a worker reading the code list would wrongly 409 a resumable operation |
 | (e) held by a security stop | 409 `APPROVAL_HELD` on the **retry** route | "provisioning is on hold; an Admin must resume it" | same wrong message |
 
 The lifecycle message is also **factually inapplicable**: for a successful GYM-78 approval
@@ -1198,7 +1202,7 @@ global filter change.
 | `APPLICATION_DECISION_STALE` | The stored decision version moved on | approve | reload + re-confirm (like the reject conflict) |
 | `APPLICATION_ALREADY_DECIDED` | The application was decided by another path | approve | show the stored decision; no further control |
 | `APPROVAL_IN_PROGRESS` | An operation holds a live lease | retry | show "provisioning in progress"; no retry button |
-| `APPROVAL_RECONCILIATION_REQUIRED` | A stage failed or an external outcome is ambiguous | retry | show "reconciliation required"; recovery is an Admin action |
+| `APPROVAL_RECONCILIATION_REQUIRED` | The operation is `reconciliation_required` — the outcome is **unknown** | retry | show "reconciliation required"; recovery is an Admin action |
 | `APPROVAL_HELD` | A security stop holds the operation | retry | show "provisioning is on hold"; an Admin must resume it |
 
 **PROPOSED client shape:** a dedicated `AdminApprovalConflictError extends AdminApiError`
@@ -1275,7 +1279,7 @@ redirect; 403 → the existing denial sentence; 5xx/0 → the existing unavailab
 | W-17 | web unit | No credential in the DOM | same | The normalizer rejects an illegal payload **before** any render; the output contains no `password`/`credential`/`token` |
 | W-18 | web guard | The approve control is **not** rendered for a decided application | a new source-scanning guard, or `admin-shell-architecture.test.mjs` (extend) | The approve control appears **inside** the `decidable` branch; the "already decided" paragraph still exists |
 | W-19 | web guard | The approve copy never claims a completed onboarding | same | The page contains none of "approved and ready", "can log in", "credentials sent", "password emailed" |
-| W-20 | web unit | The retry is an **explicit** command from a **resumable** state, never an automatic resubmit | `apps/web/src/lib/api/admin.test.mjs` (extend) + the approve-form test | The retry wrapper issues exactly one `POST .../provisioning/retry`; it is only reachable from the stalled-`claimed` and the resumable-`failed` states; it is **not** offered from `reconciliation_required`; a page refresh, a replayed approve command and a timer issue **no** retry call |
+| W-20 | web unit | The retry is an **explicit** command from a **resumable** state, never an automatic resubmit | `apps/web/src/lib/api/admin.test.mjs` (extend) + the approve-form test | The retry wrapper issues exactly one `POST .../provisioning/retry`; it is only reachable from the stalled-`claimed`/`auth_pending` and the resumable-`failed` states; it is **not** offered from `reconciliation_required`; a page refresh, a replayed approve command and a timer issue **no** retry call |
 | W-21 | web unit | A replayed approve command reports the recorded state and does **not** progress the operation | same | The second approve returns the recorded outcome; no `POST .../provisioning/retry` is issued by the client |
 | A-01 | API unit | The approve body accepts exactly `{ decisionVersion }` | `apps/api/src/admin-applications/admin-applications.validation.spec.ts` (extend) | Extra keys → 400; a negative or fractional version → 400; the service is never called |
 | A-02 | API e2e (in-process) | The approve route's contract: 401 / 403 / 400 / 404 / 409 | `apps/api/test/admin-applications.e2e-spec.ts` (extend) | 401 without a bearer; 403 for `owner`/`manager`/`user`/`revokedAdmin`; 400 for a bad body; 404 for an unknown id; 409 for a stale version |
@@ -1287,7 +1291,7 @@ redirect; 403 → the existing denial sentence; 5xx/0 → the existing unavailab
 | P-02 | real PostgreSQL | A retry creates **no** second organization and **no** second Owner | same | The org/Owner counts are unchanged; the operation id is stable |
 | P-03 | real PostgreSQL | Two concurrent approvals produce exactly one winner | same | One org, one Owner and one decision-version increment; the loser receives the **recorded outcome** (a replay), not a second decision and not an error (§4.4, §5.3 row 7) |
 | P-04 | real PostgreSQL | The Owner is bound to the submitted applicant email and to nothing else | same | The membership's `auth_user_id` is the identity bound to the submitted address; no membership exists for any other address |
-| P-05 | real PostgreSQL | An existing-email collision fails closed | same | No Owner membership; no organization for that request; the operation is `reconciliation_required`; the audit holds only ids |
+| P-05 | real PostgreSQL | An existing-email collision fails closed | same | No Owner membership; no organization for that request; the audit holds only ids. **The persisted state is B2-dependent** — `failed` if the provider's answer counts as known, `reconciliation_required` if it does not (§11.1's B2) |
 | P-06 | real PostgreSQL | The runtime role cannot forge an Owner or a second organization | `apps/api/test/database-security.integration.test.ts` (extend) | A direct runtime INSERT of an Owner for an approved request is denied; `gymtrack_runtime` holds only the narrow new grants |
 | P-07 | real PostgreSQL | A failed audit write rolls the whole decision back | same | No organization, no Owner, no operation row survives; the external side effect is recorded as a reconciliation task |
 | P-08 | real PostgreSQL | The lease/attempt decision table is enforced | `apps/api/test/admin-applications.integration.test.ts` (extend), using the real operation table | A `claimed` row with **no lease** and `attempt = 0` is resumable; a `claimed` row with `attempt >= 1` is **not** resumable and moves to `reconciliation_required`; a `claimed` row with a **live** lease is refused with `APPROVAL_IN_PROGRESS`; a `failed` row with `attempt >= 1` also refuses to call the provider; an `auth_pending` row with a **live** lease is refused with `APPROVAL_IN_PROGRESS`; no case ever produces a second principal |
@@ -1352,13 +1356,13 @@ decision**, and the register remains the authority until it is re-scoped.
 | ID | Question | Existing CONFIRMED rule | Remaining OPEN choice | Recommended minimal option (UNAPPROVED) | Approver | Downstream impact | Blocks GYM-78 code? |
 |---|---|---|---|---|---|---|---|
 | **GYM-72 D1** | What persistence shape holds the provisioning attempt, stage, reserved ids and fence? | Separate dimensions; reuse `organizations.status` (GYM-72 §B) | The exact table/column/constraint set of the operation ledger and its RLS shape | One `private.provisioning_operations` row per application, with the columns, constraints, indexes, column grants and the **write-once `auth_user_id` trigger** **as listed in §4.2** (including `claimed_decision_version`, `lease_expires_at` and the `credential_intent_*` columns); the **lease/attempt decision table** of §4.4; `UNIQUE(application_id)`, `UNIQUE(organization_id)`, `UNIQUE(auth_user_id)` partial; FORCE RLS + narrow column grants | Architecture / security reviewer | NEW migration; NEW `apps/api/src/database/schema/provisioning-operations.schema.ts`; EDIT `apps/api/src/database/schema/index.ts`; NEW `apps/api/src/admin-approval/*`; NEW `approved_request_owner_insert` policy | **YES — B1** |
-| **GYM-73 D6** | What happens when the submitted email already has a verified Auth principal? | Never overwrite the password, never attach on an email match; fail closed (GYM-73 §5.1) | (a) fail-closed hold; (b) verified claim; (c) auto-link (**forbidden**) | (a) fail closed: the operation moves to `reconciliation_required` with a safe code; no Owner, no credential; the Admin sees "cannot be provisioned automatically" and never an account-existence oracle | Product owner + security | The finalize branch, the operation status vocabulary, the audit event, the provisioning read response | **YES — B2** (and unexecutable until B6) |
+| **GYM-73 D6** | What happens when the submitted email already has a verified Auth principal? | Never overwrite the password, never attach on an email match; fail closed (GYM-73 §5.1) | (a) fail-closed hold; (b) verified claim; (c) auto-link (**forbidden**) | (a) fail closed: no Owner, no credential; the Admin sees "cannot be provisioned automatically" and never an account-existence oracle. **Which persisted state it lands in — `failed` (the provider's answer is known) or `reconciliation_required` (it is not) — is part of this same open choice**, so §5.3 row 5 and P-05 are B2-dependent until it is answered | Product owner + security | The finalize branch, the operation status vocabulary, the audit event, the provisioning read response | **YES — B2** (and unexecutable until B6) |
 | **GYM-73 D7** | May an approval attach a membership to an identity that already exists (and may it touch its credential)? | Do not issue a second temporary password to an existing identity (GYM-73 §5.2) | (a) reuse the existing identity with no credential change; (b) issue a reset | (a), with any credential issuance treated as a rotation + global session invalidation with a new gate generation | Product owner + security | The finalize branch, the credential handoff intent, the GYM-73 `credential_gate` interplay, the audit event | **YES — B3** |
 | **GYM-72 D8** | How is an in-flight attempt stopped, given `suspend` only accepts an `active` organization? | A security stop must be fail-closed; no automatic activation after suspension | (a) a durable hold on the provisioning attempt; (b) a reviewed lifecycle extension | (a) a **server-owned hold flag on the operation row**, checked and re-checked under the org mutex before the finalize; the Admin-facing hold/resume control stays in GYM-79/80 | Product owner + architecture/security | NEW `held_at` column; the finalize pre-check; `status: 'held'` in the provisioning read | **PARTIALLY — B4** (the minimal hold flag blocks; the Admin-facing control blocks only GYM-79/80) |
 | **GYM-72 D11** | Which path prefix do the new approval routes use? | Keep existing prefixes; do not rename existing consumers | Confirm the convention for *this* family | Extend the existing unversioned `/admin/applications` family; no `/v1` alias, no second application table | Architecture reviewer | `apps/api/src/admin-approval/admin-approval.controller.ts`; `apps/web/src/lib/api/admin.ts` (`ADMIN_APPLICATIONS_PATH` unchanged) | **NARROWLY — B5** (a confirmation, not a design space) |
 | **B6 — the Auth-administration capability** *(no register row covers it)* | Does the provider expose an admin principal creation and lookup the API can use, and can an unknown outcome be reconciled after a crash? | The API has **no** Auth-admin capability today (§1.2); GYM-73 §1 enumerates the SDK's admin surface and records no "find user by email" | (a) the provider exposes a usable admin lookup; (b) it does not, and a reviewed alternative is needed (for example a server-owned correlation tag written at create time) | Ask the environment owner for the provider capability answer. Under (b), the approval must **fail closed** on any ambiguity rather than guess: the operation moves to `reconciliation_required` and **no** Owner is created | Architecture / security reviewer + the environment owner | The Auth-admin adapter (§12.2); the §5.3 rows 4 and 5 recovery; the executability of GYM-73 D6 | **YES — B6** (blocks the collision detection and the unknown-outcome recovery) |
 | **B7 — the Auth-admin adapter transport** (GYM-73 **D8**) | Raw `fetch` to `/auth/v1/admin/users`, or an SDK dependency in the API? | The adapter **shape** is specified by GYM-73 §2/§2.1 (server-only secret, read once via `ConfigService`, fail closed, never exposed) | The transport | Raw `fetch`, mirroring `current-auth-account.service.ts:30-39`, so the API gains **no** Supabase dependency (`AGENTS.md:52`) | Architecture reviewer | `apps/api/src/auth-admin/*`; `apps/api/package.json` (unchanged under this option) | **YES — B7**, but **only for the adapter module** — not for the operation ledger, the SQL design or the API contract |
-| **B8 — the organization slug derivation** *(no register row covers it — §11.3)* | How is the unique `app.organizations.slug` derived from the free-text submitted `gym_name`? | `app.organizations.slug` is globally unique (`organizations.schema.ts:8`); `gym_name` is a public free-text field | (a) a deterministic derivation with a stable discriminator; (b) a review queue for collisions | (a), decided together with B1 so the derivation is part of the reviewed operation-ledger shape. Until it is decided, a slug collision moves the operation to `reconciliation_required` (§5.3 row 18) — the approval never renames a foreign organization to force the insert | Product owner + architecture reviewer | The finalize's organization INSERT (§4.4 step 4); §5.3 row 18; the migration's slug derivation | **YES — B8** (the finalize cannot insert an organization without it) |
+| **B8 — the organization slug derivation** *(no register row covers it — §11.3)* | How is the unique `app.organizations.slug` derived from the free-text submitted `gym_name`? | `app.organizations.slug` is globally unique (`organizations.schema.ts:8`); `gym_name` is a public free-text field | (a) a deterministic derivation with a stable discriminator; (b) a review queue for collisions | (a), decided together with B1 so the derivation is part of the reviewed operation-ledger shape. Until it is decided, a slug collision moves the operation to **`failed`** with a safe code — the outcome is known and the operation stays resumable (§5.3 row 18) — and the approval never renames a foreign organization to force the insert | Product owner + architecture reviewer | The finalize's organization INSERT (§4.4 step 4); §5.3 row 18; the migration's slug derivation | **YES — B8** (the finalize cannot insert an organization without it) |
 
 ### 11.2 The rows that do **not** block GYM-78 code
 
@@ -1452,12 +1456,12 @@ claim the slot explicitly; **this preparation phase claims no SQL migration slot
 6. Write the migration candidate; register it per `docs/database-migrations.md`; do not
    apply it to shared DEV without the migration owner's slot and receipt — and sequence it
    **after** the staged GYM-77 review cutover is reconciled (§12.1).
-7. Implement the Drizzle mapping, the module, the service and the validation; then the
-   API e2e cases (A-01…A-06).
+7. Land the **API's 409 code vocabulary** (§9.3) **before** the cases that assert it,
+   then implement the Drizzle mapping, the module, the service and the validation; then
+   the API e2e cases (A-01…A-06).
 8. Implement the real-PostgreSQL cases (P-01…P-09) against the disposable harness, and
    the hosted-Auth concurrency case (P-10).
-9. Only then land the **API's 409 code vocabulary**, and after that the web branch (§9.3
-   sequencing).
+9. Only then add the **web** branch that classifies on those codes (§9.3 sequencing).
 10. Implement the web client contract, the Server Action, the form and the guards
     (W-01…W-21). **Enable the Approve control last**, and only once the API contract is
     proven.
@@ -1471,7 +1475,7 @@ claim the slot explicitly; **this preparation phase claims no SQL migration slot
 
 | GYM-78 preparation criterion | Answered by | Verdict |
 |---|---|---|
-| Source-backed inventory/file map reflecting develop `5904c7c`, including GYM-77's `/admin/applications` routes and the disabled Approve | §2, §8.1, §8.2 | **Met.** Every row cites `path:line` at the baseline SHA. The reviewers' citation audit sampled ~175 citations in the first three rounds (~70 + ~60 + ~45) and a further ~60 in rounds 4–7, and found **one** wrong range (`staff_memberships_role_exclusive_check`), which was corrected — see R1-7 |
+| Source-backed inventory/file map reflecting develop `5904c7c`, including GYM-77's `/admin/applications` routes and the disabled Approve | §2, §8.1, §8.2 | **Met.** Every row cites `path:line` at the baseline SHA. The reviewers' citation audit sampled ~175 citations in the first three rounds (~70 + ~60 + ~45) and a further ~60 in rounds 4–8 — **~235 in total** — and found **one** wrong range (`staff_memberships_role_exclusive_check`), which was corrected — see R1-7 |
 | Required decisions, approvers and exact blocking edges are explicit; no recommendation, merged design or Done status is treated as policy approval | §1.1, §1.2, §1.3, §11 | **Met.** Eight blockers named (B1–B8), with the non-blocking set separated. Each blocker names its register row, or states that no register row covers it (B6, B8) |
 | Proposed endpoint, state/claim/idempotency/uniqueness, SQL ownership and Auth adapter contracts are concrete enough for a later worker without implementing them | §4, §7, §8.3 | **Met** |
 | Every DB/Auth/mail failure boundary has a recovery and concurrency case; legacy invitation race and protected Owner constraints are covered | §3, §5, §6 | **Met.** 18 failure/concurrency rows; the four blocked rows are marked as such |
@@ -1632,7 +1636,27 @@ are named in §15 and in the task handoff.
 | R1⁗⁗⁗-8 | §14.2's citation attribution double-counted round 3 relative to §13's | §13 now attributes the rounds 4–7 sample explicitly, and §14.2 matches it |
 | R1⁗⁗⁗-9 | The `failed` vs `reconciliation_required` distinction was not reflected in §5.3's row labels | Every affected row now names its state explicitly (`failed` or `reconciliation_required`) |
 
-**Round 8** (verification of the commit that carries this record) is reported in the task
+**Round 8** — two **new** verifiers re-reviewed the commit `e766182`:
+
+| # | Verifier focus | Verdict on `e766182` | Blocking findings | Resolution |
+|---|---|---|---|---|
+| R1⁗⁗⁗⁗ | Source accuracy, security, concurrency and recovery feasibility | **APPROVE WITH FIXES** — the round-7 fixes largely landed, but three internal contradictions survived | 8 | All 8 fixed in the commit that carries this record |
+| R2⁗⁗⁗⁗ | Issue coverage, Definition of Done, unresolved decisions and scope | **APPROVE WITH FIXES** — in scope, source-accurate and complete against the preparation checklist, but the `failed`/`reconciliation_required` split had been applied only in §5.3 | 5 | All 5 fixed in the commit that carries this record |
+
+**Round-8 findings and their resolution.**
+
+| # | Finding | Resolution |
+|---|---|---|
+| R1⁗⁗⁗⁗-1 / R2⁗⁗⁗⁗-1 | The `failed` vs `reconciliation_required` split had been applied **only** in §5.3, so six other statements still routed known-outcome failures to the **non-resumable** state — including §9.3's code meaning, which would have made §8.4's `failed` retry always 409 | §4.2's CHECK note now cites rows 4 and 16 only; §9.2 gained a separate row (d') for the known-outcome `failed` case, which the retry route answers **200**; §9.3's `APPROVAL_RECONCILIATION_REQUIRED` now means "the outcome is **unknown**"; §11.1's B2 makes the collision's persisted state **B2-dependent**; §11.1's B8 now says `failed`; §10.2's P-05 marks the state B2-dependent |
+| R1⁗⁗⁗⁗-2 / R2⁗⁗⁗⁗-2 | The GET "not started" row was **outside the client contract**: a "not started" stage exists in neither persisted vocabulary, and §8.3 made every field non-null | The GET-not-started body is now **`"provisioning": null`**, and §8.3's nullable list names the whole `provisioning` object. No stage was invented |
+| R1⁗⁗⁗⁗-3 / R2⁗⁗⁗⁗-3 | `auth_pending` is resumable (§4.4's table) but the UI never offered the control there — a crash after the persist step would render "provisioning" forever | §8.4 state 3, the copy table, §8.3 and W-20 now cover the stalled **`auth_pending`** state as well |
+| R1⁗⁗⁗⁗-4 / R2⁗⁗⁗⁗-4 | §8.4's replay state still omitted state 4b | It now cites states 3, 4, 4b, 8 and 13, matching §4.4 |
+| R1⁗⁗⁗⁗-5 | §12.4 sequenced the 409 code vocabulary **after** the cases that assert it | Step 7 now lands the vocabulary **before** A-03/A-06; the web branch moved to step 9 |
+| R2⁗⁗⁗⁗-5 | §5.3 row 14 stated a competing recommendation to §11.1's B3, and without the UNAPPROVED label | Row 14 now points at §11.1's B3 row and labels the recommendation UNAPPROVED |
+| R1⁗⁗⁗⁗-6 | §14.2's citation figures gave two different numbers for the same sample | §13 and §14.2 now both state ~235 in total (~175 + ~60) |
+| R1⁗⁗⁗⁗-7 | The header said "all three registers" — only GYM-72 and GYM-73 have registers | The header now names the two registers and notes that GYM-77 has none |
+
+**Round 9** (verification of the commit that carries this record) is reported in the task
 handoff.
 
 **R1 — source accuracy, security, concurrency and recovery feasibility.**
@@ -1684,8 +1708,8 @@ constraint against the staged GYM-77 review cutover added to §12.1 and §10.4; 
 | Worktree isolation | `git worktree add -b docs/78-approval_provisioning_plan /home/ubuntu/gymsas-gym78 5904c7c…` | Created from the fetched baseline; no other worktree touched, no ref reset, no force push, no shared branch checked out twice |
 | Working tree clean at the baseline | `git status --short` | Empty |
 | Documentation link check | a local relative-link resolver over this document's markdown links (every `](…)` target that is not `http(s)`, `mailto:` or a fragment) | `relative links checked: 11` / `all relative links resolve` — 11 relative links, 0 missing |
-| Diff check | `git diff --stat 5904c7c… -- .` | `.../gym-78-approval-provisioning-plan.md | 1740 ++++++` — git reports `1 file changed, 1740 insertions(+)`. No other file is touched |
-| Reviewer citation audit | two independent reviewers sampled ~70 (R1) and ~60 (R2) `path:line` citations in rounds 1–2; the round-3 verifiers sampled ~45; rounds 4–7 sampled a further ~60 | R1: all but one exact; the one error (R1-7) was fixed. R2: all sampled citations resolved. Later rounds: ~105 further citations re-checked, all resolving, including the three Owner-row policies and the `AGENTS.md:52` quotation |
+| Diff check | `git diff --stat 5904c7c… -- .` | `.../gym-78-approval-provisioning-plan.md | 1764 ++++++` — git reports `1 file changed, 1764 insertions(+)`. No other file is touched |
+| Reviewer citation audit | two independent reviewers sampled ~70 (R1) and ~60 (R2) `path:line` citations in rounds 1–2; the round-3 verifiers sampled ~45; rounds 4–8 sampled a further ~60 — **~235 citations in total** | R1: all but one exact; the one error (R1-7) was fixed. R2: all sampled citations resolved. Later rounds: ~105 further citations re-checked, all resolving, including the three Owner-row policies and the `AGENTS.md:52` quotation |
 
 **Not run, by design:** `pnpm install`, `pnpm check`, `pnpm check:api`, `pnpm check:web`,
 `pnpm test:database`, any build, any lint, any database connection, any hosted call. This
@@ -1703,8 +1727,8 @@ build, database or hosted result is claimed.**
 | Branch | `docs/78-approval_provisioning_plan` |
 | Worktree | `/home/ubuntu/gymsas-gym78` |
 | Files changed | `docs/implementation/gym-78-approval-provisioning-plan.md` (new; the only file in the diff) |
-| Commit chain | `64282ce978b0a6449ad56873742cef4743da4863` — the packet as reviewed by R1 and R2 (round 1). `605e4c8f4025085d2972f03d5b882e41b61c16ef` — the round-1 fixes, re-reviewed by R1′ and R2′ (round 2). `4b5d124849273430ca787947f48d5566d8a436b0` — the round-2 fixes, verified by R1″ and R2″ (round 3). `fb00365a8768f2109bed46cf2b2faef11e01b85e` — the round-3 fixes, verified by R1‴ and R2‴ (round 4). `4582c6186639d5847aa7454c4ff857f7de2eda78` — the round-4 fixes, verified by R1⁗ (round 5). `34f12c09bce15426cbda98670c0eece5480a48b3` — the round-5 fixes, verified by R1⁗⁗ (round 6). `26135f70841562fc0d2240e3277dac0b75f4ca02` — the round-6 fixes, verified by R1⁗⁗⁗ (round 7). The commit that carries this record applies the round-7 fixes and the round-7 record; its SHA and the round-8 verification verdict are reported in the task handoff |
-| Reviewer verdicts | R1: **APPROVE WITH FIXES**, 8 blocking findings, all fixed. R2: **APPROVE WITH FIXES**, 4 blocking findings, all fixed. R1′: **APPROVE WITH FIXES**, 10 blocking findings, all fixed. R2′: **APPROVE WITH FIXES**, 7 blocking findings, all fixed. R1″: **APPROVE WITH FIXES**, 13 blocking findings, all fixed. R2″: **APPROVE WITH FIXES**, 6 blocking findings, all fixed. R1‴: **APPROVE WITH FIXES**, 9 blocking findings, all fixed. R2‴: **APPROVE WITH FIXES**, 12 blocking findings, all fixed. R1⁗: **APPROVE WITH FIXES**, 9 blocking findings, all fixed. R1⁗⁗: **APPROVE WITH FIXES**, 7 blocking findings, all fixed. R1⁗⁗⁗: **APPROVE WITH FIXES**, 9 blocking findings, all fixed. See §14.1 |
+| Commit chain | `64282ce978b0a6449ad56873742cef4743da4863` — the packet as reviewed by R1 and R2 (round 1). `605e4c8f4025085d2972f03d5b882e41b61c16ef` — the round-1 fixes, re-reviewed by R1′ and R2′ (round 2). `4b5d124849273430ca787947f48d5566d8a436b0` — the round-2 fixes, verified by R1″ and R2″ (round 3). `fb00365a8768f2109bed46cf2b2faef11e01b85e` — the round-3 fixes, verified by R1‴ and R2‴ (round 4). `4582c6186639d5847aa7454c4ff857f7de2eda78` — the round-4 fixes, verified by R1⁗ (round 5). `34f12c09bce15426cbda98670c0eece5480a48b3` — the round-5 fixes, verified by R1⁗⁗ (round 6). `26135f70841562fc0d2240e3277dac0b75f4ca02` — the round-6 fixes, verified by R1⁗⁗⁗ (round 7). `e7661824361d395113de61cf96b8c1be00f30307` — the round-7 fixes, re-reviewed by R1⁗⁗⁗⁗ and R2⁗⁗⁗⁗ (round 8). The commit that carries this record applies the round-8 fixes and the round-8 record; its SHA and the round-9 verification verdict are reported in the task handoff |
+| Reviewer verdicts | R1: **APPROVE WITH FIXES**, 8 blocking findings, all fixed. R2: **APPROVE WITH FIXES**, 4 blocking findings, all fixed. R1′: **APPROVE WITH FIXES**, 10 blocking findings, all fixed. R2′: **APPROVE WITH FIXES**, 7 blocking findings, all fixed. R1″: **APPROVE WITH FIXES**, 13 blocking findings, all fixed. R2″: **APPROVE WITH FIXES**, 6 blocking findings, all fixed. R1‴: **APPROVE WITH FIXES**, 9 blocking findings, all fixed. R2‴: **APPROVE WITH FIXES**, 12 blocking findings, all fixed. R1⁗: **APPROVE WITH FIXES**, 9 blocking findings, all fixed. R1⁗⁗: **APPROVE WITH FIXES**, 7 blocking findings, all fixed. R1⁗⁗⁗: **APPROVE WITH FIXES**, 9 blocking findings, all fixed. R1⁗⁗⁗⁗: **APPROVE WITH FIXES**, 8 blocking findings, all fixed. R2⁗⁗⁗⁗: **APPROVE WITH FIXES**, 5 blocking findings, all fixed. See §14.1 |
 | Implementation status | **Blocked** by B1–B8 (§1.1, §1.2) |
 | Product issue status | **Not Done.** GYM-78 stays open. |
 | Deferred evidence | Real PostgreSQL (PG17) acceptance, hosted Auth, mail, browser, CI on the final SHA, and independent code/SQL review of the future implementation |
