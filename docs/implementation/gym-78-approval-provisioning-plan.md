@@ -1018,7 +1018,8 @@ notice instead. It is never triggered by a resubmit, a page refresh or a client 
 value, a non-integer count, a missing key or an unparseable value throws
 `AdminContractError`. The **nullable** fields are exactly: the whole **`provisioning`
 object** (null when no operation row exists yet — the GET "not started" case, §4.4's
-matrix), `operationId` (null until the operation is claimed), `failureCode` (null while
+matrix), `operationId` (null only while the `provisioning` object itself is null — a
+non-null `provisioning` always implies an operation exists), `failureCode` (null while
 there is no failure), `leaseExpiresAt` (null while no lease is held), and — in the
 `application` object — `decidedAt` and `decidedByAuthUserId` (null while the application is
 pending; the existing normalizer already permits them through `contractNullableText`,
@@ -1071,7 +1072,7 @@ shared helper and apply it in the new normalizer — a single mechanism, not a s
 | 2 | in-flight | the action is running (`reject-form.tsx:46-49`, `:108`, `:129`) | A disabled confirm button with a progress label | No success state while the request is in the air |
 | 3 | approved — provisioning pending | the persisted operation status (`claimed` or `auth_pending`) | GYM-72's mandated wording: "**approval accepted — provisioning pending/failed**" (`../architecture/sprint2-organization-onboarding-lifecycle.md:127-128`). **A persisted `claimed` or `auth_pending` row whose lease is gone is not "in progress" any more** — it is a **stalled** attempt, so this state shows the "Provisioning has stalled" wording and carries the **"Retry provisioning"** control (§8.3). The control is offered when the operation is actually resumable: always for `auth_pending` (the principal id is recorded), and for `claimed` only when `attempt = 0` (§4.4's decision table) | Never "onboarding completed"; never "the Owner can log in"; never "a credential was sent"; never a resume promise the API cannot keep |
 | 4 | approved — needs reconciliation | the persisted operation status is `reconciliation_required` | A distinct "needs reconciliation" state with a safe message. **No retry control**: the operation is **not resumable** until B6 answers whether the provider can be reconciled (§4.4's decision table), so offering one would always answer 409. The Admin is told it needs reconciliation, not told to try again | Never an automatic retry; never a retry affordance on a non-resumable operation; never a claim that an external side effect was rolled back |
-| 4b | approved — failed with a **known** outcome | the persisted operation status is `failed` | The "failed" state with a safe message **and** the **"Retry provisioning"** control — a `failed` operation is resumable from its recorded stage **when the principal id is recorded (or `attempt = 0`)** (§4.4) | Never a blind retry of the approve command; never a claim that an external side effect was rolled back; never a resume promise the API cannot keep |
+| 4b | approved — failed with a **known** outcome | the persisted operation status is `failed` | The "failed" state with a safe message. The **"Retry provisioning"** control is offered **only when the operation is actually resumable** — the principal id is recorded (`auth_user_id IS NOT NULL`) or `attempt = 0` (§4.4's decision table). A `failed` row with no recorded principal id and `attempt >= 1` is **escalated, not resumed**, so it shows the escalation wording of state 4 instead | Never a blind retry of the approve command; never a claim that an external side effect was rolled back; never a resume promise the API cannot keep |
 | 5 | stale version | 409 + `APPLICATION_DECISION_STALE` | The reject conflict pattern: the confirmation closes, the stored state is re-read, the Admin confirms again (`reject-form.tsx:65-74`, `reject-application.ts:56-65`) | Never an automatic resubmit with the new version |
 | 6 | already decided by another Admin | 409 `APPLICATION_ALREADY_DECIDED`, **or** the detail load shows a decided application with **no** operation row | "Another Admin already decided this application." + the re-read stored decision | Never a competing decision; never a 409 that implies the command failed |
 | 7 | the approve command replayed | the approve route returns **200** with the recorded outcome (§4.4) | The **recorded provisioning state** — the same states 3, 4, 4b, 8 and 13 — and nothing else. A replay is not an error and must not be rendered as one | Never a 409 for a replay; never an implication that the command did not run |
@@ -1090,9 +1091,10 @@ governed by the **same** pending-only rule, and the disabled button must then mo
 **operation-derived** states win over the decision-derived ones: states 3, 4, 4b, 8 and 13
 are decided by the persisted operation row; states 6 and 12 are decided by the
 application's decision state alone; states 7, 9, 10 and 11 are decided by the HTTP
-outcome. So an application that is `approved` **and** has an operation row renders the
-operation state (3, 4, 4b, 8 or 13), never states 6 or 12. States 6 and 12 apply only
-when the application is decided and **no** operation row exists.
+outcome; states 1, 2 and 5 are the transient confirm / in-flight / stale-version states
+that precede any decision. So an application that is `approved` **and** has an operation
+row renders the operation state (3, 4, 4b, 8 or 13), never states 6 or 12. States 6 and
+12 apply only when the application is decided and **no** operation row exists.
 
 **PROPOSED copy contract** — all strings fixed, none derived from a backend message
 (the transport discards prose, `server-api.ts:177-181`, and a structural guard forbids
@@ -1105,7 +1107,8 @@ prose parsing, `apps/web/src/lib/api/admin-architecture.test.mjs:188-194`):
 | in-flight | "Approving…" |
 | approved — pending | "Approval accepted. Gymtrack is provisioning the gym and its Owner." |
 | approved — stalled (the lease is gone) | "Provisioning has stalled. An Admin can retry provisioning." |
-| approved — failed (known outcome) | "Approval was accepted, but provisioning did not finish at a known stage. An Admin can retry provisioning." |
+| approved — failed (known outcome, **resumable**) | "Approval was accepted, but provisioning did not finish at a known stage. An Admin can retry provisioning." |
+| approved — failed (known outcome, **not resumable**) | "Approval was accepted, but provisioning did not finish. Gymtrack cannot confirm whether the credential step ran, so this application needs reconciliation." |
 | reconciliation required | "This application needs reconciliation. Gymtrack did not confirm the outcome, so no automatic retry will be sent and no retry can be started until the outcome is reconciled." |
 | retry provisioning (explicit Admin action) | "Retry provisioning" — an explicit command that resumes the same operation (§8.3), offered from the **stalled `claimed`/`auth_pending`** state and from the resumable **`failed`** state. It is **not** offered from `reconciliation_required`, which is not resumable |
 | stale version | "The stored decision moved on. The application was reloaded; confirm again to approve with the current version." |
@@ -1540,7 +1543,7 @@ are named in §15 and in the task handoff.
 | # | Verifier focus | Verdict on `4b5d124` | Blocking findings | Resolution |
 |---|---|---|---|---|
 | R1″ | Source accuracy, security, concurrency and recovery feasibility (verification) | **APPROVE WITH FIXES** — the round-2 fixes landed, but three new internal contradictions appeared | 13 | All 13 fixed in the commit that carries this record |
-| R2″ | Issue coverage, Definition of Done, unresolved decisions and scope (verification) | **APPROVE WITH FIXES** — the round-2 fixes landed, but the new column-grant rule contradicted the persist/finalize flow | 6 | All 6 fixed in the commit that carries this record |
+| R2″ | Issue coverage, Definition of Done, unresolved decisions and scope (verification) | **APPROVE WITH FIXES** — the round-2 fixes landed, but the new column-grant rule contradicted the persist/finalize flow | 5 | All 5 fixed in the commit that carries this record |
 
 **Round-3 findings and their resolution.**
 
@@ -1673,13 +1676,29 @@ are named in §15 and in the task handoff.
 | # | Finding | Resolution |
 |---|---|---|
 | R1⁗⁗⁗⁗⁗-1 | §4.4's lease table gave the `auth_pending` and `failed` rows a lease of "any" and told the worker to take it, contradicting the live-lease rule and P-08 — the retry's answer for a live-lease operation was unspecified | Both rows are split: a **live** lease ⇒ the worker does **not** take it and answers **409 `APPROVAL_IN_PROGRESS`** (no write, no provider call); an **absent or expired** lease ⇒ the worker takes it and continues |
-| R1⁗⁗⁗⁗⁗-2 | A `failed` operation was described as unconditionally resumable, while §4.4's table and P-08 make it conditional — so the UI could promise a resume that instead escalated a **known** outcome into an **unknown** one | §4.2's definition, §5.2 C6, §8.4's state 4b, the copy table and §9.2's (d') row are now qualified with "**when the principal id is recorded (or `attempt = 0`)**"; a `failed` row with no recorded principal id and `attempt >= 1` is escalated to `reconciliation_required` by the retry |
+| R1⁗⁗⁗⁗⁗-2 | A `failed` operation was described as unconditionally resumable, while §4.4's table and P-08 make it conditional — so the UI could promise a resume that instead escalated a **known** outcome into an **unknown** one | §4.2's definition, §5.2 C6, §8.4's state 4b, the copy table and §9.2's (d') row were all qualified with "**when the principal id is recorded (or `attempt = 0`)**"; a `failed` row with no recorded principal id and `attempt >= 1` is escalated to `reconciliation_required` by the retry. (Round 10 added the matching **control gating** and the split copy row to §8.4.) |
 | R1⁗⁗⁗⁗⁗-3 | §5.3 row 5 still asserted a definite `failed` landing while calling the landing B2-dependent | Row 5 now says the operation moves to `failed` **or** `reconciliation_required` — the landing state is B2-dependent — and P-05 asserts both until B2 is answered |
 | R1⁗⁗⁗⁗⁗-4 | §8.4's state 3 offered the retry control and the "provisioning" wording for a stalled row that may **not** be resumable (`claimed` with `attempt >= 1`) | State 3 now shows a distinct **"Provisioning has stalled"** wording, and the control is offered only where the operation is actually resumable: always for `auth_pending`, and for `claimed` only when `attempt = 0` |
 | R1⁗⁗⁗⁗⁗-5 | §4.4's matrix had no row for the retry of a `claimed` row with `attempt >= 1`, which §5.3 rows 1 and 15 say the retry **transitions** to `reconciliation_required` | The matrix's retry-success row now covers it: the recorded status and stage, with `200`, now reporting `reconciliation_required` |
 | R1⁗⁗⁗⁗⁗-6 | §14.1's and §15's finding counts for R1⁗⁗⁗⁗ (8 vs 7 listed) and R2″ (6 vs 5 listed) did not match their own tables | Both counts now match their tables (R1⁗⁗⁗⁗ = 7, R2″ = 5) |
 
-**Round 10** (verification of the commit that carries this record) is reported in the task
+**Round 10** — a final verifier re-checked the commit `ffe9f61`:
+
+| # | Verifier focus | Verdict on `ffe9f61` | Blocking findings | Resolution |
+|---|---|---|---|---|
+| R1⁗⁗⁗⁗⁗⁗ | Source accuracy, security, concurrency and recovery feasibility (handover check) | **APPROVE WITH FIXES** — all six round-9 fixes were present and materially correct, but one was only half-applied and one UI-copy/control gap plus two evidence-record inaccuracies survived | 5 | All 5 fixed in the commit that carries this record |
+
+**Round-10 findings and their resolution.**
+
+| # | Finding | Resolution |
+|---|---|---|
+| R1⁗⁗⁗⁗⁗⁗-1 | §14.1's R2″ row still said "6 / All 6" while its own round-3 table lists 5 | §14.1's R2″ row now says **5 / All 5**, matching §15 |
+| R1⁗⁗⁗⁗⁗⁗-2 | §8.4's state 4b offered the retry control for **every** `failed` row, while a `failed` row with no recorded principal id and `attempt >= 1` is **escalated, not resumed** — the UI would promise a resume the API cannot keep | State 4b now gates the control on "the principal id is recorded **or** `attempt = 0`", and the copy table has **two** `failed` rows: one resumable ("An Admin can retry provisioning") and one not ("… needs reconciliation") |
+| R1⁗⁗⁗⁗⁗⁗-3 | §14.1's R1⁗⁗⁗⁗⁗-2 resolution claimed the copy table carried the resumability qualifier, which it did not | The resolution text now states exactly what was applied and points at round 10's control gating and split copy row |
+| R1⁗⁗⁗⁗⁗⁗-4 | §14.2 gave "~105 further citations" and "~235 in total" in the same cell, which do not add up | §14.2 now explains the "~105" as the round-3 ~45 plus the rounds 4–9 ~60, so the two figures reconcile with §13's ~235 |
+| R1⁗⁗⁗⁗⁗⁗-5 | §8.4's precedence rule omitted the transient states 1, 2 and 5, and §8.3's `operationId` nullability note was loose | The precedence rule now names states 1, 2 and 5 as the transient confirm / in-flight / stale-version states, and §8.3 states that `operationId` is null only while the whole `provisioning` object is null |
+
+**Round 11** (verification of the commit that carries this record) is reported in the task
 handoff.
 
 **R1 — source accuracy, security, concurrency and recovery feasibility.**
@@ -1731,8 +1750,8 @@ constraint against the staged GYM-77 review cutover added to §12.1 and §10.4; 
 | Worktree isolation | `git worktree add -b docs/78-approval_provisioning_plan /home/ubuntu/gymsas-gym78 5904c7c…` | Created from the fetched baseline; no other worktree touched, no ref reset, no force push, no shared branch checked out twice |
 | Working tree clean at the baseline | `git status --short` | Empty |
 | Documentation link check | a local relative-link resolver over this document's markdown links (every `](…)` target that is not `http(s)`, `mailto:` or a fragment) | `relative links checked: 11` / `all relative links resolve` — 11 relative links, 0 missing |
-| Diff check | `git diff --stat 5904c7c… -- .` | `.../gym-78-approval-provisioning-plan.md | 1787 ++++++` — git reports `1 file changed, 1787 insertions(+)`. No other file is touched |
-| Reviewer citation audit | two independent reviewers sampled ~70 (R1) and ~60 (R2) `path:line` citations in rounds 1–2; the round-3 verifiers sampled ~45; rounds 4–8 sampled a further ~60 — **~235 citations in total** | R1: all but one exact; the one error (R1-7) was fixed. R2: all sampled citations resolved. Later rounds: ~105 further citations re-checked, all resolving, including the three Owner-row policies and the `AGENTS.md:52` quotation |
+| Diff check | `git diff --stat 5904c7c… -- .` | `.../gym-78-approval-provisioning-plan.md | 1806 ++++++` — git reports `1 file changed, 1806 insertions(+)`. No other file is touched |
+| Reviewer citation audit | two independent reviewers sampled ~70 (R1) and ~60 (R2) `path:line` citations in rounds 1–2; the round-3 verifiers sampled ~45; rounds 4–9 sampled a further ~60 — **~235 citations in total** | R1: all but one exact; the one error (R1-7) was fixed. R2: all sampled citations resolved. Later rounds: ~105 further citations re-checked (the round-3 ~45 plus the rounds 4–9 ~60), all resolving, including the three Owner-row policies and the `AGENTS.md:52` quotation |
 
 **Not run, by design:** `pnpm install`, `pnpm check`, `pnpm check:api`, `pnpm check:web`,
 `pnpm test:database`, any build, any lint, any database connection, any hosted call. This
@@ -1750,8 +1769,8 @@ build, database or hosted result is claimed.**
 | Branch | `docs/78-approval_provisioning_plan` |
 | Worktree | `/home/ubuntu/gymsas-gym78` |
 | Files changed | `docs/implementation/gym-78-approval-provisioning-plan.md` (new; the only file in the diff) |
-| Commit chain | `64282ce978b0a6449ad56873742cef4743da4863` — the packet as reviewed by R1 and R2 (round 1). `605e4c8f4025085d2972f03d5b882e41b61c16ef` — the round-1 fixes, re-reviewed by R1′ and R2′ (round 2). `4b5d124849273430ca787947f48d5566d8a436b0` — the round-2 fixes, verified by R1″ and R2″ (round 3). `fb00365a8768f2109bed46cf2b2faef11e01b85e` — the round-3 fixes, verified by R1‴ and R2‴ (round 4). `4582c6186639d5847aa7454c4ff857f7de2eda78` — the round-4 fixes, verified by R1⁗ (round 5). `34f12c09bce15426cbda98670c0eece5480a48b3` — the round-5 fixes, verified by R1⁗⁗ (round 6). `26135f70841562fc0d2240e3277dac0b75f4ca02` — the round-6 fixes, verified by R1⁗⁗⁗ (round 7). `e7661824361d395113de61cf96b8c1be00f30307` — the round-7 fixes, re-reviewed by R1⁗⁗⁗⁗ and R2⁗⁗⁗⁗ (round 8). `c762efe6a484d50ce52242741da5f4d641145f40` — the round-8 fixes, verified by R1⁗⁗⁗⁗⁗ (round 9). The commit that carries this record applies the round-9 fixes and the round-9 record; its SHA and the round-10 verification verdict are reported in the task handoff |
-| Reviewer verdicts | R1: **APPROVE WITH FIXES**, 8 blocking findings, all fixed. R2: **APPROVE WITH FIXES**, 4 blocking findings, all fixed. R1′: **APPROVE WITH FIXES**, 10 blocking findings, all fixed. R2′: **APPROVE WITH FIXES**, 7 blocking findings, all fixed. R1″: **APPROVE WITH FIXES**, 13 blocking findings, all fixed. R2″: **APPROVE WITH FIXES**, 5 blocking findings, all fixed. R1‴: **APPROVE WITH FIXES**, 9 blocking findings, all fixed. R2‴: **APPROVE WITH FIXES**, 12 blocking findings, all fixed. R1⁗: **APPROVE WITH FIXES**, 9 blocking findings, all fixed. R1⁗⁗: **APPROVE WITH FIXES**, 7 blocking findings, all fixed. R1⁗⁗⁗: **APPROVE WITH FIXES**, 9 blocking findings, all fixed. R1⁗⁗⁗⁗: **APPROVE WITH FIXES**, 7 blocking findings, all fixed. R2⁗⁗⁗⁗: **APPROVE WITH FIXES**, 5 blocking findings, all fixed. R1⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 6 blocking findings, all fixed. See §14.1 |
+| Commit chain | `64282ce978b0a6449ad56873742cef4743da4863` — the packet as reviewed by R1 and R2 (round 1). `605e4c8f4025085d2972f03d5b882e41b61c16ef` — the round-1 fixes, re-reviewed by R1′ and R2′ (round 2). `4b5d124849273430ca787947f48d5566d8a436b0` — the round-2 fixes, verified by R1″ and R2″ (round 3). `fb00365a8768f2109bed46cf2b2faef11e01b85e` — the round-3 fixes, verified by R1‴ and R2‴ (round 4). `4582c6186639d5847aa7454c4ff857f7de2eda78` — the round-4 fixes, verified by R1⁗ (round 5). `34f12c09bce15426cbda98670c0eece5480a48b3` — the round-5 fixes, verified by R1⁗⁗ (round 6). `26135f70841562fc0d2240e3277dac0b75f4ca02` — the round-6 fixes, verified by R1⁗⁗⁗ (round 7). `e7661824361d395113de61cf96b8c1be00f30307` — the round-7 fixes, re-reviewed by R1⁗⁗⁗⁗ and R2⁗⁗⁗⁗ (round 8). `c762efe6a484d50ce52242741da5f4d641145f40` — the round-8 fixes, verified by R1⁗⁗⁗⁗⁗ (round 9). `ffe9f61eb050615e3d272f109647c39f2831f6c8` — the round-9 fixes, verified by R1⁗⁗⁗⁗⁗⁗ (round 10). The commit that carries this record applies the round-10 fixes and the round-10 record; its SHA and the round-11 verification verdict are reported in the task handoff |
+| Reviewer verdicts | R1: **APPROVE WITH FIXES**, 8 blocking findings, all fixed. R2: **APPROVE WITH FIXES**, 4 blocking findings, all fixed. R1′: **APPROVE WITH FIXES**, 10 blocking findings, all fixed. R2′: **APPROVE WITH FIXES**, 7 blocking findings, all fixed. R1″: **APPROVE WITH FIXES**, 13 blocking findings, all fixed. R2″: **APPROVE WITH FIXES**, 5 blocking findings, all fixed. R1‴: **APPROVE WITH FIXES**, 9 blocking findings, all fixed. R2‴: **APPROVE WITH FIXES**, 12 blocking findings, all fixed. R1⁗: **APPROVE WITH FIXES**, 9 blocking findings, all fixed. R1⁗⁗: **APPROVE WITH FIXES**, 7 blocking findings, all fixed. R1⁗⁗⁗: **APPROVE WITH FIXES**, 9 blocking findings, all fixed. R1⁗⁗⁗⁗: **APPROVE WITH FIXES**, 7 blocking findings, all fixed. R2⁗⁗⁗⁗: **APPROVE WITH FIXES**, 5 blocking findings, all fixed. R1⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 6 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 5 blocking findings, all fixed. See §14.1 |
 | Implementation status | **Blocked** by B1–B8 (§1.1, §1.2) |
 | Product issue status | **Not Done.** GYM-78 stays open. |
 | Deferred evidence | Real PostgreSQL (PG17) acceptance, hosted Auth, mail, browser, CI on the final SHA, and independent code/SQL review of the future implementation |
