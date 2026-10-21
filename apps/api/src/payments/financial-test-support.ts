@@ -30,10 +30,11 @@
  * - It does not reproduce the database's row-level isolation. The fake serves
  *   the rows the fixture declares, so what a caller can see is exactly what
  *   the test wrote into the fixture.
- * - It does not filter the fake role-permission rows by organization the way
- *   the real policy subquery filters them through
- *   `app.staff_roles.organization_id`. The granted keys are handed to the
- *   scope resolver unfiltered.
+ * - It does not filter the fake role-permission rows by organization. The
+ *   granted keys are handed to the scope resolver unfiltered, while the live
+ *   resolution bounds a role to its own organization through
+ *   `app.staff_roles.organization_id` in the API's `loadCustomRolePermissions`
+ *   and through the row-level policy of `app.staff_role_permissions`.
  * - It does not roll back. A failed write stays visible in the recorded
  *   writes, where the database would undo it with its transaction.
  *

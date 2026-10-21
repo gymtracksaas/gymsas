@@ -22,7 +22,7 @@ on, and the database evidence that is still outstanding.
 | Period detail | `GET /membership-periods/:id` | `periods.read` | none | `apps/api/src/payments/financial-read.service.ts:329` |
 | Receipt list | `GET /payments` | `payments.read` | `periods.read` | `apps/api/src/payments/financial-read.service.ts:311` |
 | Receipt detail | `GET /payments/:id` | `payments.read` | `periods.read` | `apps/api/src/payments/financial-read.service.ts:338` |
-| Period generation | `POST /membership-periods` | `periods.generate` | `periods.read`, `memberships.read`, `members.read` | `apps/api/src/payments/financial-write.service.ts:88-93` |
+| Period generation | `POST /membership-periods` | `periods.generate` | `periods.read`, `memberships.read`, `members.read` | `apps/api/src/payments/financial-write.service.ts:88-89` and `:95-98` |
 
 The three keys are the canonical catalogue actions and all three are
 site-scoped: `apps/api/src/authorization/permission-catalog.ts:69-71` declares
@@ -30,7 +30,7 @@ site-scoped: `apps/api/src/authorization/permission-catalog.ts:69-71` declares
 `{ grantable: true, boundary: 'site' }`. The financial routes share the
 `memberships` customer resource, which owns exactly those keys
 (`apps/api/src/authorization/permission-catalog.ts:117-124`). The same keys are
-the storable set the database CHECK allows
+the storable keys the database CHECK allows
 (`supabase/migrations/20261019120000_rbac_foundation.sql:60-67`), so a custom
 role can hold them and nothing else.
 
@@ -50,8 +50,8 @@ the grant is missing.
 
 | Relation | Table | Used by | Grant required | Rollout action | What the operation returns from it | When the grant is missing |
 | --- | --- | --- | --- | --- | --- | --- |
-| Agreement | `app.memberships` | period generation (reads the agreement it generates for, `apps/api/src/payments/period-command.ts:23-32`) and the BEFORE INSERT trigger `private.validate_membership_period` (`supabase/migrations/20261016230406_payment_commands_integrity.sql:75-78`) | `memberships.read` (co-grant on the memberships resource, `apps/api/src/payments/financial-write.service.ts:91`) | `memberships.read` | The captured price, interval, calendar rule and currency of the agreement; the period's dates and price snapshot | 403 FORBIDDEN, denied before any write (`apps/api/src/customer-domain/scope/customer-scope.ts:303-306`, `:430-432`). Without the co-grant the command's own RLS-filtered agreement read finds no row and the API would answer a false 404 NOT_FOUND — the trigger never runs, so its `23503` is not the observable failure. Never an empty success |
-| Member | `app.customers` | period generation (the active-member check, `apps/api/src/payments/period-command.ts:33-47`) | `members.read` (cross-resource co-grant, `apps/api/src/payments/financial-write.service.ts:92`) | `members.read` | The member's status; an inactive member makes the command a 409 BUSINESS_CONFLICT | 403 FORBIDDEN before any write. Without the co-grant the member row would be invisible, the check would read as "not active" and the caller would get a false 409 BUSINESS_CONFLICT instead of a truthful denial |
+| Agreement | `app.memberships` | period generation (reads the agreement it generates for, `apps/api/src/payments/period-command.ts:23-32`) and the BEFORE INSERT trigger `private.validate_membership_period` (`supabase/migrations/20261016230406_payment_commands_integrity.sql:75-78`) | `memberships.read` (co-grant on the memberships resource, `apps/api/src/payments/financial-write.service.ts:96`) | `memberships.read` | The captured price, interval, calendar rule and currency of the agreement; the period's dates and price snapshot | 403 FORBIDDEN, denied before any write (`apps/api/src/customer-domain/scope/customer-scope.ts:303-306`, `:430-432`). Without the co-grant the command's own RLS-filtered agreement read finds no row and the API would answer a false 404 NOT_FOUND — the trigger never runs, so its `23503` is not the observable failure. Never an empty success |
+| Member | `app.customers` | period generation (the active-member check, `apps/api/src/payments/period-command.ts:33-47`) | `members.read` (cross-resource co-grant, `apps/api/src/payments/financial-write.service.ts:97`) | `members.read` | The member's status; an inactive member makes the command a 409 BUSINESS_CONFLICT | 403 FORBIDDEN before any write. Without the co-grant the member row would be invisible, the check would read as "not active" and the caller would get a false 409 BUSINESS_CONFLICT instead of a truthful denial |
 | Periods | `app.membership_periods` | period list and detail (`apps/api/src/payments/financial-read.service.ts:92-121`), receipt list and detail (joined, `apps/api/src/payments/financial-read.service.ts:138-144`), period generation (the INSERT, `apps/api/src/payments/period-command.ts:67-73`) | `periods.read` for the reads; `periods.generate` for the write | `periods.read`, `periods.generate` | The coverage rows, their price snapshot, their dates and their site; the receipt reads report the period's site, member and membership | 403 FORBIDDEN on both the reads and the write. A missing `periods.read` never becomes an empty list: the co-grant is asserted before the query runs (`apps/api/src/customer-domain/scope/customer-scope.ts:418-429`) |
 | Receipts | `app.payments` | receipt list and detail (`apps/api/src/payments/financial-read.service.ts:137-144`), and the reversal subquery (`supabase/migrations/20261019220000_financial_permissions.sql`, `payment_reversals_staff_select`) | `payments.read` | `payments.read` | The immutable receipt: amount, currency, method, received/recorded timestamps and collection site | 403 FORBIDDEN. `periods.read` alone never exposes a receipt row: the action is missing, and the database agrees because the receipt policy's subquery reads `app.membership_periods` |
 | Settlements | `app.period_settlements` | period list and detail (LEFT JOIN, `apps/api/src/payments/financial-read.service.ts:113-119`; the derived state, `apps/api/src/payments/financial-read.service.ts:58-65`), receipt list and detail (LEFT JOIN, `apps/api/src/payments/financial-read.service.ts:152-158`) | `periods.read` (the settlement is the source of the period's `paid` state and `paymentId`) | `periods.read` | The current settlement of a period: `paymentId` and the derived state `paid` instead of `unpaid` | 403 FORBIDDEN for the receipt reads (their co-grant). Without the settlement branch a period that is visible would falsely report `unpaid` with a null `paymentId`; the branch therefore makes the settlement visible exactly when the period is visible |
@@ -252,7 +252,7 @@ structural, and it is recorded here so the order is not broken by accident.
 - **The reverse GYM-92 dependency is still open.** GYM-92 refuses every
   custom-role agreement correction by hard-coding
   `canObserveMembershipCoverage(scope) => scope.role !== 'custom'`
-  (`apps/api/src/memberships/memberships-write.service.ts:53-55` on
+  (`apps/api/src/memberships/memberships-write.service.ts:54-56` on
   `feat/92-membership_permissions`), and its own note hands that decision to
   GYM-93. This slice adds the `app.membership_periods` custom branch that
   makes the coverage observable, so the guard becomes resolvable from
@@ -269,16 +269,18 @@ structural, and it is recorded here so the order is not broken by accident.
 
 ## Integration with GYM-92 and GYM-82
 
-Both slices are open at the same time, so three files are touched by more than
-one branch. The agreed resolution, in the agreed order, is recorded here so a
-conflict is never resolved by accident.
+All three slices are open at the same time, so **five files** are touched by more
+than one branch. The agreed resolution, in the agreed order, is recorded here so
+a conflict is never resolved by accident.
 
 | File | GYM-93 delta | How the conflict must be resolved |
 | --- | --- | --- |
-| `apps/api/src/customer-domain/scope/customer-scope.ts` | The cross-resource co-grant block (`CustomerPermissionCoGrant`, `assertCustomerCoGrant`, `assertCrossResourceCoGrants`, `alsoRequireAcross`) is **byte-identical to GYM-92's copy**; GYM-93's own delta is the same-resource `alsoRequire` enforcement inside `withCustomerRead` and the `alsoRequire` documentation. | **Take GYM-92's copy of the shared block and keep GYM-93's read-path `alsoRequire` enforcement.** Dropping that enforcement silently removes the `periods.read` co-grant of `GET /payments` and `GET /payments/:id`, and the receipt list would then be an empty success for a `payments.read`-only role instead of a 403. |
+| `apps/api/src/customer-domain/scope/customer-scope.ts` | The cross-resource co-grant block (`CustomerPermissionCoGrant`, `assertCustomerCoGrant`, `assertCrossResourceCoGrants`, `alsoRequireAcross`) has **identical executable code** to GYM-92's copy; only the doc comments differ (GYM-93 reworded the paragraph that described the same-resource co-grant as a "write-echo co-grant", which is wrong now that the same-resource co-grant is enforced on reads as well, and GYM-92's file also repeats the block's comment above `CustomerOperation`). GYM-93's own delta is the same-resource `alsoRequire` enforcement inside `withCustomerRead` and the `alsoRequire` documentation. | **Take GYM-92's executable block and keep GYM-93's read-path `alsoRequire` enforcement and the reworded comment paragraph.** Dropping the enforcement silently removes the `periods.read` co-grant of `GET /payments` and `GET /payments/:id`, and the receipt list would then be an empty success for a `payments.read`-only role instead of a 403. Taking GYM-92's comment verbatim would reintroduce the stale "write-echo co-grant" sentence. |
 | `supabase/migrations/manifest.json` | One line: `20261019220000_financial_permissions.sql` with its sha256. | Keep all three entries. The registered order is the integration order. |
-| `scripts/db/regenerate-candidate-catalogs.mjs` | The candidate set gains `20261019220000`; the skip-frozen behaviour is GYM-92's, brought forward here so the tool can run on this branch. | Keep the union of the candidate sets and the skip-frozen behaviour. A candidate whose catalog already exists on `origin/develop` or `origin/main` is frozen: it is skipped, never rewritten, and the run must never abort on it. |
+| `scripts/db/regenerate-candidate-catalogs.mjs` | The candidate set gains `20261019220000`; the skip-frozen behaviour is GYM-92's, brought forward here so the tool can run on this branch. GYM-82 carries a third, separately written copy of the same skip-frozen logic. | Keep the union of the candidate sets (`20261019200000`, `20261019210000`, `20261019220000`) and the skip-frozen behaviour. A candidate whose catalog already exists on `origin/develop` or `origin/main` is frozen: it is skipped, never rewritten, and the run must never abort on it. |
+| `apps/api/test/support/member-rbac-support.ts` | One line: the harness now injects the rollout into `FinancialReadService`, so the shared harness reaches every service the way the real module does. | **Keep both injections.** GYM-92 injects the rollout into the Membership read and write services; GYM-93 injects it into the financial read service. Taking one side's provider block would silently drop the other's rollout injection and leave that route permanently fail-closed in the shared harness. |
 | `docs/payment-periods.md` | One "Authorization and custom roles" section. | Keep both sections; they describe different domains (Membership and financial). |
+| `scripts/db/catalogs/20261019210000.json` | Not touched by this branch. GYM-82 adds it, and it is a placeholder copy of `20261019180000.json` like this branch's own `20261019220000.json`. | Keep all three placeholder catalogs until the cumulative regeneration replaces them. They are placeholders, never regenerated catalogs. |
 
 The migration slot is agreed: GYM-92 `20261019200000`, then GYM-82
 `20261019210000`, then GYM-93 `20261019220000`. No branch may reuse a version
@@ -295,7 +297,7 @@ skipped check is counted as a pass.
 | `pnpm --filter api exec tsc --noEmit` | clean, no diagnostics |
 | `pnpm --filter api lint` | clean; two warnings, both pre-existing in files this slice does not touch (`test/plan-rbac.integration.test.ts:57`, `test/member-api.integration.test.ts:266`) |
 | `pnpm --filter api test` | 29 files, 482 tests, 0 failed, 0 skipped |
-| `pnpm --filter api test:e2e` | 9 files, 68 tests, 0 failed, 0 skipped |
+| `pnpm --filter api test:e2e` | 9 files, 71 tests, 0 failed, 0 skipped |
 | `pnpm --filter api build` | succeeds; the unit-test harness is excluded from the artifact by `apps/api/tsconfig.build.json` |
 | `node --test scripts/db/*.test.mjs scripts/tests/*.test.mjs` | 115 tests: 90 passed, 0 failed, 25 skipped; every skip is a PostgreSQL-gated suite with no cluster available |
 | `node scripts/db/check-history.mjs develop main` | passes: no registered migration and no historical catalog byte changed |
