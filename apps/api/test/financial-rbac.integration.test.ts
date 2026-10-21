@@ -1,3 +1,4 @@
+import { ConfigService } from '@nestjs/config';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { sql } from 'drizzle-orm';
@@ -47,6 +48,28 @@ import {
  * false absent reversal or a 404: it is a 403 FORBIDDEN, and a denied write
  * persists no period, no idempotency receipt and no audit event.
  *
+ * The suite covers the three remaining groups of the issue's definition of
+ * done, each in the custom-role context of this slice:
+ *
+ *   - Concurrency. Two different idempotency keys generate the same coverage of
+ *     the same agreement under one custom role holding `periods.generate`,
+ *     `periods.read`, `memberships.read` and `members.read`. Exactly one
+ *     succeeds; the other is refused by the coverage exclusion with a 409
+ *     BUSINESS_CONFLICT, the coverage is not duplicated, and the losing call
+ *     leaves no second period, no idempotency receipt and no audit row.
+ *   - The financial snapshot. The created period carries the agreement's
+ *     captured price, interval, calendar rule and currency, never the current
+ *     plan's terms. A later change of the plan's price or duration reprices
+ *     neither the agreement nor the period it already produced.
+ *   - The trigger invariants. The coverage validation
+ *     (`private.validate_membership_period`) and the agreement snapshot
+ *     (`private.sync_membership_payment_snapshot`) triggers still hold for a
+ *     custom role: a coverage that conflicts with the agreement is refused with
+ *     23514, and once a period exists an attempt to change the agreement's
+ *     plan, dates, price, interval or calendar rule is refused by the
+ *     immutable-coverage trigger. Both refusals are integrity refusals, never a
+ *     permission refusal (42501) and never a silent success.
+ *
  * AUTHORED UNDER THE NO-DATABASE PHASE. This suite has NOT been executed: no
  * PostgreSQL cluster was started, no database connection was opened and no
  * Docker container was launched while authoring it. It is the restricted
@@ -55,10 +78,12 @@ import {
  * job). It requires that revision to contain, together:
  *   - the API route bindings of GYM-93 (financial-read.service.ts and
  *     financial-write.service.ts),
- *   - GYM-92's `memberships.read` branch
+ *   - GYM-92's `memberships.read` and `memberships.update` branches
  *     (supabase/migrations/20261019200000_membership_permissions.sql), because
  *     the trigger `private.validate_membership_period` reads app.memberships
- *     under the caller's RLS context, and
+ *     under the caller's RLS context, and because the immutable-coverage
+ *     trigger is only reachable by a caller the memberships UPDATE policy
+ *     admits, and
  *   - GYM-93's forward RLS branch
  *     (supabase/migrations/20261019220000_financial_permissions.sql).
  * Nothing in this file is a claim that it passes.
@@ -88,6 +113,8 @@ const uSuspended = id(308);
 const uForeign = id(309);
 const uZeroSite = id(310);
 const uNoGrant = id(311);
+/** Holds `memberships.update` as well: it must reach the coverage triggers. */
+const uCoverage = id(312);
 
 const rolePeriodsRead = id(320);
 const rolePaymentsRead = id(321);
@@ -100,6 +127,7 @@ const roleSiteRemoved = id(327);
 const roleSuspended = id(328);
 const roleNoGrant = id(329);
 const roleForeign = id(330);
+const roleCoverage = id(331);
 
 const mPeriodsRead = id(340);
 const mPaymentsRead = id(341);
@@ -113,6 +141,7 @@ const mSuspended = id(348);
 const mForeign = id(349);
 const mZeroSite = id(350);
 const mNoGrant = id(351);
+const mCoverage = id(352);
 
 // Owned synthetic business rows: two organizations, two Atlas sites plus one
 // Rif site, so every boundary has a row on the far side.
@@ -147,6 +176,19 @@ const financialActions = new RbacRolloutState([
 /** The deployed default: nothing activated. */
 const disabledRollout = new RbacRolloutState();
 
+/**
+ * A 409 body, used where the data itself conflicts with the request.
+ *
+ * A refused coverage is a business conflict, not a denial: the caller was
+ * authorized, the second period of the same coverage simply does not exist.
+ */
+const businessConflictBody = {
+  statusCode: 409,
+  error: 'Conflict',
+  code: 'BUSINESS_CONFLICT',
+  message: 'Operation conflicts with current data',
+};
+
 let harness: CustomerPostgresHarness | undefined;
 let admin: CustomerPostgresHarness['admin'];
 let database: DatabaseService;
@@ -168,6 +210,7 @@ const jwtUsers: Record<string, string> = {
   foreign: uForeign,
   zeroSite: uZeroSite,
   noGrant: uNoGrant,
+  coverage: uCoverage,
   owner: atlasOwner,
   manager: atlasManager,
 };
@@ -182,7 +225,10 @@ const api = memberApi;
 let sequence = 9000;
 const idempotencyKey = () => `gym93-financial-${sequence++}`;
 
-async function buildApp(rollout: RbacRolloutState): Promise<INestApplication> {
+async function buildApp(
+  rollout: RbacRolloutState,
+  db: DatabaseService = database,
+): Promise<INestApplication> {
   const module = await Test.createTestingModule({
     controllers: [MembershipPeriodsController, PaymentsController],
     providers: [
@@ -191,11 +237,11 @@ async function buildApp(rollout: RbacRolloutState): Promise<INestApplication> {
       { provide: RbacRolloutState, useValue: rollout },
       {
         provide: FinancialReadService,
-        useValue: new FinancialReadService(database, rollout),
+        useValue: new FinancialReadService(db, rollout),
       },
       {
         provide: FinancialWriteService,
-        useValue: new FinancialWriteService(database, rollout),
+        useValue: new FinancialWriteService(db, rollout),
       },
     ],
   }).compile();
@@ -240,6 +286,33 @@ async function countAuditEventsByActor(actorId: string): Promise<number> {
   return Number(rows[0]?.count ?? 0);
 }
 
+/** The period creations one actor recorded, whichever resource they concern. */
+async function countPeriodCreateAudits(actorId: string): Promise<number> {
+  const rows = await admin`SELECT count(*)::int AS count
+    FROM private.audit_events
+    WHERE actor_auth_user_id = ${actorId} AND event_type = 'membership-period.create'`;
+  return Number(rows[0]?.count ?? 0);
+}
+
+/** The agreement's captured financial terms, straight from the row. */
+async function agreementTerms(membershipId: string) {
+  const rows = await admin`SELECT price_minor, interval_months, calendar_rule_id, currency
+    FROM app.memberships WHERE id = ${membershipId}`;
+  return rows[0] as {
+    price_minor: string;
+    interval_months: number;
+    calendar_rule_id: string;
+    currency: string;
+  };
+}
+
+/** The plan's current terms, for contrast with the agreement's captured ones. */
+async function planTerms(planId: string) {
+  const rows = await admin`SELECT price, duration_months
+    FROM app.membership_plans WHERE id = ${planId}`;
+  return rows[0] as { price: string; duration_months: number };
+}
+
 beforeAll(async () => {
   harness = await startCustomerPostgres();
   admin = harness.admin;
@@ -248,7 +321,7 @@ beforeAll(async () => {
   await admin`INSERT INTO auth.users VALUES
     (${uPeriodsRead}),(${uPaymentsRead}),(${uPaymentsOnly}),(${uGenerate}),
     (${uGeneratePartial}),(${uRevoked}),(${uGrantRemoved}),(${uSiteRemoved}),
-    (${uSuspended}),(${uForeign}),(${uZeroSite}),(${uNoGrant})`;
+    (${uSuspended}),(${uForeign}),(${uZeroSite}),(${uNoGrant}),(${uCoverage})`;
   await admin`INSERT INTO app.staff_roles(id, organization_id, name, catalog_version) VALUES
     (${rolePeriodsRead},${atlas},'Periods desk',1),
     (${rolePaymentsRead},${atlas},'Receipts desk',1),
@@ -260,7 +333,8 @@ beforeAll(async () => {
     (${roleSiteRemoved},${atlas},'Site removable desk',1),
     (${roleSuspended},${suspendedOrg},'Suspended coverage desk',1),
     (${roleNoGrant},${atlas},'No financial grants',1),
-    (${roleForeign},${rif},'Rif desk',1)`;
+    (${roleForeign},${rif},'Rif desk',1),
+    (${roleCoverage},${atlas},'Coverage trigger desk',1)`;
   await admin`INSERT INTO app.staff_role_permissions(staff_role_id, permission_key) VALUES
     (${rolePeriodsRead},'periods.read'),
     (${rolePaymentsRead},'periods.read'),
@@ -286,7 +360,12 @@ beforeAll(async () => {
     (${roleNoGrant},'members.read'),
     (${roleNoGrant},'memberships.read'),
     (${roleForeign},'periods.read'),
-    (${roleForeign},'payments.read')`;
+    (${roleForeign},'payments.read'),
+    (${roleCoverage},'periods.read'),
+    (${roleCoverage},'periods.generate'),
+    (${roleCoverage},'memberships.read'),
+    (${roleCoverage},'memberships.update'),
+    (${roleCoverage},'members.read')`;
   // Custom-role staff carry role IS NULL and a custom_role_id (the expand shape).
   await admin`INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role, custom_role_id) VALUES
     (${mPeriodsRead},${atlas},${uPeriodsRead},NULL,${rolePeriodsRead}),
@@ -300,7 +379,8 @@ beforeAll(async () => {
     (${mSuspended},${suspendedOrg},${uSuspended},NULL,${roleSuspended}),
     (${mForeign},${rif},${uForeign},NULL,${roleForeign}),
     (${mZeroSite},${atlas},${uZeroSite},NULL,${rolePeriodsRead}),
-    (${mNoGrant},${atlas},${uNoGrant},NULL,${roleNoGrant})`;
+    (${mNoGrant},${atlas},${uNoGrant},NULL,${roleNoGrant}),
+    (${mCoverage},${atlas},${uCoverage},NULL,${roleCoverage})`;
   await admin`INSERT INTO app.site_assignments(id, organization_id, staff_membership_id, site_id) VALUES
     (${id(360)},${atlas},${mPeriodsRead},${atlasOne}),
     (${id(361)},${atlas},${mPaymentsRead},${atlasOne}),
@@ -313,10 +393,14 @@ beforeAll(async () => {
     (${id(368)},${atlas},${mSiteRemoved},${atlasTwo}),
     (${id(369)},${suspendedOrg},${mSuspended},${suspendedSite}),
     (${id(370)},${rif},${mForeign},${rifOnly}),
-    (${id(371)},${atlas},${mNoGrant},${atlasOne})`;
+    (${id(371)},${atlas},${mNoGrant},${atlasOne}),
+    (${id(372)},${atlas},${mCoverage},${atlasOne})`;
   // uZeroSite deliberately holds no site assignment: a site-scoped action with
   // no assigned site must see nothing and write nothing. uNoGrant holds a site
   // assignment and can read the agreement, but no financial action at all.
+  // uCoverage holds the same financial grants as uGenerate plus
+  // memberships.update, so it can reach the agreement triggers and be refused
+  // by them.
 
   // Owned synthetic business fixture: two organizations, two Atlas sites.
   await admin`INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name,status) VALUES
@@ -778,5 +862,273 @@ describe('GYM-93 action-specific financial enforcement', () => {
     const written = await admin`SELECT count(*)::int AS count
       FROM app.membership_periods WHERE starts_on = '2026-05-15'`;
     expect(Number(written[0]?.count ?? 0)).toBe(0);
+  });
+});
+
+describe('GYM-93 financial concurrency under a custom role', () => {
+  it('refuses the second coverage of the same agreement instead of duplicating it', async () => {
+    // The custom role holds periods.generate with the periods.read,
+    // memberships.read and members.read co-grants, so both commands are
+    // authorized; only the data decides which one may write.
+    const periodsBefore = await countPeriods(membershipAtlasOne);
+    const auditsBefore = await countPeriodCreateAudits(uGenerate);
+    const firstKey = idempotencyKey();
+    const secondKey = idempotencyKey();
+    const command = { membershipId: membershipAtlasOne, periodIndex: 10 };
+
+    // Two runtime connections, so the two commands really overlap: the second
+    // one waits for the organization mutex the first one holds.
+    const [connection] = await admin`SELECT inet_server_port() AS port`;
+    const otherDatabase = new DatabaseService(
+      new ConfigService({
+        DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${String(connection.port)}/postgres`,
+      }),
+    );
+    const otherApp = await buildApp(financialActions, otherDatabase);
+    try {
+      const responses = await Promise.all([
+        api(app, 'generate')
+          .post('/membership-periods')
+          .set('Idempotency-Key', firstKey)
+          .send(command),
+        api(otherApp, 'generate')
+          .post('/membership-periods')
+          .set('Idempotency-Key', secondKey)
+          .send(command),
+      ]);
+
+      const created = responses.filter((response) => response.status === 201);
+      const refused = responses.filter((response) => response.status === 409);
+      expect(created).toHaveLength(1);
+      expect(refused).toHaveLength(1);
+      // The winner really produced the coverage both commands asked for.
+      expect(created[0].body).toMatchObject({
+        membershipId: membershipAtlasOne,
+        siteId: atlasOne,
+        memberId: customerAtlasOne,
+        startsOn: '2026-11-15',
+        endsOnExclusive: '2026-12-15',
+        priceMinor: '25000',
+      });
+      // The loser is refused by the coverage exclusion: a business conflict,
+      // never a permission denial and never a false success.
+      expect(refused[0].body).toEqual(businessConflictBody);
+
+      // The coverage is not duplicated.
+      expect(await countPeriods(membershipAtlasOne)).toBe(periodsBefore + 1);
+      const coverage = await admin`SELECT id FROM app.membership_periods
+        WHERE membership_id = ${membershipAtlasOne} AND starts_on = '2026-11-15'`;
+      expect(coverage).toHaveLength(1);
+
+      // Only the winner left a receipt and an audit row behind; the losing
+      // command persisted nothing at all.
+      const winnerKey = responses[0].status === 201 ? firstKey : secondKey;
+      const loserKey = responses[0].status === 201 ? secondKey : firstKey;
+      expect(await countIdempotencyReceipts(winnerKey)).toBe(1);
+      expect(await countIdempotencyReceipts(loserKey)).toBe(0);
+      expect(await countPeriodCreateAudits(uGenerate)).toBe(auditsBefore + 1);
+      expect(await countAuditEvents(created[0].body.id)).toBe(1);
+    } finally {
+      await otherApp.close();
+      await otherDatabase.onModuleDestroy();
+    }
+
+    // The refusal is the coverage exclusion itself: the same coverage, written
+    // directly under the same custom identity, is refused by the exclusion
+    // constraint with 23P01, not by a permission error and not by a trigger.
+    const excluded = await database
+      .withIdentityWrite(uGenerate, (tx) =>
+        tx.execute(sql`INSERT INTO app.membership_periods
+          (organization_id, site_id, customer_id, membership_id, starts_on,
+           ends_on_exclusive, due_date, price_minor, status)
+          VALUES (${atlas}, ${atlasOne}, ${customerAtlasOne}, ${membershipAtlasOne},
+            '2026-11-15', '2026-12-15', '2026-11-15', 25000, 'expected')`),
+      )
+      .catch((error: unknown) => error);
+    expectDatabaseCode(excluded, '23P01');
+    expect(await countPeriods(membershipAtlasOne)).toBe(periodsBefore + 1);
+  });
+});
+
+describe('GYM-93 financial snapshot under a custom role', () => {
+  it('prices the period from the captured agreement, never from the current plan', async () => {
+    // The agreement captured its terms when it was created; the plan is a
+    // separate, mutable row.
+    const captured = await agreementTerms(membershipAtlasOne);
+    expect(captured).toMatchObject({
+      price_minor: '25000',
+      interval_months: 1,
+      calendar_rule_id: 'calendar_anniversary_v1',
+      currency: 'MAD',
+    });
+
+    const created = await api(app, 'generate')
+      .post('/membership-periods')
+      .set('Idempotency-Key', idempotencyKey())
+      .send({ membershipId: membershipAtlasOne, periodIndex: 8 })
+      .expect(201);
+    // The period carries the agreement's captured terms: its price, its
+    // one-month interval and the anniversary anchor of its start date.
+    expect(created.body).toMatchObject({
+      membershipId: membershipAtlasOne,
+      siteId: atlasOne,
+      memberId: customerAtlasOne,
+      startsOn: '2026-09-15',
+      endsOnExclusive: '2026-10-15',
+      dueDate: '2026-09-15',
+      priceMinor: '25000',
+      status: 'expected',
+    });
+
+    // The plan changes: another price and another duration.
+    await admin`UPDATE app.membership_plans SET price = 300, duration_months = 3
+      WHERE id = ${id(60)}`;
+    try {
+      expect(await planTerms(id(60))).toMatchObject({
+        price: '300.00',
+        duration_months: 3,
+      });
+
+      // The agreement keeps its captured terms: a mutable plan never reprices
+      // an agreement, and never re-intervals it either.
+      expect(await agreementTerms(membershipAtlasOne)).toEqual(captured);
+
+      // The period that already exists keeps its own snapshot.
+      const reread = await api(app, 'generate')
+        .get(`/membership-periods/${created.body.id}`)
+        .expect(200);
+      expect(reread.body).toMatchObject({
+        priceMinor: '25000',
+        startsOn: '2026-09-15',
+        endsOnExclusive: '2026-10-15',
+      });
+
+      // A period generated after the plan change still uses the agreement's
+      // captured price and interval, never the plan's new terms.
+      const second = await api(app, 'generate')
+        .post('/membership-periods')
+        .set('Idempotency-Key', idempotencyKey())
+        .send({ membershipId: membershipAtlasOne, periodIndex: 9 })
+        .expect(201);
+      expect(second.body).toMatchObject({
+        startsOn: '2026-10-15',
+        endsOnExclusive: '2026-11-15',
+        priceMinor: '25000',
+      });
+
+      // The stored period rows hold the captured price too.
+      const stored = await admin`SELECT price_minor, starts_on::text AS starts_on,
+        ends_on_exclusive::text AS ends_on_exclusive
+        FROM app.membership_periods WHERE id = ${created.body.id}`;
+      expect(stored[0]).toMatchObject({
+        price_minor: '25000',
+        starts_on: '2026-09-15',
+        ends_on_exclusive: '2026-10-15',
+      });
+    } finally {
+      await admin`UPDATE app.membership_plans SET price = 250, duration_months = 1
+        WHERE id = ${id(60)}`;
+    }
+  });
+});
+
+describe('GYM-93 financial trigger invariants under a custom role', () => {
+  it('refuses a coverage that conflicts with the agreement', async () => {
+    const periodsBefore = await countPeriods(membershipAtlasOne);
+
+    // The custom role holds periods.generate, so the insert reaches the
+    // coverage validation trigger. The refusal is the trigger's 23514, never a
+    // permission refusal (42501) and never the coverage exclusion (23P01):
+    // the trigger runs before the exclusion constraint is even consulted.
+    const conflictingPrice = await database
+      .withIdentityWrite(uCoverage, (tx) =>
+        tx.execute(sql`INSERT INTO app.membership_periods
+          (organization_id, site_id, customer_id, membership_id, starts_on,
+           ends_on_exclusive, due_date, price_minor, status)
+          VALUES (${atlas}, ${atlasOne}, ${customerAtlasOne}, ${membershipAtlasOne},
+            '2026-06-15', '2026-07-15', '2026-06-15', 30000, 'expected')`),
+      )
+      .catch((error: unknown) => error);
+    expectDatabaseCode(conflictingPrice, '23514');
+
+    // The same coverage with the agreement's own price, but with a coverage
+    // its interval and calendar rule do not describe.
+    const conflictingDates = await database
+      .withIdentityWrite(uCoverage, (tx) =>
+        tx.execute(sql`INSERT INTO app.membership_periods
+          (organization_id, site_id, customer_id, membership_id, starts_on,
+           ends_on_exclusive, due_date, price_minor, status)
+          VALUES (${atlas}, ${atlasOne}, ${customerAtlasOne}, ${membershipAtlasOne},
+            '2026-05-15', '2026-06-20', '2026-05-15', 25000, 'expected')`),
+      )
+      .catch((error: unknown) => error);
+    expectDatabaseCode(conflictingDates, '23514');
+
+    // Neither refusal persisted a period.
+    expect(await countPeriods(membershipAtlasOne)).toBe(periodsBefore);
+  });
+
+  it('refuses to change the agreement coverage once a period exists', async () => {
+    // A period exists for the agreement, so its coverage is frozen.
+    await api(app, 'coverage')
+      .post('/membership-periods')
+      .set('Idempotency-Key', idempotencyKey())
+      .send({ membershipId: membershipAtlasOne, periodIndex: 2 })
+      .expect(201);
+
+    const captured = await agreementTerms(membershipAtlasOne);
+    const otherPlan = id(63);
+    await admin`INSERT INTO app.membership_plans(id, organization_id, name, duration_months, price)
+      VALUES (${otherPlan}, ${atlas}, 'Atlas Quarterly', 3, 300)`;
+
+    // The custom role holds memberships.update, so the memberships UPDATE
+    // policy admits the row and the immutable-coverage trigger is the one that
+    // refuses. Each attempt is an integrity refusal (23514), never a
+    // permission refusal (42501): the trigger is the last line of defence for
+    // every writer, the API's own checks are not what stops these.
+    for (const attempt of [
+      sql`UPDATE app.memberships SET membership_plan_id = ${otherPlan}
+        WHERE id = ${membershipAtlasOne}`,
+      sql`UPDATE app.memberships SET start_date = '2026-02-01'
+        WHERE id = ${membershipAtlasOne}`,
+      sql`UPDATE app.memberships SET end_date = '2027-01-31'
+        WHERE id = ${membershipAtlasOne}`,
+    ]) {
+      const rejected = await database
+        .withIdentityWrite(uCoverage, (tx) => tx.execute(attempt))
+        .catch((error: unknown) => error);
+      expectDatabaseCode(rejected, '23514');
+    }
+
+    // The captured price, the interval and the calendar rule are the
+    // agreement's own terms: the runtime holds no write grant on those
+    // columns, and the only path that could resynchronise them is the plan
+    // change the trigger just refused.
+    const directTerms = await database
+      .withIdentityWrite(uCoverage, (tx) =>
+        tx.execute(sql`UPDATE app.memberships
+          SET price_minor = 30000, interval_months = 3
+          WHERE id = ${membershipAtlasOne}`),
+      )
+      .then(() => null)
+      .catch((error: unknown) => error);
+    expect(directTerms).not.toBeNull();
+
+    // The agreement is untouched: its plan, its dates and its captured price,
+    // interval, calendar rule and currency are the ones it was created with.
+    const after = await admin`SELECT membership_plan_id,
+      start_date::text AS start_date, end_date::text AS end_date,
+      price_minor, interval_months, calendar_rule_id, currency
+      FROM app.memberships WHERE id = ${membershipAtlasOne}`;
+    expect(after[0]).toMatchObject({
+      membership_plan_id: id(60),
+      start_date: '2026-01-15',
+      end_date: '2026-12-31',
+      price_minor: '25000',
+      interval_months: 1,
+      calendar_rule_id: 'calendar_anniversary_v1',
+      currency: 'MAD',
+    });
+    expect(await agreementTerms(membershipAtlasOne)).toEqual(captured);
   });
 });

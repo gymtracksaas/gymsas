@@ -16,6 +16,8 @@ import { FinancialReadService } from '../src/payments/financial-read.service.js'
 import { FinancialWriteService } from '../src/payments/financial-write.service.js';
 import {
   financialHarness,
+  type FakeAgreement,
+  type FakePeriod,
   type FinancialFixture,
 } from '../src/payments/financial-test-support.js';
 import { PaymentsModule } from '../src/payments/payments.module.js';
@@ -27,6 +29,22 @@ const siteId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 const memberId = '11111111-1111-4111-8111-111111111111';
 const membershipId = '22222222-2222-4222-8222-222222222222';
 const periodId = '33333333-3333-4333-8333-333333333333';
+
+const idempotencyKey = 'financial-period-key-0001';
+
+/**
+ * The four actions the generation declares: its own action, the same-resource
+ * co-grant for the created period in the response, and the two cross-resource
+ * read grants for the agreement and the active member it validates.
+ */
+const generationActions = [
+  'periods.generate',
+  'periods.read',
+  'memberships.read',
+  'members.read',
+] as const;
+
+const generationRollout = new RbacRolloutState([...generationActions]);
 
 const forbiddenBody = {
   statusCode: 403,
@@ -64,7 +82,10 @@ function legacyFixture(role: 'owner' | 'manager'): FinancialFixture {
   };
 }
 
-function customFixture(grantedPermissionKeys: string[]): FinancialFixture {
+function customFixture(
+  grantedPermissionKeys: string[],
+  overrides: Partial<FinancialFixture> = {},
+): FinancialFixture {
   return {
     membership: {
       id: 'membership-1',
@@ -84,8 +105,68 @@ function customFixture(grantedPermissionKeys: string[]): FinancialFixture {
     previousCommand: null,
     insertedPeriod: null,
     failInsertTable: null,
+    ...overrides,
   };
 }
+
+/** The agreement the generation reads: its captured terms price the period. */
+function agreement(): FakeAgreement {
+  return {
+    id: membershipId,
+    organizationId,
+    siteId,
+    customerId: memberId,
+    membershipPlanId: '66666666-6666-4666-8666-666666666666',
+    startDate: '2026-01-01',
+    endDate: '2026-12-31',
+    priceMinor: 35000n,
+    intervalMonths: 1,
+    calendarRuleId: 'calendar_anniversary_v1',
+    currency: 'MAD',
+    status: 'active',
+    createdAt: new Date('2026-01-01T00:00:00.000Z'),
+    updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+  };
+}
+
+/** The period the INSERT creates and the response reads back. */
+function createdPeriod(): FakePeriod {
+  return {
+    id: periodId,
+    organizationId,
+    siteId,
+    customerId: memberId,
+    membershipId,
+    startsOn: '2026-01-01',
+    endsOnExclusive: '2026-02-01',
+    dueDate: '2026-01-01',
+    priceMinor: 35000n,
+    status: 'expected',
+    exemptReason: null,
+    createdAt: new Date('2026-01-01T00:00:00.000Z'),
+  };
+}
+
+/** The exact body the contract defines for a created period. */
+const createdPeriodBody = {
+  id: periodId,
+  organizationId,
+  siteId,
+  memberId,
+  membershipId,
+  startsOn: '2026-01-01',
+  endsOnExclusive: '2026-02-01',
+  dueDate: '2026-01-01',
+  // Money stays an exact base-10 minor-unit string, never a JS number.
+  priceMinor: '35000',
+  status: 'expected',
+  exemptReason: null,
+  createdAt: '2026-01-01T00:00:00.000Z',
+  state: 'unpaid',
+  paymentId: null,
+  timezone: 'Africa/Casablanca',
+  localDate: '2026-01-15',
+};
 
 /**
  * The financial routes over HTTP, with the database replaced by the fake the
@@ -296,7 +377,7 @@ describe('financial route contract over HTTP (GYM-93)', () => {
   });
 
   it('denies a custom role that holds only payments.read on the receipt list', async () => {
-    const { app } = await financialApp({
+    const { app, harness } = await financialApp({
       fixture: customFixture(['payments.read']),
       rollout: new RbacRolloutState(['payments.read', 'periods.read']),
     });
@@ -307,13 +388,15 @@ describe('financial route contract over HTTP (GYM-93)', () => {
         .set('X-Organization-Id', organizationId)
         .expect(403)
         .expect(forbiddenBody);
+      // A denied call writes nothing at all.
+      expect(harness.writes).toEqual([]);
     } finally {
       await app.close();
     }
   });
 
   it('denies a custom role that holds only periods.read on the receipt list', async () => {
-    const { app } = await financialApp({
+    const { app, harness } = await financialApp({
       fixture: customFixture(['periods.read']),
       rollout: new RbacRolloutState(['payments.read', 'periods.read']),
     });
@@ -324,6 +407,8 @@ describe('financial route contract over HTTP (GYM-93)', () => {
         .set('X-Organization-Id', organizationId)
         .expect(403)
         .expect(forbiddenBody);
+      // A denied call writes nothing at all.
+      expect(harness.writes).toEqual([]);
     } finally {
       await app.close();
     }
@@ -385,6 +470,149 @@ describe('financial route contract over HTTP (GYM-93)', () => {
           offset: 0,
           hasMore: false,
         });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('generates a period for a custom role holding the four generation grants', async () => {
+    const fixture = customFixture([...generationActions], {
+      agreement: agreement(),
+      memberStatus: 'active',
+      insertedPeriod: createdPeriod(),
+    });
+    const { app, harness } = await financialApp({
+      fixture,
+      rollout: generationRollout,
+    });
+    try {
+      // The deployment activates exactly the four declared actions.
+      expect(generationRollout.enabled()).toEqual(
+        [...generationActions].sort((left, right) => left.localeCompare(right)),
+      );
+
+      await request(app.getHttpServer())
+        .post('/membership-periods')
+        .set('Authorization', 'Bearer synthetic')
+        .set('X-Organization-Id', organizationId)
+        .set('Idempotency-Key', idempotencyKey)
+        .send({ membershipId, periodIndex: 0 })
+        .expect(201)
+        .expect(createdPeriodBody);
+
+      // The period, the idempotency receipt and exactly one audit event, and
+      // nothing else.
+      expect(harness.writes).toHaveLength(3);
+      const periodInserts = harness.writes.filter(
+        (write) => write.kind === 'statement',
+      );
+      expect(periodInserts).toHaveLength(1);
+      expect(periodInserts[0].sql).toMatch(
+        /INSERT INTO app\.membership_periods/,
+      );
+      expect(
+        harness.writes.filter((write) => write.table === 'idempotency_requests'),
+      ).toHaveLength(1);
+      expect(
+        harness.writes.filter((write) => write.table === 'audit_events'),
+      ).toHaveLength(1);
+
+      // The organization mutex is a lock, never a write.
+      expect(
+        harness.statements.filter((statement) =>
+          /pg_advisory_xact_lock/.test(statement),
+        ),
+      ).toHaveLength(1);
+      expect(
+        harness.writes.filter((write) =>
+          /pg_advisory_xact_lock/.test(write.sql ?? ''),
+        ),
+      ).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('replays the same actor, key and body without a second write', async () => {
+    const fixture = customFixture([...generationActions], {
+      agreement: agreement(),
+      memberStatus: 'active',
+      insertedPeriod: createdPeriod(),
+    });
+    const { app, harness } = await financialApp({
+      fixture,
+      rollout: generationRollout,
+    });
+    try {
+      const first = await request(app.getHttpServer())
+        .post('/membership-periods')
+        .set('Authorization', 'Bearer synthetic')
+        .set('X-Organization-Id', organizationId)
+        .set('Idempotency-Key', idempotencyKey)
+        .send({ membershipId, periodIndex: 0 })
+        .expect(201)
+        .expect(createdPeriodBody);
+
+      const writesAfterFirst = harness.writes.length;
+      expect(writesAfterFirst).toBe(3);
+
+      const second = await request(app.getHttpServer())
+        .post('/membership-periods')
+        .set('Authorization', 'Bearer synthetic')
+        .set('X-Organization-Id', organizationId)
+        .set('Idempotency-Key', idempotencyKey)
+        .send({ membershipId, periodIndex: 0 })
+        .expect(201)
+        .expect(createdPeriodBody);
+
+      // The same period, resolved from the receipt of the first call.
+      expect(second.body).toEqual(first.body);
+
+      // No second period, no second receipt and no second audit event.
+      expect(harness.writes).toHaveLength(writesAfterFirst);
+      expect(
+        harness.writes.filter((write) => write.kind === 'statement'),
+      ).toHaveLength(1);
+      expect(
+        harness.writes.filter((write) => write.table === 'idempotency_requests'),
+      ).toHaveLength(1);
+      expect(
+        harness.writes.filter((write) => write.table === 'audit_events'),
+      ).toHaveLength(1);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('denies a generation whose role misses one of the four grants and writes nothing', async () => {
+    const fixture = customFixture(
+      generationActions.filter((action) => action !== 'memberships.read'),
+      {
+        agreement: agreement(),
+        memberStatus: 'active',
+        insertedPeriod: createdPeriod(),
+      },
+    );
+    const { app, harness } = await financialApp({
+      fixture,
+      rollout: generationRollout,
+    });
+    try {
+      await request(app.getHttpServer())
+        .post('/membership-periods')
+        .set('Authorization', 'Bearer synthetic')
+        .set('X-Organization-Id', organizationId)
+        .set('Idempotency-Key', idempotencyKey)
+        .send({ membershipId, periodIndex: 0 })
+        .expect(403)
+        .expect(forbiddenBody);
+
+      // The denial happens before the command runs: no period, no idempotency
+      // receipt and no audit event exist.
+      expect(harness.writes).toEqual([]);
+      expect(
+        harness.statements.filter((statement) => /insert/i.test(statement)),
+      ).toEqual([]);
     } finally {
       await app.close();
     }

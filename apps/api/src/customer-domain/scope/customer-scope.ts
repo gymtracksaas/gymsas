@@ -353,9 +353,10 @@ export type CustomerOperation = {
    * Legacy Owner/Manager staff are unaffected: the legacy branch ignores
    * catalogue keys.
    *
-   * Unlike the same-resource `alsoRequire`, which is a write-echo co-grant, a
-   * cross-resource co-grant applies to reads and writes alike: it always
-   * authorizes reading the other resource's rows for this operation.
+   * Unlike the same-resource `alsoRequire`, which names the action this
+   * operation needs on its own resource, a cross-resource co-grant applies to
+   * reads and writes alike: it always authorizes reading the other resource's
+   * rows for this operation.
    */
   alsoRequireAcross?: readonly CustomerPermissionCoGrant[];
   /**

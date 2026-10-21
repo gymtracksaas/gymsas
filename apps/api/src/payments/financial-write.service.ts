@@ -87,6 +87,11 @@ export class FinancialWriteService {
           resource: 'memberships',
           permission: 'periods.generate',
           alsoRequire: 'periods.read',
+          // The same-resource co-grant slot is already used by periods.read, so
+          // the agreement read is declared through the co-grant list: it names
+          // the resource that owns its key, and memberships.read belongs to
+          // this operation's own memberships namespace. Only members.read is
+          // genuinely cross-resource. Both are read grants.
           alsoRequireAcross: [
             { resource: 'memberships', permission: 'memberships.read' },
             { resource: 'members', permission: 'members.read' },

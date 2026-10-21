@@ -16,8 +16,8 @@
 -- authorized custom role would pass the API checks and still see zero rows.
 -- The three keys are the canonical catalogue actions
 -- (apps/api/src/authorization/permission-catalog.ts: periods.read,
--- periods.generate and payments.read, all with boundary 'site'), and they are
--- exactly the storable keys the SQL CHECK set already allows
+-- periods.generate and payments.read, all with boundary 'site'), and all three
+-- are among the storable keys the SQL CHECK set already allows
 -- (20261019120000_rbac_foundation.sql).
 --
 -- Each custom branch is conjunctive and narrow:
@@ -81,10 +81,12 @@
 --
 -- Integration order: GYM-92 (20261019200000_membership_permissions.sql) then
 -- GYM-82 (20261019210000_staff_role_management.sql) then this version. The
--- period generation depends on GYM-92's memberships.read branch, because the
--- trigger private.validate_membership_period reads app.memberships under the
--- caller's RLS context and raises 'agreement unavailable' when the agreement
--- is not visible.
+-- period generation depends on GYM-92's memberships.read branch: the command
+-- reads app.memberships under the caller's RLS context before it writes, so
+-- without that branch the agreement is invisible to a custom role and the
+-- command cannot succeed. The trigger private.validate_membership_period reads
+-- app.memberships under the same restriction, so it can never be the first to
+-- fail.
 --
 -- Deferred evidence: the cumulative catalog regeneration and every real
 -- database execution are deferred to the isolated PostgreSQL job. No database

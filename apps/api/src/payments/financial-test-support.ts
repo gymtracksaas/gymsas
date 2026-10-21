@@ -22,6 +22,26 @@
  *   shown to have written no period, no idempotency receipt and no audit
  *   event. The organization mutex is a lock, not a write, and is recorded
  *   separately.
+ *
+ * Fidelity limit — this harness models the authorization decision and the
+ * write side effects, and nothing else. It is not a tenant model and it is
+ * not RLS proof:
+ *
+ * - It does not reproduce the database's row-level isolation. The fake serves
+ *   the rows the fixture declares, so what a caller can see is exactly what
+ *   the test wrote into the fixture.
+ * - It does not filter the fake role-permission rows by organization the way
+ *   the real policy subquery filters them through
+ *   `app.staff_roles.organization_id`. The granted keys are handed to the
+ *   scope resolver unfiltered.
+ * - It does not roll back. A failed write stays visible in the recorded
+ *   writes, where the database would undo it with its transaction.
+ *
+ * A test written against this harness therefore cannot prove cross-organization
+ * isolation and must never be counted as such. Row-level isolation, the RLS
+ * branches and the trigger behaviour are proven only by the restricted
+ * PostgreSQL suite (`apps/api/test/financial-rbac.integration.test.ts`),
+ * which has not been executed.
  */
 import { getTableName } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
@@ -349,6 +369,18 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
         });
         if (fixture.failInsertTable === name)
           throw { code: 'XX000', message: 'write failed' };
+        // The receipt the command wrote is the row a later replay of the same
+        // actor, organization, operation and key reads back, so the fake serves
+        // it as the previous command of that key.
+        if (name === 'idempotency_requests') {
+          const receipt = values as { resourceId?: string; requestHash?: string };
+          fixture.previousCommand = {
+            ...(receipt.resourceId === undefined
+              ? {}
+              : { resourceId: receipt.resourceId }),
+            requestHash: receipt.requestHash ?? '',
+          };
+        }
         return [];
       },
     }),
