@@ -168,21 +168,32 @@ jobs:
             set -eu
             git fetch --no-tags origin refs/heads/develop refs/heads/main
       - run:
+          name: Prepare the non-root generation account
+          command: |
+            set -eu
+            # initdb refuses to run as root, and the generator must not run as
+            # root either. The account that runs the generation OWNS the
+            # checkout, so git's ownership check is satisfied legitimately:
+            # no ownership-check override and no world-writable path.
+            id postgres
+            chown -R postgres:postgres /workspace/gymtrack
+            runuser -u postgres -- id -u
+      - run:
           name: Generate the candidate cumulative catalog
           command: |
             set -eu
-            node scripts/db/regenerate-candidate-catalogs.mjs
-            git --no-pager diff --stat -- scripts/db/catalogs || true
+            runuser -u postgres -- node scripts/db/regenerate-candidate-catalogs.mjs
+            runuser -u postgres -- git --no-pager diff --stat -- scripts/db/catalogs || true
       - run:
           name: Verify the generated catalog describes the migration
           command: |
             set -eu
             candidate=scripts/db/catalogs/20261019200000.json
-            if git diff --quiet -- "$candidate"; then
+            if runuser -u postgres -- git diff --quiet -- "$candidate"; then
               printf 'The generator produced no new candidate for this version; nothing to verify.\n'
               exit 0
             fi
-            node scripts/db/verify-candidate-catalog.mjs \
+            runuser -u postgres -- node scripts/db/verify-candidate-catalog.mjs \
               "$candidate" \
               scripts/db/catalogs/20261019180000.json \
               supabase/migrations/20261019200000_membership_permissions.sql
@@ -191,8 +202,8 @@ jobs:
           command: |
             set -eu
             candidate=scripts/db/catalogs/20261019200000.json
-            cp "$candidate" /tmp/first-candidate-catalog.json
-            node scripts/db/regenerate-candidate-catalogs.mjs
+            runuser -u postgres -- cp "$candidate" /tmp/first-candidate-catalog.json
+            runuser -u postgres -- node scripts/db/regenerate-candidate-catalogs.mjs
             cmp /tmp/first-candidate-catalog.json "$candidate"
             printf 'Two generations produced identical bytes.\n'
       - store_artifacts:

@@ -2,6 +2,8 @@ import { createRequire } from 'node:module';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { createAcceptanceStack, startOwnedPostgres } from '../qa/acceptance-stack.mjs';
+import { runTrustedProcess } from '../ci/trusted-process.mjs';
+import { frozenCatalogVersions, writableCatalogVersions } from './catalog-guard.mjs';
 import { inspectCatalog, pg17CreatorFixture, verifyLocalMigrations, verifySnapshot } from './verify-state.mjs';
 import { execFileSync } from 'node:child_process';
 
@@ -32,17 +34,23 @@ try {
   // still writable. The write itself refuses a frozen version as well, so the
   // invariant holds at the point of write and not only at the point of
   // planning.
-  const frozenOn = new Map();
+  const catalogPathsByRef = {};
   for (const ref of ['origin/develop', 'origin/main']) {
-    const existing = new Set(execFileSync('git', ['ls-tree', '-r', '--name-only', ref, 'scripts/db/catalogs'], { encoding: 'utf8' }).trim().split('\n'));
-    for (const version of candidates) {
-      if (!existing.has(`scripts/db/catalogs/${version}.json`)) continue;
-      frozenCandidates.add(version);
-      frozenOn.set(version, [...(frozenOn.get(version) ?? []), ref]);
-    }
+    // The Git executable is the repository's pinned absolute path, not one
+    // discovered through PATH, and the arguments stay an array with no shell.
+    catalogPathsByRef[ref] = runTrustedProcess(
+      'git',
+      ['ls-tree', '-r', '--name-only', ref, 'scripts/db/catalogs'],
+      { encoding: 'utf8' },
+    ).trim().split('\n');
   }
-  const writable = new Set([...candidates].filter((version) => !frozenCandidates.has(version)));
-  for (const [version, refs] of frozenOn) {
+  const frozen = frozenCatalogVersions(candidates, catalogPathsByRef);
+  for (const version of frozen) frozenCandidates.add(version);
+  const writable = writableCatalogVersions(candidates, frozen);
+  for (const version of frozen) {
+    const refs = Object.entries(catalogPathsByRef)
+      .filter(([, paths]) => paths.includes(`scripts/db/catalogs/${version}.json`))
+      .map(([ref]) => ref);
     console.log(`Skipping frozen candidate catalog ${version}: it is already registered on ${refs.join(' and ')} and is never rewritten.`);
   }
   const server = createServer();

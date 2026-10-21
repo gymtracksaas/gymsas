@@ -1129,6 +1129,9 @@ describe('GYM-92 optional relation projections follow the rollout', () => {
   it('refuses the request when the Membership read itself is disabled', async () => {
     // Nothing is activated in this deployment, so the Membership read is
     // denied outright: the request never reaches the relation projection.
-    await api(disabledApp, 'full').get('/memberships?include=relations').expect(403);
+    const response = await api(disabledApp, 'full')
+      .get('/memberships?include=relations')
+      .expect(403);
+    expect(response.body).toEqual(forbiddenBody);
   });
 });

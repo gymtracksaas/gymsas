@@ -118,6 +118,30 @@ test('the candidate catalog generator is separate from the validation of committ
     'a protected branch must not generate a candidate artifact');
 });
 
+test('the candidate generator runs as a non-root account that owns the checkout', () => {
+  const candidate = circle.jobs['candidate-catalog'];
+  const commands = candidate.steps.filter(step => step.run).map(step => step.run.command).join('\n');
+
+  // initdb refuses to run as root, and the generation must not run as root
+  // either: BOTH generation passes run under the non-root account.
+  const generations = candidate.steps
+    .filter(step => step.run?.command.includes('regenerate-candidate-catalogs.mjs'));
+  assert.equal(generations.length, 2, 'the job generates the candidate twice');
+  for (const step of generations) {
+    assert.match(step.run.command, /runuser -u postgres -- node scripts\/db\/regenerate-candidate-catalogs\.mjs/,
+      'every generation pass runs under the non-root account');
+  }
+  assert.match(commands, /runuser -u postgres -- node scripts\/db\/verify-candidate-catalog\.mjs/,
+    'the verification runs under the same account');
+  // The account owns the checkout, so git's ownership check is satisfied
+  // legitimately: the path is never made world-writable and git's safety
+  // checks are never disabled.
+  assert.match(commands, /chown -R postgres:postgres/);
+  assert.doesNotMatch(commands, /chmod 777/);
+  assert.doesNotMatch(commands, /safe\.directory/);
+  assert.doesNotMatch(commands, /core\.safeDirectory/);
+});
+
 test('validation preserves exact checkout, frozen install, full app and database checks', () => {
   for (const job of Object.values(circle.jobs)) {
     assert.equal(job.resource_class, 'small');
