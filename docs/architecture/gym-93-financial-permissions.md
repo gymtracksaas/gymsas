@@ -317,9 +317,13 @@ skipped check is counted as a pass.
 | --- | --- |
 | `pnpm --filter api exec tsc --noEmit` | clean, no diagnostics |
 | `pnpm --filter api lint` | clean; two warnings, both pre-existing in files this slice does not touch (`test/plan-rbac.integration.test.ts:57`, `test/member-api.integration.test.ts:266`) |
-| `pnpm --filter api test` | 29 files, 482 tests, 0 failed, 0 skipped |
-| `pnpm --filter api test:e2e` | 9 files, 71 tests, 0 failed, 0 skipped |
+| `pnpm --filter api test` | 33 files, 518 tests, 0 failed, 0 skipped |
+| `pnpm --filter api test:e2e` | 12 files, 91 tests, 0 failed, 0 skipped |
 | `pnpm --filter api build` | succeeds; the unit-test harness is excluded from the artifact by `apps/api/tsconfig.build.json` |
-| `node --test scripts/db/*.test.mjs scripts/tests/*.test.mjs` | 115 tests: 90 passed, 0 failed, 25 skipped; every skip is a PostgreSQL-gated suite with no cluster available |
+| `node --test scripts/db/*.test.mjs scripts/tests/*.test.mjs scripts/delivery/*.test.mjs scripts/ci/*.test.mjs` | 176 tests: 151 passed, 0 failed, 25 skipped; every skip is a PostgreSQL-gated suite with no cluster available |
 | `node scripts/db/check-history.mjs develop main` | passes: no registered migration and no historical catalog byte changed |
 | `pnpm test:database` | **not run** — deferred to the isolated PostgreSQL job |
+
+These are the counts of the **merged** revision, the one that carries GYM-92
+and GYM-82 as well as this slice. The slice alone, before the merge, was 29
+files / 482 unit tests and 9 files / 71 in-process HTTP tests.
