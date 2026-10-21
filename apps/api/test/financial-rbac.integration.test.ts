@@ -493,78 +493,66 @@ async function visibleColumn(
   return rows.map((row) => String((row as { value: string }).value)).sort();
 }
 
-  it('admits each dependent row exactly with the relation it depends on', async () => {
-    // The three dependent SELECT policies do not re-derive the membership, the
-    // site assignment or the read grant: they inherit them from the relation
-    // they already join, and a receipt additionally needs payments.read. This
-    // case pins that equivalence from the restricted runtime, for every
-    // principal class, on every dependent relation at once:
-    //
-    //   a settlement is visible exactly when its period is;
-    //   a reversal is visible exactly when its receipt is;
-    //   a receipt is visible when its period is and the caller may read
-    //   receipts.
-    const owner = atlasOwner;
-    const receipts = [paymentAtlasOne, paymentAtlasTwo].sort();
+  // The three dependent SELECT policies do not re-derive the membership, the
+  // site assignment or the read grant: they inherit them from the relation they
+  // already join, and a receipt additionally needs payments.read. These three
+  // cases pin that equivalence from the restricted runtime for every principal
+  // class. They are split by relation because each visible-set read costs a
+  // full RLS plan evaluation, and one case holding all of them would sit on the
+  // suite's per-test budget for no extra coverage.
+  it('keeps a settlement visible exactly when its period is', async () => {
     // The reversal removed the current settlement of its receipt, so exactly
     // one current settlement row remains in the fixture.
-    const settledPeriods = [periodAtlasOne];
-    const reversedReceipt = [paymentAtlasTwo];
+    for (const [identity, expected] of [
+      [atlasOwner, [periodAtlasOne]],
+      // The legacy Manager is site-scoped: only its assigned site's period.
+      [atlasManager, [periodAtlasOne]],
+      [uPeriodsRead, [periodAtlasOne]],
+      [uPaymentsRead, [periodAtlasOne]],
+      [uPaymentsOnly, []],
+      [uNoGrant, []],
+      [uForeign, []],
+      [uZeroSite, []],
+    ] as const) {
+      expect(
+        await visibleColumn(identity, 'app.period_settlements', 'membership_period_id'),
+      ).toEqual([...expected]);
+    }
+  });
 
-    await expect(
-      visibleColumn(owner, 'app.payments', 'id'),
-    ).resolves.toEqual(receipts);
-    await expect(
-      visibleColumn(owner, 'app.period_settlements', 'membership_period_id'),
-    ).resolves.toEqual(settledPeriods);
-    await expect(
-      visibleColumn(owner, 'app.payment_reversals', 'payment_id'),
-    ).resolves.toEqual(reversedReceipt);
+  it('keeps a reversal visible exactly when its receipt is', async () => {
+    for (const [identity, expected] of [
+      [atlasOwner, [paymentAtlasTwo]],
+      // The Manager's site holds a receipt, but not the reversed one.
+      [atlasManager, []],
+      [uPeriodsRead, []],
+      [uPaymentsRead, [paymentAtlasTwo]],
+      [uPaymentsOnly, []],
+      [uNoGrant, []],
+      [uForeign, []],
+      [uZeroSite, []],
+    ] as const) {
+      expect(
+        await visibleColumn(identity, 'app.payment_reversals', 'payment_id'),
+      ).toEqual([...expected]);
+    }
+  });
 
-    // The legacy Manager is site-scoped: only its assigned site's period, and
-    // therefore only that period's settlement and receipt.
-    await expect(
-      visibleColumn(atlasManager, 'app.period_settlements', 'membership_period_id'),
-    ).resolves.toEqual([periodAtlasOne]);
-    await expect(
-      visibleColumn(atlasManager, 'app.payments', 'id'),
-    ).resolves.toEqual([paymentAtlasOne]);
-    await expect(
-      visibleColumn(atlasManager, 'app.payment_reversals', 'payment_id'),
-    ).resolves.toEqual([]);
-
-    // periods.read without payments.read still reads the settlement its period
-    // owns, but never the receipt or the reversal behind it.
-    await expect(
-      visibleColumn(uPeriodsRead, 'app.period_settlements', 'membership_period_id'),
-    ).resolves.toEqual([periodAtlasOne]);
-    await expect(visibleColumn(uPeriodsRead, 'app.payments', 'id')).resolves.toEqual([]);
-    await expect(
-      visibleColumn(uPeriodsRead, 'app.payment_reversals', 'payment_id'),
-    ).resolves.toEqual([]);
-
-    // Both grants: the receipt and its reversal become visible, and the only
-    // current settlement stays the one the reversal did not remove.
-    await expect(
-      visibleColumn(uPaymentsRead, 'app.payments', 'id'),
-    ).resolves.toEqual(receipts);
-    await expect(
-      visibleColumn(uPaymentsRead, 'app.period_settlements', 'membership_period_id'),
-    ).resolves.toEqual(settledPeriods);
-    await expect(
-      visibleColumn(uPaymentsRead, 'app.payment_reversals', 'payment_id'),
-    ).resolves.toEqual(reversedReceipt);
-
-    // payments.read alone, no financial grant at all, another tenant and a role
-    // with no assigned site: every dependent relation stays empty.
-    for (const identity of [uPaymentsOnly, uNoGrant, uForeign, uZeroSite]) {
-      for (const [relation, column] of [
-        ['app.payments', 'id'],
-        ['app.period_settlements', 'membership_period_id'],
-        ['app.payment_reversals', 'payment_id'],
-      ] as const) {
-        expect(await visibleColumn(identity, relation, column)).toEqual([]);
-      }
+  it('keeps a receipt visible only with its period and payments.read', async () => {
+    const receipts = [paymentAtlasOne, paymentAtlasTwo].sort();
+    for (const [identity, expected] of [
+      [atlasOwner, receipts],
+      [atlasManager, [paymentAtlasOne]],
+      // periods.read alone never reaches the receipt row.
+      [uPeriodsRead, []],
+      [uPaymentsRead, receipts],
+      // payments.read without the periods.read co-grant never reaches it either.
+      [uPaymentsOnly, []],
+      [uNoGrant, []],
+      [uForeign, []],
+      [uZeroSite, []],
+    ] as const) {
+      expect(await visibleColumn(identity, 'app.payments', 'id')).toEqual([...expected]);
     }
   });
 
