@@ -4,6 +4,7 @@ import {
   canChangeMembershipPlan,
   canCreateMembershipAtSite,
   canUpdateMembershipAtSite,
+  membershipCreateForbiddenMessage,
   membershipFailureMessage,
   membershipForbiddenMessage,
   membershipMutationMatches,
@@ -56,16 +57,19 @@ export async function createMembership(
     },
   });
   if (!result.ok) {
-    // A "forbidden" refusal is decided by the caller's effective context, so
-    // it names the reason the API would have answered, in the API's own
-    // order: the role's grants, then the organization state, then the site
-    // scope. Any other failure keeps its own wording.
-    const message = result.failure === "forbidden" && effective !== undefined
-      ? membershipWriteRefusalMessage(effective, "create")
-      : membershipFailureMessage(
-        result.failure,
-        effective ? { organization: effective, capability: "create" } : undefined,
-      );
+    // The adapter records whether the request left the browser. A refusal the
+    // web decided before dispatching is explained by the caller's context and
+    // names the reason. A refusal the API sent after the request was
+    // dispatched is NOT explained by that context - the permission may have
+    // been revoked in between - so it is described as a change in access
+    // rather than by a reason the web cannot prove. Any other failure keeps
+    // its own wording, so an outage stays an outage.
+    const message = result.failure === "forbidden"
+      ? membershipCreateForbiddenMessage(
+        effective,
+        result.mutationOutcome !== "not-dispatched",
+      )
+      : membershipFailureMessage(result.failure);
     return {
       ok: false,
       message,

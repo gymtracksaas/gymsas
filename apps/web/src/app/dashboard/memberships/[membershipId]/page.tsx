@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ActionLink } from "@/components/actions";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { MembershipFailure, MembershipShell } from "../_components/membership-state";
-import { canUpdateMembershipAtSite, membershipRelationLabel, membershipRelationOutcome, membershipRelationsMatch, validateMember, validatePlan, validUuid } from "../contracts";
+import { canUpdateMembershipAtSite, membershipRelationLabel, membershipRelationsVerdict, validateMember, validatePlan, validUuid } from "../contracts";
 import { validateMembershipRead } from "../validity";
 import { MembershipValidityView } from "../_components/membership-validity";
 import { selectedOrganization, membershipRefusalMessage } from "../workspace";
@@ -35,11 +35,18 @@ export default async function MembershipDetailPage({ params, searchParams }: { p
   // genuinely missing (404) keeps the "unavailable" wording. Any other failure
   // (an outage, a malformed answer) still fails the page: an outage must never
   // look like a missing relation.
-  if (!memberResult.ok && membershipRelationOutcome(memberResult.failure) === "failed") return <MembershipFailure failure={memberResult.failure} />;
-  if (!planResult.ok && membershipRelationOutcome(planResult.failure) === "failed") return <MembershipFailure failure={planResult.failure} />;
-  if (memberResult.ok && planResult.ok && !membershipRelationsMatch(membership, memberResult.data, planResult.data, membershipResult.organizationId)) return <MembershipFailure failure="contract-error" />;
-  if (memberResult.ok && memberResult.data.organizationId.toLowerCase() !== membershipResult.organizationId.toLowerCase()) return <MembershipFailure failure="contract-error" />;
-  if (planResult.ok && planResult.data.organizationId.toLowerCase() !== membershipResult.organizationId.toLowerCase()) return <MembershipFailure failure="contract-error" />;
+  // Each SUCCESSFUL relation is validated on its own against the membership it
+  // belongs to, whether or not the other one was readable: a Member that is
+  // not this membership's Member, or that belongs to another organization or
+  // site, is a contract error even when the Plan was denied.
+  const verdict = membershipRelationsVerdict({
+    membership,
+    member: memberResult,
+    plan: planResult,
+    organizationId,
+  });
+  if (verdict.kind === "contract-error") return <MembershipFailure failure="contract-error" />;
+  if (verdict.kind === "failed") return <MembershipFailure failure={verdict.failure} />;
   const site = membershipResult.organization.sites.find((item) => item.id.toLowerCase() === membership.siteId.toLowerCase());
   const canWrite = canUpdateMembershipAtSite(membershipResult.organization, membership.siteId);
   return <MembershipShell organizationId={membershipResult.organizationId} title="Membership details">

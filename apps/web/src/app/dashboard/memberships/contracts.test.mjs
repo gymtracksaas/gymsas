@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { canChangeMembershipPlan, canCreateMembership, canCreateMembershipAtSite, canDisplayMembershipSite, canFilterMembershipsByMember, canReadMemberships, canUpdateMembership, canUpdateMembershipAtSite, MEMBERSHIP_MEMBER_FILTER_UNAVAILABLE, membershipFailureMessage, membershipForbiddenMessage, membershipMutationMatches, membershipPlanOptions, membershipRelationsMatch, membershipUpdateBody, membershipWriteRefusalMessage, validateMembership, validateMembershipPage, validatePlan, validMembershipDate } from "./contracts.ts";
+import { canChangeMembershipPlan, canCreateMembership, canCreateMembershipAtSite, canDisplayMembershipSite, canFilterMembershipsByMember, canReadMemberships, canUpdateMembership, canUpdateMembershipAtSite, MEMBERSHIP_MEMBER_FILTER_UNAVAILABLE, membershipFailureMessage, membershipForbiddenMessage, membershipMutationMatches, membershipPlanOptions, membershipRelationsVerdict, membershipUpdateBody, membershipWriteRefusalMessage, validateMembership, validateMembershipPage, validatePlan, validMembershipDate } from "./contracts.ts";
 import { membershipFilters, workspaceHref } from "./navigation.ts";
 
 const createAction = readFileSync(new URL("./actions.ts", import.meta.url), "utf8");
@@ -287,12 +287,116 @@ test("a custom role is offered exactly the membership actions it is granted", ()
   assert.equal(canReadMemberships(readOnly), true);
 });
 
-test("membership detail rejects unrelated Member or Plan responses", () => {
+/**
+ * The detail page's PREVIOUS decision, kept as a witness.
+ *
+ * It validated the ids and the site only when BOTH relations succeeded, and a
+ * single successful relation was checked for its organization only. A wrong
+ * Member id or site therefore passed whenever the Plan was denied or missing.
+ */
+function previousPageVerdict({ membership: own, member, plan, organizationId }) {
+  const organization = organizationId.toLowerCase();
+  if (member.ok && plan.ok) {
+    const matches = own.organizationId.toLowerCase() === organization &&
+      member.data.id.toLowerCase() === own.memberId.toLowerCase() &&
+      member.data.organizationId.toLowerCase() === organization &&
+      member.data.siteId.toLowerCase() === own.siteId.toLowerCase() &&
+      plan.data.id.toLowerCase() === own.planId.toLowerCase() &&
+      plan.data.organizationId.toLowerCase() === organization;
+    if (!matches) return "contract-error";
+  }
+  if (member.ok && member.data.organizationId.toLowerCase() !== organization) return "contract-error";
+  if (plan.ok && plan.data.organizationId.toLowerCase() !== organization) return "contract-error";
+  return "ok";
+}
+
+test("membership detail rejects a relation that is not the membership's own", () => {
   const member = { id: membership.memberId, organizationId: ORG, siteId: membership.siteId, firstName: "A", lastName: "B", status: "active" };
   const plan = { id: membership.planId, organizationId: ORG, name: "Monthly", price: "30.00", currency: "MAD", durationMonths: 1, isActive: true };
-  assert.equal(membershipRelationsMatch(membership, member, plan, ORG), true);
-  assert.equal(membershipRelationsMatch(membership, { ...member, id: "00000000-0000-4000-8000-000000000006" }, plan, ORG), false);
-  assert.equal(membershipRelationsMatch(membership, member, { ...plan, id: "00000000-0000-4000-8000-000000000007" }, ORG), false);
+  const wrongMemberId = { ...member, id: "00000000-0000-4000-8000-000000000006" };
+  const wrongMemberSite = { ...member, siteId: "00000000-0000-4000-8000-000000000008" };
+  const wrongPlanId = { ...plan, id: "00000000-0000-4000-8000-000000000007" };
+  const denied = { ok: false, failure: "forbidden" };
+  const missing = { ok: false, failure: "not-found" };
+
+  const verdict = (over) => membershipRelationsVerdict({
+    membership,
+    member: { ok: true, data: member },
+    plan: { ok: true, data: plan },
+    organizationId: ORG,
+    ...over,
+  });
+
+  // Both relations correct.
+  assert.deepEqual(verdict({}), { kind: "ok" });
+
+  // The Plan is denied or missing and the Member is not the membership's
+  // Member: a contract error, because the successful relation is validated on
+  // its own.
+  for (const unusable of [denied, missing]) {
+    assert.deepEqual(
+      verdict({ member: { ok: true, data: wrongMemberId }, plan: unusable }),
+      { kind: "contract-error" },
+    );
+    assert.deepEqual(
+      verdict({ member: { ok: true, data: wrongMemberSite }, plan: unusable }),
+      { kind: "contract-error" },
+    );
+    // The previous decision accepted both.
+    assert.equal(
+      previousPageVerdict({
+        membership, member: { ok: true, data: wrongMemberId }, plan: unusable, organizationId: ORG,
+      }),
+      "ok",
+    );
+    assert.equal(
+      previousPageVerdict({
+        membership, member: { ok: true, data: wrongMemberSite }, plan: unusable, organizationId: ORG,
+      }),
+      "ok",
+    );
+  }
+
+  // The Member is denied or missing and the Plan is not the membership's Plan.
+  for (const unusable of [denied, missing]) {
+    assert.deepEqual(
+      verdict({ member: unusable, plan: { ok: true, data: wrongPlanId } }),
+      { kind: "contract-error" },
+    );
+    assert.equal(
+      previousPageVerdict({
+        membership, member: unusable, plan: { ok: true, data: wrongPlanId }, organizationId: ORG,
+      }),
+      "ok",
+    );
+  }
+
+  // A correct partial relation set stays usable.
+  assert.deepEqual(verdict({ plan: denied }), { kind: "ok" });
+  assert.deepEqual(verdict({ plan: missing }), { kind: "ok" });
+  assert.deepEqual(verdict({ member: denied }), { kind: "ok" });
+  assert.deepEqual(verdict({ member: missing }), { kind: "ok" });
+
+  // The Membership itself must belong to the selected organization.
+  assert.deepEqual(
+    membershipRelationsVerdict({
+      membership: { ...membership, organizationId: "00000000-0000-4000-8000-000000000009" },
+      member: { ok: true, data: member },
+      plan: { ok: true, data: plan },
+      organizationId: ORG,
+    }),
+    { kind: "contract-error" },
+  );
+
+  // An outage still fails the page: it never looks like a missing relation.
+  assert.deepEqual(
+    verdict({ plan: { ok: false, failure: "unavailable" } }),
+    { kind: "failed", failure: "unavailable" },
+  );
+  assert.deepEqual(
+    verdict({ member: { ok: false, failure: "unavailable" } }),
+    { kind: "failed", failure: "unavailable" },
+  );
 });
 
 test("mutation response must match the requested membership identity and fields", () => {

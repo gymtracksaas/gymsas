@@ -305,14 +305,78 @@ export function canDisplayMembershipSite(organization: MeContextOrganization, si
     organization.sites.some((site) => site.id.toLowerCase() === siteId.toLowerCase());
 }
 
-export function membershipRelationsMatch(membership: Membership, member: Member, plan: Plan, organizationId: string): boolean {
-  const organization = organizationId.toLowerCase();
-  return membership.organizationId.toLowerCase() === organization &&
-    member.id.toLowerCase() === membership.memberId.toLowerCase() &&
-    member.organizationId.toLowerCase() === organization &&
-    member.siteId.toLowerCase() === membership.siteId.toLowerCase() &&
-    plan.id.toLowerCase() === membership.planId.toLowerCase() &&
-    plan.organizationId.toLowerCase() === organization;
+/**
+ * Whether a Member response is the Membership's own Member.
+ *
+ * Each successful relation is validated on its OWN. A Member that is not the
+ * Membership's Member, or that belongs to another organization or another
+ * site, is a contract error even when the Plan was denied or is missing.
+ */
+export function membershipMemberMatches(membership: Membership, member: Member): boolean {
+  return member.id.toLowerCase() === membership.memberId.toLowerCase() &&
+    member.organizationId.toLowerCase() === membership.organizationId.toLowerCase() &&
+    member.siteId.toLowerCase() === membership.siteId.toLowerCase();
+}
+
+/**
+ * Whether a Plan response is the Membership's own Plan.
+ *
+ * Validated on its own, for the same reason as the Member: a Plan that is not
+ * the Membership's Plan, or that belongs to another organization, is a
+ * contract error even when the Member was denied or is missing.
+ */
+export function membershipPlanMatches(membership: Membership, plan: Plan): boolean {
+  return plan.id.toLowerCase() === membership.planId.toLowerCase() &&
+    plan.organizationId.toLowerCase() === membership.organizationId.toLowerCase();
+}
+
+/** One dependent relation of a Membership, as the page received it. */
+export type MembershipRelationResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; failure: CustomerFailure };
+
+/**
+ * The decision the Membership detail page takes about its two relations.
+ *
+ * - "ok": both relations are usable. A denied or missing relation keeps the
+ *   page usable, and the OTHER relation is still validated on its own.
+ * - "failed": a relation failed in a way the page cannot present - an outage
+ *   or a malformed answer. The page fails, so an outage never looks like a
+ *   missing relation.
+ * - "contract-error": the Membership does not belong to the selected
+ *   organization, or a successful relation is not the Membership's own
+ *   relation.
+ */
+export type MembershipRelationsVerdict =
+  | { kind: "ok" }
+  | { kind: "failed"; failure: CustomerFailure }
+  | { kind: "contract-error" };
+
+export function membershipRelationsVerdict(input: {
+  membership: Membership;
+  member: MembershipRelationResult<Member>;
+  plan: MembershipRelationResult<Plan>;
+  organizationId: string;
+}): MembershipRelationsVerdict {
+  const { membership, member, plan, organizationId } = input;
+  // The Membership must belong to the organization that was selected: the
+  // header names a scope, it does not grant it.
+  if (membership.organizationId.toLowerCase() !== organizationId.toLowerCase()) {
+    return { kind: "contract-error" };
+  }
+  if (!member.ok && membershipRelationOutcome(member.failure) === "failed") {
+    return { kind: "failed", failure: member.failure };
+  }
+  if (!plan.ok && membershipRelationOutcome(plan.failure) === "failed") {
+    return { kind: "failed", failure: plan.failure };
+  }
+  if (member.ok && !membershipMemberMatches(membership, member.data)) {
+    return { kind: "contract-error" };
+  }
+  if (plan.ok && !membershipPlanMatches(membership, plan.data)) {
+    return { kind: "contract-error" };
+  }
+  return { kind: "ok" };
 }
 
 export function membershipMutationMatches(membership: Membership, expected: MembershipMutationExpectation): boolean {
@@ -515,6 +579,28 @@ export function membershipWriteRefusalMessage(
   // A creation refused at a site keeps the wording the create path has always
   // used for the caller's role.
   return membershipForbiddenMessage(organization, "create");
+}
+
+/**
+ * The wording for a create the API refused.
+ *
+ * A refusal the web decided BEFORE dispatching is explained by the caller's
+ * context: the role lacks a grant of the route, the organization is read-only,
+ * or the site is not assigned, and the context names which.
+ *
+ * A refusal the API sent AFTER the request left the browser is NOT explained
+ * by that context: the permission may have been revoked between the context
+ * being resolved and the request arriving, and the context cannot show it. The
+ * web therefore says the access changed rather than naming a reason it cannot
+ * prove - the same rule the update path follows.
+ */
+export function membershipCreateForbiddenMessage(
+  organization: MeContextOrganization | undefined,
+  dispatched: boolean,
+): string {
+  if (dispatched) return membershipAccessChangedMessage();
+  if (organization === undefined) return membershipFailureMessage("forbidden");
+  return membershipWriteRefusalMessage(organization, "create");
 }
 
 /**

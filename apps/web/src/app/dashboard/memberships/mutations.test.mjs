@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import { createCustomerApiRequester } from "../../../lib/api/customer-api.ts";
 import { createMembership, updateMembership } from "./mutations.ts";
-import { membershipFormFields } from "./contracts.ts";
+import { membershipFormFields, membershipWriteRefusalMessage } from "./contracts.ts";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const organizationId = id(1);
@@ -36,18 +36,27 @@ const editor = custom(["memberships.read", "memberships.update"]);
  * the context the requester holds before the request is dispatched, and a rule
  * that refuses stops it without a call. `refusal` answers one method (or every
  * method when no method is named), `response` replaces the answered body.
+ *
+ * It also records the outcome metadata the adapter records, because that is
+ * what tells a refusal the web decided itself from one the API sent after the
+ * request left the browser.
  */
 function requester({ organization = owner, refusal = null, contextUnavailable = false, response = null } = {}) {
   const calls = [];
   const request = async (input) => {
     const method = input.method ?? "GET";
+    const mutation = method === "POST" || method === "PATCH";
     calls.push({ path: input.path, method, body: input.body });
-    if (contextUnavailable) return { ok: false, failure: "forbidden" };
+    if (contextUnavailable) {
+      return { ok: false, failure: "forbidden", ...(mutation ? { mutationOutcome: "not-dispatched" } : {}) };
+    }
     if (input.authorizeOrganization && !input.authorizeOrganization(organization)) {
-      return { ok: false, failure: "forbidden" };
+      // The rule refused: the request never left the browser.
+      return { ok: false, failure: "forbidden", ...(mutation ? { mutationOutcome: "not-dispatched" } : {}) };
     }
     if (refusal && (!refusal.method || refusal.method === method)) {
-      return { ok: false, failure: refusal.failure };
+      // The request was dispatched and the API refused it.
+      return { ok: false, failure: refusal.failure, ...(mutation ? { mutationOutcome: "rejected" } : {}) };
     }
     const value = response ?? (method === "GET" ? membership : { ...membership, ...(input.body ?? {}) });
     try {
@@ -84,23 +93,35 @@ test("a custom role refused by the API is told what it cannot do, not that it ha
   assert.equal(refused.message, "Your role cannot create memberships in this organization.");
   assert.equal(withoutCoGrants.calls.length, 1, "one attempt is recorded; the fake requester records the attempt before the rule refuses it");
 
-  // A role that holds every grant the creation needs and is still refused by
-  // the API: the refusal is site-scoped, and the message says so.
-  const refusedAtSite = requester({ organization: creator, refusal: { failure: "forbidden" } });
-  const siteScoped = await createMembership(refusedAtSite.request, {
+  // A role that holds every grant but is not assigned the site: the rule
+  // refuses before dispatch, and the site is the reason.
+  const elsewhere = requester({
+    organization: { ...creator, sites: [{ id: "00000000-0000-4000-8000-000000000008", name: "Other", timezone: "Africa/Casablanca" }] },
+  });
+  const siteScoped = await createMembership(elsewhere.request, {
     organizationId, siteId, memberId, fields,
   });
   assert.equal(siteScoped.ok, false);
   assert.equal(siteScoped.message, "Your role cannot create a membership at this site.");
 
-  // A legacy role keeps the historical wording: its denials are organization
-  // and site scoped, and the API says nothing more specific.
+  // A role that holds every grant the creation needs and is still refused by
+  // the API: the request WAS dispatched, so the context does not explain the
+  // refusal and the web must not blame the site. It says the access changed.
+  const refusedByApi = requester({ organization: creator, refusal: { failure: "forbidden" } });
+  const dispatched = await createMembership(refusedByApi.request, {
+    organizationId, siteId, memberId, fields,
+  });
+  assert.equal(dispatched.ok, false);
+  assert.match(dispatched.message, /access to memberships changed/);
+  assert.doesNotMatch(dispatched.message, /at this site/);
+
+  // A legacy role is refused the same way when the request was dispatched.
   const legacy = requester({ organization: owner, refusal: { failure: "forbidden" } });
   const legacyRefusal = await createMembership(legacy.request, {
     organizationId, siteId, memberId, fields,
   });
   assert.equal(legacyRefusal.ok, false);
-  assert.equal(legacyRefusal.message, "You do not have access to this organization or site.");
+  assert.match(legacyRefusal.message, /access to memberships changed/);
 
   // A refusal whose context could not be read keeps the generic wording: the
   // web never invents an authorization conclusion it cannot prove.
@@ -364,6 +385,64 @@ test("a PATCH the API refuses is described by what the requester can account for
   assert.equal(legacyRefusal.ok, false);
   assert.match(legacyRefusal.message, /access to memberships changed/);
   assert.equal(legacy.calls.length, 2, "the write is attempted exactly once and never resubmitted");
+});
+
+/**
+ * The create path's PREVIOUS decision, kept as a witness.
+ *
+ * It attributed every 403 to the cached context, including one the API sent
+ * after the request had left the browser, so a revoked permission was
+ * explained as a site problem.
+ */
+function previousCreateMessage(organization, failure) {
+  if (failure !== "forbidden" || organization === undefined) return "not-applicable";
+  return membershipWriteRefusalMessage(organization, "create");
+}
+
+test("a create the API refuses after the context was resolved is described as a change in access", async () => {
+  // The real adapter, not the fake one. The context says the role may create
+  // at that site, so the request IS dispatched; the API then answers 403,
+  // which is what a permission revoked between the context being resolved and
+  // the request arriving looks like. The cached context cannot explain that
+  // refusal, so the web must not blame the site: it says the access changed.
+  await withApiEnv(async () => {
+    const calls = [];
+    const fetcher = async (url, init) => {
+      calls.push(`${init.method ?? "GET"} ${url}`);
+      if (url.endsWith("/v1/me/context")) {
+        return Response.json({
+          user: { id: userId, email: "staff@example.test" },
+          organizations: [creator],
+          platformAdmin: false,
+        });
+      }
+      return Response.json(
+        { statusCode: 403, error: "Forbidden", code: "FORBIDDEN", message: "Access denied" },
+        { status: 403 },
+      );
+    };
+    const request = createCustomerApiRequester({
+      resolveAuth: async () => ({ user: { id: userId, email: "staff@example.test" }, accessToken: "verified-token" }),
+      fetcher,
+    });
+    const refused = await createMembership(request, { organizationId, siteId, memberId, fields });
+    assert.equal(refused.ok, false);
+    assert.match(refused.message, /access to memberships changed/);
+    assert.doesNotMatch(refused.message, /cannot create a membership at this site/);
+    assert.doesNotMatch(refused.message, /cannot create memberships in this organization/);
+    assert.deepEqual(
+      calls.filter((call) => call.startsWith("POST")),
+      [`POST ${API_URL}/memberships`],
+      "the write is attempted exactly once and never resubmitted",
+    );
+
+    // The previous decision blamed the site for exactly this refusal, even
+    // though the request was dispatched and the context cannot explain it.
+    assert.equal(
+      previousCreateMessage(creator, "forbidden"),
+      "Your role cannot create a membership at this site.",
+    );
+  });
 });
 
 test("an uncertain write blocks the form instead of reporting a success", async () => {
