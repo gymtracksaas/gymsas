@@ -1442,12 +1442,24 @@ The earlier staged GYM-77 review cutover — the expand step
 (`docs/database-migrations.md:71-74`) — **has already been applied to shared DEV**, and
 the runbook now records DEV as through `20261019180000` with both receipts preserved
 (`docs/database-migrations.md:115-162`). It is therefore no longer the holder of the
-slot. What holds it at this baseline is the unapplied `develop` tail: GYM-92's
-`20261019200000`, GYM-82's `20261019210000` and GYM-93's `20261019220000`, none of which
-is registered in DEV's history as of this refresh. **GYM-78's migration must establish
-the actual DEV history and sequence after whatever tail is still unapplied**, and GYM-78
-must not change another ticket's SQL, grants or staging to make its own preparation
-pass. GYM-78's implementation ticket must claim the slot explicitly; **this preparation
+slot, and **no applied-but-unmerged candidate exists at this baseline**: every migration
+merged in `develop` — including GYM-92's `20261019200000`, GYM-82's `20261019210000` and
+GYM-93's `20261019220000` — is merged, and none of them has been applied to DEV. The slot
+rule is about the opposite state: a migration applied to DEV whose SQL/checksums are not
+yet merged, which the owner must clear by merging it (`docs/database-migrations.md:51`).
+
+Two separate requirements follow, and they are not the slot:
+
+1. **Version ordering.** GYM-78's new migration must be registered after
+   `20261019220000`, the highest registered version at this baseline. It must not reuse a
+   version, and it must not rewrite a registered migration.
+2. **Application order.** DEV's history is behind `develop`'s registered history. GYM-78
+   must establish the actual DEV history before applying anything of its own
+   (`docs/database-migrations.md:25`, `:114-121`, `:159-162`), and the registered versions
+   are applied in order. When GYM-78 applies its own migration ahead of its merge, that
+   migration becomes the single applied-but-unmerged candidate and GYM-78 owns clearing
+   it. GYM-78 must not change another ticket's SQL, grants or staging to make its own
+   preparation pass. GYM-78's implementation ticket must claim the slot explicitly; **this preparation
 phase claims no SQL migration slot.**
 
 ### 12.2 API
@@ -1971,7 +1983,7 @@ handoff.
 | Check | Command | Result |
 |---|---|---|
 | Baseline freshness | `git fetch origin --prune` + `git rev-parse origin/develop` | The preparation revision was written and checked at `5904c7cb198754cda93fd2efbc9ef7f4a217e524`; the refresh was checked at `ebf4d165660f726ebff0133967719715eeefdd6b`, which equals `origin/develop` after GYM-92, GYM-82 and GYM-93 merged (§17) |
-| Worktree isolation | `git worktree add -b docs/78-approval_provisioning_plan /home/ubuntu/gymsas-gym78 5904c7c…`, later fast-forwarded onto `origin/develop` at `ebf4d16` by `git merge` (§17) | Created from the fetched baseline; no other worktree touched, no ref reset, no force push, no shared branch checked out twice |
+| Worktree isolation | `git worktree add -b docs/78-approval_provisioning_plan /home/ubuntu/gymsas-gym78 5904c7c…`, later integrated with `origin/develop` at `ebf4d16` by `git merge` — two-parent merge commits, not a fast-forward, and no reset, rebase or force push (§17) | Created from the fetched baseline; no other worktree touched, no ref reset, no force push, no shared branch checked out twice |
 | Working tree clean at the baseline | `git status --short` | Empty |
 | Documentation link check | a local relative-link resolver over this document's markdown links (every `](…)` target that is not `http(s)`, `mailto:` or a fragment, **excluding inline code spans**) | `relative links checked: 11` / `all relative links resolve` — 11 relative links, 0 missing |
 | Diff check (preparation revision) | `git diff --stat 5904c7c… -- .` | git's summary line: `1 file changed, 2023 insertions(+)`. Only `docs/implementation/gym-78-approval-provisioning-plan.md` is touched |
@@ -1998,7 +2010,7 @@ build, database or hosted result is claimed.**
 | Implementation status | **Blocked** by B1–B8 (§1.1, §1.2) |
 | Product issue status | **Not Done.** GYM-78 stays open. |
 | Deferred evidence | Real PostgreSQL (PG17) acceptance, hosted Auth, mail, browser, CI on the final SHA, and independent code/SQL review of the future implementation |
-| Explicitly not done | No Approve enablement, no production behavior, no credential issuance, no migration authored or applied, no Auth/provider/mail/RBAC activation, no database connection, no deployment, no product decision taken. **The document itself is published and merged** (§17); the *feature* is neither implemented nor approved |
+| Explicitly not done | No Approve enablement, no production behavior, no credential issuance, no migration authored or applied, no Auth/provider/mail/RBAC activation, no database connection, no deployment, no product decision taken. **This MR publishes the document for review**; its merge state is recorded in the MR and the issue, never assumed here (§17). The *feature* is neither implemented nor approved |
 
 ### 15.1 What a later worker must not infer from this document
 
@@ -2043,9 +2055,9 @@ moved. **No decision was taken, closed or re-scoped by this refresh.**
 
 | Round-24 statement | At the refreshed baseline | Correction in this revision |
 |---|---|---|
-| `admin-audit.service.ts` `resourceType` union `:9-14`, `record` `:20-30`, metadata `:28` | GYM-82 added `\| 'staff_role'`: union `:9-15`, `record` `:22-31`, metadata `:29` | §2.3, §7.1, §10.4, §12.2 re-pointed |
+| `admin-audit.service.ts` `resourceType` union `:9-14`, `record` `:20-30`, metadata `:28` | GYM-82 added `\| 'staff_role'`: union `:9-15`, `record` `:22-31`, metadata `:29` | §2.2, §7.2, §10.4, §12.2 re-pointed |
 | `app.module.ts` `ConfigModule.forRoot` `:22`, module-registration pattern `:35`, `APP_FILTER` `:40` | `:23`, `:37`, `:42` (GYM-82 inserted `StaffRolesModule`) | §7.2, §9.3, §12.2 re-pointed |
-| `customer-scope.ts` `withCustomerWrite` `:337-375`, `withIdentityWrite` `:345`, mutex `:346`, scope `:347-352`, assertion `:353-357`, work `:373` | `withCustomerWrite` `:477-519`, `withIdentityWrite` `:485`, mutex `:486`, scope `:487-491`, assertion `:492-497`, co-grant assertions `:498-516`, work `:517` (GYM-92's co-grant block, then GYM-93's read-path `alsoRequire`) | §2.3, §5.3 re-pointed. The **derived ordering constraint is unchanged**: mutex → live scope → permission assertion → work still holds |
+| `customer-scope.ts` `withCustomerWrite` `:337-375`, `withIdentityWrite` `:345`, mutex `:346`, scope `:347-352`, assertion `:353-357`, work `:373` | `withCustomerWrite` `:477-519`, `withIdentityWrite` `:485`, mutex `:486`, scope `:487-491`, assertion `:492-497`, co-grant assertions `:498-516`, work `:517` (GYM-92's co-grant block, then GYM-93's read-path `alsoRequire`) | §2.2 and §6 re-pointed. The **derived ordering constraint is unchanged**: mutex → live scope → permission assertion → work still holds |
 | §12.2 listed `apps/api/src/customer-domain/**` and `apps/api/src/authorization/**` as UNCHANGED | Both trees are now edited by other tickets: GYM-92 (`isCustomerPermissionEffective`, the cross-resource co-grant block, `memberships.*` bindings) and GYM-93 (`alsoRequire` on reads, `periods.*`/`payments.read` bindings in `implemented-actions.ts`) | Split out into its own row so a later worker does not assume those trees are untouched |
 | §10.4 and §12.1 said the **staged GYM-77 cutover holds the migration slot** at this baseline, citing `docs/database-migrations.md:21`, `:63-65`, `:115-136` | DEV has since been applied **through `20261019180000`** with both receipts preserved and the operator checklist rewritten (`docs/database-migrations.md:25`, `:51`, `:71-74`, `:115-162`). What is unapplied is the `develop` tail: GYM-92 `20261019200000`, GYM-82 `20261019210000`, GYM-93 `20261019220000` | §10.4, §12.1 restated: the slot must be established against the real DEV history, not against a completed cutover |
 | §10.4 described `permission-catalog.ts` only | The catalogue keys are unchanged (still no approval key), but the *bindings* registry `apps/api/src/authorization/implemented-actions.ts` now exists and lists the GYM-90/92/93 actions | §10.4 records that the "no new approval key" constraint survives and that GYM-78 must add nothing to the registry |
@@ -2062,7 +2074,7 @@ those merges, so their `path:line` citations resolve exactly as written.
 | Citation re-verification | `git diff --name-only 5904c7c..ebf4d16` first, to bound the blast radius (103 paths); then every citation in the document that names a changed file was re-read at `ebf4d16` with `git show`. Citations in unchanged files were spot-checked | The table above lists every correction. No cited *content* claim in the inventory, the invariants, the contract, the failure matrix or the test matrix was falsified by the merges |
 | "There is no X" claims | re-grepped at `ebf4d16`: no `createUser`/Auth-admin transport in `apps/api/src`, no approve route in `admin-applications.controller.ts`, no approval key in the catalogue or the bindings registry | still true |
 | Migration-slot reasoning | re-read `docs/database-migrations.md` at `ebf4d16` and `supabase/migrations/manifest.json` | restated as above |
-| Relative links | the same local resolver used in §14.2 | 10 relative links resolve; the only non-resolving target is the literal `](…)` template inside the sentence that describes the resolver |
+| Relative links | the same local resolver used in §14.2 | `relative links checked: 11` / all resolve — 11 relative links, 0 missing (the literal `](…)` template is inline code and excluded, as §14.2 states) |
 | Consistency | `grep` for the superseded line numbers and the superseded slot claim | none left |
 | **Not run, by design** | `pnpm install`, any build, lint or test, `pnpm test:database`, any database or hosted connection | this is a documentation-only change; `docs/agents/task-workflow.md:38` applies. **No test, build, database, hosted or deployment result is claimed** |
 
