@@ -2875,7 +2875,7 @@
       ],
       "cmd": "INSERT",
       "qual": null,
-      "with_check": "(EXISTS ( SELECT 1\n   FROM ((app.membership_periods period\n     JOIN app.organizations o ON ((o.id = period.organization_id)))\n     JOIN app.staff_memberships m ON ((m.organization_id = period.organization_id)))\n  WHERE ((period.organization_id = period_settlements.organization_id) AND (period.id = period_settlements.membership_period_id) AND ((o.status)::text = 'active'::text) AND (m.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (m.revoked_at IS NULL) AND ((m.role = 'owner'::text) OR (EXISTS ( SELECT 1\n           FROM app.site_assignments a\n          WHERE ((a.organization_id = period.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = period.site_id) AND (a.revoked_at IS NULL))))))))"
+      "with_check": "(EXISTS ( SELECT 1\n   FROM ((app.membership_periods period\n     JOIN app.organizations o ON ((o.id = period.organization_id)))\n     JOIN app.staff_memberships m ON ((m.organization_id = period.organization_id)))\n  WHERE ((period.organization_id = period_settlements.organization_id) AND (period.id = period_settlements.membership_period_id) AND ((o.status)::text = 'active'::text) AND (m.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (m.revoked_at IS NULL) AND ((m.role = 'owner'::text) OR ((m.role = 'manager'::text) AND (EXISTS ( SELECT 1\n           FROM app.site_assignments a\n          WHERE ((a.organization_id = period.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = period.site_id) AND (a.revoked_at IS NULL)))))))))"
     },
     {
       "tablename": "period_settlements",
