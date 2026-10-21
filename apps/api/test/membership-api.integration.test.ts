@@ -984,6 +984,85 @@ describe('Membership HTTP API through restricted PostgreSQL role', () => {
     expect(response.body).toEqual(businessConflictBody);
   });
 
+  it('refuses a guarded agreement correction for a membership that carries coverage', async () => {
+    // GYM-92 keeps the financial guard intact for staff that can observe the
+    // coverage: a plan or date correction on a membership with a period is a
+    // business conflict, and the recorded status stays writable.
+    const membershipId = id(182);
+
+    await admin`
+      INSERT INTO app.memberships (
+        id,
+        organization_id,
+        site_id,
+        customer_id,
+        membership_plan_id,
+        start_date,
+        end_date,
+        status
+      )
+      VALUES (
+        ${membershipId},
+        ${atlas},
+        ${atlasOne},
+        ${id(50)},
+        ${id(60)},
+        ${'2030-03-01'},
+        ${'2030-03-31'},
+        ${'active'}
+      )
+    `;
+
+    await admin`
+      INSERT INTO app.membership_periods (
+        organization_id,
+        site_id,
+        customer_id,
+        membership_id,
+        starts_on,
+        ends_on_exclusive,
+        due_date,
+        price_minor,
+        status
+      )
+      VALUES (
+        ${atlas},
+        ${atlasOne},
+        ${id(50)},
+        ${membershipId},
+        ${'2030-03-01'},
+        ${'2030-04-01'},
+        ${'2030-03-01'},
+        25000,
+        ${'expected'}
+      )
+    `;
+
+    const denied = await api()
+      .patch(`/memberships/${membershipId}`)
+      .send({
+        endDate: '2030-04-15',
+      })
+      .expect(409);
+
+    expect(denied.body).toEqual(businessConflictBody);
+    const stored = await admin`SELECT end_date::text AS end_date
+      FROM app.memberships WHERE id = ${membershipId}`;
+    expect(stored[0]?.end_date).toBe('2030-03-31');
+
+    const patched = await api()
+      .patch(`/memberships/${membershipId}`)
+      .send({
+        status: 'suspended',
+      })
+      .expect(200);
+
+    expect(patched.body).toMatchObject({
+      id: membershipId,
+      status: 'suspended',
+    });
+  });
+
   it('returns generic 404 for foreign and missing PATCH targets', async () => {
     const foreign = await api()
       .patch(`/memberships/${id(72)}`)

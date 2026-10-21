@@ -7,6 +7,7 @@ import { MemberFailure, MemberShell } from "../_components/member-state";
 import { selectedOrganization } from "../workspace";
 import { MemberMemberships } from "../_components/member-memberships";
 import { workspaceHref } from "../../memberships/navigation";
+import { canCreateMembership, canReadMemberships } from "../../memberships/contracts";
 
 export const dynamic = "force-dynamic";
 
@@ -29,11 +30,14 @@ export default async function MemberDetailPage({ params, searchParams }: {
   const organization = result.organization;
   const canEdit = canEditMemberSite(organization, member.siteId);
   // Membership creation stays governed by its own memberships.create grant
-  // (GYM-92): a Member update grant must never imply it. Until that ticket
-  // wires the membership capability, the control stays legacy-only, exactly as
-  // before — this preserves the GYM-92 boundary rather than broadening it.
-  const canCreateMembership =
-    organization.role !== "custom" && canEdit && member.status === "active";
+  // (GYM-92): a Member update grant must never imply it. A custom role needs
+  // the live membership capability (and the read co-grants the API requires),
+  // so the control is offered only to a role that can actually create one.
+  const canCreateMembershipForMember = member.status === "active" && (
+    organization.role === "custom" ? canCreateMembership(organization) : canEdit);
+  // The embedded membership list is a Membership read: a role without the
+  // memberships.read grant is told so instead of being shown a failed fetch.
+  const canReadMembershipsForMember = canReadMemberships(organization);
   const site = organization.sites.find((entry) => entry.id.toLowerCase() === member.siteId.toLowerCase());
 
   return <MemberShell organizationId={result.organizationId} title={`${member.firstName} ${member.lastName}`}>
@@ -58,11 +62,13 @@ export default async function MemberDetailPage({ params, searchParams }: {
     <section aria-labelledby="member-memberships-title" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h2 className="text-xl font-semibold" id="member-memberships-title">Memberships</h2>
-        {canCreateMembership ? <Link className="rounded-lg bg-emerald-500 px-4 py-2.5 font-semibold text-slate-950"
+        {canCreateMembershipForMember ? <Link className="rounded-lg bg-emerald-500 px-4 py-2.5 font-semibold text-slate-950"
           href={workspaceHref("/dashboard/memberships/new", result.organizationId, { memberId: member.id })}>Create membership</Link> : null}
       </div>
       <Suspense fallback={<p role="status">Loading memberships…</p>}>
-        <MemberMemberships organizationId={result.organizationId} memberId={member.id} offsetValue={query.membershipOffset} />
+        {canReadMembershipsForMember
+          ? <MemberMemberships organizationId={result.organizationId} memberId={member.id} offsetValue={query.membershipOffset} />
+          : <p className="text-sm text-slate-300">Your role cannot read memberships in this organization.</p>}
       </Suspense>
     </section>
   </MemberShell>;

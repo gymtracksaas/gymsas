@@ -1,9 +1,25 @@
 import { createRequire } from 'node:module';
 import { verifyRuntimeProof } from './runtime-contract.mjs';
 
+// This verifier defaults to the currently applied DEV prefix. Pass the later
+// version explicitly after that migration has been applied.
+const defaultCatalogVersion = '20261019170000';
+const catalogVersionArg = process.argv.slice(2);
+const requestedCatalogVersion = catalogVersionArg.length === 0
+  ? defaultCatalogVersion
+  : catalogVersionArg.length === 1
+    ? catalogVersionArg[0].match(/^--catalog-version=(\d{14})$/)?.[1]
+    : null;
+if (!requestedCatalogVersion) {
+  process.stderr.write('Usage: node scripts/db/verify-api-runtime.mjs [--catalog-version=YYYYMMDDHHMMSS]\n');
+  process.exitCode = 2;
+}
+
 // Supply the API's own DATABASE_URL through the approved runtime-secret path.
 // Never fall back to MIGRATION_DATABASE_URL or a SQL Editor session.
-if (!process.env.DATABASE_URL) {
+if (process.exitCode === 2) {
+  // Argument validation already reported the actionable usage error.
+} else if (!process.env.DATABASE_URL) {
   process.stdout.write('API connection verification PENDING: DATABASE_URL unavailable.\n');
   process.exitCode = 1;
 } else {
@@ -51,9 +67,9 @@ if (!process.env.DATABASE_URL) {
     });
     process.stdout.write(`API connection observation ${new Date().toISOString()}: ${JSON.stringify(proof)}\n`);
     try {
-      verifyRuntimeProof(proof);
-    } catch {
-      process.stderr.write('API connection privilege contract mismatch; details suppressed.\n');
+      verifyRuntimeProof(proof, requestedCatalogVersion);
+    } catch (error) {
+      process.stderr.write(`API connection privilege contract mismatch: ${error.message}\n`);
       process.exitCode = 1;
     }
   } catch {

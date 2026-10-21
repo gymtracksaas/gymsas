@@ -1,12 +1,16 @@
 import { Module } from '@nestjs/common';
 
 import { AuthModule } from '../auth/auth.module.js';
+import { AuthorizationModule } from '../authorization/authorization.module.js';
 import { MembershipsController } from './memberships.controller.js';
 import { MembershipsReadService } from './memberships-read.service.js';
 import { MembershipsWriteService } from './memberships-write.service.js';
 
 @Module({
-  imports: [AuthModule],
+  // AuthorizationModule exports the rollout state the Membership services
+  // inject. Without it Nest cannot resolve the dependency and the API refuses
+  // to start.
+  imports: [AuthModule, AuthorizationModule],
   controllers: [MembershipsController],
   providers: [MembershipsReadService, MembershipsWriteService],
 })

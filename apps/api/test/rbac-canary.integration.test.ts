@@ -557,20 +557,69 @@ describe('GYM-81 database constraints for one role per membership', () => {
     ).rejects.toMatchObject({ code: '23503' });
   });
 
-  it('leaves the restricted runtime unable to write roles or pairings', async () => {
-    const roleWrite = await database
+  it('leaves the restricted runtime unable to write a role outside its narrow insert grant, or to write pairings', async () => {
+    // GYM-82 gives the runtime a column-scoped INSERT on the role tables and
+    // nothing else: (organization_id, name, catalog_version) on app.staff_roles
+    // and (staff_role_id, permission_key) on app.staff_role_permissions. The
+    // Owner role directory is built on that grant, so the runtime CAN create a
+    // role with the granted columns. What it cannot do is write a role in any
+    // other way.
+    await database.withIdentityWrite(atlasOwner, (tx) =>
+      tx.execute(sql`INSERT INTO app.staff_roles(organization_id, name)
+        VALUES (${atlas}, 'Runtime may make this')`),
+    );
+    const grantedRows = await admin`
+      SELECT id, catalog_version FROM app.staff_roles
+      WHERE organization_id = ${atlas} AND name = 'Runtime may make this'`;
+    expect(grantedRows).toHaveLength(1);
+    // The role id and the creation timestamp stay the database's to generate.
+    expect(grantedRows[0]).toMatchObject({ catalog_version: 1 });
+    await admin`DELETE FROM app.staff_roles
+      WHERE organization_id = ${atlas} AND name = 'Runtime may make this'`;
+
+    // A column outside the grant is refused: the runtime cannot choose the id.
+    const outsideGrant = await database
       .withIdentityWrite(atlasOwner, (tx) =>
-        tx.execute(sql`INSERT INTO app.staff_roles(organization_id, name)
-          VALUES (${atlas}, 'Runtime made this')`),
+        tx.execute(sql`INSERT INTO app.staff_roles(id, organization_id, name)
+          VALUES (${id(93)}, ${atlas}, 'Runtime may not make this')`),
       )
       .catch((error: unknown) => error);
-    expectDatabaseCode(roleWrite, '42501');
-    // The denied insert left no row behind.
-    const roleRows = await admin`
+    expectDatabaseCode(outsideGrant, '42501');
+    // The refused insert left no row behind.
+    const refusedRows = await admin`
       SELECT id FROM app.staff_roles
-      WHERE organization_id = ${atlas} AND name = 'Runtime made this'`;
-    expect(roleRows).toHaveLength(0);
+      WHERE organization_id = ${atlas} AND name = 'Runtime may not make this'`;
+    expect(refusedRows).toHaveLength(0);
 
+    // The table-level privilege is not granted either, so an insert that does
+    // not name its columns is refused as well.
+    const tableWide = await database
+      .withIdentityWrite(atlasOwner, (tx) =>
+        tx.execute(sql`INSERT INTO app.staff_roles
+          VALUES (${id(94)}, ${atlas}, 'Runtime may not make this either', 1, now())`),
+      )
+      .catch((error: unknown) => error);
+    expectDatabaseCode(tableWide, '42501');
+
+    // A role is never renamed or removed through the runtime.
+    const updated = await database
+      .withIdentityWrite(atlasOwner, (tx) =>
+        tx.execute(sql`UPDATE app.staff_roles SET name = 'renamed'
+          WHERE id = ${roleRead}`),
+      )
+      .catch((error: unknown) => error);
+    expectDatabaseCode(updated, '42501');
+    const deleted = await database
+      .withIdentityWrite(atlasOwner, (tx) =>
+        tx.execute(sql`DELETE FROM app.staff_roles WHERE id = ${roleRead}`),
+      )
+      .catch((error: unknown) => error);
+    expectDatabaseCode(deleted, '42501');
+    const unchanged = await admin`SELECT name FROM app.staff_roles WHERE id = ${roleRead}`;
+    expect(unchanged).toHaveLength(1);
+    expect(unchanged[0]).toMatchObject({ name: 'Front desk' });
+
+    // A role is never assigned to staff through the runtime either.
     const pairingWrite = await database
       .withIdentityWrite(atlasOwner, (tx) =>
         tx.execute(sql`UPDATE app.staff_memberships SET custom_role_id = ${roleRead}
