@@ -15,7 +15,7 @@ proposed as done here.
 | Baseline reviewed | `develop` @ `5904c7cb198754cda93fd2efbc9ef7f4a217e524` (MR !94 merged GYM-77/90/91) |
 | Branch | `docs/87-signup_invitation_cutover_plan` |
 | Worktree | `/home/ubuntu/gymsas-gym87` (created from freshly fetched `origin/develop`) |
-| Scoped commit | The documentation commits on `docs/87-signup_invitation_cutover_plan` — one file, `docs/implementation/gym-87-signup_invitation_cutover_plan.md`, in three revisions (plan, then two review-fix revisions). The reviewed SHAs are `a86aa5d` (round 1), `55eec60` (round 2) and the branch tip; **the exact final SHA is recorded in the handoff**, not here, because naming it in the file it is in would make it stale |
+| Scoped commit | The documentation commits on `docs/87-signup_invitation_cutover_plan` — one file, `docs/implementation/gym-87-signup_invitation_cutover_plan.md`, revised in successive independent-review rounds. The reviewed SHAs are `a86aa5d` (round 1) and `55eec60` (round 2); **the exact final SHA and the commit count are recorded in the handoff**, not here, because naming them in the file they are in would make them stale |
 | Phase | Source inventory, cutover design, decision packets, regression planning. **No application or migration changes.** |
 | Companion records | [Sprint 2 onboarding lifecycle](../architecture/sprint2-organization-onboarding-lifecycle.md) (D1–D11), [GYM-73 temporary-password contract](../security/gym-73-temporary-password-onboarding.md) (D1–D14) |
 
@@ -172,8 +172,8 @@ confirmed-absent route)
 | A1 | Platform Admin | `GET /v1/admin/organizations/:organizationId/owner-invitations` | Admin UI | `SupabaseJwtGuard` + `PlatformAdminGuard` | `listPending` (`apps/api/src/owner-invitations/owner-invitations.service.ts:80-111`) | `withIdentity`; RLS `admin_staff_invitations_select` (`supabase/migrations/20261002181000_owner_invitation_runtime_access.sql:6-12`) | none (read) | KEEP | `apps/api/src/owner-invitations/owner-invitations.controller.ts:21` |
 | A2 | Platform Admin | `POST /v1/admin/organizations/:organizationId/owner-invitations` | Admin UI | same | `issueOrReplace` (`apps/api/src/owner-invitations/owner-invitations.service.ts:113-208`) | `withIdentityWrite`; org mutex; RLS `admin_staff_invitations_insert` (`supabase/migrations/20261002181000_owner_invitation_runtime_access.sql:15-37`) | INSERT invitation; revoke prior owner invitations; INSERT audit | **OPEN** | `apps/api/src/owner-invitations/owner-invitations.controller.ts:30` |
 | A3 | Platform Admin | `POST /v1/admin/owner-invitations/:invitationId/revoke` | Admin UI | same | `revoke` (`apps/api/src/owner-invitations/owner-invitations.service.ts:210-248`) | `withIdentityWrite`; org mutex; `SELECT … FOR UPDATE`; RLS `admin_staff_invitations_update` | UPDATE `revoked_at`; INSERT audit | KEEP | `apps/api/src/owner-invitations/owner-invitations.controller.ts:40` |
-| A4 | Any confirmed Auth account | `POST /v1/staff-invitations/resolve` | Browser (invitee) | `SupabaseJwtGuard` **only** | `resolve` (`apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts:92-130`) | `withIdentity`; GUCs `gymtrack.auth_email` + `gymtrack.invitation_token_hash` | none (read) | **REPLACE** | `apps/api/src/owner-invitations/owner-invitation-acceptance.controller.ts:38` |
-| A5 | Any confirmed Auth account | `POST /v1/staff-invitations/accept` | Browser (invitee) | `SupabaseJwtGuard` **only** | `accept` (`apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts:132-233`) | **one** `withIdentityWrite` tx; org mutex; `SELECT … FOR UPDATE`; RLS `invitation_recipient_owner_insert` (`supabase/migrations/20261002182000_accept_owner_invitation.sql:43-61`); trigger `require_provisioning_owner_organization` (`:103-131`) | INSERT `app.staff_memberships` (`role='owner'`); UPDATE invitation `consumed_at`; INSERT audit | **REPLACE** | `apps/api/src/owner-invitations/owner-invitation-acceptance.controller.ts:52` |
+| A4 | Any confirmed Auth account | `POST /v1/staff-invitations/resolve` | Browser (invitee) | `SupabaseJwtGuard` **only** | `resolve` (`apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts:92-130`) | `withIdentity`; GUCs `gymtrack.auth_email` + `gymtrack.invitation_token_hash` | none (read) | **REPLACE under D9 B/C** (under A/D the route stays mounted — §10 branch table) | `apps/api/src/owner-invitations/owner-invitation-acceptance.controller.ts:38` |
+| A5 | Any confirmed Auth account | `POST /v1/staff-invitations/accept` | Browser (invitee) | `SupabaseJwtGuard` **only** | `accept` (`apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts:132-233`) | **one** `withIdentityWrite` tx; org mutex; `SELECT … FOR UPDATE`; RLS `invitation_recipient_owner_insert` (`supabase/migrations/20261002182000_accept_owner_invitation.sql:43-61`); trigger `require_provisioning_owner_organization` (`:103-131`) | INSERT `app.staff_memberships` (`role='owner'`); UPDATE invitation `consumed_at`; INSERT audit | **REPLACE under D9 B/C** (under A/D the route stays mounted — §10 branch table) | `apps/api/src/owner-invitations/owner-invitation-acceptance.controller.ts:52` |
 | A6 | Platform Admin | `GET /v1/admin/organizations` | Admin UI | JWT + PlatformAdmin | `listOrganizations` | `withIdentity` | none | KEEP | `apps/api/src/admin-provisioning/admin-provisioning.controller.ts:22` |
 | A7 | Platform Admin | `POST /v1/admin/organizations` | Admin UI | same | `createOrganization` | `withIdentityWrite`; RLS `admin_organizations_insert` | INSERT org (`provisioning`); audit | KEEP | `apps/api/src/admin-provisioning/admin-provisioning.controller.ts:28` |
 | A8 | Platform Admin | `GET /v1/admin/organizations/:organizationId` | Admin UI | same | `getOrganization` | `withIdentity` | none | KEEP | `apps/api/src/admin-provisioning/admin-provisioning.controller.ts:34` |
@@ -241,7 +241,7 @@ route that is confirmed **absent**, not a route that is kept.
 | Class | Count | Paths |
 |---|---|---|
 | **KEEP** | 51 | 28 web (W1–W10, W12–W14, W16, W18, W20–W31, W34) + 23 API (A1, A3, A6–A10, A12–A19, A21–A28) |
-| **REPLACE** | 3 | W11 (`/login` → "Create account" link), A4 (`POST /v1/staff-invitations/resolve`), A5 (`POST /v1/staff-invitations/accept`) |
+| **REPLACE** | 3 | W11 (`/login` → "Create account" link), A4 (`POST /v1/staff-invitations/resolve`), A5 (`POST /v1/staff-invitations/accept`) — A4/A5 are replaced **under D9 B/C**; under A/D they stay mounted (§10 branch table) |
 | **RETIRE** | 1 | W17 (`GET /signup` route and form) |
 | **OPEN** | 7 | W15, W19, W32, W33 · A2, A11, A20 |
 
@@ -313,7 +313,9 @@ an Owner:
 
 Therefore, retiring the web button or the `/invite` page changes nothing
 about the entitlement surface. Server enforcement must precede reliance on UI
-retirement, and the DB policy must move in the same forward migration.
+retirement, and — under D9 B/C, or under D once the TTL has drained — the DB
+policy must move in the same forward migration (§10 branch table). Under D9
+A the route is not retired and the policy stays.
 
 ---
 
@@ -742,7 +744,7 @@ credential and first-site flow works before the only valid path is retired.
 | **4c** | **Now** delete the `/signup` route and form (`apps/web/src/app/signup/page.tsx`, `apps/web/src/app/signup/signup-form.tsx`), the client module `apps/web/src/lib/auth/signup-submit.ts` **and its test** `apps/web/src/lib/auth/signup-submit.test.mjs` (the test imports the module, so it must go with it); remove `"/signup"` from `PUBLIC_AUTH_ROUTES` (`apps/web/src/lib/auth/proxy-routing.ts:39`), from `PROXY_MATCHER` (`:52`) and from the literal copy in `apps/web/src/proxy.ts:84`; update the three `/signup` pins in `apps/web/src/lib/auth/proxy-routing.test.mjs:35`, `:41`, `:48` and the href whitelist in `apps/web/src/lib/ui/staff-shell.test.mjs:176`; rewrite the E2E canary `tests/e2e/book-demo.spec.ts:369-378` | **No remaining link points at `/signup`** — W11 (Phase 4) and W15 (Phase 4b) are both repointed. The route is never deleted while a live link targets it | Web owner |
 | **5** | Retire or constrain the legacy issuance route (A2) and the Admin site-creation bypass (A11) under the chosen D9 option | Phase 2a linkage live; D9 decided | API + SQL owner |
 | **6** | Apply the **provider-side** signup setting, if the policy requires it, through the environment owner | Explicit environment-owner authorization and a dated read | Environment owner |
-| **7** | **Close the legacy acceptance path in the database, not only in the API — under D9 option B/C only** (see the branch table below). In **one** new forward migration: drop `invitation_recipient_owner_insert` (`supabase/migrations/20261002182000_accept_owner_invitation.sql:43-61`), `invitation_recipient_consume_update` (`:65-89`) and the three invitation read policies (`:5-11`, `:17-24`, `:29-38` of the same file), and revoke `GRANT INSERT (organization_id, auth_user_id, role)` on `app.staff_memberships` (`:93`); add the approved-request Owner-INSERT policy in the same migration. **Then** retire the routes A4/A5 and the web `/invite` receiver. **Under D9 option A/D this phase does not run** — the legacy policies stay and the routes stay mounted | Phases 3 and 5 verified; **D9 decided as B or C** and the chosen legacy handling live; migration ownership claimed; isolated PostgreSQL acceptance | API + SQL owner |
+| **7** | **Close the legacy acceptance path in the database, not only in the API — under D9 option B/C, or under D once the TTL has drained** (see the branch table below). In **one** new forward migration: drop `invitation_recipient_owner_insert` (`supabase/migrations/20261002182000_accept_owner_invitation.sql:43-61`), `invitation_recipient_consume_update` (`:65-89`) and the three invitation read policies (`:5-11`, `:17-24`, `:29-38` of the same file), and revoke `GRANT INSERT (organization_id, auth_user_id, role)` on `app.staff_memberships` (`:93`); add the approved-request Owner-INSERT policy in the same migration. **Then** retire the routes A4/A5 and the web `/invite` receiver. **Under D9 option A this phase does not run** — the legacy policies stay and the routes stay mounted | Phases 3 and 5 verified; **D9 decided** and the chosen legacy handling live; migration ownership claimed; isolated PostgreSQL acceptance. Under D the additional condition is: the TTL has drained and no pending legacy row remains | API + SQL owner |
 | **8** | Cleanup: remove the unused `SIGNUP_PATH` constant (`apps/web/src/lib/auth/auth-flow.ts:25`) and any remaining retired copy | Phase 4c complete and stable | Web owner |
 
 **The D9 branch — Phase 3, Phase 5 and Phase 7 are conditional on the chosen
@@ -764,11 +766,16 @@ under B/C (it would leave the direct-SQL Owner mint open).
   database closure.** The Owner-INSERT policy replacement (§5.3 option (iii),
   §4.1) belongs to **Phase 7**, because it is the step that removes the legacy
   acceptance path. Applying it earlier would strand every outstanding legacy
-  invitation before D9 is decided, without notice and without a reissue. It
-  is not optional either: Phase 7 **must** drop the invitation policies and
-  revoke the `GRANT INSERT` in the same forward migration that adds the
-  approved-request policy, or closing the route while the policy stays leaves
-  the direct-SQL Owner mint live (§4.2).
+  invitation before D9 is decided, without notice and without a reissue.
+  **When Phase 7 runs, it must do the whole closure**: drop the invitation
+  policies and revoke the `GRANT INSERT` in the same forward migration that
+  adds the approved-request policy — otherwise closing the route while the
+  policy stays leaves the direct-SQL Owner mint live (§4.2). **When it runs
+  is a D9 decision, not a fixed step**: under B/C it runs as part of the
+  cutover; under D it runs once the TTL has drained and no pending legacy
+  row remains; under A it does **not** run, and the residual direct-SQL
+  exposure is an explicit risk acceptance of that option (§6.2 option A,
+  §10 branch table).
 - **Phase 4, 4b and 4c are one sequence, and no link may dangle.** The
   `/signup` **route** is deleted only in **Phase 4c**, and only once neither
   W11 (Phase 4) nor W15 (Phase 4b) still points at it. A link to a removed
@@ -825,7 +832,8 @@ so a refusal cannot half-apply.
   the `signInWithPassword` call
   (`apps/web/src/app/login/login-form.tsx:38-40`;
   `apps/web/src/app/signup/signup-form.tsx:45`, `:66`;
-  `apps/web/src/lib/auth/signup-submit.ts:26`, `:45`), three copy strings
+  `apps/web/src/lib/auth/signup-submit.ts:26`, `:45`, `:54`, `:65`), three
+  copy strings
   (`apps/web/src/lib/ui/auth.ts:93`, `:116`;
   `apps/web/src/app/admin/admin-forms.tsx:606`), one module comment about
   password managers (`apps/web/src/lib/ui/auth.ts:8`) and one unrelated
