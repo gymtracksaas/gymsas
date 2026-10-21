@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
+import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
 import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { DatabaseService } from '../src/database/database.service.js';
@@ -47,6 +48,10 @@ beforeAll(async () => {
         useValue: { verify: verifySyntheticCustomerJwt },
       },
       { provide: DatabaseService, useValue: harness.database },
+      // The Membership services take the rollout state as a dependency. This
+      // module is built by hand, so it has to provide it: the deployed
+      // default, with nothing activated, is what this suite asserts against.
+      { provide: RbacRolloutState, useValue: RbacRolloutState.disabled() },
       MembershipsReadService,
       MembershipsWriteService,
       FinancialReadService,

@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { and, desc, eq, lte, sql } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
+import type { PermissionKey } from '../authorization/permission-catalog.js';
+import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import {
   DatabaseService,
   type DatabaseTransaction,
@@ -20,6 +22,38 @@ import {
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
 import type { FinancialQuery, PaymentState } from './validation.js';
+
+/**
+ * The catalogue binding of one financial read (GYM-93).
+ *
+ * `permission` is the exact action the route exists for. `alsoRequire` is the
+ * same-resource co-grant: an action this read needs on its own resource in
+ * order to be able to answer at all.
+ *
+ * The bindings are source-backed:
+ *
+ * - The two period reads report on `app.membership_periods` only, so they need
+ *   `periods.read` and nothing else.
+ * - The two payment reads inner-join `app.membership_periods`, whose SELECT
+ *   policy is separately enforced on `periods.read`. Without that co-grant the
+ *   payment list would silently become an empty success. The state a payment
+ *   read reports is derived from `app.period_settlements`, whose visibility
+ *   follows `periods.read` as well, so a role that cannot see the periods
+ *   must not be told a period is unpaid or that a reversal is absent.
+ *
+ * A missing grant is a FORBIDDEN denial. It must never degrade into an empty
+ * list, a false `unpaid` state, a false absent reversal or a false
+ * NOT_FOUND.
+ *
+ * `payments.read` is therefore the primary action of a payment read and
+ * `periods.read` is only its co-grant; the period reads keep `periods.read`
+ * as their primary action. Neither read declares `periods.read` as a
+ * substitute primary action for the other.
+ */
+type FinancialReadBinding = {
+  permission: PermissionKey;
+  alsoRequire?: PermissionKey;
+};
 
 export function periodState() {
   return sql<PaymentState>`CASE
@@ -220,28 +254,49 @@ export async function readPayment(
   return paymentResource(row);
 }
 
+/**
+ * Financial reads for legacy Owner/Manager staff and, since GYM-93, for custom
+ * roles holding the exact action permission of the route.
+ *
+ * Every read declares its own action, so a role that holds `periods.read` but
+ * not `payments.read` cannot read receipts, and a role that holds only
+ * `payments.read` cannot read receipts either: the receipt query joins the
+ * membership periods it reports on, and that join is separately enforced on
+ * `periods.read`.
+ *
+ * The rollout state is injected; its default (used by direct construction) is
+ * the disabled state, so custom roles are denied unless a deployment has
+ * explicitly activated the exact action.
+ */
 @Injectable()
 export class FinancialReadService {
-  constructor(private readonly database: DatabaseService) {}
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
+  ) {}
 
   async periods(
     user: AuthenticatedUser,
     organizationId: string,
     query: FinancialQuery,
   ) {
-    return this.read(user, organizationId, async (tx, scope) =>
-      page(
-        (
-          await periodRows(tx, scope, query)
-            .orderBy(
-              desc(membershipPeriods.startsOn),
-              desc(membershipPeriods.id),
-            )
-            .limit(query.limit + 1)
-            .offset(query.offset)
-        ).map(periodResource),
-        query,
-      ),
+    return this.read(
+      user,
+      organizationId,
+      { permission: 'periods.read' },
+      async (tx, scope) =>
+        page(
+          (
+            await periodRows(tx, scope, query)
+              .orderBy(
+                desc(membershipPeriods.startsOn),
+                desc(membershipPeriods.id),
+              )
+              .limit(query.limit + 1)
+              .offset(query.offset)
+          ).map(periodResource),
+          query,
+        ),
     );
   }
 
@@ -250,41 +305,65 @@ export class FinancialReadService {
     organizationId: string,
     query: FinancialQuery,
   ) {
-    return this.read(user, organizationId, async (tx, scope) =>
-      page(
-        (
-          await paymentRows(tx, scope, query)
-            .orderBy(desc(payments.recordedAt), desc(payments.id))
-            .limit(query.limit + 1)
-            .offset(query.offset)
-        ).map(paymentResource),
-        query,
-      ),
+    return this.read(
+      user,
+      organizationId,
+      { permission: 'payments.read', alsoRequire: 'periods.read' },
+      async (tx, scope) =>
+        page(
+          (
+            await paymentRows(tx, scope, query)
+              .orderBy(desc(payments.recordedAt), desc(payments.id))
+              .limit(query.limit + 1)
+              .offset(query.offset)
+          ).map(paymentResource),
+          query,
+        ),
     );
   }
 
   async period(user: AuthenticatedUser, organizationId: string, id: string) {
-    return this.read(user, organizationId, (tx, scope) =>
-      readPeriod(tx, scope, id),
+    return this.read(
+      user,
+      organizationId,
+      { permission: 'periods.read' },
+      (tx, scope) => readPeriod(tx, scope, id),
     );
   }
 
   async payment(user: AuthenticatedUser, organizationId: string, id: string) {
-    return this.read(user, organizationId, (tx, scope) =>
-      readPayment(tx, scope, id),
+    return this.read(
+      user,
+      organizationId,
+      { permission: 'payments.read', alsoRequire: 'periods.read' },
+      (tx, scope) => readPayment(tx, scope, id),
     );
   }
 
   private async read<T>(
     user: AuthenticatedUser,
     organizationId: string,
+    binding: FinancialReadBinding,
     work: (tx: DatabaseTransaction, scope: CustomerScope) => Promise<T>,
   ): Promise<T> {
     try {
       return await withCustomerRead(
         this.database,
         user,
-        { organizationHeader: organizationId, resource: 'memberships' },
+        {
+          organizationHeader: organizationId,
+          // Financial routes share the `memberships` customer resource, which
+          // owns `periods.*` and `payments.read` in the catalogue.
+          resource: 'memberships',
+          permission: binding.permission,
+          ...(binding.alsoRequire === undefined
+            ? {}
+            : { alsoRequire: binding.alsoRequire }),
+          rbacRollout: this.rbacRollout,
+          // No site is declared: the financial reads are filtered through the
+          // query predicate, and a legacy Manager assigned to no site keeps
+          // receiving an empty list instead of a FORBIDDEN denial.
+        },
         work,
       );
     } catch (error) {

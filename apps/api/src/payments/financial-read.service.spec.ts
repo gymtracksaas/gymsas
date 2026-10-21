@@ -1,0 +1,353 @@
+import { describe, expect, it } from 'vitest';
+
+import type { AuthenticatedUser } from '../auth/auth-user.js';
+import type { PermissionKey } from '../authorization/permission-catalog.js';
+import { RbacRolloutState } from '../authorization/rbac-rollout.js';
+import { FinancialReadService } from './financial-read.service.js';
+import {
+  financialHarness,
+  type FakePaymentRow,
+  type FakePeriod,
+  type FakePeriodRow,
+  type FinancialFixture,
+} from './financial-test-support.js';
+
+const organizationId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const otherOrganizationId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const authUserId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+const siteId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+const otherSiteId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+const memberId = '11111111-1111-4111-8111-111111111111';
+const membershipId = '22222222-2222-4222-8222-222222222222';
+const periodId = '33333333-3333-4333-8333-333333333333';
+const otherPeriodId = '44444444-4444-4444-8444-444444444444';
+const paymentId = '55555555-5555-4555-8555-555555555555';
+
+const user: AuthenticatedUser = { id: authUserId };
+const query = { limit: 25, offset: 0 };
+
+function period(overrides: Partial<FakePeriod> = {}): FakePeriod {
+  return {
+    id: periodId,
+    organizationId,
+    siteId,
+    customerId: memberId,
+    membershipId,
+    startsOn: '2026-01-01',
+    endsOnExclusive: '2026-02-01',
+    dueDate: '2026-01-01',
+    priceMinor: 35000n,
+    status: 'expected',
+    exemptReason: null,
+    createdAt: new Date('2026-01-01T00:00:00.000Z'),
+    ...overrides,
+  };
+}
+
+function periodRow(overrides: Partial<FakePeriod> = {}): FakePeriodRow {
+  return {
+    period: period(overrides),
+    state: 'unpaid',
+    paymentId: null,
+    timezone: 'Africa/Casablanca',
+    localDate: '2026-01-15',
+  };
+}
+
+function paymentRow(overrides: Partial<FakePaymentRow> = {}): FakePaymentRow {
+  return {
+    payment: {
+      id: paymentId,
+      organizationId,
+      membershipPeriodId: periodId,
+      amountMinor: 35000n,
+      currency: 'MAD',
+      method: 'cash',
+      receivedAt: new Date('2026-01-05T09:00:00.000Z'),
+      recordedAt: new Date('2026-01-05T09:00:05.000Z'),
+      recordedByAuthUserId: authUserId,
+      collectedSiteId: siteId,
+      backdateReason: null,
+    },
+    siteId,
+    memberId,
+    membershipId,
+    state: 'paid',
+    reversal: null,
+    ...overrides,
+  };
+}
+
+/** A legacy staff membership: no catalogue key is ever stored on it. */
+function legacyFixture(
+  role: 'owner' | 'manager',
+  assignedSites: string[] = [siteId],
+): FinancialFixture {
+  return {
+    membership: {
+      id: 'membership-1',
+      authUserId,
+      organizationId,
+      role,
+      customRoleId: null,
+    },
+    organizationId,
+    organizationStatus: 'active',
+    grantedPermissionKeys: [],
+    siteIds: role === 'owner' ? [] : assignedSites,
+    periods: [],
+    payments: [],
+    agreement: null,
+    memberStatus: null,
+    previousCommand: null,
+    insertedPeriod: null,
+    failInsertTable: null,
+  };
+}
+
+/** A custom-role staff membership: only the stored catalogue keys count. */
+function customFixture(
+  grantedPermissionKeys: PermissionKey[],
+  assignedSites: string[] = [siteId],
+): FinancialFixture {
+  return {
+    membership: {
+      id: 'membership-1',
+      authUserId,
+      organizationId,
+      role: null,
+      customRoleId: 'role-1',
+    },
+    organizationId,
+    organizationStatus: 'active',
+    grantedPermissionKeys: [...grantedPermissionKeys],
+    siteIds: assignedSites,
+    periods: [],
+    payments: [],
+    agreement: null,
+    memberStatus: null,
+    previousCommand: null,
+    insertedPeriod: null,
+    failInsertTable: null,
+  };
+}
+
+function readService(
+  fixture: FinancialFixture,
+  rollout: RbacRolloutState = RbacRolloutState.disabled(),
+) {
+  const harness = financialHarness(fixture);
+  return {
+    harness,
+    service: new FinancialReadService(harness.database, rollout),
+  };
+}
+
+describe('financial read authorization (GYM-93)', () => {
+  it('lets a legacy Owner reach every financial read with no catalogue grant and the rollout disabled', async () => {
+    const fixture = legacyFixture('owner');
+    fixture.periods = [periodRow()];
+    fixture.payments = [paymentRow()];
+    const { service } = readService(fixture);
+
+    const periods = await service.periods(user, organizationId, query);
+    expect(periods.items).toHaveLength(1);
+    expect(periods.items[0]).toMatchObject({
+      id: periodId,
+      memberId,
+      membershipId,
+      // Money stays an exact minor-unit string.
+      priceMinor: '35000',
+      state: 'unpaid',
+      timezone: 'Africa/Casablanca',
+    });
+    expect(periods.hasMore).toBe(false);
+
+    const period = await service.period(user, organizationId, periodId);
+    expect(period).toMatchObject({ id: periodId, priceMinor: '35000' });
+
+    const payments = await service.payments(user, organizationId, query);
+    expect(payments.items).toHaveLength(1);
+    expect(payments.items[0]).toMatchObject({
+      id: paymentId,
+      amountMinor: '35000',
+      currency: 'MAD',
+      periodState: 'paid',
+      reversal: null,
+    });
+
+    const payment = await service.payment(user, organizationId, paymentId);
+    expect(payment).toMatchObject({ id: paymentId, amountMinor: '35000' });
+  });
+
+  it('keeps the legacy Manager behaviour: only the assigned sites, and an empty list rather than a denial', async () => {
+    const fixture = legacyFixture('manager', [siteId]);
+    fixture.periods = [
+      periodRow(),
+      periodRow({ id: otherPeriodId, siteId: otherSiteId }),
+    ];
+    const { service } = readService(fixture);
+
+    const periods = await service.periods(user, organizationId, query);
+    expect(periods.items.map((item) => item.id)).toEqual([periodId]);
+
+    // A Manager assigned to no site keeps receiving an empty list: the
+    // financial reads filter through the query predicate, so no site is
+    // declared on the operation and the request is never denied.
+    const unassigned = legacyFixture('manager', []);
+    unassigned.periods = [periodRow()];
+    const unassignedService = readService(unassigned).service;
+    const unassignedPeriods = await unassignedService.periods(
+      user,
+      organizationId,
+      query,
+    );
+    expect(unassignedPeriods.items).toEqual([]);
+  });
+
+  it('denies a custom role on every financial read while the exact action is not activated in the rollout', async () => {
+    const fixture = customFixture([
+      'periods.read',
+      'periods.generate',
+      'payments.read',
+      'memberships.read',
+      'members.read',
+    ]);
+    fixture.periods = [periodRow()];
+    fixture.payments = [paymentRow()];
+    const { service } = readService(fixture, RbacRolloutState.disabled());
+
+    await expect(
+      service.periods(user, organizationId, query),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      service.period(user, organizationId, periodId),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      service.payments(user, organizationId, query),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      service.payment(user, organizationId, paymentId),
+    ).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('denies a custom role whose stored grant is a different action', async () => {
+    const fixture = customFixture(['periods.read']);
+    fixture.periods = [periodRow()];
+    fixture.payments = [paymentRow()];
+    const { service } = readService(
+      fixture,
+      new RbacRolloutState(['periods.read', 'payments.read']),
+    );
+
+    // The period read needs periods.read, which the role stores.
+    await expect(
+      service.periods(user, organizationId, query),
+    ).resolves.toMatchObject({ items: [{ id: periodId }] });
+
+    // The payment read needs payments.read, which the role does not store.
+    await expect(
+      service.payments(user, organizationId, query),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      service.payment(user, organizationId, paymentId),
+    ).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('never authorizes a financial route with a grant that belongs to another resource', async () => {
+    const fixture = customFixture(['members.read', 'memberships.read']);
+    fixture.periods = [periodRow()];
+    fixture.payments = [paymentRow()];
+    const { service } = readService(
+      fixture,
+      new RbacRolloutState([
+        'members.read',
+        'memberships.read',
+        'periods.read',
+        'periods.generate',
+        'payments.read',
+      ]),
+    );
+
+    await expect(
+      service.periods(user, organizationId, query),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      service.period(user, organizationId, periodId),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      service.payments(user, organizationId, query),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      service.payment(user, organizationId, paymentId),
+    ).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('requires only periods.read for the two period reads', async () => {
+    const fixture = customFixture(['periods.read']);
+    fixture.periods = [periodRow()];
+    const { service } = readService(
+      fixture,
+      new RbacRolloutState(['periods.read']),
+    );
+
+    await expect(
+      service.periods(user, organizationId, query),
+    ).resolves.toMatchObject({ items: [{ id: periodId }] });
+    await expect(
+      service.period(user, organizationId, periodId),
+    ).resolves.toMatchObject({ id: periodId });
+  });
+
+  it('requires payments.read and periods.read for the two payment reads', async () => {
+    const rollout = new RbacRolloutState(['periods.read', 'payments.read']);
+
+    // payments.read alone is not enough: the payment query reads the
+    // membership periods it reports on, and their visibility is keyed on
+    // periods.read.
+    const onlyPayments = customFixture(['payments.read']);
+    onlyPayments.payments = [paymentRow()];
+    const denied = readService(onlyPayments, rollout).service;
+    await expect(
+      denied.payments(user, organizationId, query),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      denied.payment(user, organizationId, paymentId),
+    ).rejects.toMatchObject({ status: 403 });
+
+    // Both grants together reach the payment rows.
+    const both = customFixture(['payments.read', 'periods.read']);
+    both.payments = [paymentRow()];
+    const allowed = readService(both, rollout).service;
+    await expect(
+      allowed.payments(user, organizationId, query),
+    ).resolves.toMatchObject({ items: [{ id: paymentId }] });
+    await expect(
+      allowed.payment(user, organizationId, paymentId),
+    ).resolves.toMatchObject({ id: paymentId });
+  });
+
+  it('denies a forged organization header instead of treating it as entitlement', async () => {
+    const fixture = legacyFixture('owner');
+    fixture.periods = [periodRow()];
+    const { service } = readService(fixture);
+
+    await expect(
+      service.periods(user, otherOrganizationId, query),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      service.payments(user, otherOrganizationId, query),
+    ).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('rejects a malformed organization header before any database access', async () => {
+    const fixture = legacyFixture('owner');
+    const { harness, service } = readService(fixture);
+
+    await expect(
+      service.periods(user, 'not-an-organization', query),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(harness.selects).toEqual([]);
+    expect(harness.writes).toEqual([]);
+  });
+});

@@ -202,6 +202,35 @@ export function assertCustomerPermission(
 }
 
 /**
+ * Whether an action is effective for this scope right now.
+ *
+ * The non-throwing counterpart of `assertCustomerPermission`, for a permission
+ * that is OPTIONAL for the route: a nullable relation projection must be
+ * nulled for a role that may not read it, not refuse the whole request.
+ *
+ * It answers exactly the question `assertCustomerPermission` answers, so an
+ * optional gate and a mandatory gate can never disagree. A custom role needs
+ * the action granted on its role AND activated in this deployment: a stored
+ * grant the rollout has not activated is not effective, and the deployment
+ * default (nothing activated) makes every custom action ineffective. Legacy
+ * Owner and Manager staff never consult the catalogue, so an action is
+ * effective for them exactly as the legacy behaviour always was.
+ */
+export function isCustomerPermissionEffective(
+  scope: CustomerScope,
+  request: CustomerPermissionRequest,
+  rollout: RbacRolloutState = RbacRolloutState.disabled(),
+): boolean {
+  try {
+    assertCustomerPermission(scope, request, false, rollout);
+    return true;
+  } catch (error) {
+    if (error instanceof CustomerDomainError) return false;
+    throw error;
+  }
+}
+
+/**
  * Custom-role decision. Every failure is a denial; there is no permissive path.
  *
  * Order matters for clarity, not for safety: each check denies on its own.
@@ -245,6 +274,66 @@ function assertCustomRolePermission(
     throw new CustomerDomainError('FORBIDDEN');
 }
 
+/**
+ * A co-grant on another resource.
+ *
+ * `alsoRequire` on a `CustomerOperation` is a same-resource co-grant: its key
+ * is checked against the operation's own resource. A co-grant that belongs to a
+ * different resource (a Membership write that must read a Member or a Plan)
+ * cannot be expressed that way, and loosening the resource check would let a
+ * route claim a permission it does not own. A co-grant therefore names the
+ * resource that owns its permission.
+ */
+export type CustomerPermissionCoGrant = {
+  /** The resource whose catalogue namespace owns `permission`. */
+  resource: CustomerResource;
+  /** The exact catalogue action required on that resource. */
+  permission: PermissionKey;
+};
+
+/**
+ * Assert one cross-resource co-grant against the live scope.
+ *
+ * The co-grant is resolved as a READ on its own resource: it authorizes
+ * reading that resource's rows for this operation, never writing them. Legacy
+ * Owner/Manager staff are unaffected — the legacy branch of
+ * `assertCustomerPermission` ignores catalogue keys — so a route can call this
+ * unconditionally without changing legacy behaviour.
+ *
+ * A route uses this when the co-grant is conditional (it depends on the
+ * request payload, e.g. a Membership update that only reads a Plan when the
+ * plan changes). Unconditional co-grants belong on the operation as
+ * `alsoRequireAcross` and are asserted by the wrappers.
+ */
+export function assertCustomerCoGrant(
+  scope: CustomerScope,
+  coGrant: CustomerPermissionCoGrant,
+  rollout: RbacRolloutState = RbacRolloutState.disabled(),
+): void {
+  assertCustomerPermission(
+    scope,
+    { resource: coGrant.resource, permission: coGrant.permission },
+    false,
+    rollout,
+  );
+}
+
+/**
+ * Assert every cross-resource co-grant an operation declares.
+ *
+ * Same live scope, same transaction, read semantics: a co-grant never implies
+ * a write on the other resource.
+ */
+function assertCrossResourceCoGrants(
+  scope: CustomerScope,
+  operation: CustomerOperation,
+  rollout: RbacRolloutState,
+): void {
+  for (const coGrant of operation.alsoRequireAcross ?? []) {
+    assertCustomerCoGrant(scope, coGrant, rollout);
+  }
+}
+
 export function customerPredicate(
   scope: CustomerScope,
   columns: { organizationId: PgColumn; siteId?: PgColumn },
@@ -260,6 +349,16 @@ export function customerPredicate(
   )!;
 }
 
+/**
+ * A co-grant on another resource.
+ *
+ * `alsoRequire` on a `CustomerOperation` is a same-resource co-grant: its key
+ * is checked against the operation's own resource. A co-grant that belongs to a
+ * different resource (a Membership write that must read a Member or a Plan)
+ * cannot be expressed that way, and loosening the resource check would let a
+ * route claim a permission it does not own. A co-grant therefore names the
+ * resource that owns its permission.
+ */
 export type CustomerOperation = {
   organizationHeader: unknown;
   resource: CustomerResource;
@@ -270,14 +369,35 @@ export type CustomerOperation = {
    */
   permission?: PermissionKey;
   /**
-   * An additional catalogue action required alongside `permission` for a
-   * write. GYM-90 declares `members.read` here: the contracted POST/PATCH
-   * echo reads the affected row back through the SELECT policy, which stays
-   * keyed on `members.read` only (a write grant never implies general read).
+   * An additional catalogue action required alongside `permission` for the
+   * same resource. GYM-90 declares `members.read` here: the contracted
+   * POST/PATCH echo reads the affected row back through the SELECT policy,
+   * which stays keyed on `members.read` only (a write grant never implies
+   * general read). GYM-93 declares `periods.read` for the payment reads,
+   * whose query reads the membership periods it reports on, and for the
+   * period generation, whose contracted response is the created period.
    * Missing either grant denies with FORBIDDEN. Legacy Owner/Manager staff
    * are unaffected: the legacy branch below ignores catalogue keys.
    */
   alsoRequire?: PermissionKey;
+  /**
+   * Cross-resource co-grants: additional catalogue actions required alongside
+   * `permission`, each bound to the resource that owns it.
+   *
+   * A route needs this when it reads another resource's rows to do its own
+   * work — a Membership write reads the Member and the Plan it references.
+   * The co-grant is resolved in the same transaction, against the same live
+   * scope, and as a READ: it grants no write on the other resource and never
+   * implies one. Missing either grant denies with FORBIDDEN before any write.
+   * Legacy Owner/Manager staff are unaffected: the legacy branch ignores
+   * catalogue keys.
+   *
+   * Unlike the same-resource `alsoRequire`, which names the action this
+   * operation needs on its own resource, a cross-resource co-grant applies to
+   * reads and writes alike: it always authorizes reading the other resource's
+   * rows for this operation.
+   */
+  alsoRequireAcross?: readonly CustomerPermissionCoGrant[];
   /**
    * Custom-role rollout gate. Omitting it is the disabled state, so a route
    * that does not opt in denies every custom principal.
@@ -330,6 +450,26 @@ export async function withCustomerRead<T>(
       false,
       rollout,
     );
+    // Same-resource co-grant (GYM-93): a read whose result depends on
+    // another action of the same resource — the payment reads report on the
+    // membership periods they join — declares that action here. Missing
+    // either grant denies with FORBIDDEN, so a missing grant can never turn
+    // into an empty or misleading successful read.
+    if (operation.alsoRequire !== undefined) {
+      assertCustomerPermission(
+        scope,
+        {
+          resource: operation.resource,
+          permission: operation.alsoRequire,
+          ...(identity.siteId === undefined ? {} : { siteId: identity.siteId }),
+        },
+        false,
+        rollout,
+      );
+    }
+    // Cross-resource co-grants (GYM-92): this route reads another resource's
+    // rows, so the caller must hold that resource's own read action.
+    assertCrossResourceCoGrants(scope, operation, rollout);
     return work(tx, scope);
   });
 }
@@ -370,6 +510,10 @@ export async function withCustomerWrite<T>(
         rollout,
       );
     }
+    // Cross-resource co-grants (GYM-92): a Membership write reads the Member
+    // and the Plan it references, so those reads need their own grants on
+    // their own resources. Denied before any write work runs.
+    assertCrossResourceCoGrants(scope, operation, rollout);
     return work(tx, scope);
   });
 }

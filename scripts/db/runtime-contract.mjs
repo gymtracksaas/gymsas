@@ -1,10 +1,73 @@
 import assert from 'node:assert/strict';
-import { latestRegisteredCatalog } from './verify-state.mjs';
+import { loadCatalog, registeredMigrationVersions } from './verify-state.mjs';
 
-const catalog = latestRegisteredCatalog();
-const canonical = catalog.runtime;
+export const latestRuntimeCatalogVersion = registeredMigrationVersions().at(-1);
 
-function expectedTables() {
+// The runtime matrix records table-wide privileges; these reviewed migration
+// grants also allow SELECT on only the listed columns.
+const demoRequestSelectColumns = [
+  'id', 'status', 'decision_version', 'decided_at', 'decided_by_auth_user_id',
+  'idempotency_key_hash', 'request_fingerprint',
+];
+const demoRequestPiiSelectColumns = [
+  'full_name', 'email', 'phone', 'gym_name', 'submitted_at', 'updated_at',
+];
+const reviewedSelectColumns = {
+  '20261019170000': {
+    'private.demo_requests': demoRequestSelectColumns,
+    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
+  },
+  '20261019180000': {
+    'private.demo_requests': [...demoRequestSelectColumns, ...demoRequestPiiSelectColumns],
+    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
+  },
+  // GYM-92's 20261019200000 makes no grant change: it recreates three policies
+  // on app.memberships and grants nothing. The reviewed column-scoped SELECT
+  // grants are therefore the ones 20261019180000 introduced, and the new
+  // catalog version must be pinned to the same column set. The pin is
+  // per version on purpose: a version that changes a grant must be re-pinned
+  // explicitly instead of inheriting the previous one.
+  '20261019200000': {
+    'private.demo_requests': [...demoRequestSelectColumns, ...demoRequestPiiSelectColumns],
+    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
+  },
+  // GYM-82's 20261019210000 grants INSERT on the role tables only, and no
+  // SELECT at all: the reviewed column-scoped SELECT grants are therefore the
+  // ones 20261019180000 introduced, and the new catalog version must be
+  // pinned to the same column set, for the same reason.
+  '20261019210000': {
+    'private.demo_requests': [...demoRequestSelectColumns, ...demoRequestPiiSelectColumns],
+    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
+  },
+  // GYM-93's 20261019220000 changes policies only: it recreates five policies
+  // on the financial tables and grants nothing. The reviewed column-scoped
+  // SELECT grants are therefore the ones 20261019180000 introduced, and the
+  // new catalog version must be pinned to the same column set, for the same
+  // reason: a version that changes a grant must be re-pinned explicitly
+  // instead of inheriting the previous one. Without this pin the verifier
+  // expects NO column-scoped SELECT on private.demo_requests and
+  // private.demo_request_receipts, which the real restricted runtime does not
+  // have: it grants exactly these columns and no table-wide SELECT.
+  '20261019220000': {
+    'private.demo_requests': [...demoRequestSelectColumns, ...demoRequestPiiSelectColumns],
+    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
+  },
+};
+
+/**
+ * The reviewed column-scoped SELECT pins of one catalog version.
+ *
+ * The lookup is explicit per version and never falls back to the previous
+ * version: a version that no reviewed migration pinned has NO pin, so a future
+ * candidate cannot silently inherit an expectation it never earned.
+ */
+export function reviewedSelectColumnsFor(catalogVersion) {
+  return reviewedSelectColumns[catalogVersion];
+}
+
+function expectedTables(catalog, catalogVersion) {
+  const canonical = catalog.runtime;
+  const scopedSelect = reviewedSelectColumns[catalogVersion] ?? {};
   return [
     ...canonical.grants.map(row => ({ schema: 'app', ...row })),
     ...canonical.privatePrivileges.map(row => ({ schema: 'private', updateColumns: [], ...row })),
@@ -25,7 +88,9 @@ function expectedTables() {
       truncate: false,
       references: false,
       trigger: false,
-      selectColumns: row.select ? columns : [],
+      selectColumns: scopedSelect[`${row.schema}.${row.name}`]
+        ? columns.filter(column => scopedSelect[`${row.schema}.${row.name}`].includes(column))
+        : row.select ? columns : [],
       insertColumns: row.insert ? (row.insertColumns ?? columns) : (row.insertColumns ?? []),
       updateColumns: row.update ? columns : row.updateColumns,
       referenceColumns: [],
@@ -33,7 +98,9 @@ function expectedTables() {
   }).sort((a, b) => `${a.schema}.${a.name}`.localeCompare(`${b.schema}.${b.name}`));
 }
 
-export function verifyRuntimeProof(proof) {
+export function verifyRuntimeProof(proof, catalogVersion = latestRuntimeCatalogVersion) {
+  const catalog = loadCatalog(catalogVersion);
+  const canonical = catalog.runtime;
   // postgres-js Result arrays have a custom prototype; compare plain catalog data.
   proof = JSON.parse(JSON.stringify(proof));
   assert.equal(proof.identity?.current_user, 'gymtrack_runtime', 'Unexpected current_user');
@@ -50,6 +117,6 @@ export function verifyRuntimeProof(proof) {
     assert.notEqual(row.owner, 'gymtrack_runtime', `Runtime owns ${row.schema}.${row.name}`);
   }
   const privileges = proof.tables.map(({ owner: _owner, ...row }) => row);
-  assert.deepEqual(privileges, expectedTables());
+  assert.deepEqual(privileges, expectedTables(catalog, catalogVersion));
   return true;
 }

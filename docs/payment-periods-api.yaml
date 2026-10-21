@@ -7,12 +7,31 @@ info:
     Cash recording and reversal commands are not implemented in this candidate.
     All responses use Cache-Control private, no-store. Money uses integer strings.
     List dates select intersecting coverage, including for receipt lists.
+
+    Authorization (GYM-93): every operation declares its exact catalogue action
+    and is enforced against the live staff membership, the live site
+    assignments and the live organization state. Legacy Owner and Manager
+    behaviour is unchanged. A custom role is denied unless the deployment has
+    activated the exact action in the custom-role rollout, which is disabled by
+    default, and unless the role stores that exact grant.
+    The period reads require periods.read. The receipt reads require
+    payments.read together with the co-grant periods.read, because a receipt is
+    read through the membership period it settles and the state it reports is
+    derived from that period's settlement. Period generation requires
+    periods.generate, the co-grant periods.read for the created period it
+    returns, and the read grants memberships.read and members.read for the
+    agreement and the active member it validates. A missing grant is a 403 and
+    never an empty list, an unpaid state, an absent reversal or a 404.
 security: [{bearerAuth: []}]
 paths:
   /membership-periods:
     parameters: [{$ref: '#/components/parameters/Organization'}]
     get:
       operationId: listMembershipPeriods
+      description: |
+        Requires the custom-role action periods.read, scoped to the caller's
+        assigned sites. The derived state is paid only when the period's
+        settlement is visible to the caller.
       parameters: &listParameters
         - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 25}}
         - {in: query, name: offset, schema: {type: integer, minimum: 0, maximum: 100000, default: 0}}
@@ -37,6 +56,12 @@ paths:
         default: {$ref: '#/components/responses/Error'}
     post:
       operationId: createMembershipPeriod
+      description: |
+        Requires the custom-role action periods.generate, the co-grant
+        periods.read for the created period in the response, and the read
+        grants memberships.read and members.read for the agreement and the
+        active member it validates. A denied or disabled call creates no
+        period, no idempotency receipt and no audit event.
       parameters:
         - {$ref: '#/components/parameters/RetryKey'}
       requestBody:
@@ -63,6 +88,9 @@ paths:
       - {$ref: '#/components/parameters/ResourceId'}
     get:
       operationId: getMembershipPeriod
+      description: |
+        Requires the custom-role action periods.read, scoped to the caller's
+        assigned sites.
       responses:
         '200':
           description: Authorized period and current settlement state.
@@ -73,6 +101,12 @@ paths:
     parameters: [{$ref: '#/components/parameters/Organization'}]
     get:
       operationId: listPayments
+      description: |
+        Requires the custom-role action payments.read together with the
+        co-grant periods.read: a receipt is read through the membership period
+        it settles, and the state it reports is derived from that period's
+        settlement. A caller without periods.read is denied rather than
+        served an empty list.
       parameters: *listParameters
       responses:
         '200':
@@ -89,6 +123,10 @@ paths:
     parameters: *detailParameters
     get:
       operationId: getPayment
+      description: |
+        Requires the custom-role action payments.read together with the
+        co-grant periods.read. The reversal is reported only when it is
+        visible to the caller.
       responses:
         '200':
           description: Immutable receipt and optional reversal; periodState describes its period now.

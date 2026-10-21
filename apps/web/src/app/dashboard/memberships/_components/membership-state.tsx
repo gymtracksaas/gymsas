@@ -10,6 +10,6 @@ export function MembershipShell({ organizationId, title, children }: { organizat
   </div></main>;
 }
 
-export function MembershipFailure({ failure }: { failure: CustomerFailure }) {
-  return <main className="min-h-screen bg-slate-950 px-4 py-10 text-white"><section className="mx-auto max-w-2xl rounded-2xl border border-slate-800 bg-slate-900 p-6" role="alert"><h1 className="text-xl font-semibold">Memberships unavailable</h1><p className="mt-2 text-sm text-slate-300">{membershipFailureMessage(failure)}</p><Link className="mt-4 inline-block text-emerald-300 underline" href="/dashboard">Return to dashboard</Link></section></main>;
+export function MembershipFailure({ failure, message }: { failure: CustomerFailure; message?: string }) {
+  return <main className="min-h-screen bg-slate-950 px-4 py-10 text-white"><section className="mx-auto max-w-2xl rounded-2xl border border-slate-800 bg-slate-900 p-6" role="alert"><h1 className="text-xl font-semibold">Memberships unavailable</h1><p className="mt-2 text-sm text-slate-300">{message ?? membershipFailureMessage(failure)}</p><Link className="mt-4 inline-block text-emerald-300 underline" href="/dashboard">Return to dashboard</Link></section></main>;
 }

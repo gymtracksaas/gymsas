@@ -1,9 +1,10 @@
 /**
  * Shared setup for the custom-role acceptance suites.
  *
- * The Member read canary (GYM-81) and the Member action suite (GYM-90) prove
- * the same rollout behaviour on different routes, so the request client, the
- * error contract they assert and the application they exercise live here once.
+ * The Member read canary (GYM-81), the Member action suite (GYM-90) and the
+ * Membership action suite (GYM-92) prove the same rollout behaviour on
+ * different routes, so the request client, the error contract they assert and
+ * the application they exercise live here once.
  */
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
@@ -118,9 +119,9 @@ export async function buildRbacTestApp(options: {
       { provide: MembersWriteService, useValue: new MembersWriteService(database, rollout) },
       { provide: MembershipPlansReadService, useValue: new MembershipPlansReadService(database) },
       { provide: MembershipPlansWriteService, useValue: new MembershipPlansWriteService(database) },
-      { provide: MembershipsReadService, useValue: new MembershipsReadService(database) },
-      { provide: MembershipsWriteService, useValue: new MembershipsWriteService(database) },
-      { provide: FinancialReadService, useValue: new FinancialReadService(database) },
+      { provide: MembershipsReadService, useValue: new MembershipsReadService(database, rollout) },
+      { provide: MembershipsWriteService, useValue: new MembershipsWriteService(database, rollout) },
+      { provide: FinancialReadService, useValue: new FinancialReadService(database, rollout) },
       { provide: StaffReadService, useValue: new StaffReadService(database) },
       { provide: StaffWriteService, useValue: new StaffWriteService(database) },
       { provide: MeService, useValue: new MeService(database, new PlatformAdminService(), rollout) },

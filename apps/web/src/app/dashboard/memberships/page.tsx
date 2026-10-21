@@ -6,11 +6,11 @@ import type { MeContextOrganization } from "@/lib/api/me-context";
 import { MembershipFailure, MembershipShell } from "./_components/membership-state";
 import { MembershipList, MembershipPagination } from "./_components/membership-list";
 import { MemberFilter } from "./_components/member-filter";
-import { canDisplayMembershipSite } from "./contracts";
+import { canCreateMembership, canDisplayMembershipSite, canFilterMembershipsByMember, canReadMemberships, MEMBERSHIP_MEMBER_FILTER_UNAVAILABLE } from "./contracts";
 import { EFFECTIVE_MEMBERSHIP_STATUSES, membershipStatusLabel } from "./validity";
 import { membershipRelationsPageValidator } from "./relations";
 import { membershipFilters, MEMBERSHIP_PAGE_SIZE, workspaceHref, type SearchValues } from "./navigation";
-import { selectedOrganization } from "./workspace";
+import { selectedOrganization, membershipRefusalMessage } from "./workspace";
 
 export const dynamic = "force-dynamic";
 const PATH = "/dashboard/memberships";
@@ -33,15 +33,25 @@ export default async function MembershipsPage({ searchParams }: { searchParams: 
   const result = await request({
     path: `/memberships?${query}`, organizationId,
     validateResponse: membershipRelationsPageValidator(organizationId, { limit: MEMBERSHIP_PAGE_SIZE, ...filters }),
+    // The list is a Membership read: a role without the memberships.read grant
+    // is refused before the request leaves the browser, exactly as the API
+    // would refuse it. The predicate itself is the one the rule is tested
+    // with, so the page and its check cannot drift apart.
+    authorizeOrganization: canReadMemberships,
   });
-  if (!result.ok) return <MembershipFailure failure={result.failure} />;
+  if (!result.ok) {
+    // A read that names a member is refused for the member read, so the
+    // refusal names it: the request itself states that it filters by member.
+    return <MembershipFailure failure={result.failure} message={await membershipRefusalMessage(result.failure, organizationId, "read", { memberFiltered: Boolean(filters.memberId) })} />;
+  }
   const { organization, data } = result;
   if (organization.role !== "owner" && data.items.some((item) => !canDisplayMembershipSite(organization, item.siteId))) {
     return <MembershipFailure failure="contract-error" />;
   }
-  // A custom role's Membership writes are not wired yet (GYM-92), so the API
-  // denies them; do not offer the control.
-  const canWrite = organization.status === "active" && organization.role !== "custom" && organization.sites.length > 0;
+  // A custom role's Membership writes need their own grants (GYM-92), so the
+  // control is offered only with the live create capability.
+  const canWrite = canCreateMembership(organization);
+  const canFilterByMember = canFilterMembershipsByMember(organization);
   return <MembershipShell organizationId={organizationId} title="Memberships">
     <div className="flex flex-wrap items-start justify-between gap-4">
       <p className="max-w-2xl text-sm leading-relaxed text-slate-300">Find a member and review their memberships, plans and dates.</p>
@@ -49,7 +59,8 @@ export default async function MembershipsPage({ searchParams }: { searchParams: 
     </div>
     <ListFilters organization={organization} filters={filters} />
     <Suspense fallback={<p role="status">Loading member search…</p>}>
-      <MemberFilter organizationId={organizationId} filters={filters} request={request} />
+      {canFilterByMember ? <MemberFilter organizationId={organizationId} filters={filters} request={request} /> :
+        <p className="rounded-2xl border border-slate-800 bg-slate-900 p-4 text-sm text-slate-300">{MEMBERSHIP_MEMBER_FILTER_UNAVAILABLE}</p>}
     </Suspense>
     {organization.status !== "active" ? <p className="rounded-lg border border-amber-800 bg-amber-950/40 p-4 text-sm text-amber-100">Membership changes are unavailable while this organization is in the {organization.status} state.</p> : null}
     {data.items.length ? <MembershipList items={data.items} organizationId={organizationId} /> :

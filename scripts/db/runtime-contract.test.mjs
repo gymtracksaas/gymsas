@@ -1,11 +1,92 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { latestRegisteredCatalog } from './verify-state.mjs';
-import { verifyRuntimeProof } from './runtime-contract.mjs';
+import { latestRegisteredCatalog, loadCatalog } from './verify-state.mjs';
+import {
+  latestRuntimeCatalogVersion,
+  reviewedSelectColumnsFor,
+  verifyRuntimeProof,
+} from './runtime-contract.mjs';
 
 const catalog = latestRegisteredCatalog();
 const runtime = catalog.runtime;
-const proof = () => ({
+// The canonical matrix is the one of the latest REGISTERED catalog version,
+// which is what verifyRuntimeProof compares against by default. Pinning it to
+// a hardcoded version would compare a live proof of one version against the
+// expectations of another as soon as a new migration is registered.
+const latestVersion = latestRuntimeCatalogVersion;
+const restrictedVersion = '20261019170000';
+const selectedColumns = {
+  '20261019170000': {
+    'private.demo_requests': [
+      'id', 'status', 'decision_version', 'decided_at', 'decided_by_auth_user_id',
+      'idempotency_key_hash', 'request_fingerprint',
+    ],
+    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
+  },
+  '20261019180000': {
+    'private.demo_requests': [
+      'id', 'full_name', 'email', 'phone', 'gym_name', 'status', 'decision_version',
+      'submitted_at', 'decided_at', 'decided_by_auth_user_id', 'updated_at',
+      'idempotency_key_hash', 'request_fingerprint',
+    ],
+    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
+  },
+  // GYM-92's 20261019200000 grants nothing, so the reviewed column-scoped
+  // SELECT grants are the ones 20261019180000 introduced.
+  '20261019200000': {
+    'private.demo_requests': [
+      'id', 'full_name', 'email', 'phone', 'gym_name', 'status', 'decision_version',
+      'submitted_at', 'decided_at', 'decided_by_auth_user_id', 'updated_at',
+      'idempotency_key_hash', 'request_fingerprint',
+    ],
+    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
+  },
+  // GYM-82's 20261019210000 grants no SELECT, so the reviewed column-scoped
+  // SELECT grants are the ones 20261019180000 introduced.
+  '20261019210000': {
+    'private.demo_requests': [
+      'id', 'full_name', 'email', 'phone', 'gym_name', 'status', 'decision_version',
+      'submitted_at', 'decided_at', 'decided_by_auth_user_id', 'updated_at',
+      'idempotency_key_hash', 'request_fingerprint',
+    ],
+    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
+  },
+  // GYM-93's 20261019220000 grants nothing: it recreates five policies on the
+  // financial tables. The reviewed column-scoped SELECT grants are therefore
+  // the ones 20261019180000 introduced.
+  '20261019220000': {
+    'private.demo_requests': [
+      'id', 'full_name', 'email', 'phone', 'gym_name', 'status', 'decision_version',
+      'submitted_at', 'decided_at', 'decided_by_auth_user_id', 'updated_at',
+      'idempotency_key_hash', 'request_fingerprint',
+    ],
+    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
+  },
+};
+
+// The reviewed column-scoped SELECT grants of the financial boundary, written
+// out here INDEPENDENTLY of the implementation's pin map.
+//
+// The fixture above mirrors the implementation, so a fixture built from it
+// cannot detect a missing pin: the fixture and the verifier would both expect
+// zero SELECT columns and the test would pass against a verifier that rejects
+// the real runtime. These lists are the reviewed grants themselves, so a proof
+// built from them is what the live restricted runtime actually produces.
+const financialVersion = '20261019220000';
+const reviewedDemoRequestSelectColumns = [
+  'id', 'full_name', 'email', 'phone', 'gym_name', 'status', 'decision_version',
+  'submitted_at', 'decided_at', 'decided_by_auth_user_id', 'updated_at',
+  'idempotency_key_hash', 'request_fingerprint',
+];
+const reviewedDemoRequestReceiptSelectColumns = ['idempotency_key_hash', 'request_fingerprint'];
+const independentFinancialColumns = {
+  'private.demo_requests': reviewedDemoRequestSelectColumns,
+  'private.demo_request_receipts': reviewedDemoRequestReceiptSelectColumns,
+};
+const proof = (catalogVersion = latestVersion, restricted = selectedColumns) => {
+  const reviewedCatalog = loadCatalog(catalogVersion);
+  const runtime = reviewedCatalog.runtime;
+  return ({
   identity: {
     current_user: 'gymtrack_runtime', session_user: 'gymtrack_runtime',
     rolsuper: false, rolbypassrls: false, rolcreatedb: false,
@@ -19,18 +100,21 @@ const proof = () => ({
     ...runtime.grants.map(row => ({ schema: 'app', ...row })),
     ...runtime.privatePrivileges.map(row => ({ schema: 'private', updateColumns: [], ...row })),
   ].map(row => {
-    const sourceColumns = row.schema === 'app' ? catalog.businessCatalog.columns : catalog.adminCatalog.columns;
+    const sourceColumns = row.schema === 'app' ? reviewedCatalog.businessCatalog.columns : reviewedCatalog.adminCatalog.columns;
     const columns = sourceColumns.filter(column => column.name === row.name).map(column => column.column);
+    const restrictedList = restricted[catalogVersion]?.[`${row.schema}.${row.name}`];
     return {
       schema: row.schema, name: row.name, owner: 'approved_migration_owner', rls: true,
       forceRls: true, effectiveRls: true, ownsTable: false,
       select: row.select, insert: row.insert, update: row.update, delete: row.delete,
       truncate: false, references: false, trigger: false,
-      selectColumns: row.select ? columns : [], insertColumns: row.insert ? (row.insertColumns ?? columns) : (row.insertColumns ?? []),
+      selectColumns: restrictedList ? columns.filter(column => restrictedList.includes(column)) : row.select ? columns : [],
+      insertColumns: row.insert ? (row.insertColumns ?? columns) : (row.insertColumns ?? []),
       updateColumns: row.update ? columns : row.updateColumns, referenceColumns: [],
     };
   }).sort((a, b) => `${a.schema}.${a.name}`.localeCompare(`${b.schema}.${b.name}`)),
-});
+  });
+};
 
 function mutateTable(state, schema, name, patch) {
   const table = state.tables.find(row => row.schema === schema && row.name === name);
@@ -39,6 +123,30 @@ function mutateTable(state, schema, name, patch) {
 
 test('accepts the exact canonical Admin Lite runtime privilege matrix', () => {
   assert.equal(verifyRuntimeProof(proof()), true);
+});
+
+test('accepts only the reviewed column-scoped SELECT grants at 170000', () => {
+  assert.equal(verifyRuntimeProof(proof(restrictedVersion), restrictedVersion), true);
+});
+
+test('rejects additional SELECT columns on the restricted demo-request tables', () => {
+  for (const [name, column] of [['demo_requests', 'full_name'], ['demo_request_receipts', 'created_at']]) {
+    const state = proof(restrictedVersion);
+    const table = state.tables.find(row => row.schema === 'private' && row.name === name);
+    table.selectColumns.push(column);
+    assert.throws(() => verifyRuntimeProof(state, restrictedVersion),
+      `unexpected SELECT column ${column} on private.${name}`);
+  }
+});
+
+test('rejects table-wide SELECT on restricted demo-request tables', () => {
+  for (const name of ['demo_requests', 'demo_request_receipts']) {
+    const state = proof(restrictedVersion);
+    const table = state.tables.find(row => row.schema === 'private' && row.name === name);
+    table.select = true;
+    assert.throws(() => verifyRuntimeProof(state, restrictedVersion),
+      `table-wide SELECT on private.${name}`);
+  }
 });
 
 test('latest registered catalog adds only status-column update to organizations', () => {
@@ -145,4 +253,88 @@ test('rejects unexpected tables and missing canonical tables', () => {
   const missing = proof();
   missing.tables.pop();
   assert.throws(() => verifyRuntimeProof(missing));
+});
+
+// ---------------------------------------------------------------------------
+// The financial boundary (GYM-93's 20261019220000).
+//
+// The migration changes policies only and grants nothing, so the runtime keeps
+// the reviewed column-scoped SELECT grants. The verifier must KNOW that at this
+// version: without an explicit pin it falls back to "no column-scoped SELECT
+// at all" and rejects the real restricted runtime.
+// ---------------------------------------------------------------------------
+
+test('accepts a realistic financial-boundary runtime proof with the reviewed SELECT columns', () => {
+  // Built from the reviewed grants, not from the implementation's pin map.
+  const realistic = proof(financialVersion, { [financialVersion]: independentFinancialColumns });
+  const requests = realistic.tables.find(row => row.schema === 'private' && row.name === 'demo_requests');
+  const receipts = realistic.tables.find(row => row.schema === 'private' && row.name === 'demo_request_receipts');
+  // The order is the catalog's column order; the SET is what is reviewed.
+  assert.deepEqual([...requests.selectColumns].sort(), [...reviewedDemoRequestSelectColumns].sort());
+  assert.deepEqual([...receipts.selectColumns].sort(), [...reviewedDemoRequestReceiptSelectColumns].sort());
+  assert.equal(requests.select, false, 'private.demo_requests must not have table-wide SELECT');
+  assert.equal(receipts.select, false, 'private.demo_request_receipts must not have table-wide SELECT');
+  assert.equal(verifyRuntimeProof(realistic, financialVersion), true);
+});
+
+test('rejects additional SELECT columns and table-wide SELECT at the financial boundary', () => {
+  for (const [name, column] of [['demo_requests', 'full_name'], ['demo_request_receipts', 'created_at']]) {
+    const state = proof(financialVersion, { [financialVersion]: independentFinancialColumns });
+    const table = state.tables.find(row => row.schema === 'private' && row.name === name);
+    table.selectColumns.push(column);
+    assert.throws(() => verifyRuntimeProof(state, financialVersion),
+      `unexpected SELECT column ${column} on private.${name}`);
+  }
+  for (const name of ['demo_requests', 'demo_request_receipts']) {
+    const state = proof(financialVersion, { [financialVersion]: independentFinancialColumns });
+    const table = state.tables.find(row => row.schema === 'private' && row.name === name);
+    table.select = true;
+    assert.throws(() => verifyRuntimeProof(state, financialVersion),
+      `table-wide SELECT on private.${name}`);
+  }
+});
+
+test('rejects a financial-boundary proof that is missing an expected SELECT column', () => {
+  for (const [name, column] of [['demo_requests', 'full_name'], ['demo_request_receipts', 'request_fingerprint']]) {
+    const state = proof(financialVersion, { [financialVersion]: independentFinancialColumns });
+    const table = state.tables.find(row => row.schema === 'private' && row.name === name);
+    table.selectColumns = table.selectColumns.filter(entry => entry !== column);
+    assert.throws(() => verifyRuntimeProof(state, financialVersion),
+      `missing SELECT column ${column} on private.${name}`);
+  }
+});
+
+test('does not silently inherit a pin for an unknown future version', () => {
+  // The pin is explicit per version. A version that no reviewed migration
+  // pinned has NO pin, so it must not inherit the previous version's columns:
+  // an unknown version would silently widen or narrow the expectation.
+  assert.equal(reviewedSelectColumnsFor(financialVersion)['private.demo_requests'].length, 13);
+  assert.equal(reviewedSelectColumnsFor('20990101000000'), undefined);
+  assert.equal(reviewedSelectColumnsFor('20261019230000'), undefined);
+  // Every registered version that has a pin states the same reviewed columns.
+  for (const version of ['20261019200000', '20261019210000', financialVersion]) {
+    const pin = reviewedSelectColumnsFor(version);
+    assert.deepEqual([...pin['private.demo_requests']].sort(), [...reviewedDemoRequestSelectColumns].sort());
+    assert.deepEqual([...pin['private.demo_request_receipts']].sort(), [...reviewedDemoRequestReceiptSelectColumns].sort());
+  }
+});
+
+test('keeps the role, ownership, RLS and schema privilege checks enforced at the financial boundary', () => {
+  const realistic = () => proof(financialVersion, { [financialVersion]: independentFinancialColumns });
+  for (const key of ['rolsuper', 'rolbypassrls', 'rolcreatedb', 'rolcreaterole', 'rolreplication']) {
+    const state = realistic();
+    state.identity[key] = true;
+    assert.throws(() => verifyRuntimeProof(state, financialVersion), new RegExp(key));
+  }
+  for (const patch of [{ owner: 'gymtrack_runtime' }, { ownsTable: true }, { rls: false },
+    { forceRls: false }, { effectiveRls: false }]) {
+    const state = realistic();
+    mutateTable(state, 'app', 'organizations', patch);
+    assert.throws(() => verifyRuntimeProof(state, financialVersion));
+  }
+  for (const name of ['app', 'private']) {
+    const state = realistic();
+    state.schemas.find(row => row.name === name).create = true;
+    assert.throws(() => verifyRuntimeProof(state, financialVersion));
+  }
 });
