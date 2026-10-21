@@ -439,51 +439,156 @@ afterAll(async () => {
 });
 
 describe('GYM-93 action-specific financial enforcement', () => {
-  it('DIAGNOSTIC: where the financial reads spend their time', async () => {
-    const sample = async (label: string) => {
-      const activity = await admin`SELECT pid, state, wait_event_type, wait_event,
-          xact_start, query_start, left(query, 200) AS query
-        FROM pg_stat_activity
-        WHERE datname = current_database() AND pid <> pg_backend_pid()
-        ORDER BY pid`;
-      const locks = await admin`SELECT l.pid, l.locktype, l.mode, l.granted,
-          coalesce(l.relation::regclass::text, '-') AS relation,
-          coalesce(l.page, -1) AS page,
-          pg_blocking_pids(l.pid) AS blockers
-        FROM pg_locks l WHERE l.pid <> pg_backend_pid() ORDER BY l.pid`;
-      console.log(`DIAGNOSTIC ${label} activity ${JSON.stringify(activity)}`);
-      console.log(`DIAGNOSTIC ${label} locks ${JSON.stringify(locks)}`);
+  it('DIAGNOSTIC: plan cost versus execution cost for the financial reads', async () => {
+    // Temporary. It separates planning from execution, and measures a collapsed
+    // candidate for the three dependent SELECT policies. Removed before review.
+    const counts = (await admin.unsafe(`
+      SELECT 'membership_periods' AS relation, count(*)::int AS n FROM app.membership_periods
+      UNION ALL SELECT 'payments', count(*)::int FROM app.payments
+      UNION ALL SELECT 'period_settlements', count(*)::int FROM app.period_settlements
+      UNION ALL SELECT 'payment_reversals', count(*)::int FROM app.payment_reversals
+      UNION ALL SELECT 'staff_memberships', count(*)::int FROM app.staff_memberships
+      UNION ALL SELECT 'site_assignments', count(*)::int FROM app.site_assignments
+      UNION ALL SELECT 'staff_role_permissions', count(*)::int FROM app.staff_role_permissions
+      UNION ALL SELECT 'staff_roles', count(*)::int FROM app.staff_roles`)) as Array<{
+      relation: string;
+      n: number;
+    }>;
+    console.log(`DIAG counts ${JSON.stringify(counts)}`);
+    // Temporary: bound the runtime role so a runaway read fails loudly instead
+    // of starving the single-connection pool and turning every later case into
+    // an indistinguishable test timeout.
+    await admin.unsafe(`ALTER ROLE gymtrack_runtime SET statement_timeout = '45s'`);
+
+    const collapsed = `
+      DROP POLICY payments_staff_select ON app.payments;
+      CREATE POLICY payments_staff_select ON app.payments
+        FOR SELECT TO gymtrack_runtime
+        USING (
+          EXISTS (
+            SELECT 1 FROM app.membership_periods period
+            WHERE period.organization_id = payments.organization_id
+              AND period.id = payments.membership_period_id
+          )
+          AND (
+            EXISTS (
+              SELECT 1 FROM app.staff_memberships m
+              WHERE m.organization_id = payments.organization_id
+                AND m.auth_user_id =
+                  NULLIF(current_setting('gymtrack.auth_user_id', true), '')::uuid
+                AND m.revoked_at IS NULL
+                AND m.role IN ('owner', 'manager')
+            )
+            OR EXISTS (
+              SELECT 1 FROM app.staff_memberships m
+              JOIN app.staff_role_permissions p
+                ON p.staff_role_id = m.custom_role_id
+              WHERE m.organization_id = payments.organization_id
+                AND m.auth_user_id =
+                  NULLIF(current_setting('gymtrack.auth_user_id', true), '')::uuid
+                AND m.revoked_at IS NULL
+                AND m.custom_role_id IS NOT NULL
+                AND p.permission_key = 'payments.read'
+            )
+          )
+        );
+      DROP POLICY period_settlements_staff_select ON app.period_settlements;
+      CREATE POLICY period_settlements_staff_select ON app.period_settlements
+        FOR SELECT TO gymtrack_runtime
+        USING (
+          EXISTS (
+            SELECT 1 FROM app.membership_periods period
+            WHERE period.organization_id = period_settlements.organization_id
+              AND period.id = period_settlements.membership_period_id
+          )
+        );
+      DROP POLICY payment_reversals_staff_select ON app.payment_reversals;
+      CREATE POLICY payment_reversals_staff_select ON app.payment_reversals
+        FOR SELECT TO gymtrack_runtime
+        USING (
+          EXISTS (
+            SELECT 1 FROM app.payments payment
+            WHERE payment.organization_id = payment_reversals.organization_id
+              AND payment.id = payment_reversals.payment_id
+          )
+        );`;
+
+    const probe = async (
+      label: string,
+      identity: string,
+      prelude: string,
+      relation: string,
+    ) => {
+      const connection = await admin.reserve();
+      try {
+        await connection.unsafe('BEGIN');
+        if (prelude !== '') await connection.unsafe(prelude);
+        await connection.unsafe('SET LOCAL ROLE gymtrack_runtime');
+        await connection.unsafe(
+          `SET LOCAL gymtrack.auth_user_id = '${identity}'`,
+        );
+        await connection.unsafe(`SET LOCAL statement_timeout = '60s'`);
+        const query = `SELECT id FROM ${relation} ORDER BY id`;
+        const planStart = Date.now();
+        let planText: string[] = [];
+        try {
+          const estimated = (await connection.unsafe(
+            `EXPLAIN ${query}`,
+          )) as Array<{ 'QUERY PLAN': string }>;
+          planText = estimated.map((row) => row['QUERY PLAN']);
+        } catch (error) {
+          console.log(`DIAG ${label} PLAN FAILED ${String(error)}`);
+          return;
+        }
+        const planOnly = Date.now() - planStart;
+        const execStart = Date.now();
+        let analyzed: string[] = [];
+        try {
+          const rows = (await connection.unsafe(
+            `EXPLAIN (ANALYZE, BUFFERS) ${query}`,
+          )) as Array<{ 'QUERY PLAN': string }>;
+          analyzed = rows.map((row) => row['QUERY PLAN']);
+        } catch (error) {
+          console.log(`DIAG ${label} EXEC FAILED ${String(error)}`);
+        }
+        const total = Date.now() - execStart;
+        console.log(
+          `DIAG ${label} planOnly=${planOnly}ms analyzed=${total}ms relations=${planText.filter((line) => line.includes('Relation Name')).length}`,
+        );
+        console.log(`DIAG ${label} plan ${JSON.stringify(planText)}`);
+        console.log(`DIAG ${label} analysed ${JSON.stringify(analyzed.slice(-6))}`);
+      } finally {
+        try {
+          await connection.unsafe('ROLLBACK');
+        } catch {
+          // The cluster is disposable; a failed rollback is not evidence.
+        }
+        connection.release();
+      }
     };
-    const timed = async (label: string, run: () => Promise<unknown>) => {
-      const started = Date.now();
-      const pending = run().then(
-        value => `ok ${String(value)}`,
-        error => `error ${String(error)}`,
-      );
-      await new Promise(resolve => setTimeout(resolve, 2000));
-      await sample(`${label}-during`);
-      const outcome = await Promise.race([
-        pending,
-        new Promise(resolve => setTimeout(() => resolve('TIMED OUT'), 20000)),
-      ]);
-      console.log(
-        `DIAGNOSTIC ${label} took ${Date.now() - started}ms outcome ${outcome}`,
-      );
-    };
-    await timed('api-payments-list', () =>
-      api(app, 'periodsRead').get('/payments').then(response => response.status),
-    );
-    await timed('bare-select-payments', () =>
-      visibleIds(uPeriodsRead, 'app.payments').then(rows => rows.length),
-    );
-    await timed('bare-select-reversals', () =>
-      visibleIds(uPeriodsRead, 'app.payment_reversals').then(rows => rows.length),
-    );
-    await timed('bare-select-periods', () =>
-      visibleIds(uPeriodsRead, 'app.membership_periods').then(rows => rows.length),
-    );
+
+    for (const relation of [
+      'app.membership_periods',
+      'app.payments',
+      'app.period_settlements',
+      'app.payment_reversals',
+    ]) {
+      await probe(`current-custom ${relation}`, uPeriodsRead, '', relation);
+    }
+    await probe('current-legacy app.payment_reversals', atlasOwner, '', 'app.payment_reversals');
+    await probe('current-custom-paymentsread app.payment_reversals', uPaymentsRead, '', 'app.payment_reversals');
+    for (const relation of [
+      'app.membership_periods',
+      'app.payments',
+      'app.period_settlements',
+      'app.payment_reversals',
+    ]) {
+      await probe(`collapsed-custom ${relation}`, uPeriodsRead, collapsed, relation);
+    }
+    await probe('collapsed-legacy app.payment_reversals', atlasOwner, collapsed, 'app.payment_reversals');
+    await probe('collapsed-custom-paymentsread app.payment_reversals', uPaymentsRead, collapsed, 'app.payment_reversals');
     expect(true).toBe(true);
-  });
+  }, 600000);
 
   it('lets a periods.read role see only the periods of its own sites', async () => {
     const list = await api(app, 'periodsRead').get('/membership-periods').expect(200);
