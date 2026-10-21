@@ -10,6 +10,10 @@ info:
     membership. X-Organization-Id requests a scope and grants no permission.
     Owners have organization-wide access. Managers can read organization plans,
     cannot write plans, and access members/memberships only at assigned sites.
+    The gym Owner defines the organization's custom roles in an Owner-only role
+    directory. A stored role grants nothing until an implemented route binds
+    its catalogue actions and the deployment activates them; creating a role
+    assigns no staff member.
     An organization-defined custom role reaches only the operations its granted
     catalogue actions allow, and only while the deployment activates those
     actions; a Membership write additionally requires the Member and Plan reads

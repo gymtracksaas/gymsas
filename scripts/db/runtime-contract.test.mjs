@@ -37,6 +37,16 @@ const selectedColumns = {
     ],
     'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
   },
+  // GYM-82's 20261019210000 grants no SELECT, so the reviewed column-scoped
+  // SELECT grants are the ones 20261019180000 introduced.
+  '20261019210000': {
+    'private.demo_requests': [
+      'id', 'full_name', 'email', 'phone', 'gym_name', 'status', 'decision_version',
+      'submitted_at', 'decided_at', 'decided_by_auth_user_id', 'updated_at',
+      'idempotency_key_hash', 'request_fingerprint',
+    ],
+    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
+  },
 };
 const proof = (catalogVersion = latestVersion) => {
   const reviewedCatalog = loadCatalog(catalogVersion);

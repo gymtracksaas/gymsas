@@ -290,6 +290,79 @@ test("customer adapter rejects context, Admin, and external paths before dispatc
   });
 });
 
+test("the role directory paths reach the API through the reviewed transport", async () => {
+  await withApiEnv(async () => {
+    const requests = [];
+    const ownerContext = [{
+      id: ORG_A,
+      name: "A",
+      role: "owner",
+      status: "active",
+      sites: [],
+    }];
+    const fetcher = async (url, init) => {
+      requests.push({ url, init });
+      if (url.endsWith("/v1/me/context")) return context(ownerContext);
+      return Response.json({ catalogVersion: 1, items: [] });
+    };
+
+    for (const path of [
+      "/staff-roles",
+      "/staff-roles/permissions",
+      "/staff-roles/00000000-0000-4000-8000-000000000080",
+    ]) {
+      const result = await requestCustomerApi({
+        path,
+        organizationId: ORG_A,
+        validateResponse: (value) => value,
+      }, { resolveAuth: async () => auth, fetcher });
+      assert.equal(result.ok, true, path);
+      assert.equal(requests.at(-1).url, `${API_URL}${path}`);
+      assert.deepEqual(requests.at(-1).init.headers, {
+        Authorization: "Bearer verified-token-a",
+        "x-organization-id": ORG_A,
+      });
+    }
+  });
+});
+
+test("the role directory path allowlist still rejects traversal and non-role targets", async () => {
+  await withApiEnv(async () => {
+    const ownerContext = [{
+      id: ORG_A,
+      name: "A",
+      role: "owner",
+      status: "active",
+      sites: [],
+    }];
+    let fetchCalls = 0;
+    for (const path of [
+      "/staff-roles/../admin/organizations",
+      "/staff-roles/%2e%2e/admin/organizations",
+      "/staff-roles/%2f..%2fadmin/organizations",
+      "/staff-roles\\..\\admin\\organizations",
+      "/staff-roles-extra",
+      "/v1/me/context",
+      "//other.example/staff-roles",
+    ]) {
+      const result = await requestCustomerApi({
+        path,
+        organizationId: ORG_A,
+        validateResponse: (value) => value,
+      }, {
+        resolveAuth: async () => auth,
+        fetcher: async () => {
+          fetchCalls += 1;
+          return context(ownerContext);
+        },
+      });
+      assert.equal(result.ok, false, path);
+      if (!result.ok) assert.equal(result.failure, "validation", path);
+    }
+    assert.equal(fetchCalls, 0);
+  });
+});
+
 test("explicit multi-organization selection changes per request and fresh revocation denies dispatch", async () => {
   await withApiEnv(async () => {
     const sentOrganizations = [];

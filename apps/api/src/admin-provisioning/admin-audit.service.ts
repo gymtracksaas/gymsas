@@ -11,6 +11,7 @@ export type AdminAuditInput = {
     | 'site'
     | 'staff_invitation'
     | 'staff_membership'
+    | 'staff_role'
     | 'demo_request';
   resourceId: string;
   metadata?: Record<string, unknown>;

@@ -125,6 +125,16 @@ export default async function DashboardPage({
                 Staff
               </Link>
             ) : null}
+            {/* Owner-only custom role management (GYM-82). Same truth as the
+                staff entry: the API refuses every non-Owner. */}
+            {organization.role === "owner" ? (
+              <Link
+                className={SECONDARY_ACTION_CLASS}
+                href={`/dashboard/roles?organization=${encodeURIComponent(organization.id)}`}
+              >
+                Roles
+              </Link>
+            ) : null}
             {view.organizationCount > 1 ? (
               <Link
                 className={SECONDARY_ACTION_CLASS}
