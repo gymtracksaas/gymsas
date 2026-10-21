@@ -29,10 +29,11 @@ site-scoped: `apps/api/src/authorization/permission-catalog.ts:69-71` declares
 `periods.read`, `periods.generate` and `payments.read` with
 `{ grantable: true, boundary: 'site' }`. The financial routes share the
 `memberships` customer resource, which owns exactly those keys
-(`apps/api/src/authorization/permission-catalog.ts:117-124`). The same keys are
-the storable keys the database CHECK allows
-(`supabase/migrations/20261019120000_rbac_foundation.sql:60-67`), so a custom
-role can hold them and nothing else.
+(`apps/api/src/authorization/permission-catalog.ts:117-124`). The three keys are
+among the storable keys the database CHECK allows
+(`supabase/migrations/20261019120000_rbac_foundation.sql:60-67`), which lists
+the ten grantable actions; a custom role may store any of them, and the three
+financial actions are the ones this slice binds.
 
 Two independent switches must both be on for a custom role to reach an
 operation: the route binding above and the deployment activation
@@ -50,7 +51,7 @@ the grant is missing.
 
 | Relation | Table | Used by | Grant required | Rollout action | What the operation returns from it | When the grant is missing |
 | --- | --- | --- | --- | --- | --- | --- |
-| Agreement | `app.memberships` | period generation (reads the agreement it generates for, `apps/api/src/payments/period-command.ts:23-32`) and the BEFORE INSERT trigger `private.validate_membership_period` (`supabase/migrations/20261016230406_payment_commands_integrity.sql:75-78`) | `memberships.read` (co-grant on the memberships resource, `apps/api/src/payments/financial-write.service.ts:96`) | `memberships.read` | The captured price, interval, calendar rule and currency of the agreement; the period's dates and price snapshot | 403 FORBIDDEN, denied before any write (`apps/api/src/customer-domain/scope/customer-scope.ts:303-306`, `:430-432`). Without the co-grant the command's own RLS-filtered agreement read finds no row and the API would answer a false 404 NOT_FOUND — the trigger never runs, so its `23503` is not the observable failure. Never an empty success |
+| Agreement | `app.memberships` | period generation (reads the agreement it generates for, `apps/api/src/payments/period-command.ts:23-32`) and the BEFORE INSERT trigger `private.validate_membership_period` (`supabase/migrations/20261016230406_payment_commands_integrity.sql:75-78`) | `memberships.read` (co-grant on the memberships resource, `apps/api/src/payments/financial-write.service.ts:96`) | `memberships.read` | The captured price, interval, calendar rule and currency of the agreement; the period's dates and price snapshot | 403 FORBIDDEN, denied before any write (`apps/api/src/customer-domain/scope/customer-scope.ts:303-306`, `:474-477`). Without the co-grant the command's own RLS-filtered agreement read finds no row and the API would answer a false 404 NOT_FOUND — the trigger never runs, so its `23503` is not the observable failure. Never an empty success |
 | Member | `app.customers` | period generation (the active-member check, `apps/api/src/payments/period-command.ts:33-47`) | `members.read` (cross-resource co-grant, `apps/api/src/payments/financial-write.service.ts:97`) | `members.read` | The member's status; an inactive member makes the command a 409 BUSINESS_CONFLICT | 403 FORBIDDEN before any write. Without the co-grant the member row would be invisible, the check would read as "not active" and the caller would get a false 409 BUSINESS_CONFLICT instead of a truthful denial |
 | Periods | `app.membership_periods` | period list and detail (`apps/api/src/payments/financial-read.service.ts:92-121`), receipt list and detail (joined, `apps/api/src/payments/financial-read.service.ts:138-144`), period generation (the INSERT, `apps/api/src/payments/period-command.ts:67-73`) | `periods.read` for the reads; `periods.generate` for the write | `periods.read`, `periods.generate` | The coverage rows, their price snapshot, their dates and their site; the receipt reads report the period's site, member and membership | 403 FORBIDDEN on both the reads and the write. A missing `periods.read` never becomes an empty list: the co-grant is asserted before the query runs (`apps/api/src/customer-domain/scope/customer-scope.ts:418-429`) |
 | Receipts | `app.payments` | receipt list and detail (`apps/api/src/payments/financial-read.service.ts:137-144`), and the reversal subquery (`supabase/migrations/20261019220000_financial_permissions.sql`, `payment_reversals_staff_select`) | `payments.read` | `payments.read` | The immutable receipt: amount, currency, method, received/recorded timestamps and collection site | 403 FORBIDDEN. `periods.read` alone never exposes a receipt row: the action is missing, and the database agrees because the receipt policy's subquery reads `app.membership_periods` |
@@ -270,8 +271,9 @@ structural, and it is recorded here so the order is not broken by accident.
 ## Integration with GYM-92 and GYM-82
 
 All three slices are open at the same time, so **five files** are touched by more
-than one branch. The agreed resolution, in the agreed order, is recorded here so
-a conflict is never resolved by accident.
+than one branch. The last row of the table is an inventory row, not a shared
+file: it records the placeholder catalog GYM-82 adds. The agreed resolution, in
+the agreed order, is recorded here so a conflict is never resolved by accident.
 
 | File | GYM-93 delta | How the conflict must be resolved |
 | --- | --- | --- |
