@@ -1442,11 +1442,13 @@ The earlier staged GYM-77 review cutover — the expand step
 (`docs/database-migrations.md:71-74`) — **has already been applied to shared DEV**, and
 the runbook now records DEV as through `20261019180000` with both receipts preserved
 (`docs/database-migrations.md:115-162`). It is therefore no longer the holder of the
-slot, and **no applied-but-unmerged candidate exists at this baseline**: every migration
-merged in `develop` — including GYM-92's `20261019200000`, GYM-82's `20261019210000` and
-GYM-93's `20261019220000` — is merged, and none of them has been applied to DEV. The slot
-rule is about the opposite state: a migration applied to DEV whose SQL/checksums are not
-yet merged, which the owner must clear by merging it (`docs/database-migrations.md:51`).
+slot, and **no applied-but-unmerged candidate exists at this baseline**: every version DEV
+has applied — the history through `20261019180000` — is also merged in `develop`, and the
+only merged versions DEV does not yet have are the three at the tail: GYM-92's
+`20261019200000`, GYM-82's `20261019210000` and GYM-93's `20261019220000`. Those are
+merged-but-unapplied, which is the mirror image of a slot candidate, not one: the slot
+rule covers a migration applied to DEV whose SQL/checksums are **not** yet merged, which
+its owner must clear by merging it (`docs/database-migrations.md:51`).
 
 Two separate requirements follow, and they are not the slot:
 
@@ -2057,7 +2059,7 @@ moved. **No decision was taken, closed or re-scoped by this refresh.**
 |---|---|---|
 | `admin-audit.service.ts` `resourceType` union `:9-14`, `record` `:20-30`, metadata `:28` | GYM-82 added `\| 'staff_role'`: union `:9-15`, `record` `:22-31`, metadata `:29` | §2.2, §7.2, §10.4, §12.2 re-pointed |
 | `app.module.ts` `ConfigModule.forRoot` `:22`, module-registration pattern `:35`, `APP_FILTER` `:40` | `:23`, `:37`, `:42` (GYM-82 inserted `StaffRolesModule`) | §7.2, §9.3, §12.2 re-pointed |
-| `customer-scope.ts` `withCustomerWrite` `:337-375`, `withIdentityWrite` `:345`, mutex `:346`, scope `:347-352`, assertion `:353-357`, work `:373` | `withCustomerWrite` `:477-519`, `withIdentityWrite` `:485`, mutex `:486`, scope `:487-491`, assertion `:492-497`, co-grant assertions `:498-516`, work `:517` (GYM-92's co-grant block, then GYM-93's read-path `alsoRequire`) | §2.2 and §6 re-pointed. The **derived ordering constraint is unchanged**: mutex → live scope → permission assertion → work still holds |
+| `customer-scope.ts` `withCustomerWrite` `:337-375`, `withIdentityWrite` `:345`, mutex `:346`, scope `:347-352`, assertion `:353-357`, work `:373` | `withCustomerWrite` `:477-519`, `withIdentityWrite` `:485`, mutex `:486`, scope `:487-491`, assertion `:492-497`, co-grant assertions `:498-516`, work `:517` (GYM-92's co-grant block, then GYM-93's read-path `alsoRequire`) | §2.3 and §6 re-pointed. The **derived ordering constraint is unchanged**: mutex → live scope → permission assertion → work still holds |
 | §12.2 listed `apps/api/src/customer-domain/**` and `apps/api/src/authorization/**` as UNCHANGED | Both trees are now edited by other tickets: GYM-92 (`isCustomerPermissionEffective`, the cross-resource co-grant block, `memberships.*` bindings) and GYM-93 (`alsoRequire` on reads, `periods.*`/`payments.read` bindings in `implemented-actions.ts`) | Split out into its own row so a later worker does not assume those trees are untouched |
 | §10.4 and §12.1 said the **staged GYM-77 cutover holds the migration slot** at this baseline, citing `docs/database-migrations.md:21`, `:63-65`, `:115-136` | DEV has since been applied **through `20261019180000`** with both receipts preserved and the operator checklist rewritten (`docs/database-migrations.md:25`, `:51`, `:71-74`, `:115-162`). What is unapplied is the `develop` tail: GYM-92 `20261019200000`, GYM-82 `20261019210000`, GYM-93 `20261019220000` | §10.4, §12.1 restated: the slot must be established against the real DEV history, not against a completed cutover |
 | §10.4 described `permission-catalog.ts` only | The catalogue keys are unchanged (still no approval key), but the *bindings* registry `apps/api/src/authorization/implemented-actions.ts` now exists and lists the GYM-90/92/93 actions | §10.4 records that the "no new approval key" constraint survives and that GYM-78 must add nothing to the registry |
