@@ -80,7 +80,7 @@ counts paths, not routes.
 > path in the web app: the marketing and demo links, `/signup`, `/login`,
 > `/invite` and its POST relays, the auth callback, logout, `/start` and the
 > workspace decisions, and the Admin review, organization and invitation
-> surfaces. The **17 web routes not listed here** fall into three groups with
+> surfaces. The **20 web routes not listed here** fall into three groups with
 > **different** trust boundaries, which must not be conflated:
 >
 > - **2 public marketing routes** — the home page
@@ -99,7 +99,7 @@ counts paths, not routes.
 >   loader calls A6, A10, A14 and A1
 >   (`apps/web/src/lib/api/admin.ts:946-991`) and the workspace loader calls
 >   A8, A10, A14 and A1 (`apps/web/src/lib/api/admin.ts:993-1002`).
-> - **14 authenticated business routes** — the `dashboard/members` (4),
+> - **17 authenticated business routes** — the `dashboard/members` (4),
 >   `dashboard/memberships` (4), `dashboard/plans` (4), `dashboard/staff`
 >   (2) and `dashboard/roles` (3) screens. These are behind
 >   `getMeContext()`; they confer no
@@ -728,7 +728,7 @@ links, add placeholder APIs, or guess their final response/state contracts.
 | **Mail provider / SMTP / sender / templates** | **Provider** + environment owner (GYM-73 **D5**, OPEN) | No mail integration exists in `apps/`; `docs/security/gym-73-temporary-password-onboarding.md:47` | The D5 decision plus a provider configuration read. **NOT VERIFIED** |
 | **Runtime DB credential** | **Config repository** (`trackgym101/-gymsas-config`, target `main`) | `apps/api/.env.example:1-3`; `docs/environments.md:3` | A dated config-repo read for the target. **NOT VERIFIED** |
 | **Data API exposed schemas** (hosted) | **Provider** (hosted project setting) | `supabase/config.toml:5-8` — local only, and it says hosted configuration "must be independently checked during coordinated activation" | A dated hosted read. **NOT VERIFIED** |
-| **Migrations / grants / RLS** | **App repo** (versioned SQL) | `supabase/migrations/manifest.json:2-22`; `docs/database-migrations.md:5` | A hosted apply receipt for the target — **not performed** |
+| **Migrations / grants / RLS** | **App repo** (versioned SQL) | `supabase/migrations/manifest.json:2-23`; `docs/database-migrations.md:5` | A hosted apply receipt for the target — **not performed** |
 
 **The load-bearing consequence.** An app-side `/signup` redirect **cannot**
 prove that direct Supabase Auth signup is disabled. If the policy requires
@@ -1146,7 +1146,7 @@ the app changed. **No disposition changed and no decision was taken.**
 | "the **17 web routes** not listed … 2 + 1 + 14 = 17" | **20 not listed** — 2 marketing + 1 Admin directory + 17 business (`members` 4, `memberships` 4, `plans` 4, `staff` 2, `roles` 3) | §2.1 scope note; the three new pages are named as GYM-82 role administration, `getMeContext()`-guarded, no acquisition entitlement |
 | "**44 API route handlers** … 27 mapped + 17 out of scope" | **48 handlers; 27 mapped + 1 confirmed-absent + 21 out of scope**. GYM-82 added `GET /staff-roles`, `GET /staff-roles/permissions`, `GET /staff-roles/:roleId`, `POST /staff-roles` (`apps/api/src/staff-roles/staff-roles.controller.ts:44,58,67,78`). Recount: decorator grep over `apps/api/src/**/*.controller.ts` | §2 preamble, §2.2 scope note |
 | "`members` ×4, `memberships` ×4, `membership-plans` ×4, `membership-periods` ×3, `payments` ×2" exhausts the customer-domain routes | plus **`staff-roles` ×4**, `@CustomerDomainHttp()` tenant routes like the rest, so they inherit the same live-membership scope and confer no acquisition entitlement | §2.2 scope note |
-| `supabase/migrations/manifest.json:2-20`; `docs/database-migrations.md:1-3` | the manifest now has three further entries (through `20261019220000`), so the range is `:2-22`; the schema-history statement moved to `docs/database-migrations.md:5` | §9 provider/settings table |
+| `supabase/migrations/manifest.json:2-20`; `docs/database-migrations.md:1-3` | the manifest now has three further entries (through `20261019220000` on line 23), so the range is `:2-23`; the schema-history statement moved to `docs/database-migrations.md:5` | §9 provider/settings table |
 | `docs/database-migrations.md:12` (redirect allow-list step) | moved to `:14` (the runbook gained an introduction) | §9 |
 | "SQL read from the migration files at `5904c7c`", "read from the source at `5904c7c`" | read at `e5489f9` | §12.3, §15 |
 
