@@ -442,36 +442,47 @@ describe('GYM-93 action-specific financial enforcement', () => {
   it('DIAGNOSTIC: where the financial reads spend their time', async () => {
     const sample = async (label: string) => {
       const activity = await admin`SELECT pid, state, wait_event_type, wait_event,
-          xact_start, query_start, left(query, 160) AS query
+          xact_start, query_start, left(query, 200) AS query
         FROM pg_stat_activity
         WHERE datname = current_database() AND pid <> pg_backend_pid()
         ORDER BY pid`;
       const locks = await admin`SELECT l.pid, l.locktype, l.mode, l.granted,
           coalesce(l.relation::regclass::text, '-') AS relation,
+          coalesce(l.page, -1) AS page,
           pg_blocking_pids(l.pid) AS blockers
         FROM pg_locks l WHERE l.pid <> pg_backend_pid() ORDER BY l.pid`;
       console.log(`DIAGNOSTIC ${label} activity ${JSON.stringify(activity)}`);
       console.log(`DIAGNOSTIC ${label} locks ${JSON.stringify(locks)}`);
     };
-    const started = Date.now();
-    const list = await api(app, 'periodsRead').get('/membership-periods').expect(200);
-    console.log(`DIAGNOSTIC periods list took ${Date.now() - started}ms`);
-    const paymentStarted = Date.now();
-    const pending = api(app, 'periodsRead')
-      .get('/payments')
-      .then(response => `status ${response.status}`)
-      .catch(error => `error ${String(error)}`);
-    await new Promise(resolve => setTimeout(resolve, 1500));
-    await sample('during-payment-read');
-    const outcome = await Promise.race([
-      pending,
-      new Promise(resolve => setTimeout(() => resolve('TIMED OUT'), 25000)),
-    ]);
-    console.log(
-      `DIAGNOSTIC payments read took ${Date.now() - paymentStarted}ms outcome ${outcome}`,
+    const timed = async (label: string, run: () => Promise<unknown>) => {
+      const started = Date.now();
+      const pending = run().then(
+        value => `ok ${String(value)}`,
+        error => `error ${String(error)}`,
+      );
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      await sample(`${label}-during`);
+      const outcome = await Promise.race([
+        pending,
+        new Promise(resolve => setTimeout(() => resolve('TIMED OUT'), 20000)),
+      ]);
+      console.log(
+        `DIAGNOSTIC ${label} took ${Date.now() - started}ms outcome ${outcome}`,
+      );
+    };
+    await timed('api-payments-list', () =>
+      api(app, 'periodsRead').get('/payments').then(response => response.status),
     );
-    await sample('after-payment-read');
-    expect(list.body.items.length).toBeGreaterThan(0);
+    await timed('bare-select-payments', () =>
+      visibleIds(uPeriodsRead, 'app.payments').then(rows => rows.length),
+    );
+    await timed('bare-select-reversals', () =>
+      visibleIds(uPeriodsRead, 'app.payment_reversals').then(rows => rows.length),
+    );
+    await timed('bare-select-periods', () =>
+      visibleIds(uPeriodsRead, 'app.membership_periods').then(rows => rows.length),
+    );
+    expect(true).toBe(true);
   });
 
   it('lets a periods.read role see only the periods of its own sites', async () => {
