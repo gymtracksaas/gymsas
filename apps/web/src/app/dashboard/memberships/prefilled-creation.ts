@@ -1,7 +1,7 @@
 import type { CustomerApiRequester, CustomerApiResult, CustomerFailure } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { memberResponseValidator, type Member } from "../members/contracts.ts";
-import { canManageMembershipSite, validatePlanPage, type Plan } from "./contracts.ts";
+import { canCreateMembershipAtSite, validatePlanPage, type Plan } from "./contracts.ts";
 
 type CreationResult = { ok: true; member: Member; plans: Plan[]; hasMore: boolean; organization: MeContextOrganization } |
   { ok: false; failure: CustomerFailure };
@@ -10,7 +10,7 @@ function creationAccess(result: CustomerApiResult<Member>, expectedSiteId: strin
   if (!result.ok) return result.failure;
   if (expectedSiteId && result.data.siteId.toLowerCase() !== expectedSiteId) return "validation";
   if (result.organization.status !== "active") return "organization-inactive";
-  if (!canManageMembershipSite(result.organization, result.data.siteId)) return "forbidden";
+  if (!canCreateMembershipAtSite(result.organization, result.data.siteId)) return "forbidden";
   if (result.data.status !== "active") return "conflict";
   return null;
 }

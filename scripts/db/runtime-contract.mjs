@@ -21,12 +21,20 @@ const reviewedSelectColumns = {
     'private.demo_requests': [...demoRequestSelectColumns, ...demoRequestPiiSelectColumns],
     'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
   },
+  // GYM-92's 20261019200000 makes no grant change: it recreates three policies
+  // on app.memberships and grants nothing. The reviewed column-scoped SELECT
+  // grants are therefore the ones 20261019180000 introduced, and the new
+  // catalog version must be pinned to the same column set. The pin is
+  // per version on purpose: a version that changes a grant must be re-pinned
+  // explicitly instead of inheriting the previous one.
+  '20261019200000': {
+    'private.demo_requests': [...demoRequestSelectColumns, ...demoRequestPiiSelectColumns],
+    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
+  },
   // GYM-82's 20261019210000 grants INSERT on the role tables only, and no
   // SELECT at all: the reviewed column-scoped SELECT grants are therefore the
   // ones 20261019180000 introduced, and the new catalog version must be
-  // pinned to the same column set. The pin is per version on purpose: a
-  // version that changes a grant must be re-pinned explicitly instead of
-  // inheriting the previous one.
+  // pinned to the same column set, for the same reason.
   '20261019210000': {
     'private.demo_requests': [...demoRequestSelectColumns, ...demoRequestPiiSelectColumns],
     'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],

@@ -9,23 +9,29 @@ import type { PermissionKey } from './permission-catalog.js';
  * role can actually exercise — so role administration, the web capability
  * helpers and the acceptance suites never have to guess or keep a second list.
  *
- * At the reviewed GYM-82 baseline the bound actions are the Member operations
- * (GYM-90) and the Plan reads (GYM-91). The Membership and Finance keys exist
- * in the catalogue, but their domain bindings land with GYM-92 and GYM-93, so
- * they are deliberately absent here.
+ * Ownership: GYM-92 owns this file. Its consumer is the staff-role directory
+ * (the Owner surface that lists and grants custom-role permissions), which
+ * must be able to answer "can this key be exercised at all?".
  *
- * COORDINATION (GYM-82 / GYM-92): the parallel GYM-92 branch carries this same
- * file with the membership actions added, and its copy is the agreed superset.
- * On integration GYM-92's copy is KEPT and this file is DELETED: there is
- * exactly one implemented-actions registry in the codebase. The exported names,
- * the frozen `readonly PermissionKey[]` shape and the helper semantics are
- * identical on both sides, so the superseding file is a drop-in replacement
- * and every registry-relative test passes with either registry in the tree.
+ * Coordination with the owner-role work (GYM-82): that branch carried its own
+ * version of this file WITHOUT the membership keys. This copy is the agreed
+ * superset, because GYM-92's migration lands first in the integration order
+ * (GYM-92 then GYM-82), and on integration the GYM-82 copy is DELETED in
+ * favour of this one. The exported names are the same on both sides on
+ * purpose, so the superseding file is a drop-in replacement.
+ *
+ * Its consumer is the staff-role directory (GYM-82): the Owner surface that
+ * lists and grants custom-role permissions, which must be able to answer "can
+ * this key be exercised at all?". With the Membership operations now bound
+ * (GYM-92), the membership keys are in this registry too.
  */
 export const implementedActions: readonly PermissionKey[] = Object.freeze([
   'members.create',
   'members.read',
   'members.update',
+  'memberships.create',
+  'memberships.read',
+  'memberships.update',
   'plans.read',
 ] as const);
 

@@ -64,10 +64,25 @@ test('actual CircleCI conditions select one full workflow per supported event', 
   }
 });
 
-test('every selected workflow requires both jobs with the appropriate cache scope', () => {
+const validationJobs = ['application-validation', 'database-validation'];
+
+test('every selected workflow requires both validation jobs with the appropriate cache scope', () => {
   for (const [name, workflow] of Object.entries(circle.workflows)) {
-    assert.deepEqual(workflow.jobs.map(job => Object.keys(job)[0]),
-      ['application-validation', 'database-validation']);
+    const jobs = workflow.jobs.map(job => Object.keys(job)[0]);
+    // Both validation jobs are mandatory in every workflow.
+    for (const required of validationJobs) {
+      assert.ok(jobs.includes(required), `${name} must run ${required}`);
+    }
+    // The only job a workflow may add is the candidate-catalog generator, and
+    // only on an unmerged branch: it produces a reviewable artifact for a
+    // candidate and never validates the committed expectations.
+    const extra = jobs.filter(job => !validationJobs.includes(job));
+    if (name === 'protected-branch-validation') {
+      assert.deepEqual(extra, [], 'a protected branch runs validation only');
+    } else {
+      assert.deepEqual(extra, ['candidate-catalog'],
+        'the untrusted workflow may add the candidate generator');
+    }
     for (const job of workflow.jobs) {
       const parameters = Object.values(job)[0];
       assert.equal(parameters.cache_scope,
@@ -75,6 +90,56 @@ test('every selected workflow requires both jobs with the appropriate cache scop
       assert.equal(parameters.context, undefined);
     }
   }
+});
+
+test('the candidate catalog generator is separate from the validation of committed expectations', () => {
+  const candidate = circle.jobs['candidate-catalog'];
+  assert.ok(candidate, 'the candidate generator job exists');
+  const commands = candidate.steps.filter(step => step.run).map(step => step.run.command).join('\n');
+  // It GENERATES a candidate from the ordered SQL history and checks that the
+  // generated artifact describes the migration. It never validates the
+  // committed expectations and never replaces the validation jobs.
+  assert.match(commands, /regenerate-candidate-catalogs\.mjs/);
+  assert.match(commands, /verify-candidate-catalog\.mjs/);
+  assert.doesNotMatch(commands, /pnpm check/);
+  assert.doesNotMatch(commands, /test-isolated\.sh/);
+  // The generation must be proven deterministic: the job generates twice and
+  // compares the bytes.
+  assert.match(commands, /cmp .*first-candidate-catalog/);
+  // It stores the generated catalog so a human can review and commit it.
+  assert.ok(candidate.steps.some(step => step.store_artifacts));
+  // The database validation keeps checking the COMMITTED catalog.
+  const db = circle.jobs['database-validation'];
+  assert.ok(db.steps.some(step => step.run?.command === './scripts/db/test-isolated.sh'));
+  // A protected branch never generates a candidate.
+  const protectedJobs = circle.workflows['protected-branch-validation'].jobs
+    .map(job => Object.keys(job)[0]);
+  assert.ok(!protectedJobs.includes('candidate-catalog'),
+    'a protected branch must not generate a candidate artifact');
+});
+
+test('the candidate generator runs as a non-root account that owns the checkout', () => {
+  const candidate = circle.jobs['candidate-catalog'];
+  const commands = candidate.steps.filter(step => step.run).map(step => step.run.command).join('\n');
+
+  // initdb refuses to run as root, and the generation must not run as root
+  // either: BOTH generation passes run under the non-root account.
+  const generations = candidate.steps
+    .filter(step => step.run?.command.includes('regenerate-candidate-catalogs.mjs'));
+  assert.equal(generations.length, 2, 'the job generates the candidate twice');
+  for (const step of generations) {
+    assert.match(step.run.command, /runuser -u postgres -- node scripts\/db\/regenerate-candidate-catalogs\.mjs/,
+      'every generation pass runs under the non-root account');
+  }
+  assert.match(commands, /runuser -u postgres -- node scripts\/db\/verify-candidate-catalog\.mjs/,
+    'the verification runs under the same account');
+  // The account owns the checkout, so git's ownership check is satisfied
+  // legitimately: the path is never made world-writable and git's safety
+  // checks are never disabled.
+  assert.match(commands, /chown -R postgres:postgres/);
+  assert.doesNotMatch(commands, /chmod 777/);
+  assert.doesNotMatch(commands, /safe\.directory/);
+  assert.doesNotMatch(commands, /core\.safeDirectory/);
 });
 
 test('validation preserves exact checkout, frozen install, full app and database checks', () => {

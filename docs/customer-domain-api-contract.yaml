@@ -14,6 +14,13 @@ info:
     directory. A stored role grants nothing until an implemented route binds
     its catalogue actions and the deployment activates them; creating a role
     assigns no staff member.
+    An organization-defined custom role reaches only the operations its granted
+    catalogue actions allow, and only while the deployment activates those
+    actions; a Membership write additionally requires the Member and Plan reads
+    it depends on, and a Membership agreement correction additionally requires
+    a role that can observe the membership's billing coverage. The per-operation
+    dependency matrix is documented in
+    docs/architecture/gym-92-membership-permissions.md.
     Platform Admin alone grants no access. Suspended organizations retain reads
     according to RLS; all mutations require active organization status.
     PostgreSQL RLS is the final guard. No physical deletion is supported.
@@ -322,6 +329,16 @@ paths:
         "503": *unavailable
     patch:
       operationId: patchMembership
+      description: >-
+        An organization-defined custom role that holds memberships.update
+        together with the memberships.read echo co-grant this route requires
+        may change only the recorded status of an existing membership: a plan
+        or date correction is refused with 403 FORBIDDEN, uniformly, and never
+        reveals whether the agreement carries billing coverage, because such a
+        role cannot observe app.membership_periods. That narrowing is pending
+        GYM-93, which owns the custom-role branch on the periods. The full
+        dependency matrix per operation is documented in
+        docs/architecture/gym-92-membership-permissions.md.
       requestBody:
         required: true
         content:
