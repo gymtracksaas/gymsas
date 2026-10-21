@@ -5,6 +5,7 @@ import { RolesFailure, RolesShell } from "../_components/role-state";
 import {
   permissionAvailability,
   permissionAvailabilityLabel,
+  permissionRequirementLabel,
   roleListHref,
   staffRoleResponseValidator,
   validUuid,
@@ -65,6 +66,9 @@ export default async function RoleDetailPage({
               const availability = permission
                 ? permissionAvailability(permission)
                 : null;
+              const requirement = permission
+                ? permissionRequirementLabel(permission)
+                : null;
               return (
                 <li
                   className="rounded-xl border border-slate-800 bg-slate-950 p-4"
@@ -77,6 +81,14 @@ export default async function RoleDetailPage({
                       ? permissionAvailabilityLabel(availability)
                       : "This key is not part of the current permission catalogue."}
                   </p>
+                  {requirement ? (
+                    <p className="mt-1 text-sm text-slate-300">{requirement}</p>
+                  ) : null}
+                  {permission?.limitation ? (
+                    <p className="mt-1 text-sm text-slate-300">
+                      {permission.limitation}
+                    </p>
+                  ) : null}
                 </li>
               );
             })}

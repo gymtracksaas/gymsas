@@ -97,6 +97,19 @@ describe('staff role directory HTTP contract (GYM-82)', () => {
           grantable: true,
           implemented: true,
           activated: false,
+          requires: [],
+          limitation: null,
+        },
+        {
+          key: 'members.create',
+          label: 'Add members',
+          group: 'Members',
+          boundary: 'site',
+          grantable: true,
+          implemented: true,
+          activated: false,
+          requires: ['members.read'],
+          limitation: null,
         },
       ],
     }));
@@ -161,6 +174,14 @@ describe('staff role directory HTTP contract (GYM-82)', () => {
       grantable: true,
       implemented: true,
       activated: false,
+      requires: [],
+      limitation: null,
+    });
+    // What an operation needs is published with the catalogue.
+    expect(response.body.items[1]).toMatchObject({
+      key: 'members.create',
+      requires: ['members.read'],
+      limitation: null,
     });
     expect(permissionCatalogMetadata).toHaveBeenCalledTimes(1);
     // The parameter route must not swallow the static one.

@@ -8,9 +8,11 @@ import {
   permissionAvailability,
   permissionAvailabilityLabel,
   permissionGroupsOf,
+  permissionRequirementLabel,
   roleCreateHref,
   roleDetailHref,
   roleFailureMessage,
+  roleForbiddenMessage,
   roleListHref,
   staffRolePageResponseValidator,
   staffRoleResponseValidator,
@@ -38,6 +40,8 @@ const permission = (overrides) => ({
   grantable: true,
   implemented: true,
   activated: false,
+  requires: [],
+  limitation: null,
   ...overrides,
 });
 
@@ -108,9 +112,56 @@ test("permission catalogue validation rejects a malformed entry", () => {
     { ...catalogue, items: [permission({ boundary: "gym" })] },
     { ...catalogue, items: [permission({ label: "  " })] },
     { ...catalogue, items: [permission({ group: "" })] },
+    { ...catalogue, items: [permission({ requires: "members.read" })] },
+    { ...catalogue, items: [permission({ requires: [7] })] },
+    { ...catalogue, items: [permission({ limitation: 7 })] },
   ]) {
     assert.throws(() => validateStaffRolePermissionCatalog(invalid));
   }
+});
+
+test("the catalogue carries what each operation needs and what it may not do", () => {
+  const catalogue = {
+    catalogVersion: 1,
+    items: [
+      permission({ key: "members.read" }),
+      permission({ key: "members.create", requires: ["members.read"] }),
+      permission({
+        key: "memberships.create",
+        requires: ["memberships.read", "members.read", "plans.read"],
+      }),
+      permission({
+        key: "memberships.update",
+        requires: ["memberships.read"],
+        limitation: "Only the recorded status can be changed.",
+      }),
+    ],
+  };
+  const validated = validateStaffRolePermissionCatalog(catalogue);
+  assert.deepEqual(validated, catalogue);
+
+  // The prerequisites are information: they are shown, they never select a
+  // grant, and they never make a definition invalid.
+  const byKey = new Map(validated.items.map((item) => [item.key, item]));
+  assert.equal(permissionRequirementLabel(byKey.get("members.read")), null);
+  assert.equal(
+    permissionRequirementLabel(byKey.get("members.create")),
+    "Also needs: members.read",
+  );
+  assert.equal(
+    permissionRequirementLabel(byKey.get("memberships.create")),
+    "Also needs: memberships.read, members.read, plans.read",
+  );
+  assert.equal(
+    permissionRequirementLabel(byKey.get("memberships.update")),
+    "Also needs: memberships.read",
+  );
+  // The browser keeps no registry of its own: the requirement arrives with the
+  // catalogue, and the limit arrives with it too.
+  assert.equal(
+    byKey.get("memberships.update").limitation,
+    "Only the recorded status can be changed.",
+  );
 });
 
 test("unimplemented, implemented-but-disabled and active permissions are three distinct states", () => {
@@ -173,6 +224,37 @@ test("role failure copy stays truthful and distinct", () => {
   assert.match(roleFailureMessage("conflict"), /already exists/i);
   assert.match(roleFailureMessage("organization-inactive"), /read-only/i);
   assert.match(roleFailureMessage("unavailable"), /temporarily unavailable/i);
+  // An unresolved write is not reported as a failed one: a reload does not
+  // prove the write failed, so the Owner is sent to the role directory.
+  assert.match(roleFailureMessage("uncertain-mutation"), /could not confirm/i);
+  assert.match(roleFailureMessage("uncertain-mutation"), /role directory/i);
+  assert.doesNotMatch(roleFailureMessage("uncertain-mutation"), /reload/i);
+});
+
+test("a refusal before dispatch names the Owner or the organization, not both", () => {
+  const owner = { id: ORG, name: "Gym", role: "owner", status: "active", sites: [] };
+
+  // A caller who is not the Owner has no access to role administration.
+  assert.match(roleForbiddenMessage(owner, false), /Owner/i);
+  assert.match(roleForbiddenMessage({ ...owner, role: "manager" }, false), /Owner/i);
+  assert.match(roleForbiddenMessage({ ...owner, role: "custom" }, false), /Owner/i);
+  // An Owner whose organization is not active has access, but not a writable
+  // organization: that is a different reason and it is named as one.
+  for (const status of ["suspended", "provisioning"]) {
+    const inactive = roleForbiddenMessage({ ...owner, status }, false);
+    assert.match(inactive, /read-only/i);
+    assert.doesNotMatch(inactive, /Only the gym Owner/);
+  }
+  // A refusal the context cannot explain keeps the generic wording.
+  assert.match(roleForbiddenMessage(undefined, false), /Owner/i);
+
+  // A refusal the API sent after the request left the browser is not
+  // explained by the context: the access changed, and the web says so instead
+  // of blaming a reason it cannot prove.
+  const changed = roleForbiddenMessage(owner, true);
+  assert.match(changed, /access to role management changed/i);
+  assert.doesNotMatch(changed, /Only the gym Owner/);
+  assert.doesNotMatch(changed, /read-only/i);
 });
 
 test("the role form starts from an empty state", () => {

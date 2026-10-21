@@ -498,6 +498,50 @@ describe('Owner role management through real restricted-role PostgreSQL (GYM-82)
     }
   });
 
+  it('reports what each operation needs and what it may not do', async () => {
+    const catalogue = await api().get('/staff-roles/permissions').expect(200);
+    const byKey = new Map<string, Record<string, unknown>>(
+      catalogue.body.items.map((item: Record<string, unknown>) => [
+        item.key as string,
+        item,
+      ]),
+    );
+
+    // The member writes read the affected row back, so they need the read.
+    expect(byKey.get('members.create')).toMatchObject({
+      requires: ['members.read'],
+      limitation: null,
+    });
+    expect(byKey.get('members.update')).toMatchObject({
+      requires: ['members.read'],
+      limitation: null,
+    });
+    // The membership creation reads the Member and the Plan it names.
+    expect(byKey.get('memberships.create')).toMatchObject({
+      requires: ['memberships.read', 'members.read', 'plans.read'],
+      limitation: null,
+    });
+    // The membership update is limited to the recorded status for a custom
+    // role, and it needs the read it echoes back.
+    const update = byKey.get('memberships.update');
+    expect(update).toMatchObject({ requires: ['memberships.read'] });
+    expect(update?.limitation).toMatch(/status/i);
+    expect(update?.limitation).toMatch(/plan or a date correction is refused/i);
+
+    // Every action publishes a requirement, and only real catalogue keys are
+    // named as prerequisites.
+    for (const [key, item] of byKey) {
+      expect(Array.isArray(item.requires)).toBe(true);
+      expect(item.requires).not.toContain(key);
+      for (const required of item.requires as string[]) {
+        expect(byKey.has(required)).toBe(true);
+      }
+      expect(
+        item.limitation === null || typeof item.limitation === 'string',
+      ).toBe(true);
+    }
+  });
+
   it('rolls the role, the grants and the audit event back when a grant write fails', async () => {
     const before = await roleRows(atlas);
     const auditsBefore =

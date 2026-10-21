@@ -1,5 +1,8 @@
 import type { Page } from '../customer-domain/contracts/resources.js';
-import type { PermissionBoundary } from '../authorization/permission-catalog.js';
+import type {
+  PermissionBoundary,
+  PermissionKey,
+} from '../authorization/permission-catalog.js';
 
 /**
  * Public shapes for the Owner role directory (GYM-82).
@@ -64,6 +67,20 @@ export type StaffRolePage = Page<StaffRoleDefinition>;
  * - `implemented` — an implemented route binds this action today
  *   (`authorization/implemented-actions.ts`).
  * - `activated` — this deployment activates the action for custom roles.
+ * - `requires` — the other catalogue keys the operation needs at request time
+ *   (`permission-metadata.ts`): `members.create` and `members.update` need
+ *   `members.read`; `memberships.create` needs `memberships.read`,
+ *   `members.read` and `plans.read`; `memberships.update` needs
+ *   `memberships.read`.
+ * - `limitation` — a truthful limit of the operation, or `null` when it has
+ *   none. `memberships.update` carries the one that exists today: a custom
+ *   role may change the recorded status only, and a plan or date correction
+ *   is refused.
+ *
+ * `requires` and `limitation` are information for the editor. They never
+ * select a grant for the Owner and never make a definition invalid: a role
+ * that stores a write without its read is accepted, and the operation refuses
+ * it.
  *
  * `activated` is only ever true for an implemented action, and it describes
  * that single action: one activated action never implies that the other stored
@@ -85,6 +102,10 @@ export type StaffRolePermission = {
   grantable: boolean;
   implemented: boolean;
   activated: boolean;
+  /** The other catalogue keys the operation needs at request time. */
+  requires: PermissionKey[];
+  /** A truthful limit of the operation, or null when it has none. */
+  limitation: string | null;
 };
 
 export type StaffRolePermissionCatalog = {

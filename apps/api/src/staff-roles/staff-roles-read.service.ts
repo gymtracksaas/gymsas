@@ -27,6 +27,7 @@ import {
   permissionGroupLabel,
   permissionMetadataFor,
   permissionMetadataKeys,
+  permissionRequirementFor,
 } from './permission-metadata.js';
 import type { StaffRoleQuery } from './staff-roles.validation.js';
 
@@ -145,6 +146,11 @@ export class StaffRolesReadService {
    * custom roles. A key that is implemented but not activated is a distinct,
    * honest state: the role may store it, and it still grants nothing until
    * the action is activated.
+   *
+   * `requires` and `limitation` describe what the operation needs and what it
+   * may not do, so the editor can tell the Owner that a grant is incomplete
+   * before the role is stored rather than after a request is refused. They
+   * never widen a grant and never make a definition invalid.
    */
   async permissionCatalogMetadata(
     user: AuthenticatedUser,
@@ -159,6 +165,7 @@ export class StaffRolesReadService {
           (key) => {
             const definition = permissionCatalog[key];
             const presentation = permissionMetadataFor(key);
+            const requirement = permissionRequirementFor(key);
             const implemented = isImplementedAction(key);
             return {
               key,
@@ -171,6 +178,8 @@ export class StaffRolesReadService {
               // for an action no route binds must not be presented as
               // available.
               activated: implemented && this.rbacRollout.isActionEnabled(key),
+              requires: [...requirement.requires],
+              limitation: requirement.limitation,
             };
           },
         );

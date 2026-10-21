@@ -41,6 +41,16 @@ export interface StaffRolePermission {
   implemented: boolean;
   /** This deployment activates the action for custom roles. */
   activated: boolean;
+  /**
+   * The other catalogue keys the operation needs at request time. The server
+   * publishes them with the catalogue, so the browser keeps no second
+   * registry of them.
+   */
+  requires: string[];
+  /**
+   * A truthful limit of the operation, or null when it has none.
+   */
+  limitation: string | null;
 }
 
 export interface StaffRolePermissionCatalog {
@@ -57,6 +67,19 @@ export interface StaffRolePermissionCatalog {
  */
 export interface RoleFormState {
   message: string | null;
+  /**
+   * The outcome of the last submission is unresolved: the request may or may
+   * not have reached the API. The form blocks another submission until the
+   * Owner has checked the role directory and starts again deliberately.
+   */
+  outcomeUnknown?: boolean;
+  /**
+   * The values the last submission carried. They are preserved so an
+   * unresolved outcome shows exactly what was attempted, and so a recoverable
+   * failure never costs the Owner the name or the selection they typed.
+   */
+  name?: string;
+  permissions?: string[];
 }
 
 export type RoleFormAction = (
@@ -163,7 +186,10 @@ export const validateStaffRolePermissionCatalog: ResponseValidator<StaffRolePerm
       (item.boundary !== "site" && item.boundary !== "organization") ||
       typeof item.grantable !== "boolean" ||
       typeof item.implemented !== "boolean" ||
-      typeof item.activated !== "boolean"
+      typeof item.activated !== "boolean" ||
+      !Array.isArray(item.requires) ||
+      !item.requires.every((key) => text(key) && key.trim().length > 0) ||
+      (item.limitation !== null && !text(item.limitation))
     ) {
       throw new Error("Invalid permission catalogue");
     }
@@ -175,6 +201,8 @@ export const validateStaffRolePermissionCatalog: ResponseValidator<StaffRolePerm
       grantable: item.grantable,
       implemented: item.implemented,
       activated: item.activated,
+      requires: [...(item.requires as string[])],
+      limitation: item.limitation as string | null,
     });
   }
   return { catalogVersion: record.catalogVersion, items };
@@ -263,6 +291,22 @@ export function permissionAvailabilityLabel(
   }
 }
 
+/**
+ * What an action needs before it can be exercised.
+ *
+ * The prerequisites arrive with the catalogue, so the browser keeps no second
+ * registry of them. They are information: they are shown next to the
+ * checkbox, they never select a grant for the Owner, and they never make a
+ * definition invalid — a role that stores a write without its read is stored
+ * and the operation refuses it.
+ */
+export function permissionRequirementLabel(
+  permission: StaffRolePermission,
+): string | null {
+  if (permission.requires.length === 0) return null;
+  return `Also needs: ${permission.requires.join(", ")}`;
+}
+
 /** Group the catalogue for rendering, preserving the server's group order. */
 export function permissionGroupsOf(
   catalog: StaffRolePermissionCatalog,
@@ -288,12 +332,44 @@ export function validUuid(value: string | undefined): value is string {
   return value !== undefined && UUID.test(value);
 }
 
+/**
+ * Why the create was refused.
+ *
+ * A refusal the web decided BEFORE dispatching is explained by the verified
+ * context it holds, and the two reasons it can hold are different: a caller
+ * who is not the gym Owner has no access to role administration at all, and
+ * an Owner whose organization is not active has access but not a writable
+ * organization.
+ *
+ * A refusal the API sent AFTER the request left the browser is NOT explained
+ * by that context: the Owner membership may have been revoked between the
+ * context being resolved and the request arriving, and the context cannot
+ * show it. The web then says the access changed instead of naming a reason it
+ * cannot prove.
+ */
+export function roleForbiddenMessage(
+  organization: MeContextOrganization | undefined,
+  dispatched: boolean,
+): string {
+  if (dispatched) {
+    return "Your access to role management changed since this page was loaded. Reload the page and try again.";
+  }
+  if (
+    organization !== undefined &&
+    organization.role === "owner" &&
+    organization.status !== "active"
+  ) {
+    return "This organization is read-only while it is inactive, so roles cannot change.";
+  }
+  return "Only the gym Owner can manage roles.";
+}
+
 export function roleFailureMessage(failure: CustomerFailure): string {
   switch (failure) {
     case "unauthenticated":
       return "Your session has ended. Sign in again.";
     case "forbidden":
-      return "Only the gym Owner can manage roles.";
+      return roleForbiddenMessage(undefined, false);
     case "validation":
       return "Check the role name and permissions and try again.";
     case "not-found":
@@ -303,7 +379,9 @@ export function roleFailureMessage(failure: CustomerFailure): string {
     case "conflict":
       return "A role with this name already exists in this gym.";
     case "uncertain-mutation":
-      return "We could not confirm whether the role was saved. Reload before trying again.";
+      // The write may or may not have reached the API. A reload does not
+      // prove it failed, so the Owner is sent to the role directory instead.
+      return "We could not confirm whether the role was saved. Check the role directory before starting again: the role may already exist.";
     case "contract-error":
       return "The service returned an unexpected role response.";
     case "unavailable":

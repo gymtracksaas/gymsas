@@ -3,15 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
-import { requestCustomerApi } from "@/lib/api/customer-api";
-import {
-  EMPTY_ROLE_FORM_STATE,
-  roleDetailHref,
-  roleFailureMessage,
-  staffRoleResponseValidator,
-  type RoleFormState,
-  type StaffRoleDefinition,
-} from "./contracts";
+import { createCustomerApiRequester } from "@/lib/api/customer-api";
+import { roleDetailHref, type RoleFormState } from "./contracts";
+import { submitRole } from "./mutations";
 
 const value = (data: FormData, key: string): string => {
   const entry = data.get(key);
@@ -30,38 +24,36 @@ const value = (data: FormData, key: string): string => {
  * A permission key the form rendered but the API no longer accepts (a domain
  * binding that has not landed, or one that was withdrawn) fails with the
  * ordinary validation message instead of being silently dropped.
+ *
+ * The submission itself lives in `mutations.ts`, so the outcomes it decides
+ * — an unresolved write that must not be repeated, a refused write that
+ * names its reason — are ordinary values that can be exercised without a
+ * browser.
  */
 export async function createRoleAction(
-  _state: RoleFormState,
+  state: RoleFormState,
   data: FormData,
 ): Promise<RoleFormState> {
-  const organizationId = value(data, "organizationId");
-  const name = value(data, "name");
-  const permissions = data
-    .getAll("permissions")
-    .filter((entry): entry is string => typeof entry === "string");
-  if (!organizationId) {
-    return { ...EMPTY_ROLE_FORM_STATE, message: "Choose an organization before saving a role." };
+  const outcome = await submitRole(
+    createCustomerApiRequester(),
+    {
+      organizationId: value(data, "organizationId"),
+      name: value(data, "name"),
+      permissions: data
+        .getAll("permissions")
+        .filter((entry): entry is string => typeof entry === "string"),
+    },
+    state,
+  );
+  if (outcome.ok) {
+    revalidatePath("/dashboard");
+    revalidatePath("/dashboard/roles");
+    redirect(roleDetailHref(outcome.role.id, outcome.organizationId));
   }
-  if (!name) {
-    return { ...EMPTY_ROLE_FORM_STATE, message: "Enter a name for the role." };
-  }
-
-  const result = await requestCustomerApi<StaffRoleDefinition>({
-    path: "/staff-roles",
-    organizationId,
-    method: "POST",
-    body: { name, permissions },
-    validateResponse: staffRoleResponseValidator(organizationId),
-    // Fresh-context pre-check only. The API re-resolves the live Owner
-    // membership on dispatch, so an Owner membership that was revoked after
-    // this page loaded still fails truthfully on submit.
-    authorizeOrganization: (organization) =>
-      organization.role === "owner" && organization.status === "active",
-  });
-  if (!result.ok) return { ...EMPTY_ROLE_FORM_STATE, message: roleFailureMessage(result.failure) };
-
-  revalidatePath("/dashboard");
-  revalidatePath("/dashboard/roles");
-  redirect(roleDetailHref(result.data.id, result.organizationId));
+  return {
+    message: outcome.message,
+    ...(outcome.outcomeUnknown === true ? { outcomeUnknown: true } : {}),
+    ...(outcome.name !== undefined ? { name: outcome.name } : {}),
+    ...(outcome.permissions !== undefined ? { permissions: outcome.permissions } : {}),
+  };
 }
