@@ -12,7 +12,7 @@ proposed as done here.
 |---|---|
 | Issue | GYM-87 (parent GYM-71); blocked by GYM-76, GYM-78, GYM-79, GYM-80 |
 | Repository | `trackgym101/gymsas` |
-| Baseline reviewed | `develop` @ `5904c7cb198754cda93fd2efbc9ef7f4a217e524` (MR !94 merged GYM-77/90/91) |
+| Baseline reviewed | `develop` @ `e5489f9094ee2ec31407489c7e10398db97ea1ef` (after GYM-77/90/91, then GYM-92, GYM-82, GYM-93 and the GYM-78 preparation document merged). The preparation revision was written at `5904c7cb198754cda93fd2efbc9ef7f4a217e524`; §17 records the refresh |
 | Branch | `docs/87-signup_invitation_cutover_plan` |
 | Worktree | `/home/ubuntu/gymsas-gym87` (created from freshly fetched `origin/develop`) |
 | Scoped commit | The documentation commits on `docs/87-signup_invitation_cutover_plan` — one file, `docs/implementation/gym-87-signup_invitation_cutover_plan.md`, revised in successive independent-review rounds. The reviewed SHAs are `a86aa5d` (round 1) and `55eec60` (round 2); **the exact final SHA and the commit count are recorded in the handoff**, not here, because naming them in the file they are in would make them stale |
@@ -66,10 +66,10 @@ decision (GYM-72 D9/D11, GYM-73, GYM-78). Every `RETIRE` is **gated** — see
 **What "complete" means here, and what it does not.** This section maps
 **every path that participates in acquisition, identity, invitation,
 provisioning, lifecycle and access decisions** — the surface GYM-87 can
-change. The app has **35 web routes** (30 pages + 5 route handlers) and
-**44 API route handlers**; §2.1 maps 18 web routes, 15 acquisition *links*
+change. The app has **38 web routes** (33 pages + 5 route handlers) and
+**48 API route handlers**; §2.1 maps 18 web routes, 15 acquisition *links*
 and 1 disabled control (W33), and §2.2 maps 27 API routes. The remaining
-**17 web routes** and **17 API routes** are named and bounded in the scope
+**20 web routes** and **21 API routes** are named and bounded in the scope
 notes below, so no route is left silently unreviewed. The W-rows are
 **paths**, a mix of routes, links and one control; the disposition matrix
 counts paths, not routes.
@@ -100,14 +100,16 @@ counts paths, not routes.
 >   (`apps/web/src/lib/api/admin.ts:946-991`) and the workspace loader calls
 >   A8, A10, A14 and A1 (`apps/web/src/lib/api/admin.ts:993-1002`).
 > - **14 authenticated business routes** — the `dashboard/members` (4),
->   `dashboard/memberships` (4), `dashboard/plans` (4) and `dashboard/staff`
->   (2) screens. These are behind `getMeContext()`; they confer no
+>   `dashboard/memberships` (4), `dashboard/plans` (4), `dashboard/staff`
+>   (2) and `dashboard/roles` (3) screens. These are behind
+>   `getMeContext()`; they confer no
 >   acquisition entitlement. `dashboard/staff` is the web surface of **A25**
 >   (staff deactivation), whose policy this plan re-cites in §5.2 M7 and
 >   §7.6 — so that pair is covered transitively, not left unreviewed.
 >
-> 2 + 1 + 14 = 17 out of scope, plus the 18 mapped above = the app's 35
-> web routes.
+> 2 + 1 + 17 = 20 out of scope, plus the 18 mapped above = the app's 38
+> web routes. The `dashboard/roles` pages are GYM-82's role administration for
+> existing staff: `getMeContext()`-guarded, no acquisition entitlement.
 
 | # | Actor | Route / method | Caller → service | Identity check | Transaction / RLS / grant | Side effect | Disposition | Source |
 |---|---|---|---|---|---|---|---|---|
@@ -163,16 +165,19 @@ confirmed-absent route)
 
 > **Scope of this table.** It covers the routes that participate in
 > acquisition, identity, invitation, provisioning, lifecycle and access
-> decisions — the surface GYM-87 can change. The remaining **17
+> decisions — the surface GYM-87 can change. The remaining **21
 > customer-domain routes** (`members` ×4, `memberships` ×4,
-> `membership-plans` ×4, `membership-periods` ×3, `payments` ×2) are **out of
-> scope**: they are read/write business operations behind an existing
+> `membership-plans` ×4, `membership-periods` ×3, `payments` ×2,
+> `staff-roles` ×4) are **out of scope**: they are read/write business operations behind an existing
 > live-membership scope, they confer no acquisition entitlement, and they are
 > guarded by `@CustomerDomainHttp()` → `UseGuards(SupabaseJwtGuard)`
 > (`apps/api/src/customer-domain/contracts/customer-http.decorator.ts:12-18`)
 > plus the `x-organization-id` tenant header. They are named here so that no
 > route is left unreviewed, not because a cutover touches them. 27 mapped +
-> 17 out of scope = the app's 44 route handlers.
+> 21 out of scope = the app's 48 route handlers. GYM-82 added the four
+> `staff-roles` handlers — `GET /`, `GET /permissions`, `GET /:roleId`,
+> `POST /` (`apps/api/src/staff-roles/staff-roles.controller.ts:44,58,67,78`) —
+> which are `@CustomerDomainHttp()` tenant routes like the rest of this group.
 
 | # | Actor | Route / method | Caller | Guard | Service | Transaction / RLS / grant | Side effect | Disposition | Source |
 |---|---|---|---|---|---|---|---|---|---|
@@ -695,7 +700,7 @@ None of the three is delivered. Their absence is what gates every RETIRE.
 
 | Ticket | What it must deliver | What exists today | The gap GYM-87 must not paper over |
 |---|---|---|---|
-| **GYM-78** | Approval provisions exactly one gym and a protected Owner, bound to the submitted applicant email, with **no** site | `/admin/applications` list/detail/reject only; **no** approve route (A20); the Approve button is a literal `disabled` element (`apps/web/src/app/admin/applications/[applicationId]/page.tsx:102-109`) | There is no **application → operation → organization → Auth principal** linkage, no durable request→organization record, and no approved-request Owner-INSERT policy. `private.demo_requests` has no `organization_id`; `private.staff_invitations` has no application id |
+| **GYM-78** | Approval provisions exactly one gym and a protected Owner, bound to the submitted applicant email, with **no** site | `/admin/applications` list/detail/reject only; **no** approve route (A20); the Approve button is a literal `disabled` element (`apps/web/src/app/admin/applications/[applicationId]/page.tsx:102-109`) | There is no **application → operation → organization → Auth principal** linkage, no durable request→organization record, and no approved-request Owner-INSERT policy. `private.demo_requests` has no `organization_id`; `private.staff_invitations` has no application id. **The merged [GYM-78 preparation packet](gym-78-approval-provisioning-plan.md) is the upstream planning reference** for that flow: its §3 fixes the protected-Owner invariants, §4 the proposed operation/identity binding, §5 the failure and recovery matrix, §7 the Auth-adapter boundary — and its **B1–B8 are still OPEN**, so nothing there is an approved contract and none of it is implemented |
 | **GYM-79** | The approved Owner receives an emailed initial credential and must change it before normal operations | No credential issuance, no password-change state, no gate. `StartDestination` has no such member (`apps/web/src/lib/auth/start-routing.ts:35-47`); grep finds no password route/mutation anywhere in `apps/web` | The **trusted Auth-administration boundary does not exist**: the repo has **no** Auth admin credential (`apps/api/.env.example:1-11` lists no secret key), and `CurrentAuthAccountService` is read-only against `/auth/v1/user` (`apps/api/src/owner-invitations/current-auth-account.service.ts:30-36`) — it is **not** a user-creation adapter |
 | **GYM-80** | The Owner creates the first site after the first login | `AdminLifecycleService.activate` refuses `siteCount < 1` (`apps/api/src/admin-lifecycle/admin-lifecycle.service.ts:74-75`); `createSite` is Platform-Admin-only (`apps/api/src/admin-provisioning/admin-provisioning.controller.ts:17-19`); `MeService` returns no operational site choices for a provisioning Owner (`apps/api/src/me/me.service.ts:124-130`) | **A zero-site approved org cannot be activated by any actor.** The onboarding design requires the first site to be Owner-created, and the Admin path must be denied for new-flow provenance (`docs/architecture/sprint2-organization-onboarding-lifecycle.md:313-315`, `:359`) |
 | **GYM-77** (delivered) | Platform Admin reviews and rejects gym applications | `/admin/applications` list/detail/reject with a `decisionVersion` conditional and a PII-safe projection | Unchanged and preserved. Approve stays disabled |
@@ -716,14 +721,14 @@ links, add placeholder APIs, or guess their final response/state contracts.
 |---|---|---|---|
 | Whether **account signup** is enabled in the Auth project | **Provider** (Supabase project configuration) | The app never configures it; the browser calls `supabase.auth.signUp` directly with no application switch (`apps/web/src/lib/auth/signup-submit.ts:63-67`). `docs/architecture/sprint2-organization-onboarding-lifecycle.md:335-336` | A dated read of the provider's Auth signup setting **per target** (DEV and PROD) by the environment owner, plus the config-repo/hosted activation receipt. **NOT VERIFIED** |
 | Whether **email confirmation** is required | **Provider** | The app only *handles* both outcomes (`apps/web/src/lib/auth/signup-submit.ts:76-79`); acceptance enforces confirmation server-side (`apps/api/src/owner-invitations/current-auth-account.service.ts:69-70`) | A provider-side read per target. **NOT VERIFIED** |
-| **Redirect / Site URL allow-list** | **Provider** (Auth URL configuration) | `docs/database-migrations.md:12`; `docs/environments.md:9` | A dated provider read per target; the environment owner confirms. **NOT VERIFIED** |
+| **Redirect / Site URL allow-list** | **Provider** (Auth URL configuration) | `docs/database-migrations.md:14`; `docs/environments.md:9` | A dated provider read per target; the environment owner confirms. **NOT VERIFIED** |
 | **Redirect URI used by the app** | **App** | `signupEmailRedirectTo(origin)` → `<origin>/auth/callback` (`apps/web/src/lib/auth/auth-flow.ts:46-50`) | — |
 | **JWT issuer / audience / JWKS** | **App** (derived from `SUPABASE_URL`) | `apps/api/src/auth/supabase-jwt.service.ts:7-9` | — |
 | **Auth admin / secret key** (needed by GYM-78/79) | **App** (new server-only variable) + **config repository** for delivery | Does not exist yet: no secret key in `apps/api/.env.example:1-11`; specified by `docs/security/gym-73-temporary-password-onboarding.md:76-97` | The GYM-73 implementation plus the config-repo delivery of the secret. **NOT VERIFIED** |
 | **Mail provider / SMTP / sender / templates** | **Provider** + environment owner (GYM-73 **D5**, OPEN) | No mail integration exists in `apps/`; `docs/security/gym-73-temporary-password-onboarding.md:47` | The D5 decision plus a provider configuration read. **NOT VERIFIED** |
 | **Runtime DB credential** | **Config repository** (`trackgym101/-gymsas-config`, target `main`) | `apps/api/.env.example:1-3`; `docs/environments.md:3` | A dated config-repo read for the target. **NOT VERIFIED** |
 | **Data API exposed schemas** (hosted) | **Provider** (hosted project setting) | `supabase/config.toml:5-8` — local only, and it says hosted configuration "must be independently checked during coordinated activation" | A dated hosted read. **NOT VERIFIED** |
-| **Migrations / grants / RLS** | **App repo** (versioned SQL) | `supabase/migrations/manifest.json:2-20`; `docs/database-migrations.md:1-3` | A hosted apply receipt for the target — **not performed** |
+| **Migrations / grants / RLS** | **App repo** (versioned SQL) | `supabase/migrations/manifest.json:2-22`; `docs/database-migrations.md:5` | A hosted apply receipt for the target — **not performed** |
 
 **The load-bearing consequence.** An app-side `/signup` redirect **cannot**
 prove that direct Supabase Auth signup is disabled. If the policy requires
@@ -943,7 +948,7 @@ implementation — **not written or executed here**)
 
 | Label | Meaning | In this phase |
 |---|---|---|
-| **Source-only proof** | Read from the source at `5904c7c`; no execution | Every claim in §2–§9 |
+| **Source-only proof** | Read from the source at `e5489f9`; no execution | Every claim in §2–§9 |
 | **Runnable without a DB or network** | Unit / in-process HTTP with stubbed adapters | `apps/api/test/*.e2e-spec.ts`, `apps/api/src/**/*.spec.ts` — **not executed in this phase** |
 | **Planned: real PostgreSQL** | Needs a disposable PostgreSQL 17 (`/tmp/gymtrack-rls.` socket) | `apps/api/test/*.integration.test.ts` — **not executed** |
 | **Planned: browser** | Needs Playwright and a running app | `tests/e2e/*` — **not executed** |
@@ -1039,11 +1044,12 @@ names the question, the owner, and what it unblocks.
 ## 15. Evidence limits of this document
 
 - **No application, migration, provider, database or deployment change was
-  made.** The worktree contains exactly one new documentation file.
+  made.** The branch adds and edits exactly one file,
+  `docs/implementation/gym-87-signup_invitation_cutover_plan.md`.
 - **No test was executed.** Every "asserts" statement is read from test
   source. No PASS/FAIL is claimed anywhere in this document.
 - **No database was contacted.** Every SQL statement is read from the
-  migration files at `5904c7c` and was not executed.
+  migration files at `e5489f9` and was not executed.
 - **No provider was contacted.** The hosted Auth configuration — including
   whether account signup is enabled, whether email confirmation is required,
   and the redirect allow-list — is **not established by source**. See §9.
@@ -1119,4 +1125,75 @@ names the question, the owner, and what it unblocks.
 - [GYM-73 temporary-password onboarding contract](../security/gym-73-temporary-password-onboarding.md) — the D1–D14 decision register and the trusted Auth boundary
 - [Database and authorization boundary](../agents/database-security.md) — the GUC trust root
 - [SQL migration workflow](../database-migrations.md) — forward-only migrations, ownership, apply receipts
+- [GYM-78 approval provisioning decision packet](gym-78-approval-provisioning-plan.md) — the merged upstream planning reference for the approval → exactly-one-organization/protected-Owner flow that replaces `/signup` as the acquisition path. Its B1–B8 decisions are **OPEN**; it is a plan, not an approved contract
 - [Demo requests](../demo-requests.md) — the anonymous acquisition path
+
+---
+
+## 17. Refresh record (2026-10-21)
+
+The preparation revision was written against `5904c7cb198754cda93fd2efbc9ef7f4a217e524`. Since
+then GYM-92 (membership permissions), GYM-82 (staff role management), GYM-93 (financial
+permissions) and the GYM-78 preparation document merged, so the inventory and the counts
+were re-verified against `e5489f9094ee2ec31407489c7e10398db97ea1ef` and corrected where
+the app changed. **No disposition changed and no decision was taken.**
+
+### 17.1 What moved, and what was corrected
+
+| Round-6 statement | At the refreshed baseline | Correction in this revision |
+|---|---|---|
+| "The app has **35 web routes** (30 pages + 5 route handlers)" | **38 routes (33 pages + 5 handlers)**. GYM-82 added `dashboard/roles/page.tsx`, `dashboard/roles/new/page.tsx`, `dashboard/roles/[roleId]/page.tsx`. Recount: `git ls-tree -r --name-only HEAD -- apps/web/src/app \| grep -E '(page\.tsx\|route\.ts)$'` | §2 preamble, §2.1 scope note |
+| "the **17 web routes** not listed … 2 + 1 + 14 = 17" | **20 not listed** — 2 marketing + 1 Admin directory + 17 business (`members` 4, `memberships` 4, `plans` 4, `staff` 2, `roles` 3) | §2.1 scope note; the three new pages are named as GYM-82 role administration, `getMeContext()`-guarded, no acquisition entitlement |
+| "**44 API route handlers** … 27 mapped + 17 out of scope" | **48 handlers; 27 mapped + 1 confirmed-absent + 21 out of scope**. GYM-82 added `GET /staff-roles`, `GET /staff-roles/permissions`, `GET /staff-roles/:roleId`, `POST /staff-roles` (`apps/api/src/staff-roles/staff-roles.controller.ts:44,58,67,78`). Recount: decorator grep over `apps/api/src/**/*.controller.ts` | §2 preamble, §2.2 scope note |
+| "`members` ×4, `memberships` ×4, `membership-plans` ×4, `membership-periods` ×3, `payments` ×2" exhausts the customer-domain routes | plus **`staff-roles` ×4**, `@CustomerDomainHttp()` tenant routes like the rest, so they inherit the same live-membership scope and confer no acquisition entitlement | §2.2 scope note |
+| `supabase/migrations/manifest.json:2-20`; `docs/database-migrations.md:1-3` | the manifest now has three further entries (through `20261019220000`), so the range is `:2-22`; the schema-history statement moved to `docs/database-migrations.md:5` | §9 provider/settings table |
+| `docs/database-migrations.md:12` (redirect allow-list step) | moved to `:14` (the runbook gained an introduction) | §9 |
+| "SQL read from the migration files at `5904c7c`", "read from the source at `5904c7c`" | read at `e5489f9` | §12.3, §15 |
+
+Citations in web/Admin, invitation, Auth and recovery sources were **not** touched by
+those merges, so their `path:line` references resolve exactly as written; the changed-file
+set was bounded first with `git diff --name-only 5904c7c..e5489f9` and only intersections
+were re-read.
+
+### 17.2 What was re-verified after GYM-93, and what did not change
+
+GYM-93 restates five financial policies and one settlement INSERT policy on
+`app.membership_periods`, `app.payments`, `app.period_settlements` and
+`app.payment_reversals`. This document's claims about those tables are inventory rows
+(`membership-periods` ×3 and `payments` ×2 handlers, unchanged) and the bypass analysis in
+§5.2:
+
+- **`invitation_recipient_owner_insert` is still the only INSERT policy on
+  `app.staff_memberships`** (re-checked across `supabase/migrations/*.sql`), and
+  `GRANT INSERT (organization_id, auth_user_id, role)`
+  (`20261002182000_accept_owner_invitation.sql:93`) is still the only such grant. GYM-82
+  and GYM-93 add nothing to that table.
+- **M7** (`require_provisioning_owner_organization()` is `BEFORE INSERT` only) still holds;
+  `owner_staff_deactivate_update` is still the only UPDATE path and GYM-85's NULL-safe
+  predicate left the protected-Owner guard intact.
+- The legacy acceptance path, the `/invite` fragment handling, the callback and the
+  `/start` routing are untouched by those merges.
+
+### 17.3 Checks performed on the refreshed revision
+
+| Check | Method | Result |
+|---|---|---|
+| Counts | the `ls-tree`/decorator recount above, run at the refreshed baseline | 38 web routes (33 + 5), 48 API handlers, 27 mapped + 21 out of scope |
+| Citation re-verification | bounded with `git diff --name-only 5904c7c..e5489f9`, then re-read at `e5489f9` | corrections listed in §17.1; no cited *content* claim in the inventory, the disposition matrix, the failure analysis or the regression matrix was falsified |
+| Keep-apart invariants | re-read the three creation paths (§1) and the D9 packet (§6) at the refreshed baseline | unchanged |
+| Relative links | local resolver over markdown links, excluding inline code | 8 relative links, all resolve |
+| **Not run, by design** | `pnpm install`, any build, lint or test, `pnpm test:database`, any database, provider or hosted call | documentation-only change; `docs/agents/task-workflow.md:38` applies. **No test, build, database, provider or deployment result is claimed** |
+
+### 17.4 What the refresh deliberately did not do
+
+- **D9 (legacy outstanding-invitation policy) remains OPEN**, as do the upstream
+  identity/credential choices in GYM-73 and the coordination rows in GYM-72. No deferred
+  closure gained an owner here.
+- **The application linkage, the email-collision/shared-identity question, the replacement
+  invitee account journey, the provider signup decision and the GYM-78/79/80 delivery
+  dependencies all remain unresolved.** They are prerequisites, not omissions of this
+  refresh.
+- `/signup` was **not** disabled, no provider setting was changed, no invitation was
+  revoked or invalidated, no replacement onboarding was implemented, and no SQL or
+  migration was authored.
+- A merged plan does not mean the cutover shipped. GYM-87 stays open.
