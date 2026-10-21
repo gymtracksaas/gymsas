@@ -1,13 +1,14 @@
 # Public Book a Demo requests (GYM-76)
 
-Status: **implemented on branch `feat/76-book_a_demo`; draft MR !89, not merged
-and not hosted-verified.** Integrated `develop` at
-`a725a75a8198daecb2d7f82febbb71638948ceac` (GYM-81 / MR !88) via a normal merge;
-the demo migration was renamed from the colliding `20261019120000` to
-`20261019130000`, strictly after develop's RBAC migration. The SQL candidate
-below is registered but **not applied** to shared DEV (no authorized
-operator/credential/slot is available). Treat every code, SQL and test statement
-as source/local evidence unless a hosted receipt is attached later.
+Status (2026-10-21): **merged into `develop` by MR !94 at
+`5904c7cb198754cda93fd2efbc9ef7f4a217e524`; shared Supabase DEV is applied
+through `20261019180000`.** The owner executed the guarded stage-two command
+and supplied a successful `verify-state.mjs after 20261019180000` result.
+The owner confirmed this is unused DEV and accepted possible breakage of
+older previews; legacy-writer retirement was not independently established.
+Preserve both migration receipts and do not rerun either stage. Restricted-runtime
+verification at 180000 and authenticated application QA remain outstanding.
+This is database-boundary evidence, not application or hosted acceptance.
 
 The HTTP contract is [demo-requests-api.yaml](demo-requests-api.yaml). Product
 vocabulary is in [CONTEXT.md](../CONTEXT.md).
@@ -280,13 +281,13 @@ dependency remains.
   check before trimming. Round 5 reviewed the final code head and returned
   **READY with no findings**. All findings are fixed and covered by tests.
 
-## Not verified here
+## Historical delivery evidence (2026-10-20)
 
-No shared DEV SQL application, no hosted browser → API → PostgreSQL receipt,
-and no exact-head CircleCI/Vercel result were readable from this environment.
-Since the earlier GYM-76 review head (`34ad07a`) the branch merged `develop`
-`a725a75` (GYM-81 RBAC), renamed the unapplied demo migration to
-`20261019130000`, regenerated the combined catalog and added the browser
-submission deadline; all of that is code/SQL/test reviewed independently at the
-current head. Hosted acceptance and the shared DEV migration receipt remain
-outstanding; see the MR for the exact blockers.
+The shared DEV migration receipt records versions through
+`20261019170000`, including `20261019130000_demo_requests.sql`. The
+`20261019180000_admin_application_review_isolation.sql` stage is not applied:
+the owner has not confirmed legacy-writer retirement and drain. Admin
+application review therefore remains unavailable at the current boundary.
+The owner handles provider deployment and hosted acceptance; local HTTP
+results must be recorded as local acceptance. See MR !95 for the current
+checks, receipt reference and compatibility condition.

@@ -6,7 +6,7 @@ Choose checks for the changed boundary. Run the repository's actual scripts, rec
 |---|---|
 | Docs or low-impact config description | Link/command/reference review; relevant script checks if executable contracts changed |
 | Pure domain logic | Unit tests for behavior and edge cases |
-| Web session/routing | Web checks plus browser journeys for changed auth/access path |
+| Web session/routing | Web checks plus local web/API journey against shared DEV for changed auth/access path |
 | API HTTP contract | API checks and positive/negative HTTP tests; business-table access also requires isolated real PostgreSQL acceptance, even when no SQL migration changes |
 | Database/auth/RLS/migration | Isolated PostgreSQL and negative tenant/site tests; migration/catalog verification |
 | Delivery script or CI | Script tests, current-head pipeline and protected-mode evidence before claiming delivery |
@@ -46,7 +46,7 @@ When changing a script, update its owning command reference and CI callers toget
 
 Shared DEV tests must use fixtures owned by the tester, record their IDs, assert the fixture exists before a transition, and clean up only those owned rows. Include positive and foreign-tenant/site denial cases; for preservation assertions capture actual pre-change values and compare them after the operation. Never run shared reset, truncate or fixture-repurposing paths against DEV.
 
-CircleCI runs `application-validation` (`pnpm check` plus migration history) and `database-validation` (`scripts/db/test-isolated.sh`) as separate jobs. Both use the exact checkout SHA and disposable PG 17.11. Neither accesses hosted DEV/PROD. Local application startup and protected-request testing against DEV remain a separate manual acceptance step.
+CircleCI runs `application-validation` (`pnpm check` plus migration history) and `database-validation` (`scripts/db/test-isolated.sh`) as separate jobs. Both use the exact checkout SHA and disposable PG 17.11. Neither accesses shared DEV/PROD. Local application startup and protected-request testing against DEV remain a separate manual acceptance step; provider operations and hosted acceptance are owner responsibilities.
 
 CircleCI application and isolated database validation run on feature branch pushes through the untrusted `pilot-validation` workflow; develop/main pushes use a separate protected workflow. MR events and tags are excluded to avoid duplicate event validation. Native GitLab runner jobs are suppressed. Verify account push delivery and status association; MR-only trigger filtering is deferred. Require independent review of the exact final SHA manually; automatic approval enforcement is deferred. Keep “Pipelines must succeed” enabled and verify each CircleCI result’s SHA/ref/MR-pipeline association. Both workflows use separate scoped, branch/lockfile/toolchain/platform-keyed pnpm-store caches with no cross-scope fallback. Previous pilot evidence is historical and does not validate a later commit. App migrations/coordinated delivery are disabled; GitHub config DEV delivery remains separate. See [CI and shipping](git-ci-shipping.md) and [cutover status](circleci-cutover.md).
 
@@ -56,12 +56,12 @@ Reproduce with the exact branch/commit, selected environment, request ID, releva
 
 ## Manual branch testing on shared DEV
 
-- Run the branch API with approved DEV runtime env.
+- Run the branch API and web with the approved DEV runtime env files. Agents may use the approved DEV env file without repeating credential requests; load it as data and never print or commit secrets.
 - Use `gymtrack_runtime` through `DATABASE_URL`; never `MIGRATION_DATABASE_URL`.
 - Use owned synthetic fixtures; coordinate cleanup.
 - Verify `GET /health/database` readiness and the changed HTTP behavior.
 - Check roles, selected organization, site scope, revocation and lifecycle.
-- Test deployed API compatibility after pre-merge SQL application.
+- Report local HTTP/browser evidence as local acceptance. Do not test hosted endpoints or infer hosted acceptance from CI, a deployment request or local results.
 
 ## Isolated acceptance
 
@@ -69,7 +69,7 @@ Reproduce with the exact branch/commit, selected environment, request ID, releva
 - Prove both allowed and denied access under the restricted runtime role.
 - Preservation tests create independent fixtures, assert rows exist, capture concrete values, perform an actual transition and recheck values.
 - Missing local PostgreSQL tools means that capability is unavailable. It does not authorize test-isolated/reset scripts against shared DEV.
-- CI isolated proof is separate from hosted acceptance.
+- CI isolated proof and local DEV acceptance are separate from hosted acceptance, which is owner-owned.
 
 ## Evidence
 
@@ -82,11 +82,11 @@ Reproduce with the exact branch/commit, selected environment, request ID, releva
 | Empty rows | Live staff/site state, runtime role and transaction-local identity; compare direct policy tests |
 | `401` versus `403` | JWT verification/session expiry versus live authorization |
 | Stale session/logout | identity-keyed state, context selection, late requests and cache isolation |
-| Wrong environment | target registry, exact app/config SHA, credential owner and deployment alias |
+| Wrong environment | target registry, exact app/config SHA, credential owner and runtime env source |
 | Pool exhaustion | connection limits, transaction lifetime and hosting mode |
 | Migration drift | registered checksum, live history, catalog and last successful delivery step |
-| Vercel-only failure | build-time/public versus server-only variables, runtime logs and readiness |
+| Provider or hosted failure | owner investigates provider settings, runtime logs and hosted readiness |
 | Cache/hydration issue | server/client data boundary, per-user caching and browser evidence |
 | Platform-specific script failure | supported shell/Node path and CI image; avoid assuming Windows/Linux parity |
 
-Never print secrets to debug. A deployment request or green build alone is not a successful alias publication. See [CI/shipping](git-ci-shipping.md).
+Never print secrets to debug. Agents do not manage provider deployments or use hosted acceptance endpoints. See [CI/shipping](git-ci-shipping.md).
