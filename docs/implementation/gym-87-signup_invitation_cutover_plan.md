@@ -95,9 +95,10 @@ counts paths, not routes.
 >   /v1/admin/organizations/:organizationId`), **A10** (`GET
 >   /v1/admin/organizations/:organizationId/sites`), **A14** (`GET
 >   /v1/admin/organizations/:organizationId/readiness`) and **A1** (`GET
->   /v1/admin/organizations/:organizationId/owner-invitations`) — the overview
->   loader calls all of them
->   (`apps/web/src/lib/api/admin.ts:946-998`).
+>   /v1/admin/organizations/:organizationId/owner-invitations`). The overview
+>   loader calls A6, A10, A14 and A1
+>   (`apps/web/src/lib/api/admin.ts:946-991`) and the workspace loader calls
+>   A8, A10, A14 and A1 (`apps/web/src/lib/api/admin.ts:993-1002`).
 > - **14 authenticated business routes** — the `dashboard/members` (4),
 >   `dashboard/memberships` (4), `dashboard/plans` (4) and `dashboard/staff`
 >   (2) screens. These are behind `getMeContext()`; they confer no
@@ -281,7 +282,7 @@ are routes and one (A20) is absent.
 |---|---|---|
 | W17 `GET /signup` | GYM-78/79/80 delivered **and** the replacement account journey exists (GYM-73 D5/D6/D13 decided) | GYM-78/79/80 are not delivered. Removing the only account-creation path today would strand a real invitee who has a link but no account, while the Admin Approve button is still disabled (`apps/web/src/app/admin/applications/[applicationId]/page.tsx:102-109`) — the acquisition funnel would end in a queue with no command |
 | W15 the invite-side "Create account" link | **D9 decided** **and** the chosen option's account journey identified | W15 is **OPEN**, not RETIRE. Under D9 option A (grandfather) a legacy invitee still needs to create the account that lets them accept, so the link must survive until the decided journey replaces it. This is why the cutover splits it into its own phase (§10 Phase 4b) |
-| A4/A5 `POST /v1/staff-invitations/{resolve,accept}` | Under D9 **B/C**: D9 decided, the chosen legacy handling implemented, a GYM-78 approved-request Owner-INSERT path exists, **and** the `invitation_recipient_owner_insert` policy is replaced or revoked in the same forward migration. Under D9 **A/D** the route is **not** retired — it stays mounted for the grandfathered rows (A) or until the TTL drains (D) | A5 is the only API path that can create an Owner (§4.2). Closing the route while the policy stays leaves a direct-SQL Owner mint open; closing the policy first would strand outstanding legacy invitees. The policy replacement is therefore in **Phase 7**, not Phase 2a (§10), and it runs **only under D9 B/C** |
+| A4/A5 `POST /v1/staff-invitations/{resolve,accept}` | Under D9 **B/C**: D9 decided, the chosen legacy handling implemented, a GYM-78 approved-request Owner-INSERT path exists, **and** the `invitation_recipient_owner_insert` policy is replaced or revoked in the same forward migration. Under D9 **D**: the same closure runs **after** the 72 h TTL has drained and no pending legacy row remains (§13 P13). Under D9 **A** the route is **not** retired — it stays mounted for the grandfathered rows | A5 is the only API path that can create an Owner (§4.2). Closing the route while the policy stays leaves a direct-SQL Owner mint open; closing the policy first would strand outstanding legacy invitees. The policy replacement is therefore in **Phase 7**, not Phase 2a (§10), and it runs under **B/C, or under D once the TTL has drained** — never under A |
 | A2 legacy issuance / A11 Admin site creation | **D9 decided** and the decided option implemented | Both are the unapproved-acquisition surface (§7.3). Under D9 option A the Admin site path is what makes a grandfathered tenant operational (§6.2 option A), so A11 must be closed before option A is safe |
 
 ---
@@ -380,7 +381,7 @@ destructive migration, a table drop or an Auth-table operation.
 |---|---|---|
 | **(i)** | **Not viable as a grant narrowing.** Excluding `token_hash` from a column-scoped `GRANT SELECT` (`supabase/migrations/20261002181000_owner_invitation_runtime_access.sql:63`) **breaks** the flows that need it: PostgreSQL requires `SELECT` on a column referenced in a `WHERE` clause, and `resolve`/`accept` filter on the digest (`apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts:108`, `:145`); `accept` and `revoke` additionally do **full-row** selects (`apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts:153-157`; `apps/api/src/owner-invitations/owner-invitations.service.ts:223-227`), which a column-scoped grant would also fail. The only workable form is to move the invitation lookups into a `SECURITY DEFINER` function owned by a role outside `gymtrack_runtime` — a larger change than a grant edit | **Net effect on M4 is small**, and the cost is a privileged function. Option (ii) is the better trade for the same goal; option (i) is recorded as *considered and set aside*, not as a cheap win |
 | **(ii)** | Add an invoker trigger on `app.staff_memberships` (alongside `require_provisioning_owner_organization`, `supabase/migrations/20261002182000_accept_owner_invitation.sql:103-131`) that verifies the GUC email against `auth.users.email` for the `auth_user_id` being inserted. This **builds on** the existing FK `staff_memberships_auth_user_id_fkey` (`supabase/migrations/20260930120000_auth_access_foundation.sql:86-91`), which already proves the identity exists — the trigger binds the *email*, not only the id | Closes M2/M3 at the DB layer; requires a new forward grant on `auth.users` |
-| **(iii)** | Replace `invitation_recipient_owner_insert` (`supabase/migrations/20261002182000_accept_owner_invitation.sql:43-61`) with an approved-request Owner-INSERT policy — **conditional on the legacy path being closed** (§4.1, §10 **Phase 7**), and Phase 7 runs **only under D9 option B/C** (§10 branch table) | Required by §4.2 under B/C; also the seam that makes the provenance rule real. Must not be applied before D9 is decided and the legacy handling is live, or outstanding legacy invitees are stranded. Phase 7 drops the invitation policies and revokes the `GRANT INSERT` in the **same** migration |
+| **(iii)** | Replace `invitation_recipient_owner_insert` (`supabase/migrations/20261002182000_accept_owner_invitation.sql:43-61`) with an approved-request Owner-INSERT policy — **conditional on the legacy path being closed** (§4.1, §10 **Phase 7**), and Phase 7 runs under **D9 option B/C, or under D after the 72 h TTL has drained and no pending legacy row remains** (§10 branch table, §13 P13). It does **not** run under D9 option A | Required by §4.2 under B/C, and by the deferred D closure under D (P13); also the seam that makes the provenance rule real. Must not be applied before D9 is decided and the legacy handling is live, or outstanding legacy invitees are stranded. Phase 7 drops the invitation policies and revokes the `GRANT INSERT` in the **same** migration |
 
 ### 5.4 Explicitly forbidden
 
@@ -980,6 +981,10 @@ names the question, the owner, and what it unblocks.
    *Owner:* product owner + security/environment reviewers
    (`docs/architecture/sprint2-organization-onboarding-lifecycle.md:416`).
    *Unblocks:* A2, A4, A5, A11, W15, W19, W32, and the §7.2 expiry-index trap.
+   **If option D is chosen**, the decision must also **name the owner of the
+   deferred database closure** and the monitoring that detects the 72 h TTL
+   drain (§13 P13) — without it, option D's "deferred, not permanent" premise
+   (§6.2 option D) silently becomes a permanent open mint.
 2. **The application-linkage policy.** L1 (link forward only), L2 (link
    optional) or L3 (an acceptance path that requires an *approved* linkage)?
    *Owner:* product owner + security, jointly with D9. *Unblocks:* the
@@ -1091,6 +1096,14 @@ names the question, the owner, and what it unblocks.
   branch and the residual direct-SQL exposure that option A leaves open,
   Phase 4c names the deleted module's own test, and the remaining citation
   and wording corrections were made.
+- **A fifth and a sixth round found the branch was stated inconsistently
+  between sections** — §3.2 and §5.3 said the closure runs "only under B/C"
+  while §10, §4.2, §6.2 and P13 admitted the deferred D run, and §6.2 still
+  described options A and D as costing no API and no SQL. All are corrected
+  here: the closure is stated as running under B/C **or** under D once the
+  TTL has drained and never under A, in every section that mentions it; and
+  each option now states its actual seams, so the product owner is told what
+  it costs.
 - **What the reviews do not establish.** A review is a read of the source by
   another agent; it is **not** proof that the plan is correct, not proof of
   SQL safety, and not evidence of delivery. The reviewer verdict and the
