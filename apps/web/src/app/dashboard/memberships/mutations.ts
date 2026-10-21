@@ -124,9 +124,14 @@ export async function updateMembership(
     return { ok: false, message: membershipForbiddenMessage(current.organization, "update") };
   }
 
-  // The PATCH is authorized by the FRESH context, not by the one the
-  // pre-read used: a permission revoked between the two has to be caught
-  // here, and the refusal has to be described by what the role holds now.
+  // The requester holds ONE verified context snapshot for the page load, so
+  // the pre-read and the write see the SAME context. A permission revoked on
+  // the server AFTER that snapshot is therefore not visible here: the write is
+  // still dispatched, the server refuses it, and the refusal cannot be
+  // attributed from the snapshot. The context is captured here so that a
+  // refusal the snapshot DOES explain - the role no longer holds the grant,
+  // the organization is read-only, the site is not assigned - is named with
+  // the reason, instead of every refusal being described the same way.
   let effective: MeContextOrganization | undefined;
   const result = await request<Membership>({
     path: `/memberships/${input.membershipId}`,
@@ -142,9 +147,9 @@ export async function updateMembership(
   if (!result.ok) {
     return {
       ok: false,
-      // A permission denial is described by the fresh context. Any other
-      // failure keeps its own wording, so an outage stays an outage and is
-      // never presented as a permission problem.
+      // A permission denial is described by the context the requester holds.
+      // Any other failure keeps its own wording, so an outage stays an outage
+      // and is never presented as a permission problem.
       message: result.failure === "forbidden"
         ? membershipUpdateForbiddenMessage(effective, current.data.siteId)
         : membershipFailureMessage(result.failure),

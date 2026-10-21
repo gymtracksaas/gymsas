@@ -520,18 +520,18 @@ export function membershipWriteRefusalMessage(
 /**
  * The wording for a write the API refused, when the caller cannot know why.
  *
- * The API is the authority, so a refusal it sends after the web had already
- * decided the request was allowed is described by the FRESH context the web
- * holds for that request - never by the context an earlier read used. A
- * permission revoked between the two would otherwise be explained by what the
- * role used to hold.
+ * The API is the authority. The requester holds ONE verified context snapshot
+ * for the page load, so the read that precedes a write and the write itself
+ * see the SAME context: a permission revoked on the server after that
+ * snapshot is not visible to the web, and the write is still dispatched and
+ * refused by the server.
  *
- * When the fresh context explains the refusal - the role no longer holds the
- * grant, the organization is read-only, the site is not assigned - that reason
- * is named. When it does not, the web cannot know why the API refused, so it
- * says that the access changed instead of naming a reason it cannot prove. It
- * never claims the role can do something the server just refused, and it is
- * neither a permission denial nor an outage.
+ * When the snapshot explains the refusal - the role does not hold the grant,
+ * the organization is read-only, the site is not assigned - that reason is
+ * named. When it does not, the web cannot know why the API refused, so it says
+ * that the access changed instead of naming a reason it cannot prove. It never
+ * claims the role can do something the server just refused, and it is neither
+ * a permission denial nor an outage.
  */
 export function membershipUpdateForbiddenMessage(
   organization: MeContextOrganization | undefined,

@@ -1056,6 +1056,24 @@ describe('GYM-92 optional relation projections follow the rollout', () => {
     }[];
   };
 
+  /**
+   * The known fixture membership.
+   *
+   * The suite seeds once in beforeAll, but the tests before this one CREATE
+   * further memberships, so the list is not a single row and the first row is
+   * not this membership. The known membership is therefore found by its id,
+   * and the relation assertions are made on the row that is actually returned.
+   */
+  const fixtureMembership = (rows: {
+    id: string;
+    member: { id: string; firstName: string; lastName: string } | null;
+    plan: { id: string; name: string } | null;
+  }[]) => {
+    const found = rows.filter((row) => row.id === id(70));
+    expect(found, 'the fixture membership is returned').toHaveLength(1);
+    return found[0];
+  };
+
   it('nulls a relation whose action is not activated and keeps the Membership', async () => {
     // Stored grants for every domain, but the cross-domain reads are not
     // activated: this is the cross-domain-disabled deployment, in which the
@@ -1063,15 +1081,19 @@ describe('GYM-92 optional relation projections follow the rollout', () => {
     // Neither optional relation may be projected. Whether the Membership WRITE
     // actions are activated is irrelevant to a read.
     const onlyMemberships = await relations(membershipOnlyApp, 'full');
-    expect(onlyMemberships).toHaveLength(1);
-    expect(onlyMemberships[0]).toMatchObject({ id: id(70), member: null, plan: null });
+    expect(fixtureMembership(onlyMemberships)).toMatchObject({ member: null, plan: null });
+    // A relation that is not effective is null on EVERY returned row, not only
+    // on the fixture membership.
+    for (const row of onlyMemberships) {
+      expect(row.member).toBeNull();
+      expect(row.plan).toBeNull();
+    }
 
     // Only the Member read is activated on top: the Member is visible and
     // the Plan is still null. One unavailable relation does not withhold the
     // other, and it does not require both grants for the whole request.
     const memberOnly = await relations(membershipReadMemberApp, 'full');
-    expect(memberOnly[0]).toMatchObject({
-      id: id(70),
+    expect(fixtureMembership(memberOnly)).toMatchObject({
       member: { id: id(50), firstName: 'Atlas', lastName: 'One' },
       plan: null,
     });
@@ -1079,16 +1101,14 @@ describe('GYM-92 optional relation projections follow the rollout', () => {
     // Only the Plan read is activated on top: the Plan is visible and the
     // Member is still null.
     const planOnly = await relations(membershipReadPlanApp, 'full');
-    expect(planOnly[0]).toMatchObject({
-      id: id(70),
+    expect(fixtureMembership(planOnly)).toMatchObject({
       member: null,
       plan: { id: id(60), name: 'Atlas Monthly' },
     });
 
     // Both activated: both relations are projected.
     const both = await relations(membershipReadBothApp, 'full');
-    expect(both[0]).toMatchObject({
-      id: id(70),
+    expect(fixtureMembership(both)).toMatchObject({
       member: { id: id(50), firstName: 'Atlas', lastName: 'One' },
       plan: { id: id(60), name: 'Atlas Monthly' },
     });
@@ -1099,8 +1119,11 @@ describe('GYM-92 optional relation projections follow the rollout', () => {
     // memberships.read: the relations stay null rather than being projected
     // from a grant the role does not hold.
     const missingGrants = await relations(membershipReadBothApp, 'read');
-    expect(missingGrants).toHaveLength(1);
-    expect(missingGrants[0]).toMatchObject({ id: id(70), member: null, plan: null });
+    expect(fixtureMembership(missingGrants)).toMatchObject({ member: null, plan: null });
+    for (const row of missingGrants) {
+      expect(row.member).toBeNull();
+      expect(row.plan).toBeNull();
+    }
   });
 
   it('refuses the request when the Membership read itself is disabled', async () => {
