@@ -105,7 +105,17 @@ jobs:
           command: pnpm install --frozen-lockfile
       - run:
           name: Isolated PostgreSQL acceptance
-          command: ./scripts/db/test-isolated.sh
+          command: |
+            set -o pipefail
+            ./scripts/db/test-isolated.sh 2>&1 | tee /tmp/isolated-acceptance.log
+      # The acceptance output is stored as an artifact, ALWAYS, so a failing
+      # job is diagnosable from the artifact store. The job log itself is not
+      # retrievable with the project token, so a stored copy is the only
+      # channel a reviewer has to read a demonstrated failure.
+      - store_artifacts:
+          path: /tmp/isolated-acceptance.log
+          destination: database-validation
+          when: always
 
   # Candidate cumulative catalog generator.
   #
