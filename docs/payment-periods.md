@@ -87,7 +87,7 @@ creates no period, no idempotency receipt and no audit event.
 The period and receipt reads are site-scoped: a custom role sees the rows of
 the sites it is assigned to, and a role without any assigned site sees none.
 The full relation-by-relation dependency matrix, the RLS branch each action
-relies on and the deferred database evidence are recorded in
+relies on and the measured database evidence are recorded in
 [the GYM-93 architecture note](architecture/gym-93-financial-permissions.md).
 
 ## Calendar and legacy agreement behavior

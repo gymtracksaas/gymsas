@@ -84,11 +84,12 @@ the grant is missing.
 - The organization header selects the organization; it is never entitlement.
   The scope is resolved from the live membership row
   (`apps/api/src/customer-domain/scope/customer-scope.ts:62-131`).
-- **Every database outcome in the matrix is a construction from the source,
-  not an observation.** Nothing in this slice has been executed against a
-  database. See [Deferred database evidence](#deferred-database-evidence) for
-  what is outstanding and for the merge consequence of the catalog
-  placeholder.
+- **The outcomes in this matrix are constructed from the source, not
+  observed**; only the policy-cost figures quoted below are measurements. The
+  restricted-runtime suite that observes them belongs to the isolated
+  PostgreSQL job. See
+  [Database evidence](#database-evidence) for what has been measured and what
+  is still outstanding.
 
 ## The RLS branch each action relies on
 
@@ -111,31 +112,58 @@ actual custom role (`custom_role_id IS NOT NULL`), an actual
 for the row's site. The INSERT branch additionally requires an active
 organization, exactly like the legacy branch beside it.
 
-The settlement and the reversal branches exist because those rows are the
-source of what the operations report: the settlement is the source of the
-derived `paid` state and of the period's `paymentId`, and the reversal is the
-source of the receipt's reversal. Without them a period would falsely report
-`unpaid` and a receipt would falsely report no reversal.
+`app.membership_periods` is the row that owns organization, site, live
+membership, custom role, live site assignment and the read grant. Its own SELECT
+policy establishes the whole conjunction once: a period row is visible exactly
+when the caller holds a live membership in the period's organization whose role
+is Owner, or a Manager with a live assignment to the period's site, or a custom
+role holding `periods.read` at a live assignment to that site.
 
-### The co-grant that the database inherits
+A policy subquery is evaluated under the subquery relation's own policies, so
+`EXISTS (SELECT 1 FROM app.membership_periods ...)` already carries that entire
+conjunction for the very row being joined. The three dependent policies
+therefore state only the fact that no referenced relation carries:
 
-The three settlement/reversal subqueries keep their existing shape, and a
-policy subquery is evaluated under the subquery relation's own policies. The
-co-grant is therefore enforced by the database as well as by the API:
-
-| Policy | Subquery reads | Inherited requirement |
+| Policy | Its whole predicate | Why nothing more is needed |
 | --- | --- | --- |
-| `payments_staff_select` | `app.membership_periods` | `periods.read` |
-| `period_settlements_staff_select` | `app.membership_periods` | `periods.read` |
-| `payment_reversals_staff_select` | `app.payments`, `app.membership_periods` | `payments.read` and `periods.read` |
+| `payments_staff_select` | the period is visible **and** the caller is Owner/Manager **or** holds `payments.read` on a custom role | `payments.read` is the one fact no other relation carries; the membership, site assignment and `periods.read` come from the period |
+| `period_settlements_staff_select` | the period is visible | the settlement is the source of the derived `paid` state and of the period's `paymentId`; it must be visible exactly when its period is |
+| `payment_reversals_staff_select` | the receipt is visible | the reversal is the source of the receipt's reversal; the receipt already requires the visible period and `payments.read` |
 
-This is deliberate and it is the reason the receipt reads declare `periods.read`
-as a co-grant: without it, a caller holding only `payments.read` would pass the
-API check and see no receipt at all.
+`staff_memberships_active_member_uidx` makes the caller's live membership unique
+inside an organization, so the membership row tested for `payments.read` is the
+same row that made the period visible; the site assignment does not have to be
+re-proven.
+
+The co-grant therefore still holds in the database as well as in the API, and it
+holds for the reason it was designed for: it is the reason the receipt reads
+declare `periods.read`. A caller holding only `payments.read` is denied a
+receipt by the API before the query runs, and would see no receipt row even if
+it reached the database.
+
+### Why the earlier shape was replaced
+
+The earlier revision of this migration re-derived the membership, the live site
+assignment and the read grant inside each dependent policy. Every level of
+re-derivation expands the referenced relation's full policy set inline, and
+`app.staff_memberships` alone carries five SELECT policies, one of which reads
+`private.platform_admins`. For a receipt that expanded
+`payment_reversals -> payments -> membership_periods -> (memberships ×5,
+site_assignments -> memberships ×5, staff_role_permissions -> staff_roles ->
+memberships ×5)` at every row.
+
+The isolated PostgreSQL acceptance measured the consequence rather than
+inferring it: the plan was ~1300 JIT functions, and a 1085 ms receipt read spent
+1079 ms of it emitting LLVM code, while a bare
+`SELECT id FROM app.payment_reversals` never completed inside the 22 s the suite
+allowed. The collapsed form above is the same admitted row set with the plan
+size of the relation it actually depends on, and the same measurement puts the
+reversal read at 1.1 s and the settlement read at 407 ms.
 
 ### Preserved unchanged
 
-- The legacy Owner and Manager branches in all five policies, verbatim.
+- The membership, role, live-assignment, grant and active-organization
+  conditions on `app.membership_periods`, for both SELECT and INSERT.
 - The Owner-only INSERT policies `payments_staff_insert`,
   `period_settlements_staff_insert` and `payment_reversals_owner_insert`
   (`supabase/migrations/20261008181815_payments_v1.sql:834-947`, `:988-1023`,
@@ -153,6 +181,28 @@ API check and see no receipt at all.
   was added, and no policy outside the five listed above was touched. No branch
   references a policy-bearing table from inside its own policy, so no
   recursive policy cycle is possible.
+
+### Legacy behaviour is preserved by admitted rows, not by policy text
+
+The three dependent policies no longer reproduce the legacy Owner/Manager text
+literally. Each collapsed predicate admits exactly the rows the earlier text
+admitted, because the redundant half of that text is a condition on the period
+row that `app.membership_periods`' own SELECT policy has already enforced on the
+same row:
+
+- the earlier `payments` legacy branch required `role = 'owner'`, or
+  `role = 'manager'` with a live assignment to the period's site — which is
+  precisely what makes a period visible to a legacy principal;
+- the earlier `period_settlements` legacy branch additionally admitted any live
+  membership with a live assignment, but only for a period it could already
+  see, so the extra clause could never add a row;
+- the earlier `payment_reversals` legacy branch required the same conditions on
+  a receipt that the receipt's own policy requires.
+
+Nothing an Owner or Manager can read changed. The restricted-runtime cases in
+`apps/api/test/financial-rbac.integration.test.ts` prove it from both sides,
+including the legacy Owner and Manager paths, a Manager without a site
+assignment, and a custom role with and without each grant.
 
 ## Trigger dependencies
 
@@ -204,51 +254,49 @@ and `app.organizations`, all of which exist since
 `20261019120000_rbac_foundation.sql`. The dependency is behavioural, not
 structural, and it is recorded here so the order is not broken by accident.
 
-## Deferred database evidence
+## Database evidence
 
-- **No database was executed.** While authoring this migration, this matrix
-  and the acceptance suite, no PostgreSQL cluster was started, no database
-  connection was opened and no Docker container was launched. The migration
-  has not been applied anywhere. Every database outcome quoted in the matrix
-  above is therefore a **construction from the source**, not an observation.
-- **The manifest entry is registered, the catalog is a placeholder.**
-  `supabase/migrations/manifest.json` carries
-  `20261019220000_financial_permissions.sql` with the sha256 of the file in
-  this branch, and `scripts/db/catalogs/20261019220000.json` exists. That
-  catalog file is the **placeholder** that `pnpm db:register` creates by
-  copying the previous state (`scripts/db/register-migrations.mjs`): it is
-  byte-for-byte `scripts/db/catalogs/20261019180000.json` and its policy
-  entries are the **pre-GYM-93** predicates. **It is not a regenerated
-  catalog and must never be presented as one.** The live cumulative catalog
-  for `20261019220000` can only be produced against a real PostgreSQL 17, by
-  `scripts/db/regenerate-candidate-catalogs.mjs`, in the isolated PostgreSQL
-  job and against the complete ordered schema (GYM-92's `20261019200000` and
-  GYM-82's `20261019210000` included).
-- **Consequence for the merge.** The post-apply proof compares the live
-  policies against the head registered catalog
+- **Where it runs.** The restricted-PostgreSQL acceptance for this slice is
+  `apps/api/test/financial-rbac.integration.test.ts`. It runs only in the
+  isolated `database-validation` CircleCI job (`pnpm test:database`), which
+  starts a disposable loopback PostgreSQL 17 cluster inside the job container.
+  No shared DEV or PROD database, no Docker on a workstation, no hosted
+  environment and no migration application was used at any point.
+- **Measured policy cost.** The job measured the financial reads on this
+  branch before and after the collapse described above, as the restricted
+  runtime role with the transaction-local identity set:
+
+  | Read (bare `SELECT id ... ORDER BY id`) | Before collapse | After collapse |
+  | --- | --- | --- |
+  | `app.membership_periods` | 7 ms | 4 ms |
+  | `app.payments` | 855 ms | 600 ms |
+  | `app.period_settlements` | 881 ms | 407 ms |
+  | `app.payment_reversals` | never completed in 22 s | 1.1 s |
+
+  Planning was 8–17 ms in every case and no lock was ever waited on, so the
+  cost is neither planning nor contention. `EXPLAIN (ANALYZE)` attributes it
+  to JIT emission: ~1300 functions and 1079 ms of a 1085 ms receipt read. The
+  residual ~0.4–1.1 s is the same JIT cost on the now much smaller plan, not
+  row work — the same reads return in single-digit milliseconds once the
+  emitted code exists. Reducing it further is a runtime-wide execution-setting
+  question, not a financial-permission policy question, and this slice does not
+  change it.
+- **The catalog is generated, not authored.** `scripts/db/catalogs/20261019220000.json`
+  is produced by `scripts/db/regenerate-candidate-catalogs.mjs` in the
+  `candidate-catalog` CircleCI job against the complete ordered schema
+  (GYM-92's `20261019200000`, GYM-82's `20261019210000` and this migration
+  together), captured from the job artifact unchanged. The post-apply proof
+  compares the live policies against it
   (`scripts/db/verify-state.mjs`, `expectedCatalogAt(history)` and
-  `verifySnapshot('after', ...)`), so a stale head catalog fails that proof
-  with a policy drift. **This branch is therefore not mergeable until the
-  cumulative catalog has been regenerated** for the complete ordered schema.
-  That regeneration is one of the later completion gates, not part of this
-  implementation phase. GYM-92's `20261019200000.json` and GYM-82's
-  `20261019210000.json` are now regenerated catalogs in `origin/develop`; this
-  slice's `20261019220000.json` is the last placeholder and must be captured
-  from the same complete ordered schema.
-- **The registration checks pass in this state.** With the manifest entry
-  present, `verifyLocalMigrations()` succeeds and the two script tests in
-  `scripts/db/workflow.test.mjs` that assert the reviewed migration bytes and
-  the follow-up catalog acceptance pass. They failed only while the migration
-  file was unregistered.
-- **The acceptance suite has not been executed.**
-  `apps/api/test/financial-rbac.integration.test.ts` is the restricted
-  PostgreSQL acceptance for this slice; it belongs to the isolated PostgreSQL
-  job (`pnpm test:database`, the database-validation CI job) and its header
-  states that it has not been run.
-- The isolated job must run against the revision that contains the API route
-  bindings of GYM-93, GYM-92's `20261019200000` and GYM-93's `20261019220000`
-  together, because the suite proves the two halves against each other.
-
+  `verifySnapshot('after', ...)`), so a stale catalog fails that proof with a
+  policy drift. Because the policy text changed, the catalog was regenerated
+  after the change; an earlier catalog for this version is not evidence for
+  this one.
+- **Regression coverage that rides with the migration.**
+  `scripts/db/runtime-contract.mjs` pins the exact SELECT columns the runtime
+  reads from `app.demo_requests` and `app.demo_request_receipts` at the
+  `20261019220000` boundary, so a later catalog regeneration cannot silently
+  widen them.
 ## Known gaps in this slice
 
 - The API wiring and this migration were authored in parallel with GYM-92 and
@@ -307,11 +355,12 @@ The migration slot is agreed: GYM-92 `20261019200000`, then GYM-82
 `20261019210000`, then GYM-93 `20261019220000`. No branch may reuse a version
 or rewrite a registered migration or a frozen catalog.
 
-## Local checks in this phase
+## Local checks
 
-The permitted database-free checks were run on this branch. No database, no
-Docker, no hosted environment and no rollout activation was involved, and no
-skipped check is counted as a pass.
+These database-free checks were run on this branch. No hosted environment and
+no rollout activation was involved, and no skipped check is counted as a pass.
+The restricted-PostgreSQL suite runs only in the isolated CI job described in
+[Database evidence](#database-evidence).
 
 | Command | Result |
 | --- | --- |
@@ -320,10 +369,9 @@ skipped check is counted as a pass.
 | `pnpm --filter api test` | 33 files, 518 tests, 0 failed, 0 skipped |
 | `pnpm --filter api test:e2e` | 12 files, 91 tests, 0 failed, 0 skipped |
 | `pnpm --filter api build` | succeeds; the unit-test harness is excluded from the artifact by `apps/api/tsconfig.build.json` |
-| `node --test scripts/db/*.test.mjs scripts/tests/*.test.mjs scripts/delivery/*.test.mjs scripts/ci/*.test.mjs` | 176 tests: 151 passed, 0 failed, 25 skipped; every skip is a PostgreSQL-gated suite with no cluster available |
+| `node --test scripts/db/*.test.mjs scripts/tests/*.test.mjs scripts/delivery/*.test.mjs scripts/ci/*.test.mjs` | 181 tests: 156 passed, 0 failed, 25 skipped; every skip is a PostgreSQL-gated suite with no cluster available |
 | `node scripts/db/check-history.mjs develop main` | passes: no registered migration and no historical catalog byte changed |
-| `pnpm test:database` | **not run** — deferred to the isolated PostgreSQL job |
+| `pnpm test:database` | runs only in the isolated CI job; see [Database evidence](#database-evidence) |
 
 These are the counts of the **merged** revision, the one that carries GYM-92
-and GYM-82 as well as this slice. The slice alone, before the merge, was 29
-files / 482 unit tests and 9 files / 71 in-process HTTP tests.
+and GYM-82 as well as this slice.

@@ -70,12 +70,11 @@ import {
  *     immutable-coverage trigger. Both refusals are integrity refusals, never a
  *     permission refusal (42501) and never a silent success.
  *
- * AUTHORED UNDER THE NO-DATABASE PHASE. This suite has NOT been executed: no
- * PostgreSQL cluster was started, no database connection was opened and no
- * Docker container was launched while authoring it. It is the restricted
- * PostgreSQL acceptance of the coordinated GYM-93 revision and belongs to the
- * isolated PostgreSQL job (`pnpm test:database`, the database-validation CI
- * job). It requires that revision to contain, together:
+ * This is the restricted PostgreSQL acceptance of the coordinated GYM-93
+ * revision. It runs in the isolated PostgreSQL job (`pnpm test:database`, the
+ * database-validation CircleCI job), which starts a disposable loopback
+ * cluster inside the job container; it never touches a shared database. It
+ * requires that revision to contain, together:
  *   - the API route bindings of GYM-93 (financial-read.service.ts and
  *     financial-write.service.ts),
  *   - GYM-92's `memberships.read` and `memberships.update` branches
@@ -86,7 +85,6 @@ import {
  *     admits, and
  *   - GYM-93's forward RLS branch
  *     (supabase/migrations/20261019220000_financial_permissions.sql).
- * Nothing in this file is a claim that it passes.
  */
 const {
   atlas,
@@ -439,157 +437,6 @@ afterAll(async () => {
 });
 
 describe('GYM-93 action-specific financial enforcement', () => {
-  it('DIAGNOSTIC: plan cost versus execution cost for the financial reads', async () => {
-    // Temporary. It separates planning from execution, and measures a collapsed
-    // candidate for the three dependent SELECT policies. Removed before review.
-    const counts = (await admin.unsafe(`
-      SELECT 'membership_periods' AS relation, count(*)::int AS n FROM app.membership_periods
-      UNION ALL SELECT 'payments', count(*)::int FROM app.payments
-      UNION ALL SELECT 'period_settlements', count(*)::int FROM app.period_settlements
-      UNION ALL SELECT 'payment_reversals', count(*)::int FROM app.payment_reversals
-      UNION ALL SELECT 'staff_memberships', count(*)::int FROM app.staff_memberships
-      UNION ALL SELECT 'site_assignments', count(*)::int FROM app.site_assignments
-      UNION ALL SELECT 'staff_role_permissions', count(*)::int FROM app.staff_role_permissions
-      UNION ALL SELECT 'staff_roles', count(*)::int FROM app.staff_roles`)) as Array<{
-      relation: string;
-      n: number;
-    }>;
-    console.log(`DIAG counts ${JSON.stringify(counts)}`);
-    // Temporary: bound the runtime role so a runaway read fails loudly instead
-    // of starving the single-connection pool and turning every later case into
-    // an indistinguishable test timeout.
-    await admin.unsafe(`ALTER ROLE gymtrack_runtime SET statement_timeout = '45s'`);
-
-    const collapsed = `
-      DROP POLICY payments_staff_select ON app.payments;
-      CREATE POLICY payments_staff_select ON app.payments
-        FOR SELECT TO gymtrack_runtime
-        USING (
-          EXISTS (
-            SELECT 1 FROM app.membership_periods period
-            WHERE period.organization_id = payments.organization_id
-              AND period.id = payments.membership_period_id
-          )
-          AND (
-            EXISTS (
-              SELECT 1 FROM app.staff_memberships m
-              WHERE m.organization_id = payments.organization_id
-                AND m.auth_user_id =
-                  NULLIF(current_setting('gymtrack.auth_user_id', true), '')::uuid
-                AND m.revoked_at IS NULL
-                AND m.role IN ('owner', 'manager')
-            )
-            OR EXISTS (
-              SELECT 1 FROM app.staff_memberships m
-              JOIN app.staff_role_permissions p
-                ON p.staff_role_id = m.custom_role_id
-              WHERE m.organization_id = payments.organization_id
-                AND m.auth_user_id =
-                  NULLIF(current_setting('gymtrack.auth_user_id', true), '')::uuid
-                AND m.revoked_at IS NULL
-                AND m.custom_role_id IS NOT NULL
-                AND p.permission_key = 'payments.read'
-            )
-          )
-        );
-      DROP POLICY period_settlements_staff_select ON app.period_settlements;
-      CREATE POLICY period_settlements_staff_select ON app.period_settlements
-        FOR SELECT TO gymtrack_runtime
-        USING (
-          EXISTS (
-            SELECT 1 FROM app.membership_periods period
-            WHERE period.organization_id = period_settlements.organization_id
-              AND period.id = period_settlements.membership_period_id
-          )
-        );
-      DROP POLICY payment_reversals_staff_select ON app.payment_reversals;
-      CREATE POLICY payment_reversals_staff_select ON app.payment_reversals
-        FOR SELECT TO gymtrack_runtime
-        USING (
-          EXISTS (
-            SELECT 1 FROM app.payments payment
-            WHERE payment.organization_id = payment_reversals.organization_id
-              AND payment.id = payment_reversals.payment_id
-          )
-        );`;
-
-    const probe = async (
-      label: string,
-      identity: string,
-      prelude: string,
-      relation: string,
-    ) => {
-      const connection = await admin.reserve();
-      try {
-        await connection.unsafe('BEGIN');
-        if (prelude !== '') await connection.unsafe(prelude);
-        await connection.unsafe('SET LOCAL ROLE gymtrack_runtime');
-        await connection.unsafe(
-          `SET LOCAL gymtrack.auth_user_id = '${identity}'`,
-        );
-        await connection.unsafe(`SET LOCAL statement_timeout = '60s'`);
-        const query = `SELECT id FROM ${relation} ORDER BY id`;
-        const planStart = Date.now();
-        let planText: string[] = [];
-        try {
-          const estimated = (await connection.unsafe(
-            `EXPLAIN ${query}`,
-          )) as Array<{ 'QUERY PLAN': string }>;
-          planText = estimated.map((row) => row['QUERY PLAN']);
-        } catch (error) {
-          console.log(`DIAG ${label} PLAN FAILED ${String(error)}`);
-          return;
-        }
-        const planOnly = Date.now() - planStart;
-        const execStart = Date.now();
-        let analyzed: string[] = [];
-        try {
-          const rows = (await connection.unsafe(
-            `EXPLAIN (ANALYZE, BUFFERS) ${query}`,
-          )) as Array<{ 'QUERY PLAN': string }>;
-          analyzed = rows.map((row) => row['QUERY PLAN']);
-        } catch (error) {
-          console.log(`DIAG ${label} EXEC FAILED ${String(error)}`);
-        }
-        const total = Date.now() - execStart;
-        console.log(
-          `DIAG ${label} planOnly=${planOnly}ms analyzed=${total}ms relations=${planText.filter((line) => line.includes('Relation Name')).length}`,
-        );
-        console.log(`DIAG ${label} plan ${JSON.stringify(planText)}`);
-        console.log(`DIAG ${label} analysed ${JSON.stringify(analyzed.slice(-6))}`);
-      } finally {
-        try {
-          await connection.unsafe('ROLLBACK');
-        } catch {
-          // The cluster is disposable; a failed rollback is not evidence.
-        }
-        connection.release();
-      }
-    };
-
-    for (const relation of [
-      'app.membership_periods',
-      'app.payments',
-      'app.period_settlements',
-      'app.payment_reversals',
-    ]) {
-      await probe(`current-custom ${relation}`, uPeriodsRead, '', relation);
-    }
-    await probe('current-legacy app.payment_reversals', atlasOwner, '', 'app.payment_reversals');
-    await probe('current-custom-paymentsread app.payment_reversals', uPaymentsRead, '', 'app.payment_reversals');
-    for (const relation of [
-      'app.membership_periods',
-      'app.payments',
-      'app.period_settlements',
-      'app.payment_reversals',
-    ]) {
-      await probe(`collapsed-custom ${relation}`, uPeriodsRead, collapsed, relation);
-    }
-    await probe('collapsed-legacy app.payment_reversals', atlasOwner, collapsed, 'app.payment_reversals');
-    await probe('collapsed-custom-paymentsread app.payment_reversals', uPaymentsRead, collapsed, 'app.payment_reversals');
-    expect(true).toBe(true);
-  }, 600000);
-
   it('lets a periods.read role see only the periods of its own sites', async () => {
     const list = await api(app, 'periodsRead').get('/membership-periods').expect(200);
     expect(list.body.items.map((item: { id: string }) => item.id)).toEqual([
@@ -630,6 +477,93 @@ describe('GYM-93 action-specific financial enforcement', () => {
       periodAtlasOne,
     ]);
     expect(await visibleIds(uPeriodsRead, 'app.period_settlements')).toHaveLength(1);
+  });
+
+/** The values of one column visible to a principal, straight from the runtime. */
+async function visibleColumn(
+  authUserId: string,
+  relation: string,
+  column: string,
+): Promise<string[]> {
+  const rows = await database.withIdentity(authUserId, (tx) =>
+    tx.execute(
+      sql`SELECT ${sql.raw(column)} AS value FROM ${sql.raw(relation)}`,
+    ),
+  );
+  return rows.map((row) => String((row as { value: string }).value)).sort();
+}
+
+  it('admits each dependent row exactly with the relation it depends on', async () => {
+    // The three dependent SELECT policies do not re-derive the membership, the
+    // site assignment or the read grant: they inherit them from the relation
+    // they already join, and a receipt additionally needs payments.read. This
+    // case pins that equivalence from the restricted runtime, for every
+    // principal class, on every dependent relation at once:
+    //
+    //   a settlement is visible exactly when its period is;
+    //   a reversal is visible exactly when its receipt is;
+    //   a receipt is visible when its period is and the caller may read
+    //   receipts.
+    const owner = atlasOwner;
+    const receipts = [paymentAtlasOne, paymentAtlasTwo].sort();
+    const settledPeriods = [periodAtlasOne, periodAtlasTwo].sort();
+    const reversedReceipt = [paymentAtlasTwo];
+
+    await expect(
+      visibleColumn(owner, 'app.payments', 'id'),
+    ).resolves.toEqual(receipts);
+    await expect(
+      visibleColumn(owner, 'app.period_settlements', 'membership_period_id'),
+    ).resolves.toEqual(settledPeriods);
+    await expect(
+      visibleColumn(owner, 'app.payment_reversals', 'payment_id'),
+    ).resolves.toEqual(reversedReceipt);
+
+    // The legacy Manager is site-scoped: only its assigned site's period, and
+    // therefore only that period's settlement and receipt.
+    await expect(
+      visibleColumn(atlasManager, 'app.period_settlements', 'membership_period_id'),
+    ).resolves.toEqual([periodAtlasOne]);
+    await expect(
+      visibleColumn(atlasManager, 'app.payments', 'id'),
+    ).resolves.toEqual([paymentAtlasOne]);
+    await expect(
+      visibleColumn(atlasManager, 'app.payment_reversals', 'payment_id'),
+    ).resolves.toEqual([]);
+
+    // periods.read without payments.read still reads the settlement its period
+    // owns, but never the receipt or the reversal behind it.
+    await expect(
+      visibleColumn(uPeriodsRead, 'app.period_settlements', 'membership_period_id'),
+    ).resolves.toEqual([periodAtlasOne]);
+    await expect(visibleColumn(uPeriodsRead, 'app.payments', 'id')).resolves.toEqual([]);
+    await expect(
+      visibleColumn(uPeriodsRead, 'app.payment_reversals', 'payment_id'),
+    ).resolves.toEqual([]);
+
+    // Both grants: the receipt and its reversal become visible, and the
+    // settlement on the other site follows that site's period.
+    await expect(
+      visibleColumn(uPaymentsRead, 'app.payments', 'id'),
+    ).resolves.toEqual(receipts);
+    await expect(
+      visibleColumn(uPaymentsRead, 'app.period_settlements', 'membership_period_id'),
+    ).resolves.toEqual(settledPeriods);
+    await expect(
+      visibleColumn(uPaymentsRead, 'app.payment_reversals', 'payment_id'),
+    ).resolves.toEqual(reversedReceipt);
+
+    // payments.read alone, no financial grant at all, another tenant and a role
+    // with no assigned site: every dependent relation stays empty.
+    for (const identity of [uPaymentsOnly, uNoGrant, uForeign, uZeroSite]) {
+      for (const [relation, column] of [
+        ['app.payments', 'id'],
+        ['app.period_settlements', 'membership_period_id'],
+        ['app.payment_reversals', 'payment_id'],
+      ] as const) {
+        expect(await visibleColumn(identity, relation, column)).toEqual([]);
+      }
+    }
   });
 
   it('never exposes receipt rows to a role that holds periods.read only', async () => {
@@ -1050,11 +984,6 @@ describe('GYM-93 financial concurrency under a custom role', () => {
 
       const created = responses.filter((response) => response.status === 201);
       const refused = responses.filter((response) => response.status === 409);
-      if (refused.length !== 1 || created.length !== 1) {
-        console.log(
-          `DIAG concurrency ${JSON.stringify(responses.map(response => ({ status: response.status, body: response.body })))}`,
-        );
-      }
       expect(created).toHaveLength(1);
       expect(refused).toHaveLength(1);
       // The winner really produced the coverage both commands asked for.
@@ -1121,13 +1050,8 @@ describe('GYM-93 financial snapshot under a custom role', () => {
     const created = await api(app, 'generate')
       .post('/membership-periods')
       .set('Idempotency-Key', idempotencyKey())
-      .send({ membershipId: membershipAtlasOne, periodIndex: 8 });
-    if (created.status !== 201) {
-      console.log(
-        `DIAG snapshot ${created.status} ${JSON.stringify(created.body)}`,
-      );
-    }
-    expect(created.status).toBe(201);
+      .send({ membershipId: membershipAtlasOne, periodIndex: 8 })
+      .expect(201);
     // The period carries the agreement's captured terms: its price, its
     // one-month interval and the anniversary anchor of its start date.
     expect(created.body).toMatchObject({
