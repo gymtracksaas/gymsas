@@ -1,13 +1,14 @@
 # Public Book a Demo requests (GYM-76)
 
-Status: **merged into `develop` by MR !94 at
-`5904c7cb198754cda93fd2efbc9ef7f4a217e524`.** The demo migration
-`20261019130000` is applied in shared Supabase DEV, which is currently applied
-through `20261019170000`. The final cutover migration `20261019180000` remains
-pending because the owner has not confirmed that legacy writers are retired and
-drained. Preserve the existing stage-one receipt; do not rerun stage one. Agent
-evidence in this guide is local unless explicitly identified otherwise; local
-acceptance is not hosted acceptance.
+Status (2026-10-21): **merged into `develop` by MR !94 at
+`5904c7cb198754cda93fd2efbc9ef7f4a217e524`; shared Supabase DEV is applied
+through `20261019180000`.** The owner executed the guarded stage-two command
+and supplied a successful `verify-state.mjs after 20261019180000` result.
+The owner confirmed this is unused DEV and accepted possible breakage of
+older previews; legacy-writer retirement was not independently established.
+Preserve both migration receipts and do not rerun either stage. Restricted-runtime
+verification at 180000 and authenticated application QA remain outstanding.
+This is database-boundary evidence, not application or hosted acceptance.
 
 The HTTP contract is [demo-requests-api.yaml](demo-requests-api.yaml). Product
 vocabulary is in [CONTEXT.md](../CONTEXT.md).
@@ -280,7 +281,7 @@ dependency remains.
   check before trimming. Round 5 reviewed the final code head and returned
   **READY with no findings**. All findings are fixed and covered by tests.
 
-## Current delivery evidence (2026-10-20)
+## Historical delivery evidence (2026-10-20)
 
 The shared DEV migration receipt records versions through
 `20261019170000`, including `20261019130000_demo_requests.sql`. The

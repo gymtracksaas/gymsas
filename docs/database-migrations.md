@@ -54,6 +54,13 @@ A merge into `develop` records an already-applied migration; it does not apply i
 
 ## Staged cutover apply (GYM-77)
 
+Current DEV status (2026-10-21): the owner applied through `20261019180000`
+and supplied successful final-boundary catalog/security verification. Preserve
+both stage receipts; do not rerun either stage. The owner accepted older-preview
+compatibility risk for unused DEV; this is not proof of writer retirement or
+application acceptance. The procedure below describes the staged sequence for
+reference; authenticated QA and final-boundary runtime verification remain pending.
+
 A cutover that has a specific compatibility boundary between migrations cannot use the plain apply:
 `db push --yes` installs every pending migration at once. The staged procedure
 installs exactly a validated registered prefix and stops at a reviewed
@@ -124,8 +131,8 @@ by design; see step 4.
    revocation at `20261019170000`, and final isolation at `20261019180000`.
    Verify the actual history is a supported prefix; never assume branch merge
    order describes hosted history. A non-prefix requires reviewed recovery.
-3. For this delivery, DEV is already through `20261019170000`: preserve its
-   existing receipt and do not rerun stage one. In a future equivalent
+3. For this delivery, DEV is already through `20261019180000`: preserve both
+   receipts and do not rerun either stage. In a future equivalent
    cutover, use the authorized DEV credential file loaded as data with Node
    `--env-file`, retain the stage-one receipt separately and record the
    restricted-runtime verification. Do not proceed on an uncertain result.

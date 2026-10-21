@@ -29,7 +29,7 @@ Before any future delivery reactivation, the owner protects both repos' integrat
 
 A delivery can partially apply SQL or values or publish only one alias. Record the candidate, last successful step, external state and receipt/job IDs. Investigate before retrying a pinned candidate or making a forward correction; `GYMTRACK_RECOVERY_JOB_ID` acknowledges a failed/canceled previous job but does not undo it. A Vercel rollback cannot roll back SQL. Do not use a successful request pipeline as evidence of deployment, or claim PROD acceptance from CI's isolated PostgreSQL check. [Migration runbook](database-migrations.md) covers local DEV application.
 
-## Owner-only DEV release ordering
+## DEV release ordering
 
 The owner's desired order is merge → successful CircleCI protected validation for the merged SHA → release that exact DEV revision → hosted smoke. This ordering is **not activated by the CI simplification**: provider Git builds can run independently, and no replacement deployment job is enabled. A ready preview does not prove the DEV alias moved or that CI passed. Agents do not inspect or manage provider projects or hosted acceptance endpoints.
 
