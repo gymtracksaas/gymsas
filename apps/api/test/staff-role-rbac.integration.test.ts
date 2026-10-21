@@ -11,6 +11,7 @@ import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
 import { DatabaseService } from '../src/database/database.service.js';
 import { MembersController } from '../src/members/members.controller.js';
 import { MembersReadService } from '../src/members/members-read.service.js';
+import { MembersWriteService } from '../src/members/members-write.service.js';
 import { StaffController } from '../src/staff/staff.controller.js';
 import { StaffReadService } from '../src/staff/staff-read.service.js';
 import { StaffWriteService } from '../src/staff/staff-write.service.js';
@@ -218,6 +219,15 @@ beforeAll(async () => {
       {
         provide: MembersReadService,
         useValue: new MembersReadService(database, rollout),
+      },
+      // The Members controller takes both services in its constructor, so the
+      // module has to provide the write service even though this suite only
+      // exercises the Member read route. It is constructed by hand, like the
+      // other services here, so it does not depend on the container resolving
+      // the database.
+      {
+        provide: MembersWriteService,
+        useValue: new MembersWriteService(database, rollout),
       },
     ],
   }).compile();
