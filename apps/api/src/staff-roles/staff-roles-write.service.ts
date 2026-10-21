@@ -17,6 +17,14 @@ import type { CreateStaffRole } from './staff-roles.validation.js';
  * it stays aligned exactly with the runtime column grant: the runtime may
  * insert the organization, the name and the catalogue version, and the
  * database supplies the role id and the creation timestamp.
+ *
+ * The creation timestamp comes back as the ISO-8601 instant the contract
+ * publishes. A raw statement is not mapped by the ORM, so the value arrives
+ * straight from the driver in PostgreSQL's own text form
+ * (`2026-10-21 15:31:58.435793+00`), which is neither an ISO timestamp nor a
+ * JavaScript Date and carries the session's timezone offset. The database
+ * formats it here instead, so the contract's timestamp never depends on how
+ * the driver happens to decode a timestamptz.
  */
 export function staffRoleInsert(
   organizationId: string,
@@ -26,7 +34,8 @@ export function staffRoleInsert(
   return sql`
     INSERT INTO app.staff_roles (organization_id, name, catalog_version)
     VALUES (${organizationId}, ${name}, ${catalogVersion})
-    RETURNING id, name, catalog_version, created_at
+    RETURNING id, name, catalog_version,
+      to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at
   `;
 }
 
@@ -103,8 +112,8 @@ export class StaffRolesWriteService {
             typeof roleId !== 'string' ||
             typeof storedName !== 'string' ||
             typeof storedVersion !== 'number' ||
-            !(createdAt instanceof Date) ||
-            !Number.isFinite(createdAt.getTime())
+            typeof createdAt !== 'string' ||
+            !Number.isFinite(Date.parse(createdAt))
           ) {
             throw new CustomerDomainError('INTERNAL_ERROR');
           }
@@ -131,7 +140,7 @@ export class StaffRolesWriteService {
             name: storedName,
             catalogVersion: storedVersion,
             permissions: input.permissions,
-            createdAt: createdAt.toISOString(),
+            createdAt,
           };
         },
       );

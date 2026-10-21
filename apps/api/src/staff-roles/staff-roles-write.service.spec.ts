@@ -26,7 +26,9 @@ describe('staff role insert statements (GYM-82)', () => {
     );
     expect(query.sql.replace(/\s+/g, ' ').trim()).toBe(
       'INSERT INTO app.staff_roles (organization_id, name, catalog_version) ' +
-        'VALUES ($1, $2, $3) RETURNING id, name, catalog_version, created_at',
+        'VALUES ($1, $2, $3) RETURNING id, name, catalog_version, ' +
+        'to_char(created_at AT TIME ZONE \'UTC\', ' +
+        '\'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"\') AS created_at',
     );
     expect(query.params).toEqual([
       'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
@@ -43,6 +45,11 @@ describe('staff role insert statements (GYM-82)', () => {
       'name',
       'catalog_version',
     ]);
+    // The creation timestamp is returned as the ISO-8601 instant the contract
+    // publishes. A raw statement is not mapped by the ORM, so the value would
+    // otherwise arrive in PostgreSQL's own text form, with the session's
+    // timezone offset, and the contract would depend on the driver's decoding.
+    expect(query.sql).toContain("to_char(created_at AT TIME ZONE 'UTC'");
   });
 
   it('inserts every granted permission in one statement with bound values', () => {

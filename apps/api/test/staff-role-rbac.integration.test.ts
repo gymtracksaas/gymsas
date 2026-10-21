@@ -265,6 +265,12 @@ describe('Owner role management through real restricted-role PostgreSQL (GYM-82)
     });
     expect(typeof created.body.id).toBe('string');
     expect(Number.isFinite(Date.parse(created.body.createdAt))).toBe(true);
+    // The creation timestamp is published as an ISO-8601 instant in UTC. The
+    // create path writes it with a raw statement, which no ORM maps, so the
+    // shape is pinned here: the value is the database's, not the driver's.
+    expect(created.body.createdAt).toMatch(
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/,
+    );
 
     const rows = await roleRows(atlas);
     const stored = rows.find((row) => row.id === created.body.id);
@@ -430,6 +436,11 @@ describe('Owner role management through real restricted-role PostgreSQL (GYM-82)
     for (const item of list.body.items) {
       expect(item.organizationId).toBe(atlas);
       expect(Array.isArray(item.permissions)).toBe(true);
+      // The listed timestamp is published in the same shape the create path
+      // publishes.
+      expect(item.createdAt).toMatch(
+        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/,
+      );
       expect(Object.keys(item).sort()).toEqual([
         'catalogVersion',
         'createdAt',
@@ -491,17 +502,21 @@ describe('Owner role management through real restricted-role PostgreSQL (GYM-82)
     const before = await roleRows(atlas);
     const auditsBefore =
       await admin`SELECT count(*)::int AS count FROM private.audit_events`;
-    // The grant privilege is removed for the length of this request only.
+    // The grant privilege is removed for the length of this request only. The
+    // restore runs even when the request's outcome is not the expected one, so
+    // a failure here can never leave the runtime without the grant for the
+    // rest of the suite and turn unrelated cases into false failures.
     await admin`REVOKE INSERT (staff_role_id, permission_key)
       ON app.staff_role_permissions FROM gymtrack_runtime`;
-
-    await api().post('/staff-roles', {
-      name: `Rollback ${Date.now()}`,
-      permissions: ['members.read'],
-    }).expect(403).expect(forbiddenBody);
-
-    await admin`GRANT INSERT (staff_role_id, permission_key)
-      ON app.staff_role_permissions TO gymtrack_runtime`;
+    try {
+      await api().post('/staff-roles', {
+        name: `Rollback ${Date.now()}`,
+        permissions: ['members.read'],
+      }).expect(403).expect(forbiddenBody);
+    } finally {
+      await admin`GRANT INSERT (staff_role_id, permission_key)
+        ON app.staff_role_permissions TO gymtrack_runtime`;
+    }
 
     expect((await roleRows(atlas)).length).toBe(before.length);
     const auditsAfter =
@@ -513,14 +528,18 @@ describe('Owner role management through real restricted-role PostgreSQL (GYM-82)
     const before = await roleRows(atlas);
     const auditsBefore =
       await admin`SELECT count(*)::int AS count FROM private.audit_events`;
+    // The audit privilege is restored in a finally block for the same reason:
+    // a failed expectation must not leave the runtime unable to write an audit
+    // event for the rest of the suite.
     await admin`REVOKE INSERT ON private.audit_events FROM gymtrack_runtime`;
-
-    await api().post('/staff-roles', {
-      name: `Audit rollback ${Date.now()}`,
-      permissions: ['members.read'],
-    }).expect(403).expect(forbiddenBody);
-
-    await admin`GRANT INSERT ON private.audit_events TO gymtrack_runtime`;
+    try {
+      await api().post('/staff-roles', {
+        name: `Audit rollback ${Date.now()}`,
+        permissions: ['members.read'],
+      }).expect(403).expect(forbiddenBody);
+    } finally {
+      await admin`GRANT INSERT ON private.audit_events TO gymtrack_runtime`;
+    }
 
     expect((await roleRows(atlas)).length).toBe(before.length);
     const auditsAfter =
