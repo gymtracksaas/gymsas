@@ -19,11 +19,18 @@
  *   memberships_staff_insert  INSERT  memberships.create  (predicate: with_check)
  *   memberships_staff_update  UPDATE  memberships.update  (predicates: qual and with_check)
  *
- * A policy is only correct when it is the right command on the right table,
- * restricted to the runtime role, carrying the custom-role branch, and
- * requiring ITS OWN action - not another action's. A missing predicate, an
- * empty predicate, a wrong command, a wrong table or a substituted action is
- * a failure.
+ * Each required predicate is validated on its own, so a correct qual cannot
+ * hide a with_check that is missing, empty or wrong. A policy is only correct
+ * when it is the right command on the right table, restricted to the runtime
+ * role, carrying the custom-role branch, and requiring ITS OWN action - not
+ * another action's. A missing predicate, an empty predicate, a wrong
+ * command, a wrong table or a substituted action is a failure.
+ *
+ * These are substring checks against the rendered predicates. They prove that
+ * each required predicate carries the branch and the action the migration
+ * declares; they do NOT establish complete SQL equivalence with the
+ * migration. The real PostgreSQL catalog comparison in the database
+ * validation remains authoritative for that.
  *
  * Usage:
  *   node scripts/db/verify-candidate-catalog.mjs [generated] [previous] [migration]
@@ -36,7 +43,12 @@ import { pathToFileURL } from 'node:url';
 
 /**
  * The policies the candidate must carry, each with the exact action it
- * requires and the catalog fields that hold its rendered predicate.
+ * requires and the catalog fields that must carry its rendered predicate.
+ *
+ * Every required field is validated ON ITS OWN. A policy whose qual is
+ * correct must not hide a with_check that is missing, empty or wrong: the
+ * registered migration declares both predicates of the UPDATE policy, and a
+ * candidate that does not reproduce both of them does not describe it.
  */
 export const expectedCandidatePolicies = Object.freeze([
   Object.freeze({
@@ -44,21 +56,21 @@ export const expectedCandidatePolicies = Object.freeze([
     tablename: 'memberships',
     cmd: 'SELECT',
     action: 'memberships.read',
-    predicates: Object.freeze(['qual']),
+    requiredFields: Object.freeze(['qual']),
   }),
   Object.freeze({
     policyname: 'memberships_staff_insert',
     tablename: 'memberships',
     cmd: 'INSERT',
     action: 'memberships.create',
-    predicates: Object.freeze(['with_check']),
+    requiredFields: Object.freeze(['with_check']),
   }),
   Object.freeze({
     policyname: 'memberships_staff_update',
     tablename: 'memberships',
     cmd: 'UPDATE',
     action: 'memberships.update',
-    predicates: Object.freeze(['qual', 'with_check']),
+    requiredFields: Object.freeze(['qual', 'with_check']),
   }),
 ]);
 
@@ -72,6 +84,46 @@ const textOf = (policy, fields) =>
   fields
     .map((field) => (typeof policy[field] === 'string' ? policy[field] : ''))
     .join('\n');
+
+/**
+ * Check ONE rendered predicate of a policy.
+ *
+ * The field must be present as a nonempty string, must carry the custom-role
+ * branch, must require the policy's own action, and must not require another
+ * Membership action instead. A missing field is a mismatch with the
+ * registered migration, which declares that predicate: this says nothing
+ * about how PostgreSQL treats an absent predicate in general.
+ */
+function assertPredicateField(policy, field, entry, actions) {
+  const label = `${entry.policyname}.${field}`;
+  const value = policy[field];
+  assert.equal(
+    typeof value,
+    'string',
+    `${label} is not a rendered predicate: the registered migration declares one`,
+  );
+  assert.ok(
+    value.trim().length > 0,
+    `${label} is empty: the registered migration declares a predicate`,
+  );
+  for (const marker of customBranchMarkers) {
+    assert.ok(
+      value.includes(marker),
+      `${label} does not carry the custom-role branch (${marker})`,
+    );
+  }
+  assert.ok(
+    value.includes(entry.action),
+    `${label} does not require ${entry.action}`,
+  );
+  for (const other of actions) {
+    if (other === entry.action) continue;
+    assert.ok(
+      !value.includes(other),
+      `${label} requires ${other} instead of its own action ${entry.action}`,
+    );
+  }
+}
 
 /**
  * Check a generated catalog against the migration that declares it.
@@ -108,29 +160,10 @@ export function verifyCandidateCatalog({ generated, previous, migration }) {
       `${entry.policyname} must stay restricted to the runtime role`,
     );
 
-    // Only the fields that carry this policy's predicate are inspected, and
-    // each is required to be present: a missing predicate is a failure.
-    const expression = textOf(policy, entry.predicates);
-    assert.ok(
-      expression.trim().length > 0,
-      `${entry.policyname} has no rendered predicate in the generated catalog`,
-    );
-    for (const marker of customBranchMarkers) {
-      assert.ok(
-        expression.includes(marker),
-        `${entry.policyname} does not carry the custom-role branch (${marker})`,
-      );
-    }
-    assert.ok(
-      expression.includes(entry.action),
-      `${entry.policyname} does not require ${entry.action}`,
-    );
-    for (const other of actions) {
-      if (other === entry.action) continue;
-      assert.ok(
-        !expression.includes(other),
-        `${entry.policyname} requires ${other} instead of its own action ${entry.action}`,
-      );
+    // Each required predicate is checked on its own: a correct qual must not
+    // hide a with_check that is missing, empty or wrong.
+    for (const field of entry.requiredFields) {
+      assertPredicateField(policy, field, entry, actions);
     }
 
     // The policy must differ from the previous version's, which is the
@@ -139,8 +172,8 @@ export function verifyCandidateCatalog({ generated, previous, migration }) {
     const before = policyOf(previous, entry.policyname);
     assert.ok(before, `the previous catalog has no policy ${entry.policyname} to compare against`);
     assert.notEqual(
-      expression,
-      textOf(before, entry.predicates),
+      textOf(policy, entry.requiredFields),
+      textOf(before, entry.requiredFields),
       `${entry.policyname} is identical to the previous version: the migration change is not captured`,
     );
   }
