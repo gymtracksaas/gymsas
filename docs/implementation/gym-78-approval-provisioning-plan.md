@@ -9,7 +9,7 @@ The Approve control stays disabled. No Auth user is created. No credential is is
 | Field | Value |
 |---|---|
 | Issue | [GYM-78](https://linear.app/egawilldoit/issue/GYM-78) |
-| Baseline inspected | `5904c7cb198754cda93fd2efbc9ef7f4a217e524` (= `origin/develop`, 2026-10-20) |
+| Baseline inspected | `ebf4d165660f726ebff0133967719715eeefdd6b` (= `origin/develop`, 2026-10-21; the preparation revision was written at `5904c7cb…` and re-verified at this baseline — see §17) |
 | Branch | `docs/78-approval_provisioning_plan` |
 | Worktree | `/home/ubuntu/gymsas-gym78` |
 | Linked decision registers | [GYM-72 lifecycle design](../architecture/sprint2-organization-onboarding-lifecycle.md) (D1–D11), [GYM-73 temporary-password contract](../security/gym-73-temporary-password-onboarding.md) (D1–D14) |
@@ -134,7 +134,7 @@ the component — as-is, after refactoring, or not at all.
 |---|---|---|---|
 | `apps/api/src/admin-provisioning/admin-provisioning.service.ts` | `createOrganization` `:139-183`; `createSite` `:248-273` | Requires `name` **and** `slug` `:140-145`; slug pattern `:146-150`; `23505` → `ConflictException('Organization slug already exists')` `:179-181`; insert + audit in one `withIdentityWrite` `:157-177`. Defaults: currency `MAD`, timezone `Africa/Casablanca`, status `provisioning` (`apps/api/src/database/schema/organizations.schema.ts:11-18`). | **`createOrganization` is not callable** from the approval path — it opens its own transaction `:157` and cannot share one with the Owner insert. It also derives the organization id from the column default (`organizations.schema.ts:6`) and never sets `status`, so it cannot satisfy the reserved-id design even after refactoring. Its validation helpers (`:66-104`) are reusable. **`createSite` is forbidden** for GYM-78 (zero sites). |
 | `apps/api/src/admin-provisioning/organization-write-lock.ts` | `acquireOrganizationMutex` `:7-14`; `lockOrganizationForAdminWrite` `:16-27` | Advisory, transaction-scoped `pg_advisory_xact_lock(hashtextextended(uuid::text, 230026))` `:11-13`, keyed on the organization id. `lockOrganizationForAdminWrite` = mutex **plus** `FOR UPDATE` on `app.organizations` `:20-26`. | **Reuse `acquireOrganizationMutex` on the caller's `tx`.** Do **not** use `lockOrganizationForAdminWrite` before the organization row exists — it returns `undefined` and the caller would answer 404. |
-| `apps/api/src/admin-provisioning/admin-audit.service.ts` | `AdminAuditService.record` `:20-30`; `resourceType` union `:9-14` | Inserts `private.audit_events` on the supplied `tx`, `metadata` stored **verbatim** `:28`. | Reuse `record`. The `resourceType` union is a **closed TypeScript union** — an approval event needs a new member. That is one of the shared files (§10.4): this one, plus the schema barrel `apps/api/src/database/schema/index.ts`, which §12.2 also lists as an EDIT. |
+| `apps/api/src/admin-provisioning/admin-audit.service.ts` | `AdminAuditService.record` `:22-31`; `resourceType` union `:9-15` | Inserts `private.audit_events` on the supplied `tx`, `metadata` stored **verbatim** `:29`. | Reuse `record`. The `resourceType` union is a **closed TypeScript union** — an approval event needs a new member. That is one of the shared files (§10.4): this one, plus the schema barrel `apps/api/src/database/schema/index.ts`, which §12.2 also lists as an EDIT. |
 | `apps/api/src/admin-lifecycle/admin-lifecycle.service.ts` | `activate` `:65-95`; `suspend` `:97-121`; `countReadiness` `:123-138` | Readiness = `siteCount >= 1 AND activeOwnerCount = 1` `:74-77`. `activate` accepts `provisioning`/`suspended` `:70-71`; `suspend` accepts `active` only `:102-103`. | **Not called by GYM-78.** It is the *proof* that the zero-site organization stays non-operational: `activate` throws `ConflictException('Organization requires at least one site')` `:74-75`. |
 | `apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts` | `accept` `:132-233` | Identity + token digest `:133-134` → `withIdentityWrite` `:137` → read invitation `:139-147` → **org mutex** `:152` → `FOR UPDATE` `:153-157` → role/email match `:159-164` → scope GUC `:166` → org must be `provisioning` `:168-175` → **one-active-Owner check** `:177-188` → `INSERT INTO app.staff_memberships (organization_id, auth_user_id, role) … 'owner'` `:191-195` → consume `:198-210` → audit `:212-219`; `23505` → `invalidInvitation()` `:227-232`. | The **shape** is what approval needs; the method itself is bound to a token and the recipient's own bearer token. The one-active-Owner read `:177-188` and the mutex `:152` are reusable. |
 | `apps/api/src/owner-invitations/current-auth-account.service.ts` | `getCurrentAccount` `:15-81` | Reads `SUPABASE_URL` + `SUPABASE_PUBLISHABLE_KEY` `:22-23`; `GET {SUPABASE_URL}/auth/v1/user` with the **caller's** bearer `:30-39`; 5 s timeout `:38`; asserts the returned id equals the expected id `:54`; returns `{id,email,confirmed}` `:56-71`; fails closed `503 AUTH_UNAVAILABLE` `:74-80`. | **Not an admin adapter** (§7). Its *shape* (raw `fetch` to `/auth/v1`, `ConfigService` read, fail-closed 503) is the pattern a future admin adapter should mirror. |
@@ -154,7 +154,7 @@ the component — as-is, after refactoring, or not at all.
 | `apps/api/src/database/schema/staff-memberships.schema.ts` | `staffMemberships` `:29-85` | `role` nullable for custom roles `:38`; `staff_memberships_role_check` `:51-54`; `staff_memberships_effective_role_check` `:57-60`; `staff_memberships_role_exclusive_check` `:63-66`; `staff_memberships_active_member_uidx` `:74-76`; **`staff_memberships_single_active_owner_uidx` `:77-79`**; `staff_memberships_org_custom_role_idx` `:80-83`. | **Reuse unchanged.** GYM-78 inserts `(organization_id, auth_user_id, role='owner')` and leaves `custom_role_id` NULL. |
 | `apps/api/src/database/schema/audit-events.schema.ts` | `auditEvents` `:5-19` | `eventType`, `actorAuthUserId?`, `organizationId?`, `resourceType?`, `resourceId?`, `metadata` jsonb `:12-15`. Rows are private and immutable to the runtime (`REVOKE UPDATE, DELETE`, `supabase/migrations/20261002114404_reconcile_admin_metadata_schema.sql:290-291`). | Reuse unchanged. |
 | `apps/api/src/me/me.service.ts` | `legacySites` `:119-138` | For `role === 'owner'`: `sites: []` when the organization is `provisioning` `:127-129`; otherwise the real sites. | A GYM-78 Owner would receive `{id, name, role:'owner', status:'provisioning', sites: []}` from `GET /v1/me/context`. There is **no** onboarding-step or credential-gate indicator anywhere in the context response. GYM-79/80 surface; does not block GYM-78. |
-| `apps/api/src/customer-domain/scope/customer-scope.ts` | `resolveScope` `:62-131`; `assertCustomerPermission` `:174-202`; `withCustomerWrite` `:337-375` | `withCustomerWrite` = `withIdentityWrite` `:345` → **mutex first** `:346` → then resolve the live scope `:347-352` → permission assertion `:353-357` → work `:373`. Writes to a non-`active` organization ⇒ `ORGANIZATION_NOT_ACTIVE` `:193-194`. | **DERIVED:** the approval path must mirror this ordering — take the mutex **before the Owner-set read and the Owner write** (§3.4). The operation-row and application-state re-reads that precede the mutex in §4.4 step 4 are the **finalize's** own state check, not a read of the Owner set. |
+| `apps/api/src/customer-domain/scope/customer-scope.ts` | `resolveScope` `:62-131`; `assertCustomerPermission` `:174-202`; `withCustomerWrite` `:477-519` | `withCustomerWrite` = `withIdentityWrite` `:485` → **mutex first** `:486` → then resolve the live scope `:487-491` → permission assertion `:492-497` → co-grant assertions `:498-516` → work `:517`. Writes to a non-`active` organization ⇒ `ORGANIZATION_NOT_ACTIVE` `:193-194`. | **DERIVED:** the approval path must mirror this ordering — take the mutex **before the Owner-set read and the Owner write** (§3.4). The operation-row and application-state re-reads that precede the mutex in §4.4 step 4 are the **finalize's** own state check, not a read of the Owner set. |
 
 ### 2.4 SQL definitions that matter (exact text)
 
@@ -832,7 +832,7 @@ disabled during preparation.** Three concrete seams:
    `acquireOrganizationMutex` (`apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts:152`,
    `apps/api/src/owner-invitations/owner-invitations.service.ts:131`, `:222`,
    `apps/api/src/admin-provisioning/organization-write-lock.ts:20`,
-   `apps/api/src/customer-domain/scope/customer-scope.ts:346`). The approval finalize
+   `apps/api/src/customer-domain/scope/customer-scope.ts:486`). The approval finalize
    takes the same mutex, so an Owner insert and an invitation acceptance cannot interleave.
 3. **The partial unique index is the last backstop** for a second unrevoked Owner.
 
@@ -882,7 +882,7 @@ dependency.
 1. **One server-only secret, read once.** PROPOSED env key `SUPABASE_SECRET_KEY`, read
    once through `ConfigService.get<string>('SUPABASE_SECRET_KEY')` — the mechanism GYM-73
    §2 specifies and that the repository already uses
-   (`apps/api/src/app.module.ts:22` `ConfigModule.forRoot({ isGlobal: true })`;
+   (`apps/api/src/app.module.ts:23` `ConfigModule.forRoot({ isGlobal: true })`;
    `current-auth-account.service.ts:22-23`). The value is delivered by the **config
    repository** (`trackgym101/-gymsas-config`, target `main`), not by this MR.
 2. **Fail closed.** Absent secret → 503 with a fixed code, mirroring
@@ -892,7 +892,7 @@ dependency.
 4. **Never logged** — no request/response body logging; provider errors mapped to the
    sanitized envelope of GYM-73 §2.1 (`:120-127`).
 5. **Never in audit metadata** — `AdminAuditService.record` stores `metadata` **verbatim**
-   (`apps/api/src/admin-provisioning/admin-audit.service.ts:22-29`), so the adapter must
+   (`apps/api/src/admin-provisioning/admin-audit.service.ts:23-30`), so the adapter must
    hand `record` opaque ids only.
 6. **Never in the browser** — the web app holds only `NEXT_PUBLIC_*` values; the secret
    has no `NEXT_PUBLIC_` form.
@@ -1209,7 +1209,7 @@ at zero sites is a false instruction.
 
 **The blocker:** Nest's default exception response carries `{message, error, statusCode}`
 and **no `code`**, and the API has no global filter that adds one (the only `APP_FILTER`
-is `DemoRequestScopedExceptionFilter`, `apps/api/src/app.module.ts:40`, which is scoped to
+is `DemoRequestScopedExceptionFilter`, `apps/api/src/app.module.ts:42`, which is scoped to
 the anonymous intake). So today the browser receives no code for an Admin error and the
 status is the whole classification surface.
 
@@ -1361,14 +1361,14 @@ SQL migration slot.**
 
 | File:line | Asset | Interaction |
 |---|---|---|
-| `apps/api/src/admin-provisioning/admin-audit.service.ts:9-14` | The closed `resourceType` union | **A shared TypeScript file** (with `apps/api/src/database/schema/index.ts`, the schema barrel). An approval event needs a new member. Extend additively; never reorder. |
+| `apps/api/src/admin-provisioning/admin-audit.service.ts:9-15` | The closed `resourceType` union | **A shared TypeScript file** (with `apps/api/src/database/schema/index.ts`, the schema barrel). An approval event needs a new member. Extend additively; never reorder. |
 | `apps/api/src/database/schema/index.ts:1-16` | The schema barrel | A new schema module must be exported here |
 | `apps/api/src/database/schema/staff-memberships.schema.ts:61-66` | `staff_memberships_role_exclusive_check` | **GYM-82 coupling.** A GYM-78 Owner insert must set `role='owner'` and leave `custom_role_id` NULL, or the constraint rejects it |
 | `apps/api/src/database/schema/staff-roles.schema.ts:27-60` | `staffRoles` | **GYM-82.** A GYM-78 organization must have no custom role; GYM-78 must not create roles |
-| `apps/api/src/authorization/permission-catalog.ts:23-40` | `PERMISSION_CATALOG_VERSION`, the permission keys | **No new key.** Platform Admin capability is `private.platform_admins`, not a customer permission. A GYM-78 change must not add an approval permission key |
+| `apps/api/src/authorization/permission-catalog.ts:23-40` | `PERMISSION_CATALOG_VERSION`, the permission keys | **No new key.** Platform Admin capability is `private.platform_admins`, not a customer permission. A GYM-78 change must not add an approval permission key. **GYM-92's and GYM-93's bindings are merged** in `apps/api/src/authorization/implemented-actions.ts` (`members.*`, `memberships.*`, `plans.read`, `periods.read`, `periods.generate`, `payments.read`); that registry answers "is this key bound to a route", so GYM-78 must add nothing to it |
 | `apps/api/src/customer-domain/scope/customer-scope.ts:62-131`, `:174-202` | `resolveScope`, `assertCustomerPermission` | The "no business bypass" seam. **GYM-92** owns the `memberships.*` bindings; GYM-78 must not widen them. If GYM-78 must *prove* the denial, that proof belongs in `apps/api/test/customer-scope.integration.test.ts` — coordinate the fixture rather than fork the test |
 | `apps/api/src/admin-provisioning/organization-write-lock.ts:7-14` | `acquireOrganizationMutex` | The shared serialization seam; GYM-72 §C.3 requires the mutex before any eligibility read or mutation |
-| `supabase/migrations/<new>` | `private.provisioning_operations` | Created by the **migration owner**; `gymtrack_runtime` must not own it (`docs/agents/database-security.md:7`). It is not shared with GYM-82/GYM-92, but the **migration slot** is: only one applied-but-unmerged candidate may exist at a time (`docs/database-migrations.md:21`, `:51`), and the staged GYM-77 cutover holds it at this baseline (§12.1) |
+| `supabase/migrations/<new>` | `private.provisioning_operations` | Created by the **migration owner**; `gymtrack_runtime` must not own it (`docs/agents/database-security.md:7`). It is not shared with GYM-82/GYM-92/GYM-93, but the **migration slot** is: only one applied-but-unmerged candidate may exist at a time (`docs/database-migrations.md:25`, `:51`). At this baseline `develop` carries three candidates that are **registered but not applied** — `20261019200000_membership_permissions.sql` (GYM-92), `20261019210000_staff_role_management.sql` (GYM-82) and `20261019220000_financial_permissions.sql` (GYM-93) — so the slot must be established against the real DEV history before GYM-78 claims it (§12.1) |
 
 ---
 
@@ -1435,14 +1435,20 @@ closed.** The list exists so a later worker knows the exact seams.
 | UNCHANGED | every existing migration | Applied SQL is never rewritten; no dashboard mutation |
 
 **Sequencing constraint (not owned by GYM-78).** The repository keeps **one**
-applied-but-unmerged schema candidate at a time (`docs/database-migrations.md:21`, `:51`),
-and at this baseline the staged GYM-77 review cutover is that candidate: the expand step
+applied-but-unmerged schema candidate at a time (`docs/database-migrations.md:25`, `:51`).
+The earlier staged GYM-77 review cutover — the expand step
 `20261019170000_demo_request_receipts.sql` and the correcting step
 `20261019180000_admin_application_review_isolation.sql`
-(`docs/database-migrations.md:63-65`, `:115-136`). **GYM-78's migration must sequence
-after that candidate is reconciled**, and GYM-78 must not change the cutover's SQL,
-grants or staging to make its own preparation pass. GYM-78's implementation ticket must
-claim the slot explicitly; **this preparation phase claims no SQL migration slot.**
+(`docs/database-migrations.md:71-74`) — **has already been applied to shared DEV**, and
+the runbook now records DEV as through `20261019180000` with both receipts preserved
+(`docs/database-migrations.md:115-162`). It is therefore no longer the holder of the
+slot. What holds it at this baseline is the unapplied `develop` tail: GYM-92's
+`20261019200000`, GYM-82's `20261019210000` and GYM-93's `20261019220000`, none of which
+is registered in DEV's history as of this refresh. **GYM-78's migration must establish
+the actual DEV history and sequence after whatever tail is still unapplied**, and GYM-78
+must not change another ticket's SQL, grants or staging to make its own preparation
+pass. GYM-78's implementation ticket must claim the slot explicitly; **this preparation
+phase claims no SQL migration slot.**
 
 ### 12.2 API
 
@@ -1455,9 +1461,10 @@ claim the slot explicitly; **this preparation phase claims no SQL migration slot
 | NEW | `apps/api/src/admin-approval/admin-approval.validation.ts` | `adminApproveBody`, delegating to the existing `adminDecisionVersion` (`admin-applications.validation.ts:99-108`) |
 | NEW | `apps/api/src/admin-approval/admin-approval.module.ts` | Imports `AuthModule`, `PlatformAdminModule`, `AdminProvisioningModule` (for the exported `AdminAuditService`, `admin-provisioning.module.ts:12`) and the future Auth-admin adapter module |
 | NEW | `apps/api/src/auth-admin/` | The trusted Auth administration adapter (§7.2) — GYM-73 §2 shape; the transport choice is OPEN under D8 |
-| EDIT | `apps/api/src/admin-provisioning/admin-audit.service.ts:9-14` | Add an approval-operation `resourceType` — **one of the shared files** (§10.4). Extend additively; never reorder. |
-| EDIT | `apps/api/src/app.module.ts` | Register the new module (the pattern at `:35`) |
-| UNCHANGED | `apps/api/src/admin-applications/**`, `apps/api/src/admin-provisioning/admin-provisioning.service.ts`, `apps/api/src/admin-lifecycle/**`, `apps/api/src/owner-invitations/**`, `apps/api/src/database/schema/{organizations,staff-memberships,sites,audit-events,demo-requests}.schema.ts`, `apps/api/src/customer-domain/**`, `apps/api/src/authorization/**` | GYM-78 reuses them; it does not fork them |
+| EDIT | `apps/api/src/admin-provisioning/admin-audit.service.ts:9-15` | Add an approval-operation `resourceType` — **one of the shared files** (§10.4). Extend additively; never reorder. |
+| EDIT | `apps/api/src/app.module.ts` | Register the new module (the pattern at `:37`) |
+| UNCHANGED | `apps/api/src/admin-applications/**`, `apps/api/src/admin-provisioning/admin-provisioning.service.ts`, `apps/api/src/admin-lifecycle/**`, `apps/api/src/owner-invitations/**`, `apps/api/src/database/schema/{organizations,staff-memberships,sites,audit-events,demo-requests}.schema.ts` | GYM-78 reuses them; it does not fork them |
+| UNCHANGED, but edited by GYM-92 and GYM-93 | `apps/api/src/customer-domain/**`, `apps/api/src/authorization/**` | GYM-78 reuses them and does not fork them, but they are **no longer untouched by other tickets**: GYM-92 added the cross-resource co-grant block, `isCustomerPermissionEffective` and the `memberships.*` bindings, and GYM-93 added the same-resource `alsoRequire` enforcement on reads plus the `periods.*`/`payments.read` bindings in `implemented-actions.ts`. A future GYM-78 change must be based on the merged content, not on this document's line numbers for those two trees |
 
 ### 12.3 Web
 
@@ -1503,12 +1510,12 @@ claim the slot explicitly; **this preparation phase claims no SQL migration slot
 
 | GYM-78 preparation criterion | Answered by | Verdict |
 |---|---|---|
-| Source-backed inventory/file map reflecting develop `5904c7c`, including GYM-77's `/admin/applications` routes and the disabled Approve | §2, §8.1, §8.2 | **Met.** Every row cites `path:line` at the baseline SHA. The reviewers' citation audit sampled ~175 citations in the first three rounds (~70 + ~60 + ~45) and a further ~60 in rounds 4–9 — **~235 in total** — and found **one** wrong range (`staff_memberships_role_exclusive_check`), which was corrected — see R1-7 |
+| Source-backed inventory/file map reflecting develop `ebf4d16`, including GYM-77's `/admin/applications` routes and the disabled Approve | §2, §8.1, §8.2, §17 | **Met.** Every row cites `path:line` at the baseline SHA, re-verified after the GYM-92/82/93 merges. The reviewers' citation audit sampled ~175 citations in the first three rounds (~70 + ~60 + ~45) and a further ~60 in rounds 4–9 — **~235 in total** — and found **one** wrong range (`staff_memberships_role_exclusive_check`), which was corrected — see R1-7 |
 | Required decisions, approvers and exact blocking edges are explicit; no recommendation, merged design or Done status is treated as policy approval | §1.1, §1.2, §1.3, §11 | **Met.** Eight blockers named (B1–B8), with the non-blocking set separated. Each blocker names its register row, or states that no register row covers it (B6, B8) |
 | Proposed endpoint, state/claim/idempotency/uniqueness, SQL ownership and Auth adapter contracts are concrete enough for a later worker without implementing them | §4, §7, §8.3 | **Met** |
 | Every DB/Auth/mail failure boundary has a recovery and concurrency case; legacy invitation race and protected Owner constraints are covered | §3, §5, §6 | **Met.** 18 failure/concurrency rows; the four blocked rows are marked as such |
 | Test plan reuses the named existing suites; no fabricated runtime proof | §10 | **Met.** The five named API suites plus the web Admin tests are inventoried with what they assert; the four gates are separated; **no result is claimed** |
-| Independent review checks source fidelity, decision gaps, minimal scope and feasibility; documentation link/diff checks pass | §14 | **Met.** 23 rounds of independent review are recorded in §14.1 with every finding and its resolution; the link check resolves 11/11 relative links and the diff check reports 1 file / 2023 insertions (§14.2) |
+| Independent review checks source fidelity, decision gaps, minimal scope and feasibility; documentation link/diff checks pass | §14, §17 | **Met.** 23 rounds of independent review are recorded in §14.1 with every finding and its resolution; the link check resolves 11/11 relative links and the diff check reports 1 file / 2023 insertions (§14.2). The refresh at `ebf4d16` re-verified every citation that names a file the GYM-92/82/93 merges changed and is recorded in §17 |
 | Handoff includes baseline, commit, file changes, unresolved decisions and the proposed implementation sequence; reports **preparation complete / implementation blocked**, not GYM-78 Done | §12, §14, §15 | **Met** |
 
 **GYM-78 is NOT Done.** The product issue remains open; its implementation is blocked by
@@ -1963,16 +1970,16 @@ handoff.
 
 | Check | Command | Result |
 |---|---|---|
-| Baseline freshness | `git fetch origin --prune` + `git rev-parse origin/develop` | `5904c7cb198754cda93fd2efbc9ef7f4a217e524` — equals the SHA the issue records |
-| Worktree isolation | `git worktree add -b docs/78-approval_provisioning_plan /home/ubuntu/gymsas-gym78 5904c7c…` | Created from the fetched baseline; no other worktree touched, no ref reset, no force push, no shared branch checked out twice |
+| Baseline freshness | `git fetch origin --prune` + `git rev-parse origin/develop` | The preparation revision was written and checked at `5904c7cb198754cda93fd2efbc9ef7f4a217e524`; the refresh was checked at `ebf4d165660f726ebff0133967719715eeefdd6b`, which equals `origin/develop` after GYM-92, GYM-82 and GYM-93 merged (§17) |
+| Worktree isolation | `git worktree add -b docs/78-approval_provisioning_plan /home/ubuntu/gymsas-gym78 5904c7c…`, later fast-forwarded onto `origin/develop` at `ebf4d16` by `git merge` (§17) | Created from the fetched baseline; no other worktree touched, no ref reset, no force push, no shared branch checked out twice |
 | Working tree clean at the baseline | `git status --short` | Empty |
 | Documentation link check | a local relative-link resolver over this document's markdown links (every `](…)` target that is not `http(s)`, `mailto:` or a fragment, **excluding inline code spans**) | `relative links checked: 11` / `all relative links resolve` — 11 relative links, 0 missing |
-| Diff check | `git diff --stat 5904c7c… -- .` | git's summary line: `1 file changed, 2023 insertions(+)`. Only `docs/implementation/gym-78-approval-provisioning-plan.md` is touched |
+| Diff check (preparation revision) | `git diff --stat 5904c7c… -- .` | git's summary line: `1 file changed, 2023 insertions(+)`. Only `docs/implementation/gym-78-approval-provisioning-plan.md` is touched |
 | Reviewer citation audit | two independent reviewers sampled ~70 (R1) and ~60 (R2) `path:line` citations in rounds 1–2; the round-3 verifiers sampled ~45; rounds 4–9 sampled a further ~60 — **~235 citations in total** | R1: all but one exact; the one error (R1-7) was fixed. R2: all sampled citations resolved. Later rounds: ~105 further citations re-checked (the round-3 ~45 plus the rounds 4–9 ~60), all resolving, including the three Owner-row policies and the `AGENTS.md:52` quotation |
 
 **Not run, by design:** `pnpm install`, `pnpm check`, `pnpm check:api`, `pnpm check:web`,
 `pnpm test:database`, any build, any lint, any database connection, any hosted call. This
-is a documentation-only change, so `docs/agents/task-workflow.md:37` ("Docs-only changes
+is a documentation-only change, so `docs/agents/task-workflow.md:38` ("Docs-only changes
 need link, command and consistency checks rather than a full build") applies. **No test,
 build, database or hosted result is claimed.**
 
@@ -1982,16 +1989,16 @@ build, database or hosted result is claimed.**
 
 | Field | Value |
 |---|---|
-| Source baseline | `5904c7cb198754cda93fd2efbc9ef7f4a217e524` (`origin/develop`, fetched 2026-10-20) |
+| Source baseline | `ebf4d165660f726ebff0133967719715eeefdd6b` (`origin/develop`, fetched 2026-10-21). The preparation revision was written at `5904c7cb198754cda93fd2efbc9ef7f4a217e524`; §17 records the refresh that moved it |
 | Branch | `docs/78-approval_provisioning_plan` |
 | Worktree | `/home/ubuntu/gymsas-gym78` |
-| Files changed | `docs/implementation/gym-78-approval-provisioning-plan.md` (new; the only file in the diff) |
+| Files changed | `docs/implementation/gym-78-approval-provisioning-plan.md` (new; the only file this branch adds, and the only file it edits) |
 | Commit chain | `64282ce978b0a6449ad56873742cef4743da4863` — the packet as reviewed by R1 and R2 (round 1). `605e4c8f4025085d2972f03d5b882e41b61c16ef` — the round-1 fixes, re-reviewed by R1′ and R2′ (round 2). `4b5d124849273430ca787947f48d5566d8a436b0` — the round-2 fixes, verified by R1″ and R2″ (round 3). `fb00365a8768f2109bed46cf2b2faef11e01b85e` — the round-3 fixes, verified by R1‴ and R2‴ (round 4). `4582c6186639d5847aa7454c4ff857f7de2eda78` — the round-4 fixes, verified by R1⁗ (round 5). `34f12c09bce15426cbda98670c0eece5480a48b3` — the round-5 fixes, verified by R1⁗⁗ (round 6). `26135f70841562fc0d2240e3277dac0b75f4ca02` — the round-6 fixes, verified by R1⁗⁗⁗ (round 7). `e7661824361d395113de61cf96b8c1be00f30307` — the round-7 fixes, re-reviewed by R1⁗⁗⁗⁗ and R2⁗⁗⁗⁗ (round 8). `c762efe6a484d50ce52242741da5f4d641145f40` — the round-8 fixes, verified by R1⁗⁗⁗⁗⁗ (round 9). `ffe9f61eb050615e3d272f109647c39f2831f6c8` — the round-9 fixes, verified by R1⁗⁗⁗⁗⁗⁗ (round 10). `6cc7140e71a350f95562a396a0b763c65e875a88` — the round-10 fixes, re-reviewed by R1⁗⁗⁗⁗⁗⁗⁗ and R2⁗⁗⁗⁗⁗⁗⁗ (round 11). `729c16cf8dc4e205eb9947148b98ca605f443ba8` — the round-11 fixes, verified by R1⁗⁗⁗⁗⁗⁗⁗⁗ (round 12). `0776872803272c270deff14997403d915515c643` — the round-12 fixes, verified by R1⁗⁗⁗⁗⁗⁗⁗⁗⁗ (round 13). `e7849b30eef994745f8e98cd0fe77f7158037c0f` — the round-13 fixes, re-reviewed by R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗ and R2⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗ (round 14). `802f335695d498847adf7c8929169323ed31eacf` — the round-14 fixes, verified by R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗ (round 15). `fdb6fd280eef2c242118faa2ae861c5997e3f8b5` — the round-15 fixes, verified by R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗ (round 16). `4a78ec725996557d814c4477922651ed7dd4df8b` — the round-16 fixes, verified by R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗ (round 17). `91115452e46289452679292b8755676c34d4944f` — the round-17 fixes, verified by R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗ (round 18). `562c657d69c62c2292762348bd27924b12306e46` — the round-18 fixes, verified by R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗ (round 19). `0f31a39e244a414ac3da4a26b6c84bdd1beb806b` — the round-19 fixes, verified by R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗ (round 20). `414e794ba0cbe59c07b43b842a25f8eaeb18856d` — the round-20 fixes, verified by R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗ (round 21). `4f2deccded39f89c8b8e92f8b026267a81ef089f` — the round-21 fixes, verified by R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗ (round 22). `17c9a95bed530a9acdc89e1f8f10723658916a9d` — the round-22 fixes, verified by R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗ (round 23). The commit that carries this record applies the round-23 fixes and the round-23 record; its SHA and the round-24 verification verdict are reported in the task handoff |
 | Reviewer verdicts | R1: **APPROVE WITH FIXES**, 8 blocking findings, all fixed. R2: **APPROVE WITH FIXES**, 4 blocking findings, all fixed. R1′: **APPROVE WITH FIXES**, 10 blocking findings, all fixed. R2′: **APPROVE WITH FIXES**, 7 blocking findings, all fixed. R1″: **APPROVE WITH FIXES**, 13 blocking findings, all fixed. R2″: **APPROVE WITH FIXES**, 5 blocking findings, all fixed. R1‴: **APPROVE WITH FIXES**, 9 blocking findings, all fixed. R2‴: **APPROVE WITH FIXES**, 12 blocking findings, all fixed. R1⁗: **APPROVE WITH FIXES**, 9 blocking findings, all fixed. R1⁗⁗: **APPROVE WITH FIXES**, 7 blocking findings, all fixed. R1⁗⁗⁗: **APPROVE WITH FIXES**, 9 blocking findings, all fixed. R1⁗⁗⁗⁗: **APPROVE WITH FIXES**, 7 blocking findings, all fixed. R2⁗⁗⁗⁗: **APPROVE WITH FIXES**, 5 blocking findings, all fixed. R1⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 6 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 5 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 5 blocking findings, all fixed. R2⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 4 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 7 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 3 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 4 blocking findings, all fixed. R2⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 2 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 4 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 4 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 5 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 4 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 3 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 3 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 2 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 2 blocking findings, all fixed. R1⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗⁗: **APPROVE WITH FIXES**, 2 blocking findings, all fixed. See §14.1 |
 | Implementation status | **Blocked** by B1–B8 (§1.1, §1.2) |
 | Product issue status | **Not Done.** GYM-78 stays open. |
 | Deferred evidence | Real PostgreSQL (PG17) acceptance, hosted Auth, mail, browser, CI on the final SHA, and independent code/SQL review of the future implementation |
-| Explicitly not done | No Approve enablement, no production behavior, no credential issuance, no migration authored or applied, no push, no merge, no approval |
+| Explicitly not done | No Approve enablement, no production behavior, no credential issuance, no migration authored or applied, no Auth/provider/mail/RBAC activation, no database connection, no deployment, no product decision taken. **The document itself is published and merged** (§17); the *feature* is neither implemented nor approved |
 
 ### 15.1 What a later worker must not infer from this document
 
@@ -2021,3 +2028,53 @@ build, database or hosted result is claimed.**
 | [Testing and debugging](../agents/testing-debugging.md) | The focused-check matrix and the four evidence gates |
 | [Task workflow](../agents/task-workflow.md) | Verification and handoff duties |
 | [CONTEXT.md](../../CONTEXT.md) | Domain vocabulary |
+
+---
+
+## 17. Refresh record (2026-10-21)
+
+The preparation revision was written against `5904c7cb198754cda93fd2efbc9ef7f4a217e524`. Between then
+and publication three merged tickets moved the code this document describes, so the
+whole packet was re-verified against `ebf4d165660f726ebff0133967719715eeefdd6b`
+(`origin/develop` after GYM-92, GYM-82 and GYM-93) and corrected where the source had
+moved. **No decision was taken, closed or re-scoped by this refresh.**
+
+### 17.1 What moved, and what was corrected
+
+| Round-24 statement | At the refreshed baseline | Correction in this revision |
+|---|---|---|
+| `admin-audit.service.ts` `resourceType` union `:9-14`, `record` `:20-30`, metadata `:28` | GYM-82 added `\| 'staff_role'`: union `:9-15`, `record` `:22-31`, metadata `:29` | §2.3, §7.1, §10.4, §12.2 re-pointed |
+| `app.module.ts` `ConfigModule.forRoot` `:22`, module-registration pattern `:35`, `APP_FILTER` `:40` | `:23`, `:37`, `:42` (GYM-82 inserted `StaffRolesModule`) | §7.2, §9.3, §12.2 re-pointed |
+| `customer-scope.ts` `withCustomerWrite` `:337-375`, `withIdentityWrite` `:345`, mutex `:346`, scope `:347-352`, assertion `:353-357`, work `:373` | `withCustomerWrite` `:477-519`, `withIdentityWrite` `:485`, mutex `:486`, scope `:487-491`, assertion `:492-497`, co-grant assertions `:498-516`, work `:517` (GYM-92's co-grant block, then GYM-93's read-path `alsoRequire`) | §2.3, §5.3 re-pointed. The **derived ordering constraint is unchanged**: mutex → live scope → permission assertion → work still holds |
+| §12.2 listed `apps/api/src/customer-domain/**` and `apps/api/src/authorization/**` as UNCHANGED | Both trees are now edited by other tickets: GYM-92 (`isCustomerPermissionEffective`, the cross-resource co-grant block, `memberships.*` bindings) and GYM-93 (`alsoRequire` on reads, `periods.*`/`payments.read` bindings in `implemented-actions.ts`) | Split out into its own row so a later worker does not assume those trees are untouched |
+| §10.4 and §12.1 said the **staged GYM-77 cutover holds the migration slot** at this baseline, citing `docs/database-migrations.md:21`, `:63-65`, `:115-136` | DEV has since been applied **through `20261019180000`** with both receipts preserved and the operator checklist rewritten (`docs/database-migrations.md:25`, `:51`, `:71-74`, `:115-162`). What is unapplied is the `develop` tail: GYM-92 `20261019200000`, GYM-82 `20261019210000`, GYM-93 `20261019220000` | §10.4, §12.1 restated: the slot must be established against the real DEV history, not against a completed cutover |
+| §10.4 described `permission-catalog.ts` only | The catalogue keys are unchanged (still no approval key), but the *bindings* registry `apps/api/src/authorization/implemented-actions.ts` now exists and lists the GYM-90/92/93 actions | §10.4 records that the "no new approval key" constraint survives and that GYM-78 must add nothing to the registry |
+
+Citations to `docs/agents/task-workflow.md` moved from `:37` to `:38` (a new row in the
+phase table). `docs/agents/database-security.md`, the GYM-72 lifecycle register, the
+GYM-73 contract and every web/Admin file this document cites were **not** touched by
+those merges, so their `path:line` citations resolve exactly as written.
+
+### 17.2 Checks performed on the refreshed revision
+
+| Check | Method | Result |
+|---|---|---|
+| Citation re-verification | `git diff --name-only 5904c7c..ebf4d16` first, to bound the blast radius (103 paths); then every citation in the document that names a changed file was re-read at `ebf4d16` with `git show`. Citations in unchanged files were spot-checked | The table above lists every correction. No cited *content* claim in the inventory, the invariants, the contract, the failure matrix or the test matrix was falsified by the merges |
+| "There is no X" claims | re-grepped at `ebf4d16`: no `createUser`/Auth-admin transport in `apps/api/src`, no approve route in `admin-applications.controller.ts`, no approval key in the catalogue or the bindings registry | still true |
+| Migration-slot reasoning | re-read `docs/database-migrations.md` at `ebf4d16` and `supabase/migrations/manifest.json` | restated as above |
+| Relative links | the same local resolver used in §14.2 | 10 relative links resolve; the only non-resolving target is the literal `](…)` template inside the sentence that describes the resolver |
+| Consistency | `grep` for the superseded line numbers and the superseded slot claim | none left |
+| **Not run, by design** | `pnpm install`, any build, lint or test, `pnpm test:database`, any database or hosted connection | this is a documentation-only change; `docs/agents/task-workflow.md:38` applies. **No test, build, database, hosted or deployment result is claimed** |
+
+### 17.3 What the refresh deliberately did not do
+
+- **B1–B8 remain OPEN.** None of them was answered by a merge. §11.1 is still the
+  authoritative matrix and every approver is still named.
+- The GYM-72 register still shows D1–D11 OPEN, including D9 for GYM-87, and the GYM-73
+  register is still entirely OPEN. A tracker state of `Done` on GYM-72/73/77 is not
+  approval of those rows, and nothing here claims otherwise.
+- GYM-79 (credential delivery / forced change) and GYM-80 (first site) remain
+  undelivered, so the Approve control stays disabled and no provisioning code was
+  written.
+- No file outside this document was changed by this branch, and no SQL, Auth setting,
+  provider setting, token or hosted data was touched.
