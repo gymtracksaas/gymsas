@@ -411,12 +411,25 @@ describe('Owner role management through real restricted-role PostgreSQL (GYM-82)
   });
 
   it('refuses to create in an inactive or provisioning organization', async () => {
-    await api('suspendedOwner', suspendedOrg)
+    // The rows of both organizations are captured before the requests, so the
+    // refusal can be shown to have written nothing.
+    const suspendedBefore = await roleRows(suspendedOrg);
+    const provisioningBefore = await roleRows(provisioningOrg);
+
+    const suspended = await api('suspendedOwner', suspendedOrg)
       .post('/staff-roles', { name: 'Suspended', permissions: [] })
-      .expect(409).expect(inactiveBody);
-    await api('provisioningOwner', provisioningOrg)
+      .expect(409);
+    expect(suspended.body).toEqual(inactiveBody);
+
+    const provisioning = await api('provisioningOwner', provisioningOrg)
       .post('/staff-roles', { name: 'Provisioning', permissions: [] })
-      .expect(409).expect(inactiveBody);
+      .expect(409);
+    expect(provisioning.body).toEqual(inactiveBody);
+
+    // Neither organization gained a role: a read-only organization refuses the
+    // write before it reaches the database.
+    expect(await roleRows(suspendedOrg)).toEqual(suspendedBefore);
+    expect(await roleRows(provisioningOrg)).toEqual(provisioningBefore);
   });
 
   it('never discloses another organization role', async () => {
@@ -721,24 +734,42 @@ describe('database boundary of the role tables (GYM-82)', () => {
   });
 
   it('denies a runtime UPDATE and DELETE of a role', async () => {
+    // The role rows are captured before either attempt, so the two refusals
+    // can be shown to have changed nothing.
+    const before = await roleRows(atlas);
+
     const updated = await runtimeProbe(id(11), (tx) =>
       tx`UPDATE app.staff_roles SET name = 'renamed' WHERE organization_id = ${atlas}`,
     ).catch((error: unknown) => error);
     expectDatabaseCode(updated, '42501');
+    // The rename did not happen: every role still carries its own name.
+    expect(await roleRows(atlas)).toEqual(before);
+
     const deleted = await runtimeProbe(id(11), (tx) =>
       tx`DELETE FROM app.staff_roles WHERE organization_id = ${atlas}`,
     ).catch((error: unknown) => error);
     expectDatabaseCode(deleted, '42501');
+    // The delete did not happen either: the same roles are still there.
+    expect(await roleRows(atlas)).toEqual(before);
   });
 
   it('denies a runtime grant against another organization role', async () => {
     const foreign = await roleRows(rif);
     const foreignId = foreign[0]!.id;
+    // The foreign role holds only members.read, so the attempted grant is a
+    // key it does NOT have: a grant that had been applied would show up in the
+    // rows below, and the proof does not depend on the error code alone.
+    const permissionsBefore = await permissionRows(foreignId);
+    expect(permissionsBefore).not.toContain('plans.read');
+
     const denied = await runtimeProbe(id(11), (tx) =>
       tx`INSERT INTO app.staff_role_permissions (staff_role_id, permission_key)
-        VALUES (${foreignId}, 'members.read')`,
+        VALUES (${foreignId}, 'plans.read')`,
     ).catch((error: unknown) => error);
     expectDatabaseCode(denied, '42501');
+    // The foreign role's grants are untouched: no grant was added, and none
+    // was removed.
+    expect(await permissionRows(foreignId)).toEqual(permissionsBefore);
   });
 
   it('denies a runtime grant against a role that already exists', async () => {
@@ -759,23 +790,34 @@ describe('database boundary of the role tables (GYM-82)', () => {
   });
 
   it('denies a runtime role insert without a live Owner membership', async () => {
+    // The role rows of the organizations the attempts name are captured
+    // first, so every refusal can be shown to have written no role.
+    const atlasBefore = await roleRows(atlas);
+    const suspendedBefore = await roleRows(suspendedOrg);
+
     const byManager = await runtimeProbe(id(12), (tx) =>
       tx`INSERT INTO app.staff_roles (organization_id, name, catalog_version)
         VALUES (${atlas}, 'Manager made role', 1)`,
     ).catch((error: unknown) => error);
     expectDatabaseCode(byManager, '42501');
+    expect(await roleRows(atlas)).toEqual(atlasBefore);
 
     const byPlatformAdmin = await runtimeProbe(id(14), (tx) =>
       tx`INSERT INTO app.staff_roles (organization_id, name, catalog_version)
         VALUES (${atlas}, 'Platform made role', 1)`,
     ).catch((error: unknown) => error);
     expectDatabaseCode(byPlatformAdmin, '42501');
+    expect(await roleRows(atlas)).toEqual(atlasBefore);
 
     const inInactiveOrganization = await runtimeProbe(id(11), (tx) =>
       tx`INSERT INTO app.staff_roles (organization_id, name, catalog_version)
         VALUES (${suspendedOrg}, 'Inactive org role', 1)`,
     ).catch((error: unknown) => error);
     expectDatabaseCode(inInactiveOrganization, '42501');
+    // The live Owner of another organization is still refused in an inactive
+    // organization, and that organization gained no role either.
+    expect(await roleRows(suspendedOrg)).toEqual(suspendedBefore);
+    expect(await roleRows(atlas)).toEqual(atlasBefore);
   });
 });
 
