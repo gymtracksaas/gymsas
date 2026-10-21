@@ -28,7 +28,8 @@ The three keys are the canonical catalogue actions and all three are
 site-scoped: `apps/api/src/authorization/permission-catalog.ts:69-71` declares
 `periods.read`, `periods.generate` and `payments.read` with
 `{ grantable: true, boundary: 'site' }`. The financial routes share the
-`memberships` customer resource, which owns exactly those keys
+`memberships` customer resource, which owns those three keys together with the
+membership keys
 (`apps/api/src/authorization/permission-catalog.ts:117-124`). The three keys are
 among the storable keys the database CHECK allows
 (`supabase/migrations/20261019120000_rbac_foundation.sql:60-67`), which lists
@@ -66,8 +67,8 @@ the grant is missing.
 - A missing grant is always a **403 FORBIDDEN**, never an empty success, a
   false `unpaid` state, a false absent reversal or a false NOT_FOUND. The
   co-grants are asserted before the work callback runs
-  (`apps/api/src/customer-domain/scope/customer-scope.ts:418-432` for reads and
-  `:461-476` for writes), so a denial persists nothing.
+  (`apps/api/src/customer-domain/scope/customer-scope.ts:418-433` for reads and
+  `:461-477` for writes), so a denial persists nothing.
 - The co-grants are **read** grants. They authorize the rows the operation
   already reads; they never imply a write on the other resource
   (`apps/api/src/customer-domain/scope/customer-scope.ts:279-291`).
