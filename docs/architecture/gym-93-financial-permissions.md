@@ -231,7 +231,10 @@ structural, and it is recorded here so the order is not broken by accident.
   with a policy drift. **This branch is therefore not mergeable until the
   cumulative catalog has been regenerated** for the complete ordered schema.
   That regeneration is one of the later completion gates, not part of this
-  implementation phase.
+  implementation phase. GYM-92's `20261019200000.json` and GYM-82's
+  `20261019210000.json` are now regenerated catalogs in `origin/develop`; this
+  slice's `20261019220000.json` is the last placeholder and must be captured
+  from the same complete ordered schema.
 - **The registration checks pass in this state.** With the manifest entry
   present, `verifyLocalMigrations()` succeeds and the two script tests in
   `scripts/db/workflow.test.mjs` that assert the reviewed migration bytes and
@@ -249,18 +252,18 @@ structural, and it is recorded here so the order is not broken by accident.
 ## Known gaps in this slice
 
 - The API wiring and this migration were authored in parallel with GYM-92 and
-  GYM-82. Nothing here proves the combined revision; only the isolated
-  PostgreSQL job can.
+  GYM-82. The combined revision is now assembled in this branch, but nothing
+  here proves it against a database; only the isolated PostgreSQL job can.
 - **The reverse GYM-92 dependency is still open.** GYM-92 refuses every
   custom-role agreement correction by hard-coding
   `canObserveMembershipCoverage(scope) => scope.role !== 'custom'`
-  (`apps/api/src/memberships/memberships-write.service.ts:54-56` on
-  `feat/92-membership_permissions`), and its own note hands that decision to
-  GYM-93. This slice adds the `app.membership_periods` custom branch that
-  makes the coverage observable, so the guard becomes resolvable from
-  evidence, but **GYM-93 does not change GYM-92's Membership write path**:
-  the guard stays a refusal until GYM-92 lifts it. Deciding that is GYM-92's
-  call, and it must be re-examined once the combined revision exists.
+  (`apps/api/src/memberships/memberships-write.service.ts:54-56`, now merged in
+  `origin/develop`), and its own note hands that decision to GYM-93. This
+  slice adds the `app.membership_periods` custom branch that makes the
+  coverage observable, so the guard becomes resolvable from evidence, but
+  **GYM-93 does not change GYM-92's Membership write path**: the guard stays a
+  refusal until GYM-92 lifts it. Deciding that is GYM-92's call, and it must be
+  re-examined now that the combined revision exists.
 - The financial reads declare no site, so a legacy Manager with no assigned
   site keeps receiving an empty list rather than a FORBIDDEN denial
   (`apps/api/src/payments/financial-read.service.ts:363-365`). That is the
@@ -275,6 +278,21 @@ All three slices are open at the same time, so **five files** are touched by mor
 than one branch. The last row of the table is an inventory row, not a shared
 file: it records the placeholder catalog GYM-82 adds. The agreed resolution, in
 the agreed order, is recorded here so a conflict is never resolved by accident.
+
+**The integration is performed in this branch.** GYM-92 (`62765a5`) and GYM-82
+(`c3c564d`) are merged in `origin/develop`, and this branch merges
+`origin/develop` on top of its reviewed commits. The four shared files are
+resolved exactly as the table below prescribes: GYM-92's executable co-grant
+block with GYM-93's read-path `alsoRequire` enforcement and its reworded
+comment paragraph, both rollout injections in the shared RBAC test harness, the
+union of the candidate sets with the newer `catalog-guard` implementation, and
+all three manifest entries.
+
+The other integration item is done too: `apps/api/src/authorization/implemented-actions.ts`
+(GYM-92's registry) now lists `periods.read`, `periods.generate` and
+`payments.read`, because the financial routes bind them. The registry answers
+"is this key bound to a route", not "is it activated", so a stored grant stays
+valid while the deployment rollout for it is disabled.
 
 | File | GYM-93 delta | How the conflict must be resolved |
 | --- | --- | --- |

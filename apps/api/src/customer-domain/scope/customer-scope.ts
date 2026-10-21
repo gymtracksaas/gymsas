@@ -202,6 +202,35 @@ export function assertCustomerPermission(
 }
 
 /**
+ * Whether an action is effective for this scope right now.
+ *
+ * The non-throwing counterpart of `assertCustomerPermission`, for a permission
+ * that is OPTIONAL for the route: a nullable relation projection must be
+ * nulled for a role that may not read it, not refuse the whole request.
+ *
+ * It answers exactly the question `assertCustomerPermission` answers, so an
+ * optional gate and a mandatory gate can never disagree. A custom role needs
+ * the action granted on its role AND activated in this deployment: a stored
+ * grant the rollout has not activated is not effective, and the deployment
+ * default (nothing activated) makes every custom action ineffective. Legacy
+ * Owner and Manager staff never consult the catalogue, so an action is
+ * effective for them exactly as the legacy behaviour always was.
+ */
+export function isCustomerPermissionEffective(
+  scope: CustomerScope,
+  request: CustomerPermissionRequest,
+  rollout: RbacRolloutState = RbacRolloutState.disabled(),
+): boolean {
+  try {
+    assertCustomerPermission(scope, request, false, rollout);
+    return true;
+  } catch (error) {
+    if (error instanceof CustomerDomainError) return false;
+    throw error;
+  }
+}
+
+/**
  * Custom-role decision. Every failure is a denial; there is no permissive path.
  *
  * Order matters for clarity, not for safety: each check denies on its own.
@@ -320,6 +349,16 @@ export function customerPredicate(
   )!;
 }
 
+/**
+ * A co-grant on another resource.
+ *
+ * `alsoRequire` on a `CustomerOperation` is a same-resource co-grant: its key
+ * is checked against the operation's own resource. A co-grant that belongs to a
+ * different resource (a Membership write that must read a Member or a Plan)
+ * cannot be expressed that way, and loosening the resource check would let a
+ * route claim a permission it does not own. A co-grant therefore names the
+ * resource that owns its permission.
+ */
 export type CustomerOperation = {
   organizationHeader: unknown;
   resource: CustomerResource;

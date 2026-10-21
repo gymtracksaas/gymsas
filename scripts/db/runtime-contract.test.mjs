@@ -1,11 +1,57 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { latestRegisteredCatalog } from './verify-state.mjs';
-import { verifyRuntimeProof } from './runtime-contract.mjs';
+import { latestRegisteredCatalog, loadCatalog } from './verify-state.mjs';
+import { latestRuntimeCatalogVersion, verifyRuntimeProof } from './runtime-contract.mjs';
 
 const catalog = latestRegisteredCatalog();
 const runtime = catalog.runtime;
-const proof = () => ({
+// The canonical matrix is the one of the latest REGISTERED catalog version,
+// which is what verifyRuntimeProof compares against by default. Pinning it to
+// a hardcoded version would compare a live proof of one version against the
+// expectations of another as soon as a new migration is registered.
+const latestVersion = latestRuntimeCatalogVersion;
+const restrictedVersion = '20261019170000';
+const selectedColumns = {
+  '20261019170000': {
+    'private.demo_requests': [
+      'id', 'status', 'decision_version', 'decided_at', 'decided_by_auth_user_id',
+      'idempotency_key_hash', 'request_fingerprint',
+    ],
+    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
+  },
+  '20261019180000': {
+    'private.demo_requests': [
+      'id', 'full_name', 'email', 'phone', 'gym_name', 'status', 'decision_version',
+      'submitted_at', 'decided_at', 'decided_by_auth_user_id', 'updated_at',
+      'idempotency_key_hash', 'request_fingerprint',
+    ],
+    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
+  },
+  // GYM-92's 20261019200000 grants nothing, so the reviewed column-scoped
+  // SELECT grants are the ones 20261019180000 introduced.
+  '20261019200000': {
+    'private.demo_requests': [
+      'id', 'full_name', 'email', 'phone', 'gym_name', 'status', 'decision_version',
+      'submitted_at', 'decided_at', 'decided_by_auth_user_id', 'updated_at',
+      'idempotency_key_hash', 'request_fingerprint',
+    ],
+    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
+  },
+  // GYM-82's 20261019210000 grants no SELECT, so the reviewed column-scoped
+  // SELECT grants are the ones 20261019180000 introduced.
+  '20261019210000': {
+    'private.demo_requests': [
+      'id', 'full_name', 'email', 'phone', 'gym_name', 'status', 'decision_version',
+      'submitted_at', 'decided_at', 'decided_by_auth_user_id', 'updated_at',
+      'idempotency_key_hash', 'request_fingerprint',
+    ],
+    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
+  },
+};
+const proof = (catalogVersion = latestVersion) => {
+  const reviewedCatalog = loadCatalog(catalogVersion);
+  const runtime = reviewedCatalog.runtime;
+  return ({
   identity: {
     current_user: 'gymtrack_runtime', session_user: 'gymtrack_runtime',
     rolsuper: false, rolbypassrls: false, rolcreatedb: false,
@@ -19,18 +65,21 @@ const proof = () => ({
     ...runtime.grants.map(row => ({ schema: 'app', ...row })),
     ...runtime.privatePrivileges.map(row => ({ schema: 'private', updateColumns: [], ...row })),
   ].map(row => {
-    const sourceColumns = row.schema === 'app' ? catalog.businessCatalog.columns : catalog.adminCatalog.columns;
+    const sourceColumns = row.schema === 'app' ? reviewedCatalog.businessCatalog.columns : reviewedCatalog.adminCatalog.columns;
     const columns = sourceColumns.filter(column => column.name === row.name).map(column => column.column);
+    const restricted = selectedColumns[catalogVersion]?.[`${row.schema}.${row.name}`];
     return {
       schema: row.schema, name: row.name, owner: 'approved_migration_owner', rls: true,
       forceRls: true, effectiveRls: true, ownsTable: false,
       select: row.select, insert: row.insert, update: row.update, delete: row.delete,
       truncate: false, references: false, trigger: false,
-      selectColumns: row.select ? columns : [], insertColumns: row.insert ? (row.insertColumns ?? columns) : (row.insertColumns ?? []),
+      selectColumns: restricted ? columns.filter(column => restricted.includes(column)) : row.select ? columns : [],
+      insertColumns: row.insert ? (row.insertColumns ?? columns) : (row.insertColumns ?? []),
       updateColumns: row.update ? columns : row.updateColumns, referenceColumns: [],
     };
   }).sort((a, b) => `${a.schema}.${a.name}`.localeCompare(`${b.schema}.${b.name}`)),
-});
+  });
+};
 
 function mutateTable(state, schema, name, patch) {
   const table = state.tables.find(row => row.schema === schema && row.name === name);
@@ -39,6 +88,30 @@ function mutateTable(state, schema, name, patch) {
 
 test('accepts the exact canonical Admin Lite runtime privilege matrix', () => {
   assert.equal(verifyRuntimeProof(proof()), true);
+});
+
+test('accepts only the reviewed column-scoped SELECT grants at 170000', () => {
+  assert.equal(verifyRuntimeProof(proof(restrictedVersion), restrictedVersion), true);
+});
+
+test('rejects additional SELECT columns on the restricted demo-request tables', () => {
+  for (const [name, column] of [['demo_requests', 'full_name'], ['demo_request_receipts', 'created_at']]) {
+    const state = proof(restrictedVersion);
+    const table = state.tables.find(row => row.schema === 'private' && row.name === name);
+    table.selectColumns.push(column);
+    assert.throws(() => verifyRuntimeProof(state, restrictedVersion),
+      `unexpected SELECT column ${column} on private.${name}`);
+  }
+});
+
+test('rejects table-wide SELECT on restricted demo-request tables', () => {
+  for (const name of ['demo_requests', 'demo_request_receipts']) {
+    const state = proof(restrictedVersion);
+    const table = state.tables.find(row => row.schema === 'private' && row.name === name);
+    table.select = true;
+    assert.throws(() => verifyRuntimeProof(state, restrictedVersion),
+      `table-wide SELECT on private.${name}`);
+  }
 });
 
 test('latest registered catalog adds only status-column update to organizations', () => {

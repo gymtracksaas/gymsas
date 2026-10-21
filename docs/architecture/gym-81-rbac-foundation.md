@@ -37,12 +37,36 @@
 - Preserved unchanged: `staff_memberships_single_active_owner_uidx`,
   `staff_memberships_active_member_uidx`, and every legacy RLS predicate except the three below.
 
-### Runtime grants stay read-only
+### Runtime grants are read-only except for the GYM-82 role insert
 
-`gymtrack_runtime` receives `SELECT` only on the two new tables — no `INSERT`, `UPDATE` or
-`DELETE`. Role administration is not a runtime capability, so no runtime path can create a role
-or pair a membership with one. Both tables are `ENABLE`/`FORCE ROW LEVEL SECURITY`, and their
-`SELECT` policies require a live membership in the role's organisation.
+`gymtrack_runtime` received `SELECT` only on the two new tables in GYM-81 — no
+`INSERT`, `UPDATE` or `DELETE` — so no runtime path could create a role or
+pair a membership with one. Both tables are `ENABLE`/`FORCE ROW LEVEL
+SECURITY`, and their `SELECT` policies require a live membership in the role's
+organisation.
+
+**GYM-82 follow-up.** An Owner can now create a role definition, so
+`20261019210000_staff_role_management.sql` adds a narrowly scoped runtime
+`INSERT`:
+
+- `INSERT (organization_id, name, catalog_version)` on `app.staff_roles` and
+  `INSERT (staff_role_id, permission_key)` on `app.staff_role_permissions`.
+  The role id and the timestamps stay the database's to generate. No
+  table-level `INSERT`, no `UPDATE`, no `DELETE`.
+- Two INSERT policies that prove, inside the live restricted-runtime
+  transaction, that the caller holds a live Owner membership in the target
+  organisation and that the organisation is active. A permission insert must
+  target a role of such an organisation, so a cross-organisation role id fails.
+- **The member `SELECT` policies are unchanged.** They are what lets custom
+  staff resolve their own permissions; replacing them with an Owner-only
+  `SELECT` would break permission resolution for every custom principal. The
+  Owner-only role *directory* is an API boundary, not a database `SELECT`
+  boundary.
+
+The reserved-name `CHECK`, the per-organisation `lower(btrim(name))` unique
+index, the permission primary key and `CHECK`, `FORCE RLS` and every staff
+membership/site/Owner invariant are untouched. There is no new table, no
+`SECURITY DEFINER` bypass and no new privileged transaction setting.
 
 ## The rollout gate
 
@@ -124,10 +148,14 @@ role does today.
 
 ## Not done here
 
-- Route enforcement for Members (beyond the canary), Plans, Memberships and Financial routes:
-  GYM-90, GYM-91, GYM-92, GYM-93.
-- Role administration UI/API, staff invitation and site reassignment: GYM-82, GYM-83, GYM-84,
-  GYM-89.
+- Route enforcement for Memberships and the Financial routes: GYM-92, GYM-93.
+  Member (GYM-90) and Plan (GYM-91) route bindings are merged; the actions an
+  implemented route binds today are listed in
+  `apps/api/src/authorization/implemented-actions.ts`.
+- Role administration: GYM-82 ships creating, listing and inspecting role
+  definitions. Renaming, deleting, editing the permissions of an assigned role
+  and assigning a role to a staff member are GYM-84 and GYM-89.
+- Staff invitation and site reassignment: GYM-83, GYM-89.
 - The **contract** phase (dropping the legacy `manager` value and its predicates, making
   `role`'s remaining value exactly `owner`): deferred until every route is migrated.
 - **Open decisions (unchanged, from GYM-74 section 11):** cross-gym staff identity confirmation;

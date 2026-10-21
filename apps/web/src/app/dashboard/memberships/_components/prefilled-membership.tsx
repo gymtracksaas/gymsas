@@ -6,10 +6,11 @@ import { memberChoiceLabel, workspaceHref } from "../navigation";
 import { MembershipFailure, MembershipShell } from "./membership-state";
 import { MembershipForm } from "./membership-form";
 import { MEMBERSHIP_LINK } from "./membership-list";
+import { membershipRefusalMessage } from "../workspace";
 
 export async function PrefilledMembership(props: { organizationId: string; memberId: string; siteId: string; planQ: string }) {
   const result = await loadPrefilledCreation(createCustomerApiRequester(), props);
-  if (!result.ok) return <MembershipFailure failure={result.failure} />;
+  if (!result.ok) return <MembershipFailure failure={result.failure} message={await membershipRefusalMessage(result.failure, props.organizationId, "create")} />;
   const { member, organization, plans } = result;
   const selectedMember = { id: member.id, name: memberChoiceLabel(member, organization.sites) };
   return <MembershipShell organizationId={props.organizationId} title="Create membership">

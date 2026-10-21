@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { and, eq, sql } from 'drizzle-orm';
 
 import type { AuthenticatedUser } from '../auth/auth-user.js';
+import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import type {
   CreateMembership,
   PatchMembership,
@@ -17,8 +18,10 @@ import {
   membershipUpdate,
 } from '../customer-domain/persistence/customer-write.js';
 import {
+  assertCustomerCoGrant,
   customerPredicate,
   withCustomerWrite,
+  type CustomerScope,
 } from '../customer-domain/scope/customer-scope.js';
 import { mergedMembershipDates } from '../customer-domain/validation/resources.js';
 import {
@@ -32,9 +35,29 @@ import {
   memberships,
 } from '../database/schema/index.js';
 
+/**
+ * Whether the caller can observe a membership's billing coverage.
+ *
+ * `app.membership_periods` is readable today only by legacy Owner and Manager
+ * staff: its SELECT policy has no custom-role branch, because financial
+ * authorization belongs to GYM-93. A custom role therefore reads zero period
+ * rows whatever it is granted, so an empty period read is NOT evidence that no
+ * coverage exists.
+ *
+ * Until the database exposes coverage to a custom principal, an agreement
+ * correction by a custom role is refused instead of being resolved from an
+ * RLS-filtered empty result. The database trigger
+ * (`private.sync_membership_payment_snapshot`) remains the last line of defence
+ * and is untouched; this rule removes the API's dependence on that trigger's
+ * owner privileges for the caller it protects.
+ */
+function canObserveMembershipCoverage(scope: CustomerScope): boolean {
+  return scope.role !== 'custom';
+}
+
 async function assertAgreementCorrection(
   tx: DatabaseTransaction,
-  organizationId: string,
+  scope: CustomerScope,
   membershipId: string,
   current: { planId: string; startDate: string; endDate: string },
   patch: PatchMembership,
@@ -44,12 +67,18 @@ async function assertAgreementCorrection(
     (patch.startDate !== undefined && patch.startDate !== current.startDate) ||
     (patch.endDate !== undefined && patch.endDate !== current.endDate);
   if (!changesAgreement) return;
+  // A caller that cannot observe coverage cannot prove that the agreement is
+  // unprotected, so the correction is denied before any write. Denying is
+  // uniform: it never reveals whether the membership carries coverage.
+  if (!canObserveMembershipCoverage(scope)) {
+    throw new CustomerDomainError('FORBIDDEN');
+  }
   const [period] = await tx
     .select({ id: membershipPeriods.id })
     .from(membershipPeriods)
     .where(
       and(
-        eq(membershipPeriods.organizationId, organizationId),
+        eq(membershipPeriods.organizationId, scope.organizationId),
         eq(membershipPeriods.membershipId, membershipId),
       ),
     )
@@ -57,9 +86,37 @@ async function assertAgreementCorrection(
   if (period) throw new CustomerDomainError('BUSINESS_CONFLICT');
 }
 
+/**
+ * Membership writes for legacy Owner/Manager staff and, since GYM-92, for
+ * custom roles holding the exact action permission.
+ *
+ * `POST /memberships` declares `memberships.create` (site-scoped to the
+ * requested site) and `PATCH /memberships/:membershipId` declares
+ * `memberships.update`; a role holding only `memberships.read` can never
+ * reach either route.
+ *
+ * Both routes additionally require `memberships.read` (`alsoRequire`): the
+ * contracted POST/PATCH echo reads the affected row back through the SELECT
+ * policy, which stays keyed on `memberships.read` only. A write grant never
+ * implies general read, so a write-only role is denied fail-closed with
+ * FORBIDDEN.
+ *
+ * The create route reads the referenced Member and Plan, so it also declares
+ * the cross-resource co-grants `members.read` and `plans.read` (GYM-92): those
+ * keys belong to their own resources and cannot be expressed as a same-resource
+ * co-grant. The update route reads a Plan only when the request changes it, so
+ * its `plans.read` co-grant is asserted at that point instead.
+ *
+ * The rollout state is injected; its default (used by direct construction) is
+ * the disabled state, so custom roles are denied unless a deployment has
+ * explicitly activated the membership actions.
+ */
 @Injectable()
 export class MembershipsWriteService {
-  constructor(private readonly database: DatabaseService) {}
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
+  ) {}
 
   async create(
     user: AuthenticatedUser,
@@ -73,6 +130,13 @@ export class MembershipsWriteService {
         {
           organizationHeader: organizationId,
           resource: 'memberships',
+          permission: 'memberships.create',
+          alsoRequire: 'memberships.read',
+          alsoRequireAcross: [
+            { resource: 'members', permission: 'members.read' },
+            { resource: 'membership-plans', permission: 'plans.read' },
+          ],
+          rbacRollout: this.rbacRollout,
           siteId: input.siteId,
         },
         async (tx, scope) => {
@@ -188,45 +252,38 @@ export class MembershipsWriteService {
         {
           organizationHeader: organizationId,
           resource: 'memberships',
+          permission: 'memberships.update',
+          alsoRequire: 'memberships.read',
+          rbacRollout: this.rbacRollout,
         },
         async (tx, scope) => {
-          const lockedRows = await tx.execute(sql`
-            SELECT
-              id,
-              organization_id,
-              site_id,
-              customer_id,
-              membership_plan_id,
-              start_date::text,
-              end_date::text,
-              status,
-              created_at,
-              updated_at
-            FROM app.memberships
-            WHERE organization_id = ${scope.organizationId}
-              AND id = ${membershipId}
-            FOR UPDATE
-          `);
-
-          const locked = lockedRows[0];
+          // The locked read carries the same site scope as the update itself:
+          // an Owner reaches every site of the organization, every other role
+          // only its assigned sites. A membership outside that scope is not
+          // found, so no lock and no response can reveal it.
+          const [locked] = await tx
+            .select({
+              id: memberships.id,
+              membershipPlanId: memberships.membershipPlanId,
+              startDate: memberships.startDate,
+              endDate: memberships.endDate,
+            })
+            .from(memberships)
+            .where(
+              and(
+                eq(memberships.id, membershipId),
+                customerPredicate(scope, memberships),
+              ),
+            )
+            .for('update');
 
           if (!locked) {
             throw new CustomerDomainError('NOT_FOUND');
           }
 
-          const siteId = locked['site_id'];
-
-          if (typeof siteId !== 'string') {
-            throw new CustomerDomainError('INTERNAL_ERROR');
-          }
-
-          if (scope.role === 'manager' && !scope.siteIds.includes(siteId)) {
-            throw new CustomerDomainError('NOT_FOUND');
-          }
-
-          const startDate = locked['start_date'];
-          const endDate = locked['end_date'];
-          const planId = locked['membership_plan_id'];
+          const startDate = locked.startDate;
+          const endDate = locked.endDate;
+          const planId = locked.membershipPlanId;
 
           if (
             typeof startDate !== 'string' ||
@@ -245,6 +302,15 @@ export class MembershipsWriteService {
           );
 
           if (patch.planId !== undefined) {
+            // The request names a Plan, so the caller must be allowed to read
+            // Plans. Without the grant the scoped lookup below would answer
+            // NOT_FOUND for a plan that exists.
+            assertCustomerCoGrant(
+              scope,
+              { resource: 'membership-plans', permission: 'plans.read' },
+              this.rbacRollout,
+            );
+
             const [plan] = await tx
               .select({
                 id: membershipPlans.id,
@@ -269,7 +335,7 @@ export class MembershipsWriteService {
 
           await assertAgreementCorrection(
             tx,
-            scope.organizationId,
+            scope,
             membershipId,
             { planId, startDate, endDate },
             patch,
