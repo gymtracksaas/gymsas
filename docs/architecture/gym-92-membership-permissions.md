@@ -96,3 +96,12 @@ rather than a refusal the caller can act on. GYM-93 owns that decision.
   has no automated test: the Node test runner cannot import it (`next/cache` is
   unresolvable outside Next), so it is browser evidence only. The write logic
   it calls is covered in `./mutations.test.mjs`.
+- Registering a new migration version also obliges the runtime verifier. The
+  reviewed column-scoped SELECT grants are pinned per exact catalog version in
+  `scripts/db/runtime-contract.mjs`, and `verifyRuntimeProof` compares against
+  the latest **registered** version, so a candidate that registers a version
+  without granting anything must add the same pin as the version it inherits
+  from. `20261019200000` grants nothing and therefore carries the
+  `20261019180000` pin. A candidate that does change a grant must be pinned
+  explicitly to its own column set. The parallel GYM-82 candidate
+  `20261019210000` needs the same pin, and the merged branch needs both.
