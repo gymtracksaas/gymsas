@@ -107,6 +107,109 @@ jobs:
           name: Isolated PostgreSQL acceptance
           command: ./scripts/db/test-isolated.sh
 
+  # Candidate cumulative catalog generator.
+  #
+  # The catalogs under scripts/db/catalogs are GENERATED artifacts: they
+  # record what a live PostgreSQL actually has after the migrations are
+  # applied, so they cannot be hand-written. This job produces the candidate
+  # for an unmerged branch from the real ordered SQL history and stores it as
+  # an artifact a human can review and commit.
+  #
+  # It is deliberately separate from validation: database-validation still
+  # checks the COMMITTED expectations, this job never rewrites them and never
+  # validates them. It runs on unmerged branches only.
+  candidate-catalog:
+    parameters:
+      cache_scope:
+        type: enum
+        enum: [untrusted, protected]
+        default: untrusted
+    docker:
+      - image: postgres:17.11-bookworm
+    resource_class: small
+    working_directory: /workspace/gymtrack
+    steps:
+      - run:
+          name: Install checkout tools
+          command: |
+            set -eu
+            apt-get update -qq
+            apt-get install -y -qq git openssh-client ca-certificates
+      - checkout
+      - run:
+          name: Verify checkout revision
+          command: |
+            set -eu
+            actual="$(git rev-parse HEAD)"
+            test -n "${CIRCLE_SHA1:-}"
+            test "$actual" = "$CIRCLE_SHA1"
+            printf 'CircleCI checkout verified: %s\n' "$actual"
+      - run:
+          name: Install pinned application toolchain
+          command: |
+            set -eu
+            apt-get update -qq
+            apt-get install -y -qq curl xz-utils ca-certificates
+            bash scripts/ci/install-node.sh
+            corepack enable
+            corepack prepare pnpm@11.15.0 --activate
+            test "$(pnpm --version)" = "11.15.0"
+            pnpm config set store-dir /tmp/pnpm-store
+      - restore_cache:
+          name: Restore pnpm store
+          keys:
+            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}
+      - run:
+          name: Install frozen application dependencies
+          command: pnpm install --frozen-lockfile
+      - run:
+          name: Fetch the protected branch refs the frozen-catalog guard reads
+          command: |
+            set -eu
+            git fetch --no-tags origin refs/heads/develop refs/heads/main
+      - run:
+          name: Prepare the non-root generation account
+          command: |
+            set -eu
+            # initdb refuses to run as root, and the generator must not run as
+            # root either. The account that runs the generation OWNS the
+            # checkout, so git's ownership check is satisfied legitimately:
+            # no ownership-check override and no world-writable path.
+            id postgres
+            chown -R postgres:postgres /workspace/gymtrack
+            runuser -u postgres -- id -u
+      - run:
+          name: Generate the candidate cumulative catalog
+          command: |
+            set -eu
+            runuser -u postgres -- node scripts/db/regenerate-candidate-catalogs.mjs
+            runuser -u postgres -- git --no-pager diff --stat -- scripts/db/catalogs || true
+      - run:
+          name: Verify the generated catalog describes the migration
+          command: |
+            set -eu
+            candidate=scripts/db/catalogs/20261019200000.json
+            if runuser -u postgres -- git diff --quiet -- "$candidate"; then
+              printf 'The generator produced no new candidate for this version; nothing to verify.\n'
+              exit 0
+            fi
+            runuser -u postgres -- node scripts/db/verify-candidate-catalog.mjs \
+              "$candidate" \
+              scripts/db/catalogs/20261019180000.json \
+              supabase/migrations/20261019200000_membership_permissions.sql
+      - run:
+          name: Confirm the generation is deterministic
+          command: |
+            set -eu
+            candidate=scripts/db/catalogs/20261019200000.json
+            runuser -u postgres -- cp "$candidate" /tmp/first-candidate-catalog.json
+            runuser -u postgres -- node scripts/db/regenerate-candidate-catalogs.mjs
+            cmp /tmp/first-candidate-catalog.json "$candidate"
+            printf 'Two generations produced identical bytes.\n'
+      - store_artifacts:
+          path: scripts/db/catalogs
+          destination: candidate-catalog
+
 workflows:
   pilot-validation:
     when:
@@ -123,6 +226,8 @@ workflows:
       - application-validation:
           cache_scope: untrusted
       - database-validation:
+          cache_scope: untrusted
+      - candidate-catalog:
           cache_scope: untrusted
 
   protected-branch-validation:
