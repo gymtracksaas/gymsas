@@ -179,11 +179,14 @@ reversal read at 1.1 s and the settlement read at 407 ms.
 
 - The membership, role, live-assignment, grant and active-organization
   conditions on `app.membership_periods`, for both SELECT and INSERT.
-- The Owner-only INSERT policies `payments_staff_insert`,
-  `period_settlements_staff_insert` and `payment_reversals_owner_insert`
-  (`supabase/migrations/20261008181815_payments_v1.sql:834-947`, `:988-1023`,
-  `:1067-1098`): cash collection and reversal stay out of scope, so no custom
-  role can collect or reverse a receipt.
+- The INSERT rules on the three collection tables stay a legacy
+  Owner/Manager capability, so no custom role can collect or reverse a receipt:
+  `payments_staff_insert` admits Owner, or Manager assigned to both the
+  period's site and the collection site
+  (`supabase/migrations/20261008181815_payments_v1.sql:834-947`);
+  `payment_reversals_owner_insert` admits a live Owner only (`:1067-1098`);
+  `period_settlements_staff_insert` is restated above with the Owner-or-assigned-
+  Manager rule it always had in effect (`:988-1023`).
 - FORCE ROW LEVEL SECURITY, every CHECK/EXCLUDE constraint, the append-only
   financial history triggers (`supabase/migrations/20261008181815_payments_v1.sql:647-683`)
   and the active-organization write rule.
@@ -308,9 +311,9 @@ structural, and it is recorded here so the order is not broken by accident.
   this one.
 - **Regression coverage that rides with the migration.**
   `scripts/db/runtime-contract.mjs` pins the exact SELECT columns the runtime
-  reads from `app.demo_requests` and `app.demo_request_receipts` at the
-  `20261019220000` boundary, so a later catalog regeneration cannot silently
-  widen them.
+  reads from the `private.demo_requests` and `private.demo_request_receipts`
+  relations at the `20261019220000` boundary, so a later catalog regeneration
+  cannot silently widen them.
 ## Known gaps in this slice
 
 - The API wiring and this migration were authored in parallel with GYM-92 and
