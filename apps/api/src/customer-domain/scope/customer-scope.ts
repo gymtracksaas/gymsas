@@ -369,10 +369,13 @@ export type CustomerOperation = {
    */
   permission?: PermissionKey;
   /**
-   * An additional catalogue action required alongside `permission` for a
-   * write. GYM-90 declares `members.read` here: the contracted POST/PATCH
-   * echo reads the affected row back through the SELECT policy, which stays
-   * keyed on `members.read` only (a write grant never implies general read).
+   * An additional catalogue action required alongside `permission` for the
+   * same resource. GYM-90 declares `members.read` here: the contracted
+   * POST/PATCH echo reads the affected row back through the SELECT policy,
+   * which stays keyed on `members.read` only (a write grant never implies
+   * general read). GYM-93 declares `periods.read` for the payment reads,
+   * whose query reads the membership periods it reports on, and for the
+   * period generation, whose contracted response is the created period.
    * Missing either grant denies with FORBIDDEN. Legacy Owner/Manager staff
    * are unaffected: the legacy branch below ignores catalogue keys.
    */
@@ -389,9 +392,10 @@ export type CustomerOperation = {
    * Legacy Owner/Manager staff are unaffected: the legacy branch ignores
    * catalogue keys.
    *
-   * Unlike the same-resource `alsoRequire`, which is a write-echo co-grant, a
-   * cross-resource co-grant applies to reads and writes alike: it always
-   * authorizes reading the other resource's rows for this operation.
+   * Unlike the same-resource `alsoRequire`, which names the action this
+   * operation needs on its own resource, a cross-resource co-grant applies to
+   * reads and writes alike: it always authorizes reading the other resource's
+   * rows for this operation.
    */
   alsoRequireAcross?: readonly CustomerPermissionCoGrant[];
   /**
@@ -446,6 +450,23 @@ export async function withCustomerRead<T>(
       false,
       rollout,
     );
+    // Same-resource co-grant (GYM-93): a read whose result depends on
+    // another action of the same resource — the payment reads report on the
+    // membership periods they join — declares that action here. Missing
+    // either grant denies with FORBIDDEN, so a missing grant can never turn
+    // into an empty or misleading successful read.
+    if (operation.alsoRequire !== undefined) {
+      assertCustomerPermission(
+        scope,
+        {
+          resource: operation.resource,
+          permission: operation.alsoRequire,
+          ...(identity.siteId === undefined ? {} : { siteId: identity.siteId }),
+        },
+        false,
+        rollout,
+      );
+    }
     // Cross-resource co-grants (GYM-92): this route reads another resource's
     // rows, so the caller must hold that resource's own read action.
     assertCrossResourceCoGrants(scope, operation, rollout);

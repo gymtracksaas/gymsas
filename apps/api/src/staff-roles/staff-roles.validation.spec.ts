@@ -102,21 +102,26 @@ describe('staff role permission validation (GYM-82)', () => {
   });
 
   it('rejects a grantable key that no implemented route binds yet', () => {
-    // The Membership and Finance actions exist in the catalogue, but their
-    // domain bindings land with GYM-92/GYM-93. Storing them now would create
-    // a role that grants nothing and claims otherwise.
-    //
     // The set is derived from the implemented-action registry instead of being
     // spelled out here, so the assertion stays true when a domain binding
     // lands and the registry grows.
+    //
+    // Since GYM-93 every grantable catalogue action has a bound route, so the
+    // set is empty and this branch is currently unreachable through the
+    // catalogue. It is not deleted: the next catalogue action that lands
+    // without a route re-populates the set, and the rejection must still hold.
     const unimplemented = grantablePermissionKeys.filter(
       (key) => !isImplementedAction(key),
     );
-    expect(unimplemented.length).toBeGreaterThan(0);
     for (const key of unimplemented) {
       expect(() => staffRolePermissionKeys([key])).toThrowError(
         expect.objectContaining(validationError),
       );
+    }
+    expect(unimplemented).toEqual([]);
+    // Every grantable action is therefore storable today.
+    for (const key of grantablePermissionKeys) {
+      expect(() => staffRolePermissionKeys([key])).not.toThrow();
     }
   });
 

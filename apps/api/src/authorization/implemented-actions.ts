@@ -24,6 +24,15 @@ import type { PermissionKey } from './permission-catalog.js';
  * lists and grants custom-role permissions, which must be able to answer "can
  * this key be exercised at all?". With the Membership operations now bound
  * (GYM-92), the membership keys are in this registry too.
+ *
+ * GYM-93 adds the three financial bindings: `periods.read`,
+ * `periods.generate` and `payments.read`. They are listed here because the
+ * financial routes now declare them and the matching RLS branches ship in
+ * `supabase/migrations/20261019220000_financial_permissions.sql`, so a role
+ * that stores one of them exercises a real route. The key stays listed while
+ * the deployment rollout for it is disabled: a stored grant is not an
+ * activated capability, and the registry answers "is this key bound to a
+ * route", not "is it switched on".
  */
 export const implementedActions: readonly PermissionKey[] = Object.freeze([
   'members.create',
@@ -32,6 +41,9 @@ export const implementedActions: readonly PermissionKey[] = Object.freeze([
   'memberships.create',
   'memberships.read',
   'memberships.update',
+  'payments.read',
+  'periods.generate',
+  'periods.read',
   'plans.read',
 ] as const);
 

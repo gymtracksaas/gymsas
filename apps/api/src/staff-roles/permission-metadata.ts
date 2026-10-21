@@ -77,9 +77,16 @@ export function permissionMetadataFor(key: PermissionKey): PermissionMetadata {
  *    change the recorded status only: a plan or date correction is refused,
  *    because the billing coverage behind the agreement is not readable for
  *    that role (the agreement guard in the same service).
- *  - The read keys, the Owner-locked Plan writes and the financial keys have no
- *    prerequisite. The financial keys bind no route yet, so they are reported
- *    as unavailable rather than as restricted.
+ *  - `payments.read` also requires `periods.read`: a receipt is read through
+ *    the membership period it settles, and the state it reports is derived
+ *    from that period's settlement
+ *    (`apps/api/src/payments/financial-read.service.ts`).
+ *  - `periods.generate` also requires `periods.read` for the created period
+ *    it returns, plus the cross-resource `memberships.read` and `members.read`
+ *    the command reads to resolve the agreement and the active member it
+ *    validates
+ *    (`apps/api/src/payments/financial-write.service.ts`).
+ *  - The read keys and the Owner-locked Plan writes have no prerequisite.
  *
  * The prerequisites are INFORMATION. The role editor shows them next to the
  * checkbox, they never select a grant for the Owner, and a role that stores a
@@ -112,8 +119,11 @@ const requirements: Readonly<Record<PermissionKey, PermissionRequirement>> =
         'Only the recorded status can be changed. A plan or a date correction is refused for a custom role, because the billing coverage behind the agreement is not readable for that role.',
     },
     'periods.read': { requires: [], limitation: null },
-    'periods.generate': { requires: [], limitation: null },
-    'payments.read': { requires: [], limitation: null },
+    'periods.generate': {
+      requires: ['periods.read', 'memberships.read', 'members.read'],
+      limitation: null,
+    },
+    'payments.read': { requires: ['periods.read'], limitation: null },
   });
 
 export function permissionRequirementFor(key: PermissionKey): PermissionRequirement {
