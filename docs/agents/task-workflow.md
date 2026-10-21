@@ -13,7 +13,8 @@ State the user-visible outcome, affected boundaries and smallest useful verifica
 | Isolated validation | Unit/HTTP checks and disposable PostgreSQL acceptance | Repeatable permission/constraint testing without changing hosted data |
 | Shared DEV schema | Authorized owner applies versioned SQL and records receipt before integration | DEV may temporarily be ahead of `develop`; compatibility is required |
 | MR/integration | Current-source CI plus independent review; protected validation after merge | Source checks do not prove the eventual merged revision |
-| Deployment/acceptance | Actual deployed revision, environment and smoke evidence | Preview success and green CI do not prove a coordinated DEV release |
+| Local acceptance | Local web/API against shared Supabase DEV with restricted runtime credentials | Record local results as local; they do not establish a hosted deployment or hosted acceptance |
+| Provider/hosted acceptance | Owner verifies provider deployment, environment and hosted smoke | Agents do not manage provider projects or use hosted acceptance endpoints |
 
 ## 2. Implement a small complete slice
 
@@ -30,11 +31,11 @@ Before calling a feature complete, record only the applicable coverage in the MR
 
 This is a change-impact check, not a request to add new product behavior. If reversal semantics are undecided, surface that decision instead of inventing them.
 
-For all business-table access changes, read [database security](database-security.md) and require isolated PostgreSQL acceptance. API-only work using existing schema does not require SQL application or a migration-ownership claim. If schema/grants/RLS change, follow [migrations](../database-migrations.md): claim SQL ownership, check pending DEV candidates and apply the risk-specific review/validation required by the runbook and issue. Follow its clean-commit apply, receipt, old-API compatibility and abandonment recovery procedure; do not reconstruct migration commands from memory. A schema task does not implicitly authorize a hosted write.
+For all business-table access changes, read [database security](database-security.md) and require isolated PostgreSQL acceptance. API-only work using existing schema does not require SQL application or a migration-ownership claim. If schema/grants/RLS change, follow [migrations](../database-migrations.md): claim SQL ownership, check pending DEV candidates and apply the risk-specific review/validation required by the runbook and issue. Follow its commit/push, MR/CI, preview/apply, local acceptance, receipt and compatibility procedure; do not reconstruct migration commands from memory. A schema task does not implicitly authorize a hosted write.
 
 ## 3. Verify the boundary that changed
 
-Use pinned toolchain declarations and frozen installs. Follow the [command matrix](testing-debugging.md#command-matrix): focused tests while iterating, affected app checks before handoff, and `pnpm check` for cross-app or delivery changes. Business-table access and SQL/auth/RLS changes need isolated real PostgreSQL acceptance, even without a migration. Browser evidence is required for changed critical web journeys. Docs-only changes need link, command and consistency checks rather than a full build.
+Use pinned toolchain declarations and frozen installs. Follow the [command matrix](testing-debugging.md#command-matrix): focused tests while iterating, affected app checks before handoff, and `pnpm check` for cross-app or delivery changes. Business-table access and SQL/auth/RLS changes need isolated real PostgreSQL acceptance, even without a migration. Test changed web journeys locally against the local API and shared DEV when authorized; provider deployment and hosted acceptance remain owner-owned. Docs-only changes need link, command and consistency checks rather than a full build.
 
 Wait for the actual command to finish and inspect its exit/result; starting a check is not a pass. Record command, revision, environment, outcome and meaningful skips. A mocked HTTP test is not real database proof; a skipped PostgreSQL test is not a pass. Keep unrelated baseline failures separate. If access/tooling is unavailable, complete the safe work and report the exact missing evidence; do not weaken checks or claim success.
 
@@ -47,7 +48,7 @@ Self-review the diff for acceptance criteria, unauthorized fields, tenant/site d
 - Applicable migration ownership, checksum/receipt, compatibility and DEV-ahead evidence is complete; unresolved acceptance or activation blockers keep the MR draft.
 - Merge conflicts and blocking discussions are resolved. Recheck the current head and gates immediately before any authorized merge.
 
-Ready for review, merge-ready and permission to merge are separate. Do not merge or release without task authorization. Post-merge protected validation and actual release/hosted acceptance follow [delivery](../simple-delivery.md); this documentation change does not enable CI-gated DEV releases.
+Ready for review, merge-ready and permission to merge are separate. Do not merge or release without task authorization. Post-merge protected validation remains required; provider deployment and hosted acceptance follow owner procedures in [delivery](../simple-delivery.md). This documentation change does not enable CI-gated DEV releases.
 
 ## 5. Handoff without losing state
 

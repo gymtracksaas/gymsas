@@ -1,10 +1,31 @@
 import assert from 'node:assert/strict';
-import { latestRegisteredCatalog } from './verify-state.mjs';
+import { loadCatalog, registeredMigrationVersions } from './verify-state.mjs';
 
-const catalog = latestRegisteredCatalog();
-const canonical = catalog.runtime;
+export const latestRuntimeCatalogVersion = registeredMigrationVersions().at(-1);
 
-function expectedTables() {
+// The runtime matrix records table-wide privileges; these reviewed migration
+// grants also allow SELECT on only the listed columns.
+const demoRequestSelectColumns = [
+  'id', 'status', 'decision_version', 'decided_at', 'decided_by_auth_user_id',
+  'idempotency_key_hash', 'request_fingerprint',
+];
+const demoRequestPiiSelectColumns = [
+  'full_name', 'email', 'phone', 'gym_name', 'submitted_at', 'updated_at',
+];
+const reviewedSelectColumns = {
+  '20261019170000': {
+    'private.demo_requests': demoRequestSelectColumns,
+    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
+  },
+  '20261019180000': {
+    'private.demo_requests': [...demoRequestSelectColumns, ...demoRequestPiiSelectColumns],
+    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
+  },
+};
+
+function expectedTables(catalog, catalogVersion) {
+  const canonical = catalog.runtime;
+  const scopedSelect = reviewedSelectColumns[catalogVersion] ?? {};
   return [
     ...canonical.grants.map(row => ({ schema: 'app', ...row })),
     ...canonical.privatePrivileges.map(row => ({ schema: 'private', updateColumns: [], ...row })),
@@ -25,7 +46,9 @@ function expectedTables() {
       truncate: false,
       references: false,
       trigger: false,
-      selectColumns: row.select ? columns : [],
+      selectColumns: scopedSelect[`${row.schema}.${row.name}`]
+        ? columns.filter(column => scopedSelect[`${row.schema}.${row.name}`].includes(column))
+        : row.select ? columns : [],
       insertColumns: row.insert ? (row.insertColumns ?? columns) : (row.insertColumns ?? []),
       updateColumns: row.update ? columns : row.updateColumns,
       referenceColumns: [],
@@ -33,7 +56,9 @@ function expectedTables() {
   }).sort((a, b) => `${a.schema}.${a.name}`.localeCompare(`${b.schema}.${b.name}`));
 }
 
-export function verifyRuntimeProof(proof) {
+export function verifyRuntimeProof(proof, catalogVersion = latestRuntimeCatalogVersion) {
+  const catalog = loadCatalog(catalogVersion);
+  const canonical = catalog.runtime;
   // postgres-js Result arrays have a custom prototype; compare plain catalog data.
   proof = JSON.parse(JSON.stringify(proof));
   assert.equal(proof.identity?.current_user, 'gymtrack_runtime', 'Unexpected current_user');
@@ -50,6 +75,6 @@ export function verifyRuntimeProof(proof) {
     assert.notEqual(row.owner, 'gymtrack_runtime', `Runtime owns ${row.schema}.${row.name}`);
   }
   const privileges = proof.tables.map(({ owner: _owner, ...row }) => row);
-  assert.deepEqual(privileges, expectedTables());
+  assert.deepEqual(privileges, expectedTables(catalog, catalogVersion));
   return true;
 }
