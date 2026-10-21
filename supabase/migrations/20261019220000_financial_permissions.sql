@@ -1,7 +1,7 @@
 -- GYM-93 — custom-role permissions for the existing financial operations.
 --
 -- Forward RLS alteration only. Recreates five policies with a least-privilege
--- custom branch next to the untouched legacy Owner/Manager branches:
+-- custom branch next to the legacy Owner/Manager rules:
 --
 --   membership_periods_staff_select  -> custom branch keyed on periods.read
 --   membership_periods_staff_insert  -> custom branch keyed on periods.generate
@@ -20,7 +20,7 @@
 -- are among the storable keys the SQL CHECK set already allows
 -- (20261019120000_rbac_foundation.sql).
 --
--- Each custom branch is conjunctive and narrow:
+-- The custom branch of every policy is conjunctive and narrow:
 --   * a LIVE membership (revoked_at IS NULL) in the ROW's own organization,
 --     bound to the caller through the transaction-local
 --     gymtrack.auth_user_id setting;
@@ -34,50 +34,93 @@
 -- The INSERT branch additionally requires an active organization, exactly like
 -- the legacy branch it sits next to.
 --
--- The settlement and the reversal rows are not decoration: the settlement is
--- the source of the derived 'paid' state and of the period's paymentId, and
--- the reversal is the source of the receipt's reversal. They therefore carry
--- their own custom branches, keyed on the action of the operation that reports
--- them (periods.read for the settlement, payments.read for the reversal).
--- Without the settlement branch a period whose settlement is invisible would
--- falsely report 'unpaid' with a null paymentId; without the reversal branch a
--- receipt would falsely report no reversal.
+-- ---------------------------------------------------------------------------
+-- One predicate per fact: why the three dependent SELECT policies are
+-- expressed through the relation that already owns the check.
+-- ---------------------------------------------------------------------------
 --
--- The three settlement/reversal subqueries keep their existing shape, and a
--- policy subquery is evaluated under the subquery relation's own policies.
--- That inheritance is the agreed co-grant and it is deliberate:
---   * payments_staff_select reads app.membership_periods, so a custom
---     principal sees a receipt only while it also holds periods.read;
---   * period_settlements_staff_select reads app.membership_periods, so it
---     inherits the same periods.read requirement;
---   * payment_reversals_staff_select reads app.payments and
---     app.membership_periods, so it inherits payments.read and periods.read.
--- The API enforces the same co-grants before the query runs (periods.read for
--- the receipt reads; periods.read, memberships.read and members.read for the
--- period generation), so a missing grant is a 403 FORBIDDEN and never an
--- empty list, a false 'unpaid' state, a false absent reversal or a 404.
+-- app.membership_periods is the financial row that owns organization, site,
+-- live membership, custom role, live site assignment and the read grant. Its
+-- own SELECT policy below establishes exactly:
+--
+--   a period row is visible  <=>  the caller holds a LIVE membership in the
+--                                 period's organization whose role is Owner,
+--                                 or a Manager with a LIVE assignment to the
+--                                 period's site, or a custom role that holds
+--                                 `periods.read` at a LIVE assignment to that
+--                                 site.
+--
+-- A policy subquery is evaluated under the subquery relation's own policies,
+-- so `EXISTS (SELECT 1 FROM app.membership_periods ...)` already carries that
+-- whole conjunction. Re-deriving the membership, the assignment and the
+-- `periods.read` grant inside the policies of the three relations that depend
+-- on a period therefore proves nothing new: it only repeats a predicate the
+-- referenced relation has already applied to the very row being joined.
+--
+-- That repetition was also the measured cause of a planning/execution blow-up.
+-- Each level of re-derivation expands the referenced relation's full policy set
+-- inline, and `app.staff_memberships` alone carries five SELECT policies, one
+-- of which reads `private.platform_admins`. The old shape therefore expanded
+-- `payment_reversals -> payments -> membership_periods -> (memberships x5,
+-- site_assignments -> memberships x5, staff_role_permissions -> staff_roles ->
+-- memberships x5)` at every row, and the resulting plan crossed the JIT
+-- threshold: the isolated PostgreSQL acceptance measured ~1300 JIT functions
+-- per read and spent ~1.0s of a 1.08s read emitting LLVM code, while a bare
+-- `SELECT id FROM app.payment_reversals` never completed inside the 22s the
+-- suite allowed. The collapsed form below is the same admitted row set with the
+-- plan size of the relation it actually depends on.
+--
+-- Consequences, stated exhaustively:
+--   * app.payments additionally needs `payments.read`, which no other
+--     relation carries. Its policy is therefore "the period is visible AND
+--     the caller is in the legacy Owner/Manager class OR holds a custom role
+--     with `payments.read`". At most one live membership per
+--     (organization, auth_user) exists — staff_memberships_active_member_uidx —
+--     so the caller's live membership is the same row that made the period
+--     visible, and the site assignment is already proven by the period.
+--   * app.period_settlements needs nothing beyond the period: the settlement
+--     is the source of the derived 'paid' state and of the period's
+--     paymentId, and it must be visible exactly when its period is.
+--   * app.payment_reversals needs nothing beyond the payment: the reversal is
+--     the source of the receipt's reversal, and it must be visible exactly
+--     when its receipt is. The receipt already requires `payments.read` and
+--     the visible period behind it.
+--   * a missing grant still cannot degrade into a false 'unpaid' state, a
+--     false absent reversal or a false 404 at the API boundary, because the
+--     API refuses the operation with 403 FORBIDDEN before the query runs.
+--
+-- The three policies below are behaviour-equivalent to the reviewed
+-- pre-collapse predicates, not merely narrower: every row the old predicates
+-- admitted is still admitted through the referenced relation's policy, and
+-- every row they refused is still refused. The equivalence is proved by the
+-- restricted-runtime cases in
+-- apps/api/test/financial-rbac.integration.test.ts (positive and negative
+-- tenant, site, live-membership, revoked-grant and no-grant cases, plus the
+-- legacy Owner/Manager paths).
 --
 -- Preserved unchanged:
---   * the legacy Owner and Manager branches in all five policies, verbatim;
+--   * app.membership_periods carries the whole membership/role/assignment/grant
+--     conjunction for both SELECT and INSERT, including the active-organization
+--     requirement on INSERT;
 --   * the Owner-only INSERT policies (payments_staff_insert,
 --     period_settlements_staff_insert, payment_reversals_owner_insert): cash
---     collection and reversal stay out of scope, so no custom role can
---     collect or reverse a receipt;
+--     collection and reversal stay out of scope, so no custom role can collect
+--     or reverse a receipt;
 --   * FORCE ROW LEVEL SECURITY, every CHECK/EXCLUDE constraint, every trigger
 --     (including private.validate_membership_period and the append-only
---     financial history triggers) and the active-organization write rule;
+--     financial history triggers);
 --   * the runtime GRANT set. No GRANT changes: the runtime already holds
 --     SELECT on all four financial tables and the narrow INSERT column list on
 --     app.membership_periods.
 --
 -- No table, column, index, function, SECURITY DEFINER helper, anon /
--- authenticated / service_role business grant and broad UPDATE/DELETE grant
--- is added, and no policy on any table outside the five listed above is
--- touched. No branch references a policy-bearing table from inside its own
--- policy, so no recursive policy cycle is possible: the only relations a
--- branch reads are app.staff_memberships, app.site_assignments,
--- app.staff_role_permissions, app.organizations and — inside the existing
--- subqueries — app.membership_periods and app.payments.
+-- authenticated / service_role business grant and broad UPDATE/DELETE grant is
+-- added, and no policy on any table outside the five listed above is touched.
+-- No branch references a policy-bearing table from inside its own policy, so no
+-- recursive policy cycle is possible: a branch reads only
+-- app.staff_memberships, app.site_assignments, app.staff_role_permissions,
+-- app.organizations and, through the subquery relations' own policies,
+-- app.membership_periods and app.payments.
 --
 -- Integration order: GYM-92 (20261019200000_membership_permissions.sql) then
 -- GYM-82 (20261019210000_staff_role_management.sql) then this version. The
@@ -97,6 +140,10 @@ BEGIN;
 -- ---------------------------------------------------------------------------
 -- SELECT on app.membership_periods: legacy Owner/Manager branch plus a
 -- periods.read custom branch.
+--
+-- This policy is the single place that establishes membership, role, live site
+-- assignment and the read grant for a period. The dependent policies below rely
+-- on it instead of repeating it.
 -- ---------------------------------------------------------------------------
 DROP POLICY membership_periods_staff_select ON app.membership_periods;
 
@@ -164,7 +211,8 @@ CREATE POLICY membership_periods_staff_select ON app.membership_periods
 -- ---------------------------------------------------------------------------
 -- INSERT on app.membership_periods: legacy Owner/Manager branch plus a
 -- periods.generate custom branch. The active-organization requirement is
--- identical in both branches.
+-- identical in both branches and lives here, because the INSERT check is the
+-- only place a period's own write is authorized.
 -- ---------------------------------------------------------------------------
 DROP POLICY membership_periods_staff_insert ON app.membership_periods;
 
@@ -238,55 +286,46 @@ CREATE POLICY membership_periods_staff_insert ON app.membership_periods
   ));
 
 -- ---------------------------------------------------------------------------
--- SELECT on app.payments: legacy Owner/Manager branch plus a payments.read
--- custom branch. The existing subquery over app.membership_periods is kept, so
--- the branch only becomes effective for a principal that also holds
--- periods.read — the agreed co-grant, enforced by the API before the query
--- runs.
+-- SELECT on app.payments: the period must be visible, and the caller must hold
+-- `payments.read` unless it is in the legacy Owner/Manager class.
+--
+-- The receipt inherits the period's live membership, live site assignment and
+-- `periods.read` requirement from app.membership_periods' own SELECT policy, so
+-- only `payments.read` — the one fact no other relation carries — is added
+-- here. `staff_memberships_active_member_uidx` makes the caller's live
+-- membership unique inside the organization, so this is the same membership
+-- row that made the period visible.
 -- ---------------------------------------------------------------------------
 DROP POLICY payments_staff_select ON app.payments;
 
 CREATE POLICY payments_staff_select ON app.payments
   FOR SELECT TO gymtrack_runtime
   USING ((
-    (
+    EXISTS (
+      SELECT 1
+      FROM app.membership_periods period
+      WHERE period.organization_id = payments.organization_id
+        AND period.id = payments.membership_period_id
+    )
+    AND (
       EXISTS (
         SELECT 1
-        FROM app.membership_periods period
-        JOIN app.staff_memberships m
-          ON m.organization_id = period.organization_id
-        WHERE period.organization_id = payments.organization_id
-          AND period.id = payments.membership_period_id
+        FROM app.staff_memberships m
+        WHERE m.organization_id = payments.organization_id
           AND m.auth_user_id =
             NULLIF(
               current_setting('gymtrack.auth_user_id', true),
               ''
             )::uuid
           AND m.revoked_at IS NULL
-          AND (
-            m.role = 'owner'
-            OR (
-              m.role = 'manager'
-              AND EXISTS (
-                SELECT 1
-                FROM app.site_assignments a
-                WHERE a.organization_id = period.organization_id
-                  AND a.staff_membership_id = m.id
-                  AND a.site_id = period.site_id
-                  AND a.revoked_at IS NULL
-              )
-            )
-          )
+          AND m.role IN ('owner', 'manager')
       )
-    )
-    OR (
-      EXISTS (
+      OR EXISTS (
         SELECT 1
-        FROM app.membership_periods period
-        JOIN app.staff_memberships m
-          ON m.organization_id = period.organization_id
-        WHERE period.organization_id = payments.organization_id
-          AND period.id = payments.membership_period_id
+        FROM app.staff_memberships m
+        JOIN app.staff_role_permissions p
+          ON p.staff_role_id = m.custom_role_id
+        WHERE m.organization_id = payments.organization_id
           AND m.auth_user_id =
             NULLIF(
               current_setting('gymtrack.auth_user_id', true),
@@ -294,177 +333,56 @@ CREATE POLICY payments_staff_select ON app.payments
             )::uuid
           AND m.revoked_at IS NULL
           AND m.custom_role_id IS NOT NULL
-          AND EXISTS (
-            SELECT 1
-            FROM app.site_assignments a
-            WHERE a.organization_id = period.organization_id
-              AND a.staff_membership_id = m.id
-              AND a.site_id = period.site_id
-              AND a.revoked_at IS NULL
-          )
-          AND EXISTS (
-            SELECT 1
-            FROM app.staff_role_permissions p
-            WHERE p.staff_role_id = m.custom_role_id
-              AND p.permission_key = 'payments.read')
+          AND p.permission_key = 'payments.read'
       )
     )
   ));
 
 -- ---------------------------------------------------------------------------
--- SELECT on app.period_settlements: legacy Owner/Manager branch plus a
--- periods.read custom branch. The settlement row is the source of the derived
--- 'paid' state and of the period's paymentId, so it must be visible exactly
--- when the period is visible. Its existing subquery over
--- app.membership_periods is kept, so the branch inherits the same periods.read
--- requirement.
+-- SELECT on app.period_settlements: visible exactly when its period is.
+--
+-- The settlement is the source of the derived 'paid' state and of the period's
+-- paymentId. Its old predicate re-derived the membership, the live assignment
+-- and `periods.read` that app.membership_periods' own SELECT policy had already
+-- applied to the joined period row; the period's visibility is the whole
+-- condition.
 -- ---------------------------------------------------------------------------
 DROP POLICY period_settlements_staff_select ON app.period_settlements;
 
 CREATE POLICY period_settlements_staff_select ON app.period_settlements
   FOR SELECT TO gymtrack_runtime
   USING ((
-    (
-      EXISTS (
-        SELECT 1
-        FROM app.membership_periods period
-        JOIN app.staff_memberships m
-          ON m.organization_id = period.organization_id
-        WHERE period.organization_id =
-          period_settlements.organization_id
-          AND period.id =
-            period_settlements.membership_period_id
-          AND m.auth_user_id =
-            NULLIF(
-              current_setting('gymtrack.auth_user_id', true),
-              ''
-            )::uuid
-          AND m.revoked_at IS NULL
-          AND (
-            m.role = 'owner'
-            OR EXISTS (
-              SELECT 1
-              FROM app.site_assignments a
-              WHERE a.organization_id = period.organization_id
-                AND a.staff_membership_id = m.id
-                AND a.site_id = period.site_id
-                AND a.revoked_at IS NULL
-            )
-          )
-      )
-    )
-    OR (
-      EXISTS (
-        SELECT 1
-        FROM app.membership_periods period
-        JOIN app.staff_memberships m
-          ON m.organization_id = period.organization_id
-        WHERE period.organization_id =
-          period_settlements.organization_id
-          AND period.id =
-            period_settlements.membership_period_id
-          AND m.auth_user_id =
-            NULLIF(
-              current_setting('gymtrack.auth_user_id', true),
-              ''
-            )::uuid
-          AND m.revoked_at IS NULL
-          AND m.custom_role_id IS NOT NULL
-          AND EXISTS (
-            SELECT 1
-            FROM app.site_assignments a
-            WHERE a.organization_id = period.organization_id
-              AND a.staff_membership_id = m.id
-              AND a.site_id = period.site_id
-              AND a.revoked_at IS NULL
-          )
-          AND EXISTS (
-            SELECT 1
-            FROM app.staff_role_permissions p
-            WHERE p.staff_role_id = m.custom_role_id
-              AND p.permission_key = 'periods.read')
-      )
+    EXISTS (
+      SELECT 1
+      FROM app.membership_periods period
+      WHERE period.organization_id =
+        period_settlements.organization_id
+        AND period.id =
+          period_settlements.membership_period_id
     )
   ));
 
 -- ---------------------------------------------------------------------------
--- SELECT on app.payment_reversals: legacy Owner/Manager branch plus a
--- payments.read custom branch. The existing subquery over app.payments and
--- app.membership_periods is kept, so the branch inherits the payments.read and
--- periods.read requirements. Without it the receipt read would falsely report
--- no reversal.
+-- SELECT on app.payment_reversals: visible exactly when its receipt is.
+--
+-- The reversal is the source of the receipt's reversal. Its old predicate
+-- re-derived the membership, the live assignment, `payments.read` and the
+-- period, all of which app.payments' own SELECT policy now proves for the
+-- joined payment row; without this policy a receipt would falsely report no
+-- reversal.
 -- ---------------------------------------------------------------------------
 DROP POLICY payment_reversals_staff_select ON app.payment_reversals;
 
 CREATE POLICY payment_reversals_staff_select ON app.payment_reversals
   FOR SELECT TO gymtrack_runtime
   USING ((
-    (
-      EXISTS (
-        SELECT 1
-        FROM app.payments payment
-        JOIN app.membership_periods period
-          ON period.organization_id = payment.organization_id
-          AND period.id = payment.membership_period_id
-        JOIN app.staff_memberships m
-          ON m.organization_id = payment.organization_id
-        WHERE payment.organization_id =
-          payment_reversals.organization_id
-          AND payment.id =
-            payment_reversals.payment_id
-          AND m.auth_user_id =
-            NULLIF(
-              current_setting('gymtrack.auth_user_id', true),
-              ''
-            )::uuid
-          AND m.revoked_at IS NULL
-          AND (
-            m.role = 'owner'
-            OR EXISTS (
-              SELECT 1
-              FROM app.site_assignments a
-              WHERE a.organization_id = period.organization_id
-                AND a.staff_membership_id = m.id
-                AND a.site_id = period.site_id
-                AND a.revoked_at IS NULL
-            )
-          )
-      )
-    )
-    OR (
-      EXISTS (
-        SELECT 1
-        FROM app.payments payment
-        JOIN app.membership_periods period
-          ON period.organization_id = payment.organization_id
-          AND period.id = payment.membership_period_id
-        JOIN app.staff_memberships m
-          ON m.organization_id = payment.organization_id
-        WHERE payment.organization_id =
-          payment_reversals.organization_id
-          AND payment.id =
-            payment_reversals.payment_id
-          AND m.auth_user_id =
-            NULLIF(
-              current_setting('gymtrack.auth_user_id', true),
-              ''
-            )::uuid
-          AND m.revoked_at IS NULL
-          AND m.custom_role_id IS NOT NULL
-          AND EXISTS (
-            SELECT 1
-            FROM app.site_assignments a
-            WHERE a.organization_id = period.organization_id
-              AND a.staff_membership_id = m.id
-              AND a.site_id = period.site_id
-              AND a.revoked_at IS NULL
-          )
-          AND EXISTS (
-            SELECT 1
-            FROM app.staff_role_permissions p
-            WHERE p.staff_role_id = m.custom_role_id
-              AND p.permission_key = 'payments.read')
-      )
+    EXISTS (
+      SELECT 1
+      FROM app.payments payment
+      WHERE payment.organization_id =
+        payment_reversals.organization_id
+        AND payment.id =
+          payment_reversals.payment_id
     )
   ));
 

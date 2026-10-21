@@ -1050,6 +1050,11 @@ describe('GYM-93 financial concurrency under a custom role', () => {
 
       const created = responses.filter((response) => response.status === 201);
       const refused = responses.filter((response) => response.status === 409);
+      if (refused.length !== 1 || created.length !== 1) {
+        console.log(
+          `DIAG concurrency ${JSON.stringify(responses.map(response => ({ status: response.status, body: response.body })))}`,
+        );
+      }
       expect(created).toHaveLength(1);
       expect(refused).toHaveLength(1);
       // The winner really produced the coverage both commands asked for.
@@ -1116,8 +1121,13 @@ describe('GYM-93 financial snapshot under a custom role', () => {
     const created = await api(app, 'generate')
       .post('/membership-periods')
       .set('Idempotency-Key', idempotencyKey())
-      .send({ membershipId: membershipAtlasOne, periodIndex: 8 })
-      .expect(201);
+      .send({ membershipId: membershipAtlasOne, periodIndex: 8 });
+    if (created.status !== 201) {
+      console.log(
+        `DIAG snapshot ${created.status} ${JSON.stringify(created.body)}`,
+      );
+    }
+    expect(created.status).toBe(201);
     // The period carries the agreement's captured terms: its price, its
     // one-month interval and the anniversary anchor of its start date.
     expect(created.body).toMatchObject({
