@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, desc, eq, type SQL } from 'drizzle-orm';
+import { and, desc, eq, sql, type SQL } from 'drizzle-orm';
 
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
@@ -12,6 +12,7 @@ import { CustomerDomainError } from '../customer-domain/errors/customer-domain.e
 import {
   assertCustomerCoGrant,
   customerPredicate,
+  isCustomerPermissionEffective,
   withCustomerRead,
 } from '../customer-domain/scope/customer-scope.js';
 import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
@@ -147,6 +148,24 @@ export class MembershipsReadService {
     query: MembershipQuery,
     evaluatedAt: Date,
   ): Promise<Page<MembershipRead & MembershipWithRelations>> {
+    // The Member and Plan projections are OPTIONAL: a role that may not read
+    // one of them still receives the Membership, with that relation nulled.
+    // Each relation is gated on its OWN action being effective right now -
+    // granted on the role AND activated in this deployment - because the
+    // underlying RLS only knows the stored grant. A stored grant the rollout
+    // has not activated must not leak a name through the projection, and the
+    // two relations are gated independently: one unavailable relation does not
+    // withhold the other.
+    const memberEffective = isCustomerPermissionEffective(
+      scope,
+      { resource: 'members', permission: 'members.read' },
+      this.rbacRollout,
+    );
+    const planEffective = isCustomerPermissionEffective(
+      scope,
+      { resource: 'membership-plans', permission: 'plans.read' },
+      this.rbacRollout,
+    );
     const rows = await tx.select({
       membership: memberships,
       validity: membershipValiditySelection(evaluatedAt),
@@ -155,17 +174,21 @@ export class MembershipsReadService {
     })
       .from(memberships)
       .innerJoin(sites, and(eq(sites.id, memberships.siteId), eq(sites.organizationId, memberships.organizationId)))
-      .leftJoin(customers, and(
-        eq(customers.id, memberships.customerId),
-        eq(customers.organizationId, memberships.organizationId),
-        eq(customers.siteId, memberships.siteId),
-        customerPredicate(scope, customers),
-      ))
-      .leftJoin(membershipPlans, and(
-        eq(membershipPlans.id, memberships.membershipPlanId),
-        eq(membershipPlans.organizationId, memberships.organizationId),
-        customerPredicate(scope, membershipPlans),
-      ))
+      .leftJoin(customers, memberEffective
+        ? and(
+          eq(customers.id, memberships.customerId),
+          eq(customers.organizationId, memberships.organizationId),
+          eq(customers.siteId, memberships.siteId),
+          customerPredicate(scope, customers),
+        )
+        : sql`false`)
+      .leftJoin(membershipPlans, planEffective
+        ? and(
+          eq(membershipPlans.id, memberships.membershipPlanId),
+          eq(membershipPlans.organizationId, memberships.organizationId),
+          customerPredicate(scope, membershipPlans),
+        )
+        : sql`false`)
       .where(and(...predicates))
       .orderBy(desc(memberships.createdAt), desc(memberships.id))
       .limit(query.limit + 1)

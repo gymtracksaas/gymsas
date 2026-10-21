@@ -11,6 +11,7 @@ import {
   assertCustomerCoGrant,
   assertCustomerPermission,
   customerPredicate,
+  isCustomerPermissionEffective,
   withCustomerRead,
   withCustomerWrite,
   type CustomerScope,
@@ -624,5 +625,37 @@ describe('custom-role action authorization (the GYM-81 decision surface)', () =>
     expect(() =>
       assertCustomerCoGrant(manager, coGrant, plansReadEnabled),
     ).not.toThrow();
+  });
+
+  it('answers an optional action the same way the mandatory gate does', () => {
+    const membersRead = { resource: 'members' as const, permission: 'members.read' as const };
+
+    // Granted on the role and activated: the action is effective.
+    expect(isCustomerPermissionEffective(
+      customMember(['members.read']), membersRead, membersReadEnabled,
+    )).toBe(true);
+    // Granted on the role but NOT activated: a stored grant is not an
+    // effective permission, which is what the optional relation gate relies
+    // on. The mandatory gate denies the same condition.
+    expect(isCustomerPermissionEffective(
+      customMember(['members.read']), membersRead, RbacRolloutState.disabled(),
+    )).toBe(false);
+    expect(() =>
+      assertCustomerPermission(customMember(['members.read']), membersRead, false, RbacRolloutState.disabled()),
+    ).toThrow();
+    // Activated but not granted: not effective.
+    expect(isCustomerPermissionEffective(
+      customMember([]), membersRead, membersReadEnabled,
+    )).toBe(false);
+    // An action that does not belong to the resource is never effective.
+    expect(isCustomerPermissionEffective(
+      customMember(['members.read']),
+      { resource: 'membership-plans', permission: 'members.read' },
+      membersReadEnabled,
+    )).toBe(false);
+    // Legacy staff never consult the catalogue: the action is effective
+    // exactly as the legacy behaviour always was.
+    expect(isCustomerPermissionEffective(owner, membersRead, RbacRolloutState.disabled())).toBe(true);
+    expect(isCustomerPermissionEffective(manager, membersRead, RbacRolloutState.disabled())).toBe(true);
   });
 });

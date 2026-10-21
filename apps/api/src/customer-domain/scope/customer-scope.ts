@@ -202,6 +202,35 @@ export function assertCustomerPermission(
 }
 
 /**
+ * Whether an action is effective for this scope right now.
+ *
+ * The non-throwing counterpart of `assertCustomerPermission`, for a permission
+ * that is OPTIONAL for the route: a nullable relation projection must be
+ * nulled for a role that may not read it, not refuse the whole request.
+ *
+ * It answers exactly the question `assertCustomerPermission` answers, so an
+ * optional gate and a mandatory gate can never disagree. A custom role needs
+ * the action granted on its role AND activated in this deployment: a stored
+ * grant the rollout has not activated is not effective, and the deployment
+ * default (nothing activated) makes every custom action ineffective. Legacy
+ * Owner and Manager staff never consult the catalogue, so an action is
+ * effective for them exactly as the legacy behaviour always was.
+ */
+export function isCustomerPermissionEffective(
+  scope: CustomerScope,
+  request: CustomerPermissionRequest,
+  rollout: RbacRolloutState = RbacRolloutState.disabled(),
+): boolean {
+  try {
+    assertCustomerPermission(scope, request, false, rollout);
+    return true;
+  } catch (error) {
+    if (error instanceof CustomerDomainError) return false;
+    throw error;
+  }
+}
+
+/**
  * Custom-role decision. Every failure is a denial; there is no permissive path.
  *
  * Order matters for clarity, not for safety: each check denies on its own.

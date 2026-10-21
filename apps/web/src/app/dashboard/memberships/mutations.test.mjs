@@ -35,15 +35,18 @@ const editor = custom(["memberships.read", "memberships.update"]);
  * A requester that behaves like the real adapter: the feature rule runs on
  * the fresh context before the request is dispatched, and a rule that refuses
  * stops it without a call. `refusal` answers one method (or every method when
- * no method is named), `response` replaces the answered body.
+ * no method is named), `response` replaces the answered body, and
+ * `organizationFor` returns the context each method sees - which is how a
+ * permission revoked between a read and the write is modelled.
  */
-function requester({ organization = owner, refusal = null, contextUnavailable = false, response = null } = {}) {
+function requester({ organization = owner, organizationFor = null, refusal = null, contextUnavailable = false, response = null } = {}) {
   const calls = [];
   const request = async (input) => {
     const method = input.method ?? "GET";
     calls.push({ path: input.path, method, body: input.body });
+    const current = organizationFor ? organizationFor(method) : organization;
     if (contextUnavailable) return { ok: false, failure: "forbidden" };
-    if (input.authorizeOrganization && !input.authorizeOrganization(organization)) {
+    if (input.authorizeOrganization && !input.authorizeOrganization(current)) {
       return { ok: false, failure: "forbidden" };
     }
     if (refusal && (!refusal.method || refusal.method === method)) {
@@ -51,7 +54,7 @@ function requester({ organization = owner, refusal = null, contextUnavailable = 
     }
     const value = response ?? (method === "GET" ? membership : { ...membership, ...(input.body ?? {}) });
     try {
-      return { ok: true, data: input.validateResponse(value), organization, organizationId };
+      return { ok: true, data: input.validateResponse(value), organization: current, organizationId };
     } catch {
       return { ok: false, failure: "contract-error" };
     }
@@ -280,26 +283,104 @@ test("a role that may not change the plan never sends a plan-named request", asy
   assert.equal(calls.length, 1, "no write is dispatched for a refused agreement correction");
 });
 
-test("an update that the API refuses is described by what the role holds", async () => {
-  const { request, calls } = requester({ organization: editor, refusal: { method: "PATCH", failure: "forbidden" } });
-  const refused = await updateMembership(request, {
-    organizationId,
-    membershipId,
-    fields: { planId: membership.planId, startDate: membership.startDate, endDate: membership.endDate, status: "suspended" },
-  });
-  assert.equal(refused.ok, false);
-  assert.match(refused.message, /recorded status only/);
-  assert.equal(calls.length, 2);
+test("a PATCH the API refuses is described by the access the caller has now", async () => {
+  const statusFields = {
+    planId: membership.planId, startDate: membership.startDate,
+    endDate: membership.endDate, status: "suspended",
+  };
 
-  // A legacy role keeps the historical wording.
+  // The permission was revoked between the read and the write, and the fresh
+  // context the write sees says so: the refusal names the capability the
+  // role no longer has - not what it held when the form was loaded.
+  const revoked = requester({
+    organization: editor,
+    organizationFor: (method) => (method === "PATCH"
+      ? custom(["memberships.read"])
+      : editor),
+  });
+  const revokedRefusal = await updateMembership(revoked.request, {
+    organizationId, membershipId, fields: statusFields,
+  });
+  assert.equal(revokedRefusal.ok, false);
+  assert.equal(revokedRefusal.message, "Your role cannot edit memberships in this organization.");
+  assert.doesNotMatch(revokedRefusal.message, /recorded status only/);
+  assert.equal(revoked.calls.length, 2, "the write is attempted once and refused by the fresh context");
+  assert.equal(revoked.calls[1].method, "PATCH");
+
+  // The real adapter, not the fake one: a write the fresh context refuses
+  // never reaches the transport, so it never leaves the browser.
+  await withApiEnv(async () => {
+    const calls = [];
+    const fetcher = async (url, init) => {
+      calls.push(`${init.method ?? "GET"} ${url}`);
+      if (url.endsWith("/v1/me/context")) {
+        return Response.json({
+          user: { id: userId, email: "staff@example.test" },
+          organizations: [custom(["memberships.read"])],
+          platformAdmin: false,
+        });
+      }
+      return Response.json(membership);
+    };
+    const request = createCustomerApiRequester({
+      resolveAuth: async () => ({ user: { id: userId, email: "staff@example.test" }, accessToken: "verified-token" }),
+      fetcher,
+    });
+    const refused = await updateMembership(request, { organizationId, membershipId, fields: statusFields });
+    assert.equal(refused.ok, false);
+    assert.equal(refused.message, "Your role cannot edit memberships in this organization.");
+    assert.deepEqual(calls, [
+      `GET ${API_URL}/v1/me/context`,
+      `GET ${API_URL}/memberships/${membershipId}`,
+    ], "the write is never dispatched");
+  });
+
+  // The server refused the write although the fresh context still allows it:
+  // the web cannot know why, so it says the access changed. It must not claim
+  // the role can change the recorded status only - the request it just made
+  // was a status change, and it was refused.
+  await withApiEnv(async () => {
+    const calls = [];
+    const fetcher = async (url, init) => {
+      calls.push(`${init.method ?? "GET"} ${url}`);
+      if (url.endsWith("/v1/me/context")) {
+        return Response.json({
+          user: { id: userId, email: "staff@example.test" },
+          organizations: [editor],
+          platformAdmin: false,
+        });
+      }
+      if ((init.method ?? "GET") === "PATCH") {
+        return Response.json(
+          { statusCode: 403, error: "Forbidden", code: "FORBIDDEN", message: "Access denied" },
+          { status: 403 },
+        );
+      }
+      return Response.json(membership);
+    };
+    const request = createCustomerApiRequester({
+      resolveAuth: async () => ({ user: { id: userId, email: "staff@example.test" }, accessToken: "verified-token" }),
+      fetcher,
+    });
+    const unexplained = await updateMembership(request, { organizationId, membershipId, fields: statusFields });
+    assert.equal(unexplained.ok, false);
+    assert.match(unexplained.message, /access to memberships changed/);
+    assert.doesNotMatch(unexplained.message, /recorded status only/);
+    assert.deepEqual(calls.filter((call) => call.startsWith("PATCH")), [
+      `PATCH ${API_URL}/memberships/${membershipId}`,
+    ], "the write is attempted exactly once and never resubmitted");
+  });
+
+  // A legacy role is refused the same way: the fresh context still allows
+  // the write, so the refusal is described as a change in access rather than
+  // by a reason the web cannot prove.
   const legacy = requester({ organization: owner, refusal: { method: "PATCH", failure: "forbidden" } });
   const legacyRefusal = await updateMembership(legacy.request, {
-    organizationId,
-    membershipId,
-    fields: { planId: membership.planId, startDate: membership.startDate, endDate: membership.endDate, status: "suspended" },
+    organizationId, membershipId, fields: statusFields,
   });
   assert.equal(legacyRefusal.ok, false);
-  assert.equal(legacyRefusal.message, "You do not have access to this organization or site.");
+  assert.match(legacyRefusal.message, /access to memberships changed/);
+  assert.equal(legacy.calls.length, 2, "the write is attempted exactly once and never resubmitted");
 });
 
 test("an uncertain write blocks the form instead of reporting a success", async () => {

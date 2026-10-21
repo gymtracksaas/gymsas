@@ -108,6 +108,16 @@ const membershipOnlyActions = new RbacRolloutState([
 ]);
 /** The deployed default: nothing activated. */
 const disabledRollout = new RbacRolloutState();
+/** The Membership read plus the Member read. */
+const membershipReadMemberActions = new RbacRolloutState(['memberships.read', 'members.read']);
+/** The Membership read plus the Plan read. */
+const membershipReadPlanActions = new RbacRolloutState(['memberships.read', 'plans.read']);
+/** The Membership read plus both optional relation reads. */
+const membershipReadBothActions = new RbacRolloutState([
+  'memberships.read',
+  'members.read',
+  'plans.read',
+]);
 
 let harness: CustomerPostgresHarness | undefined;
 let admin: CustomerPostgresHarness['admin'];
@@ -118,6 +128,12 @@ let app: INestApplication;
 let membershipOnlyApp: INestApplication;
 /** Deployed default: nothing activated. */
 let disabledApp: INestApplication;
+/** The Membership read plus the Member read. */
+let membershipReadMemberApp: INestApplication;
+/** The Membership read plus the Plan read. */
+let membershipReadPlanApp: INestApplication;
+/** The Membership read plus both optional relation reads. */
+let membershipReadBothApp: INestApplication;
 
 const jwtUsers: Record<string, string> = {
   read: uRead,
@@ -257,12 +273,30 @@ beforeAll(async () => {
     verifyJwt,
   });
   disabledApp = await buildRbacTestApp({ database, rollout: disabledRollout, verifyJwt });
+  membershipReadMemberApp = await buildRbacTestApp({
+    database,
+    rollout: membershipReadMemberActions,
+    verifyJwt,
+  });
+  membershipReadPlanApp = await buildRbacTestApp({
+    database,
+    rollout: membershipReadPlanActions,
+    verifyJwt,
+  });
+  membershipReadBothApp = await buildRbacTestApp({
+    database,
+    rollout: membershipReadBothActions,
+    verifyJwt,
+  });
 }, 180000);
 
 afterAll(async () => {
   if (app) await app.close();
   if (membershipOnlyApp) await membershipOnlyApp.close();
   if (disabledApp) await disabledApp.close();
+  if (membershipReadMemberApp) await membershipReadMemberApp.close();
+  if (membershipReadPlanApp) await membershipReadPlanApp.close();
+  if (membershipReadBothApp) await membershipReadBothApp.close();
   if (harness) await harness.close();
 });
 
@@ -1002,5 +1036,76 @@ describe('GYM-92 action-specific Membership enforcement', () => {
         }),
       }),
     ]);
+  });
+});
+
+describe('GYM-92 optional relation projections follow the rollout', () => {
+  /**
+   * The Member and Plan projections of `GET /memberships?include=relations`
+   * are optional: a role that may not read one of them still receives the
+   * Membership, with that relation nulled. The underlying RLS only knows the
+   * STORED grant, so the API must gate each relation on its own action being
+   * effective - granted on the role AND activated in this deployment.
+   */
+  const relations = async (target: INestApplication, token: string) => {
+    const response = await api(target, token).get('/memberships?include=relations').expect(200);
+    return response.body.items as {
+      id: string;
+      member: { id: string; firstName: string; lastName: string } | null;
+      plan: { id: string; name: string } | null;
+    }[];
+  };
+
+  it('nulls a relation whose action is not activated and keeps the Membership', async () => {
+    // Stored grants for every domain, but the cross-domain reads are not
+    // activated: this is the cross-domain-disabled deployment, in which the
+    // Membership actions are activated and members.read / plans.read are not.
+    // Neither optional relation may be projected. Whether the Membership WRITE
+    // actions are activated is irrelevant to a read.
+    const onlyMemberships = await relations(membershipOnlyApp, 'full');
+    expect(onlyMemberships).toHaveLength(1);
+    expect(onlyMemberships[0]).toMatchObject({ id: id(70), member: null, plan: null });
+
+    // Only the Member read is activated on top: the Member is visible and
+    // the Plan is still null. One unavailable relation does not withhold the
+    // other, and it does not require both grants for the whole request.
+    const memberOnly = await relations(membershipReadMemberApp, 'full');
+    expect(memberOnly[0]).toMatchObject({
+      id: id(70),
+      member: { id: id(50), firstName: 'Atlas', lastName: 'One' },
+      plan: null,
+    });
+
+    // Only the Plan read is activated on top: the Plan is visible and the
+    // Member is still null.
+    const planOnly = await relations(membershipReadPlanApp, 'full');
+    expect(planOnly[0]).toMatchObject({
+      id: id(70),
+      member: null,
+      plan: { id: id(60), name: 'Atlas Monthly' },
+    });
+
+    // Both activated: both relations are projected.
+    const both = await relations(membershipReadBothApp, 'full');
+    expect(both[0]).toMatchObject({
+      id: id(70),
+      member: { id: id(50), firstName: 'Atlas', lastName: 'One' },
+      plan: { id: id(60), name: 'Atlas Monthly' },
+    });
+  });
+
+  it('keeps a relation null when the stored grant is missing', async () => {
+    // Both reads are activated in this deployment, but the role stores only
+    // memberships.read: the relations stay null rather than being projected
+    // from a grant the role does not hold.
+    const missingGrants = await relations(membershipReadBothApp, 'read');
+    expect(missingGrants).toHaveLength(1);
+    expect(missingGrants[0]).toMatchObject({ id: id(70), member: null, plan: null });
+  });
+
+  it('refuses the request when the Membership read itself is disabled', async () => {
+    // Nothing is activated in this deployment, so the Membership read is
+    // denied outright: the request never reaches the relation projection.
+    await api(disabledApp, 'full').get('/memberships?include=relations').expect(403);
   });
 });

@@ -8,6 +8,7 @@ import {
   membershipForbiddenMessage,
   membershipMutationMatches,
   membershipUpdateBody,
+  membershipUpdateForbiddenMessage,
   membershipWriteRefusalMessage,
   validateMembership,
   type Membership,
@@ -123,18 +124,30 @@ export async function updateMembership(
     return { ok: false, message: membershipForbiddenMessage(current.organization, "update") };
   }
 
+  // The PATCH is authorized by the FRESH context, not by the one the
+  // pre-read used: a permission revoked between the two has to be caught
+  // here, and the refusal has to be described by what the role holds now.
+  let effective: MeContextOrganization | undefined;
   const result = await request<Membership>({
     path: `/memberships/${input.membershipId}`,
     organizationId: current.organizationId,
     method: "PATCH",
     body,
     validateResponse: validateMembership,
-    authorizeOrganization: (organization) => canUpdateMembershipAtSite(organization, current.data.siteId),
+    authorizeOrganization: (organization) => {
+      effective = organization;
+      return canUpdateMembershipAtSite(organization, current.data.siteId);
+    },
   });
   if (!result.ok) {
     return {
       ok: false,
-      message: membershipFailureMessage(result.failure, { organization: current.organization, capability: "update" }),
+      // A permission denial is described by the fresh context. Any other
+      // failure keeps its own wording, so an outage stays an outage and is
+      // never presented as a permission problem.
+      message: result.failure === "forbidden"
+        ? membershipUpdateForbiddenMessage(effective, current.data.siteId)
+        : membershipFailureMessage(result.failure),
       ...(result.failure === "uncertain-mutation" ? { outcomeUnknown: true } : {}),
     };
   }

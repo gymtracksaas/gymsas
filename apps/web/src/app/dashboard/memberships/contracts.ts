@@ -518,6 +518,43 @@ export function membershipWriteRefusalMessage(
 }
 
 /**
+ * The wording for a write the API refused, when the caller cannot know why.
+ *
+ * The API is the authority, so a refusal it sends after the web had already
+ * decided the request was allowed is described by the FRESH context the web
+ * holds for that request - never by the context an earlier read used. A
+ * permission revoked between the two would otherwise be explained by what the
+ * role used to hold.
+ *
+ * When the fresh context explains the refusal - the role no longer holds the
+ * grant, the organization is read-only, the site is not assigned - that reason
+ * is named. When it does not, the web cannot know why the API refused, so it
+ * says that the access changed instead of naming a reason it cannot prove. It
+ * never claims the role can do something the server just refused, and it is
+ * neither a permission denial nor an outage.
+ */
+export function membershipUpdateForbiddenMessage(
+  organization: MeContextOrganization | undefined,
+  siteId: string,
+): string {
+  if (organization === undefined) return membershipAccessChangedMessage();
+  if (canUpdateMembershipAtSite(organization, siteId)) return membershipAccessChangedMessage();
+  return membershipWriteRefusalMessage(organization, "update");
+}
+
+/**
+ * The wording for a Membership refusal the caller cannot attribute.
+ *
+ * Distinct from a permission denial (which says what the role may not do) and
+ * from an outage (which says the service is temporarily unavailable): the
+ * access changed, so the page has to be reloaded before the write can be
+ * tried again.
+ */
+export function membershipAccessChangedMessage(): string {
+  return "Your access to memberships changed since this page was loaded. Reload the page and try again.";
+}
+
+/**
  * How a dependent relation read ends for the membership detail page.
  *
  * - "denied": the caller may not read the relation (403). The row may well
