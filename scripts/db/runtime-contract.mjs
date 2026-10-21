@@ -39,7 +39,31 @@ const reviewedSelectColumns = {
     'private.demo_requests': [...demoRequestSelectColumns, ...demoRequestPiiSelectColumns],
     'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
   },
+  // GYM-93's 20261019220000 changes policies only: it recreates five policies
+  // on the financial tables and grants nothing. The reviewed column-scoped
+  // SELECT grants are therefore the ones 20261019180000 introduced, and the
+  // new catalog version must be pinned to the same column set, for the same
+  // reason: a version that changes a grant must be re-pinned explicitly
+  // instead of inheriting the previous one. Without this pin the verifier
+  // expects NO column-scoped SELECT on private.demo_requests and
+  // private.demo_request_receipts, which the real restricted runtime does not
+  // have: it grants exactly these columns and no table-wide SELECT.
+  '20261019220000': {
+    'private.demo_requests': [...demoRequestSelectColumns, ...demoRequestPiiSelectColumns],
+    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
+  },
 };
+
+/**
+ * The reviewed column-scoped SELECT pins of one catalog version.
+ *
+ * The lookup is explicit per version and never falls back to the previous
+ * version: a version that no reviewed migration pinned has NO pin, so a future
+ * candidate cannot silently inherit an expectation it never earned.
+ */
+export function reviewedSelectColumnsFor(catalogVersion) {
+  return reviewedSelectColumns[catalogVersion];
+}
 
 function expectedTables(catalog, catalogVersion) {
   const canonical = catalog.runtime;

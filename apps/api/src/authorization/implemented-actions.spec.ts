@@ -30,13 +30,14 @@ describe('implemented actions registry', () => {
     expect(Object.isFrozen(implementedActions)).toBe(true);
   });
 
-  it('answers the membership, member and plan bindings without guessing', () => {
+  it('answers the membership, member, plan and financial bindings without guessing', () => {
     for (const key of implementedActions) {
       expect(isImplementedAction(key)).toBe(true);
     }
-    // Financial actions have no bound route yet: GYM-93 owns them.
+    // The financial actions are bound since GYM-93: the financial routes
+    // declare them and their RLS branches ship with this slice.
     for (const key of ['periods.read', 'periods.generate', 'payments.read'] as const) {
-      expect(isImplementedAction(key)).toBe(false);
+      expect(isImplementedAction(key)).toBe(true);
     }
     // Owner-locked actions are never implemented for a custom role.
     for (const key of ['plans.create', 'plans.update'] as const) {
@@ -49,7 +50,7 @@ describe('implemented actions registry', () => {
     const unbound = grantablePermissionKeys.filter(
       (key) => !isImplementedAction(key),
     );
-    expect(unbound).toEqual(['periods.read', 'periods.generate', 'payments.read']);
+    expect(unbound).toEqual([]);
   });
 
   it('exposes a stable, sorted view', () => {
@@ -83,9 +84,13 @@ describe('implemented actions registry', () => {
         'memberships.create',
         'memberships.read',
         'memberships.update',
+        'payments.read',
+        'periods.generate',
+        'periods.read',
       ]),
     );
-    // A strict superset: the three Membership bindings are the only addition.
-    expect(implementedActions.length).toBe(gym82Copy.length + 3);
+    // A strict superset: the Membership bindings (GYM-92) and the financial
+    // bindings (GYM-93) are the only additions.
+    expect(implementedActions.length).toBe(gym82Copy.length + 6);
   });
 });

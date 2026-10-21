@@ -268,18 +268,16 @@ describe('staff role directory HTTP contract (GYM-82)', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it('rejects unknown, duplicate, protected and unimplemented permission keys', async () => {
-    // The unimplemented case uses a grantable key that NO implemented route
-    // binds on this branch or on GYM-92's, so the expectation holds whichever
-    // implemented-action registry is in the tree: the period keys belong to
-    // the Finance routes, which land with GYM-93.
+  it('rejects unknown, duplicate and protected permission keys', async () => {
+    // Every grantable catalogue action has an implemented route since GYM-93
+    // (the financial keys are bound by the Finance routes), so there is no
+    // grantable key left that no route binds. The rejections that remain are
+    // the ones that are properties of the catalogue itself.
     for (const permissions of [
       ['members.destroy'],
       ['members.read', 'members.read'],
       ['plans.create'],
       ['plans.update'],
-      ['periods.read'],
-      ['payments.read'],
     ]) {
       await request(app.getHttpServer())
         .post('/staff-roles')
@@ -290,6 +288,25 @@ describe('staff role directory HTTP contract (GYM-82)', () => {
         .expect(customerHttpErrors.validation);
     }
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it('stores the financial keys now that the Finance routes bind them', async () => {
+    const response = await request(app.getHttpServer())
+      .post('/staff-roles')
+      .set('Authorization', 'Bearer owner')
+      .set('X-Organization-Id', organizationId)
+      .send({
+        name: 'Billing',
+        permissions: ['periods.read', 'periods.generate', 'payments.read'],
+      })
+      .expect(201);
+    expect(response.body).toMatchObject({
+      permissions: ['payments.read', 'periods.generate', 'periods.read'],
+    });
+    expect(create.mock.calls[0]![2]).toEqual({
+      name: 'Billing',
+      permissions: ['payments.read', 'periods.generate', 'periods.read'],
+    });
   });
 
   it('refuses an unauthenticated caller', async () => {

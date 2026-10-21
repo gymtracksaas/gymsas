@@ -110,7 +110,7 @@ test('the candidate catalog generator is separate from the validation of committ
   assert.ok(candidate.steps.some(step => step.store_artifacts));
   // The database validation keeps checking the COMMITTED catalog.
   const db = circle.jobs['database-validation'];
-  assert.ok(db.steps.some(step => step.run?.command === './scripts/db/test-isolated.sh'));
+  assert.ok(db.steps.some(step => step.run?.command.includes('./scripts/db/test-isolated.sh')));
   // A protected branch never generates a candidate.
   const protectedJobs = circle.workflows['protected-branch-validation'].jobs
     .map(job => Object.keys(job)[0]);
@@ -156,8 +156,21 @@ test('validation preserves exact checkout, frozen install, full app and database
   assert.match(appCommands, /check-history\.mjs develop main/);
   const db = circle.jobs['database-validation'];
   assert.equal(db.docker[0].image, 'postgres:17.11-bookworm');
-  assert.ok(db.steps.some(step => step.run?.command === './scripts/db/test-isolated.sh'));
+  assert.ok(db.steps.some(step => step.run?.command.includes('./scripts/db/test-isolated.sh')));
   assert.ok(db.steps.findIndex(step => step.run?.command.includes('git openssh-client')) < db.steps.indexOf('checkout'));
+  // The acceptance output is stored, always: a failing job must stay
+  // diagnosable from the artifact store, because the job log is not
+  // retrievable with the project token.
+  const acceptanceLog = db.steps.find(step => step.store_artifacts);
+  assert.ok(acceptanceLog, 'the database validation stores its acceptance output');
+  assert.equal(acceptanceLog.store_artifacts.when, 'always');
+  assert.equal(acceptanceLog.store_artifacts.path, '/tmp/isolated-acceptance.log');
+  // The stored copy must not be able to hide a failure: the run step must
+  // keep the exit status of the acceptance itself.
+  assert.match(
+    db.steps.find(step => step.run?.command.includes('test-isolated.sh')).run.command,
+    /set -o pipefail/,
+  );
 });
 
 test('cache restores precede frozen installs and protected keys cannot fall back to untrusted keys', () => {
