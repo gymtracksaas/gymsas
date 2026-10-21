@@ -18,10 +18,10 @@ Use the standard [MR template](../../.gitlab/merge_request_templates/Default.md)
 
 No migration, preparation or deployment jobs remain in active GitLab YAML. The guarded scripts remain available for reviewed recovery, not an active release path. GitHub Actions owns the separate [config repository](https://github.com/trackgym101/-gymsas-config); its DEV config-delivery gate remains off pending GYM-48. This change does not activate that workflow or production.
 
-Vercel's Git deployments are separate from CircleCI. A ready preview is not a CI-gated DEV release. The deployment-ordering activation requirements are in [delivery](../simple-delivery.md#dev-release-ordering). Do not claim deploy-after-CI until actual service settings, target and a failing-CI rehearsal establish it.
+Provider Git deployments, including automatic previews, are separate from CircleCI and may run independently. Agents do not manage them or use hosted acceptance endpoints; a provider deployment is not established by local checks. Provider operations and hosted acceptance remain owner responsibilities, described in [delivery](../simple-delivery.md#dev-release-ordering).
 
 ## Evidence and recovery
 
-Attach current CI/job links, pipeline/ref/SHA association and reviewer identity to the MR. Record deployment SHA and hosted smoke evidence separately. No old pilot result certifies a new revision.
+Attach current CI/job links, pipeline/ref/SHA association and reviewer identity to the MR. Agents record local acceptance separately; the owner records provider deployment SHA and hosted smoke evidence. No old pilot result certifies a new revision.
 
 For this optimization's rollback, restore `.circleci/config.yml`, `.gitlab-ci.yml` and the matching CI test expectations from `14d712893f8525d7933659e5248ef84ab607d37f`, then restore the previous CircleCI trigger settings. Rewrite only the CI-specific parts of the runbooks to describe that restored behavior. Preserve the agent/context/design guides merged in MR !81; do not restore older documentation wholesale. That baseline restores branch-push CircleCI validation and native main validators; it does not restore native MR approval enforcement. Keep hosted migrations and app delivery disabled. Never disable merge checks to work around missing CI.
