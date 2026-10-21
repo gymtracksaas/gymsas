@@ -950,6 +950,45 @@ async function visibleColumn(
       FROM app.membership_periods WHERE starts_on = '2026-05-15'`;
     expect(Number(written[0]?.count ?? 0)).toBe(0);
   });
+
+  it('keeps settlement writes out of a custom role even though it reads the row', async () => {
+    // The risk this pins: period_settlements_staff_insert admits any live
+    // membership with a live assignment to the period's site, and a settlement
+    // row is what turns a period into `paid`. Now that a custom role can see
+    // the period and the receipt, an unguarded insert policy would let it
+    // re-attach the receipt whose reversal removed the settlement, and the
+    // period would falsely report settled. Cash collection stays a legacy
+    // Owner/Manager capability.
+    const settlementsBefore = await admin`SELECT count(*)::int AS count
+      FROM app.period_settlements`;
+    expect(Number(settlementsBefore[0]?.count ?? 0)).toBe(1);
+
+    // The exact counterexample: the reversed receipt's settlement was removed,
+    // and both principals can read the period, the receipt and the reversal.
+    expect(await visibleColumn(uPaymentsRead, 'app.payments', 'id')).toContain(
+      paymentAtlasTwo,
+    );
+    for (const identity of [uPaymentsRead, uPeriodsRead]) {
+      const refused = await database
+        .withIdentityWrite(identity, (tx) =>
+          tx.execute(sql`INSERT INTO app.period_settlements
+            (organization_id, membership_period_id, payment_id)
+            VALUES (${atlas}, ${periodAtlasTwo}, ${paymentAtlasTwo})`),
+        )
+        .catch((error: unknown) => error);
+      expectDatabaseCode(refused, '42501');
+    }
+
+    // Nothing was restored: the period still has no current settlement, so no
+    // receipt falsely reads as settled.
+    const settlementsAfter = await admin`SELECT count(*)::int AS count
+      FROM app.period_settlements`;
+    expect(Number(settlementsAfter[0]?.count ?? 0)).toBe(1);
+    const restored = await admin`SELECT count(*)::int AS count
+      FROM app.period_settlements
+      WHERE membership_period_id = ${periodAtlasTwo}`;
+    expect(Number(restored[0]?.count ?? 0)).toBe(0);
+  });
 });
 
 describe('GYM-93 financial concurrency under a custom role', () => {

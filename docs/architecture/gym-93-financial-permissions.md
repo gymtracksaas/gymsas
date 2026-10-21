@@ -94,8 +94,9 @@ the grant is missing.
 ## The RLS branch each action relies on
 
 `supabase/migrations/20261019220000_financial_permissions.sql` recreates five
-policies with a least-privilege custom branch beside the untouched legacy
-Owner/Manager branch:
+policies with a least-privilege custom branch beside the legacy Owner/Manager
+rules, and restates one INSERT policy so that the new visibility cannot widen a
+write:
 
 | Policy | Table | Custom branch key | Site-scoped on |
 | --- | --- | --- | --- |
@@ -104,13 +105,27 @@ Owner/Manager branch:
 | `payments_staff_select` | `app.payments` | `payments.read` | the settled period's site |
 | `period_settlements_staff_select` | `app.period_settlements` | `periods.read` | the settled period's site |
 | `payment_reversals_staff_select` | `app.payment_reversals` | `payments.read` | the receipt's period site |
+| `period_settlements_staff_insert` | `app.period_settlements` | none: Owner, or Manager assigned to the period's site | the period's own site, plus an active organization |
 
 Each branch is conjunctive: a live membership (`revoked_at IS NULL`) in the
 row's own organization bound to `gymtrack.auth_user_id`, that membership's
 actual custom role (`custom_role_id IS NOT NULL`), an actual
 `app.staff_role_permissions` row with the exact key, and a live site assignment
-for the row's site. The INSERT branch additionally requires an active
+for the row's site. The period INSERT branch additionally requires an active
 organization, exactly like the legacy branch beside it.
+
+`period_settlements_staff_insert` is the one write rule the new visibility would
+otherwise have widened, so it is restated with the role test it always had in
+effect. It admits any live membership with a live assignment to the period's
+site and requires no grant, the runtime holds a narrow
+`INSERT (organization_id, membership_period_id, payment_id)` grant on that
+table, and a settlement row is exactly what makes a period `paid`. Before this
+migration a custom role could not reach it only because the period was
+invisible to one. Left alone, a `periods.read` holder could re-attach the
+receipt whose reversal removed the settlement and the period would falsely
+report settled. Cash collection therefore stays a legacy Owner/Manager
+capability, and the regression case `keeps settlement writes out of a custom
+role even though it reads the row` pins it with the exact counterexample.
 
 `app.membership_periods` is the row that owns organization, site, live
 membership, custom role, live site assignment and the read grant. Its own SELECT
@@ -178,7 +193,7 @@ reversal read at 1.1 s and the settlement read at 407 ms.
   (`supabase/migrations/20261008181815_payments_v1.sql:1167-1232`).
 - No table, column, index, function, `SECURITY DEFINER` helper, `anon` /
   `authenticated` / `service_role` business grant or broad UPDATE/DELETE grant
-  was added, and no policy outside the five listed above was touched. No branch
+  was added, and no policy outside the six listed above was touched. No branch
   references a policy-bearing table from inside its own policy, so no
   recursive policy cycle is possible.
 
@@ -228,15 +243,14 @@ assignment, and a custom role with and without each grant.
 
 ## The GYM-92 dependency and the agreed order
 
-The `memberships.read` co-grant of the period generation depends on **GYM-92**
-landing first: only GYM-92's `memberships_staff_select` custom branch
-(`supabase/migrations/20261019200000_membership_permissions.sql`, authored in
-parallel on `feat/92-membership_permissions` and **not yet present in this
-branch**) admits a custom principal to `app.memberships`. Until that branch
-exists, the agreement is invisible to a custom role, the command's own
-RLS-filtered read finds no agreement row and the period generation cannot
-succeed for a custom role: it would answer a false 404 NOT_FOUND instead of
-the created period.
+The `memberships.read` co-grant of the period generation depends on **GYM-92**:
+only GYM-92's `memberships_staff_select` custom branch
+(`supabase/migrations/20261019200000_membership_permissions.sql`, merged in
+`origin/develop` before this slice and present in this branch) admits a custom
+principal to `app.memberships`. Without that branch the agreement would be
+invisible to a custom role, the command's own RLS-filtered read would find no
+agreement row and the period generation could not succeed for a custom role: it
+would answer a false 404 NOT_FOUND instead of the created period.
 
 The agreed integration order is:
 
@@ -248,7 +262,7 @@ The agreed integration order is:
    (this migration).
 
 GYM-93's migration does not depend on GYM-92's SQL to be valid: it only
-recreates five policies on the financial tables and reads
+recreates six policies on the financial tables and reads
 `app.staff_memberships`, `app.site_assignments`, `app.staff_role_permissions`
 and `app.organizations`, all of which exist since
 `20261019120000_rbac_foundation.sql`. The dependency is behavioural, not
@@ -322,9 +336,9 @@ structural, and it is recorded here so the order is not broken by accident.
 
 ## Integration with GYM-92 and GYM-82
 
-All three slices are open at the same time, so **five files** are touched by more
+All three slices were open at the same time, so **five files** were touched by more
 than one branch. The last row of the table is an inventory row, not a shared
-file: it records the placeholder catalog GYM-82 adds. The agreed resolution, in
+file: it records the catalog GYM-82 adds. The agreed resolution, in
 the agreed order, is recorded here so a conflict is never resolved by accident.
 
 **The integration is performed in this branch.** GYM-92 (`62765a5`) and GYM-82
@@ -349,7 +363,7 @@ valid while the deployment rollout for it is disabled.
 | `scripts/db/regenerate-candidate-catalogs.mjs` | The candidate set gains `20261019220000`; the skip-frozen behaviour is GYM-92's, brought forward here so the tool can run on this branch. GYM-82 carries a third, separately written copy of the same skip-frozen logic. | Keep the union of the candidate sets (`20261019200000`, `20261019210000`, `20261019220000`) and the skip-frozen behaviour. A candidate whose catalog already exists on `origin/develop` or `origin/main` is frozen: it is skipped, never rewritten, and the run must never abort on it. |
 | `apps/api/test/support/member-rbac-support.ts` | One line: the harness now injects the rollout into `FinancialReadService`, so the shared harness reaches every service the way the real module does. | **Keep both injections.** GYM-92 injects the rollout into the Membership read and write services; GYM-93 injects it into the financial read service. Taking one side's provider block would silently drop the other's rollout injection and leave that route permanently fail-closed in the shared harness. |
 | `docs/payment-periods.md` | One "Authorization and custom roles" section. | Keep both sections; they describe different domains (Membership and financial). |
-| `scripts/db/catalogs/20261019210000.json` | Not touched by this branch. GYM-82 adds it, and it is a placeholder copy of `20261019180000.json` like this branch's own `20261019220000.json`. | Keep all three placeholder catalogs until the cumulative regeneration replaces them. They are placeholders, never regenerated catalogs. |
+| `scripts/db/catalogs/20261019210000.json` | Not touched by this branch. GYM-82 adds it. | Keep all three catalogs; the cumulative regeneration that replaced the placeholders has already run for `20261019200000`, `20261019210000` and `20261019220000`, and no catalog byte may be rewritten by hand. |
 
 The migration slot is agreed: GYM-92 `20261019200000`, then GYM-82
 `20261019210000`, then GYM-93 `20261019220000`. No branch may reuse a version

@@ -9,6 +9,11 @@
 --   period_settlements_staff_select  -> custom branch keyed on periods.read
 --   payment_reversals_staff_select   -> custom branch keyed on payments.read
 --
+-- and recreates one INSERT policy whose admitted set must not change now that a
+-- custom role can see the rows it references:
+--
+--   period_settlements_staff_insert  -> legacy Owner/Manager collection only
+--
 -- The API binds the five financial routes to exactly those actions
 -- (apps/api/src/payments/financial-read.service.ts and
 -- apps/api/src/payments/financial-write.service.ts, documented in
@@ -102,10 +107,12 @@
 --   * app.membership_periods carries the whole membership/role/assignment/grant
 --     conjunction for both SELECT and INSERT, including the active-organization
 --     requirement on INSERT;
---   * the Owner-only INSERT policies (payments_staff_insert,
---     period_settlements_staff_insert, payment_reversals_owner_insert): cash
---     collection and reversal stay out of scope, so no custom role can collect
---     or reverse a receipt;
+--   * the Owner/Manager INSERT policies payments_staff_insert and
+--     payment_reversals_owner_insert, and the grants: cash collection and
+--     reversal stay out of scope, so no custom role can collect or reverse a
+--     receipt. period_settlements_staff_insert is restated below with the role
+--     test it always had in effect, because it is the one write rule the new
+--     period visibility would otherwise have widened;
 --   * FORCE ROW LEVEL SECURITY, every CHECK/EXCLUDE constraint, every trigger
 --     (including private.validate_membership_period and the append-only
 --     financial history triggers);
@@ -359,6 +366,67 @@ CREATE POLICY period_settlements_staff_select ON app.period_settlements
         period_settlements.organization_id
         AND period.id =
           period_settlements.membership_period_id
+    )
+  ));
+
+-- ---------------------------------------------------------------------------
+-- INSERT on app.period_settlements: stays a legacy collection write.
+--
+-- This policy is the one INSERT rule the new period visibility would otherwise
+-- widen. It admits any live membership with a live assignment to the period's
+-- site, with no role and no grant, and the runtime holds the narrow
+-- INSERT (organization_id, membership_period_id, payment_id) grant on this
+-- table. Before this migration that was unreachable for a custom role because
+-- the period itself was invisible to one, so the policy's period subquery
+-- never matched. Making periods visible to `periods.read` holders would make a
+-- settlement insert reachable, and a settlement row is exactly what turns a
+-- period into `paid`: a custom role could re-attach a receipt whose reversal
+-- removed the settlement, and the period would falsely report settled.
+--
+-- The role test below restores the admitted set this policy had before the
+-- custom branch existed. It is not a new requirement: a Manager has to be
+-- assigned to the period's site to see the period at all, so the assignment
+-- clause is the same condition the period's own SELECT policy applies, stated
+-- here so the write rule does not depend on a visibility side effect. Cash
+-- collection and reversal stay out of scope for custom roles.
+-- ---------------------------------------------------------------------------
+DROP POLICY period_settlements_staff_insert ON app.period_settlements;
+
+CREATE POLICY period_settlements_staff_insert ON app.period_settlements
+  FOR INSERT TO gymtrack_runtime
+  WITH CHECK ((
+    EXISTS (
+      SELECT 1
+      FROM app.membership_periods period
+      JOIN app.organizations o
+        ON o.id = period.organization_id
+      JOIN app.staff_memberships m
+        ON m.organization_id = period.organization_id
+      WHERE period.organization_id =
+        period_settlements.organization_id
+        AND period.id =
+          period_settlements.membership_period_id
+        AND o.status = 'active'
+        AND m.auth_user_id =
+          NULLIF(
+            current_setting('gymtrack.auth_user_id', true),
+            ''
+          )::uuid
+        AND m.revoked_at IS NULL
+        AND (
+          m.role = 'owner'
+          OR (
+            m.role = 'manager'
+            AND EXISTS (
+              SELECT 1
+              FROM app.site_assignments a
+              WHERE a.organization_id = period.organization_id
+                AND a.staff_membership_id = m.id
+                AND a.site_id = period.site_id
+                AND a.revoked_at IS NULL
+            )
+          )
+        )
     )
   ));
 
