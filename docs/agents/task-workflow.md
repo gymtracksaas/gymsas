@@ -18,6 +18,8 @@ State the user-visible outcome, affected boundaries and smallest useful verifica
 
 ## 2. Implement a small complete slice
 
+For delegated work, use the [subagent handoff and execution rules](agent-execution.md). Give each worker an explicit outcome and file ownership; the parent integrates the result and owns final-candidate validation. Coordinate the shared heavy-command slot across participating tasks, not only within one parent thread.
+
 Trace the changed journey through UI, API, verified identity, database and config as applicable. For architectural or performance work, follow [design and optimization rules](architecture-and-design.md) and name the current constraint, alternatives and observable target before implementing machinery. Preserve the existing API transport, validators, transaction helpers and error contracts. Prefer explicit types and small domain functions; avoid speculative abstractions, broad formatting changes or dependency upgrades. Change callers and contracts together. Add behavior tests for meaningful logic or a regression, including denial cases when access changes.
 
 Before calling a feature complete, record only the applicable coverage in the MR:
@@ -37,7 +39,7 @@ For all business-table access changes, read [database security](database-securit
 
 Use pinned toolchain declarations and frozen installs. Follow the [command matrix](testing-debugging.md#command-matrix): focused tests while iterating, affected app checks before handoff, and `pnpm check` for cross-app or delivery changes. Business-table access and SQL/auth/RLS changes need isolated real PostgreSQL acceptance, even without a migration. Test changed web journeys locally against the local API and shared DEV when authorized; provider deployment and hosted acceptance remain owner-owned. Docs-only changes need link, command and consistency checks rather than a full build.
 
-Wait for the actual command to finish and inspect its exit/result; starting a check is not a pass. Record command, revision, environment, outcome and meaningful skips. A mocked HTTP test is not real database proof; a skipped PostgreSQL test is not a pass. Keep unrelated baseline failures separate. If access/tooling is unavailable, complete the safe work and report the exact missing evidence; do not weaken checks or claim success.
+Follow [completion and validation handling](agent-execution.md#observe-completion-instead-of-sleeping): wait for actual completion, inspect exit/result, and use bounded status polling only when completion notifications are unavailable. Starting a check is not a pass. Record command, revision/dirty state, environment, duration, outcome, meaningful skips and log location. A mocked HTTP test is not real database proof; a skipped PostgreSQL test is not a pass. Keep unrelated baseline failures separate. If access/tooling is unavailable, complete the safe work and report the exact missing evidence; do not weaken checks or claim success.
 
 ## 4. Review and decide merge readiness
 
