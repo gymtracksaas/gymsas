@@ -291,37 +291,44 @@ it('keeps active and expired credential-gated identities outside every business 
   const issuedAt = new Date();
   const expiredAt = new Date(issuedAt.getTime() - 60 * 60 * 1000);
   const expiredIssuedAt = new Date(expiredAt.getTime() - 72 * 60 * 60 * 1000);
-  await admin`INSERT INTO private.credential_gates
-    (auth_user_id, generation, state, organization_id, issued_at, expires_at, invalid_before)
-    VALUES
-      (${owner}, 1, 'change_required', ${atlas}, ${issuedAt}, ${new Date(issuedAt.getTime() + 72 * 60 * 60 * 1000)}, ${issuedAt}),
-      (${provisioningOwner}, 1, 'change_required', ${atlas}, ${expiredIssuedAt}, ${expiredAt}, ${expiredIssuedAt})`;
-
   const businessTables = [
     'organizations', 'sites', 'site_assignments', 'staff_memberships', 'customers',
     'membership_plans', 'memberships', 'membership_periods', 'payments',
     'period_settlements', 'payment_reversals', 'staff_roles', 'staff_role_permissions',
   ];
-  for (const identity of [owner, provisioningOwner]) {
-    for (const table of businessTables) {
-      const rows = await database.withIdentity(identity, (tx) =>
-        tx.execute(sql`SELECT id FROM app.${sql.raw(table)}`),
-      );
-      expect(rows).toHaveLength(0);
+  try {
+    await admin`INSERT INTO private.credential_gates
+      (auth_user_id, generation, state, organization_id, issued_at, expires_at, invalid_before)
+      VALUES
+        (${owner}, 1, 'change_required', ${atlas}, ${issuedAt}, ${new Date(issuedAt.getTime() + 72 * 60 * 60 * 1000)}, ${issuedAt}),
+        (${provisioningOwner}, 1, 'change_required', ${atlas}, ${expiredIssuedAt}, ${expiredAt}, ${expiredIssuedAt})`;
+
+    for (const identity of [owner, provisioningOwner]) {
+      for (const table of businessTables) {
+        const rows = await database.withIdentity(identity, (tx) =>
+          tx.execute(sql`SELECT 1 FROM app.${sql.raw(table)} LIMIT 1`),
+        );
+        expect(rows).toHaveLength(0);
+      }
     }
+
+    await expect(database.withIdentity(owner, (tx) => tx.execute(sql`
+      UPDATE app.organizations SET name = 'must stay gated' WHERE id = ${atlas} RETURNING id
+    `))).resolves.toHaveLength(0);
+    const [unchanged] = await admin`SELECT name FROM app.organizations WHERE id = ${atlas}`;
+    expect(unchanged?.name).toBe('Atlas');
+
+    await expect(database.withIdentity(owner, async (tx) => {
+      await tx.execute(sql`UPDATE private.credential_gates
+        SET state = 'completed', completed_at = now()
+        WHERE auth_user_id = ${owner}`);
+    })).rejects.toMatchObject({ cause: { code: '42501' } });
+  } finally {
+    // These fixture identities are used by later baseline tests; remove the
+    // gates even when a table assertion fails so test order cannot hide bugs.
+    await admin`DELETE FROM private.credential_gates
+      WHERE auth_user_id IN (${owner}, ${provisioningOwner})`;
   }
-
-  await expect(database.withIdentity(owner, (tx) => tx.execute(sql`
-    UPDATE app.organizations SET name = 'must stay gated' WHERE id = ${atlas} RETURNING id
-  `))).resolves.toHaveLength(0);
-  const [unchanged] = await admin`SELECT name FROM app.organizations WHERE id = ${atlas}`;
-  expect(unchanged?.name).toBe('Atlas');
-
-  await expect(database.withIdentity(owner, async (tx) => {
-    await tx.execute(sql`UPDATE private.credential_gates
-      SET state = 'completed', completed_at = now()
-      WHERE auth_user_id = ${owner}`);
-  })).rejects.toMatchObject({ cause: { code: '42501' } });
 });
 
 it('keeps a pending or unknown provider mutation owned and unreissuable', async () => {
@@ -433,7 +440,7 @@ it('keeps a pending or unknown provider mutation owned and unreissuable', async 
 });
 
 it('rechecks live Owner membership and organization suspension through restricted runtime', async () => {
-  const eligibility = async () => database.withIdentity(mutationOwner, (tx) =>
+  const eligibility = async () => database.withIdentityWrite(mutationOwner, (tx) =>
     tx.execute(sql`SELECT private.credential_owner_eligibility(${mutationOwner}::uuid, ${mutationOrganization}::uuid) AS status`),
   );
   await expect(eligibility()).resolves.toEqual([{ status: 'eligible' }]);
