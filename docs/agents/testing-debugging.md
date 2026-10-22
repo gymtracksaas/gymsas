@@ -6,8 +6,8 @@ Choose checks for the changed boundary. Run the repository's actual scripts, rec
 |---|---|
 | Docs or low-impact config description | Link/command/reference review; relevant script checks if executable contracts changed |
 | Pure domain logic | Unit tests for behavior and edge cases |
-| Web session/routing | Web checks plus local web/API journey against shared DEV for changed auth/access path |
-| API HTTP contract | API checks and positive/negative HTTP tests; business-table access also requires isolated real PostgreSQL acceptance, even when no SQL migration changes |
+| Web session/routing | Focused web tests and relevant lint/types plus local web/API journey against shared DEV for changed auth/access path |
+| API HTTP contract | Focused API unit/HTTP tests and relevant lint/types, including positive/negative behavior; business-table access also requires isolated real PostgreSQL acceptance, even when no SQL migration changes |
 | Database/auth/RLS/migration | Isolated PostgreSQL and negative tenant/site tests; migration/catalog verification |
 | Delivery script or CI | Script tests, current-head pipeline and protected-mode evidence before claiming delivery |
 
@@ -17,6 +17,8 @@ Choose checks for the changed boundary. Run the repository's actual scripts, rec
 
 Run these from the repository root while iterating; replace the example file with an existing file in the changed feature. Use the declared toolchain. These commands select existing runners/configs; they do not install a new test framework.
 
+Focused local testing is the default both during editing and before handoff. Do not run full app/repository test suites or the `check:web`, `check:api` and `check` aggregate pipelines locally by default. Broaden checks when diagnosing a failure, when a shared dependency/configuration/infrastructure change affects more boundaries, or when explicitly requested; record the reason and run only as broadly as needed. Relevant app-level typechecks or a build needed to verify compilation/browser behavior are still valid local checks; they do not require also running the full test suite.
+
 | Boundary | Example |
 |---|---|
 | Web transport unit behavior | `node --experimental-strip-types --test apps/web/src/lib/api/server-api.test.mjs` |
@@ -25,7 +27,9 @@ Run these from the repository root while iterating; replace the example file wit
 
 Check the actual filename before running a targeted command; an empty test selection is not a pass. The web runner is Node `--test`, API units/HTTP use Vitest, and isolated database tests use a third Vitest config behind the guarded `pnpm test:database` harness. Do not run an integration-test file against shared DEV or use mocks as its replacement.
 
-After behavior is verified, run the affected app's `check:web`/`check:api` or broader checks from the command matrix as applicable. If subagents were explicitly requested, the parent owns this validation on the integrated candidate; each worker need not repeat the full suite. Add regression coverage for observable behavior; avoid tests that merely search source text for your own implementation unless an existing architectural contract specifically requires that proof. For async behavior await the observable event/result rather than adding arbitrary sleeps. Final candidate CI still runs the required full jobs.
+Before handoff, review the final diff and select tests for the changed behavior, callers and shared helpers; rerun affected checks when integration changes their inputs. Record the selection and any untested surface. If subagents were explicitly requested, the parent owns this final local verification and reconciles worker evidence without automatically repeating full suites. Add regression coverage for observable behavior; avoid tests that merely search source text for your own implementation unless an existing architectural contract specifically requires that proof. For async behavior await the observable event/result rather than adding arbitrary sleeps. Full required CI must succeed on the exact final candidate before merge.
+
+Keep relevant local browser/HTTP journeys against local web/API and shared DEV for changed critical paths. Active CircleCI does not invoke root Playwright journeys or their dedicated `lint:e2e`/`typecheck:e2e` commands; the standalone GitLab QA configuration is inactive. A green application/database workflow does not replace that journey acceptance or certify all browser behavior. Missing required local acceptance remains an explicit gap, not a pass.
 
 ## Command ownership and interpretation
 
@@ -37,7 +41,7 @@ When changing a script, update its owning command reference and CI callers toget
 
 | Command | Needs a server/database? | Data target and use |
 |---|---|---|
-| `pnpm check:web`, `pnpm check:api`, `pnpm check` | No hosted server; unit/HTTP tests use mocks or in-process app setup. `pnpm check` also includes delivery/script tests. | Local code and synthetic in-memory fixtures. |
+| `pnpm check:web`, `pnpm check:api`, `pnpm check` | No hosted server; unit/HTTP tests use mocks or in-process app setup. `pnpm check` also includes delivery/script tests. | Full pipelines used by CI; available for justified local diagnosis, not routine local handoff prerequisites. |
 | `pnpm test:e2e:api` | No database server; the `*.e2e-spec.ts` Vitest config runs the API HTTP test harness. | Local process only; not deployed or hosted acceptance. |
 | `pnpm dev:api` + `pnpm dev:web` | Yes, network access to shared Supabase DEV Auth/PostgreSQL. No local DB/Supabase/Docker. | Real DEV Auth and restricted `gymtrack_runtime`; use owned synthetic fixtures only. |
 | `GET /health/database` or protected request from local app | Yes, shared DEV. | Readiness or real identity/membership behavior; record environment and test identity without exposing tokens. |
@@ -76,6 +80,7 @@ Reproduce with the exact branch/commit, selected environment, request ID, releva
 - Command or endpoint, candidate SHA, environment, role or scenario.
 - Expected result and actual result.
 - Remaining limitation or unverified claim.
+- Why the selected local tests cover the changed boundary, any deliberately omitted full local suites, and the final-SHA CI status/links. A full local suite omitted by this policy is not a failed test; missing required CI or journey/security acceptance still blocks readiness.
 
 | Symptom | Inspect first |
 |---|---|

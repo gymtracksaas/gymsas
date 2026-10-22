@@ -36,8 +36,10 @@ renewal arithmetic and billing periods belong to GYM-56/GYM-68.
 
 ## Verification
 
-Run `pnpm check:web`, `pnpm check:api`, and `pnpm check:contract` with the declared
-toolchain. CircleCI's isolated PostgreSQL validation includes
+Run [focused local checks](agents/testing-debugging.md#focused-checks) for changed
+validity calculations, filters and callers, plus relevant lint/types and contract
+checks with the declared toolchain. Full web/API pipelines remain required in CI;
+do not run them locally by default. CircleCI's isolated PostgreSQL validation includes
 `membership-validity.integration.test.ts`: start/end boundaries, leap day,
 per-site dates, Casablanca clock changes, SQL filtering/pagination, unchanged
 stored history, date edits and authorization denials.

@@ -20,11 +20,11 @@ Run from the root with the Node/pnpm versions declared in `package.json`:
 | Install | `pnpm install --frozen-lockfile` |
 | Diagnose prerequisites, without connecting to services | `pnpm doctor` |
 | Local API / web | `pnpm dev:api` / `pnpm dev:web` |
-| Affected app checks | `pnpm check:api` / `pnpm check:web` |
-| Cross-app and delivery checks | `pnpm check` |
+| Full app pipelines (CI or justified local diagnosis) | `pnpm check:api` / `pnpm check:web` |
+| Full cross-app and delivery pipeline (CI or justified local diagnosis) | `pnpm check` |
 | Disposable PostgreSQL acceptance | `pnpm test:database` |
 
-Use [focused checks and prerequisites](docs/agents/testing-debugging.md#focused-checks) while iterating. `pnpm check` does not include real PostgreSQL acceptance. CI's full candidate validation and independent final-SHA review remain required; local passes do not waive either.
+Use [focused local checks](docs/agents/testing-debugging.md#focused-checks) during edits and before handoff. Do not run full app/repository test suites or `check:web`/`check:api`/`check` locally by default; broaden only for an explicit request or a documented diagnostic/change-impact reason. Relevant lint/types, builds needed to verify the change, browser/DEV acceptance and security/database proof still apply. `pnpm check` does not include real PostgreSQL acceptance. Full required CI and independent review must pass for the exact final candidate before merge; focused local passes do not waive either.
 
 ## Task map
 

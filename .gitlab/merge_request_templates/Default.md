@@ -9,6 +9,7 @@
 - GitLab current-head pipeline/ref association:
 - Independent reviewer and reviewed SHA (renew after any push):
 - Local checks and checks not run:
+- Local test selection/rationale, deliberately omitted full local suites, and remaining required browser/DEV/security acceptance:
 - Local OS/shell, source/dirty state, command results (including timeout/cancellation), durations and private log locations (no secrets):
 - Subagents: none by default / explicit human request or task-prompt authorization, count/roles, integration/final-validation owner and unresolved findings:
 - For shared-machine heavy checks: manual coordination or verified shared mechanism; enforcement/platform limitations:

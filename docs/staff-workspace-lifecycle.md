@@ -82,8 +82,10 @@ Plans when authorized but can never mutate Plans.
 Record in GYM-59's reviewed MR and Linear issue:
 
 - Exact feature web SHA, deployed web SHA and API SHA, environment and UTC time.
-- `pnpm check:web`, relevant API/context suites, repository-required checks,
-  `git diff --check`, and current-head CI results (including failures/skips).
+- [Focused local checks](agents/testing-debugging.md#focused-checks) for changed
+  web/API context behavior, relevant lint/types, `git diff --check`, and complete
+  current-head CI results (including failures/skips). Full local suites are not
+  default acceptance prerequisites; browser/DEV evidence below remains required.
 - Browser verification with **synthetic shared DEV identities**: post-login,
   direct `/dashboard` and `/no-sites`, hard refresh, multi-organization switching,
   active/suspended/provisioning Owner and Manager, assigned/zero-site Manager,
