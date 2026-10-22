@@ -312,13 +312,13 @@ it('keeps active and expired credential-gated identities outside every business 
       }
     }
 
-    await expect(database.withIdentity(owner, (tx) => tx.execute(sql`
+    await expect(database.withIdentityWrite(owner, (tx) => tx.execute(sql`
       UPDATE app.organizations SET name = 'must stay gated' WHERE id = ${atlas} RETURNING id
     `))).resolves.toHaveLength(0);
     const [unchanged] = await admin`SELECT name FROM app.organizations WHERE id = ${atlas}`;
     expect(unchanged?.name).toBe('Atlas');
 
-    await expect(database.withIdentity(owner, async (tx) => {
+    await expect(database.withIdentityWrite(owner, async (tx) => {
       await tx.execute(sql`UPDATE private.credential_gates
         SET state = 'completed', completed_at = now()
         WHERE auth_user_id = ${owner}`);
