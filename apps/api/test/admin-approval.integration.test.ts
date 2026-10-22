@@ -1,4 +1,5 @@
 import { ConfigService } from '@nestjs/config';
+import { randomUUID } from 'node:crypto';
 import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -430,8 +431,33 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     const organizationId = provisioningOrganizationId(applicationId);
     const ownerId = reservedPrincipalId(applicationId);
 
-    await harness.admin`UPDATE private.credential_gates
-      SET expires_at = now() - interval '1 minute' WHERE auth_user_id = ${ownerId}`;
+    await issuance.issueInitialCredential(
+      customerFixture.platformOnly,
+      operationId,
+    );
+
+    // Seed a coherent historical issued generation. The test connection is
+    // the fixture owner; runtime updates cannot rewrite the gate's immutable
+    // issuance window, and the original intent has no gate FK to preserve.
+    const issuedAt = new Date(Date.now() - 73 * 60 * 60 * 1000);
+    const expiresAt = new Date(issuedAt.getTime() + 72 * 60 * 60 * 1000);
+    await harness.admin.begin(async (tx) => {
+      await tx`DELETE FROM private.credential_delivery_intents
+        WHERE auth_user_id = ${ownerId}`;
+      await tx`DELETE FROM private.credential_gates
+        WHERE auth_user_id = ${ownerId}`;
+      await tx`INSERT INTO private.credential_gates
+        (auth_user_id, generation, state, organization_id, operation_id,
+         issued_at, expires_at, invalid_before)
+        VALUES (${ownerId}, 1, 'change_required', ${organizationId}, ${operationId},
+          ${issuedAt}, ${expiresAt}, ${issuedAt})`;
+      await tx`INSERT INTO private.credential_delivery_intents
+        (id, auth_user_id, generation, organization_id, operation_id, status,
+         attempt, fence, credentials_issued_at, sent_at, created_at, updated_at)
+        VALUES (${randomUUID()}, ${ownerId}, 1, ${organizationId}, ${operationId},
+          'sent', 1, 1, ${issuedAt}, ${issuedAt}, ${issuedAt}, ${issuedAt})`;
+    });
+
     const gates = new CredentialGateService(harness.database);
     const stillValidTokenDecision = await gates.evaluate({
       id: ownerId,
