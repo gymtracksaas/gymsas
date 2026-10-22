@@ -1005,7 +1005,8 @@ export class AdminApprovalService {
         (auth_user_id, generation, state, organization_id, operation_id,
          issued_at, expires_at, invalid_before)
       VALUES (${current.authUserId}, 1, 'change_required', ${organization.id},
-        ${current.id}, ${now}, ${expiresAt}, ${now})
+        ${current.id}, ${now.toISOString()}::timestamptz,
+        ${expiresAt.toISOString()}::timestamptz, ${now.toISOString()}::timestamptz)
     `);
     await tx.execute(sql`
       INSERT INTO private.credential_delivery_intents
