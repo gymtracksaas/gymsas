@@ -54,24 +54,28 @@ A merge into `develop` records an already-applied migration; it does not apply i
 
 ## Staged cutover apply (GYM-77)
 
-Current DEV status (2026-10-22): DEV history now ends at
-`20261019220000_financial_permissions.sql`. On 2026-10-21 the owner applied
-through `20261019180000`; on 2026-10-22 the three permission migrations
-(`20261019200000_membership_permissions`, `20261019210000_staff_role_management`,
-`20261019220000_financial_permissions`) were applied as one reviewed prefix with
-the staged boundary command, one transaction per migration, followed by a
-successful boundary catalog/security verification
-(`scripts/db/verify-state.mjs after 20261019220000`) and a restricted-runtime
-check at that boundary (`scripts/db/verify-api-runtime.mjs
---catalog-version=20261019220000`). Preserve every receipt; do not rerun any
-applied version. The three permission migrations are merged in `develop`, so no
-applied-but-unmerged candidate is outstanding as of this line.
-Historical status (2026-10-21): the owner applied through `20261019180000`
-and supplied successful final-boundary catalog/security verification. Preserve
-both stage receipts; do not rerun either stage. The owner accepted older-preview
-compatibility risk for unused DEV; this is not proof of writer retirement or
-application acceptance. The procedure below describes the staged sequence for
-reference; authenticated QA and final-boundary runtime verification remain pending.
+### Current DEV status
+
+| Item | State | Provenance |
+|---|---|---|
+| Applied migration history | ends at `20261019220000_financial_permissions.sql`; 22 registered versions, 0 pending | 2026-10-22 apply under the staged boundary command (`--through 20261019220000`), one transaction per migration; secret-free `migration-dev-receipt.json` records candidate `7f8ddfe85e1487bb1ad76f6da8ae2c3fa9ea1411`, the boundary and every version's checksum |
+| Boundary catalog/security verification | passed at that boundary: registered prefix, 37 policies, `securityApplied`/`authFoundationApplied`/`runtimeApplied` true, `transitional` false, creator contract `postgres`/`createrole16`/PG17 | recorded once, at application time, by `scripts/db/verify-state.mjs after 20261019220000`. It has **not** been re-run since and is not re-asserted here |
+| Restricted-runtime check at the boundary | passed: `gymtrack_runtime` is not superuser and not BYPASSRLS, RLS + FORCE RLS effective on all 20 business/private tables | recorded once by `scripts/db/verify-api-runtime.mjs --catalog-version=20261019220000` during the same application. Also not re-run |
+| Local database readiness | passed once: `GET /health/database` returned 200 with every readiness check true | recorded at application time against the restricted runtime credential |
+| Applied-but-unmerged candidate | none; the three permission migrations are merged in `develop` | — |
+| Authenticated / browser QA | **deferred** | no login, journey or browser evidence exists for these policies |
+| Custom-role rollout | **disabled** | the deployment default; no action has been activated |
+
+**What these checks are not.** The verification rows above are recorded results from the
+application window, not a standing claim about DEV at any later moment, and re-running them
+is not part of documentation work. Catalog and readiness evidence is not functional
+acceptance: no authenticated request has exercised these policies, and the custom-role
+actions they gate remain disabled. Preserve every receipt; never rerun an applied version.
+
+Historical status (2026-10-21): the owner applied through `20261019180000` and supplied
+successful final-boundary catalog/security verification. Preserve both stage receipts; do
+not rerun either stage. The owner accepted older-preview compatibility risk for unused DEV;
+this is not proof of writer retirement or application acceptance.
 
 A cutover that has a specific compatibility boundary between migrations cannot use the plain apply:
 `db push --yes` installs every pending migration at once. The staged procedure

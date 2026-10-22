@@ -108,7 +108,7 @@ owner **with security review**" approver set, and its D5 row lists GYM-76/88 —
 narrowing in §11.2 is a **proposal for that conversation, not a decision**, and the GYM-76
 issue thread, not `docs/demo-requests.md` prose, is the authority for it.
 
-GYM-73 **D1–D5, D9–D12, D14** are GYM-79/80 territory. **D13** (password generation)
+GYM-73 **D1–D4, D5a, D5b, D9–D12, D14** are GYM-79/80 territory. **D13** (password generation)
 blocks GYM-78 only under the option "GYM-78 issues the temporary password", which §7.3
 recommends against.
 
@@ -493,16 +493,25 @@ is closed.**
      no secret — only a generation and a state, mirroring GYM-73 §4.1's rotation model
      (`../security/gym-73-temporary-password-onboarding.md:243-247`). A separate
      `private.credential_gate` table belongs to GYM-79, not GYM-78.
+   - PROPOSED columns and pair checks: `identity_origin text NULL` with
+     `CHECK (identity_origin IN ('created','attached'))`, and
+     `CHECK ((auth_user_id IS NULL) = (identity_origin IS NULL))` — the principal id and
+     its origin are **both** null or **both** non-null, so neither can be set alone in
+     either direction, and the §4.3a index predicate cannot be populated without a bound
+     principal.
    - PROPOSED checks on the status/stage vocabularies, **`fence >= 0`, `attempt >= 0`**,
-     and — **satisfiable** — "an `auth_user_id` exists when `status IN ('auth_pending',
-     'finalized')`". The weaker "an `auth_user_id` exists once the operation leaves
+     and — **satisfiable** — "an `auth_user_id` **and** an `identity_origin` exist when
+     `status IN ('auth_pending', 'finalized')`" (the pair is written together). The weaker "an `auth_user_id` exists once the operation leaves
      `claimed`" would be **unsatisfiable**: an unknown Auth outcome (§5.3 row 4) ends in
      `reconciliation_required` **without** a recorded principal id, and a revoked
      approving Admin (§5.3 row 16) ends there too — **with or without** a recorded id,
      depending on whether the persist step committed first. That is why the check is
      written against `auth_pending`/`finalized` and not against "left `claimed`".
-   - PROPOSED unique indexes: `UNIQUE (application_id)`, `UNIQUE (organization_id)`,
-     `UNIQUE (auth_user_id)` where not null.
+   - PROPOSED unique indexes: `UNIQUE (application_id)`, `UNIQUE (organization_id)`, and the
+     **origin-scoped** principal index of §4.3a — **not** a flat `UNIQUE (auth_user_id)`.
+     A flat uniqueness rule on the principal column contradicts B3's identity reuse across
+     organizations: it would allow one gym per person for the whole platform. §4.3a states
+     the cardinalities, what each one is for, and the options.
    - PROPOSED `ENABLE ROW LEVEL SECURITY` + `FORCE ROW LEVEL SECURITY`, narrow column
      grants, `REVOKE ALL … FROM PUBLIC, anon, authenticated, service_role`, and one narrow
      Admin-scoped policy keyed on the transaction-local `gymtrack.auth_user_id` and the
@@ -513,8 +522,11 @@ is closed.**
      `stage`, `fence`, `attempt`, `lease_expires_at`, `created_at`). Its UPDATE is
      **column-scoped and narrow**:
      `UPDATE (status, stage, fence, attempt, lease_expires_at, held_at, failure_code,
-     membership_id, auth_user_id, credential_intent_status,
+     membership_id, auth_user_id, identity_origin, credential_intent_status,
      credential_intent_generation, credential_intent_at, updated_at)`.
+     `identity_origin` is in the UPDATE grant — not the INSERT grant — because the
+     operation row is created before anybody knows whether the approved applicant has a
+     principal; it is written by the same step that binds `auth_user_id` (§4.4 step 3).
      `updated_at` is in the UPDATE grant because the response exposes
      `provisioning.updatedAt` (§4.4) and the client normalizer requires it (§8.3);
      `created_at` is INSERT-only and defaults to `now()`.
@@ -537,6 +549,19 @@ is closed.**
      (so the persist step can write it) while making it **immutable after the first
      write** — which is the concrete form of the "the scope setting is not a proof" rule
      (§3.4). The same shape applies to `organization_id`: immutable after INSERT.
+
+     **`identity_origin` is part of the same anchor, and the §4.3a index depends on it.**
+     A partial index `WHERE identity_origin = 'created'` that the runtime could rewrite,
+     leave null or flip after the fact would not be a backstop at all. The same trigger
+     therefore also enforces: (a) `identity_origin ∈ ('created','attached')` via a CHECK;
+     (b) the pair moves **only together** — the first bind must set both in the same
+     statement, and neither column may be set without the other in either direction;
+     (c) once the pair is non-null, **neither** column may change — it is written once.
+     The paired CHECK above is the declarative form; the trigger closes the window between
+     two statements of the same transaction. `identity_origin = 'created'` is the only value that may coexist with
+     a `createUser` call, so a row cannot be reclassified from `created` to `attached`
+     (or back) to escape or abuse the index. §4.3a states why the discriminator exists and
+     which option needs it.
 2. **NEW narrow policy** `approved_request_owner_insert` on `app.staff_memberships`
    (§3.3). No new column grant.
 3. **No change** to `app.sites`, `app.site_assignments`, `private.staff_invitations`,
@@ -551,10 +576,55 @@ is closed.**
 | 1 | Exactly one operation per application | `UNIQUE (application_id)` on the operation row |
 | 2 | At most one organization per approved application | `UNIQUE (organization_id)` on the operation row + the 1:1 application link |
 | 3 | At most one protected Owner per organization | **Existing** partial unique index `staff_memberships_single_active_owner_uidx` — do **not** add a second mechanism |
-| 4 | One Auth principal per operation | `UNIQUE (auth_user_id)` (partial, not null) + the `auth.users` FK on the membership. **Divergence from GYM-73 §4.3** (`../security/gym-73-temporary-password-onboarding.md:273`): GYM-73 specifies `operation_id` as a function of (approved application id, **operation version**); this plan uses the application id alone and carries the version as the operation row's `fence`/`attempt` plus `claimed_decision_version`. The reason is that one application gets **one** operation (row 1), so a per-version operation id would imply a second operation. This divergence belongs to **B1** |
+| 4 | **One bound principal per operation** — see §4.3a | The operation row carries at most one `auth_user_id` (a scalar column, written once by the trigger in §4.2) + the `auth.users` FK carried by the membership. Uniqueness of that column **across operations** is a separate requirement and is **not** free-standing: §4.3a states it and gives the options. **Divergence from GYM-73 §4.3** (`../security/gym-73-temporary-password-onboarding.md:273`): GYM-73 specifies `operation_id` as a function of (approved application id, **operation version**); this plan uses the application id alone and carries the version as the operation row's `fence`/`attempt` plus `claimed_decision_version`. The reason is that one application gets **one** operation (row 1), so a per-version operation id would imply a second operation. This divergence belongs to **B1** |
 | 5 | Idempotent retry on a stable operation id | `operation_id` = stable function of the approved application id. **An operation row that exists means the decision was committed by that operation**, so the request is a **replay**: the recorded outcome is returned and no second decision is made (§4.4). The submitted version is **not** the discriminator |
 | 6 | A stale worker cannot finalize **or** create a second principal | A **lease**, not a bare counter. **Acquiring** the lease is one conditional update: `UPDATE private.provisioning_operations SET fence = fence + 1, attempt = attempt + 1, lease_expires_at = now() + <ttl> WHERE id = $id AND fence = $seen_fence AND (lease_expires_at IS NULL OR lease_expires_at <= now())`. **0 rows ⇒ the caller does not hold the lease and must abort without writing.** The returned `fence` is that worker's token, and **every** later write by that worker is conditioned on `WHERE id = $id AND fence = $my_fence` (0 rows ⇒ abort without writing). The `lease_expires_at` condition is what stops a worker that *reads* the current fence later — a client retry 30 s after a request that is still inside the provider call — from stealing a live lease and issuing a second `createUser`. **PROPOSED semantics of the two counters:** `attempt` counts **lease acquisitions** (so `attempt = 0` means the provider has provably never been called, because the provider call only happens after an acquisition), and `fence` is the monotonic token the worker's later writes are conditioned on. This is the "leased claim with fencing version" GYM-72 §E requires (`../architecture/sprint2-organization-onboarding-lifecycle.md:284`) and the "durable attempt row with lease + `generation` fence" GYM-73 §4.4 requires (`../security/gym-73-temporary-password-onboarding.md:289`) |
 | 7 | Organization identity uniqueness | `app.organizations.slug` is globally unique (`:8`). **PROPOSED:** a deterministic server-side derivation from the submitted `gym_name` that includes a stable discriminator. See §11.3 — this is a gap in the GYM-72 register |
+
+### 4.3a Identity cardinality — three different claims this design must not conflate
+
+B3 (GYM-73 D7) recommends **reusing one verified identity across organizations**: one person
+can be the Owner of two gyms with one Auth principal. A flat `UNIQUE (auth_user_id)` on the
+operation row would forbid exactly that, because the second gym's operation would try to
+record the same principal id. The three cardinalities are separate, and only the first two
+are unconditional:
+
+| # | Claim | Scope | Mechanism | Removed only by |
+|---|---|---|---|---|
+| 1 | **One operation per application** | one application | `UNIQUE (application_id)` | a decision to allow re-decision/re-open, which this plan does not propose |
+| 2 | **One bound principal per operation** | one operation row | a single nullable `auth_user_id` column + the write-once trigger of §4.2 (`NEW.auth_user_id` may go NULL → id, never id → other id) | nothing — this is the anchor that makes recovery meaningful |
+| 3 | **One *creating* operation per principal** | the whole platform | **origin-scoped** partial unique index: `UNIQUE (auth_user_id) WHERE identity_origin = 'created' AND auth_user_id IS NOT NULL` | a decision that the same principal may be *created* twice, which the provider's email uniqueness forbids anyway |
+
+Claim 3 is the one that was previously written as a flat `UNIQUE (auth_user_id)`. It is the
+right backstop for a **double create**, and the wrong constraint for a **second gym**.
+
+**The two identity events that must never be confused**
+
+| Event | What it means | Who may do it | Mechanism | Failure it must not become |
+|---|---|---|---|---|
+| **Recovery of an identity this operation created** | the operation called `createUser`, the provider succeeded, and the id was (or was not) persisted before a crash | only the same operation, under its lease | the recorded `auth_user_id` is re-used; the write-once trigger makes it unchangeable, and the lease/fence of §4.3 row 6 stops a second worker from issuing a second `createUser`. If the id was **not** persisted, the outcome is unknown and the operation goes to `reconciliation_required` (§5.3 row 4) — it never guesses | a second principal for the same applicant, or attaching an identity the operation did not create |
+| **Attaching an unrelated pre-existing identity** | the submitted email already has a verified Auth user that **this operation did not create** | nobody, under B2's fail-closed recommendation | refused before any write; the operation lands in `failed` or `reconciliation_required` per B2 | account takeover from a public Book-a-Demo field |
+
+The distinction is **provenance**, not email equality: recovery is authorised by the
+operation's own recorded creation, and attachment is not authorised by an email match at
+all. That is why claim 3 is scoped to `identity_origin = 'created'` and why the collision
+check of B2 is not a substitute for it.
+
+**Options, with their constraint implications.** This is a **technical shape** decision that
+belongs to **B1**, and it is constrained by **B3**; neither is answered here.
+
+| Option | Shape | What it preserves | What it costs | Compatible with B3 reuse? |
+|---|---|---|---|---|
+| **A — one gym per principal** | flat `UNIQUE (auth_user_id)` (the previous wording) | the strongest possible "one create per principal" backstop, with no new column | a person can own exactly one gym through approval, forever; a second application from the same email must be refused out of band. It **contradicts** B3's recommendation and GYM-73 §5.2's multi-gym case | **No** |
+| **B — origin-scoped uniqueness** *(recommended, UNAPPROVED)* | `identity_origin ∈ ('created','attached')`; `UNIQUE (auth_user_id) WHERE identity_origin = 'created'`; claim 2 unchanged | claim 1, claim 2, the write-once anchor, and the double-create backstop; permits many operations to *reference* one principal once B3 permits attachment | one extra column and one extra state to audit; the attach path must be explicitly authorised by B3 and must never be inferred from an email match | **Yes**, once B3 chooses attachment |
+| **C — no cross-operation uniqueness** | plain nullable column, no partial index | claims 1 and 2 only | loses the only database-level guard against two operations recording the same *newly created* principal; a crash-recovery bug could then produce two operation rows that both believe they own the binding, making "which operation created this identity" ambiguous | Yes, but with a weaker recovery story |
+
+Under **A** and **B** alike, the following stay exactly as §4.2/§4.3 specify: the write-once
+`auth_user_id` trigger, the immutable `organization_id`, the lease + fence with
+`attempt`/`lease_expires_at` semantics, the `reconciliation_required` outcome for unknown
+Auth results, and the reserved-organization-id ordering. **No option removes a security
+invariant**; A and B differ only in whether the *cross-operation* create guard is flat or
+origin-scoped.
 
 **PROPOSED:** the reserved `organization_id` is written on the operation row **before** the
 org row exists, and the `app.organizations` INSERT uses that exact id (not a database
@@ -801,9 +871,9 @@ provisioning Owner has no business write path
 | 1 | Crash after the claim | DB | The application is `approved`, exactly one operation row exists, no organization yet | The retry applies the **lease/attempt decision table** (§4.4) — which is the single place that decides. A `claimed` row whose lease is still live ⇒ **409 `APPROVAL_IN_PROGRESS`** (the previous worker may still be inside the provider call). A `claimed` row with no lease or an expired lease and **`attempt = 0`** ⇒ the provider provably never ran (the provider call only happens after a lease acquisition), so the retry takes the lease and continues the **same** operation. A `claimed` row with no lease or an expired lease and **`attempt >= 1`** ⇒ the provider may already have been called, so the retry takes the lease and moves the operation to `reconciliation_required` — **never** a second `createUser` | Real PostgreSQL + hosted Auth |
 | 2 | Crash between the organization insert and the Owner insert | DB | **With the recommended design (org + Owner in one finalize transaction) this state is structurally unreachable.** If an implementation splits them, the org is known to be `provisioning` with zero sites and therefore non-activatable | The retry inserts the Owner into the **already reserved** organization id; a `23505` sends the operation to `failed` (the outcome is **known**: the Owner insert collided) — never a second Owner. The operation stays resumable **when the principal id is recorded (or `attempt = 0`)** (§4.2) | Real PostgreSQL |
 | 3 | Auth principal created **and persisted**, the finalize step failed | Auth happened, DB did not | The principal grants **no** tenant or business access (no membership ⇒ no scope; `customer-scope.ts:81`). **The principal id is only recoverable because it was persisted** (§4.4 step 3) | The retry reads the recorded `auth_user_id` and re-runs the finalize **with the same principal id**; it never calls `createUser` twice. The principal is kept, never deleted | Real PostgreSQL + hosted Auth |
-| 4 | Auth outcome unknown / timeout, **or the provider call returned but the id was not persisted** | Auth unknown | The operation is `reconciliation_required`, **never** `succeeded`. No organization, no Owner, no credential | The retry must **reconcile** before acting (`../security/gym-73-temporary-password-onboarding.md:283-294`). **BLOCKED by B6:** the repository has no admin principal lookup, so the reconciliation mechanism itself does not exist yet. This is the case that the persist step (§4.4 step 3) is designed to shrink | Provider capability answer + hosted Auth |
-| 5 | Auth user already exists for the submitted email | Auth | **No takeover, no attach, fail closed** (`../security/gym-73-temporary-password-onboarding.md:302-307`). No organization, no Owner, no credential | The provider's answer is **known** — the principal already exists — so the operation moves to `failed` **or** `reconciliation_required`: **the landing state is B2-dependent** (§11.1's B2 row), and until B2 is answered P-05 asserts both. Either way no Owner, no organization and no credential is created, and the Admin sees "cannot be provisioned automatically" — never an account-existence oracle. **BLOCKED by B2 and B6** (B6 because the collision cannot be detected at all today) | **BLOCKED by B2 and B6** |
-| 6 | SQL succeeded, delivery not yet performed | DB done, mail pending | One organization, `provisioning`, exactly one unrevoked Owner, **zero** sites, credential gate retained | The durable delivery intent (§4.2) is the source of truth; the mail step is retried by **rotation**, never by blind resend | GYM-79 (mail provider is GYM-73 **D5**) |
+| 4 | Auth outcome unknown / timeout, **or the provider call returned but the id was not persisted** | Auth unknown | The operation is `reconciliation_required`, **never** `succeeded`. No organization, no Owner, no credential | The retry must **reconcile** before acting (`../security/gym-73-temporary-password-onboarding.md:283-294`). **The reconciliation mechanism does not exist, and the admin API cannot find a principal by email** — the installed SDK offers `getUserById(uid)` and a paginated `listUsers({page,perPage})` only (§11.1 B6). So reconciliation must either match a **server-owned correlation tag** written at creation time — the only automatic option that proves *this* operation created the principal — or stay a human-approved step. An email search is **not** a reconciliation mechanism: a hit proves only that some identity holds the address, not who created it (B6). This is the case the persist step (§4.4 step 3) is designed to shrink | B6 mechanism choice + hosted Auth |
+| 5 | Auth user already exists for the submitted email | Auth | **No takeover, no attach, fail closed** (`../security/gym-73-temporary-password-onboarding.md:302-307`). No organization, no Owner, no credential | The provider's answer is **known** — the principal already exists — so the operation moves to `failed` **or** `reconciliation_required`: **the landing state is B2-dependent** (§11.1's B2 row), and until B2 is answered P-05 asserts both. Either way no Owner, no organization and no credential is created, and the Admin sees "cannot be provisioned automatically" — never an account-existence oracle. **Detection does not need an email lookup**: the create call itself is refused for an existing address, and the exact provider shape is the narrow environment fact of B6b. Only the landing state (B2) and the unknown-outcome mechanism (B6a) remain open | B2 + the B6b environment fact |
+| 6 | SQL succeeded, delivery not yet performed | DB done, mail pending | One organization, `provisioning`, exactly one unrevoked Owner, **zero** sites, credential gate retained | The durable delivery intent (§4.2) is the source of truth; the mail step is retried by **rotation**, never by blind resend | GYM-79 (the credential message needs GYM-73 **D5b**) |
 | 7 | Two Admins approving simultaneously | DB | Exactly one operation, one organization, one Owner | The conditional UPDATE plus `UNIQUE(application_id)` gives exactly one winner. The **loser receives the recorded outcome** (a replay, §4.4), not a second decision and not a conflict — which is the truthful answer, because the loser is looking at an application this operation already decided. The loser learns "another Admin decided this" from the re-read stored decision (`decidedByAuthUserId`), not from an error | Real PostgreSQL, two connections |
 | 8 | Approve vs reject race | DB | One decision wins; the application cannot be both `rejected` and `approved` | Both use the same conditional UPDATE shape (`admin-applications.service.ts:165-181`); the loser gets 409 | Real PostgreSQL |
 | 9 | A legacy invitation for the same organization accepted concurrently | DB | The approval's organization is **server-reserved and brand new**, so no legacy invitation can exist for it (an invitation is bound to an existing organization id, `supabase/migrations/20261002114404:113`, and its issuance policy requires that organization to exist and be `provisioning`, `20261002181000:27-30`). If one is accepted anyway, the org mutex serialises it against the finalize and the partial unique index prevents a second unrevoked Owner | The finalize re-reads the active-Owner set **under the mutex** through the scoped Admin readiness read (`gymtrack.admin_readiness_organization_id`, `20261002180000:5-17`) and refuses if an Owner exists → `failed` (the outcome is **known**: an Owner is already there) | Real PostgreSQL |
@@ -812,7 +882,7 @@ provisioning Owner has no business write path
 | 12 | Request timeout after commit | DB + transport | A timeout does not imply rollback and does not authorize a new resource | The client retries the same command with the same `decisionVersion`; the API takes the **replay** branch (§4.4) and returns the recorded outcome (`../architecture/sprint2-organization-onboarding-lifecycle.md:287`). **A replay reports the state; it does not progress a crashed operation** — resuming one is the explicit Admin recovery command (§8.3, §8.4) | Real PostgreSQL |
 | 13 | Retry after any of the above | DB + Auth | One operation per application; one organization per approved application; one protected Owner per organization; one principal per operation | The retry route re-reads the application and the operation row, re-checks Admin eligibility and approval, and then applies the **lease/attempt decision table** (§4.4) — which is what decides whether it may continue, must reconcile, or must refuse with `APPROVAL_IN_PROGRESS`. It never creates a second operation, organization, Owner or principal | Real PostgreSQL + hosted Auth |
 | 14 | Identity collision with a *pre-existing* multi-gym identity | Auth | No credential overwrite, no silent takeover | **BLOCKED by B3.** The recommended minimal option is the one stated in §11.1's B3 row (an **UNAPPROVED** recommendation); this row does not state a competing one | Product decision |
-| 15 | **Two concurrent workers on one claimed operation** (a client retry racing the original request, or two retry callers) | Auth + DB | **At most one Auth principal per operation.** `UNIQUE (auth_user_id)` cannot prevent two `createUser` calls | The **lease** (§4.3 row 6) is taken **before** the provider call. A worker that finds a live lease gets **409 `APPROVAL_IN_PROGRESS`** and never calls the provider. A worker that finds no lease or an expired lease applies the lease/attempt decision table (§4.4): with **`attempt = 0`** it may continue, with **`attempt >= 1`** it moves the operation to `reconciliation_required` and **never calls the provider**. **A stale worker never writes**: the reconciliation write is performed by the worker that holds the current lease (or by the retry route after taking it), because §4.3 row 6 requires a stale worker to abort without writing | Real PostgreSQL + hosted Auth |
+| 15 | **Two concurrent workers on one claimed operation** (a client retry racing the original request, or two retry callers) | Auth + DB | **At most one Auth principal per operation.** The principal index (§4.3a claim 3) is a *post-hoc* backstop: it cannot prevent two `createUser` calls | The **lease** (§4.3 row 6) is taken **before** the provider call. A worker that finds a live lease gets **409 `APPROVAL_IN_PROGRESS`** and never calls the provider. A worker that finds no lease or an expired lease applies the lease/attempt decision table (§4.4): with **`attempt = 0`** it may continue, with **`attempt >= 1`** it moves the operation to `reconciliation_required` and **never calls the provider**. **A stale worker never writes**: the reconciliation write is performed by the worker that holds the current lease (or by the retry route after taking it), because §4.3 row 6 requires a stale worker to abort without writing | Real PostgreSQL + hosted Auth |
 | 16 | **The approving Admin is revoked between the claim and the finalize** | DB | A revoked Admin decides nothing further | Every step re-reads eligibility **inside** its transaction (the pattern at `admin-applications.service.ts:161-163`). The finalize binds the approving Admin's identity, and the org INSERT policy (`20261002114404:210-214`) requires a **live** platform admin — so a revoked Admin makes the finalize fail closed rather than silently complete. The operation moves to `reconciliation_required` with a safe code (the principal id **may or may not** be recorded by then, depending on whether step 3 committed). The operation is **not resumable** until the provider question is answered (B6); the next eligible Admin sees the reconciliation notice (§8.4 state 4) | Real PostgreSQL |
 | 17 | **The reserved organization id already exists** (`23505` on the primary key) | DB | The approval never adopts a foreign organization | The reserved id is generated server-side; a collision is treated as an internal inconsistency, not as an existing organization to attach to. The outcome is **known**, so the operation moves to `failed` | Real PostgreSQL |
 | 18 | **The organization slug collides** (`23505` on `app.organizations.slug`, `organizations.schema.ts:8`) | DB | Two similarly named applications do not silently share an organization | The slug derivation is an OPEN gap (§11.3, blocker **B8**). Until it is decided, a slug collision moves the operation to `failed` with a safe code — the outcome is **known**, and the approval never renames a foreign organization to force the insert | Real PostgreSQL |
@@ -916,6 +986,16 @@ ends at "one linked organization, one protected Owner, zero sites, and a durable
 credential-delivery handoff intent". **PROPOSED:** GYM-78 creates the principal and
 records the intent; GYM-79 generates, delivers and enforces the change. This is what makes
 GYM-73 **D13** (password generation) a non-blocker for GYM-78.
+
+**Two channels, and only one of them is GYM-79's.** GYM-73 now separates **D5a** (the
+project's SMTP configuration for *Supabase Auth's own* messages — confirmation, recovery,
+invite, email change) from **D5b** (the **application sender** that alone can carry a
+plaintext temporary password). Configuring D5a does not implement D5b. Neither channel may
+**store** a password in a template definition, user metadata, a log or any durable record;
+the application sender still *renders* it into the transient message at send time, which is
+the whole point of D5b and is not the same thing as storing it. GYM-78 therefore does not depend on
+either: it records an opaque delivery intent, and the password exists only inside GYM-79's
+sender call (`../security/gym-73-temporary-password-onboarding.md`, §1.1, §2.1).
 
 **No magic-link substitution.** GYM-73 explicitly rejects silently replacing the emailed
 password with a magic link
@@ -1383,12 +1463,12 @@ decision**, and the register remains the authority until it is re-scoped.
 
 | ID | Question | Existing CONFIRMED rule | Remaining OPEN choice | Recommended minimal option (UNAPPROVED) | Approver | Downstream impact | Blocks GYM-78 code? |
 |---|---|---|---|---|---|---|---|
-| **GYM-72 D1** | What persistence shape holds the provisioning attempt, stage, reserved ids and fence? | Separate dimensions; reuse `organizations.status` (GYM-72 §B) | The exact table/column/constraint set of the operation ledger and its RLS shape | One `private.provisioning_operations` row per application, with the columns, constraints, indexes, column grants and the **write-once `auth_user_id` trigger** **as listed in §4.2** (including `claimed_decision_version`, `lease_expires_at` and the `credential_intent_*` columns); the **lease/attempt decision table** of §4.4; `UNIQUE(application_id)`, `UNIQUE(organization_id)`, `UNIQUE(auth_user_id)` partial; FORCE RLS + narrow column grants | Architecture / security reviewer | NEW migration; NEW `apps/api/src/database/schema/provisioning-operations.schema.ts`; EDIT `apps/api/src/database/schema/index.ts`; NEW `apps/api/src/admin-approval/*`; NEW `approved_request_owner_insert` policy | **YES — B1** |
+| **GYM-72 D1** | What persistence shape holds the provisioning attempt, stage, reserved ids and fence? | Separate dimensions; reuse `organizations.status` (GYM-72 §B) | The exact table/column/constraint set of the operation ledger and its RLS shape | One `private.provisioning_operations` row per application, with the columns, constraints, indexes, column grants and the **write-once `auth_user_id` trigger** **as listed in §4.2** (including `claimed_decision_version`, `lease_expires_at`, `identity_origin`, the write-once pair trigger and the `credential_intent_*` columns); the **lease/attempt decision table** of §4.4; `UNIQUE(application_id)`, `UNIQUE(organization_id)`, and the **origin-scoped** principal index of §4.3a — `UNIQUE (auth_user_id) WHERE identity_origin = 'created'`, **not** a flat partial index on the principal column; FORCE RLS + narrow column grants | Architecture / security reviewer | NEW migration; NEW `apps/api/src/database/schema/provisioning-operations.schema.ts`; EDIT `apps/api/src/database/schema/index.ts`; NEW `apps/api/src/admin-approval/*`; NEW `approved_request_owner_insert` policy. **B1 also fixes the identity-cardinality option of §4.3a** (flat vs origin-scoped principal uniqueness), because it is part of the reviewed ledger shape | **YES — B1** |
 | **GYM-73 D6** | What happens when the submitted email already has a verified Auth principal? | Never overwrite the password, never attach on an email match; fail closed (GYM-73 §5.1) | (a) fail-closed hold; (b) verified claim; (c) auto-link (**forbidden**) | (a) fail closed: no Owner, no credential; the Admin sees "cannot be provisioned automatically" and never an account-existence oracle. **Which persisted state it lands in — `failed` (the provider's answer is known) or `reconciliation_required` (it is not) — is part of this same open choice**, so §5.3 row 5 and P-05 are B2-dependent until it is answered | Product owner + security | The finalize branch, the operation status vocabulary, the audit event, the provisioning read response | **YES — B2** (and unexecutable until B6) |
-| **GYM-73 D7** | May an approval attach a membership to an identity that already exists (and may it touch its credential)? | Do not issue a second temporary password to an existing identity (GYM-73 §5.2) | (a) reuse the existing identity with no credential change; (b) issue a reset | (a), with any credential issuance treated as a rotation + global session invalidation with a new gate generation | Product owner + security | The finalize branch, the credential handoff intent, the GYM-73 `credential_gate` interplay, the audit event | **YES — B3** |
+| **GYM-73 D7** | May an approval attach a membership to an identity that already exists (and may it touch its credential)? | Do not issue a second temporary password to an existing identity (GYM-73 §5.2) | (a) reuse the existing identity with no credential change; (b) issue a reset | (a), with any credential issuance treated as a rotation + global session invalidation with a new gate generation | Product owner + security | The finalize branch, the credential handoff intent, the GYM-73 `credential_gate` interplay, the audit event. **The chosen option also fixes the identity-cardinality shape of §4.3a**: reuse requires claim 3 to be origin-scoped rather than a flat `UNIQUE (auth_user_id)`, and it must never authorise attachment from an email match (B2). Recovery of an identity this operation created is *not* reuse and is already specified | **YES — B3** |
 | **GYM-72 D8** | How is an in-flight attempt stopped, given `suspend` only accepts an `active` organization? | A security stop must be fail-closed; no automatic activation after suspension | (a) a durable hold on the provisioning attempt; (b) a reviewed lifecycle extension | (a) a **server-owned hold flag on the operation row**, checked and re-checked under the org mutex before the finalize; the Admin-facing hold/resume control stays in GYM-79/80 | Product owner + architecture/security | NEW `held_at` column; the finalize pre-check; `status: 'held'` in the provisioning read | **PARTIALLY — B4** (the minimal hold flag blocks; the Admin-facing control blocks only GYM-79/80) |
 | **GYM-72 D11** | Which path prefix do the new approval routes use? | Keep existing prefixes; do not rename existing consumers | Confirm the convention for *this* family | Extend the existing unversioned `/admin/applications` family; no `/v1` alias, no second application table | Architecture reviewer | `apps/api/src/admin-approval/admin-approval.controller.ts`; `apps/web/src/lib/api/admin.ts` (`ADMIN_APPLICATIONS_PATH` unchanged) | **NARROWLY — B5** (a confirmation, not a design space) |
-| **B6 — the Auth-administration capability** *(no register row covers it)* | Does the provider expose an admin principal creation and lookup the API can use, and can an unknown outcome be reconciled after a crash? | The API has **no** Auth-admin capability today (§1.2); GYM-73 §1 enumerates the SDK's admin surface and records no "find user by email" | (a) the provider exposes a usable admin lookup; (b) it does not, and a reviewed alternative is needed (for example a server-owned correlation tag written at create time) | Ask the environment owner for the provider capability answer. Under (b), the approval must **fail closed** on any ambiguity rather than guess: the operation moves to `reconciliation_required` and **no** Owner is created | Architecture / security reviewer + the environment owner | The Auth-admin adapter (§12.2); the §5.3 rows 4 and 5 recovery; the executability of GYM-73 D6 | **YES — B6** (blocks the collision detection and the unknown-outcome recovery) |
+| **B6 — the Auth-administration capability** *(no register row covers it)* | Does the provider expose admin principal creation and a lookup the API can use, and how is an unknown outcome reconciled after a crash? | Creation: **yes**, `POST /auth/v1/admin/users` (service-role). Lookup: **creation and id lookup only — there is no email lookup.** *Researched 2026-10-22 against the installed `@supabase/auth-js@2.117.2`:* `GoTrueAdminApi.getUserById(uid)` (`dist/module/GoTrueAdminApi.d.ts:430`) and `listUsers(params?: PageParams)` with `page`/`perPage` only (`:356`, `dist/module/lib/types.d.ts:1925-1932`); the list call is `GET /admin/users?page&per_page` with no filter parameter (`dist/module/GoTrueAdminApi.js:432-437`). Admin sign-out by user id is also absent (GYM-73 §1). | **(1) Creation and duplicate detection need no lookup:** `createUser` refuses an address that already exists, and the exact status/code is the narrow environment fact **B6b**. **(2) Unknown-outcome reconciliation (B6a)** is a mechanism choice, and it needs **provenance**, not just existence: (a) a server-owned correlation tag written into `app_metadata` at creation time and matched on a bounded enumeration — the only option that proves *this* operation created the principal; (c) no automatic path — every unknown outcome stays `reconciliation_required` for an owner-approved operator step. **Matching by email is not an option:** after an unpersisted create, a hit shows only that *some* identity holds that address — it cannot distinguish this operation's creation from an unrelated pre-existing identity or a concurrent one — so it must never authorise recovery, and it is not an attach either (B2 refuses attach). Keeping the enumeration server-side avoids disclosure; it does not create provenance | (c) is the fail-closed default and needs no provider capability; (a) is the strongest automatic path, adds one metadata field and is the only one that can be automatic | B6b: environment owner (deployed duplicate-email response shape + that the secret key is deliverable). B6a: architecture/security + product owner |
 | **B7 — the Auth-admin adapter transport** (GYM-73 **D8**) | Raw `fetch` to `/auth/v1/admin/users`, or an SDK dependency in the API? | The adapter **shape** is specified by GYM-73 §2/§2.1 (server-only secret, read once via `ConfigService`, fail closed, never exposed) | The transport | Raw `fetch`, mirroring `current-auth-account.service.ts:30-39`, so the API gains **no** Supabase dependency (`AGENTS.md:52`) | Architecture reviewer | `apps/api/src/auth-admin/*`; `apps/api/package.json` (unchanged under this option) | **YES — B7**, but **only for the adapter module** — not for the operation ledger, the SQL design or the API contract |
 | **B8 — the organization slug derivation** *(no register row covers it — §11.3)* | How is the unique `app.organizations.slug` derived from the free-text submitted `gym_name`? | `app.organizations.slug` is globally unique (`organizations.schema.ts:8`); `gym_name` is a public free-text field | (a) a deterministic derivation with a stable discriminator; (b) a review queue for collisions | (a), decided together with B1 so the derivation is part of the reviewed operation-ledger shape. Until it is decided, a slug collision moves the operation to **`failed`** with a safe code — the outcome is known and the operation stays resumable **when the principal id is recorded (or `attempt = 0`)** (§5.3 row 18) — and the approval never renames a foreign organization to force the insert | Product owner + architecture reviewer | The finalize's organization INSERT (§4.4 step 4); §5.3 row 18; the migration's slug derivation | **YES — B8** (the finalize cannot insert an organization without it) |
 
@@ -1406,7 +1486,7 @@ decision**, and the register remains the authority until it is re-scoped.
 | GYM-72 **D10** | The umbrella hand-off to GYM-73 | Only through D6 and D7 |
 | GYM-73 **D8** (trusted-server boundary) *as a whole* | The adapter **shape** is already specified in GYM-73 §2/§2.1, so it does not block the operation ledger, the SQL design or the API contract. Only the **transport choice** inside it is open, and that is recorded as **B7** (§11.1) | The adapter module (§12.2), the config-repo secret delivery and GYM-79 |
 | GYM-73 **D13** (password generation) | Only blocks under the option "GYM-78 issues the temporary password", which §7.3 recommends against | GYM-79 |
-| GYM-73 **D1–D5, D9–D12, D14** | Expiry, single-use, reissue, recovery, mail provider, change path, session proof, `/v1/me/context` allowlist, Admin gate scope, DB gate backstop | GYM-79/80 |
+| GYM-73 **D1–D4, D5a, D9–D12, D14** | Expiry, single-use, reissue, recovery, the Auth mailer, change path, session proof, `/v1/me/context` allowlist, Admin gate scope, DB gate backstop | GYM-79/80 |
 
 ### 11.3 A gap this preparation found that no register row covers
 
@@ -1515,7 +1595,8 @@ phase claims no SQL migration slot.**
     (W-01…W-23). **Enable the Approve control last**, and only once the API contract is
     proven.
 11. Hosted browser and mail acceptance (H-01…H-05) — the last gate, on a deployed SHA.
-    **H-04 depends on GYM-73 D5** (the mail provider decision), so it cannot start before
+    **H-04 depends on GYM-73 D5b** (the application-sender decision; D5a, the Auth mailer,
+is never on the credential path), so it cannot start before
     that decision is closed.
 
 ---
@@ -2033,7 +2114,7 @@ build, database or hosted result is claimed.**
 | Document | Relationship |
 |---|---|
 | [GYM-72 — Sprint 2 organization onboarding lifecycle](../architecture/sprint2-organization-onboarding-lifecycle.md) | The design gate. D1–D11, the T1–T13 transition table and the E failure matrix. **Its register still shows D4/D5 OPEN, although both were answered on 2026-10-19** (see `../demo-requests.md:18-24`) |
-| [GYM-73 — Temporary-password onboarding security contract](../security/gym-73-temporary-password-onboarding.md) | The security gate. D1–D14, the capability matrix, the trusted-server boundary and the gate design. **Its register is entirely OPEN** |
+| [GYM-73 — Temporary-password onboarding security contract](../security/gym-73-temporary-password-onboarding.md) | The security gate. D1–D14 (the mail decision split into D5a, the Auth mailer, and D5b, the application sender), the capability matrix, the trusted-server boundary and the gate design. **Its register is entirely OPEN** |
 | [GYM-76 — Public Book a Demo requests](../demo-requests.md) | The approved D4/D5 answers and the public intake contract that produced `private.demo_requests` |
 | [GYM-77 — Platform Admin reviews and rejects applications](https://linear.app/egawilldoit/issue/GYM-77) | The implemented `/admin/applications` boundary this plan extends |
 | [Database security](../agents/database-security.md) | RLS, grants and the restricted-runtime rules |
@@ -2092,3 +2173,41 @@ those merges, so their `path:line` citations resolve exactly as written.
   written.
 - No file outside this document was changed by this branch, and no SQL, Auth setting,
   provider setting, token or hosted data was touched.
+
+---
+
+## 18. Decision-packet repair (2026-10-22)
+
+Two contradictions inside this packet were repaired at `develop` `ce02a0f`. **No decision
+was taken and no blocker was closed**; B1–B8 are still OPEN and §11.1 is still the
+authoritative matrix.
+
+**Identity cardinality contradicted B3.** §4.2's proposed index list said
+`UNIQUE (auth_user_id)` on the operation row while B3 (GYM-73 D7) recommends reusing one
+verified identity across organizations. Taken literally, the flat index allows one gym per
+person for the whole platform, which is the opposite of the recommendation. §4.3a now
+separates the three cardinalities (one operation per application, one bound principal per
+operation, one *creating* operation per principal), distinguishes **recovery** of an
+identity this operation created from **attaching** an unrelated pre-existing one, and lays
+out three coherent options with their constraint implications. The recommended shape is
+origin-scoped uniqueness (option B, UNAPPROVED) because it preserves the double-create
+backstop without forbidding reuse; option A (flat uniqueness, one gym per principal) and
+option C (no cross-operation guard) are stated with their real costs. The write-once
+`auth_user_id` trigger, immutable `organization_id`, lease/fence and
+`reconciliation_required` outcome are unchanged under every option.
+
+**The mail decision was described as one thing.** The packet referenced "GYM-73 D5 (the mail
+provider decision)" as if one provider choice covered credential delivery. GYM-73 now
+separates **D5a** (the Auth mailer, which can never carry a password) from **D5b** (the
+application sender, which is the only channel that can). §7.3 states the split, and H-04's
+dependency is on D5b. GYM-78 itself depends on neither: it records an opaque delivery
+intent.
+
+**B6 was a capability question and is now answered as far as the repository can answer it.**
+The admin API has no email lookup — only `getUserById` and a paginated `listUsers` — so
+reconciliation cannot depend on one. What remains is a mechanism choice for the
+unknown-outcome case (B6a) plus one environment fact about the deployed duplicate-email
+response and secret delivery (B6b). §11.1's B6 row records the evidence.
+
+**Not changed:** every gate, invariant, failure row and test case; the recommendation labels
+stay UNAPPROVED; the packet still claims no implementation.
