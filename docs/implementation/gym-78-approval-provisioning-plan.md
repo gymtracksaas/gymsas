@@ -1440,25 +1440,25 @@ The earlier staged GYM-77 review cutover — the expand step
 `20261019170000_demo_request_receipts.sql` and the correcting step
 `20261019180000_admin_application_review_isolation.sql`
 (`docs/database-migrations.md:71-74`) — **has already been applied to shared DEV**, and
-the runbook now records DEV as through `20261019180000` with both receipts preserved
-(`docs/database-migrations.md:115-162`). It is therefore no longer the holder of the
-slot, and **no applied-but-unmerged candidate exists at this baseline**: every version DEV
-has applied — the history through `20261019180000` — is also merged in `develop`, and the
-only merged versions DEV does not yet have are the three at the tail: GYM-92's
-`20261019200000`, GYM-82's `20261019210000` and GYM-93's `20261019220000`. Those are
-merged-but-unapplied, which is the mirror image of a slot candidate, not one: the slot
-rule covers a migration applied to DEV whose SQL/checksums are **not** yet merged, which
-its owner must clear by merging it (`docs/database-migrations.md:51`).
+the runbook now records the full DEV history, which ends at
+`20261019220000` (`docs/database-migrations.md:58-70`). The staged cutover is therefore no
+longer the holder of the slot, and **no applied-but-unmerged candidate exists at this
+revision**: GYM-92's `20261019200000`, GYM-82's `20261019210000` and GYM-93's
+`20261019220000` were applied to DEV on 2026-10-22 and are already merged, so every
+version DEV has applied is merged and every registered version is applied. A
+merged-but-unapplied version would be the mirror image of a slot candidate, not one: the
+slot rule covers a migration applied to DEV whose SQL/checksums are **not** yet merged,
+which its owner must clear by merging it (`docs/database-migrations.md:51`).
 
 Two separate requirements follow, and they are not the slot:
 
 1. **Version ordering.** GYM-78's new migration must be registered after
-   `20261019220000`, the highest registered version at this baseline. It must not reuse a
+   `20261019220000`, the highest registered version at this revision. It must not reuse a
    version, and it must not rewrite a registered migration.
-2. **Application order.** DEV's history is behind `develop`'s registered history. GYM-78
-   must establish the actual DEV history before applying anything of its own
-   (`docs/database-migrations.md:25`, `:114-121`, `:159-162`), and the registered versions
-   are applied in order. When GYM-78 applies its own migration ahead of its merge, that
+2. **Application order.** GYM-78 must re-establish the actual DEV history before applying
+   anything of its own (`docs/database-migrations.md:25`, `:114-121`, `:159-162`) rather
+   than assume it still ends where this document last observed it, and the registered
+   versions are applied in order. When GYM-78 applies its own migration ahead of its merge, that
    migration becomes the single applied-but-unmerged candidate and GYM-78 owns clearing
    it. GYM-78 must not change another ticket's SQL, grants or staging to make its own
    preparation pass. GYM-78's implementation ticket must claim the slot explicitly; **this preparation
