@@ -33,8 +33,9 @@ test("signUp is invoked once with the submitted email, password and the app call
     email: "new.owner@example.com",
     password: "correct horse battery staple",
     origin: ORIGIN,
-    hasPendingInvitation: false,
+    hasPendingInvitation: true,
     supabase: supabase.client,
+    verifyInvitation: async () => "eligible",
   });
 
   assert.equal(supabase.calls.length, 1);
@@ -43,7 +44,7 @@ test("signUp is invoked once with the submitted email, password and the app call
     password: "correct horse battery staple",
     options: { emailRedirectTo: `${ORIGIN}/auth/callback` },
   });
-  assert.deepEqual(result, { kind: "session-established", destination: "/start" });
+  assert.deepEqual(result, { kind: "session-established", destination: "/invite" });
 });
 
 test("the credentials passed to signUp contain no invitation token and no return target", async () => {
@@ -56,6 +57,7 @@ test("the credentials passed to signUp contain no invitation token and no return
     // afterwards, never smuggled into the provider redirect.
     hasPendingInvitation: true,
     supabase: supabase.client,
+    verifyInvitation: async () => "eligible",
   });
 
   const serialized = JSON.stringify(supabase.calls[0]);
@@ -77,21 +79,34 @@ test("a pending invitation makes the post-session destination /invite", async ()
     origin: ORIGIN,
     hasPendingInvitation: true,
     supabase: supabase.client,
+    verifyInvitation: async () => "eligible",
   });
   assert.deepEqual(result, { kind: "session-established", destination: "/invite" });
 });
 
-test("no pending invitation makes the post-session destination /start", async () => {
+test("direct account creation without a pending invitation never calls Auth", async () => {
   const supabase = stubSupabase(sessionResult);
   const result = await submitSignup({
-    email: "new.owner@example.com",
-    password: "hunter2hunter2",
-    origin: ORIGIN,
-    hasPendingInvitation: false,
-    supabase: supabase.client,
+    email: "new.owner@example.com", password: "hunter2hunter2", origin: ORIGIN,
+    hasPendingInvitation: false, supabase: supabase.client,
+    verifyInvitation: async () => "eligible",
   });
-  assert.deepEqual(result, { kind: "session-established", destination: "/start" });
+  assert.equal(result.kind, "failed");
+  assert.deepEqual(supabase.calls, []);
 });
+
+for (const status of ["invalid", "unavailable"]) {
+  test(`a ${status} invitation cannot create an Auth identity`, async () => {
+    const supabase = stubSupabase(sessionResult);
+    const result = await submitSignup({
+      email: "new.owner@example.com", password: "hunter2hunter2", origin: ORIGIN,
+      hasPendingInvitation: true, supabase: supabase.client,
+      verifyInvitation: async () => status,
+    });
+    assert.equal(result.kind, "failed");
+    assert.deepEqual(supabase.calls, []);
+  });
+}
 
 test("confirmation required is reported with neutral, provider-safe copy", async () => {
   const supabase = stubSupabase(confirmationResult);
@@ -99,8 +114,9 @@ test("confirmation required is reported with neutral, provider-safe copy", async
     email: "new.owner@example.com",
     password: "hunter2hunter2",
     origin: ORIGIN,
-    hasPendingInvitation: false,
+    hasPendingInvitation: true,
     supabase: supabase.client,
+    verifyInvitation: async () => "eligible",
   });
   assert.deepEqual(result, {
     kind: "confirmation-required",
@@ -123,8 +139,9 @@ test("a provider error is collapsed to one generic message and never reveals the
       email: "someone@example.com",
       password: "hunter2hunter2",
       origin: ORIGIN,
-      hasPendingInvitation: false,
+      hasPendingInvitation: true,
       supabase: supabase.client,
+    verifyInvitation: async () => "eligible",
     });
     assert.deepEqual(result, { kind: "failed", message: SIGNUP_GENERIC_ERROR }, message);
     assert.equal(SIGNUP_GENERIC_ERROR.includes(message), false);
@@ -138,8 +155,9 @@ test("a thrown error from the auth client is collapsed to the same generic messa
     email: "someone@example.com",
     password: "hunter2hunter2",
     origin: ORIGIN,
-    hasPendingInvitation: false,
+    hasPendingInvitation: true,
     supabase: supabase.client,
+    verifyInvitation: async () => "eligible",
   });
   assert.deepEqual(result, { kind: "failed", message: SIGNUP_GENERIC_ERROR });
 });
@@ -150,8 +168,9 @@ test("a null session and no error is treated as confirmation required, never as 
     email: "new.owner@example.com",
     password: "hunter2hunter2",
     origin: ORIGIN,
-    hasPendingInvitation: false,
+    hasPendingInvitation: true,
     supabase: supabase.client,
+    verifyInvitation: async () => "eligible",
   });
   assert.equal(result.kind, "confirmation-required");
 });
@@ -163,8 +182,9 @@ test("a malformed origin cannot produce a provider redirect outside the callback
       email: "a@b.test",
       password: "hunter2hunter2",
       origin,
-      hasPendingInvitation: false,
+      hasPendingInvitation: true,
       supabase: supabase.client,
+    verifyInvitation: async () => "eligible",
     });
     assert.equal(
       supabase.calls[0].options.emailRedirectTo,

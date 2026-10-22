@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import type { FormEvent } from "react";
 import { useRouter } from "next/navigation";
 
@@ -11,7 +11,11 @@ import { TextField } from "@/components/text-field";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { postAuthDestination } from "@/lib/auth/auth-flow";
 import { submitSignup } from "@/lib/auth/signup-submit";
-import { hasPendingInvitation } from "@/lib/invitations/pending-invitation-browser";
+import {
+  hasPendingInvitation, readPendingInvitation,
+  subscribePendingInvitation, readPendingInvitationSnapshot,
+} from "@/lib/invitations/pending-invitation-browser";
+import { checkInvitationAccount } from "@/lib/invitations/account-eligibility";
 import {
   confirmationState,
   errorMessageFor,
@@ -41,6 +45,7 @@ import {
  */
 export default function SignupForm({ authenticated }: { authenticated: boolean }) {
   const router = useRouter();
+  const invitation = useSyncExternalStore(subscribePendingInvitation, readPendingInvitationSnapshot, () => "unknown");
   const fields = fieldsFor("signup");
   const [values, setValues] = useState<Record<string, string>>({ email: "", password: "" });
   const [message, setMessage] = useState<string | null>(null);
@@ -69,9 +74,16 @@ export default function SignupForm({ authenticated }: { authenticated: boolean }
         // since this form mounted.
         hasPendingInvitation: hasPendingInvitation(),
         supabase: createBrowserSupabaseClient(),
+        verifyInvitation: async (email) => {
+          const pendingInvitation = readPendingInvitation();
+          if (pendingInvitation.status !== "pending") return "invalid";
+          const status = await checkInvitationAccount(pendingInvitation.invitation.token, email);
+          if (status === "unavailable") setError("Invitation service is unavailable. Retry shortly; your invitation is preserved.");
+          return status;
+        },
       });
       if (result.kind === "failed") {
-        setError(result.message);
+        setError((current) => current ?? result.message);
         return;
       }
       if (result.kind === "session-established") {
@@ -93,6 +105,15 @@ export default function SignupForm({ authenticated }: { authenticated: boolean }
         {signedInNotice()}
       </StatusMessage>
     );
+  }
+
+  if (invitation !== "present") {
+    return <StateCardView headingId="invitation-required" state={{
+      status: "Invitation required", tone: "info", title: "Open your invitation link",
+      description: "Account creation requires a valid outstanding invitation. To start a new gym, request a demo.",
+      actions: [{ href: "/book-demo", label: "Request a demo", emphasis: "primary" },
+        { href: "/login", label: "Sign in", emphasis: "secondary" }],
+    }} />;
   }
 
   if (message) {

@@ -1,0 +1,213 @@
+import { type INestApplication } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { Test } from '@nestjs/testing';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { sql } from 'drizzle-orm';
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DatabaseModule } from '../src/database/database.module.js';
+import { DatabaseService } from '../src/database/database.service.js';
+import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
+import { OwnerInvitationsModule } from '../src/owner-invitations/owner-invitations.module.js';
+import { CurrentAuthAccountService } from '../src/owner-invitations/current-auth-account.service.js';
+import {
+  customerFixture,
+  expectDatabaseCode,
+  startCustomerPostgres,
+  type CustomerPostgresHarness,
+} from './support/customer-postgres-harness.js';
+
+// Auth identity verification is stubbed; every authorization and write uses
+// the real module and gymtrack_runtime against isolated PostgreSQL in CI.
+describe('grandfathered invitation cutover with restricted runtime', () => {
+  let harness: CustomerPostgresHarness;
+  let app: INestApplication;
+  const accounts = new Map<string, string>();
+  beforeAll(async () => {
+    harness = await startCustomerPostgres();
+    const module = await Test.createTestingModule({
+      imports: [
+        ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }),
+        DatabaseModule,
+        OwnerInvitationsModule,
+      ],
+    })
+      .overrideProvider(DatabaseService)
+      .useValue(harness.database)
+      .overrideProvider(SupabaseJwtService)
+      .useValue({ verify: async (id: string) => ({ id }) })
+      .overrideProvider(CurrentAuthAccountService)
+      .useValue({
+        getCurrentAccount: async (_bearer: string, id: string) => ({
+          id,
+          email: accounts.get(id),
+          confirmed: true,
+        }),
+      })
+      .compile();
+    app = module.createNestApplication();
+    await app.init();
+  });
+  afterAll(async () => {
+    try {
+      await app?.close();
+    } finally {
+      await harness?.close();
+    }
+  });
+
+  async function seed() {
+    const org = randomUUID(),
+      actor = randomUUID(),
+      token = randomBytes(32).toString('base64url');
+    const email = `${actor}@example.test`,
+      hash = createHash('sha256').update(token).digest('hex');
+    await harness.admin`INSERT INTO auth.users(id) VALUES (${actor})`;
+    await harness.admin`INSERT INTO app.organizations(id,name,slug,status)
+      VALUES (${org},'Legacy',${`legacy-${org}`},'provisioning')`;
+    const [invite] = await harness.admin`INSERT INTO private.staff_invitations
+      (organization_id,target_email,target_role,token_hash,issued_by_auth_user_id,expires_at)
+      VALUES (${org},${email},'owner',${hash},${customerFixture.platformOnly},now()+interval '12 hours')
+      RETURNING id,expires_at`;
+    accounts.set(actor, email);
+    return {
+      org,
+      actor,
+      token,
+      email,
+      hash,
+      invite: invite!.id as string,
+      expiry: invite!.expires_at as Date,
+    };
+  }
+  function eligibility(token: string, email: string) {
+    return request(app.getHttpServer())
+      .post('/staff-invitations/account-eligibility')
+      .send({ token, email });
+  }
+  function acceptance(f: Awaited<ReturnType<typeof seed>>, actor = f.actor) {
+    return request(app.getHttpServer())
+      .post('/v1/staff-invitations/accept')
+      .set('Authorization', `Bearer ${actor}`)
+      .send({ token: f.token });
+  }
+  it('freezes issuance through HTTP and direct runtime without modifying any existing row', async () => {
+    const f = await seed();
+    const before =
+      await harness.admin`SELECT * FROM private.staff_invitations WHERE id=${f.invite}`;
+    await request(app.getHttpServer())
+      .post(`/v1/admin/organizations/${f.org}/owner-invitations`)
+      .set('Authorization', `Bearer ${customerFixture.platformOnly}`)
+      .send({ email: 'replacement@example.test' })
+      .expect(410);
+    await expect(
+      harness.database.withIdentityWrite(customerFixture.platformOnly, (tx) =>
+        tx.execute(sql`
+      INSERT INTO private.staff_invitations(organization_id,target_email,target_role,token_hash,issued_by_auth_user_id,expires_at)
+      VALUES (${f.org},'new@example.test','owner',${'e'.repeat(64)},${customerFixture.platformOnly},now()+interval '1 day')
+    `),
+      ),
+    ).rejects.toSatisfy((error) => {
+      expectDatabaseCode(error, '42501');
+      return true;
+    });
+    expect(
+      await harness.admin`SELECT * FROM private.staff_invitations WHERE id=${f.invite}`,
+    ).toEqual(before);
+    // The historical unconsumed uniqueness constraint survives the cutover.
+    await expect(harness.admin`INSERT INTO private.staff_invitations
+      (organization_id,target_email,target_role,token_hash,issued_by_auth_user_id,expires_at)
+      VALUES (${f.org},'other@example.test','owner',${'d'.repeat(64)},${customerFixture.platformOnly},now()+interval '1 day')`).rejects.toMatchObject(
+      { code: '23505' },
+    );
+  });
+  it('checks token and email without requiring an Auth account or exposing tenant facts', async () => {
+    const f = await seed();
+    await eligibility(f.token, f.email.toUpperCase())
+      .expect(201)
+      .expect({ eligible: true });
+    await eligibility(f.token, 'other@example.test')
+      .expect(201)
+      .expect({ eligible: false });
+    await eligibility('z'.repeat(43), f.email)
+      .expect(201)
+      .expect({ eligible: false });
+    // Delete the synthetic account: a valid no-account invitee can still proceed.
+    await harness.admin`DELETE FROM auth.users WHERE id=${f.actor}`;
+    await eligibility(f.token, f.email).expect(201).expect({ eligible: true });
+    expect(
+      await harness.admin`SELECT id FROM app.staff_memberships WHERE organization_id=${f.org}`,
+    ).toEqual([]);
+  });
+  it('accepts exactly once under competition and preserves existing expiry and foreign tenants', async () => {
+    const f = await seed(),
+      foreign = await seed();
+    await acceptance(f, foreign.actor).expect(400);
+    const responses = await Promise.all([acceptance(f), acceptance(f)]);
+    expect(responses.map((r) => r.status).sort((a, b) => a - b)).toEqual([201, 400]);
+    await acceptance(f).expect(400);
+    await eligibility(f.token, f.email).expect(201).expect({ eligible: false });
+    const [invite] =
+      await harness.admin`SELECT expires_at,consumed_at,revoked_at FROM private.staff_invitations WHERE id=${f.invite}`;
+    expect(invite?.expires_at).toEqual(f.expiry);
+    expect(invite?.consumed_at).toBeInstanceOf(Date);
+    expect(invite?.revoked_at).toBeNull();
+    expect(
+      await harness.admin`SELECT auth_user_id,role FROM app.staff_memberships WHERE organization_id=${f.org}`,
+    ).toEqual([{ auth_user_id: f.actor, role: 'owner' }]);
+    expect(
+      await harness.admin`SELECT id FROM app.staff_memberships WHERE organization_id=${foreign.org}`,
+    ).toEqual([]);
+    expect(
+      await harness.database.withIdentity(f.actor, (tx) =>
+        tx.execute(
+          sql`SELECT id FROM app.organizations WHERE id=${foreign.org}`,
+        ),
+      ),
+    ).toHaveLength(0);
+  });
+  it('keeps Admin revocation and refuses revoked and expired links without consuming history', async () => {
+    for (const state of ['revoked', 'expired']) {
+      const f = await seed();
+      if (state === 'revoked') {
+        await request(app.getHttpServer())
+          .post(`/v1/admin/owner-invitations/${f.invite}/revoke`)
+          .set('Authorization', `Bearer ${customerFixture.platformOnly}`)
+          .expect(201);
+      } else {
+        await harness.admin`UPDATE private.staff_invitations SET expires_at=now()-interval '1 second' WHERE id=${f.invite}`;
+      }
+      await eligibility(f.token, f.email)
+        .expect(201)
+        .expect({ eligible: false });
+      await acceptance(f).expect(400);
+      expect(
+        await harness.admin`SELECT consumed_at FROM private.staff_invitations WHERE id=${f.invite}`,
+      ).toEqual([{ consumed_at: null }]);
+    }
+  });
+  it('denies Admin first-site bypass at API and SQL while preserving active-site administration', async () => {
+    const f = await seed();
+    await request(app.getHttpServer())
+      .post(`/v1/admin/organizations/${f.org}/sites`)
+      .set('Authorization', `Bearer ${customerFixture.platformOnly}`)
+      .send({ name: 'Bypass' })
+      .expect(409);
+    await expect(
+      harness.database.withIdentityWrite(customerFixture.platformOnly, (tx) =>
+        tx.execute(sql`
+      INSERT INTO app.sites(organization_id,name) VALUES (${f.org},'Direct bypass')
+    `),
+      ),
+    ).rejects.toSatisfy((error) => {
+      expectDatabaseCode(error, '42501');
+      return true;
+    });
+    await harness.admin`UPDATE app.organizations SET status='active' WHERE id=${f.org}`;
+    await request(app.getHttpServer())
+      .post(`/v1/admin/organizations/${f.org}/sites`)
+      .set('Authorization', `Bearer ${customerFixture.platformOnly}`)
+      .send({ name: 'Additional site' })
+      .expect(201);
+  });
+});

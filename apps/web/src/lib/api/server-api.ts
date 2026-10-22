@@ -54,6 +54,7 @@ export const INVITATION_INVALID_CODE = "INVITATION_INVALID";
 export const ACCOUNT_UNCONFIRMED_CODE = "ACCOUNT_UNCONFIRMED";
 /** The only path the public (identity-free) transport may call. */
 export const PUBLIC_DEMO_REQUEST_PATH = "/demo-requests";
+export const PUBLIC_INVITATION_ACCOUNT_PATH = "/staff-invitations/account-eligibility";
 
 export type GymtrackApiFailureKind =
   /** No verified Supabase session, or the API answered 401. */
@@ -335,10 +336,10 @@ export async function requestGymtrackApi<T = unknown>(
 }
 
 export interface PublicGymtrackApiRequestInit {
-  /** Exact four-field demo-request body. Callers must not add secrets. */
+  /** Allowlisted anonymous operation body. */
   body: unknown;
   /** Client-generated technical retry key. */
-  idempotencyKey: string;
+  idempotencyKey?: string;
   /** Visitor address relayed by the Route Handler, only with `relaySecret`. */
   clientAddress?: string;
   /** Server-only shared secret proving the relay hop. */
@@ -353,11 +354,11 @@ export interface PublicGymtrackApiResult {
 }
 
 /**
- * The explicit anonymous transport for the public Book a Demo submission.
+ * The anonymous transport for Book a Demo and invitation account eligibility.
  *
  * This is deliberately separate from `performGymtrackApiRequest`: it resolves
  * no session, never fabricates an identity and never sends `Authorization`.
- * It only calls the one unversioned public path, so it cannot be reused as a
+ * It only calls the explicitly allowlisted unversioned paths, never a
  * general way around the authenticated transport. Failure objects keep only a
  * status and sanitized body for the caller to whitelist; provider/driver text
  * is not returned.
@@ -366,7 +367,7 @@ export async function requestGymtrackPublicApi(
   path: string,
   init: PublicGymtrackApiRequestInit,
 ): Promise<PublicGymtrackApiResult> {
-  if (path !== PUBLIC_DEMO_REQUEST_PATH) {
+  if (path !== PUBLIC_DEMO_REQUEST_PATH && path !== PUBLIC_INVITATION_ACCOUNT_PATH) {
     throw new GymtrackApiError("validation", "Unsupported public API path.", {
       status: 400,
       code: "UNSUPPORTED_PUBLIC_PATH",
@@ -383,8 +384,8 @@ export async function requestGymtrackPublicApi(
 
   const headers: Record<string, string> = {
     "content-type": "application/json",
-    "Idempotency-Key": init.idempotencyKey,
   };
+  if (init.idempotencyKey) headers["Idempotency-Key"] = init.idempotencyKey;
   const address = init.clientAddress?.trim();
   if (address) headers["x-gymtrack-demo-client-address"] = address;
   const relaySecret = init.relaySecret?.trim();

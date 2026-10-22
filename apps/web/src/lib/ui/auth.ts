@@ -144,9 +144,9 @@ export function crossNavigation(screen: AuthScreen): {
 } {
   return screen === "login"
     ? {
-        prompt: "Invited to a gym and do not have an account yet?",
+        prompt: "Starting a gym, or already invited?",
         actions: [
-          linkAction("/signup", "Create account", "primary"),
+          linkAction("/book-demo", "Request a demo", "primary"),
           linkAction("/invite", "I have an invitation link"),
         ],
       }

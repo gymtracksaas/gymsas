@@ -71,7 +71,7 @@ test("an unauthenticated visitor is told the invitation is saved, and offered bo
   );
   assert.equal(actions["/login"].label, "Sign in");
   assert.equal(actions["/login"].emphasis, "primary");
-  assert.equal(actions["/signup"].label, "Create account");
+  assert.equal(actions["/invite/account"].label, "Create account");
 });
 
 test("a resolved invitation shows organization, role, status, address and expiry", () => {

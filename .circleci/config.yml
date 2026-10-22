@@ -246,10 +246,19 @@ jobs:
               scripts/db/catalogs/20261020010000.json \
               scripts/db/catalogs/20261020000000.json
       - run:
+          name: Verify the signup invitation cutover candidate
+          command: |
+            runuser -u postgres -- node scripts/db/verify-signup-cutover-candidate-catalog.mjs \
+              scripts/db/catalogs/20261020020000.json \
+              scripts/db/catalogs/20261020010000.json
+      - run:
           name: Confirm the generation is deterministic
           command: |
             set -eu
-            candidate=scripts/db/catalogs/20261020010000.json
+            candidate=scripts/db/catalogs/20261020020000.json
+            if [ ! -f "$candidate" ]; then
+              candidate=scripts/db/catalogs/20261020010000.json
+            fi
             if [ ! -f "$candidate" ]; then
               candidate=scripts/db/catalogs/20261020000000.json
             fi

@@ -366,11 +366,13 @@ test("a stalled submission times out, keeps the key and retries cleanly", async 
   expect(keys[0]).toBe(keys[1]);
 });
 
-test("the legacy invited-account signup page states that public signup is closed", async ({
+test("the legacy signup URL recovers to invitation-scoped account creation", async ({
   page,
 }) => {
   await page.goto("/signup");
-  await expect(page.locator("body")).toContainText(/public gym signup is closed/i);
+  await expect(page).toHaveURL(/\/invite\/account$/);
+  await expect(page.getByRole("heading", { name: "Open your invitation link" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Email address" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Request a demo" })).toHaveAttribute(
     "href",
     "/book-demo",

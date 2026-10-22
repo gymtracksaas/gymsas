@@ -40,7 +40,7 @@ function code(relativePath) {
 /** The routes this agent owns presentation for. */
 const SURFACES = {
   login: ["app/login/page.tsx", "app/login/login-form.tsx"],
-  signup: ["app/signup/page.tsx", "app/signup/signup-form.tsx"],
+  signup: ["app/invite/account/page.tsx", "app/signup/signup-form.tsx"],
   invite: ["app/invite/page.tsx", "app/invite/invite-receiver.tsx"],
   start: ["app/start/page.tsx", "app/start/start-router.tsx"],
   dashboard: ["app/dashboard/page.tsx"],

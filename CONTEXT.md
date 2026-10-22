@@ -41,9 +41,16 @@ Context results are rendering hints and must be refreshed as access changes; the
 
 Public gym acquisition is the Book a Demo request flow (`POST /demo-requests`,
 unversioned and anonymous): it stores one pending request and creates no Auth
-user, organization or staff membership. The legacy `/signup` route remains only
-to create the account tied to a staff invitation; GYM-87 owns its
-provider/invitation cutover.
+user, organization or staff membership. New gyms use application approval,
+credential delivery, mandatory password change and Owner first-site setup.
+`/signup` redirects to `/invite/account`, which requires a pending legacy token
+and server verification of that token with the submitted recipient email before
+calling publishable-key Auth signup. This creates identity only; confirmed-account
+invitation acceptance separately grants Owner access. New legacy invitation
+issuance is retired in the API and runtime database. Existing invitations retain
+their existing expiry, acceptance, replay protection and Admin revocation.
+Provider signup settings remain an environment-owner action; direct provider
+identity creation does not grant organization entitlement.
 
 ## Product choices requiring decisions
 

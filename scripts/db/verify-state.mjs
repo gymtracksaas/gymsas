@@ -553,6 +553,12 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND p.pronargs = 4 AND p.pronargdefaults = 2
             AND p.prorettype = 'jsonb'::regtype AND p.prosecdef
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261020020000')}
+            AND p.proname = 'legacy_invitation_account_eligible'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_token_hash text, p_email text'
+            AND p.pronargs = 2 AND p.pronargdefaults = 0
+            AND p.prorettype = 'boolean'::regtype AND p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
           AND NOT (p.proname IN (
             'require_credential_gate_transition',
             'require_credential_intent_transition'

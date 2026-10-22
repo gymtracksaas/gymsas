@@ -161,9 +161,16 @@ export class DatabaseService implements OnModuleDestroy {
       .where(sql`false`);
     const [firstSite] = await this.client`
       SELECT has_function_privilege(current_user,
-        'private.owner_first_site(integer,bigint,text,text)', 'EXECUTE') AS allowed
+        'private.owner_first_site(integer,bigint,text,text)', 'EXECUTE')
+        AND has_function_privilege(current_user,
+          'private.legacy_invitation_account_eligible(text,text)', 'EXECUTE')
+        AND NOT has_any_column_privilege(current_user,
+          'private.staff_invitations', 'INSERT')
+        AND EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'app'
+          AND tablename = 'sites' AND policyname = 'sites_post_onboarding_insert'
+          AND permissive = 'RESTRICTIVE' AND cmd = 'INSERT') AS allowed
     `;
-    if (firstSite?.allowed !== true) throw new Error('First-site command is unavailable');
+    if (firstSite?.allowed !== true) throw new Error('Onboarding cutover schema is unavailable');
     return {
       connection: 'available',
       runtimeRoleMatchesSessionUser: role.current_user === role.session_user,

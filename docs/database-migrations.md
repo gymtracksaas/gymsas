@@ -96,6 +96,25 @@ job (`regenerate-candidate-catalogs.mjs`), retrieve the genuine
 validation/review. No catalog is fabricated locally. PostgreSQL acceptance and
 catalog generation remain separate from authorized shared environment delivery.
 
+GYM-87 adds boundary `20261020020000`: runtime invitation INSERT and its Admin
+issuance policy are removed, while legacy recipient acceptance and revoke/update
+policies remain. No existing invitation is updated. A restrictive site INSERT
+policy prevents Admin provisioning from bypassing Owner first-site setup.
+API readiness requires the eligibility command, retired runtime invitation INSERT
+and the restrictive site policy. Older schema boundaries remain unready.
+The narrow `private.legacy_invitation_account_eligible(text,text)` command returns
+only a boolean for a matching valid legacy token digest and recipient email; it
+creates no identity or business access. Runtime identity GUCs remain the trust
+root, and the accepted direct-runtime Owner mint exposure for grandfathered rows
+remains. Provider settings are unchanged.
+
+Generate and retrieve authentic cumulative
+`candidate-catalog/20261020020000.json` through the existing isolated CircleCI
+candidate job, commit it, then run candidate validation and independent review.
+Until that artifact exists, catalog-dependent checks are pending; earlier catalog
+bytes must remain unchanged. This is authoring guidance, not evidence of schema
+application or provider/browser/DEV acceptance (GYM-88).
+
 ## Staged cutover apply (GYM-77)
 
 ### Current DEV status
