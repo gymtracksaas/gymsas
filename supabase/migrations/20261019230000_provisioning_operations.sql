@@ -35,6 +35,11 @@
 --   * attachment of a pre-existing identity for the same address — never
 --     authorised, and never inferred from an email match.
 --
+-- The FIRST binding is constrained to the reserved principal id as well: an
+-- eligible Admin's restricted-runtime transaction must not be able to record
+-- an unrelated pre-existing principal and let the finalize attach it. The
+-- write-once trigger alone only stops a SECOND binding.
+--
 -- Deliberately absent: no site, no invitation, no credential, no plaintext, no
 -- grant to anon/authenticated/service_role, and no table-level UPDATE or
 -- DELETE for the runtime on the operation ledger.
@@ -138,6 +143,14 @@ CREATE TABLE private.provisioning_operations (
   -- Admin both end without one.
   CONSTRAINT provisioning_operations_principal_required_check
     CHECK (status NOT IN ('auth_pending', 'finalized') OR auth_user_id IS NOT NULL),
+
+  -- The only principal this operation may ever record is the one it reserved
+  -- before the provider call. This is not just a rebinding guard: an eligible
+  -- Admin's restricted-runtime transaction could otherwise write an unrelated
+  -- pre-existing principal as the FIRST binding and let the finalize attach
+  -- it through the Owner policy. The reserved id is the proof of provenance.
+  CONSTRAINT provisioning_operations_principal_binding_check
+    CHECK (auth_user_id IS NULL OR auth_user_id = reserved_principal_id),
 
   -- A failure code names a failure, and a failure always names its code.
   CONSTRAINT provisioning_operations_failure_code_check

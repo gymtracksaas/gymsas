@@ -116,6 +116,11 @@ const policyOf = (catalog, policyname) =>
 const tableOf = (catalog, name) =>
   (catalog.adminCatalog?.tables ?? []).find((table) => table.name === name);
 
+const constraintOf = (catalog, constraintName) =>
+  (catalog.adminCatalog?.constraints ?? []).find(
+    (row) => row.constraint_name === constraintName,
+  );
+
 const privilegeOf = (catalog, name) =>
   (catalog.runtime?.privatePrivileges ?? []).find((row) => row.name === name);
 
@@ -161,6 +166,35 @@ export function verifyApprovalCandidateCatalog({ generated, previous, migration 
   assert.equal(ledger.schema, 'private', `${LEDGER_TABLE} must live in the private schema`);
   assert.equal(ledger.rls, true, `${LEDGER_TABLE} must enable row level security`);
   assert.equal(ledger.force_rls, true, `${LEDGER_TABLE} must force row level security`);
+
+  // The FIRST principal binding is restricted to the reserved principal id.
+  // The write-once trigger alone would still let an eligible Admin's runtime
+  // transaction bind an unrelated pre-existing principal as the first value.
+  const binding = constraintOf(generated, 'provisioning_operations_principal_binding_check');
+  assert.ok(
+    binding,
+    `the generated catalog has no ${LEDGER_TABLE}_principal_binding_check constraint`,
+  );
+  assert.match(
+    binding.definition,
+    /CHECK/i,
+    'the principal binding constraint must be a CHECK',
+  );
+  assert.match(
+    binding.definition,
+    /auth_user_id/i,
+    'the principal binding constraint must name auth_user_id',
+  );
+  assert.match(
+    binding.definition,
+    /reserved_principal_id/i,
+    'the principal binding constraint must bind the recorded id to the reserved id',
+  );
+  assert.equal(
+    constraintOf(previous, 'provisioning_operations_principal_binding_check'),
+    undefined,
+    'the previous catalog already carries the principal binding constraint: the candidate does not describe the migration',
+  );
 
   // The runtime holds narrow column privileges and no delete.
   const privilege = privilegeOf(generated, LEDGER_TABLE);

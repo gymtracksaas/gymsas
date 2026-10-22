@@ -519,6 +519,79 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     expect(provider.lookups).toEqual([reservedPrincipalId(applicationId)]);
   });
 
+  it('refuses a mismatched first principal binding from the restricted runtime', async () => {
+    const applicationId = await createApplication();
+    const operationId = provisioningOperationId(applicationId);
+    const reserved = reservedPrincipalId(applicationId);
+    const unrelated = customerFixture.atlasOwner;
+    await harness.admin`INSERT INTO auth.users VALUES (${unrelated})
+      ON CONFLICT (id) DO NOTHING`;
+
+    // The claim and the lease are legitimate, the provider ran, and the
+    // Admin was revoked before the principal was recorded. The operation is
+    // therefore a real claimed operation with auth_user_id still NULL.
+    provider.onCreate = async () => {
+      await harness.admin`UPDATE private.platform_admins SET revoked_at = now()
+        WHERE auth_user_id = ${customerFixture.platformOnly}`;
+    };
+    await expect(
+      service.approve(customerFixture.platformOnly, applicationId, 0),
+    ).rejects.toMatchObject({ status: 403 });
+
+    const claimed = await operationRow(applicationId);
+    expect(claimed).toMatchObject({
+      status: 'claimed',
+      stage: 'claimed',
+      auth_user_id: null,
+      attempt: 1,
+    });
+    expect(claimed.lease_expires_at).not.toBeNull();
+
+    // Re-enable the Admin so the row is visible to the restricted runtime,
+    // then attempt the FIRST binding with an unrelated existing principal.
+    await harness.admin`UPDATE private.platform_admins SET revoked_at = NULL
+      WHERE auth_user_id = ${customerFixture.platformOnly}`;
+    await expect(
+      runtime.begin(async (tx) => {
+        await tx`SELECT set_config('gymtrack.auth_user_id', ${customerFixture.platformOnly}, true)`;
+        return tx`UPDATE private.provisioning_operations
+          SET auth_user_id = ${unrelated},
+              status = 'auth_pending',
+              stage = 'principal_created',
+              lease_expires_at = NULL
+          WHERE id = ${operationId}`;
+      }),
+    ).rejects.toMatchObject({ code: '23514' });
+
+    // The failed statement changed nothing: the operation is still unbound
+    // and still owns its lease.
+    const untouched = await operationRow(applicationId);
+    expect(untouched).toMatchObject({
+      status: 'claimed',
+      stage: 'claimed',
+      auth_user_id: null,
+      attempt: 1,
+    });
+    expect(untouched.lease_expires_at).not.toBeNull();
+
+    // A later retry may bind only the reserved principal, never the unrelated
+    // identity the runtime tried to write.
+    await harness.admin`UPDATE private.provisioning_operations
+      SET lease_expires_at = now() - interval '1 minute'
+      WHERE application_id = ${applicationId}`;
+    const view = await service.retryProvisioning(customerFixture.platformOnly, applicationId);
+    expect(view.provisioning).toMatchObject({ status: 'finalized', ownerCreated: true });
+
+    const owners = await harness.admin`SELECT auth_user_id FROM app.staff_memberships
+      WHERE organization_id = ${provisioningOrganizationId(applicationId)}`;
+    expect(owners).toHaveLength(1);
+    expect(owners[0].auth_user_id).toBe(reserved);
+    expect(owners[0].auth_user_id).not.toBe(unrelated);
+    const [unrelatedOwnerCount] = await harness.admin`SELECT count(*)::int AS count
+      FROM app.staff_memberships WHERE auth_user_id = ${unrelated}`;
+    expect(Number(unrelatedOwnerCount.count)).toBe(0);
+  });
+
   it('rolls the whole decision back when the audit event cannot be written', async () => {
     const applicationId = await createApplication();
     await harness.admin`REVOKE INSERT ON private.audit_events FROM gymtrack_runtime`;
