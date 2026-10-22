@@ -6,8 +6,12 @@ password change and Owner first-site creation remain downstream work.
 
 ## Prerequisites and commands
 
-Use the root Node/pnpm versions and `pnpm install --frozen-lockfile`, then
-`pnpm exec playwright install chromium` (Linux CI: `--with-deps chromium`).
+Use the root Node/pnpm versions. On first setup or when dependency state requires
+it, run `pnpm install --frozen-lockfile`; install the matching browser when absent
+with `pnpm exec playwright install chromium` (Linux CI: `--with-deps chromium`).
+Follow [agent execution](../../docs/agents/agent-execution.md) for opt-in
+delegation, per-machine heavy-job coordination and Windows/Linux shell handling.
+Do not reinstall dependencies or browsers before every run.
 Build the actual candidate with `pnpm build:web` and `pnpm build:api` **before**
 starting servers; building Nest deletes its output and must not overlap startup.
 

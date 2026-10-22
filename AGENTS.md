@@ -7,7 +7,9 @@ Gymtrack helps Moroccan gym operators manage organizations, sites, members, plan
 1. Inspect git status and the current branch/head; read the task's acceptance criteria, dependencies and blockers. Preserve unrelated edits. Resume the authorized branch or start new application work from updated `develop`.
 2. Read the relevant app's `AGENTS.md` before editing. Use the task map below to load further guidance only when needed.
 3. Trace the existing caller, contract, implementation and tests. Reuse the nearest established helper; when an example conflicts with a security boundary or explicit rule, report the conflict instead of copying it.
-4. Follow the [task workflow](docs/agents/task-workflow.md) through verification and handoff. For subagents, shared-VM commands or long-running checks, also follow [agent execution](docs/agents/agent-execution.md): parallelize independent work, coordinate heavy execution, and wait for real completion. Complete authorized work without repeated confirmation; stop for a missing product decision or authority that affects correctness. Merge readiness alone does not authorize a merge or release.
+4. Follow the [task workflow](docs/agents/task-workflow.md) through verification and handoff. For local execution, shell differences or long-running checks, follow [agent execution](docs/agents/agent-execution.md). Complete authorized work without repeated confirmation; stop for a missing product decision or authority that affects correctness. Merge readiness alone does not authorize a merge or release.
+
+Work alone by default. Launch subagents only when the human request or user-supplied task prompt explicitly asks for subagents, delegation or multiple agents. If it does not, launch none and continue the work yourself; do not ask routinely for permission to delegate. A review requirement, available tool or suggested skill does not by itself authorize spawning. When explicitly requested, follow the [delegation boundaries](docs/agents/agent-execution.md#subagents-are-opt-in).
 
 ## Commands
 
@@ -33,7 +35,7 @@ Use [focused checks and prerequisites](docs/agents/testing-debugging.md#focused-
 | Financial/calendar behavior | [Implemented scope](docs/payment-periods.md), [contract](docs/payment-periods-api.yaml) |
 | Schema, grants, RLS or connection behavior | [Security](docs/agents/database-security.md), [migrations](docs/database-migrations.md) |
 | Tests or debugging | [Testing matrix](docs/agents/testing-debugging.md) |
-| Subagents, heavy commands or waiting | [Agent execution](docs/agents/agent-execution.md) |
+| Subagent authorization, Windows/Linux shells, heavy commands or waiting | [Agent execution](docs/agents/agent-execution.md) |
 | CI, review or release | [Git/CI shipping](docs/agents/git-ci-shipping.md), [delivery](docs/simple-delivery.md) |
 | Architecture, patterns or performance | [Design and optimization rules](docs/agents/architecture-and-design.md) |
 | Dependency/API behavior | [Stack ownership](docs/agents/dependencies-stack.md), [official references](docs/agents/official-documentation.md) |

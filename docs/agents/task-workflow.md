@@ -18,7 +18,7 @@ State the user-visible outcome, affected boundaries and smallest useful verifica
 
 ## 2. Implement a small complete slice
 
-For delegated work, use the [subagent handoff and execution rules](agent-execution.md). Give each worker an explicit outcome and file ownership; the parent integrates the result and owns final-candidate validation. Coordinate the shared heavy-command slot across participating tasks, not only within one parent thread.
+Work alone unless the human request or user-supplied task prompt explicitly requests delegation; do not spawn agents just because a task has independent parts. When requested, use the [subagent handoff and execution rules](agent-execution.md#subagents-are-opt-in), including bounded count/roles and file ownership. The task owner integrates and validates the final candidate. Coordinate heavy commands across participating tasks on the same machine and follow the [Windows/Linux shell rules](agent-execution.md#match-the-os-and-shell).
 
 Trace the changed journey through UI, API, verified identity, database and config as applicable. For architectural or performance work, follow [design and optimization rules](architecture-and-design.md) and name the current constraint, alternatives and observable target before implementing machinery. Preserve the existing API transport, validators, transaction helpers and error contracts. Prefer explicit types and small domain functions; avoid speculative abstractions, broad formatting changes or dependency upgrades. Change callers and contracts together. Add behavior tests for meaningful logic or a regression, including denial cases when access changes.
 

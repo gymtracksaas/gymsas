@@ -1,19 +1,27 @@
-# Subagents and shared-VM execution
+# Agent execution on Windows and Linux
 
-Keep independent reading and coding parallel; coordinate resource-heavy execution. The initial policy for a shared VM is one heavy job at a time across participating agents, repositories and worktrees. This is a local execution policy, not a change to required checks or CircleCI's separate executors.
+These rules apply to solo agents and explicitly requested subagents on developer workstations and shared hosts, including Windows, Linux and WSL. Start with one heavy job at a time per resource-constrained machine across participating tasks, repositories and worktrees; increase concurrency only after a representative CPU/memory benchmark. Independent developers' machines do not share a heavy-job slot. Shared DEV fixtures and migration ownership still need coordination across the team. CircleCI's separate executors retain their existing parallel jobs.
+
+## Subagents are opt-in
+
+Work alone unless the human request or user-supplied task prompt explicitly asks for subagents, delegation or multiple agents. Silence means no subagents. Task complexity, a tool's availability, this guide, a generic skill/template or a requirement for independent review does not grant permission. Do not ask routinely to enable subagents; perform the authorized task yourself and report any independent review still outstanding.
+
+When requested, stay within the requested count, roles and task. A worker may not spawn more workers unless recursive delegation is explicitly included. The coordination and handoff rules below apply only to authorized delegation; they are not a standing instruction to spawn agents.
 
 ## Delegate an outcome, not duplicate ownership
 
-- The parent assigns each subagent a bounded outcome, acceptance criteria, owned files, relevant guidance, dependencies and the allowed verification scope. Delegate independent work; do not add agents just to increase their count.
+- When delegation is explicitly requested, the parent assigns each subagent a bounded outcome, acceptance criteria, owned files, relevant guidance, dependencies and the allowed verification scope. Split only independent work within that request.
 - Assign one writer per file at a time. If changes overlap, sequence them or use isolated worktrees and let the parent integrate. Separate worktrees do not provide separate CPU, RAM or external test data.
 - The parent owns integration and final-candidate validation. Subagents run the smallest relevant checks and return evidence; they do not each repeat the complete app or repository suite. An independent review remains required and is not replaced by the parent's self-review.
 - Expand a subagent's checks when its changes or a failure justify it. Required database acceptance, security checks and final-SHA CI are never waived by delegation.
 
-Use this task handoff when spawning a subagent:
+Use this task handoff only for an explicitly requested subagent:
 
 ```text
 Outcome and acceptance criteria:
 Base/source revision and working directory:
+Human request/task-prompt authorization; allowed worker count and roles:
+OS, shell/version and shared-machine identity:
 Owned files; files owned by other agents:
 Existing helpers and guidance to read:
 Dependencies and blockers:
@@ -23,20 +31,33 @@ Return: changed files, source identity, checks/results/skips, log location,
 remaining blockers and any owned processes or fixtures still active.
 ```
 
-## Share one heavy-command slot
+## Coordinate heavy commands per machine
 
-- Coordinate dependency installs, builds, full app/repository suites, isolated PostgreSQL acceptance and other measured CPU/memory-heavy commands. Cheap reads, edits and small focused checks can continue while a heavy job runs; account for existing dev servers and watchers before starting it.
-- Use the host's established shared execution mechanism when available. All participating parents and subagents must use the same slot across worktrees and repositories; a per-worktree lock does not solve VM contention. Never acquire the same slot again from an already guarded child command.
-- If no shared mechanism exists, record that enforcement is unavailable. The parent sequences its own agents and coordinates with other active task owners before heavy execution. Do not claim VM-wide enforcement, silently bypass a busy slot, or create competing lock paths. A busy slot is waiting, not a failed test.
+- Coordinate dependency installs, builds, full app/repository suites, isolated PostgreSQL acceptance and other measured CPU/memory-heavy commands on the same machine. Cheap reads, edits and small focused checks can continue while a heavy job runs; account for existing dev servers and watchers before starting it. Record the chosen limit rather than applying the audited 2-vCPU VM's measurements to every developer's computer.
+- Use the host's established shared execution mechanism when available. All participating tasks on that machine must use the same slot across worktrees and repositories; a per-worktree lock does not solve host contention. Never acquire the same slot again from an already guarded child command.
+- If no shared mechanism exists, record that enforcement is unavailable. The task owner sequences its commands and any authorized workers, and coordinates with other active task owners on that machine before heavy execution. Do not claim machine-wide enforcement, silently bypass a busy slot, or create competing lock paths. A busy slot is waiting, not a failed test.
 - Bound workers inside each job too. Benchmark one versus two workers on an otherwise idle host before changing runner settings; more workers can increase memory use and slow a constrained VM. Preserve test isolation, selection and assertions.
-- This guide does not install a host wrapper or change global agent configuration. A future wrapper must prove mutual exclusion across worktrees, bounded acquisition, child exit propagation, cancellation/owned-child cleanup and slot release after success, failure and timeout before rollout. Locking coordinates participating commands only; it does not stop commands that bypass it.
+- This guide does not install a host wrapper or change global agent configuration. A future wrapper must prove mutual exclusion across worktrees, bounded acquisition, child exit propagation, cancellation/owned-child cleanup and slot release after success, failure and timeout on each supported OS before rollout. Locking coordinates participating commands only; it does not stop commands that bypass it. Native Windows and WSL tasks can compete for the same physical resources; do not assume their different lock mechanisms coordinate without proof.
+
+## Match the OS and shell
+
+Record the actual OS, shell/version and working directory before adapting a command. Prefer existing `pnpm`/Node entrypoints. A Linux VM is one environment, not a prerequisite for every contributor; do not require WSL or install host tools merely to work around a missing optional capability.
+
+| Environment | Execution rule |
+|---|---|
+| PowerShell on Windows | Capture a native command's `$LASTEXITCODE` immediately and propagate non-zero status from wrappers, including when logging with `Tee-Object`. `$ErrorActionPreference` alone is not a portable native-command failure gate. `&&` and the OR pipeline-chain operator require PowerShell 7; do not paste those shell chains into Windows PowerShell 5.1. Existing package scripts still use pnpm's configured script shell. |
+| Windows process tracking | Prefer provider-owned sessions or a tracked process object/PID. `Wait-Process -Timeout` limits waiting but does not terminate the command. Windows `timeout.exe` pauses execution; it is not GNU `timeout`. Deadlines need separately verified owned-process cleanup. |
+| Git Bash on Windows | Use it for the repository's existing Bash wrappers after checking their prerequisites. Git Bash does not establish Linux filesystem, PostgreSQL, `flock`, GNU-timeout or process-group parity. Report unavailable isolated acceptance; never point it at shared DEV as a workaround. |
+| Linux / WSL | Verify Bash/GNU utilities before using their flags. Keep a WSL checkout's dependency installation separate from native Windows; do not share or symlink installed `node_modules` across OS environments. |
+
+Use platform-appropriate paths and quoting, including paths containing spaces. Do not fix local shell issues by weakening execution policy or changing machine-wide settings. On every platform, stop only tracked processes owned by the task; verify child cleanup rather than assuming a parent exit killed its descendants. Include OS/shell and unverified platform behavior in the handoff. See [official shell references](official-documentation.md#windows-and-process-handling).
 
 ## Install and validate only when needed
 
 - Inspect the checkout's dependency state first. Use the pinned toolchain and `pnpm install --frozen-lockfile` when dependencies are absent, incompatible or changed; do not install before every validation. A new worktree may still need its own installation even when the download store is warm.
 - Do not install into, delete or mutate another agent's dependency tree. In particular, an install through a shared `node_modules` symlink can disrupt other worktrees; coordinate dependency ownership rather than treating cache presence as proof the tree is valid.
 - Check prerequisites before expensive work using `pnpm doctor` and the relevant command's documented requirements. The doctor reports capabilities; missing optional capabilities do not block unrelated checks. Diagnose missing environment names without printing values. Never add dummy credentials, use migration credentials in runtime, or change build initialization solely to hide an environment failure.
-- Use [focused checks](testing-debugging.md#focused-checks) during edits. The parent runs applicable app/cross-app checks on the integrated candidate; CI still runs its complete required jobs. Repeat checks when changed inputs, failures or unresolved concerns justify it. A new commit alone is not proof that every check needs repeating, and an absent editor event is not proof that nothing changed.
+- Use [focused checks](testing-debugging.md#focused-checks) during edits. The task owner (the parent when delegation was requested) runs applicable app/cross-app checks on the integrated candidate; CI still runs its complete required jobs. Repeat checks when changed inputs, failures or unresolved concerns justify it. A new commit alone is not proof that every check needs repeating, and an absent editor event is not proof that nothing changed.
 - Identify inputs using source/dirty state, dependency/toolchain/configuration state and relevant environment or external database state. Do not reuse a pass merely because HEAD matches. Never cache shared DEV acceptance based on source identity alone.
 
 ## Observe completion instead of sleeping
@@ -50,12 +71,12 @@ remaining blockers and any owned processes or fixtures still active.
 
 The existing `check:web`, `check:api` and `check` scripts already sequence checks with `&&`; retain their failure behavior. Do not recreate a full validation sweep in an untracked `/tmp` script.
 
-Any authorized wrapper must stream output, preserve a complete private local log, bound each gate and the overall run, preserve child and outer timeout/cancellation status, and stop on the first required failure. Preserve the failing command's status through `tee` or other pipelines; do not rely on `set -e` alone or mask status with a later successful command. Print a partial summary on failure/cancellation when possible. Keep secrets out of commands and logs; do not commit logs.
+Any authorized wrapper must stream output, preserve a complete private local log, bound each gate and the overall run, preserve child and outer timeout/cancellation status, and stop on the first required failure. Preserve the failing command's status through logging pipelines; do not rely on Bash `set -e` or PowerShell error preferences alone, or mask status with a later successful command. Print a partial summary on failure/cancellation when possible. Keep secrets out of commands and logs; do not commit logs.
 
 Diagnose the failed gate before rerunning a larger suite. Reproduce an intermittent timeout in isolation before changing its threshold; do not relax correctness/performance assertions to obtain a pass. Baseline failures remain failures to report, not successful validation.
 
 ## Evidence and rollout boundary
 
-Record the command, working directory, source SHA and relevant dirty state, start/end or duration, exit/failure/timeout/cancellation, meaningful skips and log location. Separate slot waiting from execution time. Record whether heavy execution was coordinated manually or by a verified shared mechanism. Handoff active owned processes and fixtures explicitly.
+Record the command, OS/shell, working directory, source SHA and relevant dirty state, start/end or duration, exit/failure/timeout/cancellation, meaningful skips and log location. Separate slot waiting from execution time. Record whether heavy execution was coordinated manually or by a verified shared mechanism. Handoff active owned processes and fixtures explicitly.
 
 This repository uses Node `--test` for web units and Vitest for API tests. Do not apply another project's jsdom profile or 22-gate wrapper here. No compiler migration, worker-count change, host service change or CI serialization is implied by this guide. Measure the actual changed repository before proposing those changes.

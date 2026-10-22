@@ -1,6 +1,6 @@
 # Validation and debugging
 
-Choose checks for the changed boundary. Run the repository's actual scripts, record command and outcome, and separate local proof from hosted acceptance. Follow [agent execution](agent-execution.md) for shared-VM heavy-job coordination, dependency ownership, completion handling and validation evidence; these rules apply to subagents too.
+Choose checks for the changed boundary. Run the repository's actual scripts, record command and outcome, and separate local proof from hosted acceptance. Follow [agent execution](agent-execution.md) for per-machine heavy-job coordination, dependency ownership, completion handling and Windows/Linux validation evidence; these rules apply to explicitly requested subagents too.
 
 | Change | Minimum useful validation |
 |---|---|
@@ -25,13 +25,13 @@ Run these from the repository root while iterating; replace the example file wit
 
 Check the actual filename before running a targeted command; an empty test selection is not a pass. The web runner is Node `--test`, API units/HTTP use Vitest, and isolated database tests use a third Vitest config behind the guarded `pnpm test:database` harness. Do not run an integration-test file against shared DEV or use mocks as its replacement.
 
-After behavior is verified, run the affected app's `check:web`/`check:api` or broader checks from the command matrix as applicable. With subagents, the parent owns this validation on the integrated candidate; each worker need not repeat the full suite. Add regression coverage for observable behavior; avoid tests that merely search source text for your own implementation unless an existing architectural contract specifically requires that proof. For async behavior await the observable event/result rather than adding arbitrary sleeps. Final candidate CI still runs the required full jobs.
+After behavior is verified, run the affected app's `check:web`/`check:api` or broader checks from the command matrix as applicable. If subagents were explicitly requested, the parent owns this validation on the integrated candidate; each worker need not repeat the full suite. Add regression coverage for observable behavior; avoid tests that merely search source text for your own implementation unless an existing architectural contract specifically requires that proof. For async behavior await the observable event/result rather than adding arbitrary sleeps. Final candidate CI still runs the required full jobs.
 
 ## Command ownership and interpretation
 
 Root scripts in `package.json` are the command source of truth. There is no root `test`, `build` or `lint` script: choose the web/API script or workspace filter, not a guessed command. `pnpm test:delivery` tests scripts and safety contracts; it does not deploy anything. `pnpm check:contract` structurally checks only the customer-domain OpenAPI file. `pnpm db:plan` lists pending SQL under the migration procedure; it does not execute or prove that SQL. `pnpm db:apply:dev` is a separately authorized hosted write, never a test or setup shortcut.
 
-When changing a script, update its owning command reference and CI callers together, use the existing pinned toolchain, and document prerequisites/target. Do not add a convenience alias unless it removes a repeated real workflow problem; avoid a second orchestration layer around existing scripts.
+When changing a script, update its owning command reference and CI callers together, use the existing pinned toolchain, and document prerequisites/target. Follow the [OS/shell rules](agent-execution.md#match-the-os-and-shell) on Windows, Linux or WSL; report a platform-specific capability gap without weakening required acceptance. Do not add a convenience alias unless it removes a repeated real workflow problem; avoid a second orchestration layer around existing scripts.
 
 ## Command matrix
 
