@@ -51,4 +51,16 @@ export class AdminApprovalController {
   retry(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.service.retryProvisioning(user.id, adminApplicationId(id));
   }
+
+  /**
+   * Rotate the initial credential (GYM-79).
+   *
+   * Admin-only and explicit. It is the approved recovery for a lost credential
+   * before the first change and for an expired gate; there is no self-service
+   * resend.
+   */
+  @Post(':id/credential/reissue')
+  reissueCredential(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.service.reissueCredential(user.id, adminApplicationId(id));
+  }
 }

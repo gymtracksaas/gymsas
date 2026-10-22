@@ -4,6 +4,8 @@ import request from 'supertest';
 import { describe, expect, it, vi } from 'vitest';
 
 import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
+import { CredentialGateService } from '../src/auth/credential-gate.service.js';
+import { allowAllCredentialGate } from './support/credential-gate-test-double.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
 import { DatabaseModule } from '../src/database/database.module.js';
@@ -183,6 +185,7 @@ async function financialApp(options: {
     controllers: [MembershipPeriodsController, PaymentsController],
     providers: [
       SupabaseJwtGuard,
+      { provide: CredentialGateService, useValue: allowAllCredentialGate },
       { provide: SupabaseJwtService, useValue: { verify } },
       {
         provide: FinancialReadService,

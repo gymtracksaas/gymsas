@@ -274,6 +274,43 @@ it('uses the actual restricted login role and has effective RLS on every busines
   });
 });
 
+it('keeps active and expired credential-gated identities outside every business table', async () => {
+  const issuedAt = new Date();
+  const expiredAt = new Date(issuedAt.getTime() - 60 * 60 * 1000);
+  const expiredIssuedAt = new Date(expiredAt.getTime() - 72 * 60 * 60 * 1000);
+  await admin`INSERT INTO private.credential_gates
+    (auth_user_id, generation, state, organization_id, issued_at, expires_at, invalid_before)
+    VALUES
+      (${owner}, 1, 'change_required', ${atlas}, ${issuedAt}, ${new Date(issuedAt.getTime() + 72 * 60 * 60 * 1000)}, ${issuedAt}),
+      (${provisioningOwner}, 1, 'change_required', ${atlas}, ${expiredIssuedAt}, ${expiredAt}, ${expiredIssuedAt})`;
+
+  const businessTables = [
+    'organizations', 'sites', 'site_assignments', 'staff_memberships', 'customers',
+    'membership_plans', 'memberships', 'membership_periods', 'payments',
+    'period_settlements', 'payment_reversals', 'staff_roles', 'staff_role_permissions',
+  ];
+  for (const identity of [owner, provisioningOwner]) {
+    for (const table of businessTables) {
+      const rows = await database.withIdentity(identity, (tx) =>
+        tx.execute(sql`SELECT id FROM app.${sql.raw(table)}`),
+      );
+      expect(rows).toHaveLength(0);
+    }
+  }
+
+  await expect(database.withIdentity(owner, (tx) => tx.execute(sql`
+    UPDATE app.organizations SET name = 'must stay gated' WHERE id = ${atlas} RETURNING id
+  `))).resolves.toHaveLength(0);
+  const [unchanged] = await admin`SELECT name FROM app.organizations WHERE id = ${atlas}`;
+  expect(unchanged?.name).toBe('Atlas');
+
+  await expect(database.withIdentity(owner, async (tx) => {
+    await tx.execute(sql`UPDATE private.credential_gates
+      SET state = 'completed', completed_at = now()
+      WHERE auth_user_id = ${owner}`);
+  })).rejects.toMatchObject({ cause: { code: '42501' } });
+});
+
 it('provisions organizations and sites with live RLS and atomic audit writes', async () => {
   const organization = await adminProvisioning.createOrganization(platformAdmin, {
     name: 'Synthetic Admin API',

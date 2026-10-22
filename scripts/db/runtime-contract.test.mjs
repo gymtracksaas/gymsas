@@ -80,6 +80,33 @@ const selectedColumns = {
       'credential_intent_at', 'created_at', 'updated_at',
     ],
   },
+  // GYM-79 adds two narrow private ledgers. Its catalog must keep the previous
+  // demo and provisioning columns and pin only the reviewed gate/intent reads.
+  '20261020000000': {
+    'private.demo_requests': [
+      'id', 'full_name', 'email', 'phone', 'gym_name', 'status', 'decision_version',
+      'submitted_at', 'decided_at', 'decided_by_auth_user_id', 'updated_at',
+      'idempotency_key_hash', 'request_fingerprint',
+    ],
+    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
+    'private.provisioning_operations': [
+      'id', 'application_id', 'claimed_decision_version', 'organization_id',
+      'reserved_principal_id', 'auth_user_id', 'membership_id', 'status', 'stage',
+      'attempt', 'fence', 'lease_expires_at', 'held_at', 'failure_code',
+      'credential_intent_status', 'credential_intent_generation',
+      'credential_intent_at', 'created_at', 'updated_at',
+    ],
+    'private.credential_gates': [
+      'auth_user_id', 'generation', 'state', 'organization_id', 'operation_id',
+      'issued_at', 'expires_at', 'invalid_before', 'completed_at', 'revoked_at',
+      'created_at', 'updated_at',
+    ],
+    'private.credential_delivery_intents': [
+      'id', 'auth_user_id', 'generation', 'organization_id', 'operation_id',
+      'status', 'attempt', 'fence', 'lease_expires_at', 'failure_code',
+      'credentials_issued_at', 'sent_at', 'created_at', 'updated_at',
+    ],
+  },
 };
 
 // The reviewed column-scoped SELECT grants of the financial boundary, written
@@ -346,6 +373,20 @@ test('does not silently inherit a pin for an unknown future version', () => {
       'reserved_principal_id', 'stage', 'status', 'updated_at',
     ],
   );
+});
+
+test('pins the GYM-79 private reads without table-wide SELECT', () => {
+  const pin = reviewedSelectColumnsFor('20261020000000');
+  assert.deepEqual(pin['private.credential_gates'], [
+    'auth_user_id', 'generation', 'state', 'organization_id', 'operation_id',
+    'issued_at', 'expires_at', 'invalid_before', 'completed_at', 'revoked_at',
+    'created_at', 'updated_at',
+  ]);
+  assert.deepEqual(pin['private.credential_delivery_intents'], [
+    'id', 'auth_user_id', 'generation', 'organization_id', 'operation_id',
+    'status', 'attempt', 'fence', 'lease_expires_at', 'failure_code',
+    'credentials_issued_at', 'sent_at', 'created_at', 'updated_at',
+  ]);
 });
 
 test('keeps the role, ownership, RLS and schema privilege checks enforced at the financial boundary', () => {

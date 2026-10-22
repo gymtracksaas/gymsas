@@ -1,0 +1,14 @@
+import { SetMetadata } from '@nestjs/common';
+
+/**
+ * Marks the only routes that stay reachable while an identity's credential
+ * gate is set (GYM-79).
+ *
+ * The allowlist is deliberately tiny and reviewed: the onboarding status read
+ * and the trusted password-change command. Everything else — every business,
+ * Admin and context route — is denied by the single JWT choke point. A UI
+ * redirect is never the enforcement.
+ */
+export const CREDENTIAL_GATE_EXEMPT = 'credential_gate_exempt';
+
+export const CredentialGateExempt = () => SetMetadata(CREDENTIAL_GATE_EXEMPT, true);

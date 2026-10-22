@@ -225,11 +225,28 @@ jobs:
             else
               printf 'The approval candidate was not generated on this branch; nothing to verify.\n'
             fi
+            # The credential candidate adds its own restrictive business
+            # policies and private gate/intent tables. Verify the generated
+            # candidate against the exact migration and the previous cumulative
+            # catalog; this is structural evidence, while isolated PostgreSQL
+            # generation remains the source of the catalog bytes.
+            candidate=scripts/db/catalogs/20261020000000.json
+            if [ -f "$candidate" ]; then
+              runuser -u postgres -- node scripts/db/verify-credential-onboarding-candidate-catalog.mjs \
+                "$candidate" \
+                scripts/db/catalogs/20261019230000.json \
+                supabase/migrations/20261020000000_credential_onboarding.sql
+            else
+              printf 'The credential candidate was not generated on this branch; nothing to verify.\n'
+            fi
       - run:
           name: Confirm the generation is deterministic
           command: |
             set -eu
-            candidate=scripts/db/catalogs/20261019230000.json
+            candidate=scripts/db/catalogs/20261020000000.json
+            if [ ! -f "$candidate" ]; then
+              candidate=scripts/db/catalogs/20261019230000.json
+            fi
             if [ ! -f "$candidate" ]; then
               candidate=scripts/db/catalogs/20261019220000.json
             fi

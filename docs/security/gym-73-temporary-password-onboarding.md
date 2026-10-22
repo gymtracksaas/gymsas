@@ -1,7 +1,7 @@
 # GYM-73 — Temporary-password onboarding security contract
 
-Status: **Draft security design contract + test plan. No application code, no migration, no Auth call, no mail send.**
-Owner: GYM-73 (design gate). Downstream implementation: GYM-78/79 and the cutover work in GYM-87.
+Status: **Security design contract with GYM-78 and GYM-79 implementation resolutions recorded.** Hosted Auth, mail delivery, database application and restricted-runtime PostgreSQL acceptance remain unverified.
+Owner: GYM-73 (design gate). GYM-78/79 implementation and the cutover work in GYM-87 are separate delivery gates.
 
 ## Authority, baseline and evidence
 
@@ -390,10 +390,9 @@ mailer, is never on the credential path); **NEEDS HOSTED AUTH** = provider round
 ## 7. Decision register
 
 D1–D4, D5a, D5b, D6 and D7 are **owner decisions recorded on 2026-10-22**
-(§7.1). D8 is a **technical resolution** made by the GYM-78 implementation
-(§7.2), not an owner product decision. D9–D14 remain **OPEN** for GYM-79/80
-(§7.3); they are not GYM-78 blockers and nothing here manufactures a product
-blocker from them.
+(§7.1). D8 is a **technical resolution** made by GYM-78, and D9–D14 are
+**technical resolutions recorded by GYM-79** (§§7.2–7.3). These technical
+choices do not manufacture additional product decisions.
 
 | ID | Decision | Options | Original recommendation | Approver |
 |---|---|---|---|---|
@@ -406,12 +405,12 @@ blocker from them.
 | D6 | Existing-email collision / takeover policy | (a) fail-closed hold; (b) verified claim; (c) auto-link | (a), then an approved (b) path | Product owner + security |
 | D7 | Shared identity across organizations | (a) reuse existing identity, no credential change; (b) issue reset | (a) | Product owner + security |
 | D8 | Trusted-server boundary | (a) API process holds the secret; (b) Edge Function | (a) | Architecture/security reviewer |
-| D9 | Change execution path | (a) server `updateUserById` + global sign-out + `invalid_before`; (b) client `updateUser` + heuristic proof | (a) | Security reviewer |
-| D10 | Gate completion vs session revocation proof | (a) rely on provider revocation; (b) API-enforced `invalid_before`; (c) both | (c) | Security reviewer + hosted proof (T13) |
-| D11 | Is `/v1/me/context` allowlisted while gated? | (a) deny, use a dedicated onboarding read; (b) allow | (a) | Architecture + product owner |
-| D12 | Does the gate apply to Platform Admins? | (a) yes, all identities; (b) exempt | (a) | Security reviewer |
-| D13 | Password generation + provider strength policy | length/charset/leaked-list, min length | 16+ random, provider min-length and leaked-list on where the plan allows | Environment owner + security |
-| D14 | DB-level gate backstop | (a) API guard only; (b) guard + policy predicate at `withCustomerRead/Write`/`withIdentity` | (b) as defense in depth, non-recursive policies | Security reviewer + GYM-79 |
+| D9 | Change execution path | (a) server `updateUserById` + global sign-out + `invalid_before`; (b) client `updateUser` + heuristic proof | API-owned password update, then confirmed global sign-out, then atomic gate clear and cutoff | Security reviewer |
+| D10 | Gate completion vs session revocation proof | (a) rely on provider revocation; (b) API-enforced `invalid_before`; (c) both | Require known password-update and global sign-out success; retain app cutoff because access JWTs remain valid until expiry | Security reviewer + hosted proof (T13) |
+| D11 | Is `/v1/me/context` allowlisted while gated? | (a) deny, use a dedicated onboarding read; (b) allow | Deny context and every business/Admin route; allow only JWT-verified onboarding status and password-change endpoints | Architecture + product owner |
+| D12 | Does the gate apply to Platform Admins? | (a) yes, all identities; (b) exempt | Yes; identity-level guard and database policy apply regardless of role | Security reviewer |
+| D13 | Password generation + provider strength policy | length/charset/leaked-list, min length | 20 random alphanumeric characters (at least 119 bits), API validates user replacement length; provider strength/leaked-password policy remains authoritative | Environment owner + security |
+| D14 | DB-level gate backstop | (a) API guard only; (b) guard + policy predicate at `withCustomerRead/Write`/`withIdentity` | Guard plus restrictive RLS predicates across business tables; expired and revoked gates deny access | Security reviewer + GYM-79 |
 
 ### 7.1 Owner decisions recorded (2026-10-22)
 
@@ -421,7 +420,7 @@ the approval path; the GYM-79 part is still to be built.
 
 | Row | Owner decision | Consequence |
 |---|---|---|
-| **D1** | The temporary-credential gate expires after **72 hours**. | The gate carries an expiry, and an expired gate is no longer a gate. |
+| **D1** | The temporary-credential gate expires after **72 hours**. | The credential expires at 72 hours; the gate remains active and business access stays denied until an Admin rotates the credential or the Owner completes the change before expiry. |
 | **D2** | There is **no single-use claim**: the initial credential may be used to sign in repeatedly until it is changed or until it expires. | The gate is a "must change" state, not a one-shot token. Native single-use remains unavailable and is not simulated. |
 | **D3** | A resend or reissue is **Admin-only** and **rotates** the credential. There is no self-service resend. | Every reissue invalidates the previous credential and starts a new generation. |
 | **D4** | Recovery before the first change is an **Admin-triggered rotating reissue**. There is no self-service recovery path before the change. | A lost initial credential is an operator action, never a browser action. |
@@ -438,42 +437,46 @@ This is an implementation choice, not an owner product decision.
 |---|---|---|
 | **D8** | The API process holds the server-only secret and uses the repository's established transport: a native `fetch` against `/auth/v1/admin/*`. No SDK dependency is added. The adapter reads the secret through `ConfigService`, fails closed with a fixed code, and never logs or forwards it. | `apps/api/src/auth-admin/auth-admin.service.ts` |
 
-The same work recorded the upstream provider behavior the adapter relies on:
-the GoTrue admin create accepts a custom principal id and an `app_metadata`
-correlation in one transaction (`supabase/auth` `internal/api/admin.go`,
-`AdminUserParams.Id`, `adminUserCreate`), and the admin read returns the
-principal by id (`adminUserGet`). The admin password update revokes refresh
-sessions atomically: `models/user.go` `UpdatePassword(tx, nil)` calls
-`Logout(tx, u.ID)`. Two consequences for GYM-79 are recorded so they are not
-re-derived later:
+The same work recorded that admin create accepts a custom principal id and an
+`app_metadata` correlation in one transaction, and admin read returns by id.
+For GYM-79, the official `updateUserById` documentation specifies the password
+update request but does not promise session revocation. The official global
+sign-out documentation says refresh tokens are revoked, while existing access
+JWTs remain valid until expiry. Therefore the API requires both a known password
+update and a known global sign-out before it clears the gate, and records an
+application `invalid_before` cutoff in the same completion transaction.
 
-* `invalid_before` alone cannot prevent an old refresh session from minting a
-  later `iat`. The change gate must not be cleared before a **known** password
-  update success.
+* The change gate must not be cleared before a **known** password update and
+  global sign-out success. If either outcome is unknown, the gate stays set.
 * An **unknown** password-update outcome keeps the identity gated and becomes a
   reconciliation task. It is never treated as a successful change.
 
-### 7.3 Rows that stay open
+### 7.3 Technical resolutions recorded by GYM-79
 
-D9–D14 remain OPEN for GYM-79/80 and are unchanged by the decisions above. They
-are not GYM-78 blockers; no GYM-78 code implements them.
+These are implementation resolutions, not new owner product choices.
+
+| Row | Resolution | Evidence |
+|---|---|---|
+| **D9** | The API performs the Auth admin password update outside database transactions, then calls global sign-out with the verified user's bearer token. The gate clears only after both are known successful. | [`updateUserById`](https://supabase.com/docs/reference/javascript/auth-admin-updateuserbyid) documents the password update; [`signOut`](https://supabase.com/docs/guides/auth/signout) documents global refresh-token revocation. |
+| **D10** | Completion stores an `invalid_before` cutoff with the gate transition. Global sign-out revokes refresh tokens; cutoff rejects old access JWTs. Unknown/rejected sign-out leaves the gate set. | [Supabase sign-out](https://supabase.com/docs/guides/auth/signout) states access JWTs remain valid until expiry. |
+| **D11** | Live verified JWTs reach only `/v1/me/onboarding` and `/v1/me/password-change` while gated. Context, invitation, business and Admin routes remain denied. | `apps/api/src/auth/supabase-jwt.guard.ts`; `apps/api/src/credentials/credentials.controller.ts`. |
+| **D12** | Gate lookup is identity-level and does not branch on Platform Admin or staff roles. | `apps/api/src/auth/credential-gate.service.ts`; `supabase/migrations/20261020000000_credential_onboarding.sql`. |
+| **D13** | Temporary passwords use 20 cryptographically random alphanumeric characters with required character classes. Mail delivery uses Resend HTTP and configurable sender/login URL. Its 24-hour idempotency window is transport deduplication only, never credential persistence or recovery authority. | `apps/api/src/credentials/temporary-password.ts`; [Resend send email](https://resend.com/docs/api-reference/emails/send-email); [Resend idempotency keys](https://resend.com/docs/dashboard/emails/idempotency-keys). |
+| **D14** | A stable database predicate is installed as a restrictive policy on protected app tables. Active, expired and revoked gates deny restricted-runtime reads and writes even if a caller bypasses the API guard. | `supabase/migrations/20261020000000_credential_onboarding.sql`; restricted-runtime PostgreSQL acceptance remains a CI catalog gate. |
 
 ---
 
 ## 8. Summary answers
 
-- **Is the mandatory password change enforceable server-side today?**
-  **No.** There is no native flag (§1), no gate state, no guard and no branch in
-  `start-routing.ts`.
-- **What must be built?** (1) a server-owned credential/gate table with FORCE RLS and narrow
-  grants; (2) gate enforcement inside the existing JWT choke point with a tiny allowlist;
-  (3) a trusted-server credential service holding a new `SUPABASE_SECRET_KEY`; (4) a
-  new application-owned mail integration (Supabase's mailer cannot carry a password);
-  (5) a verified change endpoint that rotates, clears the gate and invalidates older
-  sessions; (6) the outbox/rotation state machine; (7) the `/start` gate branch.
-- **Evidence level:** SOURCE VERIFIED for every provider/repository claim; LOCAL TESTED for
-  the commands in §6.1, T1–T5, T9–T11, T15 as far as they are runnable here. Real provider
-  behavior, mail delivery and all RLS acceptance remain unverified in this environment.
+- **Is the mandatory password change enforceable server-side?**
+  **Yes in the GYM-79 application implementation.** A durable identity gate,
+  live JWT guard, restricted-runtime database policy, Auth update/revocation
+  sequence and `/start` gate branch enforce it. Hosted migration application,
+  provider behavior, delivery and real PostgreSQL acceptance remain separate
+  evidence gates.
+- **Implementation boundary:** the application sender uses a separate Resend
+  HTTP credential and verified sender; the Auth mailer remains separate. No
+  password is persisted in the database, user metadata, audit or logs.
 
 ---
 
@@ -515,5 +518,6 @@ rejected.
 **At the preparation revision the register was read as if its recommendations were
 approvals.** At that time nothing was approved and the tracker status was corrected back to
 **In Progress**. On 2026-10-22 the product owner recorded D1–D4, D5a, D5b, D6 and D7
-(§7.1); D8 was resolved technically by the GYM-78 implementation (§7.2). D9–D14 remain open
-for GYM-79/80 and are not GYM-78 blockers.
+(§7.1); D8 was resolved technically by the GYM-78 implementation (§7.2), and
+D9–D14 are resolved technically by GYM-79 (§7.3). Hosted acceptance remains a
+separate delivery gate.

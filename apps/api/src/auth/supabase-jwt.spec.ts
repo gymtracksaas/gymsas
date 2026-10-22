@@ -2,10 +2,12 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import type { Reflector } from '@nestjs/core';
 import { SignJWT, exportJWK, generateKeyPair } from 'jose';
 import type { JWTPayload } from 'jose';
 import { SupabaseJwtService } from './supabase-jwt.service.js';
 import { SupabaseJwtGuard } from './supabase-jwt.guard.js';
+import type { CredentialGateService } from './credential-gate.service.js';
 
 const KEY_ID = 'wave1-test-key';
 
@@ -30,6 +32,8 @@ function requestWithAuthorization(
 function executionContextFor(request: Record<string, unknown>) {
   return {
     switchToHttp: () => ({ getRequest: () => request }),
+    getHandler: () => function handler() {},
+    getClass: () => class TestController {},
   } as unknown as Parameters<SupabaseJwtGuard['canActivate']>[0];
 }
 
@@ -74,7 +78,13 @@ describe('Supabase JWT authorization boundary', () => {
         .sign(privateKey);
 
     service = new SupabaseJwtService(stubConfigService(baseUrl));
-    guard = new SupabaseJwtGuard(service);
+    guard = new SupabaseJwtGuard(
+      service,
+      {
+        evaluate: async () => ({ kind: 'allow' }),
+      } as unknown as CredentialGateService,
+      { getAllAndOverride: () => undefined } as unknown as Reflector,
+    );
   });
 
   afterAll(async () => {
@@ -150,6 +160,7 @@ describe('Supabase JWT authorization boundary', () => {
       id: 'user-1',
       email: 'owner@example.com',
       sessionId: 'session-1',
+      issuedAt: expect.any(Number),
     });
   });
 

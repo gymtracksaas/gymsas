@@ -1,0 +1,172 @@
+import {
+  ForbiddenException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { eq } from 'drizzle-orm';
+
+import {
+  DatabaseService,
+  type DatabaseTransaction,
+} from '../database/database.service.js';
+import { credentialGates } from '../database/schema/credential-gates.schema.js';
+import type { AuthenticatedUser } from './auth-user.js';
+
+/**
+ * The durable identity-level credential gate (GYM-79).
+ *
+ * The gate is read live on every protected API request. It is never derived
+ * from a JWT claim, user metadata or a browser-supplied flag: a refreshed
+ * session, a replayed token and a token minted before the gate was set are all
+ * evaluated against the database row.
+ *
+ * Two independent facts decide access once a gate exists:
+ *
+ *   - `state` (plus the 72-hour window) decides whether the identity has
+ *     completed the required change at all;
+ *   - `invalid_before` refuses access tokens issued at or before the moment a
+ *     completed change cut the old sessions off. This is what makes a
+ *     pre-change token useless even after the gate flips to `completed`, and it
+ *     does not depend on provider revocation being instantaneous.
+ */
+
+export type CredentialGateState = 'change_required' | 'completed' | 'revoked';
+
+export type CredentialGateRow = {
+  readonly authUserId: string;
+  readonly generation: number;
+  readonly state: CredentialGateState;
+  readonly organizationId: string;
+  readonly operationId: string | null;
+  readonly issuedAt: Date;
+  readonly expiresAt: Date;
+  readonly invalidBefore: Date;
+  readonly completedAt: Date | null;
+  readonly revokedAt: Date | null;
+};
+
+/** The safe denial codes the guard and the change endpoint answer with. */
+export const PASSWORD_CHANGE_REQUIRED_CODE = 'PASSWORD_CHANGE_REQUIRED';
+export const PASSWORD_CHANGE_EXPIRED_CODE = 'PASSWORD_CHANGE_EXPIRED';
+export const CREDENTIAL_REVOKED_CODE = 'CREDENTIAL_REVOKED';
+export const SESSION_INVALIDATED_CODE = 'SESSION_INVALIDATED';
+
+export type CredentialGateDenial = {
+  readonly kind: 'deny';
+  /** 403 for a gate that still applies; 401 for a cut-off session. */
+  readonly status: 401 | 403;
+  readonly code:
+    | typeof PASSWORD_CHANGE_REQUIRED_CODE
+    | typeof PASSWORD_CHANGE_EXPIRED_CODE
+    | typeof CREDENTIAL_REVOKED_CODE
+    | typeof SESSION_INVALIDATED_CODE;
+};
+
+export type CredentialGateDecision = { readonly kind: 'allow' } | CredentialGateDenial;
+
+/**
+ * Pure decision over one gate row, one token issue time and one clock reading.
+ *
+ * `issuedAtSeconds` is the JWT `iat` in whole seconds. The comparison is
+ * deliberately conservative: a token issued in the same second the change
+ * completed is refused, because the DB cutoff carries milliseconds the token
+ * cannot express. Refusing one extra second is safe; accepting a pre-change
+ * token is not.
+ *
+ * The function is exported so the whole table can be tested without a provider,
+ * a database or a clock.
+ */
+export function decideGateAccess(
+  gate: CredentialGateRow | null,
+  issuedAtSeconds: number | undefined,
+  now: Date,
+): CredentialGateDecision {
+  // No gate: a normal identity (including Platform Admins and legacy staff)
+  // goes through the existing live authorization unchanged.
+  if (gate === null) return { kind: 'allow' };
+
+  if (gate.state === 'completed') {
+    const issuedAt = issuedAtSeconds ?? 0;
+    const cutoffSeconds = Math.floor(gate.invalidBefore.getTime() / 1000);
+    return issuedAt > cutoffSeconds
+      ? { kind: 'allow' }
+      : { kind: 'deny', status: 401, code: SESSION_INVALIDATED_CODE };
+  }
+
+  if (gate.state === 'revoked') {
+    return { kind: 'deny', status: 403, code: CREDENTIAL_REVOKED_CODE };
+  }
+
+  // change_required. Expiry locks the identity until an Admin reissue; it never
+  // turns the gate off and never restores business access.
+  return gate.expiresAt.getTime() <= now.getTime()
+    ? { kind: 'deny', status: 403, code: PASSWORD_CHANGE_EXPIRED_CODE }
+    : { kind: 'deny', status: 403, code: PASSWORD_CHANGE_REQUIRED_CODE };
+}
+
+/** Build the HTTP exception of a denial without exposing any row detail. */
+export function credentialGateException(denial: CredentialGateDenial): Error {
+  const body = { statusCode: denial.status, code: denial.code };
+  if (denial.status === 401) {
+    return new UnauthorizedException({ ...body, message: 'Session is no longer valid' });
+  }
+  return new ForbiddenException({
+    ...body,
+    message:
+      denial.code === CREDENTIAL_REVOKED_CODE
+        ? 'Credential access is revoked'
+        : denial.code === PASSWORD_CHANGE_EXPIRED_CODE
+          ? 'The initial credential has expired'
+          : 'A password change is required',
+  });
+}
+
+@Injectable()
+export class CredentialGateService {
+  constructor(private readonly database: DatabaseService) {}
+
+  /** Read the gate for one verified identity inside an existing transaction. */
+  async read(
+    tx: DatabaseTransaction,
+    authUserId: string,
+  ): Promise<CredentialGateRow | null> {
+    const [row] = await tx
+      .select({
+        authUserId: credentialGates.authUserId,
+        generation: credentialGates.generation,
+        state: credentialGates.state,
+        organizationId: credentialGates.organizationId,
+        operationId: credentialGates.operationId,
+        issuedAt: credentialGates.issuedAt,
+        expiresAt: credentialGates.expiresAt,
+        invalidBefore: credentialGates.invalidBefore,
+        completedAt: credentialGates.completedAt,
+        revokedAt: credentialGates.revokedAt,
+      })
+      .from(credentialGates)
+      .where(eq(credentialGates.authUserId, authUserId))
+      .limit(1);
+    if (!row) return null;
+    if (
+      row.state !== 'change_required' &&
+      row.state !== 'completed' &&
+      row.state !== 'revoked'
+    ) {
+      // A state outside the closed vocabulary is corruption, not an unlock.
+      return { ...row, state: 'change_required' };
+    }
+    return { ...row, state: row.state };
+  }
+
+  /**
+   * Evaluate the gate of a verified identity on its own short read
+   * transaction. A database failure is the guard's fail-closed case; it is not
+   * an "allow".
+   */
+  async evaluate(user: AuthenticatedUser): Promise<CredentialGateDecision> {
+    const gate = await this.database.withIdentity(user.id, (tx) =>
+      this.read(tx, user.id),
+    );
+    return decideGateAccess(gate, user.issuedAt, new Date());
+  }
+}

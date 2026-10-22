@@ -143,4 +143,67 @@ describe('the Auth administration adapter', () => {
     });
     expect(JSON.stringify(outcome)).not.toContain('server-only-secret');
   });
+
+  it('sets the initial password and confirms the approved address in one admin call', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ id: principalId }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(
+      configured().setPassword(principalId, 'synthetic-initial-password'),
+    ).resolves.toEqual({ kind: 'updated' });
+
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [URL, RequestInit];
+    expect(url.toString()).toBe(
+      `https://project.supabase.co/auth/v1/admin/users/${principalId}`,
+    );
+    expect(init.method).toBe('PUT');
+    expect(JSON.parse(init.body as string)).toEqual({
+      password: 'synthetic-initial-password',
+      email_confirm: true,
+    });
+    // The secret is a header, never part of the returned outcome.
+    expect(JSON.stringify(await configured().setPassword(principalId, 'x'.repeat(20)))).not.toContain(
+      'server-only-secret',
+    );
+  });
+
+  it('distinguishes a known password refusal from an unknown provider outcome', async () => {
+    const cases: Array<[number, string]> = [
+      [400, 'rejected'],
+      [422, 'rejected'],
+      [429, 'rejected'],
+      [500, 'unknown'],
+      [503, 'unknown'],
+    ];
+    for (const [status, expected] of cases) {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response('provider body', { status })));
+      await expect(configured().setPassword(principalId, 'x'.repeat(20))).resolves.toEqual({
+        kind: expected,
+      });
+    }
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('network'); }));
+    await expect(configured().setPassword(principalId, 'x'.repeat(20))).resolves.toEqual({
+      kind: 'unknown',
+    });
+  });
+
+  it('revokes sessions with the caller token and the server-only api key', async () => {
+    const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(configured().signOutGlobal('caller-jwt')).resolves.toEqual({
+      kind: 'signed_out',
+    });
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [URL, RequestInit];
+    expect(url.toString()).toBe(
+      'https://project.supabase.co/auth/v1/logout?scope=global',
+    );
+    expect(init.method).toBe('POST');
+    expect((init.headers as Record<string, string>)['authorization']).toBe(
+      'Bearer caller-jwt',
+    );
+    expect((init.headers as Record<string, string>)['apikey']).toBe(
+      'server-only-secret',
+    );
+  });
 });

@@ -3,6 +3,8 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 
 import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
+import { CredentialGateService } from '../src/auth/credential-gate.service.js';
+import { allowAllCredentialGate } from './support/credential-gate-test-double.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { StaffRolesController } from '../src/staff-roles/staff-roles.controller.js';
 import { StaffRolesReadService } from '../src/staff-roles/staff-roles-read.service.js';
@@ -41,6 +43,7 @@ describe('staff role directory HTTP contract (GYM-82)', () => {
       controllers: [StaffRolesController],
       providers: [
         SupabaseJwtGuard,
+        { provide: CredentialGateService, useValue: allowAllCredentialGate },
         {
           provide: SupabaseJwtService,
           useValue: { verify: verifySyntheticCustomerJwt },

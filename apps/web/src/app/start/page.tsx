@@ -1,8 +1,11 @@
 import { AppScreen } from "@/components/app-screen";
+import { LogoutForm } from "@/components/actions";
+import { getCredentialOnboarding } from "@/lib/api/credential-onboarding";
 import { getMeContext } from "@/lib/api/me-context";
 import { toStartRoutingContext } from "@/lib/auth/start-routing";
 import { APP_EYEBROW } from "@/lib/ui/presentation";
 import StartRouter from "./start-router";
+import { PasswordChangeForm } from "./password-change-form";
 
 /**
  * Canonical post-authentication decision route (GYM-31).
@@ -19,6 +22,49 @@ import StartRouter from "./start-router";
 export const dynamic = "force-dynamic";
 
 export default async function StartPage() {
+  const onboarding = await getCredentialOnboarding();
+  if (onboarding.kind === "loaded" && ["change_required", "expired", "revoked", "superseded"].includes(onboarding.status.credentialState)) {
+    const state = onboarding.status.credentialState;
+    const expiredAt = onboarding.status.expiresAt
+      ? new Date(onboarding.status.expiresAt).toLocaleString("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })
+      : null;
+    return (
+      <AppScreen
+        eyebrow={APP_EYEBROW}
+        lead="This account must complete credential onboarding before opening any Gymtrack workspace."
+        title={state === "change_required" ? "Change your temporary password" : state === "expired" ? "Temporary password expired" : state === "superseded" ? "Credential replaced" : "Credential access revoked"}
+        width="wide"
+      >
+        {state === "change_required" ? (
+          <div className="space-y-5">
+            <p className="text-sm leading-relaxed text-slate-300">
+              Change the password before {expiredAt ?? "the 72-hour window ends"}. You can sign in again with the temporary password until then.
+            </p>
+            <PasswordChangeForm />
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <p className="text-sm leading-relaxed text-slate-300">
+              {state === "expired"
+                ? `This credential expired${expiredAt ? ` on ${expiredAt} UTC` : ""}. Business access stays locked until a Platform Admin explicitly reissues it.`
+                : state === "superseded"
+                  ? "This credential was replaced while a delivery or recovery was being reconciled. A Platform Admin must issue a current credential before access can continue."
+                  : "A Platform Admin must review and reissue this credential before access can continue."}
+            </p>
+            <LogoutForm label="Sign out" />
+          </div>
+        )}
+      </AppScreen>
+    );
+  }
+  if (onboarding.kind === "unavailable") {
+    return (
+      <AppScreen eyebrow={APP_EYEBROW} lead="Gymtrack could not verify credential status." title="Workspace unavailable" width="wide">
+        <p className="text-sm text-slate-300">Try again in a moment. No workspace decision was made.</p>
+        <a className="mt-4 inline-flex rounded-lg border border-slate-600 px-4 py-2 font-semibold text-white" href="/start">Try again</a>
+      </AppScreen>
+    );
+  }
   const context = toStartRoutingContext(await getMeContext());
   return (
     <AppScreen

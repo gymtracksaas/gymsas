@@ -4,10 +4,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { AdminApprovalService } from '../src/admin-approval/admin-approval.service.js';
 import { AdminAuditService } from '../src/admin-provisioning/admin-audit.service.js';
+import { CredentialIssuanceService } from '../src/credentials/credential-issuance.service.js';
 import { DatabaseService } from '../src/database/database.service.js';
 import { DemoRequestsService } from '../src/demo-requests/demo-requests.service.js';
 import { demoRequestKeyHash } from '../src/demo-requests/demo-requests.validation.js';
 import { PlatformAdminService } from '../src/platform-admin/platform-admin.service.js';
+import type { ResendCredentialMailService } from '../src/mail/resend-credential-mail.service.js';
 import {
   provisioningOperationId,
   provisioningOrganizationId,
@@ -101,6 +103,49 @@ class FakeAuthAdmin {
       operationId: this.correlation.get(principalId) ?? null,
     };
   }
+
+  /** GYM-79: the provider sets the initial password; the test only records it. */
+  readonly passwordUpdates: Array<{ principalId: string; password: string }> = [];
+  passwordOutcome: 'updated' | 'rejected' | 'unknown' = 'updated';
+
+  async setPassword(principalId: string, password: string) {
+    this.passwordUpdates.push({ principalId, password });
+    return { kind: this.passwordOutcome } as const;
+  }
+
+  readonly signOuts: string[] = [];
+
+  async signOutGlobal(accessToken: string) {
+    this.signOuts.push(accessToken);
+    return { kind: 'signed_out' } as const;
+  }
+}
+
+/** The application mail double: it records that a message was accepted. */
+class FakeCredentialMail {
+  readonly sent: Array<{
+    to: string;
+    gymName: string;
+    temporaryPassword: string;
+    authUserId: string;
+    generation: number;
+  }> = [];
+  outcome: 'sent' | 'rejected' | 'unknown' | 'unavailable' = 'sent';
+
+  isConfigured(): boolean {
+    return true;
+  }
+
+  async sendCredential(mail: {
+    to: string;
+    gymName: string;
+    temporaryPassword: string;
+    authUserId: string;
+    generation: number;
+  }) {
+    this.sent.push(mail);
+    return { kind: this.outcome } as const;
+  }
 }
 
 describe('the approval provisioning flow against real PostgreSQL', () => {
@@ -108,6 +153,8 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
   let demoRequests: DemoRequestsService;
   let service: AdminApprovalService;
   let provider: FakeAuthAdmin;
+  let mail: FakeCredentialMail;
+  let issuance: CredentialIssuanceService;
   let runtime: ReturnType<typeof postgres>;
   let port: number;
 
@@ -115,11 +162,20 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     harness = await startCustomerPostgres({ observer: true });
     demoRequests = new DemoRequestsService(harness.database);
     provider = new FakeAuthAdmin(harness.admin);
+    mail = new FakeCredentialMail();
+    issuance = new CredentialIssuanceService(
+      harness.database,
+      new PlatformAdminService(),
+      new AdminAuditService(),
+      provider as unknown as AuthAdminService,
+      mail as unknown as ResendCredentialMailService,
+    );
     service = new AdminApprovalService(
       harness.database,
       new PlatformAdminService(),
       new AdminAuditService(),
       provider as unknown as AuthAdminService,
+      issuance,
     );
     const [server] = await harness.admin`SELECT inet_server_port() AS port`;
     port = Number(server.port);
@@ -145,6 +201,11 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     provider.onCreate = undefined;
     provider.createOutcome = undefined;
     provider.lookupOutcome = undefined;
+    provider.passwordUpdates.length = 0;
+    provider.passwordOutcome = 'updated';
+    provider.signOuts.length = 0;
+    mail.sent.length = 0;
+    mail.outcome = 'sent';
   });
 
   async function createApplication(
@@ -225,9 +286,24 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
       fence: 1,
       failure_code: null,
     });
-    // The credential handoff intent is durable and holds no secret.
-    expect(operation.credential_intent_status).toBe('pending');
+    // The GYM-79 gate and delivery intent were written with the Owner, and the
+    // initial credential was delivered exactly once by the approval flow.
+    expect(operation.credential_intent_status).toBe('issued');
     expect(operation.credential_intent_at).not.toBeNull();
+    const [gate] = await harness.admin`SELECT * FROM private.credential_gates
+      WHERE auth_user_id = ${operation.auth_user_id}`;
+    expect(gate).toMatchObject({
+      generation: 1,
+      state: 'change_required',
+      organization_id: organizationId,
+      operation_id: operation.id,
+    });
+    const [intent] = await harness.admin`SELECT * FROM private.credential_delivery_intents
+      WHERE auth_user_id = ${operation.auth_user_id} AND generation = 1`;
+    expect(intent.status).toBe('sent');
+    expect(provider.passwordUpdates).toHaveLength(1);
+    expect(mail.sent).toHaveLength(1);
+    expect(mail.sent[0]?.to).toBe(INPUT.email);
 
     // The audit trail holds the decision, the claim and the completion.
     const events = await harness.admin`SELECT event_type, resource_type FROM private.audit_events
@@ -298,6 +374,13 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
       new PlatformAdminService(),
       new AdminAuditService(),
       provider as unknown as AuthAdminService,
+      new CredentialIssuanceService(
+        secondDatabase,
+        new PlatformAdminService(),
+        new AdminAuditService(),
+        provider as unknown as AuthAdminService,
+        mail as unknown as ResendCredentialMailService,
+      ),
     );
     try {
       const results = await Promise.allSettled([

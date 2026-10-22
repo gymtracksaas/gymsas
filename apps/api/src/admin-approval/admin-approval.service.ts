@@ -4,9 +4,12 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 
 import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
+import { credentialDeliveryIntents } from '../database/schema/credential-delivery-intents.schema.js';
+import { credentialGates } from '../database/schema/credential-gates.schema.js';
 import { demoRequests } from '../database/schema/demo-requests.schema.js';
 import { organizations } from '../database/schema/organizations.schema.js';
 import { provisioningOperations } from '../database/schema/provisioning-operations.schema.js';
@@ -16,6 +19,10 @@ import { AdminAuditService } from '../admin-provisioning/admin-audit.service.js'
 import { acquireOrganizationMutex } from '../admin-provisioning/organization-write-lock.js';
 import { PlatformAdminService } from '../platform-admin/platform-admin.service.js';
 import { AuthAdminService } from '../auth-admin/auth-admin.service.js';
+import {
+  CredentialIssuanceService,
+  credentialConflict,
+} from '../credentials/credential-issuance.service.js';
 import { approvalConflict } from './admin-approval.errors.js';
 import {
   decideProvisioningAction,
@@ -105,6 +112,28 @@ export interface AdminApplicationView {
  * principal id, a credential or an operation digest. The Admin needs to know
  * whether the Owner exists, not the row ids: those belong in the audit trail.
  */
+export interface AdminCredentialDeliveryView {
+  readonly status:
+    | 'not_started'
+    | 'pending'
+    | 'sent'
+    | 'failed'
+    | 'unknown'
+    | 'superseded';
+  readonly generation: number;
+  readonly failureCode: string | null;
+  /** The live 72-hour window of the current generation. */
+  readonly expiresAt: Date;
+  /**
+   * Whether the server would accept an explicit reissue right now.
+   *
+   * A UX hint only: the API re-checks live Admin eligibility, the finalized
+   * operation, the active Owner membership, the organization lifecycle and the
+   * delivery lease on the command itself.
+   */
+  readonly canReissue: boolean;
+}
+
 export interface AdminProvisioningView {
   readonly operationId: string;
   readonly status: ProvisioningStatus;
@@ -124,6 +153,8 @@ export interface AdminProvisioningView {
    * the API re-checks it on every request.
    */
   readonly retryable: boolean;
+  /** Null until the credential gate exists (the operation was never finalized). */
+  readonly onboardingDelivery: AdminCredentialDeliveryView | null;
   readonly updatedAt: Date;
 }
 
@@ -230,6 +261,7 @@ export class AdminApprovalService {
     private readonly platformAdmins: PlatformAdminService,
     private readonly audit: AdminAuditService,
     private readonly authAdmin: AuthAdminService,
+    private readonly credentials: CredentialIssuanceService,
   ) {}
 
   /**
@@ -340,6 +372,45 @@ export class AdminApprovalService {
       return operation.id;
     });
     return this.continue(authUserId, applicationId, operationId, 'retry');
+  }
+
+  /**
+   * Rotate the initial credential for a finalized Owner (GYM-79, D3/D4).
+   *
+   * It is Admin-only and explicit. It resolves the application's operation,
+   * then the issuance saga re-checks every live precondition inside the write
+   * transaction, advances the generation and sends a freshly generated
+   * password. Nothing is resent from an older generation.
+   */
+  async reissueCredential(
+    authUserId: string,
+    applicationId: string,
+  ): Promise<AdminApprovalView> {
+    if (!this.authAdmin.isConfigured()) {
+      throw authUnavailable();
+    }
+    const operationId = await this.database.withIdentity(authUserId, async (tx) => {
+      if (!(await this.platformAdmins.isEligible(tx, authUserId))) {
+        throw new ForbiddenException('Platform Admin access required');
+      }
+      const [application] = await tx
+        .select({ id: demoRequests.id })
+        .from(demoRequests)
+        .where(eq(demoRequests.id, applicationId))
+        .limit(1);
+      if (!application) throw new NotFoundException('Application not found');
+      const [operation] = await tx
+        .select({ id: provisioningOperations.id })
+        .from(provisioningOperations)
+        .where(eq(provisioningOperations.applicationId, applicationId))
+        .limit(1);
+      if (!operation) {
+        throw credentialConflict('CREDENTIAL_NOT_AVAILABLE');
+      }
+      return operation.id;
+    });
+    await this.credentials.reissueCredential(authUserId, operationId);
+    return this.buildView(authUserId, applicationId, operationId);
   }
 
   // ---------------------------------------------------------------------
@@ -568,7 +639,11 @@ export class AdminApprovalService {
     const operation = plan.operation;
 
     if (plan.action === 'finalize') {
-      return this.finalize(authUserId, application, operation, mode);
+      const result = await this.finalize(authUserId, application, operation, mode);
+      if (result.finalized) {
+        return this.deliverInitialCredential(authUserId, applicationId, operation.id);
+      }
+      return result.view;
     }
 
     if (plan.action === 'reconcile_principal') {
@@ -583,7 +658,11 @@ export class AdminApprovalService {
           recovery.principal.id,
         );
         if (bound) {
-          return this.finalize(authUserId, application, bound, mode);
+          const result = await this.finalize(authUserId, application, bound, mode);
+          if (result.finalized) {
+            return this.deliverInitialCredential(authUserId, applicationId, bound.id);
+          }
+          return result.view;
         }
         return this.buildView(authUserId, applicationId, operation.id);
       }
@@ -612,7 +691,11 @@ export class AdminApprovalService {
         outcome.principal.id,
       );
       if (bound) {
-        return this.finalize(authUserId, application, bound, mode);
+        const result = await this.finalize(authUserId, application, bound, mode);
+        if (result.finalized) {
+          return this.deliverInitialCredential(authUserId, applicationId, bound.id);
+        }
+        return result.view;
       }
       return this.buildView(authUserId, applicationId, operation.id);
     }
@@ -654,7 +737,11 @@ export class AdminApprovalService {
         recovery.principal.id,
       );
       if (bound) {
-        return this.finalize(authUserId, application, bound, mode);
+        const result = await this.finalize(authUserId, application, bound, mode);
+        if (result.finalized) {
+          return this.deliverInitialCredential(authUserId, applicationId, bound.id);
+        }
+        return result.view;
       }
       return this.buildView(authUserId, applicationId, operation.id);
     }
@@ -723,7 +810,7 @@ export class AdminApprovalService {
     application: AdminApplicationView,
     operation: OperationRow,
     mode: 'approve' | 'retry',
-  ): Promise<AdminApprovalView> {
+  ): Promise<{ readonly view: AdminApprovalView; readonly finalized: boolean }> {
     let outcome: FinalizeOutcome;
     try {
       outcome = await this.database.withIdentityWrite(authUserId, (tx) =>
@@ -740,7 +827,10 @@ export class AdminApprovalService {
           operation.fence,
           pgConstraint(error),
         );
-        return this.buildView(authUserId, application.id, operation.id);
+        return {
+          view: await this.buildView(authUserId, application.id, operation.id),
+          finalized: false,
+        };
       }
       // The transaction rolled back, so nothing was written. The operation
       // keeps its recorded principal and stays resumable by an eligible Admin.
@@ -754,17 +844,26 @@ export class AdminApprovalService {
     }
 
     if (outcome.kind === 'finalized') {
-      return this.buildView(authUserId, application.id, operation.id);
+      return {
+        view: await this.buildView(authUserId, application.id, operation.id),
+        finalized: true,
+      };
     }
     if (outcome.kind === 'stale') {
-      return this.buildView(authUserId, application.id, operation.id);
+      return {
+        view: await this.buildView(authUserId, application.id, operation.id),
+        finalized: false,
+      };
     }
     if (outcome.kind === 'held') {
       // The hold is the security stop: nothing is written while it stands.
       if (mode === 'retry') {
         throw approvalConflict('APPROVAL_HELD');
       }
-      return this.buildView(authUserId, application.id, operation.id);
+      return {
+        view: await this.buildView(authUserId, application.id, operation.id),
+        finalized: false,
+      };
     }
     if (outcome.kind === 'not_approved') {
       await this.markFailed(
@@ -773,7 +872,10 @@ export class AdminApprovalService {
         operation.fence,
         'APPLICATION_NOT_APPROVED',
       );
-      return this.buildView(authUserId, application.id, operation.id);
+      return {
+        view: await this.buildView(authUserId, application.id, operation.id),
+        finalized: false,
+      };
     }
     await this.markFailed(
       authUserId,
@@ -781,7 +883,31 @@ export class AdminApprovalService {
       operation.fence,
       'OWNER_ALREADY_EXISTS',
     );
-    return this.buildView(authUserId, application.id, operation.id);
+    return {
+      view: await this.buildView(authUserId, application.id, operation.id),
+      finalized: false,
+    };
+  }
+
+  /**
+   * Run the initial credential delivery after a finalize that really wrote.
+   *
+   * The approval already committed; a delivery failure is recorded on the
+   * intent and shown to the Admin, never hidden and never retried
+   * automatically. The explicit reissue command is the recovery.
+   */
+  private async deliverInitialCredential(
+    authUserId: string,
+    applicationId: string,
+    operationId: string,
+  ): Promise<AdminApprovalView> {
+    try {
+      await this.credentials.issueInitialCredential(authUserId, operationId);
+    } catch {
+      // The durable intent remains; an eligible Admin sees the delivery state
+      // and recovers with an explicit rotation.
+    }
+    return this.buildView(authUserId, applicationId, operationId);
   }
 
   private async finalizeTransaction(
@@ -865,6 +991,33 @@ export class AdminApprovalService {
     `) as unknown as Array<{ id: string }>;
 
     const now = new Date();
+
+    // The GYM-79 gate and its initial delivery intent are written in THIS
+    // transaction, together with the Owner. A partial state in which the Owner
+    // exists but no gate protects the initial credential is therefore
+    // impossible.
+    const expiresAt = new Date(now.getTime() + 72 * 60 * 60 * 1000);
+    await tx.insert(credentialGates).values({
+      authUserId: current.authUserId,
+      generation: 1,
+      state: 'change_required',
+      organizationId: organization.id,
+      operationId: current.id,
+      issuedAt: now,
+      expiresAt,
+      invalidBefore: now,
+    });
+    await tx.insert(credentialDeliveryIntents).values({
+      id: randomUUID(),
+      authUserId: current.authUserId,
+      generation: 1,
+      organizationId: organization.id,
+      operationId: current.id,
+      status: 'pending',
+      attempt: 0,
+      fence: 0,
+    });
+
     const [finalized] = await tx
       .update(provisioningOperations)
       .set({
@@ -1084,6 +1237,7 @@ export class AdminApprovalService {
       .select({ count: sql<number>`count(*)::int` })
       .from(sites)
       .where(eq(sites.organizationId, operation.organizationId));
+    const onboardingDelivery = await this.readCredentialDelivery(tx, operation);
     const decision = decideProvisioningAction(
       {
         status: toProvisioningStatus(operation.status),
@@ -1111,8 +1265,84 @@ export class AdminApprovalService {
         siteCount: Number(siteCount?.count ?? 0),
         failureCode: operation.failureCode,
         retryable: decision.kind === 'proceed',
+        onboardingDelivery,
         updatedAt: operation.updatedAt,
       },
+    };
+  }
+
+  /**
+   * The Admin-visible credential delivery state.
+   *
+   * It is projected from the gate and the latest intent: status, generation,
+   * the 72-hour window and a safe failure code. It carries no password, email,
+   * token or provider response. `canReissue` mirrors the live preconditions the
+   * reissue command re-checks; it is a hint, never an authorization.
+   */
+  private async readCredentialDelivery(
+    tx: DatabaseTransaction,
+    operation: OperationRow,
+  ): Promise<AdminCredentialDeliveryView | null> {
+    if (operation.authUserId === null) return null;
+
+    const [gate] = await tx
+      .select()
+      .from(credentialGates)
+      .where(eq(credentialGates.authUserId, operation.authUserId))
+      .limit(1);
+    if (!gate) return null;
+
+    const [intent] = await tx
+      .select()
+      .from(credentialDeliveryIntents)
+      .where(eq(credentialDeliveryIntents.authUserId, operation.authUserId))
+      .orderBy(desc(credentialDeliveryIntents.generation))
+      .limit(1);
+
+    const [organization] = await tx
+      .select({ status: organizations.status })
+      .from(organizations)
+      .where(eq(organizations.id, operation.organizationId))
+      .limit(1);
+
+    let ownerActive = false;
+    if (operation.membershipId !== null) {
+      await tx.execute(
+        sql`SELECT set_config('gymtrack.admin_readiness_organization_id', ${operation.organizationId}, true)`,
+      );
+      const [owner] = await tx
+        .select({ id: staffMemberships.id })
+        .from(staffMemberships)
+        .where(
+          and(
+            eq(staffMemberships.id, operation.membershipId),
+            eq(staffMemberships.organizationId, operation.organizationId),
+            eq(staffMemberships.authUserId, operation.authUserId),
+            eq(staffMemberships.role, 'owner'),
+            isNull(staffMemberships.revokedAt),
+          ),
+        )
+        .limit(1);
+      ownerActive = Boolean(owner);
+    }
+
+    const leaseLive =
+      intent?.status === 'pending' &&
+      intent.leaseExpiresAt !== null &&
+      intent.leaseExpiresAt.getTime() > Date.now();
+
+    return {
+      status: (intent?.status ?? 'not_started') as AdminCredentialDeliveryView['status'],
+      generation: gate.generation,
+      failureCode: intent?.failureCode ?? null,
+      expiresAt: gate.expiresAt,
+      canReissue:
+        operation.status === 'finalized' &&
+        operation.heldAt === null &&
+        gate.state !== 'completed' &&
+        organization?.status !== 'suspended' &&
+        ownerActive &&
+        !leaseLive,
     };
   }
 }

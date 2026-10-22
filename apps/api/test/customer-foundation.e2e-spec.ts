@@ -2,6 +2,8 @@ import { Controller, Get, type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
+import { CredentialGateService } from '../src/auth/credential-gate.service.js';
+import { allowAllCredentialGate } from './support/credential-gate-test-double.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { CurrentUser } from '../src/auth/current-user.decorator.js';
 import type { AuthenticatedUser } from '../src/auth/auth-user.js';
@@ -35,6 +37,7 @@ describe('customer HTTP foundation without business routes', () => {
       controllers: [FoundationTestController],
       providers: [
         SupabaseJwtGuard,
+        { provide: CredentialGateService, useValue: allowAllCredentialGate },
         { provide: SupabaseJwtService, useValue: { verify } },
       ],
     }).compile();

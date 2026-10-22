@@ -1,5 +1,18 @@
-import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  CanActivate,
+  ExecutionContext,
+  Injectable,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+
 import { SupabaseJwtService } from './supabase-jwt.service.js';
+import {
+  CredentialGateService,
+  credentialGateException,
+} from './credential-gate.service.js';
+import { CREDENTIAL_GATE_EXEMPT } from './credential-gate.decorator.js';
 import type { AuthenticatedUser } from './auth-user.js';
 
 export const REQUEST_USER_KEY = 'user';
@@ -22,9 +35,29 @@ export function extractBearerToken(authorization: unknown): string | null {
   return token ? token : null;
 }
 
+/**
+ * The single protected-route choke point (GYM-79 extends it).
+ *
+ * Every protected controller reaches the API through here — directly or through
+ * `@CustomerDomainHttp()`. Verification of the token and enforcement of the
+ * identity's live credential gate therefore cannot drift apart.
+ *
+ * Default is deny: once a gate row exists in any state other than `completed`
+ * (or a completed row whose cutoff invalidates this token), every route is
+ * refused unless it carries `@CredentialGateExempt()`. The allowlist has two
+ * routes: the minimal onboarding status read and the trusted password-change
+ * command. Logout is a web route that ends the session and is unaffected.
+ *
+ * A database failure while reading the gate is answered with 503, never with
+ * "allowed".
+ */
 @Injectable()
 export class SupabaseJwtGuard implements CanActivate {
-  constructor(private readonly supabaseJwt: SupabaseJwtService) {}
+  constructor(
+    private readonly supabaseJwt: SupabaseJwtService,
+    private readonly credentialGate: CredentialGateService,
+    private readonly reflector: Reflector,
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<{
@@ -44,6 +77,27 @@ export class SupabaseJwtGuard implements CanActivate {
         throw error;
       }
       throw new UnauthorizedException('Not authenticated');
+    }
+
+    const exempt = this.reflector.getAllAndOverride<boolean>(CREDENTIAL_GATE_EXEMPT, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (exempt === true) return true;
+
+    let decision;
+    try {
+      decision = await this.credentialGate.evaluate(request.user);
+    } catch {
+      // Fail closed. An unreachable gate is not an unlocked gate.
+      throw new ServiceUnavailableException({
+        statusCode: 503,
+        code: 'CREDENTIAL_STATUS_UNAVAILABLE',
+        message: 'Credential status is unavailable',
+      });
+    }
+    if (decision.kind === 'deny') {
+      throw credentialGateException(decision);
     }
     return true;
   }

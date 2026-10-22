@@ -7,6 +7,8 @@ import {
 } from '@nestjs/common';
 import request from 'supertest';
 import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
+import { CredentialGateService } from '../src/auth/credential-gate.service.js';
+import { allowAllCredentialGate } from './support/credential-gate-test-double.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { MeService } from '../src/me/me.service.js';
 import { PlatformAdminGuard } from '../src/platform-admin/platform-admin.guard.js';
@@ -43,6 +45,8 @@ describe('AppController (e2e)', () => {
           businessTablesRlsActive: true,
         }),
       })
+      .overrideProvider(CredentialGateService)
+      .useValue(allowAllCredentialGate)
       .compile();
 
     app = moduleFixture.createNestApplication();
@@ -175,6 +179,7 @@ describe('PlatformAdminGuard (e2e)', () => {
       controllers: [ProtectedPlatformAdminTestController],
       providers: [
         SupabaseJwtGuard,
+        { provide: CredentialGateService, useValue: allowAllCredentialGate },
         PlatformAdminGuard,
         {
           provide: SupabaseJwtService,

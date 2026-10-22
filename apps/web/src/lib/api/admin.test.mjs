@@ -1328,6 +1328,7 @@ const PROVISIONING = {
   siteCount: 0,
   failureCode: null,
   retryable: false,
+  onboardingDelivery: null,
   updatedAt: "2026-10-20T09:00:01.000Z",
 };
 
