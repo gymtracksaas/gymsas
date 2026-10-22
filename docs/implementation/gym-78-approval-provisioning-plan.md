@@ -112,16 +112,18 @@ product decisions)
 | GYM-73 D8 | Native `fetch` adapter in `apps/api/src/auth-admin/`, secret read once through `ConfigService`, no new SDK. | Transport choice. |
 | GYM-78 B6b | The upstream GoTrue admin create accepts a custom UUID and `app_metadata` atomically, and the admin read returns a principal by id. | Official-source capability evidence, not a deployed-environment test. |
 
-**Environment evidence:** none. No hosted Auth, mail, database, CI artifact or deployed
-capability was observed by this worktree. The upstream source reading is not an
-environment test.
+**Environment evidence:** isolated CircleCI workflow `4360af65-1321-4533-b7a5-9f43513e34ae`
+passed at `b85504857bccc187564b470f8a3239a8fa9c2d03`. Database job 475 recorded
+367 passing PostgreSQL tests, including all 20 approval cases; application job 476
+and candidate-catalog job 474 also passed. No hosted Auth, mail, shared-DEV database
+or deployed capability was tested. The upstream source reading is not an environment test.
 
 ### 1.3 What is not verified or delivered
 
 | Gate | State |
 |---|---|
-| Real PostgreSQL / restricted-runtime acceptance (`apps/api/test/admin-approval.integration.test.ts`) | Written; **not run here** (boundary). Parent/CircleCI owns it. |
-| Candidate catalog generation and determinism for `20261019230000` | Authored verifier and CI wiring; the committed catalog predates the binding CHECK and is **stale**. It is not generation evidence. Parent/CircleCI must regenerate and replace it. |
+| Real PostgreSQL / restricted-runtime acceptance (`apps/api/test/admin-approval.integration.test.ts`) | Isolated CircleCI job 475 passed all 20 approval cases at `b855048`; no local PostgreSQL acceptance was rerun. Later heads require their own CI. |
+| Candidate catalog generation and determinism for `20261019230000` | Genuine CircleCI job 473 artifact at `4a961fb` committed in `689e49f`, including the binding CHECK. Job 474 regenerated it deterministically at `b855048` with matching SHA-256 `67cbc0493b9ecba11a99fd468d750f24a412f7973ed738dab0ed0d2cb8a232e0`. |
 | Migration application to shared DEV | Not done; parent owns the applied-but-unmerged slot procedure. |
 | Hosted Auth (real admin create/read, duplicate-address response) | Not done; no credentials or endpoint calls. |
 | Mail delivery, browser, deployment, hosted smoke | Not done. |
