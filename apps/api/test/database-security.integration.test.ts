@@ -52,7 +52,8 @@ const provisioningOwner = id(1201),
   provisioningManager = id(1202),
   suspendedOwner = id(1203),
   suspendedManager = id(1204);
-const mutationOwner = id(1205);
+const mutationOwner = id(1205),
+  mutationScopeOwner = id(1206);
 let database: DatabaseService;
 let me: MeService;
 let platformAdminGuard: PlatformAdminGuard;
@@ -109,6 +110,7 @@ beforeAll(async () => {
     suspendedOwner,
     suspendedManager,
     mutationOwner,
+    mutationScopeOwner,
   ]) {
     await admin`INSERT INTO auth.users VALUES (${user})`;
   }
@@ -370,22 +372,39 @@ it('keeps a pending or unknown provider mutation owned and unreissuable', async 
       WHERE auth_user_id = ${mutationOwner}`);
   })).rejects.toMatchObject({ cause: { code: '42501' } });
 
-  // Even an auth_updated marker is insufficient to complete without the
-  // matching transaction-local provider mutation scope.
+  // Exercise missing-scope completion on a separate gate so the original
+  // pending row can independently cover the allowed pending -> unknown path.
+  const scopeIssuedAt = new Date();
+  await admin`INSERT INTO private.credential_gates
+    (auth_user_id,generation,state,organization_id,issued_at,expires_at,invalid_before)
+    VALUES (${mutationScopeOwner},1,'change_required',${atlas},${scopeIssuedAt},
+      ${new Date(scopeIssuedAt.getTime() + 72 * 60 * 60 * 1000)},${scopeIssuedAt})`;
+  const scopeMutationId = id(1303);
+  await database.withIdentityWrite(mutationScopeOwner, async (tx) => {
+    await tx.execute(sql`SELECT set_config('gymtrack.credential_change_self', ${mutationScopeOwner}, true)`);
+    await tx.execute(sql`UPDATE private.credential_gates SET
+      mutation_id = ${scopeMutationId}, mutation_kind = 'password_change',
+      mutation_status = 'pending', mutation_generation = 1
+      WHERE auth_user_id = ${mutationScopeOwner}`);
+  });
   await database.withIdentityWrite(platformAdmin, async (tx) => {
     await tx.execute(sql`UPDATE private.credential_gates SET mutation_status = 'auth_updated'
-      WHERE auth_user_id = ${mutationOwner} AND mutation_id = ${mutationId}`);
+      WHERE auth_user_id = ${mutationScopeOwner} AND mutation_id = ${scopeMutationId}`);
   });
-  await expect(database.withIdentityWrite(mutationOwner, async (tx) => {
-    await tx.execute(sql`SELECT set_config('gymtrack.credential_change_self', ${mutationOwner}, true)`);
+  // Clear mutation fields as a real completion would: this isolates the
+  // missing transaction-local scope check from the separate field-clear rule.
+  await expect(database.withIdentityWrite(mutationScopeOwner, async (tx) => {
+    await tx.execute(sql`SELECT set_config('gymtrack.credential_change_self', ${mutationScopeOwner}, true)`);
     await tx.execute(sql`UPDATE private.credential_gates SET state = 'completed',
-      completed_at = now(), invalid_before = now() WHERE auth_user_id = ${mutationOwner}`);
+      completed_at = now(), invalid_before = now(), mutation_id = NULL,
+      mutation_kind = NULL, mutation_status = NULL, mutation_generation = NULL
+      WHERE auth_user_id = ${mutationScopeOwner}`);
   })).rejects.toMatchObject({ cause: { code: '42501' } });
   const [authUpdatedGate] = await admin`SELECT state,mutation_id,mutation_kind,
     mutation_status,mutation_generation FROM private.credential_gates
-    WHERE auth_user_id = ${mutationOwner}`;
+    WHERE auth_user_id = ${mutationScopeOwner}`;
   expect(authUpdatedGate).toMatchObject({
-    state: 'change_required', mutation_id: mutationId,
+    state: 'change_required', mutation_id: scopeMutationId,
     mutation_kind: 'password_change', mutation_status: 'auth_updated', mutation_generation: 1,
   });
 
