@@ -52,6 +52,22 @@ const reviewedSelectColumns = {
     'private.demo_requests': [...demoRequestSelectColumns, ...demoRequestPiiSelectColumns],
     'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
   },
+  // GYM-78's 20261019230000 adds the private provisioning operation ledger
+  // with a column-scoped SELECT grant on exactly the columns the Admin
+  // boundary reads, and the column-scoped INSERT and UPDATE grants the
+  // approval path needs. The new version must be re-pinned explicitly instead
+  // of inheriting the previous one, because it changes a grant.
+  '20261019230000': {
+    'private.demo_requests': [...demoRequestSelectColumns, ...demoRequestPiiSelectColumns],
+    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
+    'private.provisioning_operations': [
+      'id', 'application_id', 'claimed_decision_version', 'organization_id',
+      'reserved_principal_id', 'auth_user_id', 'membership_id', 'status', 'stage',
+      'attempt', 'fence', 'lease_expires_at', 'held_at', 'failure_code',
+      'credential_intent_status', 'credential_intent_generation',
+      'credential_intent_at', 'created_at', 'updated_at',
+    ],
+  },
 };
 
 /**

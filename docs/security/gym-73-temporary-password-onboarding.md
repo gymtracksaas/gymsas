@@ -73,8 +73,8 @@ A **shared SMTP provider account** can serve both channels: one provider relatio
 independently configured senders (the Auth project's SMTP settings and the API's own
 transport credential). Sharing the account does not make the channels interchangeable, and
 configuring the Auth mailer alone still leaves the application sender unimplemented.
-Choosing each channel's provider is **D5a** and **D5b**, and both stay OPEN; this section only fixes what each channel
-is responsible for.
+Choosing each channel's provider is **D5a** and **D5b**; both were recorded by the product
+owner on 2026-10-22 (§7.1). This section fixes what each channel is responsible for.
 
 This is the central custom component of this contract. The current repository has **no**
 mail integration and **no** Auth admin credential (see §2).
@@ -332,14 +332,14 @@ organization. Three cases:
 1. **Email already has a verified Auth user.** Never overwrite the password and never attach
    an Owner membership on an email match — that is account takeover from a public
    Book-a-Demo field. **Fail closed:** approval enters a reconciliation/hold state; no
-   organization Owner and no credential change. Policy for resolving it (notify, verified
-   claim, or reject) is **D6, requires owner approval**.
+   organization Owner and no credential change. Policy for resolving it is **D6: owner decision recorded 2026-10-22 — fail closed, no
+   attach, no credential overwrite, a verified claim path is not implemented**.
 2. **One person staff at two gyms.** Do not issue a second temp password to an existing
    identity. The second gym's membership is added only after the existing user
    verifies/accepts through an approved path; no credential is overwritten. If a temp
    password is ever issued to an identity that already has other-gym access, it must be
    treated as a **credential reset** with global session invalidation and a new gate
-   generation. **D7, requires owner approval.**
+   generation. **D7: owner decision recorded 2026-10-22 — no automatic attach, verified reuse deferred.**
 3. **Previously deactivated account.** Deactivation does not delete the Auth identity.
    Reactivation must not reset the password and must not clear or re-arm the gate by itself
    (§3.5.7). Any new temp password is a reset and follows the same rotation + invalidation
@@ -389,9 +389,13 @@ mailer, is never on the credential path); **NEEDS HOSTED AUTH** = provider round
 
 ## 7. Decision register
 
-Every row is **OPEN**. No row is approved. "Requires owner approval" is explicit.
+D1–D4, D5a, D5b, D6 and D7 are **owner decisions recorded on 2026-10-22**
+(§7.1). D8 is a **technical resolution** made by the GYM-78 implementation
+(§7.2), not an owner product decision. D9–D14 remain **OPEN** for GYM-79/80
+(§7.3); they are not GYM-78 blockers and nothing here manufactures a product
+blocker from them.
 
-| ID | Decision | Options | Recommendation (unapproved) | Approver |
+| ID | Decision | Options | Original recommendation | Approver |
 |---|---|---|---|---|
 | D1 | Temporary-password expiry | (a) no app expiry; (b) fixed TTL; (c) TTL tied to the application | (b) 72h, matching the existing invitation TTL (`owner-invitations.service.ts:16`) | Product owner + security |
 | D2 | Strict single-use login | (a) require it; (b) optional hardening | (b) **not required** — Q2/Q8 mandate change, not single use; native single-use is unavailable. Do **not** block on this | Product owner (acknowledgement) |
@@ -408,6 +412,51 @@ Every row is **OPEN**. No row is approved. "Requires owner approval" is explicit
 | D12 | Does the gate apply to Platform Admins? | (a) yes, all identities; (b) exempt | (a) | Security reviewer |
 | D13 | Password generation + provider strength policy | length/charset/leaked-list, min length | 16+ random, provider min-length and leaked-list on where the plan allows | Environment owner + security |
 | D14 | DB-level gate backstop | (a) API guard only; (b) guard + policy predicate at `withCustomerRead/Write`/`withIdentity` | (b) as defense in depth, non-recursive policies | Security reviewer + GYM-79 |
+
+### 7.1 Owner decisions recorded (2026-10-22)
+
+The product owner closed the rows below on 2026-10-22. The decision is recorded
+here, in the register that owns it. The implementation of the GYM-78 part is
+the approval path; the GYM-79 part is still to be built.
+
+| Row | Owner decision | Consequence |
+|---|---|---|
+| **D1** | The temporary-credential gate expires after **72 hours**. | The gate carries an expiry, and an expired gate is no longer a gate. |
+| **D2** | There is **no single-use claim**: the initial credential may be used to sign in repeatedly until it is changed or until it expires. | The gate is a "must change" state, not a one-shot token. Native single-use remains unavailable and is not simulated. |
+| **D3** | A resend or reissue is **Admin-only** and **rotates** the credential. There is no self-service resend. | Every reissue invalidates the previous credential and starts a new generation. |
+| **D4** | Recovery before the first change is an **Admin-triggered rotating reissue**. There is no self-service recovery path before the change. | A lost initial credential is an operator action, never a browser action. |
+| **D5a** | The provider's own mailer stays a **separate channel** from the application sender. | Provider messages (confirmation, recovery, invite, email change) never carry the initial credential. |
+| **D5b** | The initial credential is delivered by an **application-owned HTTP transport** (Resend), with a **configurable verified sender** and a **configurable login URL**. | The sender identity and the login URL are configuration, not code. The credential exists only inside the send call. |
+| **D6** | An address that already has a principal is **never attached and never overwritten**: the attempt **fails closed**. The persisted outcome is `failed`, because the provider's answer is known. | No takeover, no credential overwrite, no account-existence oracle in the Admin answer. A verified claim path is still undecided and is not implemented. |
+| **D7** | There is **no automatic attachment of an existing identity** and **no credential overwrite**. The verified reuse of an existing identity is **deferred**. | While the deferral stands, one Auth principal backs at most one provisioned organization. GYM-78 therefore binds the principal once and uniquely. |
+
+### 7.2 Technical resolution recorded by the GYM-78 implementation (2026-10-22)
+
+This is an implementation choice, not an owner product decision.
+
+| Row | Technical resolution | Evidence |
+|---|---|---|
+| **D8** | The API process holds the server-only secret and uses the repository's established transport: a native `fetch` against `/auth/v1/admin/*`. No SDK dependency is added. The adapter reads the secret through `ConfigService`, fails closed with a fixed code, and never logs or forwards it. | `apps/api/src/auth-admin/auth-admin.service.ts` |
+
+The same work recorded the upstream provider behavior the adapter relies on:
+the GoTrue admin create accepts a custom principal id and an `app_metadata`
+correlation in one transaction (`supabase/auth` `internal/api/admin.go`,
+`AdminUserParams.Id`, `adminUserCreate`), and the admin read returns the
+principal by id (`adminUserGet`). The admin password update revokes refresh
+sessions atomically: `models/user.go` `UpdatePassword(tx, nil)` calls
+`Logout(tx, u.ID)`. Two consequences for GYM-79 are recorded so they are not
+re-derived later:
+
+* `invalid_before` alone cannot prevent an old refresh session from minting a
+  later `iat`. The change gate must not be cleared before a **known** password
+  update success.
+* An **unknown** password-update outcome keeps the identity gated and becomes a
+  reconciliation task. It is never treated as a successful change.
+
+### 7.3 Rows that stay open
+
+D9–D14 remain OPEN for GYM-79/80 and are unchanged by the decisions above. They
+are not GYM-78 blockers; no GYM-78 code implements them.
 
 ---
 
@@ -459,10 +508,12 @@ metadata, a log, an audit row or any durable record. The application sender does
 the password into the one transmitted message — that transitive message is the only place a
 password is ever visible outside the provider call, and D5b cannot exist without it. Storing
 it in the template itself would put it in provider configuration and message archives, which
-is what this rule forbids. Provider selection remains open for both, and the magic-link
-substitution remains rejected.
+is what this rule forbids. Provider selection is recorded for both channels (D5a: separate
+Auth mailer; D5b: app-owned Resend HTTP transport), and the magic-link substitution remains
+rejected.
 
-**The register was read as if its recommendations were approvals.** Nothing here was
-approved: every row (D1–D4, D5a, D5b, D6–D14) is still OPEN, the tracker status was corrected back to **In
-Progress** on GYM-73 (the issue's own text already required that until explicit signoff),
-and the downstream request lists only the rows that actually block implementation.
+**At the preparation revision the register was read as if its recommendations were
+approvals.** At that time nothing was approved and the tracker status was corrected back to
+**In Progress**. On 2026-10-22 the product owner recorded D1–D4, D5a, D5b, D6 and D7
+(§7.1); D8 was resolved technically by the GYM-78 implementation (§7.2). D9–D14 remain open
+for GYM-79/80 and are not GYM-78 blockers.

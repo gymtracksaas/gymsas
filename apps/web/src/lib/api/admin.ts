@@ -73,6 +73,58 @@ export interface AdminApplication {
   readonly decidedByAuthUserId: string | null;
 }
 
+/** The persisted states of one provisioning operation. */
+export const ADMIN_PROVISIONING_STATUSES = [
+  "claimed",
+  "auth_pending",
+  "finalized",
+  "failed",
+  "reconciliation_required",
+  "held",
+] as const;
+export type AdminProvisioningStatus = (typeof ADMIN_PROVISIONING_STATUSES)[number];
+
+/**
+ * The persisted stages of one provisioning operation.
+ *
+ * `organization_created` and `owner_created` are recovery-only stages: the
+ * finalize writes the organization and the Owner in one transaction, so the
+ * normal flow never persists them. The vocabulary still accepts them, because
+ * a reconciler-visible state must never be turned into a contract failure.
+ */
+export const ADMIN_PROVISIONING_STAGES = [
+  "claimed",
+  "principal_created",
+  "finalized",
+  "organization_created",
+  "owner_created",
+] as const;
+export type AdminProvisioningStage = (typeof ADMIN_PROVISIONING_STAGES)[number];
+
+export interface AdminProvisioningState {
+  readonly operationId: string;
+  readonly status: AdminProvisioningStatus;
+  readonly stage: AdminProvisioningStage;
+  readonly attempt: number;
+  readonly fence: number;
+  readonly leaseExpiresAt: string | null;
+  readonly organizationId: string;
+  readonly ownerCreated: boolean;
+  readonly siteCount: number;
+  readonly failureCode: string | null;
+  /**
+   * Whether an explicit Admin retry would do anything. The server owns the
+   * lease, attempt and fence rules; the browser only reads the answer.
+   */
+  readonly retryable: boolean;
+  readonly updatedAt: string;
+}
+
+export interface AdminApprovalView {
+  readonly application: AdminApplication;
+  readonly provisioning: AdminProvisioningState | null;
+}
+
 export interface OrganizationReadiness {
   readonly siteCount: number;
   readonly activeOwnerCount: number;
@@ -120,6 +172,62 @@ export class AdminContractError extends AdminApiError {
   constructor(message: string) {
     super(message, 502, "ADMIN_CONTRACT_MISMATCH");
     this.name = "AdminContractError";
+  }
+}
+
+/**
+ * The sanitized reasons an approval command can conflict with.
+ *
+ * The set is closed: the browser classifies on the code, never on prose, and
+ * an unknown code falls back to the generic conflict handling.
+ */
+export const ADMIN_APPROVAL_CONFLICT_CODES = [
+  "APPLICATION_DECISION_STALE",
+  "APPLICATION_ALREADY_DECIDED",
+  "APPROVAL_IN_PROGRESS",
+  "APPROVAL_RECONCILIATION_REQUIRED",
+  "APPROVAL_HELD",
+] as const;
+export type AdminApprovalConflictCode = (typeof ADMIN_APPROVAL_CONFLICT_CODES)[number];
+
+/**
+ * The fixed sentence of every approval conflict.
+ *
+ * The lifecycle conflict sentence is not reused here: for an approval the
+ * readiness requirement is ZERO sites, so telling the Admin to satisfy the
+ * readiness requirements would be a false instruction.
+ */
+const APPROVAL_CONFLICT_MESSAGES: Record<AdminApprovalConflictCode, string> = {
+  APPLICATION_DECISION_STALE:
+    "The stored decision moved on. The application was reloaded; confirm again to approve with the current version.",
+  APPLICATION_ALREADY_DECIDED:
+    "This application was already decided. The stored decision was reloaded.",
+  APPROVAL_IN_PROGRESS: "Approval is already in progress for this application.",
+  APPROVAL_RECONCILIATION_REQUIRED:
+    "This application needs reconciliation. Gymtrack did not confirm the outcome, so no automatic retry is sent and none can be started until the outcome is reconciled.",
+  APPROVAL_HELD: "Provisioning is on hold. An Admin must resume it.",
+};
+
+function isAdminApprovalConflictCode(value: string | undefined): value is AdminApprovalConflictCode {
+  return (
+    typeof value === "string" &&
+    (ADMIN_APPROVAL_CONFLICT_CODES as readonly string[]).includes(value)
+  );
+}
+
+/**
+ * An approval conflict with a typed reason.
+ *
+ * It is a subclass of `AdminApiError`, so the existing status-based branches
+ * keep working, and it carries the reason the Admin has to act on.
+ */
+export class AdminApprovalConflictError extends AdminApiError {
+  readonly reason: AdminApprovalConflictCode;
+
+  constructor(reason: AdminApprovalConflictCode) {
+    super(APPROVAL_CONFLICT_MESSAGES[reason], 409, reason);
+    this.name = "AdminApprovalConflictError";
+    this.reason = reason;
   }
 }
 
@@ -204,6 +312,12 @@ function adminErrorFromTransport(error: GymtrackApiError): AdminApiError {
   }
   if (status === 403) {
     return new AdminApiError("Your Platform Admin access is no longer active.", 403, error.code);
+  }
+  if (status === 409 && isAdminApprovalConflictCode(error.code)) {
+    // The approval conflicts are classified by their sanitized code, before
+    // the generic conflict branch, so an approval never renders the
+    // organization lifecycle sentence.
+    return new AdminApprovalConflictError(error.code);
   }
   if (status === 502) {
     return new AdminContractError("Gymtrack returned an unreadable Admin response.");
@@ -473,6 +587,110 @@ export function normalizeAdminApplication(value: unknown): AdminApplication {
 
 export function normalizeAdminApplications(value: unknown): AdminApplication[] {
   return contractArray(value, "applications").map((item) => normalizeAdminApplication(item));
+}
+
+/**
+ * The fields the provisioning state must never carry.
+ *
+ * The state tells the Admin whether the gym and its protected Owner exist. It
+ * never carries credential material, a technical receipt column, the Auth
+ * principal id, the membership id, the reserved principal id or an applicant
+ * field: those belong in the audit trail, not in the browser.
+ */
+const FORBIDDEN_PROVISIONING_FIELDS = [
+  "password",
+  "temporaryPassword",
+  "credential",
+  "token",
+  "idempotencyKeyHash",
+  "requestFingerprint",
+  "operationFingerprint",
+  "authUserId",
+  "principalId",
+  "reservedPrincipalId",
+  "membershipId",
+  "fullName",
+  "email",
+  "phone",
+  "gymName",
+];
+
+export function normalizeAdminProvisioningState(value: unknown): AdminProvisioningState {
+  const context = "provisioning state";
+  const record = contractObject(value, context);
+  for (const forbidden of FORBIDDEN_PROVISIONING_FIELDS) {
+    if (forbidden in record) {
+      contractFail(`${context} carries a forbidden field.`);
+    }
+  }
+  const status = record["status"];
+  if (!(ADMIN_PROVISIONING_STATUSES as readonly unknown[]).includes(status)) {
+    contractFail(`${context} has an unknown status.`);
+  }
+  const stage = record["stage"];
+  if (!(ADMIN_PROVISIONING_STAGES as readonly unknown[]).includes(stage)) {
+    contractFail(`${context} has an unknown stage.`);
+  }
+  const attempt = record["attempt"];
+  if (typeof attempt !== "number" || !Number.isInteger(attempt) || attempt < 0) {
+    contractFail(`${context} has an invalid attempt.`);
+  }
+  const fence = record["fence"];
+  if (typeof fence !== "number" || !Number.isInteger(fence) || fence < 0) {
+    contractFail(`${context} has an invalid fence.`);
+  }
+  const siteCount = record["siteCount"];
+  if (typeof siteCount !== "number" || !Number.isInteger(siteCount) || siteCount < 0) {
+    contractFail(`${context} has an invalid siteCount.`);
+  }
+  if (typeof record["ownerCreated"] !== "boolean") {
+    contractFail(`${context} has an invalid ownerCreated.`);
+  }
+  if (typeof record["retryable"] !== "boolean") {
+    contractFail(`${context} has an invalid retryable.`);
+  }
+  const leaseExpiresAt = record["leaseExpiresAt"];
+  if (leaseExpiresAt !== null && leaseExpiresAt !== undefined) {
+    contractTimestamp(record, "leaseExpiresAt", context);
+  }
+  return {
+    operationId: contractText(record, "operationId", context),
+    status: status as AdminProvisioningStatus,
+    stage: stage as AdminProvisioningStage,
+    attempt,
+    fence,
+    leaseExpiresAt:
+      leaseExpiresAt === null || leaseExpiresAt === undefined
+        ? null
+        : contractText(record, "leaseExpiresAt", context),
+    organizationId: contractText(record, "organizationId", context),
+    ownerCreated: record["ownerCreated"] as boolean,
+    siteCount,
+    failureCode: contractNullableText(record, "failureCode", context),
+    retryable: record["retryable"] as boolean,
+    updatedAt: contractTimestamp(record, "updatedAt", context),
+  };
+}
+
+/**
+ * The approval answer.
+ *
+ * The `provisioning` object is a sibling of the application, not a new key on
+ * it: the application normalizer picks a fixed key set, so a nested object
+ * would be silently discarded.
+ */
+export function normalizeAdminApprovalView(value: unknown): AdminApprovalView {
+  const context = "approval";
+  const record = contractObject(value, context);
+  const application = normalizeAdminApplication(record["application"]);
+  if (!("provisioning" in record)) {
+    contractFail(`${context} has no provisioning state.`);
+  }
+  const provisioning = record["provisioning"];
+  if (provisioning === null) {
+    return { application, provisioning: null };
+  }
+  return { application, provisioning: normalizeAdminProvisioningState(provisioning) };
 }
 
 
@@ -861,6 +1079,95 @@ export async function rejectAdminApplication(
   );
 }
 
+// ---------------------------------------------------------------------------
+// Approval and provisioning (GYM-78)
+//
+// The approval commands extend the same unversioned application family. The
+// organization, the principal, the role, the status and the site fields are
+// never sent: they are server-owned.
+// ---------------------------------------------------------------------------
+
+export const ADMIN_APPLICATION_APPROVE_SEGMENT = "approve";
+export const ADMIN_APPLICATION_PROVISIONING_SEGMENT = "provisioning";
+export const ADMIN_APPLICATION_RETRY_SEGMENT = "retry";
+
+export function adminApplicationApprovePath(id: string): string {
+  return `${ADMIN_APPLICATIONS_PATH}/${encodeURIComponent(id)}/${ADMIN_APPLICATION_APPROVE_SEGMENT}`;
+}
+
+export function adminApplicationProvisioningPath(id: string): string {
+  return `${ADMIN_APPLICATIONS_PATH}/${encodeURIComponent(id)}/${ADMIN_APPLICATION_PROVISIONING_SEGMENT}`;
+}
+
+export function adminApplicationRetryPath(id: string): string {
+  return `${adminApplicationProvisioningPath(id)}/${ADMIN_APPLICATION_RETRY_SEGMENT}`;
+}
+
+/**
+ * The approve body is exactly one key.
+ *
+ * The expected decision version is the optimistic concurrency token of the
+ * decision. Nothing else is accepted: the server owns the organization, the
+ * principal, the role, the status and the site fields.
+ */
+export function buildApproveApplicationBody(decisionVersion: number): {
+  decisionVersion: number;
+} {
+  if (!Number.isSafeInteger(decisionVersion) || decisionVersion < 0) {
+    throw adminFormError("The decision version is missing.");
+  }
+  return { decisionVersion };
+}
+
+/**
+ * Approve one application and provision its gym.
+ *
+ * The answer carries the recorded application and the recorded provisioning
+ * state. A replayed command is not an error: it returns the recorded
+ * outcome.
+ */
+export async function approveAdminApplication(
+  id: string,
+  decisionVersion: number,
+  deps: AdminRequestDependencies = {},
+): Promise<AdminApprovalView> {
+  return normalizeAdminApprovalView(
+    await requestAdminApi<unknown>(adminApplicationApprovePath(id), {
+      ...deps,
+      method: "POST",
+      body: buildApproveApplicationBody(decisionVersion),
+    }),
+  );
+}
+
+/** Read the provisioning state of one application. */
+export async function getAdminApplicationProvisioning(
+  id: string,
+  deps: AdminRequestDependencies = {},
+): Promise<AdminApprovalView> {
+  return normalizeAdminApprovalView(
+    await requestAdminApi<unknown>(adminApplicationProvisioningPath(id), deps),
+  );
+}
+
+/**
+ * Resume the provisioning operation of one application.
+ *
+ * It is an explicit Admin recovery command, never an automatic resubmit: the
+ * page refresh, a replayed approve command and a timer never call it.
+ */
+export async function retryAdminApplicationProvisioning(
+  id: string,
+  deps: AdminRequestDependencies = {},
+): Promise<AdminApprovalView> {
+  return normalizeAdminApprovalView(
+    await requestAdminApi<unknown>(adminApplicationRetryPath(id), {
+      ...deps,
+      method: "POST",
+    }),
+  );
+}
+
 export interface AdminOrganizationOverview {
   readonly organization: AdminOrganization;
   readonly sites: readonly AdminSite[] | null;
@@ -1156,6 +1463,16 @@ export function adminApiErrorStatus(error: unknown): number {
 }
 
 /**
+ * The typed reason of an approval conflict, or null.
+ *
+ * The classification is on the sanitized code only: the backend message text
+ * is never parsed.
+ */
+export function adminApprovalConflictReason(error: unknown): AdminApprovalConflictCode | null {
+  return error instanceof AdminApprovalConflictError ? error.reason : null;
+}
+
+/**
  * Safe, non-technical message for an Admin.
  *
  * Derived entirely from the preserved HTTP status and sanitized application
@@ -1167,6 +1484,9 @@ export function adminApiErrorStatus(error: unknown): number {
 export function adminApiErrorMessage(error: unknown): string {
   if (error instanceof AdminContractError) {
     return "Gymtrack returned data Admin could not read. Please try again shortly.";
+  }
+  if (error instanceof AdminApprovalConflictError) {
+    return error.message;
   }
   if (error instanceof AdminApiError) {
     if (error.status === 401) return "Your session has expired. Sign in again to continue.";

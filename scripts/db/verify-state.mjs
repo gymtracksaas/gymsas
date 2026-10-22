@@ -529,6 +529,7 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
           JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='private'
           AND NOT (p.proname IN (
             'require_provisioning_owner_organization',
+            'require_immutable_provisioning_anchor',
             'sync_membership_payment_snapshot',
             'validate_period_settlement',
             'apply_payment_reversal',

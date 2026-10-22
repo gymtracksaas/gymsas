@@ -6,12 +6,18 @@ import {
   ADMIN_ORGANIZATIONS_PATH,
   ADMIN_OVERVIEW_MAX_INFLIGHT_REQUESTS,
   AdminApiError,
+  AdminApprovalConflictError,
   AdminContractError,
   activateAdminOrganization,
   adminApiErrorMessage,
+  adminApplicationApprovePath,
+  adminApplicationProvisioningPath,
+  adminApplicationRetryPath,
   adminLifecycleCommands,
   adminOrganizationPath,
   adminSitePath,
+  approveAdminApplication,
+  buildApproveApplicationBody,
   buildCreateOrganizationBody,
   buildCreateSiteBody,
   buildOwnerInvitationBody,
@@ -26,6 +32,7 @@ import {
   describeReadinessRequirement,
   formatAdminLifecycleStatus,
   getAdminApplication,
+  getAdminApplicationProvisioning,
   getAdminOrganizationReadiness,
   listAdminApplications,
   isAdminSessionFailure,
@@ -35,11 +42,14 @@ import {
   loadAdminOrganizationOverviews,
   loadAdminOrganizationWorkspace,
   normalizeAdminApplication,
+  normalizeAdminApprovalView,
   normalizeAdminOrganization,
+  normalizeAdminProvisioningState,
   normalizeCreatedOwnerInvitation,
   normalizeOrganizationReadiness,
   normalizeOwnerInvitations,
   rejectAdminApplication,
+  retryAdminApplicationProvisioning,
   revokeOwnerInvitation,
   suspendAdminOrganization,
   updateAdminOrganization,
@@ -1300,4 +1310,304 @@ test("a missing application is a 404 and never an empty application", async () =
     assert.ok(error instanceof AdminApiError);
     assert.equal(error.status, 404);
   });
+});
+
+// ===========================================================================
+// Approval and provisioning (GYM-78)
+// ===========================================================================
+
+const PROVISIONING = {
+  operationId: "op-1",
+  status: "finalized",
+  stage: "finalized",
+  attempt: 1,
+  fence: 1,
+  leaseExpiresAt: null,
+  organizationId: "org-9",
+  ownerCreated: true,
+  siteCount: 0,
+  failureCode: null,
+  retryable: false,
+  updatedAt: "2026-10-20T09:00:01.000Z",
+};
+
+const APPROVAL_CODES = [
+  "APPLICATION_DECISION_STALE",
+  "APPLICATION_ALREADY_DECIDED",
+  "APPROVAL_IN_PROGRESS",
+  "APPROVAL_RECONCILIATION_REQUIRED",
+  "APPROVAL_HELD",
+];
+
+test("the approve body is exactly the expected decision version", () => {
+  assert.deepEqual(buildApproveApplicationBody(0), { decisionVersion: 0 });
+  assert.deepEqual(buildApproveApplicationBody(3), { decisionVersion: 3 });
+  for (const invalid of [-1, 1.5, Number.NaN, "0", null, undefined]) {
+    assert.throws(() => buildApproveApplicationBody(invalid), AdminApiError);
+  }
+});
+
+test("the approval paths derive from the application family and encode the id", () => {
+  assert.equal(
+    adminApplicationApprovePath("app-1"),
+    `${ADMIN_APPLICATIONS_PATH}/app-1/approve`,
+  );
+  assert.equal(
+    adminApplicationProvisioningPath("app-1"),
+    `${ADMIN_APPLICATIONS_PATH}/app-1/provisioning`,
+  );
+  assert.equal(
+    adminApplicationRetryPath("app-1"),
+    `${ADMIN_APPLICATIONS_PATH}/app-1/provisioning/retry`,
+  );
+  assert.ok(adminApplicationApprovePath("a/b").includes("a%2Fb"));
+});
+
+test("an approval sends the decision version and nothing else", async () => {
+  await withEnv(API_ENV, async () => {
+    const { fetcher, calls } = recorder({
+      [`https://api.example.test${ADMIN_APPLICATIONS_PATH}/app-1/approve`]: json({
+        application: { ...APPLICATION, status: "approved", decisionVersion: 1 },
+        provisioning: PROVISIONING,
+      }),
+    });
+    const view = await approveAdminApplication("app-1", 0, {
+      fetcher,
+      resolveAuth: async () => authenticated,
+    });
+    assert.equal(view.provisioning?.status, "finalized");
+    assert.equal(calls[0].init.method, "POST");
+    assert.deepEqual(JSON.parse(calls[0].init.body), { decisionVersion: 0 });
+  });
+});
+
+test("a provisioning read never calls the provider and reports the recorded state", async () => {
+  await withEnv(API_ENV, async () => {
+    const { fetcher, calls } = recorder({
+      [`https://api.example.test${ADMIN_APPLICATIONS_PATH}/app-1/provisioning`]: json({
+        application: { ...APPLICATION, status: "approved", decisionVersion: 1 },
+        provisioning: PROVISIONING,
+      }),
+    });
+    const view = await getAdminApplicationProvisioning("app-1", {
+      fetcher,
+      resolveAuth: async () => authenticated,
+    });
+    assert.equal(view.provisioning?.ownerCreated, true);
+    assert.equal(view.provisioning?.siteCount, 0);
+    assert.equal(calls[0].init.method, "GET");
+  });
+});
+
+test("an application without an operation has no provisioning state at all", async () => {
+  await withEnv(API_ENV, async () => {
+    const { fetcher } = recorder({
+      [`https://api.example.test${ADMIN_APPLICATIONS_PATH}/app-1/provisioning`]: json({
+        application: APPLICATION,
+        provisioning: null,
+      }),
+    });
+    const view = await getAdminApplicationProvisioning("app-1", {
+      fetcher,
+      resolveAuth: async () => authenticated,
+    });
+    assert.equal(view.provisioning, null);
+  });
+});
+
+test("the retry is one explicit call to the retry route", async () => {
+  await withEnv(API_ENV, async () => {
+    const { fetcher, calls } = recorder({
+      [`https://api.example.test${ADMIN_APPLICATIONS_PATH}/app-1/provisioning/retry`]: json({
+        application: { ...APPLICATION, status: "approved", decisionVersion: 1 },
+        provisioning: PROVISIONING,
+      }),
+    });
+    await retryAdminApplicationProvisioning("app-1", {
+      fetcher,
+      resolveAuth: async () => authenticated,
+    });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].init.method, "POST");
+  });
+});
+
+test("a replayed approval never retries the provisioning", async () => {
+  await withEnv(API_ENV, async () => {
+    const { fetcher, calls } = recorder({
+      [`https://api.example.test${ADMIN_APPLICATIONS_PATH}/app-1/approve`]: json({
+        application: { ...APPLICATION, status: "approved", decisionVersion: 1 },
+        provisioning: PROVISIONING,
+      }),
+    });
+    await approveAdminApplication("app-1", 0, {
+      fetcher,
+      resolveAuth: async () => authenticated,
+    });
+    assert.equal(calls.length, 1);
+    assert.ok(!calls[0].url.includes("retry"));
+  });
+});
+
+test("an approval conflict is classified by its code and never by prose", async () => {
+  await withEnv(API_ENV, async () => {
+    for (const code of APPROVAL_CODES) {
+      const { fetcher } = recorder({
+        [`https://api.example.test${ADMIN_APPLICATIONS_PATH}/app-1/provisioning/retry`]: json(
+          { statusCode: 409, code, message: "the same sentence for every reason" },
+          409,
+        ),
+      });
+      const error = await retryAdminApplicationProvisioning("app-1", {
+        fetcher,
+        resolveAuth: async () => authenticated,
+      }).then(
+        () => null,
+        (caught) => caught,
+      );
+      assert.ok(error instanceof AdminApprovalConflictError);
+      assert.equal(error.reason, code);
+      assert.equal(error.status, 409);
+      // The backend prose never reaches the message.
+      assert.ok(!error.message.includes("the same sentence"));
+    }
+  });
+});
+
+test("a conflict without an approval code keeps the lifecycle behaviour", async () => {
+  await withEnv(API_ENV, async () => {
+    const { fetcher } = recorder({
+      [`https://api.example.test${ADMIN_APPLICATIONS_PATH}/app-1/provisioning/retry`]: json(
+        { statusCode: 409, message: "conflicts with the organization's current setup" },
+        409,
+      ),
+    });
+    const error = await retryAdminApplicationProvisioning("app-1", {
+      fetcher,
+      resolveAuth: async () => authenticated,
+    }).then(
+      () => null,
+      (caught) => caught,
+    );
+    assert.ok(error instanceof AdminApiError);
+    assert.ok(!(error instanceof AdminApprovalConflictError));
+    assert.equal(
+      adminApiErrorMessage(error),
+      "That change conflicts with the organization's current setup. Review the readiness requirements and try again.",
+    );
+  });
+});
+
+test("the approval keeps 400, 401, 403, 404 and 503 apart", async () => {
+  await withEnv(API_ENV, async () => {
+    const cases = [
+      [400, "Invalid request body"],
+      [401, "unauthenticated"],
+      [403, "Platform Admin access required"],
+      [404, "Application not found"],
+      [503, "Auth administration is unavailable"],
+    ];
+    for (const [status, message] of cases) {
+      const { fetcher } = recorder({
+        [`https://api.example.test${ADMIN_APPLICATIONS_PATH}/app-1/approve`]: json(
+          { statusCode: status, message },
+          status,
+        ),
+      });
+      const error = await approveAdminApplication("app-1", 0, {
+        fetcher,
+        resolveAuth: async () => authenticated,
+      }).then(
+        () => null,
+        (caught) => caught,
+      );
+      assert.ok(error instanceof AdminApiError);
+      assert.equal(error.status, status);
+      if (status === 401) assert.equal(isAdminSessionFailure(error), true);
+      if (status === 403) assert.equal(isAdminSessionFailure(error), false);
+    }
+  });
+});
+
+test("the provisioning state never carries a credential, a receipt or a principal id", () => {
+  for (const forbidden of [
+    "password",
+    "temporaryPassword",
+    "credential",
+    "token",
+    "idempotencyKeyHash",
+    "requestFingerprint",
+    "operationFingerprint",
+    "authUserId",
+    "principalId",
+    "reservedPrincipalId",
+    "membershipId",
+    "fullName",
+    "email",
+    "phone",
+    "gymName",
+  ]) {
+    assert.throws(
+      () => normalizeAdminProvisioningState({ ...PROVISIONING, [forbidden]: "x" }),
+      AdminContractError,
+    );
+  }
+});
+
+test("the provisioning state accepts the whole persisted vocabulary", () => {
+  for (const status of [
+    "claimed",
+    "auth_pending",
+    "finalized",
+    "failed",
+    "reconciliation_required",
+    "held",
+  ]) {
+    for (const stage of [
+      "claimed",
+      "principal_created",
+      "finalized",
+      "organization_created",
+      "owner_created",
+    ]) {
+      const state = normalizeAdminProvisioningState({ ...PROVISIONING, status, stage });
+      assert.equal(state.status, status);
+      assert.equal(state.stage, stage);
+    }
+  }
+  assert.throws(
+    () => normalizeAdminProvisioningState({ ...PROVISIONING, status: "unknown" }),
+    AdminContractError,
+  );
+  assert.throws(
+    () => normalizeAdminProvisioningState({ ...PROVISIONING, stage: "unknown" }),
+    AdminContractError,
+  );
+  assert.throws(
+    () => normalizeAdminProvisioningState({ ...PROVISIONING, attempt: -1 }),
+    AdminContractError,
+  );
+  assert.throws(
+    () => normalizeAdminProvisioningState({ ...PROVISIONING, siteCount: 1.5 }),
+    AdminContractError,
+  );
+  assert.throws(
+    () => normalizeAdminProvisioningState({ ...PROVISIONING, retryable: "yes" }),
+    AdminContractError,
+  );
+  assert.throws(
+    () => normalizeAdminProvisioningState({ ...PROVISIONING, updatedAt: "not a date" }),
+    AdminContractError,
+  );
+});
+
+test("a malformed approval body is a contract failure", () => {
+  assert.throws(
+    () => normalizeAdminApprovalView({ application: APPLICATION }),
+    AdminContractError,
+  );
+  assert.throws(
+    () => normalizeAdminApprovalView({ application: APPLICATION, provisioning: "none" }),
+    AdminContractError,
+  );
 });

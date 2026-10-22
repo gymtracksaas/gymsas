@@ -20,5 +20,6 @@
   "20261019180000_admin_application_review_isolation.sql": "b8eee1c584a25dd18a11fb612db311d0789042e05fb2548f8e53e6ad1734cf38",
   "20261019200000_membership_permissions.sql": "5cbadb98abf55fa76991541b43be5b2162bed49860ceb0685cc2d0cc12c9ac1a",
   "20261019210000_staff_role_management.sql": "f6358c783186dcabc7f440e5c634b398d671f4538a82942630c2afa2ac82f0a7",
-  "20261019220000_financial_permissions.sql": "936a8b5708b51f41d01b08d4fcaf76248d30376723e3fa8dec7bf28d79aa01fc"
+  "20261019220000_financial_permissions.sql": "936a8b5708b51f41d01b08d4fcaf76248d30376723e3fa8dec7bf28d79aa01fc",
+  "20261019230000_provisioning_operations.sql": "4c664a025205aa15a0639aaf3b3270c8bd91dff46085fffd86a909fb1efcebe2"
 }
