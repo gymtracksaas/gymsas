@@ -15,10 +15,15 @@ assert.ok(privileges);
 for (const action of ['select', 'insert', 'update', 'delete']) assert.equal(privileges[action], false);
 const command = generated.adminCatalog.functions.find(row => row.name === 'owner_first_site');
 assert.ok(command);
+assert.equal(command.arguments, 'p_generation integer, p_issued_at bigint, p_name text, p_timezone text');
+assert.equal(command.returns, 'jsonb');
+assert.equal(command.language, 'plpgsql');
+const migration = readFileSync(new URL('../../supabase/migrations/20261020010000_owner_first_site.sql', import.meta.url), 'utf8');
+assert.equal(command.source, migration.match(/AS \$\$([\s\S]*?)\$\$;/)[1]);
 assert.equal(command.security_definer, true);
 assert.equal(command.runtime_execute, true);
 assert.equal(command.runtime_owned, false);
-assert.ok(command.configuration.includes('search_path=pg_catalog'));
+assert.deepEqual(command.configuration, ['search_path=pg_catalog']);
 // No broad business grants or policy changes are needed for this narrow command.
 assert.deepEqual(generated.policies, previous.policies);
 assert.deepEqual(generated.runtime.grants, previous.runtime.grants);

@@ -331,16 +331,55 @@ describe('restricted-runtime Owner first-site command', () => {
     await harness.admin`UPDATE app.staff_memberships SET revoked_at=now() WHERE id=${revoked.membership}`;
     expect(await command(revoked.actor, 'Atlas')).toEqual({ state: 'denied' });
   });
-  it('requires exactly one live Owner and a completed credential gate', async () => {
+  it('enforces a single active Owner and requires the current Owner and completed credential gate', async () => {
     const f = await seed(),
       second = randomUUID();
     await harness.admin`INSERT INTO auth.users(id) VALUES (${second})`;
-    await harness.admin`INSERT INTO app.staff_memberships(organization_id,auth_user_id,role) VALUES (${f.org},${second},'owner')`;
-    expect(await command(f.actor, 'Atlas')).toEqual({
-      state: 'blocked',
-      reason: 'owner_count',
+    await expect(
+      harness.admin`INSERT INTO app.staff_memberships(organization_id,auth_user_id,role) VALUES (${f.org},${second},'owner')`,
+    ).rejects.toMatchObject({
+      code: '23505',
+      constraint_name: 'staff_memberships_single_active_owner_uidx',
     });
+    const owners =
+      await harness.admin`SELECT count(*)::int AS count FROM app.staff_memberships
+      WHERE organization_id=${f.org} AND role='owner' AND revoked_at IS NULL`;
+    expect(owners[0].count).toBe(1);
+    expect(await command(second, 'Atlas')).toEqual({ state: 'denied' });
     expect(await counts(f.org)).toEqual({
+      status: 'provisioning',
+      sites: 0,
+      receipts: 0,
+      audits: 0,
+    });
+    expect(await command(f.actor)).toEqual({
+      state: 'ready',
+      timezone: 'Africa/Casablanca',
+    });
+    expect((await command(f.actor, 'Atlas')).state).toBe('completed');
+    expect(await counts(f.org)).toEqual({
+      status: 'active',
+      sites: 1,
+      receipts: 1,
+      audits: 2,
+    });
+    const zero = await seed();
+    await harness.admin`UPDATE app.staff_memberships SET revoked_at=now() WHERE id=${zero.membership}`;
+    const remaining =
+      await harness.admin`SELECT count(*)::int AS count FROM app.staff_memberships
+      WHERE organization_id=${zero.org} AND role='owner' AND revoked_at IS NULL`;
+    expect(remaining[0].count).toBe(0);
+    expect(await command(zero.actor, 'Atlas')).toEqual({ state: 'denied' });
+    expect(await counts(zero.org)).toEqual({
+      status: 'provisioning',
+      sites: 0,
+      receipts: 0,
+      audits: 0,
+    });
+    // One active Owner is insufficient when the provenance Owner was revoked.
+    await harness.admin`INSERT INTO app.staff_memberships(organization_id,auth_user_id,role) VALUES (${zero.org},${second},'owner')`;
+    expect(await command(zero.actor, 'Atlas')).toEqual({ state: 'denied' });
+    expect(await counts(zero.org)).toEqual({
       status: 'provisioning',
       sites: 0,
       receipts: 0,

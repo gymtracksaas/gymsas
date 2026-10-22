@@ -547,6 +547,12 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND pg_get_function_identity_arguments(p.oid) = 'p_auth_user_id uuid, p_organization_id uuid'
             AND p.prorettype = 'text'::regtype AND p.prosecdef
             AND COALESCE(p.proconfig, ARRAY[]::text[]) @> ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261020010000')}
+            AND p.proname = 'owner_first_site'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_generation integer, p_issued_at bigint, p_name text, p_timezone text'
+            AND p.pronargs = 4 AND p.pronargdefaults = 2
+            AND p.prorettype = 'jsonb'::regtype AND p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
           AND NOT (p.proname IN (
             'require_credential_gate_transition',
             'require_credential_intent_transition'

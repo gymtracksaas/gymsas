@@ -108,34 +108,9 @@ const selectedColumns = {
       'credentials_issued_at', 'sent_at', 'created_at', 'updated_at',
     ],
   },
-  // GYM-80 adds EXECUTE only; existing column SELECT grants stay exact.
-  '20261020010000': {
-    'private.demo_requests': [
-      'id', 'full_name', 'email', 'phone', 'gym_name', 'status', 'decision_version',
-      'submitted_at', 'decided_at', 'decided_by_auth_user_id', 'updated_at',
-      'idempotency_key_hash', 'request_fingerprint',
-    ],
-    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
-    'private.provisioning_operations': [
-      'id', 'application_id', 'claimed_decision_version', 'organization_id',
-      'reserved_principal_id', 'auth_user_id', 'membership_id', 'status', 'stage',
-      'attempt', 'fence', 'lease_expires_at', 'held_at', 'failure_code',
-      'credential_intent_status', 'credential_intent_generation',
-      'credential_intent_at', 'created_at', 'updated_at',
-    ],
-    'private.credential_gates': [
-      'auth_user_id', 'generation', 'state', 'organization_id', 'operation_id',
-      'issued_at', 'expires_at', 'invalid_before', 'completed_at', 'revoked_at',
-      'mutation_id', 'mutation_kind', 'mutation_status', 'mutation_generation',
-      'created_at', 'updated_at',
-    ],
-    'private.credential_delivery_intents': [
-      'id', 'auth_user_id', 'generation', 'organization_id', 'operation_id',
-      'status', 'attempt', 'fence', 'lease_expires_at', 'failure_code',
-      'credentials_issued_at', 'sent_at', 'created_at', 'updated_at',
-    ],
-  },
 };
+// Explicitly reviewed unchanged grants; unknown versions still have no pin.
+selectedColumns['20261020010000'] = selectedColumns['20261020000000'];
 
 // The reviewed column-scoped SELECT grants of the financial boundary, written
 // out here INDEPENDENTLY of the implementation's pin map.
@@ -375,6 +350,18 @@ test('rejects a financial-boundary proof that is missing an expected SELECT colu
     assert.throws(() => verifyRuntimeProof(state, financialVersion),
       `missing SELECT column ${column} on private.${name}`);
   }
+});
+
+test('preserves every explicit column-grant boundary including first-site onboarding', () => {
+  for (const version of Object.keys(selectedColumns)) {
+    assert.equal(verifyRuntimeProof(proof(version), version), true, version);
+  }
+  const state = proof('20261020010000');
+  const receipt = state.tables.find(row => row.schema === 'private' && row.name === 'owner_first_sites');
+  assert.deepEqual(receipt.selectColumns, []);
+  assert.equal(receipt.select, false);
+  receipt.selectColumns = ['organization_id'];
+  assert.throws(() => verifyRuntimeProof(state, '20261020010000'));
 });
 
 test('does not silently inherit a pin for an unknown future version', () => {
