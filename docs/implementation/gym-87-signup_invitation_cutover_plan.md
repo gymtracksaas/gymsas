@@ -285,7 +285,7 @@ are routes and one (A20) is absent.
 
 | Retired path | Gate | Why it cannot be retired first |
 |---|---|---|
-| W17 `GET /signup` | GYM-78/79/80 delivered **and** the replacement account journey exists (GYM-73 D5/D6/D13 decided) | GYM-78/79/80 are not delivered. Removing the only account-creation path today would strand a real invitee who has a link but no account, while the Admin Approve button is still disabled (`apps/web/src/app/admin/applications/[applicationId]/page.tsx:102-109`) — the acquisition funnel would end in a queue with no command |
+| W17 `GET /signup` | GYM-78/79/80 delivered **and** the replacement account journey exists (GYM-73 D5b/D6/D13 decided) | GYM-78/79/80 are not delivered. Removing the only account-creation path today would strand a real invitee who has a link but no account, while the Admin Approve button is still disabled (`apps/web/src/app/admin/applications/[applicationId]/page.tsx:102-109`) — the acquisition funnel would end in a queue with no command |
 | W15 the invite-side "Create account" link | **D9 decided** **and** the chosen option's account journey identified | W15 is **OPEN**, not RETIRE. Under D9 option A (grandfather) a legacy invitee still needs to create the account that lets them accept, so the link must survive until the decided journey replaces it. This is why the cutover splits it into its own phase (§10 Phase 4b) |
 | A4/A5 `POST /v1/staff-invitations/{resolve,accept}` | Under D9 **B/C**: D9 decided, the chosen legacy handling implemented, a GYM-78 approved-request Owner-INSERT path exists, **and** the `invitation_recipient_owner_insert` policy is replaced or revoked in the same forward migration. Under D9 **D**: the same closure runs **after** the 72 h TTL has drained and no pending legacy row remains (§13 P13). Under D9 **A** the route is **not** retired — it stays mounted for the grandfathered rows | A5 is the only API path that can create an Owner (§4.2). Closing the route while the policy stays leaves a direct-SQL Owner mint open; closing the policy first would strand outstanding legacy invitees. The policy replacement is therefore in **Phase 7**, not Phase 2a (§10), and it runs under **B/C, or under D once the TTL has drained** — never under A |
 | A2 legacy issuance / A11 Admin site creation | **D9 decided** and the decided option implemented | Both are the unapproved-acquisition surface (§7.3). Under D9 option A the Admin site path is what makes a grandfathered tenant operational (§6.2 option A), so A11 must be closed before option A is safe |
@@ -725,7 +725,8 @@ links, add placeholder APIs, or guess their final response/state contracts.
 | **Redirect URI used by the app** | **App** | `signupEmailRedirectTo(origin)` → `<origin>/auth/callback` (`apps/web/src/lib/auth/auth-flow.ts:46-50`) | — |
 | **JWT issuer / audience / JWKS** | **App** (derived from `SUPABASE_URL`) | `apps/api/src/auth/supabase-jwt.service.ts:7-9` | — |
 | **Auth admin / secret key** (needed by GYM-78/79) | **App** (new server-only variable) + **config repository** for delivery | Does not exist yet: no secret key in `apps/api/.env.example:1-11`; specified by `docs/security/gym-73-temporary-password-onboarding.md:76-97` | The GYM-73 implementation plus the config-repo delivery of the secret. **NOT VERIFIED** |
-| **Mail provider / SMTP / sender / templates** | **Provider** + environment owner (GYM-73 **D5**, OPEN) | No mail integration exists in `apps/`; `docs/security/gym-73-temporary-password-onboarding.md:47` | The D5 decision plus a provider configuration read. **NOT VERIFIED** |
+| **Auth mailer** (Supabase's own messages) | **Provider** + environment owner (GYM-73 **D5a**, OPEN) | `supabase/config.toml:5-8` is the local-only surface; no project SMTP values in this repository; `docs/security/gym-73-temporary-password-onboarding.md` §1 | A D5a decision plus a provider configuration read. **NOT VERIFIED** |
+| **Application sender** (the temporary-password message) | **App** (new server-only transport credential) + **config repository** (GYM-73 **D5b**, OPEN) | Does not exist: no mail transport, credential or template in `apps/`; `docs/security/gym-73-temporary-password-onboarding.md` §1.1 | A D5b decision, the credential delivery and GYM-79's implementation. **NOT VERIFIED** |
 | **Runtime DB credential** | **Config repository** (`trackgym101/-gymsas-config`, target `main`) | `apps/api/.env.example:1-3`; `docs/environments.md:3` | A dated config-repo read for the target. **NOT VERIFIED** |
 | **Data API exposed schemas** (hosted) | **Provider** (hosted project setting) | `supabase/config.toml:5-8` — local only, and it says hosted configuration "must be independently checked during coordinated activation" | A dated hosted read. **NOT VERIFIED** |
 | **Migrations / grants / RLS** | **App repo** (versioned SQL) | `supabase/migrations/manifest.json:2-23`; `docs/database-migrations.md:5` | A hosted apply receipt for the target — **not performed** |
@@ -1197,3 +1198,18 @@ GYM-93 restates five financial policies and one settlement INSERT policy on
   revoked or invalidated, no replacement onboarding was implemented, and no SQL or
   migration was authored.
 - A merged plan does not mean the cutover shipped. GYM-87 stays open.
+
+### 17.5 Repair record (2026-10-22)
+
+The provider-settings inventory was repaired against `develop` `ce02a0f`, following the
+GYM-73 register's split of the mail decision:
+
+- The single "mail provider / SMTP / sender / templates" row became two rows: the **Auth
+  mailer** (GYM-73 **D5a**, the project's SMTP for Supabase Auth's own messages, never able
+  to carry a password) and the **application sender** (GYM-73 **D5b**, the only channel that
+  can deliver a temporary password, and the one that needs its own server-only credential).
+- The `/signup` retirement gate now names **D5b**, because the replacement account journey
+  depends on the credential message, not on the Auth mailer.
+
+Neither row became verified, no provider was contacted, no setting changed, and D5a/D5b
+remain OPEN.

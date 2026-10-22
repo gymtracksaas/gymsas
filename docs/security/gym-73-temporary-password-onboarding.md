@@ -44,7 +44,7 @@ One claim per row. "Installed SDK" means the bytes actually resolved in this che
 | Admin sign-out **by user id** (no user JWT) | **Not available in the installed SDK.** | `GoTrueAdminApi` public surface enumerated from `dist/module/GoTrueAdminApi.d.ts` lines 61/129/249/330/356/430/575/608. No `signOut(userId)`. |
 | Recovery-link email | **Native, but it is a link/OTP, never a password.** `resetPasswordForEmail`; `admin.generateLink({type:'recovery'})`. | Source: `dist/module/GoTrueClient.d.ts:2143`; `dist/module/lib/types.d.ts:808,833,859`. |
 | Email templates | **Native but insufficient for Q2/Q8.** Template variables are `ConfirmationURL`, `Token`, `TokenHash`, `SiteURL`, `RedirectTo`, `Data`, `Email`, `NewEmail`, … — no plaintext password variable. | `https://supabase.com/docs/guides/auth/auth-email-templates` (fetched; not executed). Template/`mailer_*` keys via the Management API are the same set. |
-| SMTP / provider delivery | **Native plumbing, no application integration.** | Repo: `grep -rni "smtp\|mailgun\|resend\|sendgrid\|postmark" apps/` → no application match. `supabase/config.toml` ships the local-only template/config surface. |
+| SMTP / provider delivery | **Two separate channels, not one.** (a) **Auth mailer** — native plumbing: Supabase Auth renders and sends its own templates (confirmation, recovery, invite, email change) through the project's SMTP configuration. (b) **Application sender** — **does not exist**: nothing in this repository sends mail, so there is no transport, credential or template for an application-generated message. | Repo: `grep -rni "smtp\|mailgun\|resend\|sendgrid\|postmark" apps/` → no application match. `supabase/config.toml` ships the local-only template/config surface for the **Auth** mailer only. |
 | `inviteUserByEmail` | **Native, sends an invite *link*, not a password.** | Source: `src/GoTrueAdminApi.ts:230`. |
 
 ### 1.1 The load-bearing gap (CRITICAL capability finding)
@@ -58,6 +58,20 @@ Therefore, under the confirmed Q2/Q8 design:
    through `createUser`/`updateUserById`.
 2. A **new, application-owned mail integration** must send the plaintext password to the
    submitted address. It cannot be Supabase's Auth mailer.
+
+Those are two delivery channels, and configuring one does not configure the other:
+
+| Channel | Who renders and sends | Who configures it | What it can carry | Exists today |
+|---|---|---|---|---|
+| **Auth mailer** | Supabase Auth, from its own templates | the hosted project's SMTP settings (plus the redirect allow-list) | links, OTP tokens and template `Data` — **never a plaintext password** | provider-side plumbing; no project values in this repository |
+| **Application sender** | our API, from our own template | a server-only provider credential and sender identity, delivered by the config repository | the temporary password, and only inside that message | **nothing** — no transport, no credential, no template |
+
+A **shared SMTP provider account** can serve both channels: one provider relationship, two
+independently configured senders (the Auth project's SMTP settings and the API's own
+transport credential). Sharing the account does not make the channels interchangeable, and
+configuring the Auth mailer alone still leaves the application sender unimplemented.
+Choosing each channel's provider is **D5a** and **D5b**, and both stay OPEN; this section only fixes what each channel
+is responsible for.
 
 This is the central custom component of this contract. The current repository has **no**
 mail integration and **no** Auth admin credential (see §2).
@@ -96,6 +110,13 @@ mirroring `CurrentAuthAccountService.authUnavailable`,
 `apps/api/src/owner-invitations/current-auth-account.service.ts:74-80`) when absent. It
 never exposes the value on a property readable by a controller.
 
+**A second, distinct secret.** The application sender of D5b needs its own credential — a
+provider API key or SMTP password — with a different blast radius from the Auth secret key.
+It is a **separate** server-only variable (`MAIL_TRANSPORT_API_KEY` or the provider's
+equivalent), delivered by the same config repository, read through the same fail-closed
+credential service, and never reused as the Auth key or vice versa. The Auth mailer's own
+SMTP credential (D5a) is configured on the hosted project and never enters this repository.
+
 **Why it never reaches the browser, logs, audit or issue.**
 
 - **Browser:** the web app only ever holds `NEXT_PUBLIC_SUPABASE_URL` /
@@ -119,6 +140,10 @@ boundary that verifies identity and owns the membership transactions. (D8)
 
 ### 2.1 Error and redaction contract
 
+- The temporary password exists only in the provider call and in the one application-sender
+  message of D5b. It is never placed in Auth templates, user or app metadata (the Auth
+  mailer cannot render one anyway), logs, audit payloads, Linear, this contract, or any
+  durable record; the operation row keeps only an opaque delivery-intent status.
 - One generic public error for credential operations; no provider error code, no email
   existence signal, no password echo.
 - Never return a generated password in an HTTP response, log line, audit row, trace or
@@ -322,7 +347,8 @@ organization. Three cases:
 
 Each case names the command, the fixture and the expected observable outcome. **AUTOMATABLE
 TODAY** = runnable in this environment; **NEEDS PG17** = blocked locally (§6.1);
-**NEEDS MAIL DECISION** = depends on D5; **NEEDS HOSTED AUTH** = provider round-trip.
+**NEEDS MAIL DECISION** = depends on **D5b**, the application sender (D5a, the Auth
+mailer, is never on the credential path); **NEEDS HOSTED AUTH** = provider round-trip.
 
 ### 6.1 Environment limits observed in this worktree (do not report as PASS)
 
@@ -367,7 +393,8 @@ Every row is **OPEN**. No row is approved. "Requires owner approval" is explicit
 | D2 | Strict single-use login | (a) require it; (b) optional hardening | (b) **not required** — Q2/Q8 mandate change, not single use; native single-use is unavailable. Do **not** block on this | Product owner (acknowledgement) |
 | D3 | Resend / reissue policy | (a) Admin-triggered only; (b) self-service "resend"; (c) none | (a) now, with rotation on every reissue; (b) later | Product owner + security |
 | D4 | Lost-password recovery before first change | (a) reissue temp password; (b) Supabase recovery link | Before first change the temp password **is** the credential, so (a); reuse the Supabase recovery link only **after** first change | Product owner |
-| D5 | Mail provider, sender domain and delivery contract | (a) Supabase custom SMTP; (b) app-owned transactional API | (a) so provider security notifications and templates stay coherent; final choice on deliverability evidence | Product owner + environment owner |
+| **D5a** | **Auth mailer** configuration: provider, sender domain, templates and redirect allow-list for the provider's own messages (confirmation, recovery, invite, email change) | (a) Supabase's default mailer; (b) the project's custom SMTP | (b) once a real domain exists, so provider security notices and recovery mail come from a domain the team controls. This channel can never carry a temporary password | Product owner + environment owner |
+| **D5b** | **Application sender** for the temporary-password message: transport, provider, sender identity, template and delivery-failure contract | (a) an application-owned transactional API; (b) our own SMTP submission using the same provider account as D5a | (a) — a minimal HTTP call with a per-provider API key is the smaller integration and gives per-message delivery evidence; (b) is acceptable and shares one vendor relationship, but adds an SMTP client, connection management and a second credential shape | Product owner + environment owner + security (the message carries a credential) |
 | D6 | Existing-email collision / takeover policy | (a) fail-closed hold; (b) verified claim; (c) auto-link | (a), then an approved (b) path | Product owner + security |
 | D7 | Shared identity across organizations | (a) reuse existing identity, no credential change; (b) issue reset | (a) | Product owner + security |
 | D8 | Trusted-server boundary | (a) API process holds the secret; (b) Edge Function | (a) | Architecture/security reviewer |
@@ -394,3 +421,36 @@ Every row is **OPEN**. No row is approved. "Requires owner approval" is explicit
 - **Evidence level:** SOURCE VERIFIED for every provider/repository claim; LOCAL TESTED for
   the commands in §6.1, T1–T5, T9–T11, T15 as far as they are runnable here. Real provider
   behavior, mail delivery and all RLS acceptance remain unverified in this environment.
+
+---
+
+## 9. Repair record (2026-10-22)
+
+Two defects in this contract were corrected against `develop` `ce02a0f`. **No decision was
+approved and no row was closed by either repair.**
+
+**D5 conflated two delivery channels.** It offered "(a) Supabase custom SMTP; (b) app-owned
+transactional API" and recommended (a) "so provider security notifications and templates
+stay coherent", as if configuring Supabase's SMTP implemented the temporary-password
+delivery this contract requires. It does not: §1.1 already proves Supabase Auth cannot
+render or send a plaintext password, because its templates carry links, tokens and
+`Data` only, and `createUser` sends nothing. D5 is therefore split:
+
+- **D5a — Auth mailer:** the project's SMTP, sender and templates for Supabase Auth's own
+  messages. Open, product owner + environment owner. This channel is never on the
+  credential path.
+- **D5b — application sender:** the transport, provider, sender identity and delivery-failure
+  contract for the one message that carries a temporary password. Open, product owner +
+  environment owner + security.
+
+A single provider account may serve both, but they are two configurations with two
+different credentials: the Auth mailer's SMTP credential lives on the hosted project, and
+the application sender's credential is a separate server-only variable delivered by the
+config repository. Neither may place a password in templates, metadata, logs, audit rows or
+any durable record. Provider selection remains open for both, and the magic-link
+substitution remains rejected.
+
+**The register was read as if its recommendations were approvals.** Nothing here was
+approved: every D1–D14 row is still OPEN, the tracker status was corrected back to **In
+Progress** on GYM-73 (the issue's own text already required that until explicit signoff),
+and the downstream request lists only the rows that actually block implementation.
