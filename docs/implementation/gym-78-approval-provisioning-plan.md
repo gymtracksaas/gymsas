@@ -1368,7 +1368,7 @@ SQL migration slot.**
 | `apps/api/src/authorization/permission-catalog.ts:23-40` | `PERMISSION_CATALOG_VERSION`, the permission keys | **No new key.** Platform Admin capability is `private.platform_admins`, not a customer permission. A GYM-78 change must not add an approval permission key. **GYM-92's and GYM-93's bindings are merged** in `apps/api/src/authorization/implemented-actions.ts` (`members.*`, `memberships.*`, `plans.read`, `periods.read`, `periods.generate`, `payments.read`); that registry answers "is this key bound to a route", so GYM-78 must add nothing to it |
 | `apps/api/src/customer-domain/scope/customer-scope.ts:62-131`, `:174-202` | `resolveScope`, `assertCustomerPermission` | The "no business bypass" seam. **GYM-92** owns the `memberships.*` bindings; GYM-78 must not widen them. If GYM-78 must *prove* the denial, that proof belongs in `apps/api/test/customer-scope.integration.test.ts` — coordinate the fixture rather than fork the test |
 | `apps/api/src/admin-provisioning/organization-write-lock.ts:7-14` | `acquireOrganizationMutex` | The shared serialization seam; GYM-72 §C.3 requires the mutex before any eligibility read or mutation |
-| `supabase/migrations/<new>` | `private.provisioning_operations` | Created by the **migration owner**; `gymtrack_runtime` must not own it (`docs/agents/database-security.md:7`). It is not shared with GYM-82/GYM-92/GYM-93, but the **migration slot** is: only one applied-but-unmerged candidate may exist at a time (`docs/database-migrations.md:25`, `:51`). At this baseline `develop` carries three candidates that are **registered but not applied** — `20261019200000_membership_permissions.sql` (GYM-92), `20261019210000_staff_role_management.sql` (GYM-82) and `20261019220000_financial_permissions.sql` (GYM-93) — so the slot must be established against the real DEV history before GYM-78 claims it (§12.1) |
+| `supabase/migrations/<new>` | `private.provisioning_operations` | Created by the **migration owner**; `gymtrack_runtime` must not own it (`docs/agents/database-security.md:7`). It is not shared with GYM-82/GYM-92/GYM-93, but the **migration slot** is: only one applied-but-unmerged candidate may exist at a time (`docs/database-migrations.md:25`, `:51`). `develop` carried three registered candidates — `20261019200000_membership_permissions.sql` (GYM-92), `20261019210000_staff_role_management.sql` (GYM-82) and `20261019220000_financial_permissions.sql` (GYM-93). **They were applied to shared DEV on 2026-10-22** (`docs/database-migrations.md:58-70`), so no applied-but-unmerged candidate is outstanding at this revision and the slot is free for GYM-78 to claim when its implementation applies its own migration. The slot must still be established against the actual DEV history at that time (§12.1) |
 
 ---
 
@@ -1440,25 +1440,25 @@ The earlier staged GYM-77 review cutover — the expand step
 `20261019170000_demo_request_receipts.sql` and the correcting step
 `20261019180000_admin_application_review_isolation.sql`
 (`docs/database-migrations.md:71-74`) — **has already been applied to shared DEV**, and
-the runbook now records DEV as through `20261019180000` with both receipts preserved
-(`docs/database-migrations.md:115-162`). It is therefore no longer the holder of the
-slot, and **no applied-but-unmerged candidate exists at this baseline**: every version DEV
-has applied — the history through `20261019180000` — is also merged in `develop`, and the
-only merged versions DEV does not yet have are the three at the tail: GYM-92's
-`20261019200000`, GYM-82's `20261019210000` and GYM-93's `20261019220000`. Those are
-merged-but-unapplied, which is the mirror image of a slot candidate, not one: the slot
-rule covers a migration applied to DEV whose SQL/checksums are **not** yet merged, which
-its owner must clear by merging it (`docs/database-migrations.md:51`).
+the runbook now records the full DEV history, which ends at
+`20261019220000` (`docs/database-migrations.md:58-70`). The staged cutover is therefore no
+longer the holder of the slot, and **no applied-but-unmerged candidate exists at this
+revision**: GYM-92's `20261019200000`, GYM-82's `20261019210000` and GYM-93's
+`20261019220000` were applied to DEV on 2026-10-22 and are already merged, so every
+version DEV has applied is merged and every registered version is applied. A
+merged-but-unapplied version would be the mirror image of a slot candidate, not one: the
+slot rule covers a migration applied to DEV whose SQL/checksums are **not** yet merged,
+which its owner must clear by merging it (`docs/database-migrations.md:51`).
 
 Two separate requirements follow, and they are not the slot:
 
 1. **Version ordering.** GYM-78's new migration must be registered after
-   `20261019220000`, the highest registered version at this baseline. It must not reuse a
+   `20261019220000`, the highest registered version at this revision. It must not reuse a
    version, and it must not rewrite a registered migration.
-2. **Application order.** DEV's history is behind `develop`'s registered history. GYM-78
-   must establish the actual DEV history before applying anything of its own
-   (`docs/database-migrations.md:25`, `:114-121`, `:159-162`), and the registered versions
-   are applied in order. When GYM-78 applies its own migration ahead of its merge, that
+2. **Application order.** GYM-78 must re-establish the actual DEV history before applying
+   anything of its own (`docs/database-migrations.md:25`, `:114-121`, `:159-162`) rather
+   than assume it still ends where this document last observed it, and the registered
+   versions are applied in order. When GYM-78 applies its own migration ahead of its merge, that
    migration becomes the single applied-but-unmerged candidate and GYM-78 owns clearing
    it. GYM-78 must not change another ticket's SQL, grants or staging to make its own
    preparation pass. GYM-78's implementation ticket must claim the slot explicitly; **this preparation
