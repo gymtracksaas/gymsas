@@ -54,7 +54,19 @@ A merge into `develop` records an already-applied migration; it does not apply i
 
 ## Staged cutover apply (GYM-77)
 
-Current DEV status (2026-10-21): the owner applied through `20261019180000`
+Current DEV status (2026-10-22): DEV history now ends at
+`20261019220000_financial_permissions.sql`. On 2026-10-21 the owner applied
+through `20261019180000`; on 2026-10-22 the three permission migrations
+(`20261019200000_membership_permissions`, `20261019210000_staff_role_management`,
+`20261019220000_financial_permissions`) were applied as one reviewed prefix with
+the staged boundary command, one transaction per migration, followed by a
+successful boundary catalog/security verification
+(`scripts/db/verify-state.mjs after 20261019220000`) and a restricted-runtime
+check at that boundary (`scripts/db/verify-api-runtime.mjs
+--catalog-version=20261019220000`). Preserve every receipt; do not rerun any
+applied version. The three permission migrations are merged in `develop`, so no
+applied-but-unmerged candidate is outstanding as of this line.
+Historical status (2026-10-21): the owner applied through `20261019180000`
 and supplied successful final-boundary catalog/security verification. Preserve
 both stage receipts; do not rerun either stage. The owner accepted older-preview
 compatibility risk for unused DEV; this is not proof of writer retirement or
