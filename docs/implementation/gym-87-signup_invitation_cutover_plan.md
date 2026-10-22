@@ -1123,7 +1123,7 @@ names the question, the owner, and what it unblocks.
 - [Root engineering guidance](../../AGENTS.md) — boundaries, branch conventions, commands
 - [Product and domain context](../../CONTEXT.md) — "Supabase Auth user", "Organization", "Member", "Staff membership"; the Book a Demo scope (`CONTEXT.md:42-44`) and the legacy `/signup` scope statement (`CONTEXT.md:44-46`) that §7.1a finds unfaithful to the code
 - [Sprint 2 organization onboarding lifecycle](../architecture/sprint2-organization-onboarding-lifecycle.md) — the D1–D11 decision register and the transition model GYM-87 implements
-- [GYM-73 temporary-password onboarding contract](../security/gym-73-temporary-password-onboarding.md) — the D1–D14 decision register and the trusted Auth boundary
+- [GYM-73 temporary-password onboarding contract](../security/gym-73-temporary-password-onboarding.md) — the D1–D14 decision register (with the mail decision split into D5a/D5b) and the trusted Auth boundary
 - [Database and authorization boundary](../agents/database-security.md) — the GUC trust root
 - [SQL migration workflow](../database-migrations.md) — forward-only migrations, ownership, apply receipts
 - [GYM-78 approval provisioning decision packet](gym-78-approval-provisioning-plan.md) — the merged upstream planning reference for the approval → exactly-one-organization/protected-Owner flow that replaces `/signup` as the acquisition path. Its B1–B8 decisions are **OPEN**; it is a plan, not an approved contract

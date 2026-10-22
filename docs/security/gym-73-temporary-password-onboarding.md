@@ -451,6 +451,6 @@ any durable record. Provider selection remains open for both, and the magic-link
 substitution remains rejected.
 
 **The register was read as if its recommendations were approvals.** Nothing here was
-approved: every D1–D14 row is still OPEN, the tracker status was corrected back to **In
+approved: every row (D1–D4, D5a, D5b, D6–D14) is still OPEN, the tracker status was corrected back to **In
 Progress** on GYM-73 (the issue's own text already required that until explicit signoff),
 and the downstream request lists only the rows that actually block implementation.

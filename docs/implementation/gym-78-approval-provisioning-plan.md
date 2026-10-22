@@ -2090,7 +2090,7 @@ build, database or hosted result is claimed.**
 | Document | Relationship |
 |---|---|
 | [GYM-72 — Sprint 2 organization onboarding lifecycle](../architecture/sprint2-organization-onboarding-lifecycle.md) | The design gate. D1–D11, the T1–T13 transition table and the E failure matrix. **Its register still shows D4/D5 OPEN, although both were answered on 2026-10-19** (see `../demo-requests.md:18-24`) |
-| [GYM-73 — Temporary-password onboarding security contract](../security/gym-73-temporary-password-onboarding.md) | The security gate. D1–D14, the capability matrix, the trusted-server boundary and the gate design. **Its register is entirely OPEN** |
+| [GYM-73 — Temporary-password onboarding security contract](../security/gym-73-temporary-password-onboarding.md) | The security gate. D1–D14 (the mail decision split into D5a, the Auth mailer, and D5b, the application sender), the capability matrix, the trusted-server boundary and the gate design. **Its register is entirely OPEN** |
 | [GYM-76 — Public Book a Demo requests](../demo-requests.md) | The approved D4/D5 answers and the public intake contract that produced `private.demo_requests` |
 | [GYM-77 — Platform Admin reviews and rejects applications](https://linear.app/egawilldoit/issue/GYM-77) | The implemented `/admin/applications` boundary this plan extends |
 | [Database security](../agents/database-security.md) | RLS, grants and the restricted-runtime rules |
