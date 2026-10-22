@@ -116,16 +116,14 @@ beforeAll(async () => {
     await admin`INSERT INTO auth.users VALUES (${user})`;
   }
   await admin`INSERT INTO app.organizations (id,name,slug) VALUES
-    (${atlas},'Atlas','atlas-test'),(${rif},'Rif','rif-test'),
-    (${mutationOrganization},'Credential mutation','credential-mutation-test')`;
+    (${atlas},'Atlas','atlas-test'),(${rif},'Rif','rif-test')`;
   await admin`INSERT INTO app.sites(id,organization_id,name) VALUES
     (${id(20)},${atlas},'Atlas One'),(${id(21)},${atlas},'Atlas Two'),(${id(22)},${rif},'Rif One')`;
   await admin`INSERT INTO app.staff_memberships(id,organization_id,auth_user_id,role,revoked_at) VALUES
     (${id(30)},${atlas},${owner},'owner',NULL), (${id(31)},${atlas},${manager},'manager',NULL),
     (${id(32)},${atlas},${emptyManager},'manager',NULL), (${id(33)},${atlas},${multi},'manager',NULL),
     (${id(34)},${rif},${multi},'manager',NULL), (${id(35)},${rif},${rifOwner},'owner',NULL),
-    (${id(36)},${atlas},${revoked},'manager',now()),
-    (${id(37)},${mutationOrganization},${mutationOwner},'owner',NULL)`;
+    (${id(36)},${atlas},${revoked},'manager',now())`;
   await admin`INSERT INTO app.site_assignments(id,organization_id,staff_membership_id,site_id) VALUES
     (${id(40)},${atlas},${id(31)},${id(20)}), (${id(41)},${atlas},${id(33)},${id(21)}),
     (${id(42)},${rif},${id(34)},${id(22)}), (${id(43)},${atlas},${id(36)},${id(20)})`;
@@ -211,6 +209,13 @@ beforeAll(async () => {
   );
   const statuses = await admin`SELECT status FROM app.organizations ORDER BY id`;
   expect(statuses.map((row) => row['status'])).toEqual(['active', 'active']);
+  // Keep the credential mutation fixture outside the two-row migration
+  // backfill baseline checked above and by the before/after preservation probe.
+  await admin`INSERT INTO app.organizations (id,name,slug) VALUES
+    (${mutationOrganization},'Credential mutation','credential-mutation-test')`;
+  await admin`INSERT INTO app.staff_memberships
+    (id,organization_id,auth_user_id,role,revoked_at)
+    VALUES (${id(37)},${mutationOrganization},${mutationOwner},'owner',NULL)`;
   const [created] = await admin`INSERT INTO app.organizations (name, slug)
     VALUES ('Status default', 'status-default-test') RETURNING status`;
   expect(created?.['status']).toBe('provisioning');

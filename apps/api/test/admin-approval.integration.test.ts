@@ -19,6 +19,7 @@ import {
 import type {
   AuthAdminCreateOutcome,
   AuthAdminLookupOutcome,
+  AuthAdminPasswordOutcome,
   AuthAdminService,
 } from '../src/auth-admin/auth-admin.service.js';
 import {
@@ -59,7 +60,7 @@ function nextAddress(): string {
  * It records the correlation the provider would store, so a recovery can only
  * adopt a principal that carries the operation that reserved it.
  */
-class FakeAuthAdmin {
+class FakeAuthAdmin implements Pick<AuthAdminService, 'setInitialCredential'> {
   readonly created: string[] = [];
   readonly lookups: string[] = [];
   readonly correlation = new Map<string, string>();
@@ -105,12 +106,24 @@ class FakeAuthAdmin {
   }
 
   /** GYM-79: the provider sets the initial password; the test only records it. */
-  readonly passwordUpdates: Array<{ principalId: string; password: string }> = [];
+  readonly passwordUpdates: Array<{
+    principalId: string;
+    password: string;
+    generation: number;
+    operationId: string;
+    mutationId: string;
+  }> = [];
   passwordOutcome: 'updated' | 'rejected' | 'unknown' = 'updated';
 
-  async setPassword(principalId: string, password: string) {
-    this.passwordUpdates.push({ principalId, password });
-    return { kind: this.passwordOutcome } as const;
+  async setInitialCredential(
+    principalId: string,
+    password: string,
+    generation: number,
+    operationId: string,
+    mutationId: string,
+  ): Promise<AuthAdminPasswordOutcome> {
+    this.passwordUpdates.push({ principalId, password, generation, operationId, mutationId });
+    return { kind: this.passwordOutcome };
   }
 
   readonly signOuts: string[] = [];
@@ -302,6 +315,12 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
       WHERE auth_user_id = ${operation.auth_user_id} AND generation = 1`;
     expect(intent.status).toBe('sent');
     expect(provider.passwordUpdates).toHaveLength(1);
+    expect(provider.passwordUpdates[0]).toMatchObject({
+      principalId: operation.auth_user_id,
+      generation: 1,
+      operationId: operation.id,
+      mutationId: expect.any(String),
+    });
     expect(mail.sent).toHaveLength(1);
     expect(mail.sent[0]?.to).toBe(INPUT.email);
 
