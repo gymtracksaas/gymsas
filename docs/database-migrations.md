@@ -52,6 +52,36 @@ Keep one applied-but-unmerged migration candidate at a time. The owner claims th
 
 A merge into `develop` records an already-applied migration; it does not apply it again. CI validates disposable PostgreSQL and repository history only. Provider deployment and hosted acceptance are verified by the owner separately; agents report local acceptance only.
 
+## Onboarding schema and API compatibility (GYM-78/79)
+
+GYM-78's `20261019230000_provisioning_operations.sql` and GYM-79's
+`20261020000000_credential_onboarding.sql` are merged. The last recorded DEV
+application below ends at `20261019220000`; it is historical evidence, not a
+fresh audit or a claim that no newer repository migrations are pending.
+
+The GYM-79 API reads `private.credential_gates` on every non-exempt authenticated
+request, including requests from legacy users. An absent row permits the legacy
+path; an absent table does not. The new API against the recorded old schema
+returns `503 CREDENTIAL_STATUS_UNAVAILABLE`. `/start` also depends on the new
+credential endpoint. Do not interpret a successful build, deployment status or
+the older readiness response as proof that these revisions are compatible.
+
+`/health/database` now probes the mapped credential-gate read columns without
+returning rows, verifies runtime SELECT access, and checks effective RLS, FORCE
+RLS and non-ownership alongside the existing checks. `/health` remains liveness.
+This minimum schema check does not replace boundary catalog/runtime verification
+or real Auth/mail and journey acceptance. Never allow access on a failed gate
+query or bypass the credential gate to compensate for an unapplied migration.
+
+Before separately authorized DEV delivery, audit actual history/catalog and
+review current application compatibility. Apply only genuinely pending reviewed
+versions in order: `20261019230000` then `20261020000000`, using the guarded
+procedure above. Preserve receipts and verify the exact applied catalog/runtime
+boundary before local readiness and authenticated acceptance. Coordinate the
+application switch with schema delivery; agents do not inspect or manage provider
+deployments. This runbook update does not authorize SQL, Auth/mail or provider
+changes and does not assert that shared DEV was queried.
+
 ## Staged cutover apply (GYM-77)
 
 ### Current DEV status

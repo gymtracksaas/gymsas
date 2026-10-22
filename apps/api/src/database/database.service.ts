@@ -56,6 +56,7 @@ export type DatabaseReadiness = {
   runtimeRoleIsSuperuser: boolean;
   runtimeRoleOwnsBusinessTables: boolean;
   businessTablesRlsActive: boolean;
+  credentialGateSchemaReady: boolean;
 };
 
 @Injectable()
@@ -134,6 +135,12 @@ export class DatabaseService implements OnModuleDestroy {
            ('organizations', 'sites', 'staff_memberships', 'site_assignments',
             'customers', 'membership_plans', 'memberships')
            AND c.relkind IN ('r', 'p')) AS business_rls,
+        (SELECT c.relrowsecurity AND c.relforcerowsecurity
+           AND row_security_active(c.oid)
+           AND NOT pg_has_role(current_user, c.relowner, 'MEMBER')
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = 'private' AND c.relname = 'credential_gates'
+           AND c.relkind IN ('r', 'p')) AS credential_gate_rls,
         EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
           WHERE n.nspname = 'app' AND c.relname IN
             ('organizations', 'sites', 'staff_memberships', 'site_assignments',
@@ -145,6 +152,13 @@ export class DatabaseService implements OnModuleDestroy {
     if (!role) {
       throw new Error('Database readiness query returned no role');
     }
+    // Every protected request reads this table. A zero-row projection checks
+    // the mapped columns and runtime SELECT privileges without reading identities.
+    // Missing schema or privileges must stay unready, never unlock the gate.
+    await this.db
+      .select()
+      .from(schema.credentialGates)
+      .where(sql`false`);
     return {
       connection: 'available',
       runtimeRoleMatchesSessionUser: role.current_user === role.session_user,
@@ -156,6 +170,7 @@ export class DatabaseService implements OnModuleDestroy {
       runtimeRoleOwnsBusinessTables: role.owns_business_tables !== false,
       organizationsRlsActive: role.organizations_rls === true,
       businessTablesRlsActive: role.business_rls === true,
+      credentialGateSchemaReady: role.credential_gate_rls === true,
     };
   }
 

@@ -43,6 +43,7 @@ describe('AppController (e2e)', () => {
           runtimeRoleIsSuperuser: false,
           runtimeRoleOwnsBusinessTables: false,
           businessTablesRlsActive: true,
+          credentialGateSchemaReady: true,
         }),
       })
       .overrideProvider(CredentialGateService)
@@ -92,7 +93,7 @@ describe('AppController (e2e)', () => {
     await request(app.getHttpServer()).get('/v1/me/context').expect(401);
   });
 
-  it('/health/database reports only connection, role, and RLS checks', () => {
+  it('/health/database reports connection, role, RLS, and credential schema checks', () => {
     return request(app.getHttpServer())
       .get('/health/database')
       .expect(200)
@@ -107,6 +108,7 @@ describe('AppController (e2e)', () => {
           runtimeRoleIsSuperuser: false,
           runtimeRoleOwnsBusinessTables: false,
           businessTablesRlsActive: true,
+          credentialGateSchemaReady: true,
         },
       });
   });
@@ -119,6 +121,7 @@ describe('AppController (e2e)', () => {
     { runtimeRoleOwnsBusinessTables: true },
     { organizationsRlsActive: false },
     { businessTablesRlsActive: false },
+    { credentialGateSchemaReady: false },
   ])('/health/database rejects unsafe readiness checks: %j', async (unsafe) => {
     const database = app.get(DatabaseService);
     vi.spyOn(database, 'checkReadiness').mockResolvedValue({
@@ -130,6 +133,7 @@ describe('AppController (e2e)', () => {
       runtimeRoleIsSuperuser: false,
       runtimeRoleOwnsBusinessTables: false,
       businessTablesRlsActive: true,
+      credentialGateSchemaReady: true,
       ...unsafe,
     });
 
