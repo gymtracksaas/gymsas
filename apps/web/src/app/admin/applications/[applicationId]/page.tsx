@@ -2,18 +2,26 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { loadApplicationDetail } from "./_components/application-detail-load.ts";
+import { ApproveApplicationForm } from "./_components/approve-form";
 import { RejectApplicationForm } from "./_components/reject-form";
+import { RetryProvisioningForm } from "./_components/retry-provisioning-form";
 import { canRejectApplication, describeApplicationStatus } from "../_components/application-queue.ts";
+import { describeAdminProvisioningState } from "../_components/provisioning-state.ts";
 
 export const metadata: Metadata = { title: "Application" };
 export const dynamic = "force-dynamic";
 
 /**
- * One Book a Demo application (GYM-77).
+ * One Book a Demo application (GYM-77, GYM-78).
  *
  * The four states stay apart: a genuinely missing application renders the
  * not-found page, a denied request renders the denial, and a service failure
  * renders an unavailable state. None of them is presented as "not found".
+ *
+ * The approval control exists only for a pending application, and the
+ * provisioning state is rendered from the persisted operation: the page never
+ * claims that the gym is active, that the Owner can sign in or that a
+ * credential was sent.
  */
 export default async function ApplicationDetailPage({
   params,
@@ -55,6 +63,10 @@ export default async function ApplicationDetailPage({
 
   const application = load.application;
   const decidable = canRejectApplication(application.status);
+  const provisioning = describeAdminProvisioningState(load.provisioning);
+  const retryable =
+    (provisioning.kind === "stalled" || provisioning.kind === "failed") &&
+    provisioning.retryable;
 
   return (
     <section>
@@ -98,25 +110,30 @@ export default async function ApplicationDetailPage({
         </div>
       </dl>
 
+      {provisioning.kind !== "not_started" ? (
+        <p className="mt-6 rounded-lg border border-slate-700 bg-slate-900/60 px-4 py-3 text-sm text-slate-200">
+          {provisioning.message}
+        </p>
+      ) : null}
+
       <div className="mt-6 flex flex-wrap items-start gap-3">
-        <button
-          type="button"
-          disabled
-          title="Approval and Owner provisioning are delivered by GYM-78."
-          className="rounded-lg bg-slate-700 px-4 py-2 text-slate-400"
-        >
-          Approve (unavailable)
-        </button>
         {decidable ? (
-          <RejectApplicationForm
-            applicationId={application.id}
-            decisionVersion={application.decisionVersion}
-          />
+          <>
+            <ApproveApplicationForm
+              applicationId={application.id}
+              decisionVersion={application.decisionVersion}
+            />
+            <RejectApplicationForm
+              applicationId={application.id}
+              decisionVersion={application.decisionVersion}
+            />
+          </>
         ) : (
           <p className="text-sm text-slate-400">
             This application is already decided. Its decision state and audit trail are final.
           </p>
         )}
+        {retryable ? <RetryProvisioningForm applicationId={application.id} /> : null}
       </div>
     </section>
   );

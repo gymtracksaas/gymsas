@@ -27,8 +27,10 @@ inventory; the fallback/ownership checklist; and the regression matrix.
 
 **What this document is not.** It does not disable `/signup` or any
 invitation, change app behavior, invalidate tokens, author a migration, or
-decide a product or security policy. Where a decision is missing it is
-recorded as **OPEN** with its owner, not guessed.
+decide a product or security policy. GYM-72 **D9 is decided (owner,
+2026-10-22): option A, grandfather**; this document records that choice and
+does not reopen it. Other missing decisions are recorded as **OPEN** with
+their owner, not guessed.
 
 ---
 
@@ -59,9 +61,10 @@ enforcement is what a cutover must change — not the button that starts it.
 ## 2. Acquisition and access map
 
 Dispositions in this section are **proposals for the coordinator**, not
-decisions. `OPEN` marks a path whose final shape needs a product or security
-decision (GYM-72 D9/D11, GYM-73, GYM-78). Every `RETIRE` is **gated** — see
-§4.2.
+decisions. GYM-72 D9 (grandfather) and D11 (route convention) are now recorded,
+and the GYM-73/GYM-78 decisions are in their registers. `OPEN` here therefore
+means the **cutover work is not implemented**, not that the decision is
+missing. Every `RETIRE` is **gated** — see §4.2.
 
 **What "complete" means here, and what it does not.** This section maps
 **every path that participates in acquisition, identity, invitation,
@@ -276,7 +279,7 @@ are routes and one (A20) is absent.
   reachable **without** an approved application — this is the unapproved
   acquisition the design record requires GYM-87 to prevent
   (`docs/architecture/sprint2-organization-onboarding-lifecycle.md:291`).
-  Disposition is OPEN pending D9.
+  Disposition is OPEN pending the cutover; D9 selected grandfather (A).
 - **Verified recipient Owner acceptance** (W20, W21, A4, A5): the only path
   that confers the entitlement. It is server-enforced, transactional and
   RLS-gated. It is the thing a cutover must narrow **server-side**.
@@ -285,10 +288,10 @@ are routes and one (A20) is absent.
 
 | Retired path | Gate | Why it cannot be retired first |
 |---|---|---|
-| W17 `GET /signup` | GYM-78/79/80 delivered **and** the replacement account journey exists (GYM-73 D5b/D6/D13 decided) | GYM-78/79/80 are not delivered. Removing the only account-creation path today would strand a real invitee who has a link but no account, while the Admin Approve button is still disabled (`apps/web/src/app/admin/applications/[applicationId]/page.tsx:102-109`) — the acquisition funnel would end in a queue with no command |
-| W15 the invite-side "Create account" link | **D9 decided** **and** the chosen option's account journey identified | W15 is **OPEN**, not RETIRE. Under D9 option A (grandfather) a legacy invitee still needs to create the account that lets them accept, so the link must survive until the decided journey replaces it. This is why the cutover splits it into its own phase (§10 Phase 4b) |
-| A4/A5 `POST /v1/staff-invitations/{resolve,accept}` | Under D9 **B/C**: D9 decided, the chosen legacy handling implemented, a GYM-78 approved-request Owner-INSERT path exists, **and** the `invitation_recipient_owner_insert` policy is replaced or revoked in the same forward migration. Under D9 **D**: the same closure runs **after** the 72 h TTL has drained and no pending legacy row remains (§13 P13). Under D9 **A** the route is **not** retired — it stays mounted for the grandfathered rows | A5 is the only API path that can create an Owner (§4.2). Closing the route while the policy stays leaves a direct-SQL Owner mint open; closing the policy first would strand outstanding legacy invitees. The policy replacement is therefore in **Phase 7**, not Phase 2a (§10), and it runs under **B/C, or under D once the TTL has drained** — never under A |
-| A2 legacy issuance / A11 Admin site creation | **D9 decided** and the decided option implemented | Both are the unapproved-acquisition surface (§7.3). Under D9 option A the Admin site path is what makes a grandfathered tenant operational (§6.2 option A), so A11 must be closed before option A is safe |
+| W17 `GET /signup` | GYM-78/79/80 delivered **and** the replacement account journey exists (GYM-73 D5b/D6/D13 decided) | GYM-78/79/80 are not delivered. Removing the only account-creation path today would strand a real invitee who has a link but no account, while the approval/provisioning journey is not deployed — the acquisition funnel would end in a queue with no command |
+| W15 the invite-side "Create account" link | **D9 decided (selected option A, grandfather)** **and** the replacement account journey implemented | W15 is **OPEN**, not RETIRE. A grandfathered legacy invitee still needs to create the account that lets them accept, so the link must survive until the replacement journey replaces it. This is why the cutover splits it into its own phase (§10 Phase 4b) |
+| A4/A5 `POST /v1/staff-invitations/{resolve,accept}` | **Selected D9 option A (grandfather):** the route is **not** retired while a valid legacy invitation can still be accepted. Any later closure is gated on the 72 h TTL having drained and no pending legacy row remaining, with the policy and grant moved in the same forward migration (§13 P13). The B/C/D branches below are retained only as rejected alternatives | A5 is the only API path that can create an Owner (§4.2). Under A the route stays mounted for grandfathered rows; the residual direct-SQL Owner mint is an accepted risk of A, not an open decision. |
+| A2 legacy issuance / A11 Admin site creation | **D9 decided (A)** and the cutover implementation | Both are the unapproved-acquisition surface (§7.3). Under A the Admin site path is what makes a grandfathered tenant operational (§6.2 option A), so A11 must be closed as part of the cutover before A is safe. |
 
 ---
 
@@ -400,15 +403,25 @@ or configuration write in this ticket; no provider call.
 
 ---
 
-## 6. Outstanding-invitation decision packet (GYM-72 **D9** — OPEN)
+## 6. Outstanding-invitation decision packet (GYM-72 **D9** — DECIDED 2026-10-22)
 
-> **D9 is OPEN** in the repository's own register:
+> **D9 is DECIDED** in the repository's own register:
 > "Inventory; choose approved grandfathering/reissue/revoke; prevent new
 > acquisition bypass; no data deletion — Product owner plus
 > security/environment reviewers; GYM-87/88"
-> (`docs/architecture/sprint2-organization-onboarding-lifecycle.md:416`).
-> **No option is chosen here.** Each is a proposal with its seams, its risk to
-> existing Owners and Managers, and its safety preconditions.
+> (`docs/architecture/sprint2-organization-onboarding-lifecycle.md` §H.1).
+>
+> **The product owner chose option A, Grandfather, on 2026-10-22**: the
+> outstanding legacy invitations keep their valid acceptance until they expire,
+> and **no invitation is really revoked**. Revoke-with-notice (option C) was
+> rejected. The other options stay in this packet as the rejected alternatives
+> and as the analysis the choice rests on; they are not re-opened here.
+>
+> The consequences the option A row already states stay attached to the
+> decision: the legacy acceptance path may still create an Owner for an
+> organization with no approved application, and the direct-SQL Owner mint
+> exposure stays open for grandfathered rows. Both are recorded risks of the
+> chosen option, not open questions.
 
 ### 6.1 The four token states are distinguishable today
 
@@ -427,10 +440,10 @@ policy refuse it (`supabase/migrations/20261002182000_accept_owner_invitation.sq
 
 | Option | Mechanism | Seams touched | Risk to existing Owners/Managers | What must be true to be safe |
 |---|---|---|---|---|
-| **A. Grandfather** | Outstanding pending invitations stay valid and may still be accepted after the cutover | **Not "no change".** Phase 3 adds the provenance precondition for the **new** approved-request path only (the legacy path keeps accepting), and Phase 5 narrows A2 to linked, approved applications and closes A11 — which is **additive forward SQL** on `admin_sites_insert` (`supabase/migrations/20261002114404_reconcile_admin_metadata_schema.sql:234-238`). Phase 7 does **not** run, so the legacy invitation policies and `GRANT INSERT` stay (§10 branch table) | **High** — a legacy invitation still creates an Owner for an organization with **no approved application** (the unapproved acquisition of `docs/architecture/sprint2-organization-onboarding-lifecycle.md:291`). Existing Owners/Managers are unaffected; the same email could become Owner in two orgs (GYM-73 D7) | The product accepts that legacy invitees can still become Owners without a dashboard approval; GYM-73 D7 is resolved; the 72 h TTL bounds exposure. **A grandfathered tenant is only non-operational while it has zero sites** — `POST /v1/admin/organizations/:id/sites` (A11) adds a site to a `provisioning` organization with **no** provenance or status condition, and `activate` then needs only `siteCount ≥ 1` **and** `activeOwnerCount === 1` (`apps/api/src/admin-lifecycle/admin-lifecycle.service.ts:74-77`), both of which a legacy invitation can satisfy. Under option A, **A11 must be closed first, or this risk statement must say explicitly that a grandfathered legacy tenant can reach `active`**. The residual **direct-SQL Owner mint** (§5.2 M1–M3) also remains open for grandfathered rows, because the legacy policies and `GRANT INSERT` are not revoked — that exposure is an **explicit risk acceptance of this option** and must be recorded with it |
-| **B. Reissue through the approval flow** | The invitee is re-provisioned by GYM-78 (Auth + Owner + credential) instead of consuming the legacy token; the legacy token is revoked | The GYM-78 provisioning path; the **existing** revoke route (`apps/api/src/owner-invitations/owner-invitations.controller.ts:40`); an additive application↔organization↔invitation linkage | **Medium** — if the invitee already has an Auth account, the re-issue is a GYM-73 D6 collision and holds, and it cannot be resolved by matching the email: the approval records the principal it created, and an existing identity is only re-used through the D7 decision, never inferred from an email address. A mid-onboarding Owner/Manager could be stranded if re-issue fails | GYM-73 D6/D7 approved; the GYM-78 orchestrator and the credential gate exist; the re-issue is idempotent and never creates a second Owner; a durable attempt/reconciliation record exists |
-| **C. Revoke with notice** | All outstanding legacy invitations are revoked, with a communication to the invitee | The existing per-invitation revoke route + audit (`apps/api/src/owner-invitations/owner-invitations.service.ts:235-245`); a **bulk** path is needed (Admin actor + one audit event, or a migration-owned UPDATE — a hosted write, **not** authorized here) | **Medium-high** — an invitee who already created their Auth account loses the only path to an Owner and becomes a "confirmed email, no tenant" identity (§7.1) and a later D6 collision risk | The invitee can be re-onboarded through option B or a self-serve re-request; the notice channel exists; revocation is **not** deletion (row and audit remain); the bulk operation is attributable to a named actor and audited |
-| **D. Let expire** | Do nothing; the 72 h TTL closes the window | **Not "no change".** Phase 3 adds the provenance precondition for the **new** approved-request path only; the legacy path keeps accepting until the TTL drains. Phase 5 retires A2 and closes A11 — **additive forward SQL** on `admin_sites_insert` (`supabase/migrations/20261002114404_reconcile_admin_metadata_schema.sql:234-238`). Phase 7 does **not** run while a legacy row can still be accepted; it runs **after** the TTL has drained (§10 branch table) | **Low** operationally, but the window stays open for up to 72 h after the cutover, during which an outstanding legacy invitation can still be accepted and create an Owner. Expired-but-unrevoked rows do **not** block a later API issuance — `issueOrReplace` revokes them first (`apps/api/src/owner-invitations/owner-invitations.service.ts:157-168`) — but they linger as historical rows and still occupy the expiry-agnostic index predicate for a direct runtime insert (`supabase/migrations/20261002181000_owner_invitation_runtime_access.sql:58-60`). The **direct-SQL Owner mint** stays open for the residual window, and a legacy tenant is only non-operational while it has **zero sites** (§7.3) | The cutover can tolerate a ≤72 h window in which an unapproved Owner can be created; the residual index interaction is understood rather than open. Option D is a **deferred** closure: Phase 7 runs only **after** the TTL has drained and no pending legacy row remains — a named owner must own that trigger (§13 P13) |
+| **A. Grandfather — SELECTED (2026-10-22)** | Outstanding pending invitations stay valid and may still be accepted after the cutover | **Not "no change".** Phase 3 adds the provenance precondition for the **new** approved-request path only (the legacy path keeps accepting), and Phase 5 narrows A2 to linked, approved applications and closes A11 — which is **additive forward SQL** on `admin_sites_insert` (`supabase/migrations/20261002114404_reconcile_admin_metadata_schema.sql:234-238`). Phase 7 does **not** run, so the legacy invitation policies and `GRANT INSERT` stay (§10 branch table) | **High** — a legacy invitation still creates an Owner for an organization with **no approved application** (the unapproved acquisition of `docs/architecture/sprint2-organization-onboarding-lifecycle.md:291`). Existing Owners/Managers are unaffected; the same email could become Owner in two orgs (GYM-73 D7) | The product accepts that legacy invitees can still become Owners without a dashboard approval; GYM-73 D7 is resolved; the 72 h TTL bounds exposure. **A grandfathered tenant is only non-operational while it has zero sites** — `POST /v1/admin/organizations/:id/sites` (A11) adds a site to a `provisioning` organization with **no** provenance or status condition, and `activate` then needs only `siteCount ≥ 1` **and** `activeOwnerCount === 1` (`apps/api/src/admin-lifecycle/admin-lifecycle.service.ts:74-77`), both of which a legacy invitation can satisfy. Under option A, **A11 must be closed first, or this risk statement must say explicitly that a grandfathered legacy tenant can reach `active`**. The residual **direct-SQL Owner mint** (§5.2 M1–M3) also remains open for grandfathered rows, because the legacy policies and `GRANT INSERT` are not revoked — that exposure is an **explicit risk acceptance of this option** and must be recorded with it |
+| **B. Reissue through the approval flow — rejected** | The invitee is re-provisioned by GYM-78 (Auth + Owner + credential) instead of consuming the legacy token; the legacy token is revoked | The GYM-78 provisioning path; the **existing** revoke route (`apps/api/src/owner-invitations/owner-invitations.controller.ts:40`); an additive application↔organization↔invitation linkage | **Medium** — if the invitee already has an Auth account, the re-issue is a GYM-73 D6 collision and holds, and it cannot be resolved by matching the email: the approval records the principal it created, and an existing identity is only re-used through the D7 decision, never inferred from an email address. A mid-onboarding Owner/Manager could be stranded if re-issue fails | GYM-73 D6/D7 approved; the GYM-78 orchestrator and the credential gate exist; the re-issue is idempotent and never creates a second Owner; a durable attempt/reconciliation record exists |
+| **C. Revoke with notice — rejected** | All outstanding legacy invitations are revoked, with a communication to the invitee | The existing per-invitation revoke route + audit (`apps/api/src/owner-invitations/owner-invitations.service.ts:235-245`); a **bulk** path is needed (Admin actor + one audit event, or a migration-owned UPDATE — a hosted write, **not** authorized here) | **Medium-high** — an invitee who already created their Auth account loses the only path to an Owner and becomes a "confirmed email, no tenant" identity (§7.1) and a later D6 collision risk | The invitee can be re-onboarded through option B or a self-serve re-request; the notice channel exists; revocation is **not** deletion (row and audit remain); the bulk operation is attributable to a named actor and audited |
+| **D. Let expire — rejected** | Do nothing; the 72 h TTL closes the window | **Not "no change".** Phase 3 adds the provenance precondition for the **new** approved-request path only; the legacy path keeps accepting until the TTL drains. Phase 5 retires A2 and closes A11 — **additive forward SQL** on `admin_sites_insert` (`supabase/migrations/20261002114404_reconcile_admin_metadata_schema.sql:234-238`). Phase 7 does **not** run while a legacy row can still be accepted; it runs **after** the TTL has drained (§10 branch table) | **Low** operationally, but the window stays open for up to 72 h after the cutover, during which an outstanding legacy invitation can still be accepted and create an Owner. Expired-but-unrevoked rows do **not** block a later API issuance — `issueOrReplace` revokes them first (`apps/api/src/owner-invitations/owner-invitations.service.ts:157-168`) — but they linger as historical rows and still occupy the expiry-agnostic index predicate for a direct runtime insert (`supabase/migrations/20261002181000_owner_invitation_runtime_access.sql:58-60`). The **direct-SQL Owner mint** stays open for the residual window, and a legacy tenant is only non-operational while it has **zero sites** (§7.3) | The cutover can tolerate a ≤72 h window in which an unapproved Owner can be created; the residual index interaction is understood rather than open. Option D is a **deferred** closure: Phase 7 runs only **after** the TTL has drained and no pending legacy row remains — a named owner must own that trigger (§13 P13) |
 
 ### 6.3 The other three dimensions the packet must cover
 
@@ -438,7 +451,7 @@ policy refuse it (`supabase/migrations/20261002182000_accept_owner_invitation.sq
 |---|---|---|
 | **Approved / unapproved / legacy provisioning org** | `app.organizations.status` is `provisioning`/`active`/`suspended` (`apps/api/src/database/schema/organizations.schema.ts:15-18`); **nothing in the schema can express "this org came from an approved application"** — `private.staff_invitations` has no application column and `private.demo_requests` has no organization column | Whether a provisioning org without an approved-application linkage may still accept a legacy Owner (this is the whole of A vs. B/C) |
 | **Existing active Owner** | `issueOrReplace` refuses when an active Owner exists (`apps/api/src/owner-invitations/owner-invitations.service.ts:144-155`); `accept` re-checks (`apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts:177-188`); the DB index is the backstop (`supabase/migrations/20260930120000_auth_access_foundation.sql:99-100`), surfaced to the API as the `23505` mapping at `apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts:227-232` | Whether a pending invitation for an org that already has an Owner is revoked as hygiene, or simply left to expire (harmless — acceptance is refused) |
-| **Confirmed / unconfirmed / shared Auth identity** | Confirmation is enforced by the API's provider round-trip (`apps/api/src/owner-invitations/current-auth-account.service.ts:69-70`; the check itself is `verifyConfirmedAccount` at `apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts:57-60`, whose `403 ACCOUNT_UNCONFIRMED` factory is at `:30-36`). The same email may be Owner in two organizations, because `staff_memberships_active_member_uidx` is scoped to `(organization_id, auth_user_id)` (`supabase/migrations/20260930120000_auth_access_foundation.sql:96-97`) | GYM-73 **D6** (existing-email collision, fail-closed hold) and **D7** (shared identity across organizations) — both OPEN (`docs/security/gym-73-temporary-password-onboarding.md:371-372`) |
+| **Confirmed / unconfirmed / shared Auth identity** | Confirmation is enforced by the API's provider round-trip (`apps/api/src/owner-invitations/current-auth-account.service.ts:69-70`; the check itself is `verifyConfirmedAccount` at `apps/api/src/owner-invitations/owner-invitation-acceptance.service.ts:57-60`, whose `403 ACCOUNT_UNCONFIRMED` factory is at `:30-36`). The same email may be Owner in two organizations, because `staff_memberships_active_member_uidx` is scoped to `(organization_id, auth_user_id)` (`supabase/migrations/20260930120000_auth_access_foundation.sql:96-97`) | GYM-73 **D6** (existing-email collision, fail-closed) and **D7** (shared identity; verified reuse deferred) — both decided 2026-10-22 (`docs/security/gym-73-temporary-password-onboarding.md` §7.1) |
 
 > **D-number collision warning.** GYM-72's D9 (outstanding invitations) and
 > GYM-73's D9 (change execution path) are **different decisions with the
@@ -762,16 +775,17 @@ credential and first-site flow works before the only valid path is retired.
 
 **The D9 branch — Phase 3, Phase 5 and Phase 7 are conditional on the chosen
 option.** The phase table is not one script; three of its phases behave
-differently depending on D9, and a worker must not apply the B/C variant
-under A/D (it would break the chosen grandfathering) nor the A/D variant
-under B/C (it would leave the direct-SQL Owner mint open).
+The table is retained as the analysis of the **rejected** alternatives. The
+selected option is **A, Grandfather (2026-10-22)**, so only its column applies;
+a worker must not apply a B/C/D variant. The residual exposure under A is
+recorded as an accepted risk, not an open decision.
 
 | D9 option | Phase 3 — provenance precondition | Phase 5 — A2 issuance / A11 site bypass | Phase 7 — database closure | A4/A5 routes | Residual |
 |---|---|---|---|---|---|
-| **A. Grandfather** | The legacy acceptance path keeps working; the precondition applies only to the new approved-request path | A2 is narrowed to linked, approved applications; **A11 must be closed** — a grandfathered tenant can otherwise reach `active` (§6.2 option A) | **Does not run.** The legacy policies and `GRANT INSERT` stay | **Stay mounted** for grandfathered rows | The direct-SQL Owner mint (§5.2 M1–M3) remains open for grandfathered rows. That is an **explicit risk acceptance** of option A and must be recorded with it (§6.2) |
-| **B. Reissue through approval** | An unlinked legacy invitation is refused, even while the route is mounted | A2 is retired; A11 is closed for provenance | **Runs** — one forward migration drops the policies, revokes the `GRANT INSERT` and adds the approved-request policy | Retired in Phase 7 | None from the legacy path |
-| **C. Revoke with notice** | As B — an unlinked legacy invitation is refused | As B | **Runs**, as B | Retired in Phase 7 | None from the legacy path |
-| **D. Let expire** | The legacy acceptance path keeps working until the 72 h TTL drains; the precondition applies only to the new approved-request path | A2 is retired; A11 is closed for provenance | **Does not run** while any legacy row can still be accepted; it runs **after** the TTL has drained and no pending legacy row remains | Stay mounted until the TTL drains | The direct-SQL mint remains open for the residual window. Option D is a **deferred** closure, not a permanent one |
+| **A. Grandfather — SELECTED** | The legacy acceptance path keeps working; the precondition applies only to the new approved-request path | A2 is narrowed to linked, approved applications; **A11 must be closed** — a grandfathered tenant can otherwise reach `active` (§6.2 option A) | **Does not run.** The legacy policies and `GRANT INSERT` stay | **Stay mounted** for grandfathered rows | The direct-SQL Owner mint (§5.2 M1–M3) remains open for grandfathered rows. That is an **explicit risk acceptance** of option A and must be recorded with it (§6.2) |
+| **B. Reissue through approval — rejected** | An unlinked legacy invitation is refused, even while the route is mounted | A2 is retired; A11 is closed for provenance | **Runs** — one forward migration drops the policies, revokes the `GRANT INSERT` and adds the approved-request policy | Retired in Phase 7 | None from the legacy path |
+| **C. Revoke with notice — rejected** | As B — an unlinked legacy invitation is refused | As B | **Runs**, as B | Retired in Phase 7 | None from the legacy path |
+| **D. Let expire — rejected** | The legacy acceptance path keeps working until the 72 h TTL drains; the precondition applies only to the new approved-request path | A2 is retired; A11 is closed for provenance | **Does not run** while any legacy row can still be accepted; it runs **after** the TTL has drained and no pending legacy row remains | Stay mounted until the TTL drains | The direct-SQL mint remains open for the residual window. Option D is a **deferred** closure, not a permanent one |
 
 **Two orderings that must not be broken.**
 
@@ -973,7 +987,7 @@ implementation — **not written or executed here**)
 | P10 | The D9 revocation/notice channel (if option C) and a named attributable actor | A2/A3 bulk operation | **OPEN** — product owner + security |
 | P11 | GYM-73 D3 (resend/reissue) and D4 (lost-password recovery before the first change) decided, plus the honest copy for a user with no usable credential | §7.1a, §11.1, Phase 4/4b, W11, W15 | **OPEN** — product owner + security. No recovery route exists in the app today (§11.1) |
 | P12 | The shipped `/signup` copy (`apps/web/src/lib/ui/auth.ts:100`) and `CONTEXT.md:44-46` reconciled with the code | Phase 0b, Phase 4/4c | **OPEN** — product owner (copy) + GYM-87 owner (CONTEXT.md) |
-| P13 | **Under D9 option D, a named owner must own the deferred database closure** — Phase 7 runs only after the 72 h TTL has drained and no pending legacy row remains, and the direct-SQL Owner mint stays open until then (§6.2 option D, §10 branch table) | Phase 7 under D9 D; the residual-mint exposure window | **OPEN** — product owner + security must name the owner of the trigger and the monitoring that detects the drain |
+| P13 | **Only under the rejected option D** would a named owner need to own a deferred database closure — Phase 7 runs only after the 72 h TTL has drained and no pending legacy row remains, and the direct-SQL Owner mint stays open until then (§6.2 option D, §10 branch table) | Phase 7 under D9 D; the residual-mint exposure window | **OPEN** — product owner + security must name the owner of the trigger and the monitoring that detects the drain |
 
 ---
 
@@ -1015,7 +1029,7 @@ names the question, the owner, and what it unblocks.
    one exist after GYM-79, or is `/signup` simply retired with a truthful
    message? *Owner:* product owner. *Unblocks:* W11, W15, W17 and the copy
    rewrite in §4.1.
-9. **The bulk-revocation actor and audit shape**, if D9 option C is chosen.
+9. **The bulk-revocation actor and audit shape** — only relevant to the rejected option C; not part of the selected cutover.
    *Owner:* product owner + security. *Unblocks:* the operational execution of
    option C.
 10. **Whether the DB should bind the accepted `auth_user_id` to the

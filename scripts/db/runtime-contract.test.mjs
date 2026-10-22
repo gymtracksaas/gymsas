@@ -62,6 +62,24 @@ const selectedColumns = {
     ],
     'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
   },
+  // GYM-78's 20261019230000 adds the private provisioning operation ledger.
+  // The reviewed column-scoped SELECT grant is written out here, independently
+  // of the implementation's pin map.
+  '20261019230000': {
+    'private.demo_requests': [
+      'id', 'full_name', 'email', 'phone', 'gym_name', 'status', 'decision_version',
+      'submitted_at', 'decided_at', 'decided_by_auth_user_id', 'updated_at',
+      'idempotency_key_hash', 'request_fingerprint',
+    ],
+    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
+    'private.provisioning_operations': [
+      'id', 'application_id', 'claimed_decision_version', 'organization_id',
+      'reserved_principal_id', 'auth_user_id', 'membership_id', 'status', 'stage',
+      'attempt', 'fence', 'lease_expires_at', 'held_at', 'failure_code',
+      'credential_intent_status', 'credential_intent_generation',
+      'credential_intent_at', 'created_at', 'updated_at',
+    ],
+  },
 };
 
 // The reviewed column-scoped SELECT grants of the financial boundary, written
@@ -310,13 +328,24 @@ test('does not silently inherit a pin for an unknown future version', () => {
   // an unknown version would silently widen or narrow the expectation.
   assert.equal(reviewedSelectColumnsFor(financialVersion)['private.demo_requests'].length, 13);
   assert.equal(reviewedSelectColumnsFor('20990101000000'), undefined);
-  assert.equal(reviewedSelectColumnsFor('20261019230000'), undefined);
   // Every registered version that has a pin states the same reviewed columns.
-  for (const version of ['20261019200000', '20261019210000', financialVersion]) {
+  for (const version of ['20261019200000', '20261019210000', financialVersion, '20261019230000']) {
     const pin = reviewedSelectColumnsFor(version);
     assert.deepEqual([...pin['private.demo_requests']].sort(), [...reviewedDemoRequestSelectColumns].sort());
     assert.deepEqual([...pin['private.demo_request_receipts']].sort(), [...reviewedDemoRequestReceiptSelectColumns].sort());
   }
+  // The approval ledger is pinned to exactly the columns the Admin boundary
+  // reads, and the pin does not widen with the table.
+  assert.deepEqual(
+    [...reviewedSelectColumnsFor('20261019230000')['private.provisioning_operations']].sort(),
+    [
+      'application_id', 'attempt', 'auth_user_id', 'claimed_decision_version',
+      'created_at', 'credential_intent_at', 'credential_intent_generation',
+      'credential_intent_status', 'failure_code', 'fence', 'held_at', 'id',
+      'lease_expires_at', 'membership_id', 'organization_id',
+      'reserved_principal_id', 'stage', 'status', 'updated_at',
+    ],
+  );
 });
 
 test('keeps the role, ownership, RLS and schema privilege checks enforced at the financial boundary', () => {

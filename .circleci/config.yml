@@ -198,20 +198,41 @@ jobs:
           name: Verify the generated catalog describes the migration
           command: |
             set -eu
+            # Every candidate has its own verifier: the membership candidate
+            # keeps verify-candidate-catalog.mjs, the approval candidate uses
+            # verify-approval-candidate-catalog.mjs. A candidate whose catalog
+            # is tracked and unchanged has nothing new to verify.
             candidate=scripts/db/catalogs/20261019200000.json
-            if runuser -u postgres -- git diff --quiet -- "$candidate"; then
+            if runuser -u postgres -- git diff --quiet -- "$candidate" \
+              && runuser -u postgres -- git ls-files --error-unmatch -- "$candidate" >/dev/null 2>&1; then
               printf 'The generator produced no new candidate for this version; nothing to verify.\n'
-              exit 0
+            else
+              runuser -u postgres -- node scripts/db/verify-candidate-catalog.mjs \
+                "$candidate" \
+                scripts/db/catalogs/20261019180000.json \
+                supabase/migrations/20261019200000_membership_permissions.sql
             fi
-            runuser -u postgres -- node scripts/db/verify-candidate-catalog.mjs \
-              "$candidate" \
-              scripts/db/catalogs/20261019180000.json \
-              supabase/migrations/20261019200000_membership_permissions.sql
+            # The approval candidate is verified whenever the generator produced
+            # it, including when the committed bytes are unchanged. A structural
+            # verifier is not generation evidence, but skipping it on a committed
+            # candidate would leave the new policy/grants unchecked.
+            candidate=scripts/db/catalogs/20261019230000.json
+            if [ -f "$candidate" ]; then
+              runuser -u postgres -- node scripts/db/verify-approval-candidate-catalog.mjs \
+                "$candidate" \
+                scripts/db/catalogs/20261019220000.json \
+                supabase/migrations/20261019230000_provisioning_operations.sql
+            else
+              printf 'The approval candidate was not generated on this branch; nothing to verify.\n'
+            fi
       - run:
           name: Confirm the generation is deterministic
           command: |
             set -eu
-            candidate=scripts/db/catalogs/20261019200000.json
+            candidate=scripts/db/catalogs/20261019230000.json
+            if [ ! -f "$candidate" ]; then
+              candidate=scripts/db/catalogs/20261019220000.json
+            fi
             runuser -u postgres -- cp "$candidate" /tmp/first-candidate-catalog.json
             runuser -u postgres -- node scripts/db/regenerate-candidate-catalogs.mjs
             cmp /tmp/first-candidate-catalog.json "$candidate"

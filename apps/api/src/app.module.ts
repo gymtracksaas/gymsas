@@ -17,6 +17,7 @@ import { StaffModule } from './staff/staff.module.js';
 import { StaffRolesModule } from './staff-roles/staff-roles.module.js';
 import { DemoRequestsModule } from './demo-requests/demo-requests.module.js';
 import { AdminApplicationsModule } from './admin-applications/admin-applications.module.js';
+import { AdminApprovalModule } from './admin-approval/admin-approval.module.js';
 import { DemoRequestScopedExceptionFilter } from './demo-requests/demo-requests.global-filter.js';
 @Module({
   imports: [
@@ -35,6 +36,7 @@ import { DemoRequestScopedExceptionFilter } from './demo-requests/demo-requests.
     StaffRolesModule,
     DemoRequestsModule,
     AdminApplicationsModule,
+    AdminApprovalModule,
   ],
   controllers: [AppController],
   providers: [
