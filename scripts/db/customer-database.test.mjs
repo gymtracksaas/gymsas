@@ -74,7 +74,7 @@ const asUser = (user, action) => runtime.begin(async tx => {
 });
 const check = (name, fn) => test(name, { skip: !enabled }, fn);
 
-check('catalog records three protected tables, nine policies and restricted column grants', async () => {
+check('catalog preserves customer policies and restricts credential-gated access', async () => {
   const snapshot = await sql.begin('read only', tx => inspectCatalog(tx, pg17CreatorFixture));
   const expected = latestRegisteredCatalog();
   for (const key of ['columns', 'constraints', 'indexes']) {
@@ -91,7 +91,18 @@ check('catalog records three protected tables, nine policies and restricted colu
   assert.deepEqual(snapshot.history.map(row => row.version), registeredMigrationVersions());
   for (const name of names) {
     assert.deepEqual(snapshot.businessTables.find(row => row.name === name), { name, schema: 'app', owner: 'postgres', rls: true, force_rls: true });
-    assert.equal(snapshot.policies.filter(row => row.tablename === name).length, 3);
+    const policies = snapshot.policies.filter(row => row.tablename === name);
+    const credentialGatePolicy = policies.find(row => row.policyname === 'credential_gate_business_access');
+    assert.equal(policies.filter(row => row.policyname !== 'credential_gate_business_access').length, 3);
+    assert.deepEqual(credentialGatePolicy, {
+      tablename: name,
+      policyname: 'credential_gate_business_access',
+      permissive: 'RESTRICTIVE',
+      roles: ['gymtrack_runtime'],
+      cmd: 'ALL',
+      qual: 'private.credential_gate_allows_business_access()',
+      with_check: 'private.credential_gate_allows_business_access()',
+    });
     const grants = snapshot.runtimePrivileges.find(row => row.name === name);
     assert.equal(grants.delete, false);
     assert.equal(grants.update, false);
