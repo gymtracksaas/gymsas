@@ -2355,6 +2355,11 @@
       },
       {
         "name": "provisioning_operations",
+        "constraint_name": "provisioning_operations_principal_binding_check",
+        "definition": "CHECK (((auth_user_id IS NULL) OR (auth_user_id = reserved_principal_id)))"
+      },
+      {
+        "name": "provisioning_operations",
         "constraint_name": "provisioning_operations_principal_required_check",
         "definition": "CHECK (((status <> ALL (ARRAY['auth_pending'::text, 'finalized'::text])) OR (auth_user_id IS NOT NULL)))"
       },
