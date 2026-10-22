@@ -111,6 +111,7 @@ const selectedColumns = {
 };
 // Explicitly reviewed unchanged grants; unknown versions still have no pin.
 selectedColumns['20261020010000'] = selectedColumns['20261020000000'];
+selectedColumns['20261020020000'] = selectedColumns['20261020010000'];
 
 // The reviewed column-scoped SELECT grants of the financial boundary, written
 // out here INDEPENDENTLY of the implementation's pin map.
@@ -259,20 +260,28 @@ test('rejects every unreviewed table privilege and column privilege', () => {
 });
 
 test('accepts only the reviewed Owner invitation runtime surface', () => {
-  const invitation = runtime.privatePrivileges.find(row => row.name === 'staff_invitations');
-  assert.deepEqual(invitation, {
-    name: 'staff_invitations',
-    select: true,
-    insert: true,
-    update: false,
-    delete: false,
-    insertColumns: [
-      'id', 'organization_id', 'target_email', 'target_role', 'token_hash',
-      'issued_by_auth_user_id', 'expires_at', 'consumed_at', 'revoked_at',
-      'created_at', 'updated_at',
-    ],
-    updateColumns: ['consumed_at', 'revoked_at', 'updated_at'],
-  });
+  for (const [version, insert] of [['20261020010000', true], ['20261020020000', false]]) {
+    const invitation = loadCatalog(version).runtime.privatePrivileges.find(row => row.name === 'staff_invitations');
+    assert.deepEqual(invitation, {
+      name: 'staff_invitations',
+      select: true,
+      insert,
+      update: false,
+      delete: false,
+      insertColumns: insert ? [
+        'id', 'organization_id', 'target_email', 'target_role', 'token_hash',
+        'issued_by_auth_user_id', 'expires_at', 'consumed_at', 'revoked_at',
+        'created_at', 'updated_at',
+      ] : [],
+      updateColumns: ['consumed_at', 'revoked_at', 'updated_at'],
+    });
+    assert.equal(verifyRuntimeProof(proof(version), version), true);
+    const widened = proof(version);
+    mutateTable(widened, 'private', 'staff_invitations', insert
+      ? { insertColumns: [...invitation.insertColumns, 'unexpected'] }
+      : { insert: true, insertColumns: ['organization_id'] });
+    assert.throws(() => verifyRuntimeProof(widened, version));
+  }
   const memberships = runtime.grants.find(row => row.name === 'staff_memberships');
   assert.deepEqual(memberships?.insertColumns, ['organization_id', 'auth_user_id', 'role']);
   const state = proof();
@@ -370,6 +379,7 @@ test('does not silently inherit a pin for an unknown future version', () => {
   // an unknown version would silently widen or narrow the expectation.
   assert.equal(reviewedSelectColumnsFor(financialVersion)['private.demo_requests'].length, 13);
   assert.equal(reviewedSelectColumnsFor('20990101000000'), undefined);
+  assert.throws(() => verifyRuntimeProof(proof(), '20990101000000'));
   // Every registered version that has a pin states the same reviewed columns.
   for (const version of ['20261019200000', '20261019210000', financialVersion, '20261019230000']) {
     const pin = reviewedSelectColumnsFor(version);

@@ -47,6 +47,7 @@ export interface SignupSubmitInput {
   origin: string;
   hasPendingInvitation: boolean;
   supabase: SignupAuthClient;
+  verifyInvitation: (email: string) => Promise<"eligible" | "invalid" | "unavailable">;
 }
 
 export async function submitSignup({
@@ -55,8 +56,16 @@ export async function submitSignup({
   origin,
   hasPendingInvitation,
   supabase,
+  verifyInvitation,
 }: SignupSubmitInput): Promise<SignupSubmitResult> {
-  const destination = postAuthDestination(hasPendingInvitation);
+  if (!hasPendingInvitation) return { kind: "failed", message: SIGNUP_GENERIC_ERROR };
+  try {
+    if (await verifyInvitation(email) !== "eligible")
+      return { kind: "failed", message: SIGNUP_GENERIC_ERROR };
+  } catch {
+    return { kind: "failed", message: SIGNUP_GENERIC_ERROR };
+  }
+  const destination = postAuthDestination(true);
 
   let outcome: Awaited<ReturnType<SignupAuthClient["auth"]["signUp"]>>;
   try {

@@ -41,13 +41,13 @@ const { default: proxy, config } = await import("../../proxy.ts");
 const { NextRequest } = require("next/server");
 const { unstable_doesMiddlewareMatch } = require("next/dist/experimental/testing/server/middleware-testing-utils.js");
 
-test("first-site URLs run the proxy and retain refreshed cookies for rendering and the browser", async () => {
+test("first-site and invitation account URLs run the proxy and retain refreshed cookies for rendering and the browser", async () => {
   const previousUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const previousKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   process.env.NEXT_PUBLIC_SUPABASE_URL = "https://auth.stub.invalid";
   process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = "test-publishable-key";
   try {
-    for (const path of ["/onboarding/first-site", "/onboarding/first-site?status=check"]) {
+    for (const path of ["/onboarding/first-site", "/onboarding/first-site?status=check", "/invite/account", "/invite/account/eligibility"]) {
       assert.equal(unstable_doesMiddlewareMatch({ config, nextConfig: {}, url: path }), true);
       const request = new NextRequest(`https://gymtrack.example${path}`, {
         headers: { cookie: "sb-session=expired-session" },

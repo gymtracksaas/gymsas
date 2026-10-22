@@ -139,7 +139,7 @@ export function inviteViewFor(
           "Your invitation is saved in this browser. Sign in with the address the invitation was sent to — or create that account if you do not have it yet — and you will come straight back here.",
         actions: links(
           linkAction("/login", "Sign in", "primary"),
-          linkAction("/signup", "Create account"),
+          linkAction("/invite/account", "Create account"),
         ),
       };
 

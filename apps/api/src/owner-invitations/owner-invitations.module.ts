@@ -1,3 +1,5 @@
+import { OwnerInvitationAccountService } from './owner-invitation-account.service.js';
+import { OwnerInvitationAccountController } from './owner-invitation-account.controller.js';
 import { Module } from '@nestjs/common';
 import { AdminProvisioningModule } from '../admin-provisioning/admin-provisioning.module.js';
 import { AuthModule } from '../auth/auth.module.js';
@@ -10,8 +12,13 @@ import { CurrentAuthAccountService } from './current-auth-account.service.js';
 
 @Module({
   imports: [AdminProvisioningModule, AuthModule, PlatformAdminModule],
-  controllers: [OwnerInvitationsController, OwnerInvitationAcceptanceController],
+  controllers: [
+    OwnerInvitationsController,
+    OwnerInvitationAcceptanceController,
+    OwnerInvitationAccountController,
+  ],
   providers: [
+    OwnerInvitationAccountService,
     OwnerInvitationsService,
     OwnerInvitationAcceptanceService,
     CurrentAuthAccountService,

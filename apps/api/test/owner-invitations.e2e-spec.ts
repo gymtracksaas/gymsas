@@ -1,3 +1,4 @@
+import { GoneException } from '@nestjs/common';
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
@@ -28,14 +29,7 @@ describe('Owner invitation routes (e2e)', () => {
         createdAt: '2026-10-02T00:00:00.000Z',
       },
     ]),
-    issueOrReplace: vi.fn().mockResolvedValue({
-      id: '00000000-0000-4000-8000-000000000001',
-      targetEmail: 'owner@example.com',
-      targetRole: 'owner',
-      expiresAt: '2026-10-05T00:00:00.000Z',
-      createdAt: '2026-10-02T00:00:00.000Z',
-      token: 'one-time-token',
-    }),
+    issueOrReplace: vi.fn().mockRejectedValue(new GoneException('Legacy issuance retired')),
     revoke: vi.fn().mockResolvedValue({
       id: '00000000-0000-4000-8000-000000000001',
       revokedAt: '2026-10-02T00:00:00.000Z',
@@ -114,7 +108,7 @@ describe('Owner invitation routes (e2e)', () => {
         .set('Authorization', 'Bearer admin');
       if (body) allowed.send(body);
       await allowed
-        .expect((response) => expect([200, 201]).toContain(response.status))
+        .expect(method === 'get' ? 200 : path.endsWith('/revoke') ? 201 : 410)
         .expect('Cache-Control', 'private, no-store');
     }
   });

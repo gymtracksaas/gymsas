@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import * as admin from "./admin.ts";
 
 import {
   WORKSPACE_SECTIONS,
@@ -525,30 +527,59 @@ test("the one-time link stays a client-side fragment: no query token in the Admi
 });
 
 // ---------------------------------------------------------------------------
-// G5 — the copy affordance is described once, not duplicated
+// G5 — retired issuance preserves legacy invitation management
 // ---------------------------------------------------------------------------
 
-test("the page states the link cannot be recovered after leaving, without duplicating the copy UX", () => {
-  const page = code("page.tsx");
-  const form = sectionOf(FORMS, "export function OwnerInvitationForm");
-
-  assert.match(page, /shows the invitation link right after you issue it/);
-  assert.match(page, /expires on its own/);
-  assert.match(page, /cannot recover the raw link after you leave this page/);
-  // The hide/show control is real, so no copy may claim the link is unrecoverable
-  // while the page stays mounted.
-  assert.equal(/will not show it again|not shown again|is shown once/.test(page), false);
-  assert.equal(
-    /will not show it again|not shown again/.test(form),
-    false,
-    "the form supports Show this link again, so it must not deny that",
-  );
-  // The affordance itself lives only in the form; the page describes it.
-  assert.equal(/Copy invitation link|navigator\.clipboard/.test(page), false);
-  assert.match(form, /Gymtrack shows the invitation link for you to copy/);
-  // The hide/show affordance lives in the result panel, not the issuing form.
-  const result = sectionOf(FORMS, "function OwnerInvitationResult");
-  assert.match(result, /Show this link again/);
+test("the retired invitation page preserves pending details and revoke without offering issuance", async () => {
+  const require = createRequire(new URL("../../../package.json", import.meta.url));
+  const ts = require("typescript");
+  const React = require("react");
+  const { renderToStaticMarkup } = require("react-dom/server");
+  const invitation = {
+    id: "legacy-invitation", targetEmail: "legacy@example.test", targetRole: "owner",
+    createdAt: "2026-10-20T10:00:00Z", expiresAt: "2026-10-27T10:00:00Z",
+  };
+  const workspace = {
+    organization: { id: "organization", name: "Legacy gym", slug: "legacy-gym", status: "provisioning", timezone: "Africa/Casablanca" },
+    sites: [], readiness: { siteCount: 0, activeOwnerCount: 0, ready: false, missing: ["site_required", "active_owner_required"] },
+    invitations: [invitation],
+  };
+  const forms = new Proxy({}, {
+    get: (_, name) => name === "RevokeOwnerInvitationForm"
+      ? ({ organizationId, invitationId }) => React.createElement("button", { "data-organization": organizationId, "data-invitation": invitationId }, "Revoke invitation")
+      : name === "OwnerInvitationForm"
+        ? () => React.createElement("button", null, "Issue Owner invitation")
+        : () => null,
+  });
+  const source = ts.transpileModule(readSource("page.tsx"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText;
+  const exports = {};
+  new Function("require", "exports", source)((name) => {
+    if (name === "react") return { ...React, cache: (fn) => fn };
+    if (name === "react/jsx-runtime") return require(name);
+    if (name === "next/link") return { default: ({ children, ...props }) => React.createElement("a", props, children) };
+    if (name === "next/navigation") return { notFound: () => { throw new Error("Unexpected not found"); } };
+    if (name === "@/lib/api/admin") return { ...admin, loadAdminOrganizationWorkspace: async () => ({ kind: "loaded", workspace }) };
+    if (name === "@/app/admin/admin-forms") return forms;
+    if (name.endsWith("workspace-sections")) return { WORKSPACE_SECTIONS };
+    if (name.endsWith("admin-badge")) return { LifecycleStatusBadge: () => null, ReadinessBadge: () => null };
+    if (name.endsWith("section-nav")) return { SectionNav: () => null };
+    throw new Error(`Unexpected page dependency: ${name}`);
+  }, exports);
+  const render = async () => renderToStaticMarkup(await exports.default({ params: Promise.resolve({ organizationId: "organization" }) }));
+  const html = await render();
+  assert.match(html, /New Owner invitations are retired/);
+  assert.match(html, /Outstanding legacy invitations remain valid until their existing expiry/);
+  assert.match(html, /legacy@example.test/);
+  assert.match(html, /2026-10-20 10:00 UTC/);
+  assert.match(html, /2026-10-27 10:00 UTC/);
+  assert.match(html, /data-organization="organization" data-invitation="legacy-invitation">Revoke invitation/);
+  assert.doesNotMatch(html, /Issue Owner invitation|Replace Owner invitation|Copy invitation link/);
+  workspace.invitations = [];
+  const empty = await render();
+  assert.match(empty, /New Owner invitations are retired/);
+  assert.doesNotMatch(empty, /legacy@example.test|Revoke invitation|Pending invitations/);
 });
 
 test("the invitation panel never persists or logs the raw token", () => {

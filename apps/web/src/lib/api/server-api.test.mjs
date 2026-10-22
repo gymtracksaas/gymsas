@@ -472,3 +472,22 @@ test("the anonymous transport reports an unconfigured API URL", async () => {
     );
   });
 });
+
+test("invitation account eligibility uses only the anonymous allowlisted body transport", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    let seen;
+    const result = await requestGymtrackPublicApi("/staff-invitations/account-eligibility", {
+      body: { token: TOKEN, email: "owner@example.test" },
+      fetcher: async (url, init) => {
+        seen = { url, init };
+        return Response.json({ eligible: true });
+      },
+    });
+    assert.equal(result.status, 200);
+    assert.equal(seen.url, "https://api.example.test/staff-invitations/account-eligibility");
+    assert.equal(seen.init.method, "POST");
+    assert.equal(seen.init.cache, "no-store");
+    assert.equal(seen.init.headers.Authorization, undefined);
+    assert.deepEqual(JSON.parse(seen.init.body), { token: TOKEN, email: "owner@example.test" });
+  });
+});

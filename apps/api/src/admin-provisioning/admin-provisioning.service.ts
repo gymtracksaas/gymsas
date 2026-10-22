@@ -264,6 +264,8 @@ export class AdminProvisioningService {
     return this.database.withIdentityWrite(authUserId, async (tx) => {
       const org = await lockOrganizationForAdminWrite(tx, organizationId);
       if (!org) throw new NotFoundException('Organization not found');
+      if (org.status === 'provisioning')
+        throw new ConflictException('The Owner must complete first-site onboarding');
       const [row] = await tx
         .insert(sites)
         .values({

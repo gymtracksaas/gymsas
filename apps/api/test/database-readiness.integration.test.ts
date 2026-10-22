@@ -27,7 +27,7 @@ class ProtectedReadinessController {
   }
 }
 
-describe.sequential('GYM-79 schema and API readiness compatibility', () => {
+describe.sequential('onboarding cutover schema and API readiness compatibility', () => {
   let harness: CustomerPostgresHarness | undefined;
   let app: INestApplication | undefined;
 
@@ -88,11 +88,12 @@ describe.sequential('GYM-79 schema and API readiness compatibility', () => {
       });
   });
 
-  it('becomes ready only after provisioning and credential migrations are applied in order', async () => {
+  it('becomes ready only after the complete onboarding cutover is applied in order', async () => {
     for (const name of [
       '20261019230000_provisioning_operations.sql',
       '20261020000000_credential_onboarding.sql',
       '20261020010000_owner_first_site.sql',
+      '20261020020000_signup_invitation_cutover.sql',
     ]) {
       const migration = readFileSync(
         new URL(`../../../supabase/migrations/${name}`, import.meta.url),
@@ -101,7 +102,7 @@ describe.sequential('GYM-79 schema and API readiness compatibility', () => {
       await database().admin.unsafe(migration);
       await database()
         .admin`INSERT INTO supabase_migrations.schema_migrations VALUES (${name.slice(0, 14)})`;
-      if (!name.startsWith('20261020010000')) {
+      if (!name.startsWith('20261020020000')) {
         await request(server())
           .get('/health/database')
           .expect(503)

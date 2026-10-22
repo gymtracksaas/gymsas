@@ -96,6 +96,8 @@ const reviewedSelectColumns = {
 };
 // Explicitly reviewed unchanged grants; unknown versions still have no pin.
 reviewedSelectColumns['20261020010000'] = reviewedSelectColumns['20261020000000'];
+// Cutover removes INSERT; column-scoped SELECT remains unchanged.
+reviewedSelectColumns['20261020020000'] = reviewedSelectColumns['20261020010000'];
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.

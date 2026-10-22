@@ -138,9 +138,9 @@ test("the confirmation-required state explains the next steps instead of leaving
 
 test("each screen offers a clear path to the other", () => {
   const fromLogin = crossNavigation("login");
-  assert.match(fromLogin.prompt, /do not have an account yet/i);
+  assert.match(fromLogin.prompt, /Starting a gym, or already invited/i);
   const loginHrefs = fromLogin.actions.map((action) => action.href);
-  assert.ok(loginHrefs.includes("/signup"));
+  assert.ok(loginHrefs.includes("/book-demo"));
   assert.ok(loginHrefs.includes("/invite"), "an invitee needs a way to open their link");
 
   const fromSignup = crossNavigation("signup");

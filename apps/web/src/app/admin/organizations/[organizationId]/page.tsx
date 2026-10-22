@@ -15,7 +15,6 @@ import {
 import {
   CreateSiteForm,
   LifecycleCommandForm,
-  OwnerInvitationForm,
   RevokeOwnerInvitationForm,
   UpdateOrganizationForm,
   UpdateSiteForm,
@@ -113,7 +112,6 @@ export default async function OrganizationDetailPage({
   const { organization, sites, readiness, invitations } = state.workspace;
   const setupState = describeAdminSetupState(readiness);
   const ownerState = describeAdminOwnerState(readiness, invitations);
-  const hasActiveOwner = readiness.activeOwnerCount > 0;
   const status = organization.status;
   const commands = adminLifecycleCommands(status);
   const { overview, sites: sitesSection, readiness: readinessSection, ownerInvitation: ownerSection } =
@@ -199,10 +197,11 @@ export default async function OrganizationDetailPage({
             )}
             <div className="mt-5 border-t border-slate-800 pt-5">
               <h3 className="mb-3 font-semibold">Add a site</h3>
-              <CreateSiteForm
-                organizationId={organization.id}
-                defaultTimezone={organization.timezone}
-              />
+              {status === "provisioning" ? (
+                <p className="text-sm text-slate-400">The Owner must complete first-site onboarding.</p>
+              ) : (
+                <CreateSiteForm organizationId={organization.id} defaultTimezone={organization.timezone} />
+              )}
             </div>
           </section>
         </div>
@@ -334,17 +333,9 @@ export default async function OrganizationDetailPage({
             ) : null}
             <div className="mt-5 space-y-3 border-t border-slate-800 pt-5">
               <p className="text-sm text-slate-400">
-                Gymtrack shows the invitation link right after you issue it, and
-                it expires on its own. The link is not emailed, and Gymtrack
-                cannot recover the raw link after you leave this page — copy it
-                before you go.
+                New Owner invitations are retired. Use approved application provisioning.
+                Outstanding legacy invitations remain valid until their existing expiry.
               </p>
-              <OwnerInvitationForm
-                organizationId={organization.id}
-                hasActiveOwner={hasActiveOwner}
-                hasPendingInvitation={invitations.length > 0}
-                organizationIsProvisioning={status === "provisioning"}
-              />
             </div>
           </section>
         </aside>

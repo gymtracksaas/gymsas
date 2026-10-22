@@ -41,6 +41,13 @@ async function organization(withOwner = true) {
   return created;
 }
 
+// Privileged isolated setup represents sites that existed before the cutover.
+async function historicalSite(organizationId: string) {
+  const [site] = await harness.admin`INSERT INTO app.sites (organization_id, name)
+    VALUES (${organizationId}, 'Historical site') RETURNING id`;
+  return site;
+}
+
 it('ORG-04 zero-site provisioning Owner cannot activate; readiness is truthful', async () => {
   const org = await organization();
   await expect(lifecycle.getReadiness(actor, org.id)).resolves.toEqual({
@@ -59,7 +66,7 @@ it('ORG-04 zero-site provisioning Owner cannot activate; readiness is truthful',
 
 it('ORG-04 a site without an active Owner is insufficient for activation', async () => {
   const org = await organization(false);
-  await provisioning.createSite(actor, org.id, { name: 'First site' });
+  await historicalSite(org.id);
   await expect(lifecycle.getReadiness(actor, org.id)).resolves.toMatchObject({
     siteCount: 1,
     activeOwnerCount: 0,
@@ -87,7 +94,7 @@ it('ORG-05/SEC-08 database rejects a second unrevoked Owner', async () => {
 
 it('ORG-09 concurrent activation commits one transition and one audit event', async () => {
   const org = await organization();
-  await provisioning.createSite(actor, org.id, { name: 'First site' });
+  await historicalSite(org.id);
   // Two independent clients are needed; the usual runtime max:1 serializes locally.
   const { DatabaseService } =
     await import('../src/database/database.service.js');
@@ -116,6 +123,8 @@ it('ORG-09 concurrent activation commits one transition and one audit event', as
       await harness.admin`SELECT count(*)::int AS count FROM private.audit_events
       WHERE organization_id = ${org.id} AND event_type = 'organization.activated'`;
     expect(count.count).toBe(1);
+    const [stored] = await harness.admin`SELECT status FROM app.organizations WHERE id = ${org.id}`;
+    expect(stored.status).toBe('active');
   } finally {
     await second.onModuleDestroy();
   }
@@ -140,7 +149,7 @@ it('SITE-03/04 existing site creation is denied to runtime Owner and foreign ten
 
 it('ORG-06 suspended Owner cannot directly reactivate through runtime SQL', async () => {
   const org = await organization();
-  await provisioning.createSite(actor, org.id, { name: 'First site' });
+  await historicalSite(org.id);
   await lifecycle.activate(actor, org.id);
   await lifecycle.suspend(actor, org.id);
   await expect(
