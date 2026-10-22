@@ -358,9 +358,10 @@ BEGIN
     SELECT 1 FROM private.platform_admins pa
     WHERE pa.auth_user_id = actor AND pa.revoked_at IS NULL
   );
-  self_path := actor IS NOT NULL
+  self_path := COALESCE(actor IS NOT NULL
     AND actor = OLD.auth_user_id
-    AND NULLIF(current_setting('gymtrack.credential_change_self', true), '')::uuid = OLD.auth_user_id;
+    AND NULLIF(current_setting('gymtrack.credential_change_self', true), '')::uuid = OLD.auth_user_id,
+    false);
 
   IF NOT admin_path AND NOT self_path THEN
     RAISE EXCEPTION 'Credential gate transition is not authorized'
@@ -379,7 +380,7 @@ BEGIN
     AND NEW.revoked_at IS NOT DISTINCT FROM OLD.revoked_at THEN
     IF (OLD.mutation_id IS NULL OR OLD.mutation_status = 'rejected')
       AND NEW.mutation_id IS NOT NULL
-      AND NEW.mutation_kind = CASE WHEN self_path THEN 'password_change' ELSE 'credential_issue' END
+      AND NEW.mutation_kind = (CASE WHEN self_path THEN 'password_change' ELSE 'credential_issue' END)
       AND NEW.mutation_status = 'pending'
       AND NEW.mutation_generation = OLD.generation THEN
       RETURN NEW;
@@ -428,8 +429,9 @@ BEGIN
       OR NEW.expires_at IS DISTINCT FROM OLD.expires_at
       OR OLD.expires_at <= now()
       OR NEW.completed_at IS NULL
-      OR OLD.mutation_kind <> 'password_change'
-      OR OLD.mutation_status <> 'auth_updated'
+      OR OLD.mutation_id IS NULL
+      OR OLD.mutation_kind IS DISTINCT FROM 'password_change'
+      OR OLD.mutation_status IS DISTINCT FROM 'auth_updated'
       OR NEW.mutation_id IS NOT NULL
       OR NEW.mutation_kind IS NOT NULL
       OR NEW.mutation_status IS NOT NULL
@@ -445,7 +447,8 @@ BEGIN
   -- Admin path.
   IF NEW.state = 'revoked' THEN
     IF OLD.state = 'revoked'
-      OR OLD.mutation_status IN ('pending', 'unknown', 'auth_updated')
+      OR (OLD.mutation_status IS NOT NULL
+        AND OLD.mutation_status IN ('pending', 'unknown', 'auth_updated'))
       OR NEW.revoked_at IS NULL
       OR NEW.completed_at IS NOT NULL
       OR NEW.generation <> OLD.generation
@@ -467,11 +470,12 @@ BEGIN
       RAISE EXCEPTION 'The credential rotation is not a legal transition'
         USING ERRCODE = '42501';
     END IF;
-    IF OLD.mutation_status IN ('pending', 'unknown', 'auth_updated')
+    IF (OLD.mutation_status IS NOT NULL
+        AND OLD.mutation_status IN ('pending', 'unknown', 'auth_updated'))
       OR NEW.mutation_id IS NULL
-      OR NEW.mutation_kind <> 'credential_issue'
-      OR NEW.mutation_status <> 'pending'
-      OR NEW.mutation_generation <> NEW.generation THEN
+      OR NEW.mutation_kind IS DISTINCT FROM 'credential_issue'
+      OR NEW.mutation_status IS DISTINCT FROM 'pending'
+      OR NEW.mutation_generation IS DISTINCT FROM NEW.generation THEN
       RAISE EXCEPTION 'Credential rotation must own its provider mutation'
         USING ERRCODE = '42501';
     END IF;

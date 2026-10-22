@@ -321,6 +321,38 @@ it('keeps a pending or unknown provider mutation owned and unreissuable', async 
     VALUES (${mutationOwner},1,'change_required',${atlas},${issuedAt},
       ${new Date(issuedAt.getTime() + 72 * 60 * 60 * 1000)},${issuedAt})`;
 
+  // A self-scoped completion cannot pass from a fresh, unowned gate: NULL
+  // mutation fields must not turn the trigger's denial predicate into UNKNOWN.
+  await expect(database.withIdentityWrite(mutationOwner, async (tx) => {
+    await tx.execute(sql`SELECT set_config('gymtrack.credential_change_self', ${mutationOwner}, true)`);
+    await tx.execute(sql`UPDATE private.credential_gates SET state = 'completed',
+      completed_at = now(), invalid_before = now() WHERE auth_user_id = ${mutationOwner}`);
+  })).rejects.toMatchObject({ cause: { code: '42501' } });
+
+  // A self identity without the explicit change scope is not an Admin issue
+  // path, even though the nullable scope setting would otherwise be UNKNOWN.
+  await expect(database.withIdentityWrite(mutationOwner, async (tx) => {
+    await tx.execute(sql`UPDATE private.credential_gates SET
+      mutation_id = ${id(1300)}, mutation_kind = 'credential_issue',
+      mutation_status = 'pending', mutation_generation = 1
+      WHERE auth_user_id = ${mutationOwner}`);
+  })).rejects.toMatchObject({ cause: { code: '42501' } });
+
+  // An Admin rotation from an unowned gate must supply a complete mutation
+  // claim; omitted nullable mutation fields are an explicit denial.
+  await expect(database.withIdentityWrite(platformAdmin, async (tx) => {
+    await tx.execute(sql`UPDATE private.credential_gates SET
+      generation = 2, issued_at = now(), expires_at = now() + interval '72 hours',
+      invalid_before = now() WHERE auth_user_id = ${mutationOwner}`);
+  })).rejects.toMatchObject({ cause: { code: '42501' } });
+  const [freshGate] = await admin`SELECT generation,state,completed_at,mutation_id,
+    mutation_kind,mutation_status,mutation_generation FROM private.credential_gates
+    WHERE auth_user_id = ${mutationOwner}`;
+  expect(freshGate).toMatchObject({
+    generation: 1, state: 'change_required', completed_at: null, mutation_id: null,
+    mutation_kind: null, mutation_status: null, mutation_generation: null,
+  });
+
   const mutationId = id(1301);
   await database.withIdentityWrite(mutationOwner, async (tx) => {
     await tx.execute(sql`SELECT set_config('gymtrack.credential_change_self', ${mutationOwner}, true)`);
@@ -337,6 +369,25 @@ it('keeps a pending or unknown provider mutation owned and unreissuable', async 
       mutation_status = 'pending', mutation_generation = 2
       WHERE auth_user_id = ${mutationOwner}`);
   })).rejects.toMatchObject({ cause: { code: '42501' } });
+
+  // Even an auth_updated marker is insufficient to complete without the
+  // matching transaction-local provider mutation scope.
+  await database.withIdentityWrite(platformAdmin, async (tx) => {
+    await tx.execute(sql`UPDATE private.credential_gates SET mutation_status = 'auth_updated'
+      WHERE auth_user_id = ${mutationOwner} AND mutation_id = ${mutationId}`);
+  });
+  await expect(database.withIdentityWrite(mutationOwner, async (tx) => {
+    await tx.execute(sql`SELECT set_config('gymtrack.credential_change_self', ${mutationOwner}, true)`);
+    await tx.execute(sql`UPDATE private.credential_gates SET state = 'completed',
+      completed_at = now(), invalid_before = now() WHERE auth_user_id = ${mutationOwner}`);
+  })).rejects.toMatchObject({ cause: { code: '42501' } });
+  const [authUpdatedGate] = await admin`SELECT state,mutation_id,mutation_kind,
+    mutation_status,mutation_generation FROM private.credential_gates
+    WHERE auth_user_id = ${mutationOwner}`;
+  expect(authUpdatedGate).toMatchObject({
+    state: 'change_required', mutation_id: mutationId,
+    mutation_kind: 'password_change', mutation_status: 'auth_updated', mutation_generation: 1,
+  });
 
   await database.withIdentityWrite(mutationOwner, async (tx) => {
     await tx.execute(sql`SELECT set_config('gymtrack.credential_change_self', ${mutationOwner}, true)`);
