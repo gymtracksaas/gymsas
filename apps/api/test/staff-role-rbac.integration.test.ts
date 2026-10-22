@@ -9,6 +9,7 @@ import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { isImplementedAction } from '../src/authorization/implemented-actions.js';
 import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
 import { DatabaseService } from '../src/database/database.service.js';
+import { realCredentialGateProvider } from './support/credential-gate-test-double.js';
 import { MembersController } from '../src/members/members.controller.js';
 import { MembersReadService } from '../src/members/members-read.service.js';
 import { MembersWriteService } from '../src/members/members-write.service.js';
@@ -204,6 +205,7 @@ beforeAll(async () => {
     ],
     providers: [
       SupabaseJwtGuard,
+      realCredentialGateProvider(database),
       { provide: SupabaseJwtService, useValue: { verify: verifyJwt } },
       { provide: RbacRolloutState, useValue: rollout },
       {

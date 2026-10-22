@@ -997,26 +997,23 @@ export class AdminApprovalService {
     // exists but no gate protects the initial credential is therefore
     // impossible.
     const expiresAt = new Date(now.getTime() + 72 * 60 * 60 * 1000);
-    await tx.insert(credentialGates).values({
-      authUserId: current.authUserId,
-      generation: 1,
-      state: 'change_required',
-      organizationId: organization.id,
-      operationId: current.id,
-      issuedAt: now,
-      expiresAt,
-      invalidBefore: now,
-    });
-    await tx.insert(credentialDeliveryIntents).values({
-      id: randomUUID(),
-      authUserId: current.authUserId,
-      generation: 1,
-      organizationId: organization.id,
-      operationId: current.id,
-      status: 'pending',
-      attempt: 0,
-      fence: 0,
-    });
+    // These tables grant INSERT on only the columns the provisioning path
+    // owns. Drizzle emits DEFAULT for every omitted column, which PostgreSQL
+    // still checks against column-level grants; keep the projection explicit.
+    await tx.execute(sql`
+      INSERT INTO private.credential_gates
+        (auth_user_id, generation, state, organization_id, operation_id,
+         issued_at, expires_at, invalid_before)
+      VALUES (${current.authUserId}, 1, 'change_required', ${organization.id},
+        ${current.id}, ${now}, ${expiresAt}, ${now})
+    `);
+    await tx.execute(sql`
+      INSERT INTO private.credential_delivery_intents
+        (id, auth_user_id, generation, organization_id, operation_id,
+         status, attempt, fence, lease_expires_at)
+      VALUES (${randomUUID()}, ${current.authUserId}, 1, ${organization.id},
+        ${current.id}, 'pending', 0, 0, NULL)
+    `);
 
     const [finalized] = await tx
       .update(provisioningOperations)

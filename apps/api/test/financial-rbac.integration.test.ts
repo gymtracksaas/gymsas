@@ -7,6 +7,7 @@ import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
 import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { DatabaseService } from '../src/database/database.service.js';
+import { realCredentialGateProvider } from './support/credential-gate-test-double.js';
 import {
   MembershipPeriodsController,
   PaymentsController,
@@ -232,6 +233,7 @@ async function buildApp(
     providers: [
       SupabaseJwtGuard,
       { provide: SupabaseJwtService, useValue: { verify: verifyJwt } },
+      realCredentialGateProvider(db),
       { provide: RbacRolloutState, useValue: rollout },
       {
         provide: FinancialReadService,

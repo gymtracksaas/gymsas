@@ -4,6 +4,7 @@ import { sql } from 'drizzle-orm';
 import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { DatabaseService, type DatabaseTransaction } from '../src/database/database.service.js';
+import { realCredentialGateProvider } from './support/credential-gate-test-double.js';
 import { MembershipsController } from '../src/memberships/memberships.controller.js';
 import { MembershipsReadService } from '../src/memberships/memberships-read.service.js';
 import { MembershipsWriteService } from '../src/memberships/memberships-write.service.js';
@@ -157,6 +158,7 @@ beforeAll(async () => {
     controllers: [MembershipsController],
     providers: [
       SupabaseJwtGuard,
+      realCredentialGateProvider(database),
       {
         provide: SupabaseJwtService,
         useValue: {

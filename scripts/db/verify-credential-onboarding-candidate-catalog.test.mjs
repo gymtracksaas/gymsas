@@ -25,16 +25,34 @@ function candidateFixture() {
   generated.adminCatalog.policies.push(...privatePolicyNames.map((policyname) => ({ policyname })));
   generated.adminCatalog.functions.push({
     name: 'credential_gate_allows_business_access',
+    arguments: '',
     security_definer: true,
     configuration: ['search_path=pg_catalog'],
-    source: 'SELECT NOT EXISTS (SELECT FROM private.credential_gates)',
+    source: "SELECT NOT EXISTS (SELECT FROM private.credential_gates gate WHERE gate.state <> 'completed')",
   });
   generated.adminCatalog.functions.push({
     name: 'credential_owner_eligibility',
+    arguments: 'p_auth_user_id uuid, p_organization_id uuid',
     security_definer: true,
     configuration: ['search_path=pg_catalog'],
     source: 'SELECT owner FOR SHARE; SELECT organization FOR SHARE',
   });
+  generated.adminCatalog.functions.push(
+    {
+      name: 'require_credential_gate_transition',
+      arguments: '',
+      security_definer: false,
+      configuration: ['search_path=pg_catalog'],
+      source: "RAISE EXCEPTION USING ERRCODE = '42501'",
+    },
+    {
+      name: 'require_credential_intent_transition',
+      arguments: '',
+      security_definer: false,
+      configuration: ['search_path=pg_catalog'],
+      source: "RAISE EXCEPTION USING ERRCODE = '42501'",
+    },
+  );
   generated.runtime.privatePrivileges.push(...privateTables.map((name) => ({
     name, select: false, insert: false, update: false, delete: false,
   })));
@@ -77,5 +95,38 @@ test('rejects a candidate that grants table-wide access to a private gate', () =
   assert.throws(
     () => verifyCredentialOnboardingCandidateCatalog({ generated, previous, migration }),
     /credential_gates must not have table-wide SELECT/,
+  );
+});
+
+test('rejects a credential transition trigger that can bypass invoker checks', () => {
+  const generated = candidateFixture();
+  generated.adminCatalog.functions.find(
+    (row) => row.name === 'require_credential_gate_transition',
+  ).security_definer = true;
+  assert.throws(
+    () => verifyCredentialOnboardingCandidateCatalog({ generated, previous, migration }),
+    /must run with invoker privileges/,
+  );
+});
+
+test('rejects a candidate whose business backstop ignores active credential gates', () => {
+  const generated = candidateFixture();
+  generated.adminCatalog.functions.find(
+    (row) => row.name === 'credential_gate_allows_business_access',
+  ).source = 'SELECT NOT EXISTS (SELECT FROM private.credential_gates)';
+  assert.throws(
+    () => verifyCredentialOnboardingCandidateCatalog({ generated, previous, migration }),
+    /keep every non-completed identity behind the RLS backstop/,
+  );
+});
+
+test('rejects a credential transition trigger without a fail-closed SQLSTATE', () => {
+  const generated = candidateFixture();
+  generated.adminCatalog.functions.find(
+    (row) => row.name === 'require_credential_intent_transition',
+  ).source = 'RETURN NEW';
+  assert.throws(
+    () => verifyCredentialOnboardingCandidateCatalog({ generated, previous, migration }),
+    /must fail closed with insufficient-privilege errors/,
   );
 });

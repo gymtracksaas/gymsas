@@ -73,15 +73,20 @@ export function verifyCredentialOnboardingCandidateCatalog({ generated, previous
     (row) => row.name === 'credential_gate_allows_business_access',
   );
   assert.ok(helper, 'generated catalog has no credential gate backstop function');
+  assert.equal(helper.arguments, '', 'credential gate helper signature must have no arguments');
   assert.equal(helper.security_definer, true, 'credential gate helper must be SECURITY DEFINER');
   assert.ok(helper.configuration?.includes('search_path=pg_catalog'),
     'credential gate helper must pin search_path');
   assert.match(helper.source ?? '', /credential_gates/,
     'credential gate helper must consult the durable gate');
+  assert.match(helper.source ?? '', /gate\.state\s*<>\s*'completed'/,
+    'credential gate helper must keep every non-completed identity behind the RLS backstop');
   const eligibility = generated.adminCatalog?.functions?.find(
     (row) => row.name === 'credential_owner_eligibility',
   );
   assert.ok(eligibility, 'generated catalog has no gated Owner eligibility helper');
+  assert.equal(eligibility.arguments, 'p_auth_user_id uuid, p_organization_id uuid',
+    'Owner eligibility helper must keep its inspected identity and organization signature');
   assert.equal(eligibility.security_definer, true, 'Owner eligibility helper must be SECURITY DEFINER');
   assert.ok(eligibility.configuration?.includes('search_path=pg_catalog'),
     'Owner eligibility helper must pin search_path');
@@ -90,6 +95,29 @@ export function verifyCredentialOnboardingCandidateCatalog({ generated, previous
   assert.ok(migration.includes('GRANT EXECUTE ON FUNCTION private.credential_owner_eligibility(uuid, uuid) TO gymtrack_runtime'),
     'runtime must be able to call the narrow Owner eligibility helper');
   assert.ok(migration.includes('FORCE ROW LEVEL SECURITY'), 'migration must FORCE row security');
+
+  const gateTransition = generated.adminCatalog?.functions?.find(
+    (row) => row.name === 'require_credential_gate_transition',
+  );
+  assert.ok(gateTransition, 'generated catalog has no credential gate transition trigger');
+  assert.equal(gateTransition.arguments, '', 'credential gate transition trigger signature must have no arguments');
+  assert.equal(gateTransition.security_definer, false,
+    'credential gate transition trigger must run with invoker privileges');
+  assert.ok(gateTransition.configuration?.includes('search_path=pg_catalog'),
+    'credential gate transition trigger must pin search_path');
+  assert.match(gateTransition.source ?? '', /ERRCODE\s*=\s*'42501'/,
+    'credential gate transition trigger must fail closed with insufficient-privilege errors');
+  const intentTransition = generated.adminCatalog?.functions?.find(
+    (row) => row.name === 'require_credential_intent_transition',
+  );
+  assert.ok(intentTransition, 'generated catalog has no delivery intent transition trigger');
+  assert.equal(intentTransition.arguments, '', 'delivery intent transition trigger signature must have no arguments');
+  assert.equal(intentTransition.security_definer, false,
+    'delivery intent transition trigger must run with invoker privileges');
+  assert.ok(intentTransition.configuration?.includes('search_path=pg_catalog'),
+    'delivery intent transition trigger must pin search_path');
+  assert.match(intentTransition.source ?? '', /ERRCODE\s*=\s*'42501'/,
+    'delivery intent transition trigger must fail closed with insufficient-privilege errors');
 
   return { privateTables, businessPolicies: businessTables.length, privatePolicies: privatePolicies.length };
 }

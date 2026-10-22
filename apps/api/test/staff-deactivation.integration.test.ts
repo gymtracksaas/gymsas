@@ -5,6 +5,7 @@ import request from 'supertest';
 import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { DatabaseService } from '../src/database/database.service.js';
+import { realCredentialGateProvider } from './support/credential-gate-test-double.js';
 import { MeController } from '../src/me/me.controller.js';
 import { MeService } from '../src/me/me.service.js';
 import { MembersController } from '../src/members/members.controller.js';
@@ -104,6 +105,7 @@ beforeAll(async () => {
     ],
     providers: [
       SupabaseJwtGuard,
+      realCredentialGateProvider(database),
       { provide: SupabaseJwtService, useValue: { verify: verifyJwt } },
       { provide: StaffReadService, useValue: new StaffReadService(database) },
       { provide: StaffWriteService, useValue: new StaffWriteService(database) },

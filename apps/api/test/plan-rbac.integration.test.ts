@@ -7,6 +7,7 @@ import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
 import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { DatabaseService } from '../src/database/database.service.js';
+import { realCredentialGateProvider } from './support/credential-gate-test-double.js';
 import { MeController } from '../src/me/me.controller.js';
 import { MeService } from '../src/me/me.service.js';
 import { MembershipPlansController } from '../src/membership-plans/membership-plans.controller.js';
@@ -161,6 +162,7 @@ async function buildApp(rollout: RbacRolloutState): Promise<INestApplication> {
     ],
     providers: [
       SupabaseJwtGuard,
+      realCredentialGateProvider(database),
       { provide: SupabaseJwtService, useValue: { verify: verifyJwt } },
       { provide: RbacRolloutState, useValue: rollout },
       {

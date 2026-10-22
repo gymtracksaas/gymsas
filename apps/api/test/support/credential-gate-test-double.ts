@@ -1,4 +1,5 @@
 import { CredentialGateService } from '../../src/auth/credential-gate.service.js';
+import type { DatabaseService } from '../../src/database/database.service.js';
 
 /**
  * A no-gate double for HTTP suites that exercise unrelated boundaries.
@@ -15,4 +16,9 @@ export const allowAllCredentialGate = {
 
 export function credentialGateProvider() {
   return { provide: CredentialGateService, useValue: allowAllCredentialGate };
+}
+
+/** Use the production gate reader in restricted-runtime PostgreSQL suites. */
+export function realCredentialGateProvider(database: DatabaseService) {
+  return { provide: CredentialGateService, useValue: new CredentialGateService(database) };
 }

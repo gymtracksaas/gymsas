@@ -53,7 +53,8 @@ const provisioningOwner = id(1201),
   suspendedOwner = id(1203),
   suspendedManager = id(1204);
 const mutationOwner = id(1205),
-  mutationScopeOwner = id(1206);
+  mutationScopeOwner = id(1206),
+  mutationOrganization = id(38);
 let database: DatabaseService;
 let me: MeService;
 let platformAdminGuard: PlatformAdminGuard;
@@ -114,7 +115,9 @@ beforeAll(async () => {
   ]) {
     await admin`INSERT INTO auth.users VALUES (${user})`;
   }
-  await admin`INSERT INTO app.organizations (id,name,slug) VALUES (${atlas},'Atlas','atlas-test'),(${rif},'Rif','rif-test')`;
+  await admin`INSERT INTO app.organizations (id,name,slug) VALUES
+    (${atlas},'Atlas','atlas-test'),(${rif},'Rif','rif-test'),
+    (${mutationOrganization},'Credential mutation','credential-mutation-test')`;
   await admin`INSERT INTO app.sites(id,organization_id,name) VALUES
     (${id(20)},${atlas},'Atlas One'),(${id(21)},${atlas},'Atlas Two'),(${id(22)},${rif},'Rif One')`;
   await admin`INSERT INTO app.staff_memberships(id,organization_id,auth_user_id,role,revoked_at) VALUES
@@ -122,7 +125,7 @@ beforeAll(async () => {
     (${id(32)},${atlas},${emptyManager},'manager',NULL), (${id(33)},${atlas},${multi},'manager',NULL),
     (${id(34)},${rif},${multi},'manager',NULL), (${id(35)},${rif},${rifOwner},'owner',NULL),
     (${id(36)},${atlas},${revoked},'manager',now()),
-    (${id(37)},${atlas},${mutationOwner},'owner',NULL)`;
+    (${id(37)},${mutationOrganization},${mutationOwner},'owner',NULL)`;
   await admin`INSERT INTO app.site_assignments(id,organization_id,staff_membership_id,site_id) VALUES
     (${id(40)},${atlas},${id(31)},${id(20)}), (${id(41)},${atlas},${id(33)},${id(21)}),
     (${id(42)},${rif},${id(34)},${id(22)}), (${id(43)},${atlas},${id(36)},${id(20)})`;
@@ -320,7 +323,7 @@ it('keeps a pending or unknown provider mutation owned and unreissuable', async 
   const issuedAt = new Date();
   await admin`INSERT INTO private.credential_gates
     (auth_user_id,generation,state,organization_id,issued_at,expires_at,invalid_before)
-    VALUES (${mutationOwner},1,'change_required',${atlas},${issuedAt},
+    VALUES (${mutationOwner},1,'change_required',${mutationOrganization},${issuedAt},
       ${new Date(issuedAt.getTime() + 72 * 60 * 60 * 1000)},${issuedAt})`;
 
   // A self-scoped completion cannot pass from a fresh, unowned gate: NULL
@@ -426,19 +429,19 @@ it('keeps a pending or unknown provider mutation owned and unreissuable', async 
 
 it('rechecks live Owner membership and organization suspension through restricted runtime', async () => {
   const eligibility = async () => database.withIdentity(mutationOwner, (tx) =>
-    tx.execute(sql`SELECT private.credential_owner_eligibility(${mutationOwner}::uuid, ${atlas}::uuid) AS status`),
+    tx.execute(sql`SELECT private.credential_owner_eligibility(${mutationOwner}::uuid, ${mutationOrganization}::uuid) AS status`),
   );
   await expect(eligibility()).resolves.toEqual([{ status: 'eligible' }]);
 
   await admin`UPDATE app.staff_memberships SET revoked_at = now()
-    WHERE auth_user_id = ${mutationOwner} AND organization_id = ${atlas} AND role = 'owner'`;
+    WHERE auth_user_id = ${mutationOwner} AND organization_id = ${mutationOrganization} AND role = 'owner'`;
   await expect(eligibility()).resolves.toEqual([{ status: 'ineligible' }]);
   await admin`UPDATE app.staff_memberships SET revoked_at = NULL
-    WHERE auth_user_id = ${mutationOwner} AND organization_id = ${atlas} AND role = 'owner'`;
+    WHERE auth_user_id = ${mutationOwner} AND organization_id = ${mutationOrganization} AND role = 'owner'`;
 
-  await admin`UPDATE app.organizations SET status = 'suspended' WHERE id = ${atlas}`;
+  await admin`UPDATE app.organizations SET status = 'suspended' WHERE id = ${mutationOrganization}`;
   await expect(eligibility()).resolves.toEqual([{ status: 'suspended' }]);
-  await admin`UPDATE app.organizations SET status = 'active' WHERE id = ${atlas}`;
+  await admin`UPDATE app.organizations SET status = 'active' WHERE id = ${mutationOrganization}`;
 });
 
 it('provisions organizations and sites with live RLS and atomic audit writes', async () => {

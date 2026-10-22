@@ -6,6 +6,7 @@ import request from 'supertest';
 import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { DatabaseService } from '../src/database/database.service.js';
+import { realCredentialGateProvider } from './support/credential-gate-test-double.js';
 import { MembershipPlansController } from '../src/membership-plans/membership-plans.controller.js';
 import { MembershipPlansReadService } from '../src/membership-plans/membership-plans-read.service.js';
 import { MembershipPlansWriteService } from '../src/membership-plans/membership-plans-write.service.js';
@@ -170,6 +171,7 @@ beforeAll(async () => {
     controllers: [MembershipPlansController],
     providers: [
       SupabaseJwtGuard,
+      realCredentialGateProvider(database),
       {
         provide: SupabaseJwtService,
         useValue: { verify: verifyJwt },

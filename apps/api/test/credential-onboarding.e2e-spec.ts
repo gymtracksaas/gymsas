@@ -92,7 +92,7 @@ describe('the credential gate HTTP choke point (e2e)', () => {
       code: 'PASSWORD_CHANGE_REQUIRED',
     });
     // Only the fixed envelope: no row detail, credential or provider text.
-    expect(Object.keys(denied.body).sort()).toEqual(['code', 'message', 'statusCode']);
+    expect(Object.keys(denied.body).sort((a, b) => a.localeCompare(b))).toEqual(['code', 'message', 'statusCode']);
 
     evaluate.mockClear();
     await request(app.getHttpServer())
