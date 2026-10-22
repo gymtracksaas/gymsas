@@ -526,6 +526,14 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     const unrelated = customerFixture.atlasOwner;
     await harness.admin`INSERT INTO auth.users VALUES (${unrelated})
       ON CONFLICT (id) DO NOTHING`;
+    // The fixture identity already owns the Atlas organization. Record that
+    // baseline so the regression can prove this flow leaves it untouched,
+    // rather than assuming a global count of zero.
+    const unrelatedBaseline = await harness.admin`SELECT id, organization_id, role,
+        revoked_at::text AS revoked_at
+      FROM app.staff_memberships WHERE auth_user_id = ${unrelated}
+      ORDER BY id`;
+    expect(unrelatedBaseline.length).toBeGreaterThan(0);
 
     // The claim and the lease are legitimate, the provider ran, and the
     // Admin was revoked before the principal was recorded. The operation is
@@ -587,9 +595,19 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     expect(owners).toHaveLength(1);
     expect(owners[0].auth_user_id).toBe(reserved);
     expect(owners[0].auth_user_id).not.toBe(unrelated);
-    const [unrelatedOwnerCount] = await harness.admin`SELECT count(*)::int AS count
-      FROM app.staff_memberships WHERE auth_user_id = ${unrelated}`;
-    expect(Number(unrelatedOwnerCount.count)).toBe(0);
+
+    // The unrelated fixture identity keeps exactly its baseline membership
+    // rows, and none of them is in the organization this approval provisioned.
+    const unrelatedAfter = await harness.admin`SELECT id, organization_id, role,
+        revoked_at::text AS revoked_at
+      FROM app.staff_memberships WHERE auth_user_id = ${unrelated}
+      ORDER BY id`;
+    expect(unrelatedAfter).toEqual(unrelatedBaseline);
+    const [provisionedOrgUnrelatedCount] = await harness.admin`SELECT count(*)::int AS count
+      FROM app.staff_memberships
+      WHERE organization_id = ${provisioningOrganizationId(applicationId)}
+        AND auth_user_id = ${unrelated}`;
+    expect(Number(provisionedOrgUnrelatedCount.count)).toBe(0);
   });
 
   it('rolls the whole decision back when the audit event cannot be written', async () => {
