@@ -33,6 +33,7 @@ export const PROTECTED_PREFIXES = [
   "/select-organization",
   "/no-access",
   "/no-sites",
+  "/onboarding/first-site",
 ] as const;
 
 /** Public routes required by the authentication flow. */
@@ -48,6 +49,7 @@ export const PROXY_MATCHER = [
   "/select-organization/:path*",
   "/no-access/:path*",
   "/no-sites/:path*",
+  "/onboarding/first-site/:path*",
   "/login",
   "/signup",
   "/auth/callback",

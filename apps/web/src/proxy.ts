@@ -80,6 +80,7 @@ export const config = {
     "/select-organization/:path*",
     "/no-access/:path*",
     "/no-sites/:path*",
+    "/onboarding/first-site/:path*",
     "/login",
     "/signup",
     "/auth/callback",
