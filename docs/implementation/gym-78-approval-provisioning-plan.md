@@ -493,9 +493,15 @@ is closed.**
      no secret — only a generation and a state, mirroring GYM-73 §4.1's rotation model
      (`../security/gym-73-temporary-password-onboarding.md:243-247`). A separate
      `private.credential_gate` table belongs to GYM-79, not GYM-78.
+   - PROPOSED columns and pair checks: `identity_origin text NULL` with
+     `CHECK (identity_origin IN ('created','attached'))`, and
+     `CHECK ((auth_user_id IS NULL) = (identity_origin IS NULL))` — the principal id and
+     its origin are **both** null or **both** non-null, so neither can be set alone in
+     either direction, and the §4.3a index predicate cannot be populated without a bound
+     principal.
    - PROPOSED checks on the status/stage vocabularies, **`fence >= 0`, `attempt >= 0`**,
-     and — **satisfiable** — "an `auth_user_id` exists when `status IN ('auth_pending',
-     'finalized')`". The weaker "an `auth_user_id` exists once the operation leaves
+     and — **satisfiable** — "an `auth_user_id` **and** an `identity_origin` exist when
+     `status IN ('auth_pending', 'finalized')`" (the pair is written together). The weaker "an `auth_user_id` exists once the operation leaves
      `claimed`" would be **unsatisfiable**: an unknown Auth outcome (§5.3 row 4) ends in
      `reconciliation_required` **without** a recorded principal id, and a revoked
      approving Admin (§5.3 row 16) ends there too — **with or without** a recorded id,
@@ -548,10 +554,11 @@ is closed.**
      A partial index `WHERE identity_origin = 'created'` that the runtime could rewrite,
      leave null or flip after the fact would not be a backstop at all. The same trigger
      therefore also enforces: (a) `identity_origin ∈ ('created','attached')` via a CHECK;
-     (b) the first write of `auth_user_id` must set `identity_origin` to a non-null value
-     in the same statement, and `auth_user_id` may not be set without it; (c) once
-     `auth_user_id` is non-null, `identity_origin` is **immutable** — the pair moves
-     together, once. `identity_origin = 'created'` is the only value that may coexist with
+     (b) the pair moves **only together** — the first bind must set both in the same
+     statement, and neither column may be set without the other in either direction;
+     (c) once the pair is non-null, **neither** column may change — it is written once.
+     The paired CHECK above is the declarative form; the trigger closes the window between
+     two statements of the same transaction. `identity_origin = 'created'` is the only value that may coexist with
      a `createUser` call, so a row cannot be reclassified from `created` to `attached`
      (or back) to escape or abuse the index. §4.3a states why the discriminator exists and
      which option needs it.
@@ -864,7 +871,7 @@ provisioning Owner has no business write path
 | 1 | Crash after the claim | DB | The application is `approved`, exactly one operation row exists, no organization yet | The retry applies the **lease/attempt decision table** (§4.4) — which is the single place that decides. A `claimed` row whose lease is still live ⇒ **409 `APPROVAL_IN_PROGRESS`** (the previous worker may still be inside the provider call). A `claimed` row with no lease or an expired lease and **`attempt = 0`** ⇒ the provider provably never ran (the provider call only happens after a lease acquisition), so the retry takes the lease and continues the **same** operation. A `claimed` row with no lease or an expired lease and **`attempt >= 1`** ⇒ the provider may already have been called, so the retry takes the lease and moves the operation to `reconciliation_required` — **never** a second `createUser` | Real PostgreSQL + hosted Auth |
 | 2 | Crash between the organization insert and the Owner insert | DB | **With the recommended design (org + Owner in one finalize transaction) this state is structurally unreachable.** If an implementation splits them, the org is known to be `provisioning` with zero sites and therefore non-activatable | The retry inserts the Owner into the **already reserved** organization id; a `23505` sends the operation to `failed` (the outcome is **known**: the Owner insert collided) — never a second Owner. The operation stays resumable **when the principal id is recorded (or `attempt = 0`)** (§4.2) | Real PostgreSQL |
 | 3 | Auth principal created **and persisted**, the finalize step failed | Auth happened, DB did not | The principal grants **no** tenant or business access (no membership ⇒ no scope; `customer-scope.ts:81`). **The principal id is only recoverable because it was persisted** (§4.4 step 3) | The retry reads the recorded `auth_user_id` and re-runs the finalize **with the same principal id**; it never calls `createUser` twice. The principal is kept, never deleted | Real PostgreSQL + hosted Auth |
-| 4 | Auth outcome unknown / timeout, **or the provider call returned but the id was not persisted** | Auth unknown | The operation is `reconciliation_required`, **never** `succeeded`. No organization, no Owner, no credential | The retry must **reconcile** before acting (`../security/gym-73-temporary-password-onboarding.md:283-294`). **The reconciliation mechanism does not exist, and the admin API cannot find a principal by email** — the installed SDK offers `getUserById(uid)` and a paginated `listUsers({page,perPage})` only (§11.1 B6). So reconciliation must either match a server-owned correlation tag written at creation time, or enumerate under bounded server-side search, or stay a human-approved step. This is the case the persist step (§4.4 step 3) is designed to shrink | B6 mechanism choice + hosted Auth |
+| 4 | Auth outcome unknown / timeout, **or the provider call returned but the id was not persisted** | Auth unknown | The operation is `reconciliation_required`, **never** `succeeded`. No organization, no Owner, no credential | The retry must **reconcile** before acting (`../security/gym-73-temporary-password-onboarding.md:283-294`). **The reconciliation mechanism does not exist, and the admin API cannot find a principal by email** — the installed SDK offers `getUserById(uid)` and a paginated `listUsers({page,perPage})` only (§11.1 B6). So reconciliation must either match a **server-owned correlation tag** written at creation time — the only automatic option that proves *this* operation created the principal — or stay a human-approved step. An email search is **not** a reconciliation mechanism: a hit proves only that some identity holds the address, not who created it (B6). This is the case the persist step (§4.4 step 3) is designed to shrink | B6 mechanism choice + hosted Auth |
 | 5 | Auth user already exists for the submitted email | Auth | **No takeover, no attach, fail closed** (`../security/gym-73-temporary-password-onboarding.md:302-307`). No organization, no Owner, no credential | The provider's answer is **known** — the principal already exists — so the operation moves to `failed` **or** `reconciliation_required`: **the landing state is B2-dependent** (§11.1's B2 row), and until B2 is answered P-05 asserts both. Either way no Owner, no organization and no credential is created, and the Admin sees "cannot be provisioned automatically" — never an account-existence oracle. **Detection does not need an email lookup**: the create call itself is refused for an existing address, and the exact provider shape is the narrow environment fact of B6b. Only the landing state (B2) and the unknown-outcome mechanism (B6a) remain open | B2 + the B6b environment fact |
 | 6 | SQL succeeded, delivery not yet performed | DB done, mail pending | One organization, `provisioning`, exactly one unrevoked Owner, **zero** sites, credential gate retained | The durable delivery intent (§4.2) is the source of truth; the mail step is retried by **rotation**, never by blind resend | GYM-79 (the credential message needs GYM-73 **D5b**) |
 | 7 | Two Admins approving simultaneously | DB | Exactly one operation, one organization, one Owner | The conditional UPDATE plus `UNIQUE(application_id)` gives exactly one winner. The **loser receives the recorded outcome** (a replay, §4.4), not a second decision and not a conflict — which is the truthful answer, because the loser is looking at an application this operation already decided. The loser learns "another Admin decided this" from the re-read stored decision (`decidedByAuthUserId`), not from an error | Real PostgreSQL, two connections |

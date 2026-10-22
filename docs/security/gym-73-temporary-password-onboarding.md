@@ -144,9 +144,10 @@ boundary that verifies identity and owns the membership transactions. (D8)
 ### 2.1 Error and redaction contract
 
 - The temporary password exists only in the provider call and in the one application-sender
-  message of D5b. It is never placed in Auth templates, user or app metadata (the Auth
-  mailer cannot render one anyway), logs, audit payloads, Linear, this contract, or any
-  durable record; the operation row keeps only an opaque delivery-intent status.
+  message of D5b. It is never **stored** in an Auth template definition, user or app
+  metadata (`.Data` could render a string, which is exactly why using it for a credential is
+  forbidden), logs, audit payloads, Linear, this contract, or any durable record; the
+  operation row keeps only an opaque delivery-intent status.
 - One generic public error for credential operations; no provider error code, no email
   existence signal, no password echo.
 - Never return a generated password in an HTTP response, log line, audit row, trace or
