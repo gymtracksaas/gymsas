@@ -18,6 +18,8 @@ State the user-visible outcome, affected boundaries and smallest useful verifica
 
 ## 2. Implement a small complete slice
 
+Work alone unless the human request or user-supplied task prompt explicitly requests delegation; do not spawn agents just because a task has independent parts. When requested, use the [subagent handoff and execution rules](agent-execution.md#subagents-are-opt-in), including bounded count/roles and file ownership. The task owner integrates and validates the final candidate. Coordinate heavy commands across participating tasks on the same machine and follow the [Windows/Linux shell rules](agent-execution.md#match-the-os-and-shell).
+
 Trace the changed journey through UI, API, verified identity, database and config as applicable. For architectural or performance work, follow [design and optimization rules](architecture-and-design.md) and name the current constraint, alternatives and observable target before implementing machinery. Preserve the existing API transport, validators, transaction helpers and error contracts. Prefer explicit types and small domain functions; avoid speculative abstractions, broad formatting changes or dependency upgrades. Change callers and contracts together. Add behavior tests for meaningful logic or a regression, including denial cases when access changes.
 
 Before calling a feature complete, record only the applicable coverage in the MR:
@@ -35,9 +37,9 @@ For all business-table access changes, read [database security](database-securit
 
 ## 3. Verify the boundary that changed
 
-Use pinned toolchain declarations and frozen installs. Follow the [command matrix](testing-debugging.md#command-matrix): focused tests while iterating, affected app checks before handoff, and `pnpm check` for cross-app or delivery changes. Business-table access and SQL/auth/RLS changes need isolated real PostgreSQL acceptance, even without a migration. Test changed web journeys locally against the local API and shared DEV when authorized; provider deployment and hosted acceptance remain owner-owned. Docs-only changes need link, command and consistency checks rather than a full build.
+Use pinned toolchain declarations and frozen installs. Follow [focused local checks](testing-debugging.md#focused-checks) during editing and before handoff, including changed callers/shared helpers and relevant lint/types. Full app/repository test suites and `check:web`/`check:api`/`check` are not default local handoff requirements; broaden only for an explicit request or a documented diagnostic/change-impact reason. Required CI still runs its full jobs on the exact final candidate before merge. Business-table access and SQL/auth/RLS changes need isolated real PostgreSQL acceptance, even without a migration. Test changed web journeys locally against the local API and shared DEV when authorized; provider deployment and hosted acceptance remain owner-owned. Docs-only changes need link, command and consistency checks rather than a full build.
 
-Wait for the actual command to finish and inspect its exit/result; starting a check is not a pass. Record command, revision, environment, outcome and meaningful skips. A mocked HTTP test is not real database proof; a skipped PostgreSQL test is not a pass. Keep unrelated baseline failures separate. If access/tooling is unavailable, complete the safe work and report the exact missing evidence; do not weaken checks or claim success.
+Follow [completion and validation handling](agent-execution.md#observe-completion-instead-of-sleeping): wait for actual completion, inspect exit/result, and use bounded status polling only when completion notifications are unavailable. Starting a check is not a pass. Record command, revision/dirty state, environment, duration, outcome, meaningful skips and log location. A mocked HTTP test is not real database proof; a skipped PostgreSQL test is not a pass. Keep unrelated baseline failures separate. If access/tooling is unavailable, complete the safe work and report the exact missing evidence; do not weaken checks or claim success.
 
 ## 4. Review and decide merge readiness
 

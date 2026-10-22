@@ -14,7 +14,9 @@ regardless of the number of records. No migration or new configuration is needed
 
 Use the repository's declared Node/pnpm versions and the shared DEV setup in
 [database migrations](database-migrations.md#local-application-development).
-Run `pnpm check:web`, `pnpm check:api`, and `pnpm check:contract`.
+Run [focused local checks](agents/testing-debugging.md#focused-checks) for the
+changed member/membership behavior, relevant lint/types and contract checks.
+Full web/API pipelines remain required in CI; do not run them locally by default.
 The membership PostgreSQL integration suite is included in `pnpm test:database`
 and CircleCI database validation; mocked HTTP tests do not replace it.
 

@@ -126,11 +126,14 @@ pending GYM-93, which owns the custom-role branch on `app.membership_periods`
 and therefore the point at which the coverage becomes observable for such a
 caller; it is not a permanent rule. The full dependency matrix and the shipped
 capability are recorded in
-[GYM-92 Membership permissions](../architecture/gym-92-membership-permissions.md).
+[GYM-92 Membership permissions](architecture/gym-92-membership-permissions.md).
 
 ## Test the implemented slice
 
-Run `pnpm check:api`. With optional disposable PostgreSQL 17 binaries, set
+Run [focused local checks](agents/testing-debugging.md#focused-checks) for changed
+period/payment behavior, HTTP success/denial cases and relevant lint/types. The
+complete API pipeline remains required in CI, not as a default local prerequisite.
+With optional disposable PostgreSQL 17 binaries, set
 `GYMTRACK_TEST_PG_BIN` and run from the root:
 
 ```sh

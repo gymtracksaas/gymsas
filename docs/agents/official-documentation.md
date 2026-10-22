@@ -2,6 +2,8 @@
 
 ## Resolve the installed version first
 
+Load root guidance, the relevant app guidance and the task's owning guide first; follow additional links only when that boundary matters. Search large feature plans for the relevant section rather than reading every Markdown file on every task. Dated reports and archive entries are evidence at their recorded revision, not current policy or proof of current code. These references do not authorize subagents; follow the [explicit opt-in rule](agent-execution.md#subagents-are-opt-in).
+
 Read the app manifests and lockfile; use `pnpm --filter web list next react --depth 0` and `pnpm --filter api list @nestjs/core @nestjs/common --depth 0` after installation when needed. Web and API have different TypeScript configurations. Latest online docs can describe APIs newer than the installed packages. Never upgrade a dependency merely to make an example compile.
 
 For Next.js, read only the relevant pages under `apps/web/node_modules/next/dist/docs/` first. Discover filenames with `rg --files apps/web/node_modules/next/dist/docs`; the bundled docs match the installed release. Preserve the framework-managed block in `apps/web/AGENTS.md`. For NestJS, check the official guide against installed package exports/types and existing implementation before introducing an API. The application uses custom validators, jose and Vitest; tutorial examples using different libraries are optional patterns, not installation instructions.
@@ -49,6 +51,16 @@ Use each page's **Copy markdown** or **Edit on GitHub** link for its current sou
 The framework sources explain supported mechanics; local app guidance owns Gymtrack architecture and security constraints. Summarize the relevant conclusion in a change's evidence when framework behavior affects the implementation. Keep sources linked instead of copying large documentation excerpts into instructions.
 
 For YAGNI/KISS/DRY, architectural patterns, scaling and measurement, use the [design guide and primary references](architecture-and-design.md#primary-references).
+
+## Windows and process handling
+
+Use the [execution guide](agent-execution.md#match-the-os-and-shell) for the repository policy. Check actual shell/version support against these primary references before adapting wrappers:
+
+- Native command exit status, `$LASTEXITCODE`: https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_automatic_variables
+- PowerShell 7 pipeline chains versus Windows PowerShell 5.1: https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_pipeline_chain_operators
+- Bounded process waiting (not termination): https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/wait-process
+- Windows `timeout` pauses the command processor: https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/timeout
+- Bash pipeline status: https://www.gnu.org/software/bash/manual/html_node/Pipelines.html
 
 ## Maintaining the agent instructions
 
