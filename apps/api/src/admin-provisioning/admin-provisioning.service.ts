@@ -74,6 +74,19 @@ function validateTimezone(value: unknown) {
   }
 }
 
+export function validateSiteCreate(body: unknown): {
+  name: string;
+  timezone?: string;
+} {
+  const input = validateObject(body, ['name', 'timezone'], ['name']);
+  validateTextLimits(input, { name: 150 });
+  validateTimezone(input.timezone);
+  return {
+    name: input.name as string,
+    timezone: input.timezone as string | undefined,
+  };
+}
+
 function validateCurrency(value: unknown) {
   if (
     value !== undefined &&
@@ -246,10 +259,8 @@ export class AdminProvisioningService {
   }
 
   async createSite(authUserId: string, organizationId: string, body: unknown) {
-    const input = validateObject(body, ['name', 'timezone'], ['name']);
+    const input = validateSiteCreate(body);
     validateUuid(organizationId);
-    validateTextLimits(input, { name: 150 });
-    validateTimezone(input.timezone);
     return this.database.withIdentityWrite(authUserId, async (tx) => {
       const org = await lockOrganizationForAdminWrite(tx, organizationId);
       if (!org) throw new NotFoundException('Organization not found');

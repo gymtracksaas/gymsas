@@ -109,6 +109,8 @@ const selectedColumns = {
     ],
   },
 };
+// Explicitly reviewed unchanged grants; unknown versions still have no pin.
+selectedColumns['20261020010000'] = selectedColumns['20261020000000'];
 
 // The reviewed column-scoped SELECT grants of the financial boundary, written
 // out here INDEPENDENTLY of the implementation's pin map.
@@ -348,6 +350,18 @@ test('rejects a financial-boundary proof that is missing an expected SELECT colu
     assert.throws(() => verifyRuntimeProof(state, financialVersion),
       `missing SELECT column ${column} on private.${name}`);
   }
+});
+
+test('preserves every explicit column-grant boundary including first-site onboarding', () => {
+  for (const version of Object.keys(selectedColumns)) {
+    assert.equal(verifyRuntimeProof(proof(version), version), true, version);
+  }
+  const state = proof('20261020010000');
+  const receipt = state.tables.find(row => row.schema === 'private' && row.name === 'owner_first_sites');
+  assert.deepEqual(receipt.selectColumns, []);
+  assert.equal(receipt.select, false);
+  receipt.selectColumns = ['organization_id'];
+  assert.throws(() => verifyRuntimeProof(state, '20261020010000'));
 });
 
 test('does not silently inherit a pin for an unknown future version', () => {

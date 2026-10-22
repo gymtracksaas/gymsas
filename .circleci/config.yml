@@ -240,10 +240,19 @@ jobs:
               printf 'The credential candidate was not generated on this branch; nothing to verify.\n'
             fi
       - run:
+          name: Verify the Owner first-site candidate
+          command: |
+            runuser -u postgres -- node scripts/db/verify-owner-first-site-candidate-catalog.mjs \
+              scripts/db/catalogs/20261020010000.json \
+              scripts/db/catalogs/20261020000000.json
+      - run:
           name: Confirm the generation is deterministic
           command: |
             set -eu
-            candidate=scripts/db/catalogs/20261020000000.json
+            candidate=scripts/db/catalogs/20261020010000.json
+            if [ ! -f "$candidate" ]; then
+              candidate=scripts/db/catalogs/20261020000000.json
+            fi
             if [ ! -f "$candidate" ]; then
               candidate=scripts/db/catalogs/20261019230000.json
             fi

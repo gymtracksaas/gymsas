@@ -24,6 +24,7 @@ test("/start is protected alongside the existing role-shell pages", () => {
     "/select-organization",
     "/no-access",
     "/no-sites",
+    "/onboarding/first-site",
   ]);
   for (const prefix of PROTECTED_PREFIXES) {
     assert.equal(isProtectedPath(prefix), true, prefix);
@@ -35,6 +36,15 @@ test("/start is protected alongside the existing role-shell pages", () => {
   assert.equal(isProtectedPath("/signup"), false);
   assert.equal(isProtectedPath("/invite"), false);
   assert.equal(isProtectedPath("/auth/callback"), false);
+});
+
+test("first-site setup requires authentication without matching neighboring routes", () => {
+  assert.deepEqual(decideProxyRoute({ pathname: "/onboarding/first-site", authenticated: false }),
+    { kind: "redirect", pathname: "/login" });
+  assert.deepEqual(decideProxyRoute({ pathname: "/onboarding/first-site", authenticated: true }),
+    { kind: "pass" });
+  assert.equal(isProtectedPath("/onboarding/first-site-other"), false);
+  assert.equal(isProtectedPath("/onboarding"), false);
 });
 
 test("the auth-flow routes stay public so /invite is reachable unauthenticated", () => {
@@ -97,6 +107,7 @@ test("no decision can produce a redirect loop", () => {
     "/select-organization",
     "/no-access",
     "/no-sites",
+    "/onboarding/first-site",
     "/login",
     "/signup",
     "/auth/callback",

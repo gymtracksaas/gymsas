@@ -159,6 +159,11 @@ export class DatabaseService implements OnModuleDestroy {
       .select()
       .from(schema.credentialGates)
       .where(sql`false`);
+    const [firstSite] = await this.client`
+      SELECT has_function_privilege(current_user,
+        'private.owner_first_site(integer,bigint,text,text)', 'EXECUTE') AS allowed
+    `;
+    if (firstSite?.allowed !== true) throw new Error('First-site command is unavailable');
     return {
       connection: 'available',
       runtimeRoleMatchesSessionUser: role.current_user === role.session_user,

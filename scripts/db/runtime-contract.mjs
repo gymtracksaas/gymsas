@@ -94,6 +94,8 @@ const reviewedSelectColumns = {
     ],
   },
 };
+// Explicitly reviewed unchanged grants; unknown versions still have no pin.
+reviewedSelectColumns['20261020010000'] = reviewedSelectColumns['20261020000000'];
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.

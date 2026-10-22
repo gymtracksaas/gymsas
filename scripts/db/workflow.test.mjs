@@ -252,6 +252,32 @@ test('the Owner lifecycle trigger function and binding are pinned in the catalog
   for (const patch of drifted) assert.throws(() => verifyFixtureSnapshot('after', { ...after, ...patch }));
 });
 
+test('the first-site command definition, signature and privileges are pinned at its boundary', () => {
+  const fn = after.adminCatalog.functions.find(row => row.name === 'owner_first_site');
+  assert.equal(fn.arguments, 'p_generation integer, p_issued_at bigint, p_name text, p_timezone text');
+  assert.equal(fn.returns, 'jsonb');
+  assert.equal(fn.language, 'plpgsql');
+  assert.equal(fn.security_definer, true);
+  assert.equal(fn.runtime_execute, true);
+  assert.equal(fn.runtime_owned, false);
+  assert.deepEqual(fn.configuration, ['search_path=pg_catalog']);
+  assert.equal(loadCatalog('20261020000000').adminCatalog.functions.some(row => row.name === fn.name), false);
+  for (const patch of [
+    { source: `${fn.source}\n-- altered` }, { arguments: 'p_name text' },
+    { returns: 'text' }, { language: 'sql' }, { security_definer: false },
+    { runtime_execute: false }, { runtime_owned: true }, { configuration: [] },
+  ]) {
+    const functions = after.adminCatalog.functions.map(row => row.name === fn.name ? { ...row, ...patch } : row);
+    assert.throws(() => verifyFixtureSnapshot('after', {
+      ...after, adminCatalog: { ...after.adminCatalog, functions },
+    }));
+  }
+  for (const patch of [
+    { adminFunctionBroadGrants: [{ proname: fn.name }] },
+    { adminUnexpectedObjects: [{ relname: fn.name, relkind: 'f' }] },
+  ]) assert.throws(() => verifyFixtureSnapshot('after', { ...after, ...patch }));
+});
+
 test('operator-approved DEV creator contract validates exact identity, version, and future grant', () => {
   assert.deepEqual(migrationCreatorContracts.dev, { verified: true, name: 'postgres', kind: 'createrole16',
     grantor: 'supabase_admin', serverMajor: 17 });
