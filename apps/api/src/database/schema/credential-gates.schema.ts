@@ -24,6 +24,10 @@ export const credentialGates = privateSchema.table('credential_gates', {
   invalidBefore: timestamp('invalid_before', { withTimezone: true }).notNull(),
   completedAt: timestamp('completed_at', { withTimezone: true }),
   revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  mutationId: uuid('mutation_id'),
+  mutationKind: text('mutation_kind'),
+  mutationStatus: text('mutation_status'),
+  mutationGeneration: integer('mutation_generation'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });

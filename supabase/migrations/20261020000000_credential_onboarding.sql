@@ -63,6 +63,14 @@ CREATE TABLE private.credential_gates (
   completed_at timestamptz,
   revoked_at timestamptz,
 
+  -- A pending/unknown remote write has no expiring lease: a timeout cannot
+  -- prove that Auth stopped processing it. Change ownership lasts through
+  -- gate completion; issue ownership is released only after a known response.
+  mutation_id uuid,
+  mutation_kind text,
+  mutation_status text,
+  mutation_generation integer,
+
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
 
@@ -76,6 +84,14 @@ CREATE TABLE private.credential_gates (
     (state = 'change_required' AND completed_at IS NULL AND revoked_at IS NULL)
     OR (state = 'completed' AND completed_at IS NOT NULL AND revoked_at IS NULL)
     OR (state = 'revoked' AND revoked_at IS NOT NULL AND completed_at IS NULL)
+  ),
+  CONSTRAINT credential_gates_mutation_shape_check CHECK (
+    (mutation_id IS NULL AND mutation_kind IS NULL AND mutation_status IS NULL AND mutation_generation IS NULL)
+    OR (mutation_id IS NOT NULL AND mutation_kind IS NOT NULL
+      AND mutation_status IS NOT NULL AND mutation_generation IS NOT NULL
+      AND mutation_kind IN ('credential_issue', 'password_change')
+      AND mutation_status IN ('pending', 'unknown', 'auth_updated', 'rejected')
+      AND mutation_generation = generation)
   )
 );
 
@@ -127,6 +143,45 @@ CREATE TABLE private.credential_delivery_intents (
       'CREDENTIAL_SUPERSEDED'
     ))
 );
+
+-- The gated identity cannot SELECT business tables because the restrictive
+-- credential policy intentionally hides them. This narrow helper returns no
+-- tenant data and holds shared row locks until the caller's transaction ends,
+-- so Owner revocation or organization suspension cannot race completion.
+CREATE FUNCTION private.credential_owner_eligibility(p_auth_user_id uuid, p_organization_id uuid)
+RETURNS text
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog
+AS $$
+DECLARE
+  organization_status text;
+  owner_exists boolean;
+BEGIN
+  IF NULLIF(current_setting('gymtrack.auth_user_id', true), '')::uuid IS DISTINCT FROM p_auth_user_id THEN
+    RETURN 'ineligible';
+  END IF;
+  SELECT o.status INTO organization_status
+  FROM app.organizations o
+  WHERE o.id = p_organization_id
+  FOR SHARE;
+  IF NOT FOUND THEN RETURN 'ineligible'; END IF;
+  SELECT EXISTS (
+    SELECT 1 FROM app.staff_memberships sm
+    WHERE sm.organization_id = p_organization_id
+      AND sm.auth_user_id = p_auth_user_id
+      AND sm.role = 'owner'
+      AND sm.revoked_at IS NULL
+    FOR SHARE
+  ) INTO owner_exists;
+  IF NOT owner_exists THEN RETURN 'ineligible'; END IF;
+  IF organization_status = 'suspended' THEN RETURN 'suspended'; END IF;
+  RETURN 'eligible';
+END;
+$$;
+REVOKE ALL ON FUNCTION private.credential_owner_eligibility(uuid, uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.credential_owner_eligibility(uuid, uuid) TO gymtrack_runtime;
 
 CREATE INDEX credential_delivery_intents_identity_idx
   ON private.credential_delivery_intents (auth_user_id, generation DESC);
@@ -289,6 +344,7 @@ DECLARE
   actor uuid;
   admin_path boolean;
   self_path boolean;
+  mutation_scope uuid;
 BEGIN
   IF NEW.auth_user_id IS DISTINCT FROM OLD.auth_user_id
     OR NEW.organization_id IS DISTINCT FROM OLD.organization_id
@@ -311,6 +367,49 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
 
+  mutation_scope := NULLIF(current_setting('gymtrack.credential_mutation_id', true), '')::uuid;
+
+  -- State-preserving writes are limited to claim/outcome transitions. The row
+  -- lock is the durable exclusive owner; pending and unknown never expire.
+  IF NEW.state = OLD.state AND NEW.generation = OLD.generation
+    AND NEW.issued_at IS NOT DISTINCT FROM OLD.issued_at
+    AND NEW.expires_at IS NOT DISTINCT FROM OLD.expires_at
+    AND NEW.invalid_before IS NOT DISTINCT FROM OLD.invalid_before
+    AND NEW.completed_at IS NOT DISTINCT FROM OLD.completed_at
+    AND NEW.revoked_at IS NOT DISTINCT FROM OLD.revoked_at THEN
+    IF (OLD.mutation_id IS NULL OR OLD.mutation_status = 'rejected')
+      AND NEW.mutation_id IS NOT NULL
+      AND NEW.mutation_kind = CASE WHEN self_path THEN 'password_change' ELSE 'credential_issue' END
+      AND NEW.mutation_status = 'pending'
+      AND NEW.mutation_generation = OLD.generation THEN
+      RETURN NEW;
+    END IF;
+    IF OLD.mutation_id IS NOT NULL
+      AND NEW.mutation_id = OLD.mutation_id
+      AND NEW.mutation_kind = OLD.mutation_kind
+      AND NEW.mutation_generation = OLD.mutation_generation
+      AND OLD.mutation_status = 'pending'
+      AND NEW.mutation_status IN ('unknown', 'auth_updated', 'rejected') THEN
+      RETURN NEW;
+    END IF;
+    IF OLD.mutation_id IS NOT NULL
+      AND NEW.mutation_id = OLD.mutation_id
+      AND NEW.mutation_kind = OLD.mutation_kind
+      AND NEW.mutation_generation = OLD.mutation_generation
+      AND OLD.mutation_status IN ('pending', 'unknown')
+      AND NEW.mutation_status = 'auth_updated'
+      AND mutation_scope = OLD.mutation_id THEN
+      RETURN NEW;
+    END IF;
+    IF NOT self_path AND OLD.mutation_status = 'auth_updated'
+      AND NEW.mutation_id IS NULL AND NEW.mutation_kind IS NULL
+      AND NEW.mutation_status IS NULL AND NEW.mutation_generation IS NULL
+      AND mutation_scope = OLD.mutation_id THEN
+      RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'Illegal credential mutation transition' USING ERRCODE = '42501';
+  END IF;
+
   -- COMPLETED is terminal for this feature: a lost credential after the first
   -- change is an ordinary provider recovery, not this rotating reissue.
   IF OLD.state = 'completed' THEN
@@ -329,6 +428,13 @@ BEGIN
       OR NEW.expires_at IS DISTINCT FROM OLD.expires_at
       OR OLD.expires_at <= now()
       OR NEW.completed_at IS NULL
+      OR OLD.mutation_kind <> 'password_change'
+      OR OLD.mutation_status <> 'auth_updated'
+      OR NEW.mutation_id IS NOT NULL
+      OR NEW.mutation_kind IS NOT NULL
+      OR NEW.mutation_status IS NOT NULL
+      OR NEW.mutation_generation IS NOT NULL
+      OR mutation_scope IS DISTINCT FROM OLD.mutation_id
       OR NEW.invalid_before < OLD.invalid_before THEN
       RAISE EXCEPTION 'The self credential transition is not a legal completion'
         USING ERRCODE = '42501';
@@ -339,6 +445,7 @@ BEGIN
   -- Admin path.
   IF NEW.state = 'revoked' THEN
     IF OLD.state = 'revoked'
+      OR OLD.mutation_status IN ('pending', 'unknown', 'auth_updated')
       OR NEW.revoked_at IS NULL
       OR NEW.completed_at IS NOT NULL
       OR NEW.generation <> OLD.generation
@@ -358,6 +465,14 @@ BEGIN
       OR NEW.revoked_at IS NOT NULL
       OR NEW.invalid_before <> NEW.issued_at THEN
       RAISE EXCEPTION 'The credential rotation is not a legal transition'
+        USING ERRCODE = '42501';
+    END IF;
+    IF OLD.mutation_status IN ('pending', 'unknown', 'auth_updated')
+      OR NEW.mutation_id IS NULL
+      OR NEW.mutation_kind <> 'credential_issue'
+      OR NEW.mutation_status <> 'pending'
+      OR NEW.mutation_generation <> NEW.generation THEN
+      RAISE EXCEPTION 'Credential rotation must own its provider mutation'
         USING ERRCODE = '42501';
     END IF;
     RETURN NEW;
@@ -444,6 +559,10 @@ GRANT SELECT (
   invalid_before,
   completed_at,
   revoked_at,
+  mutation_id,
+  mutation_kind,
+  mutation_status,
+  mutation_generation,
   created_at,
   updated_at
 ) ON private.credential_gates TO gymtrack_runtime;
@@ -467,6 +586,10 @@ GRANT UPDATE (
   invalid_before,
   completed_at,
   revoked_at,
+  mutation_id,
+  mutation_kind,
+  mutation_status,
+  mutation_generation,
   updated_at
 ) ON private.credential_gates TO gymtrack_runtime;
 

@@ -43,6 +43,10 @@ export type CredentialGateRow = {
   readonly invalidBefore: Date;
   readonly completedAt: Date | null;
   readonly revokedAt: Date | null;
+  readonly mutationId: string | null;
+  readonly mutationKind: string | null;
+  readonly mutationStatus: string | null;
+  readonly mutationGeneration: number | null;
 };
 
 /** The safe denial codes the guard and the change endpoint answer with. */
@@ -79,6 +83,7 @@ export type CredentialGateDecision = { readonly kind: 'allow' } | CredentialGate
 export function decideGateAccess(
   gate: CredentialGateRow | null,
   issuedAtSeconds: number | undefined,
+  credentialGeneration: number | undefined,
   now: Date,
 ): CredentialGateDecision {
   // No gate: a normal identity (including Platform Admins and legacy staff)
@@ -86,6 +91,12 @@ export function decideGateAccess(
   if (gate === null) return { kind: 'allow' };
 
   if (gate.state === 'completed') {
+    // A fresh token can still carry a delayed, stale Auth metadata write.
+    // Issue time alone cannot distinguish that token from the completed
+    // generation, so both the provider-signed generation and cutoff must pass.
+    if (credentialGeneration !== gate.generation) {
+      return { kind: 'deny', status: 401, code: SESSION_INVALIDATED_CODE };
+    }
     const issuedAt = issuedAtSeconds ?? 0;
     const cutoffSeconds = Math.floor(gate.invalidBefore.getTime() / 1000);
     return issuedAt > cutoffSeconds
@@ -129,8 +140,9 @@ export class CredentialGateService {
   async read(
     tx: DatabaseTransaction,
     authUserId: string,
+    lock = false,
   ): Promise<CredentialGateRow | null> {
-    const [row] = await tx
+    const query = tx
       .select({
         authUserId: credentialGates.authUserId,
         generation: credentialGates.generation,
@@ -142,10 +154,15 @@ export class CredentialGateService {
         invalidBefore: credentialGates.invalidBefore,
         completedAt: credentialGates.completedAt,
         revokedAt: credentialGates.revokedAt,
+        mutationId: credentialGates.mutationId,
+        mutationKind: credentialGates.mutationKind,
+        mutationStatus: credentialGates.mutationStatus,
+        mutationGeneration: credentialGates.mutationGeneration,
       })
       .from(credentialGates)
       .where(eq(credentialGates.authUserId, authUserId))
       .limit(1);
+    const [row] = lock ? await query.for('update') : await query;
     if (!row) return null;
     if (
       row.state !== 'change_required' &&
@@ -167,6 +184,6 @@ export class CredentialGateService {
     const gate = await this.database.withIdentity(user.id, (tx) =>
       this.read(tx, user.id),
     );
-    return decideGateAccess(gate, user.issuedAt, new Date());
+    return decideGateAccess(gate, user.issuedAt, user.credentialGeneration, new Date());
   }
 }

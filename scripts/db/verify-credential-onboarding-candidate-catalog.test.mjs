@@ -29,6 +29,12 @@ function candidateFixture() {
     configuration: ['search_path=pg_catalog'],
     source: 'SELECT NOT EXISTS (SELECT FROM private.credential_gates)',
   });
+  generated.adminCatalog.functions.push({
+    name: 'credential_owner_eligibility',
+    security_definer: true,
+    configuration: ['search_path=pg_catalog'],
+    source: 'SELECT owner FOR SHARE; SELECT organization FOR SHARE',
+  });
   generated.runtime.privatePrivileges.push(...privateTables.map((name) => ({
     name, select: false, insert: false, update: false, delete: false,
   })));

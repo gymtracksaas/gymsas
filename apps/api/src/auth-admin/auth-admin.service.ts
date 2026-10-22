@@ -78,11 +78,12 @@ export type AuthAdminCredentialGenerationOutcome =
       readonly kind: 'found';
       readonly generation: number;
       readonly operationId: string | null;
+      readonly mutationId: string | null;
     }
   | { readonly kind: 'absent' }
   | { readonly kind: 'unknown' };
 
-/** The outcome of a best-effort session revocation. */
+/** The outcome of the required global refresh-session revocation step. */
 export type AuthAdminSignOutOutcome =
   | { readonly kind: 'signed_out' }
   | { readonly kind: 'rejected' }
@@ -91,6 +92,7 @@ export type AuthAdminSignOutOutcome =
 /** The correlation the adapter writes into the principal's server metadata. */
 export const AUTH_ADMIN_OPERATION_METADATA_KEY = 'gymtrack_provisioning_operation_id';
 export const AUTH_ADMIN_CREDENTIAL_GENERATION_METADATA_KEY = 'gymtrack_credential_generation';
+export const AUTH_ADMIN_CREDENTIAL_MUTATION_METADATA_KEY = 'gymtrack_credential_mutation_id';
 
 const REQUEST_TIMEOUT_MS = 10_000;
 
@@ -281,6 +283,7 @@ export class AuthAdminService {
     password: string,
     generation: number,
     operationId: string,
+    mutationId: string,
   ): Promise<AuthAdminPasswordOutcome> {
     const endpoint = this.adminEndpoint(`/users/${encodeURIComponent(principalId)}`);
     if (!endpoint || !Number.isSafeInteger(generation) || generation < 1) {
@@ -298,6 +301,7 @@ export class AuthAdminService {
           app_metadata: {
             [AUTH_ADMIN_OPERATION_METADATA_KEY]: operationId,
             [AUTH_ADMIN_CREDENTIAL_GENERATION_METADATA_KEY]: generation,
+            [AUTH_ADMIN_CREDENTIAL_MUTATION_METADATA_KEY]: mutationId,
           },
         }),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -318,7 +322,11 @@ export class AuthAdminService {
       metadata && typeof metadata === 'object' && !Array.isArray(metadata)
         ? (metadata as Record<string, unknown>)[AUTH_ADMIN_OPERATION_METADATA_KEY]
         : undefined;
-    return body?.['id'] === principalId && recorded === generation && operation === operationId
+    const mutation =
+      metadata && typeof metadata === 'object' && !Array.isArray(metadata)
+        ? (metadata as Record<string, unknown>)[AUTH_ADMIN_CREDENTIAL_MUTATION_METADATA_KEY]
+        : undefined;
+    return body?.['id'] === principalId && recorded === generation && operation === operationId && mutation === mutationId
       ? { kind: 'updated' }
       : { kind: 'unknown' };
   }
@@ -353,23 +361,27 @@ export class AuthAdminService {
       metadata && typeof metadata === 'object' && !Array.isArray(metadata)
         ? (metadata as Record<string, unknown>)[AUTH_ADMIN_OPERATION_METADATA_KEY]
         : undefined;
+    const mutationId =
+      metadata && typeof metadata === 'object' && !Array.isArray(metadata)
+        ? (metadata as Record<string, unknown>)[AUTH_ADMIN_CREDENTIAL_MUTATION_METADATA_KEY]
+        : undefined;
     return Number.isSafeInteger(generation) && (generation as number) > 0
       ? {
           kind: 'found',
           generation: generation as number,
           operationId: typeof operationId === 'string' ? operationId : null,
+          mutationId: typeof mutationId === 'string' ? mutationId : null,
         }
       : { kind: 'unknown' };
   }
 
   /**
-   * Revoke every session of one principal, best effort (GYM-79).
+   * Revoke every session of one principal (GYM-79).
    *
    * The installed SDK's admin sign-out takes the caller's own access token and
    * a scope, not a user id: `POST /auth/v1/logout?scope=global` with the user's
-   * bearer token. The gate's `invalid_before` cutoff is the authoritative
-   * defence, so a failed or unknown revocation never blocks a known password
-   * change.
+   * bearer token. The gate's `invalid_before` cutoff is an additional defence;
+   * the gate cannot clear until this call has a known successful response.
    */
   async signOutGlobal(accessToken: string): Promise<AuthAdminSignOutOutcome> {
     const base = this.baseUrl();

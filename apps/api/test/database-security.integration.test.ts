@@ -52,6 +52,7 @@ const provisioningOwner = id(1201),
   provisioningManager = id(1202),
   suspendedOwner = id(1203),
   suspendedManager = id(1204);
+const mutationOwner = id(1205);
 let database: DatabaseService;
 let me: MeService;
 let platformAdminGuard: PlatformAdminGuard;
@@ -107,6 +108,7 @@ beforeAll(async () => {
     provisioningManager,
     suspendedOwner,
     suspendedManager,
+    mutationOwner,
   ]) {
     await admin`INSERT INTO auth.users VALUES (${user})`;
   }
@@ -117,7 +119,8 @@ beforeAll(async () => {
     (${id(30)},${atlas},${owner},'owner',NULL), (${id(31)},${atlas},${manager},'manager',NULL),
     (${id(32)},${atlas},${emptyManager},'manager',NULL), (${id(33)},${atlas},${multi},'manager',NULL),
     (${id(34)},${rif},${multi},'manager',NULL), (${id(35)},${rif},${rifOwner},'owner',NULL),
-    (${id(36)},${atlas},${revoked},'manager',now())`;
+    (${id(36)},${atlas},${revoked},'manager',now()),
+    (${id(37)},${atlas},${mutationOwner},'owner',NULL)`;
   await admin`INSERT INTO app.site_assignments(id,organization_id,staff_membership_id,site_id) VALUES
     (${id(40)},${atlas},${id(31)},${id(20)}), (${id(41)},${atlas},${id(33)},${id(21)}),
     (${id(42)},${rif},${id(34)},${id(22)}), (${id(43)},${atlas},${id(36)},${id(20)})`;
@@ -309,6 +312,63 @@ it('keeps active and expired credential-gated identities outside every business 
       SET state = 'completed', completed_at = now()
       WHERE auth_user_id = ${owner}`);
   })).rejects.toMatchObject({ cause: { code: '42501' } });
+});
+
+it('keeps a pending or unknown provider mutation owned and unreissuable', async () => {
+  const issuedAt = new Date();
+  await admin`INSERT INTO private.credential_gates
+    (auth_user_id,generation,state,organization_id,issued_at,expires_at,invalid_before)
+    VALUES (${mutationOwner},1,'change_required',${atlas},${issuedAt},
+      ${new Date(issuedAt.getTime() + 72 * 60 * 60 * 1000)},${issuedAt})`;
+
+  const mutationId = id(1301);
+  await database.withIdentityWrite(mutationOwner, async (tx) => {
+    await tx.execute(sql`SELECT set_config('gymtrack.credential_change_self', ${mutationOwner}, true)`);
+    await tx.execute(sql`UPDATE private.credential_gates SET
+      mutation_id = ${mutationId}, mutation_kind = 'password_change',
+      mutation_status = 'pending', mutation_generation = 1
+      WHERE auth_user_id = ${mutationOwner}`);
+  });
+
+  await expect(database.withIdentityWrite(platformAdmin, async (tx) => {
+    await tx.execute(sql`UPDATE private.credential_gates SET
+      generation = 2, issued_at = now(), expires_at = now() + interval '72 hours',
+      invalid_before = now(), mutation_id = ${id(1302)}, mutation_kind = 'credential_issue',
+      mutation_status = 'pending', mutation_generation = 2
+      WHERE auth_user_id = ${mutationOwner}`);
+  })).rejects.toMatchObject({ cause: { code: '42501' } });
+
+  await database.withIdentityWrite(mutationOwner, async (tx) => {
+    await tx.execute(sql`SELECT set_config('gymtrack.credential_change_self', ${mutationOwner}, true)`);
+    await tx.execute(sql`UPDATE private.credential_gates SET mutation_status = 'unknown'
+      WHERE auth_user_id = ${mutationOwner} AND mutation_id = ${mutationId}`);
+  });
+  await expect(database.withIdentityWrite(mutationOwner, async (tx) => {
+    await tx.execute(sql`SELECT set_config('gymtrack.credential_change_self', ${mutationOwner}, true)`);
+    await tx.execute(sql`UPDATE private.credential_gates SET state = 'completed', completed_at = now(),
+      invalid_before = now(), mutation_id = NULL, mutation_kind = NULL,
+      mutation_status = NULL, mutation_generation = NULL WHERE auth_user_id = ${mutationOwner}`);
+  })).rejects.toMatchObject({ cause: { code: '42501' } });
+  const [gate] = await admin`SELECT generation,state,mutation_id,mutation_status
+    FROM private.credential_gates WHERE auth_user_id = ${mutationOwner}`;
+  expect(gate).toMatchObject({ generation: 1, state: 'change_required', mutation_id: mutationId, mutation_status: 'unknown' });
+});
+
+it('rechecks live Owner membership and organization suspension through restricted runtime', async () => {
+  const eligibility = async () => database.withIdentity(mutationOwner, (tx) =>
+    tx.execute(sql`SELECT private.credential_owner_eligibility(${mutationOwner}::uuid, ${atlas}::uuid) AS status`),
+  );
+  await expect(eligibility()).resolves.toEqual([{ status: 'eligible' }]);
+
+  await admin`UPDATE app.staff_memberships SET revoked_at = now()
+    WHERE auth_user_id = ${mutationOwner} AND organization_id = ${atlas} AND role = 'owner'`;
+  await expect(eligibility()).resolves.toEqual([{ status: 'ineligible' }]);
+  await admin`UPDATE app.staff_memberships SET revoked_at = NULL
+    WHERE auth_user_id = ${mutationOwner} AND organization_id = ${atlas} AND role = 'owner'`;
+
+  await admin`UPDATE app.organizations SET status = 'suspended' WHERE id = ${atlas}`;
+  await expect(eligibility()).resolves.toEqual([{ status: 'suspended' }]);
+  await admin`UPDATE app.organizations SET status = 'active' WHERE id = ${atlas}`;
 });
 
 it('provisions organizations and sites with live RLS and atomic audit writes', async () => {

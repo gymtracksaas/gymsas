@@ -78,6 +78,17 @@ export function verifyCredentialOnboardingCandidateCatalog({ generated, previous
     'credential gate helper must pin search_path');
   assert.match(helper.source ?? '', /credential_gates/,
     'credential gate helper must consult the durable gate');
+  const eligibility = generated.adminCatalog?.functions?.find(
+    (row) => row.name === 'credential_owner_eligibility',
+  );
+  assert.ok(eligibility, 'generated catalog has no gated Owner eligibility helper');
+  assert.equal(eligibility.security_definer, true, 'Owner eligibility helper must be SECURITY DEFINER');
+  assert.ok(eligibility.configuration?.includes('search_path=pg_catalog'),
+    'Owner eligibility helper must pin search_path');
+  assert.match(eligibility.source ?? '', /FOR SHARE/,
+    'Owner eligibility helper must lock live Owner and organization rows');
+  assert.ok(migration.includes('GRANT EXECUTE ON FUNCTION private.credential_owner_eligibility(uuid, uuid) TO gymtrack_runtime'),
+    'runtime must be able to call the narrow Owner eligibility helper');
   assert.ok(migration.includes('FORCE ROW LEVEL SECURITY'), 'migration must FORCE row security');
 
   return { privateTables, businessPolicies: businessTables.length, privatePolicies: privatePolicies.length };

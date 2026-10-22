@@ -32,17 +32,21 @@ function gate(overrides: Partial<CredentialGateRow> = {}): CredentialGateRow {
     invalidBefore: new Date('2026-10-20T12:00:00.000Z'),
     completedAt: null,
     revokedAt: null,
+    mutationId: null,
+    mutationKind: null,
+    mutationStatus: null,
+    mutationGeneration: null,
     ...overrides,
   };
 }
 
 describe('the identity-level credential gate decision', () => {
   it('allows an identity with no gate', () => {
-    expect(decideGateAccess(null, 0, NOW)).toEqual({ kind: 'allow' });
+    expect(decideGateAccess(null, 0, undefined, NOW)).toEqual({ kind: 'allow' });
   });
 
   it('denies every uncompleted state and never unlocks an expired gate', () => {
-    expect(decideGateAccess(gate(), Math.floor(NOW.getTime() / 1000), NOW)).toEqual({
+    expect(decideGateAccess(gate(), Math.floor(NOW.getTime() / 1000), 1, NOW)).toEqual({
       kind: 'deny',
       status: 403,
       code: PASSWORD_CHANGE_REQUIRED_CODE,
@@ -51,6 +55,7 @@ describe('the identity-level credential gate decision', () => {
       decideGateAccess(
         gate({ expiresAt: new Date('2026-10-22T11:59:59.000Z') }),
         Math.floor(NOW.getTime() / 1000),
+        1,
         NOW,
       ),
     ).toEqual({
@@ -62,6 +67,7 @@ describe('the identity-level credential gate decision', () => {
       decideGateAccess(
         gate({ state: 'revoked', revokedAt: NOW }),
         Math.floor(NOW.getTime() / 1000),
+        1,
         NOW,
       ),
     ).toEqual({
@@ -80,25 +86,32 @@ describe('the identity-level credential gate decision', () => {
     const cutoff = Math.floor(NOW.getTime() / 1000);
     // Same second: refused, because the DB cutoff has milliseconds the JWT
     // cannot express.
-    expect(decideGateAccess(completed, cutoff, NOW)).toEqual({
+    expect(decideGateAccess(completed, cutoff, 1, NOW)).toEqual({
       kind: 'deny',
       status: 401,
       code: SESSION_INVALIDATED_CODE,
     });
     // One second earlier: refused.
-    expect(decideGateAccess(completed, cutoff - 1, NOW)).toEqual({
+    expect(decideGateAccess(completed, cutoff - 1, 1, NOW)).toEqual({
       kind: 'deny',
       status: 401,
       code: SESSION_INVALIDATED_CODE,
     });
     // No iat at all: fail closed.
-    expect(decideGateAccess(completed, undefined, NOW)).toEqual({
+    expect(decideGateAccess(completed, undefined, 1, NOW)).toEqual({
       kind: 'deny',
       status: 401,
       code: SESSION_INVALIDATED_CODE,
     });
     // Strictly later: allowed.
-    expect(decideGateAccess(completed, cutoff + 1, NOW)).toEqual({ kind: 'allow' });
+    expect(decideGateAccess(completed, cutoff + 1, 1, NOW)).toEqual({ kind: 'allow' });
+    // A token refreshed after the cutoff with a delayed provider write from an
+    // older generation still fails closed after completion.
+    expect(decideGateAccess({ ...completed, generation: 2 }, cutoff + 1, 1, NOW)).toEqual({
+      kind: 'deny',
+      status: 401,
+      code: SESSION_INVALIDATED_CODE,
+    });
   });
 });
 

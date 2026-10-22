@@ -51,6 +51,7 @@ export type CredentialReissueClaim = {
   readonly fence: number;
   readonly organizationId: string;
   readonly operationId: string;
+  readonly mutationId: string;
   readonly email: string;
   readonly gymName: string;
 };
@@ -133,46 +134,47 @@ export class CredentialIssuanceService {
       const context = await this.readOperationContext(tx, adminAuthUserId, operationId);
       if (!context) return null;
       const [gate] = await tx
-        .select({ generation: credentialGates.generation })
+        .select({
+          generation: credentialGates.generation,
+          operationId: credentialGates.operationId,
+          mutationId: credentialGates.mutationId,
+          mutationKind: credentialGates.mutationKind,
+          mutationStatus: credentialGates.mutationStatus,
+          mutationGeneration: credentialGates.mutationGeneration,
+        })
         .from(credentialGates)
         .where(eq(credentialGates.authUserId, context.authUserId))
         .limit(1);
-      const [intent] = await tx
-        .select({
-          attempt: credentialDeliveryIntents.attempt,
-          status: credentialDeliveryIntents.status,
-          failureCode: credentialDeliveryIntents.failureCode,
-          credentialsIssuedAt: credentialDeliveryIntents.credentialsIssuedAt,
-        })
-        .from(credentialDeliveryIntents)
-        .where(eq(credentialDeliveryIntents.authUserId, context.authUserId))
-        .orderBy(desc(credentialDeliveryIntents.generation))
-        .limit(1);
-      return gate ? { authUserId: context.authUserId, generation: gate.generation, intent } : null;
+      return gate ? { authUserId: context.authUserId, ...gate } : null;
     });
     if (!prior) throw credentialConflict('CREDENTIAL_NOT_AVAILABLE');
+    if (prior.operationId !== operationId) throw credentialConflict('CREDENTIAL_RECONCILIATION_REQUIRED');
 
-    // Once an Auth write may have happened, the provider receipt must prove the
-    // generation before rotation. Missing or stale evidence fails closed.
-    const writeMayHaveHappened = Boolean(
-      prior.intent &&
-        prior.intent.attempt > 0 &&
-        !(prior.intent.status === 'failed' && prior.intent.failureCode === 'AUTH_UPDATE_REJECTED') &&
-        (prior.intent.credentialsIssuedAt !== null || prior.intent.failureCode !== 'AUTH_UPDATE_REJECTED'),
-    );
-    if (writeMayHaveHappened) {
-      const receipt = await this.authAdmin.findCredentialGeneration(prior.authUserId);
-      if (receipt.kind === 'unknown') {
+    // An expired lease is never evidence that the request stopped. A pending or
+    // unknown provider mutation can be released only by its atomic Auth marker;
+    // an `auth_updated` state records either a known provider success or that
+    // exact receipt. Old HTTP/mail outcomes are not authority to rotate.
+    let confirmedMutationId: string | null = null;
+    if (prior.mutationId !== null && ['pending', 'unknown', 'auth_updated'].includes(prior.mutationStatus ?? '')) {
+      if (prior.mutationGeneration !== prior.generation || prior.mutationKind === null) {
         throw credentialConflict('CREDENTIAL_RECONCILIATION_REQUIRED');
       }
+      confirmedMutationId = prior.mutationId;
+    }
+    if (prior.mutationStatus === 'pending' || prior.mutationStatus === 'unknown') {
+      const receipt = await this.authAdmin.findCredentialGeneration(prior.authUserId);
       if (
-        receipt.kind === 'found' &&
-        (receipt.generation > prior.generation || receipt.operationId !== operationId)
-      ) throw credentialConflict('CREDENTIAL_RECONCILIATION_REQUIRED');
+        receipt.kind !== 'found' ||
+        receipt.generation !== prior.generation ||
+        receipt.operationId !== operationId ||
+        receipt.mutationId !== prior.mutationId
+      ) {
+        throw credentialConflict('CREDENTIAL_RECONCILIATION_REQUIRED');
+      }
     }
 
     const claim = await this.database.withIdentityWrite(adminAuthUserId, (tx) =>
-      this.claimReissue(tx, adminAuthUserId, operationId, prior.generation),
+      this.claimReissue(tx, adminAuthUserId, operationId, prior.generation, confirmedMutationId),
     );
     await this.deliver(adminAuthUserId, claim);
   }
@@ -195,6 +197,7 @@ export class CredentialIssuanceService {
       .where(eq(credentialGates.authUserId, context.authUserId))
       .for('update');
     if (!gate || gate.state !== 'change_required') return null;
+    if (gate.mutationStatus === 'pending' || gate.mutationStatus === 'unknown' || gate.mutationStatus === 'auth_updated') return null;
 
     const [intent] = await tx
       .select()
@@ -222,6 +225,7 @@ export class CredentialIssuanceService {
     }
 
     const now = new Date();
+    const mutationId = randomUUID();
     const [claimed] = await tx
       .update(credentialDeliveryIntents)
       .set({
@@ -240,6 +244,17 @@ export class CredentialIssuanceService {
       )
       .returning();
     if (!claimed) return null;
+
+    await tx
+      .update(credentialGates)
+      .set({
+        mutationId,
+        mutationKind: 'credential_issue',
+        mutationStatus: 'pending',
+        mutationGeneration: gate.generation,
+        updatedAt: now,
+      })
+      .where(eq(credentialGates.authUserId, context.authUserId));
 
     await this.audit.record(tx, {
       actorAuthUserId: adminAuthUserId,
@@ -261,6 +276,7 @@ export class CredentialIssuanceService {
       fence: claimed.fence,
       organizationId: context.organizationId,
       operationId,
+      mutationId,
       email: context.email,
       gymName: context.organizationName,
     };
@@ -271,6 +287,7 @@ export class CredentialIssuanceService {
     adminAuthUserId: string,
     operationId: string,
     expectedGeneration: number,
+    confirmedMutationId: string | null,
   ): Promise<CredentialReissueClaim> {
     const context = await this.readOperationContext(tx, adminAuthUserId, operationId);
     if (!context) throw credentialConflict('CREDENTIAL_NOT_AVAILABLE');
@@ -285,6 +302,29 @@ export class CredentialIssuanceService {
     }
     if (gate.state === 'completed') {
       throw credentialConflict('CREDENTIAL_ALREADY_COMPLETED');
+    }
+    if (gate.mutationStatus === 'pending' || gate.mutationStatus === 'unknown' || gate.mutationStatus === 'auth_updated') {
+      if (
+        confirmedMutationId === null ||
+        gate.mutationId !== confirmedMutationId ||
+        gate.mutationGeneration !== gate.generation
+      ) throw credentialConflict('CREDENTIAL_RECONCILIATION_REQUIRED');
+      await tx.execute(sql`SELECT set_config('gymtrack.credential_mutation_id', ${confirmedMutationId}, true)`);
+      if (gate.mutationStatus !== 'auth_updated') {
+        await tx.update(credentialGates).set({ mutationStatus: 'auth_updated', updatedAt: new Date() })
+          .where(and(
+            eq(credentialGates.authUserId, context.authUserId),
+            eq(credentialGates.mutationId, confirmedMutationId),
+            sql`${credentialGates.mutationStatus} IN ('pending', 'unknown')`,
+          ));
+      }
+      await tx.update(credentialGates).set({
+        mutationId: null, mutationKind: null, mutationStatus: null, mutationGeneration: null, updatedAt: new Date(),
+      }).where(and(
+        eq(credentialGates.authUserId, context.authUserId),
+        eq(credentialGates.mutationId, confirmedMutationId),
+        eq(credentialGates.mutationStatus, 'auth_updated'),
+      ));
     }
 
     const [intent] = await tx
@@ -306,6 +346,7 @@ export class CredentialIssuanceService {
     const now = new Date();
     const nextGeneration = gate.generation + 1;
     const expiresAt = new Date(now.getTime() + 72 * 60 * 60 * 1000);
+    const mutationId = randomUUID();
 
     const [rotated] = await tx
       .update(credentialGates)
@@ -317,6 +358,10 @@ export class CredentialIssuanceService {
         invalidBefore: now,
         completedAt: null,
         revokedAt: null,
+        mutationId,
+        mutationKind: 'credential_issue',
+        mutationStatus: 'pending',
+        mutationGeneration: nextGeneration,
         updatedAt: now,
       })
       .where(
@@ -390,6 +435,7 @@ export class CredentialIssuanceService {
       fence: created.fence,
       organizationId: context.organizationId,
       operationId,
+      mutationId,
       email: context.email,
       gymName: context.organizationName,
     };
@@ -496,8 +542,10 @@ export class CredentialIssuanceService {
       temporaryPassword,
       claim.generation,
       claim.operationId,
+      claim.mutationId,
     );
     if (passwordOutcome.kind === 'unknown') {
+      await this.recordMutationOutcome(adminAuthUserId, claim, 'unknown');
       await this.record(adminAuthUserId, claim, {
         status: 'unknown',
         failureCode: 'AUTH_UPDATE_UNKNOWN',
@@ -506,6 +554,7 @@ export class CredentialIssuanceService {
       return;
     }
     if (passwordOutcome.kind === 'rejected') {
+      await this.recordMutationOutcome(adminAuthUserId, claim, 'rejected');
       await this.record(adminAuthUserId, claim, {
         status: 'failed',
         failureCode: 'AUTH_UPDATE_REJECTED',
@@ -513,6 +562,11 @@ export class CredentialIssuanceService {
       });
       return;
     }
+
+    // A known response proves this provider request has completed. Persist that
+    // fact and release identity ownership before attempting mail delivery.
+    // A crash before this transaction commits leaves a permanent pending lock.
+    await this.recordMutationOutcome(adminAuthUserId, claim, 'auth_updated');
 
     const mailOutcome = await this.mail.sendCredential({
       to: claim.email,
@@ -552,6 +606,31 @@ export class CredentialIssuanceService {
       status: 'unknown',
       failureCode: 'MAIL_OUTCOME_UNKNOWN',
       credentialsIssued: true,
+    });
+  }
+
+  private async recordMutationOutcome(
+    adminAuthUserId: string,
+    claim: CredentialReissueClaim,
+    status: 'unknown' | 'rejected' | 'auth_updated',
+  ): Promise<void> {
+    await this.database.withIdentityWrite(adminAuthUserId, async (tx) => {
+      const [gate] = await tx
+        .select({ mutationId: credentialGates.mutationId, mutationStatus: credentialGates.mutationStatus })
+        .from(credentialGates)
+        .where(eq(credentialGates.authUserId, claim.authUserId))
+        .for('update');
+      if (gate?.mutationId !== claim.mutationId || gate.mutationStatus !== 'pending') return;
+      if (status === 'auth_updated') {
+        await tx.execute(sql`SELECT set_config('gymtrack.credential_mutation_id', ${claim.mutationId}, true)`);
+        await tx.update(credentialGates).set({ mutationStatus: status }).where(eq(credentialGates.authUserId, claim.authUserId));
+        await tx.update(credentialGates).set({
+          mutationId: null, mutationKind: null, mutationStatus: null, mutationGeneration: null, updatedAt: new Date(),
+        }).where(eq(credentialGates.authUserId, claim.authUserId));
+      } else {
+        await tx.update(credentialGates).set({ mutationStatus: status, updatedAt: new Date() })
+          .where(eq(credentialGates.authUserId, claim.authUserId));
+      }
     });
   }
 

@@ -99,6 +99,7 @@ const selectedColumns = {
     'private.credential_gates': [
       'auth_user_id', 'generation', 'state', 'organization_id', 'operation_id',
       'issued_at', 'expires_at', 'invalid_before', 'completed_at', 'revoked_at',
+      'mutation_id', 'mutation_kind', 'mutation_status', 'mutation_generation',
       'created_at', 'updated_at',
     ],
     'private.credential_delivery_intents': [
@@ -380,6 +381,7 @@ test('pins the GYM-79 private reads without table-wide SELECT', () => {
   assert.deepEqual(pin['private.credential_gates'], [
     'auth_user_id', 'generation', 'state', 'organization_id', 'operation_id',
     'issued_at', 'expires_at', 'invalid_before', 'completed_at', 'revoked_at',
+    'mutation_id', 'mutation_kind', 'mutation_status', 'mutation_generation',
     'created_at', 'updated_at',
   ]);
   assert.deepEqual(pin['private.credential_delivery_intents'], [
