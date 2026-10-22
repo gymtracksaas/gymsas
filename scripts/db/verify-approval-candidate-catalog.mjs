@@ -201,14 +201,16 @@ export function verifyApprovalCandidateCatalog({ generated, previous, migration 
   assert.ok(privilege, `the generated catalog has no runtime privileges for ${LEDGER_TABLE}`);
   assert.equal(privilege.delete, false, `${LEDGER_TABLE} must not be deletable by the runtime`);
   assert.equal(privilege.update, false, `${LEDGER_TABLE} must not carry a table-wide UPDATE`);
+  const byColumnName = (a, b) => a.localeCompare(b);
+
   assert.deepEqual(
-    [...(privilege.insertColumns ?? [])].sort(),
-    [...LEDGER_INSERT_COLUMNS].sort(),
+    [...(privilege.insertColumns ?? [])].sort(byColumnName),
+    [...LEDGER_INSERT_COLUMNS].sort(byColumnName),
     `${LEDGER_TABLE} must grant exactly the reviewed INSERT columns`,
   );
   assert.deepEqual(
-    [...(privilege.updateColumns ?? [])].sort(),
-    [...LEDGER_UPDATE_COLUMNS].sort(),
+    [...(privilege.updateColumns ?? [])].sort(byColumnName),
+    [...LEDGER_UPDATE_COLUMNS].sort(byColumnName),
     `${LEDGER_TABLE} must grant exactly the reviewed UPDATE columns`,
   );
 

@@ -76,9 +76,12 @@ export function provisioningOrganizationSlug(
     .normalize('NFKD')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
+    // The collapse above leaves single separators, so at most one leading or
+    // trailing separator can remain; trimming a single character is enough.
+    .replace(/^-/, '')
+    .replace(/-$/, '')
     .slice(0, MAX_SLUG_NAME_LENGTH)
-    .replace(/-+$/g, '');
+    .replace(/-$/, '');
   const discriminator = operationId.replace(/-/g, '').slice(0, 12);
   return `${name.length > 0 ? name : 'gym'}-${discriminator}`.slice(0, MAX_SLUG_LENGTH);
 }

@@ -63,6 +63,22 @@ describe('the provisioning identifiers', () => {
     expect(first).not.toBe(second);
   });
 
+  it('collapses separator runs and trims the separators at both ends', () => {
+    const operationId = provisioningOperationId(applicationId);
+    const discriminator = operationId.replace(/-/g, '').slice(0, 12);
+    expect(provisioningOrganizationSlug('---Café  --  Gym---', operationId)).toBe(
+      `cafe-gym-${discriminator}`,
+    );
+  });
+
+  it('strips the trailing separator left by truncating the name part', () => {
+    const operationId = provisioningOperationId(applicationId);
+    const discriminator = operationId.replace(/-/g, '').slice(0, 12);
+    expect(provisioningOrganizationSlug(`${'a'.repeat(59)}-b`, operationId)).toBe(
+      `${'a'.repeat(59)}-${discriminator}`,
+    );
+  });
+
   it('falls back to a readable name when the submitted name has no usable characters', () => {
     const slug = provisioningOrganizationSlug('***', provisioningOperationId(applicationId));
     expect(slug.startsWith('gym-')).toBe(true);
