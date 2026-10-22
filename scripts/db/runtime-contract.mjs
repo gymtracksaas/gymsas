@@ -93,6 +93,29 @@ const reviewedSelectColumns = {
       'credentials_issued_at', 'sent_at', 'created_at', 'updated_at',
     ],
   },
+  // GYM-80 grants command EXECUTE only; prior column grants are unchanged.
+  '20261020010000': {
+    'private.demo_requests': [...demoRequestSelectColumns, ...demoRequestPiiSelectColumns],
+    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
+    'private.provisioning_operations': [
+      'id', 'application_id', 'claimed_decision_version', 'organization_id',
+      'reserved_principal_id', 'auth_user_id', 'membership_id', 'status', 'stage',
+      'attempt', 'fence', 'lease_expires_at', 'held_at', 'failure_code',
+      'credential_intent_status', 'credential_intent_generation',
+      'credential_intent_at', 'created_at', 'updated_at',
+    ],
+    'private.credential_gates': [
+      'auth_user_id', 'generation', 'state', 'organization_id', 'operation_id',
+      'issued_at', 'expires_at', 'invalid_before', 'completed_at', 'revoked_at',
+      'mutation_id', 'mutation_kind', 'mutation_status', 'mutation_generation',
+      'created_at', 'updated_at',
+    ],
+    'private.credential_delivery_intents': [
+      'id', 'auth_user_id', 'generation', 'organization_id', 'operation_id',
+      'status', 'attempt', 'fence', 'lease_expires_at', 'failure_code',
+      'credentials_issued_at', 'sent_at', 'created_at', 'updated_at',
+    ],
+  },
 };
 
 /**

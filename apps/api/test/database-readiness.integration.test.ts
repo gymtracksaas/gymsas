@@ -92,6 +92,7 @@ describe.sequential('GYM-79 schema and API readiness compatibility', () => {
     for (const name of [
       '20261019230000_provisioning_operations.sql',
       '20261020000000_credential_onboarding.sql',
+      '20261020010000_owner_first_site.sql',
     ]) {
       const migration = readFileSync(
         new URL(`../../../supabase/migrations/${name}`, import.meta.url),
@@ -100,7 +101,7 @@ describe.sequential('GYM-79 schema and API readiness compatibility', () => {
       await database().admin.unsafe(migration);
       await database()
         .admin`INSERT INTO supabase_migrations.schema_migrations VALUES (${name.slice(0, 14)})`;
-      if (name.startsWith('20261019230000')) {
+      if (!name.startsWith('20261020010000')) {
         await request(server())
           .get('/health/database')
           .expect(503)

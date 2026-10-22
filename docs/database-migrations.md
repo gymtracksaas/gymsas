@@ -82,6 +82,20 @@ application switch with schema delivery; agents do not inspect or manage provide
 deployments. This runbook update does not authorize SQL, Auth/mail or provider
 changes and does not assert that shared DEV was queried.
 
+GYM-80 adds the next compatibility boundary, `20261020010000`. The first-site
+API requires `private.owner_first_site(integer,bigint,text,text)` and readiness
+checks runtime EXECUTE access. Older schemas fail readiness; this is not a
+migration application claim. The command uses the existing organization mutex,
+checks the completed credential generation/session and approved provisioning
+provenance, and atomically writes the site, private retry receipt, activation and
+two audit events. It grants no general provisioning business access.
+
+Generate its cumulative catalog only through CircleCI's `candidate-catalog`
+job (`regenerate-candidate-catalogs.mjs`), retrieve the genuine
+`candidate-catalog/20261020010000.json` artifact, and commit it before candidate
+validation/review. No catalog is fabricated locally. PostgreSQL acceptance and
+catalog generation remain separate from authorized shared environment delivery.
+
 ## Staged cutover apply (GYM-77)
 
 ### Current DEV status

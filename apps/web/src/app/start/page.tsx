@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { AppScreen } from "@/components/app-screen";
 import { LogoutForm } from "@/components/actions";
 import { getCredentialOnboarding } from "@/lib/api/credential-onboarding";
@@ -64,6 +65,9 @@ export default async function StartPage() {
         <a className="mt-4 inline-flex rounded-lg border border-slate-600 px-4 py-2 font-semibold text-white" href="/start">Try again</a>
       </AppScreen>
     );
+  }
+  if (onboarding.kind === "loaded" && onboarding.status.nextStep === "create_first_site") {
+    redirect("/onboarding/first-site");
   }
   const context = toStartRoutingContext(await getMeContext());
   return (

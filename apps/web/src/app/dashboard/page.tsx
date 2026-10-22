@@ -6,6 +6,7 @@ import { ActionLink, LogoutForm, SECONDARY_ACTION_CLASS } from "@/components/act
 import { AppScreen } from "@/components/app-screen";
 import { StateCardView } from "@/components/state-card";
 import { SectionNote, StatusPill } from "@/components/status";
+import { getCredentialOnboarding } from "@/lib/api/credential-onboarding";
 import { getMeContext } from "@/lib/api/me-context";
 import { APP_EYEBROW, staffRoleLabel, serviceProblemState } from "@/lib/ui/presentation";
 import { DASHBOARD_EYEBROW, dashboardViewFor } from "@/lib/ui/staff-shell";
@@ -68,6 +69,10 @@ export default async function DashboardPage({
     redirect("/dashboard");
   }
   const organization = selection.organization;
+  if (organization.role === "owner" && organization.status === "provisioning") {
+    const onboarding = await getCredentialOnboarding();
+    if (onboarding.kind === "loaded" && onboarding.status.nextStep === "create_first_site") redirect("/onboarding/first-site");
+  }
 
   // Never redirect the whole workspace for an empty operational site list.
   // Its meaning depends on the selected organization's lifecycle and role;

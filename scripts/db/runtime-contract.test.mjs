@@ -108,6 +108,33 @@ const selectedColumns = {
       'credentials_issued_at', 'sent_at', 'created_at', 'updated_at',
     ],
   },
+  // GYM-80 adds EXECUTE only; existing column SELECT grants stay exact.
+  '20261020010000': {
+    'private.demo_requests': [
+      'id', 'full_name', 'email', 'phone', 'gym_name', 'status', 'decision_version',
+      'submitted_at', 'decided_at', 'decided_by_auth_user_id', 'updated_at',
+      'idempotency_key_hash', 'request_fingerprint',
+    ],
+    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
+    'private.provisioning_operations': [
+      'id', 'application_id', 'claimed_decision_version', 'organization_id',
+      'reserved_principal_id', 'auth_user_id', 'membership_id', 'status', 'stage',
+      'attempt', 'fence', 'lease_expires_at', 'held_at', 'failure_code',
+      'credential_intent_status', 'credential_intent_generation',
+      'credential_intent_at', 'created_at', 'updated_at',
+    ],
+    'private.credential_gates': [
+      'auth_user_id', 'generation', 'state', 'organization_id', 'operation_id',
+      'issued_at', 'expires_at', 'invalid_before', 'completed_at', 'revoked_at',
+      'mutation_id', 'mutation_kind', 'mutation_status', 'mutation_generation',
+      'created_at', 'updated_at',
+    ],
+    'private.credential_delivery_intents': [
+      'id', 'auth_user_id', 'generation', 'organization_id', 'operation_id',
+      'status', 'attempt', 'fence', 'lease_expires_at', 'failure_code',
+      'credentials_issued_at', 'sent_at', 'created_at', 'updated_at',
+    ],
+  },
 };
 
 // The reviewed column-scoped SELECT grants of the financial boundary, written
