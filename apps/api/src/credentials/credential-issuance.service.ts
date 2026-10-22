@@ -389,20 +389,19 @@ export class CredentialIssuanceService {
         ),
       );
 
-    const [created] = await tx
-      .insert(credentialDeliveryIntents)
-      .values({
-        id: randomUUID(),
-        authUserId: context.authUserId,
-        generation: nextGeneration,
-        organizationId: context.organizationId,
-        operationId,
-        status: 'pending',
-        attempt: 1,
-        fence: 1,
-        leaseExpiresAt: new Date(now.getTime() + LEASE_DURATION_MS),
-      })
-      .returning();
+    // Keep the insert projection inside the runtime's column-level grant.
+    // Drizzle emits DEFAULT for omitted table columns, which PostgreSQL still
+    // checks against INSERT privileges.
+    const leaseExpiresAt = new Date(now.getTime() + LEASE_DURATION_MS);
+    const [created] = (await tx.execute(sql`
+      INSERT INTO private.credential_delivery_intents
+        (id, auth_user_id, generation, organization_id, operation_id,
+         status, attempt, fence, lease_expires_at)
+      VALUES (${randomUUID()}, ${context.authUserId}, ${nextGeneration},
+        ${context.organizationId}, ${operationId}, 'pending', 1, 1,
+        ${leaseExpiresAt.toISOString()}::timestamptz)
+      RETURNING id, fence
+    `)) as unknown as Array<{ id: string; fence: number }>;
 
     await tx
       .update(provisioningOperations)
