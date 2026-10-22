@@ -1,5 +1,5 @@
 import { type INestApplication } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
@@ -24,7 +24,10 @@ describe('grandfathered invitation cutover with restricted runtime', () => {
   let app: INestApplication;
   const accounts = new Map<string, string>();
   beforeAll(async () => {
-    harness = await startCustomerPostgres();
+    harness = await startCustomerPostgres({ observer: true });
+    app = await createApp(harness.database);
+  });
+  async function createApp(database: DatabaseService) {
     const module = await Test.createTestingModule({
       imports: [
         ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }),
@@ -33,7 +36,7 @@ describe('grandfathered invitation cutover with restricted runtime', () => {
       ],
     })
       .overrideProvider(DatabaseService)
-      .useValue(harness.database)
+      .useValue(database)
       .overrideProvider(SupabaseJwtService)
       .useValue({ verify: async (id: string) => ({ id }) })
       .overrideProvider(CurrentAuthAccountService)
@@ -45,9 +48,10 @@ describe('grandfathered invitation cutover with restricted runtime', () => {
         }),
       })
       .compile();
-    app = module.createNestApplication();
-    await app.init();
-  });
+    const instance = module.createNestApplication();
+    await instance.init();
+    return instance;
+  }
   afterAll(async () => {
     try {
       await app?.close();
@@ -85,8 +89,12 @@ describe('grandfathered invitation cutover with restricted runtime', () => {
       .post('/staff-invitations/account-eligibility')
       .send({ token, email });
   }
-  function acceptance(f: Awaited<ReturnType<typeof seed>>, actor = f.actor) {
-    return request(app.getHttpServer())
+  function acceptance(
+    f: Awaited<ReturnType<typeof seed>>,
+    actor = f.actor,
+    instance = app,
+  ) {
+    return request(instance.getHttpServer())
       .post('/v1/staff-invitations/accept')
       .set('Authorization', `Bearer ${actor}`)
       .send({ token: f.token });
@@ -143,8 +151,64 @@ describe('grandfathered invitation cutover with restricted runtime', () => {
     const f = await seed(),
       foreign = await seed();
     await acceptance(f, foreign.actor).expect(400);
-    const responses = await Promise.all([acceptance(f), acceptance(f)]);
-    expect(responses.map((r) => r.status).sort((a, b) => a - b)).toEqual([201, 400]);
+    const [connection] = await harness.admin`SELECT inet_server_port() AS port`;
+    const second = new DatabaseService(
+      new ConfigService({
+        DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${connection!.port}/postgres`,
+      }),
+    );
+    let other: INestApplication | undefined;
+    let pending: Promise<request.Response>[] = [];
+    let responses: request.Response[];
+    try {
+      other = await createApp(second);
+      // Hold the real organization mutex until both independent HTTP transactions
+      // are visibly waiting on that same advisory lock. max:1 serialization
+      // would leave only one waiter and fail the bounded observation below.
+      await harness.admin.begin(async (blocker) => {
+        await blocker`SELECT pg_advisory_xact_lock(hashtextextended(${f.org}::uuid::text, 230026))`;
+        const [session] = await blocker`SELECT pg_backend_pid() AS pid`;
+        pending = [acceptance(f), acceptance(f, f.actor, other)].map((call) =>
+          call.timeout({ deadline: 8000 }).then((response) => response),
+        );
+        // Attach rejection handlers immediately; finally drains both requests.
+        void Promise.allSettled(pending);
+        const deadline = Date.now() + 5000;
+        let waiters: { pid: number }[] = [];
+        do {
+          waiters = await harness.observer!`
+            SELECT DISTINCT waiting.pid
+            FROM pg_locks held
+            JOIN pg_locks waiting ON waiting.locktype = held.locktype
+              AND waiting.database = held.database AND waiting.classid = held.classid
+              AND waiting.objid = held.objid AND waiting.objsubid = held.objsubid
+            JOIN pg_stat_activity activity ON activity.pid = waiting.pid
+            WHERE held.pid = ${session!.pid} AND held.locktype = 'advisory'
+              AND held.granted AND NOT waiting.granted
+              AND activity.usename = 'gymtrack_runtime'
+              AND activity.state = 'active' AND activity.xact_start IS NOT NULL`;
+          if (waiters.length === 2) break;
+        } while (Date.now() < deadline);
+        expect(waiters).toHaveLength(2);
+        expect(new Set(waiters.map((row) => row.pid)).size).toBe(2);
+      });
+      responses = await Promise.all(pending);
+    } finally {
+      // begin commits/rolls back (releasing the mutex) before draining requests.
+      await Promise.allSettled(pending);
+      try {
+        await other?.close();
+      } finally {
+        await second.onModuleDestroy();
+      }
+    }
+    expect(responses.map((r) => r.status).sort((a, b) => a - b)).toEqual([
+      201, 400,
+    ]);
+    expect(
+      await harness.admin`SELECT count(*)::int AS count FROM private.audit_events
+      WHERE organization_id=${f.org} AND event_type='owner_invitation.accepted'`,
+    ).toEqual([{ count: 1 }]);
     await acceptance(f).expect(400);
     await eligibility(f.token, f.email).expect(201).expect({ eligible: false });
     const [invite] =
