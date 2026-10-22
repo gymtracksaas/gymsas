@@ -25,7 +25,7 @@ Read [root guidance](../../AGENTS.md), relevant [domain context](../../CONTEXT.m
 
 ## Local work and verification
 
-Use approved `apps/api/.env` with shared DEV Auth and restricted runtime `DATABASE_URL`; never migration credentials. See [local setup](../../docs/database-migrations.md#local-application-development). `/health` is liveness; `/health/database` checks its explicit readiness predicates, not every feature table/policy or full hosted acceptance.
+Use approved `apps/api/.env` with shared DEV Auth and restricted runtime `DATABASE_URL`; never migration credentials. See [local setup](../../docs/database-migrations.md#local-application-development). `/health` is liveness; `/health/database` checks runtime role/business RLS and the credential gate's mapped read projection, runtime SELECT access, effective RLS, FORCE RLS and non-ownership. The GYM-79 API requires its credential migration; earlier schema boundaries are unready. This does not certify every feature table/policy, provider configuration or functional acceptance. See the [onboarding delivery boundary](../../docs/database-migrations.md#onboarding-schema-and-api-compatibility-gym-7879).
 
 Tests use Vitest: unit `*.spec.ts`, in-process HTTP `*.e2e-spec.ts`, and real PostgreSQL `test/*.integration.test.ts` have separate configs. Reuse `test/support/customer-postgres-harness.ts` and owned synthetic fixtures. Test input/error contracts, missing/invalid identity, success and tenant/site denial; business-table changes require real PostgreSQL/RLS acceptance even without SQL edits. Mocks cannot establish policy safety.
 
