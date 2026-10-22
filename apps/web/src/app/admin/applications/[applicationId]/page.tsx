@@ -5,6 +5,7 @@ import { loadApplicationDetail } from "./_components/application-detail-load.ts"
 import { ApproveApplicationForm } from "./_components/approve-form";
 import { RejectApplicationForm } from "./_components/reject-form";
 import { RetryProvisioningForm } from "./_components/retry-provisioning-form";
+import { ReissueCredentialForm } from "./_components/reissue-credential-form";
 import { canRejectApplication, describeApplicationStatus } from "../_components/application-queue.ts";
 import { describeAdminProvisioningState } from "../_components/provisioning-state.ts";
 
@@ -67,6 +68,7 @@ export default async function ApplicationDetailPage({
   const retryable =
     (provisioning.kind === "stalled" || provisioning.kind === "failed") &&
     provisioning.retryable;
+  const credentialDelivery = load.provisioning?.onboardingDelivery ?? null;
 
   return (
     <section>
@@ -114,6 +116,19 @@ export default async function ApplicationDetailPage({
         <p className="mt-6 rounded-lg border border-slate-700 bg-slate-900/60 px-4 py-3 text-sm text-slate-200">
           {provisioning.message}
         </p>
+      ) : null}
+
+      {credentialDelivery ? (
+        <section aria-labelledby="credential-delivery-heading" className="mt-6 space-y-3 rounded-xl border border-slate-800 bg-slate-900/50 p-4">
+          <h2 className="font-semibold" id="credential-delivery-heading">Owner credential onboarding</h2>
+          <dl className="grid gap-2 text-sm sm:grid-cols-2">
+            <div><dt className="text-slate-400">Delivery state</dt><dd>{credentialDelivery.status}</dd></div>
+            <div><dt className="text-slate-400">Generation</dt><dd>{credentialDelivery.generation}</dd></div>
+            <div><dt className="text-slate-400">Expires</dt><dd>{new Date(credentialDelivery.expiresAt).toLocaleString()}</dd></div>
+            {credentialDelivery.failureCode ? <div><dt className="text-slate-400">Reason</dt><dd>{credentialDelivery.failureCode}</dd></div> : null}
+          </dl>
+          {credentialDelivery.canReissue ? <ReissueCredentialForm applicationId={application.id} /> : null}
+        </section>
       ) : null}
 
       <div className="mt-6 flex flex-wrap items-start gap-3">

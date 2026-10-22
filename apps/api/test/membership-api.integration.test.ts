@@ -4,6 +4,7 @@ import { sql } from 'drizzle-orm';
 import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { DatabaseService, type DatabaseTransaction } from '../src/database/database.service.js';
+import { realCredentialGateProvider } from './support/credential-gate-test-double.js';
 import { MembershipsController } from '../src/memberships/memberships.controller.js';
 import { MembershipsReadService } from '../src/memberships/memberships-read.service.js';
 import { MembershipsWriteService } from '../src/memberships/memberships-write.service.js';
@@ -157,6 +158,7 @@ beforeAll(async () => {
     controllers: [MembershipsController],
     providers: [
       SupabaseJwtGuard,
+      realCredentialGateProvider(database),
       {
         provide: SupabaseJwtService,
         useValue: {
@@ -205,8 +207,9 @@ describe('Membership HTTP API through restricted PostgreSQL role', () => {
       const large = await api('manager').get('/memberships?include=relations&limit=100').expect(200);
       expect(small.body.items).toHaveLength(1);
       expect(large.body.items.length).toBeGreaterThan(1);
-      // Three live scope reads plus one joined membership page, never per-row reads.
-      expect(counts).toEqual([4, 4]);
+      // One credential-gate read plus four business reads for each page size;
+      // neither the gate nor expanded membership reads scale with returned rows.
+      expect(counts).toEqual([1, 4, 1, 4]);
     } finally { identity.mockRestore(); }
   });
 

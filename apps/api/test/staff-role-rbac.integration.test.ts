@@ -9,6 +9,7 @@ import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { isImplementedAction } from '../src/authorization/implemented-actions.js';
 import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
 import { DatabaseService } from '../src/database/database.service.js';
+import { realCredentialGateProvider } from './support/credential-gate-test-double.js';
 import { MembersController } from '../src/members/members.controller.js';
 import { MembersReadService } from '../src/members/members-read.service.js';
 import { MembersWriteService } from '../src/members/members-write.service.js';
@@ -204,6 +205,7 @@ beforeAll(async () => {
     ],
     providers: [
       SupabaseJwtGuard,
+      realCredentialGateProvider(database),
       { provide: SupabaseJwtService, useValue: { verify: verifyJwt } },
       { provide: RbacRolloutState, useValue: rollout },
       {
@@ -641,6 +643,7 @@ describe('database boundary of the role tables (GYM-82)', () => {
     const policies = await admin`SELECT tablename, policyname, cmd FROM pg_policies
       WHERE schemaname = 'app'
         AND tablename IN ('staff_roles', 'staff_role_permissions')
+        AND policyname <> 'credential_gate_business_access'
       ORDER BY tablename, policyname`;
     expect(policies).toEqual([
       {
@@ -655,6 +658,36 @@ describe('database boundary of the role tables (GYM-82)', () => {
       },
       { tablename: 'staff_roles', policyname: 'staff_roles_member_select', cmd: 'SELECT' },
       { tablename: 'staff_roles', policyname: 'staff_roles_owner_insert', cmd: 'INSERT' },
+    ]);
+
+    const gatePolicies = await admin`SELECT tablename, policyname, cmd, permissive,
+        (roles = ARRAY['gymtrack_runtime']::name[]) AS runtime_only,
+        (qual LIKE '%credential_gate_allows_business_access%') AS gated_using,
+        (with_check LIKE '%credential_gate_allows_business_access%') AS gated_check
+      FROM pg_policies
+      WHERE schemaname = 'app'
+        AND tablename IN ('staff_roles', 'staff_role_permissions')
+        AND policyname = 'credential_gate_business_access'
+      ORDER BY tablename`;
+    expect(gatePolicies).toEqual([
+      {
+        tablename: 'staff_role_permissions',
+        policyname: 'credential_gate_business_access',
+        cmd: 'ALL',
+        permissive: 'RESTRICTIVE',
+        runtime_only: true,
+        gated_using: true,
+        gated_check: true,
+      },
+      {
+        tablename: 'staff_roles',
+        policyname: 'credential_gate_business_access',
+        cmd: 'ALL',
+        permissive: 'RESTRICTIVE',
+        runtime_only: true,
+        gated_using: true,
+        gated_check: true,
+      },
     ]);
 
     const relations = await admin`SELECT relname, relrowsecurity, relforcerowsecurity

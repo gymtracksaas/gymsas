@@ -60,8 +60,39 @@ export type AuthAdminLookupOutcome =
   | { readonly kind: 'absent' }
   | { readonly kind: 'unknown' };
 
+/**
+ * The outcome of one password update.
+ *
+ * Only `updated` proves that the provider accepted the new password. `rejected`
+ * proves it refused (the old password still stands), and `unknown` means the
+ * provider may or may not have acted. A caller must never clear the
+ * application gate on `unknown`.
+ */
+export type AuthAdminPasswordOutcome =
+  | { readonly kind: 'updated' }
+  | { readonly kind: 'rejected' }
+  | { readonly kind: 'unknown' };
+
+export type AuthAdminCredentialGenerationOutcome =
+  | {
+      readonly kind: 'found';
+      readonly generation: number;
+      readonly operationId: string | null;
+      readonly mutationId: string | null;
+    }
+  | { readonly kind: 'absent' }
+  | { readonly kind: 'unknown' };
+
+/** The outcome of the required global refresh-session revocation step. */
+export type AuthAdminSignOutOutcome =
+  | { readonly kind: 'signed_out' }
+  | { readonly kind: 'rejected' }
+  | { readonly kind: 'unknown' };
+
 /** The correlation the adapter writes into the principal's server metadata. */
 export const AUTH_ADMIN_OPERATION_METADATA_KEY = 'gymtrack_provisioning_operation_id';
+export const AUTH_ADMIN_CREDENTIAL_GENERATION_METADATA_KEY = 'gymtrack_credential_generation';
+export const AUTH_ADMIN_CREDENTIAL_MUTATION_METADATA_KEY = 'gymtrack_credential_mutation_id';
 
 const REQUEST_TIMEOUT_MS = 10_000;
 
@@ -193,8 +224,191 @@ export class AuthAdminService {
     };
   }
 
-  private baseUrl(): string | undefined {
-    const url = this.config.get<string>('SUPABASE_URL');
+  /**
+   * Set a password on an existing principal (GYM-79).
+   *
+   * The address is marked confirmed in the same provider call: approval of the
+   * submitted application is the verification, and Supabase refuses sign-in for
+   * an unconfirmed address. The password exists only in the request body; it is
+   * never logged, returned or persisted here.
+   *
+   * `PUT /auth/v1/admin/users/{id}` with `{ password, email_confirm: true }` is
+   * the installed SDK's `admin.updateUserById` call. Refresh-session
+   * revocation is a separate required step before the application gate clears.
+   */
+  async setPassword(
+    principalId: string,
+    password: string,
+  ): Promise<AuthAdminPasswordOutcome> {
+    const endpoint = this.adminEndpoint(`/users/${encodeURIComponent(principalId)}`);
+    if (!endpoint) return { kind: 'unknown' };
+
+    let response: Response;
+    try {
+      response = await fetch(endpoint, {
+        method: 'PUT',
+        headers: this.adminHeaders(),
+        body: JSON.stringify({ password, email_confirm: true }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch {
+      // The request may or may not have reached the provider.
+      return { kind: 'unknown' };
+    }
+
+    if (response.status >= 500) {
+      return { kind: 'unknown' };
+    }
+    if (!response.ok) {
+      // A known refusal: the provider accepted no change.
+      return { kind: 'rejected' };
+    }
+
+    const body = await this.readJson(response);
+    if (!body) {
+      // A success status with an unreadable body still means the provider
+      // accepted the write; there is no stronger observation available.
+      return { kind: 'updated' };
+    }
+    const id = body['id'];
+    if (typeof id === 'string' && id !== principalId) {
+      return { kind: 'unknown' };
+    }
+    return { kind: 'updated' };
+  }
+
+  /** Set an onboarding password and atomically mark its provider generation. */
+  async setInitialCredential(
+    principalId: string,
+    password: string,
+    generation: number,
+    operationId: string,
+    mutationId: string,
+  ): Promise<AuthAdminPasswordOutcome> {
+    const endpoint = this.adminEndpoint(`/users/${encodeURIComponent(principalId)}`);
+    if (!endpoint || !Number.isSafeInteger(generation) || generation < 1) {
+      return { kind: 'unknown' };
+    }
+
+    let response: Response;
+    try {
+      response = await fetch(endpoint, {
+        method: 'PUT',
+        headers: this.adminHeaders(),
+        body: JSON.stringify({
+          password,
+          email_confirm: true,
+          app_metadata: {
+            [AUTH_ADMIN_OPERATION_METADATA_KEY]: operationId,
+            [AUTH_ADMIN_CREDENTIAL_GENERATION_METADATA_KEY]: generation,
+            [AUTH_ADMIN_CREDENTIAL_MUTATION_METADATA_KEY]: mutationId,
+          },
+        }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch {
+      return { kind: 'unknown' };
+    }
+    if (response.status >= 500) return { kind: 'unknown' };
+    if (!response.ok) return { kind: 'rejected' };
+
+    const body = await this.readJson(response);
+    const metadata = body?.['app_metadata'];
+    const recorded =
+      metadata && typeof metadata === 'object' && !Array.isArray(metadata)
+        ? (metadata as Record<string, unknown>)[AUTH_ADMIN_CREDENTIAL_GENERATION_METADATA_KEY]
+        : undefined;
+    const operation =
+      metadata && typeof metadata === 'object' && !Array.isArray(metadata)
+        ? (metadata as Record<string, unknown>)[AUTH_ADMIN_OPERATION_METADATA_KEY]
+        : undefined;
+    const mutation =
+      metadata && typeof metadata === 'object' && !Array.isArray(metadata)
+        ? (metadata as Record<string, unknown>)[AUTH_ADMIN_CREDENTIAL_MUTATION_METADATA_KEY]
+        : undefined;
+    return body?.['id'] === principalId && recorded === generation && operation === operationId && mutation === mutationId
+      ? { kind: 'updated' }
+      : { kind: 'unknown' };
+  }
+
+  /** Read the committed initial-credential generation for safe crash recovery. */
+  async findCredentialGeneration(
+    principalId: string,
+  ): Promise<AuthAdminCredentialGenerationOutcome> {
+    const endpoint = this.adminEndpoint(`/users/${encodeURIComponent(principalId)}`);
+    if (!endpoint) return { kind: 'unknown' };
+    let response: Response;
+    try {
+      response = await fetch(endpoint, {
+        method: 'GET',
+        headers: this.adminHeaders(),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch {
+      return { kind: 'unknown' };
+    }
+    if (response.status === 404) return { kind: 'absent' };
+    if (!response.ok) return { kind: 'unknown' };
+    const body = await this.readJson(response);
+    if (body?.['id'] !== principalId) return { kind: 'unknown' };
+    const metadata = body['app_metadata'];
+    const generation =
+      metadata && typeof metadata === 'object' && !Array.isArray(metadata)
+        ? (metadata as Record<string, unknown>)[AUTH_ADMIN_CREDENTIAL_GENERATION_METADATA_KEY]
+        : undefined;
+    if (generation === undefined) return { kind: 'absent' };
+    const operationId =
+      metadata && typeof metadata === 'object' && !Array.isArray(metadata)
+        ? (metadata as Record<string, unknown>)[AUTH_ADMIN_OPERATION_METADATA_KEY]
+        : undefined;
+    const mutationId =
+      metadata && typeof metadata === 'object' && !Array.isArray(metadata)
+        ? (metadata as Record<string, unknown>)[AUTH_ADMIN_CREDENTIAL_MUTATION_METADATA_KEY]
+        : undefined;
+    return Number.isSafeInteger(generation) && (generation as number) > 0
+      ? {
+          kind: 'found',
+          generation: generation as number,
+          operationId: typeof operationId === 'string' ? operationId : null,
+          mutationId: typeof mutationId === 'string' ? mutationId : null,
+        }
+      : { kind: 'unknown' };
+  }
+
+  /**
+   * Revoke every session of one principal (GYM-79).
+   *
+   * The installed SDK's admin sign-out takes the caller's own access token and
+   * a scope, not a user id: `POST /auth/v1/logout?scope=global` with the user's
+   * bearer token. The gate's `invalid_before` cutoff is an additional defence;
+   * the gate cannot clear until this call has a known successful response.
+   */
+  async signOutGlobal(accessToken: string): Promise<AuthAdminSignOutOutcome> {
+    const base = this.baseUrl();
+    const secret = this.secret();
+    if (!base || !secret) return { kind: 'unknown' };
+
+    let response: Response;
+    try {
+      response = await fetch(new URL('/auth/v1/logout?scope=global', base), {
+        method: 'POST',
+        headers: {
+          apikey: secret,
+          authorization: `Bearer ${accessToken}`,
+          accept: 'application/json',
+          'content-type': 'application/json',
+        },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch {
+      return { kind: 'unknown' };
+    }
+
+    if (response.status >= 500) return { kind: 'unknown' };
+    return response.ok ? { kind: 'signed_out' } : { kind: 'rejected' };
+  }
+
+  private baseUrl(): string | undefined {    const url = this.config.get<string>('SUPABASE_URL');
     return url && url.length > 0 ? url : undefined;
   }
 

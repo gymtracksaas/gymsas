@@ -7,6 +7,8 @@ import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
 import { DatabaseModule } from '../src/database/database.module.js';
 import { DatabaseService } from '../src/database/database.service.js';
+import { CredentialGateService } from '../src/auth/credential-gate.service.js';
+import { allowAllCredentialGate } from './support/credential-gate-test-double.js';
 import { StaffRolesModule } from '../src/staff-roles/staff-roles.module.js';
 import { StaffRolesReadService } from '../src/staff-roles/staff-roles-read.service.js';
 import { StaffRolesWriteService } from '../src/staff-roles/staff-roles-write.service.js';
@@ -45,7 +47,10 @@ describe('StaffRolesModule wiring (GYM-82)', () => {
         DatabaseModule,
         StaffRolesModule,
       ],
-    }).compile();
+    })
+      .overrideProvider(CredentialGateService)
+      .useValue(allowAllCredentialGate)
+      .compile();
     const app = module.createNestApplication();
     await app.init();
 
@@ -101,7 +106,10 @@ describe('StaffRolesModule wiring (GYM-82)', () => {
         DatabaseModule,
         StaffRolesModule,
       ],
-    }).compile();
+    })
+      .overrideProvider(CredentialGateService)
+      .useValue(allowAllCredentialGate)
+      .compile();
     const app = module.createNestApplication();
     await app.init();
 
@@ -149,6 +157,8 @@ describe('StaffRolesModule wiring (GYM-82)', () => {
           return { catalogVersion: 1, items: [] };
         },
       })
+      .overrideProvider(CredentialGateService)
+      .useValue(allowAllCredentialGate)
       .compile();
     const app = module.createNestApplication();
     await app.init();

@@ -7,6 +7,8 @@ import { AdminApplicationsService } from '../src/admin-applications/admin-applic
 import { PlatformAdminService } from '../src/platform-admin/platform-admin.service.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { DatabaseService } from '../src/database/database.service.js';
+import { CredentialGateService } from '../src/auth/credential-gate.service.js';
+import { allowAllCredentialGate } from './support/credential-gate-test-double.js';
 
 /**
  * The HTTP contract of the Platform Admin application review routes.
@@ -57,6 +59,8 @@ describe('Platform Admin application review routes (e2e)', () => {
         withIdentity: vi.fn((_id: string, work: (tx: object) => unknown) => work({})),
         withIdentityWrite: vi.fn((_id: string, work: (tx: object) => unknown) => work({})),
       })
+      .overrideProvider(CredentialGateService)
+      .useValue(allowAllCredentialGate)
       .overrideProvider(PlatformAdminService)
       .useValue({
         isEligible: vi.fn((_tx: unknown, id: string) =>

@@ -117,7 +117,16 @@ export interface AdminProvisioningState {
    * lease, attempt and fence rules; the browser only reads the answer.
    */
   readonly retryable: boolean;
+  readonly onboardingDelivery: AdminCredentialDeliveryState | null;
   readonly updatedAt: string;
+}
+
+export interface AdminCredentialDeliveryState {
+  readonly status: "not_started" | "pending" | "sent" | "failed" | "unknown" | "superseded";
+  readonly generation: number;
+  readonly failureCode: string | null;
+  readonly expiresAt: string;
+  readonly canReissue: boolean;
 }
 
 export interface AdminApprovalView {
@@ -613,7 +622,32 @@ const FORBIDDEN_PROVISIONING_FIELDS = [
   "email",
   "phone",
   "gymName",
+  "credentialMaterial",
+  "providerResponse",
 ];
+
+function normalizeCredentialDelivery(value: unknown): AdminCredentialDeliveryState | null {
+  if (value === null) return null;
+  const record = contractObject(value, "credential delivery state");
+  const statuses = ["not_started", "pending", "sent", "failed", "unknown", "superseded"];
+  if (!statuses.includes(String(record.status))) contractFail("credential delivery state has an unknown status.");
+  if (typeof record.generation !== "number" || !Number.isInteger(record.generation) || record.generation < 1) {
+    contractFail("credential delivery state has an invalid generation.");
+  }
+  if (typeof record.canReissue !== "boolean") contractFail("credential delivery state has an invalid reissue flag.");
+  const safeFailures = ["AUTH_UPDATE_REJECTED", "AUTH_UPDATE_UNKNOWN", "MAIL_REJECTED", "MAIL_OUTCOME_UNKNOWN", "MAIL_UNAVAILABLE", "CREDENTIAL_SUPERSEDED"];
+  const failureCode = record.failureCode;
+  if (failureCode !== null && (typeof failureCode !== "string" || !safeFailures.includes(failureCode))) {
+    contractFail("credential delivery state has an unsafe failure code.");
+  }
+  return {
+    status: record.status as AdminCredentialDeliveryState["status"],
+    generation: record.generation,
+    failureCode: failureCode as string | null,
+    expiresAt: contractTimestamp(record, "expiresAt", "credential delivery state"),
+    canReissue: record.canReissue,
+  };
+}
 
 export function normalizeAdminProvisioningState(value: unknown): AdminProvisioningState {
   const context = "provisioning state";
@@ -649,6 +683,8 @@ export function normalizeAdminProvisioningState(value: unknown): AdminProvisioni
   if (typeof record["retryable"] !== "boolean") {
     contractFail(`${context} has an invalid retryable.`);
   }
+  if (!("onboardingDelivery" in record)) contractFail(`${context} has no credential delivery state.`);
+  const onboardingDelivery = normalizeCredentialDelivery(record["onboardingDelivery"]);
   const leaseExpiresAt = record["leaseExpiresAt"];
   if (leaseExpiresAt !== null && leaseExpiresAt !== undefined) {
     contractTimestamp(record, "leaseExpiresAt", context);
@@ -668,6 +704,7 @@ export function normalizeAdminProvisioningState(value: unknown): AdminProvisioni
     siteCount,
     failureCode: contractNullableText(record, "failureCode", context),
     retryable: record["retryable"] as boolean,
+    onboardingDelivery,
     updatedAt: contractTimestamp(record, "updatedAt", context),
   };
 }
@@ -1090,6 +1127,7 @@ export async function rejectAdminApplication(
 export const ADMIN_APPLICATION_APPROVE_SEGMENT = "approve";
 export const ADMIN_APPLICATION_PROVISIONING_SEGMENT = "provisioning";
 export const ADMIN_APPLICATION_RETRY_SEGMENT = "retry";
+export const ADMIN_APPLICATION_CREDENTIAL_REISSUE_SEGMENT = "credential/reissue";
 
 export function adminApplicationApprovePath(id: string): string {
   return `${ADMIN_APPLICATIONS_PATH}/${encodeURIComponent(id)}/${ADMIN_APPLICATION_APPROVE_SEGMENT}`;
@@ -1101,6 +1139,10 @@ export function adminApplicationProvisioningPath(id: string): string {
 
 export function adminApplicationRetryPath(id: string): string {
   return `${adminApplicationProvisioningPath(id)}/${ADMIN_APPLICATION_RETRY_SEGMENT}`;
+}
+
+export function adminApplicationCredentialReissuePath(id: string): string {
+  return `${ADMIN_APPLICATIONS_PATH}/${encodeURIComponent(id)}/${ADMIN_APPLICATION_CREDENTIAL_REISSUE_SEGMENT}`;
 }
 
 /**
@@ -1162,6 +1204,19 @@ export async function retryAdminApplicationProvisioning(
 ): Promise<AdminApprovalView> {
   return normalizeAdminApprovalView(
     await requestAdminApi<unknown>(adminApplicationRetryPath(id), {
+      ...deps,
+      method: "POST",
+    }),
+  );
+}
+
+/** Explicitly rotate the temporary Owner credential; never resends a prior password. */
+export async function reissueAdminApplicationCredential(
+  id: string,
+  deps: AdminRequestDependencies = {},
+): Promise<AdminApprovalView> {
+  return normalizeAdminApprovalView(
+    await requestAdminApi<unknown>(adminApplicationCredentialReissuePath(id), {
       ...deps,
       method: "POST",
     }),
@@ -1491,6 +1546,12 @@ export function adminApiErrorMessage(error: unknown): string {
   if (error instanceof AdminApiError) {
     if (error.status === 401) return "Your session has expired. Sign in again to continue.";
     if (error.status === 403) return "Your Platform Admin access is no longer active.";
+    if (error.code === "CREDENTIAL_RECONCILIATION_REQUIRED") {
+      return "Credential state could not be confirmed. The Owner remains locked; review the Auth state before issuing another credential.";
+    }
+    if (error.code === "CREDENTIAL_DELIVERY_IN_PROGRESS") {
+      return "A credential attempt is still in progress. Refresh this page and review its delivery state before trying again.";
+    }
     if (error.status === 409) return LIFECYCLE_CONFLICT_MESSAGE;
     if (error.status === 400 || error.status === 404) return GENERIC_REQUEST_MESSAGE;
     if (error.status >= 500) return UNAVAILABLE_MESSAGE;

@@ -537,7 +537,22 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             'validate_membership_period'
           )
             AND pg_get_function_identity_arguments(p.oid) = ''
-            AND p.prorettype = 'trigger'::regtype)`;
+            AND p.prorettype = 'trigger'::regtype)
+          AND NOT (p.proname = 'credential_gate_allows_business_access'
+            AND p.pronargs = 0 AND p.prorettype = 'boolean'::regtype
+            AND p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) @> ARRAY['search_path=pg_catalog'])
+          AND NOT (p.proname = 'credential_owner_eligibility'
+            AND p.pronargs = 2
+            AND pg_get_function_identity_arguments(p.oid) = 'p_auth_user_id uuid, p_organization_id uuid'
+            AND p.prorettype = 'text'::regtype AND p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) @> ARRAY['search_path=pg_catalog'])
+          AND NOT (p.proname IN (
+            'require_credential_gate_transition',
+            'require_credential_intent_transition'
+          ) AND p.pronargs = 0 AND p.prorettype = 'trigger'::regtype
+            AND NOT p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) @> ARRAY['search_path=pg_catalog'])`;
         const writePrivileges = tablePrivileges.replace('SELECT,', '');
         const dangerousPrivileges = tablePrivileges.replace('SELECT,INSERT,UPDATE,DELETE,', '');
         extras.dangerousBusinessGrants = await tx`SELECT c.relname FROM pg_class c

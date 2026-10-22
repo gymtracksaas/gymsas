@@ -5,6 +5,8 @@ import { AppModule } from '../src/app.module.js';
 import { AdminProvisioningService } from '../src/admin-provisioning/admin-provisioning.service.js';
 import { AdminLifecycleService } from '../src/admin-lifecycle/admin-lifecycle.service.js';
 import { DatabaseService } from '../src/database/database.service.js';
+import { CredentialGateService } from '../src/auth/credential-gate.service.js';
+import { allowAllCredentialGate } from './support/credential-gate-test-double.js';
 import { PlatformAdminService } from '../src/platform-admin/platform-admin.service.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 
@@ -42,6 +44,8 @@ describe('Admin provisioning routes (e2e)', () => {
           work({}),
         ),
       })
+      .overrideProvider(CredentialGateService)
+      .useValue(allowAllCredentialGate)
       .overrideProvider(PlatformAdminService)
       .useValue({
         isEligible: vi.fn((_tx: unknown, id: string) =>

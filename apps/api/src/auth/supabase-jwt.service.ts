@@ -84,6 +84,16 @@ export class SupabaseJwtService {
     if (typeof payload.session_id === 'string' && payload.session_id.length > 0) {
       user.sessionId = payload.session_id;
     }
+    if (typeof payload.iat === 'number' && Number.isFinite(payload.iat)) {
+      user.issuedAt = payload.iat;
+    }
+    const appMetadata = payload['app_metadata'];
+    if (appMetadata && typeof appMetadata === 'object' && !Array.isArray(appMetadata)) {
+      const generation = (appMetadata as Record<string, unknown>)['gymtrack_credential_generation'];
+      if (Number.isSafeInteger(generation) && (generation as number) > 0) {
+        user.credentialGeneration = generation as number;
+      }
+    }
     return user;
   }
 }

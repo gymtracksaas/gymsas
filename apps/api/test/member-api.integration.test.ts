@@ -8,6 +8,7 @@ import { MembersWriteService } from '../src/members/members-write.service.js';
 import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { DatabaseService } from '../src/database/database.service.js';
+import { realCredentialGateProvider } from './support/credential-gate-test-double.js';
 import {
   customerFixture,
   expectDatabaseCode,
@@ -106,6 +107,7 @@ beforeAll(async () => {
     providers: [
       SupabaseJwtGuard,
       { provide: SupabaseJwtService, useValue: { verify: verifyJwt } },
+      realCredentialGateProvider(database),
       { provide: MembersReadService, useValue: new MembersReadService(database) },
       { provide: MembersWriteService, useValue: new MembersWriteService(database) },
     ],

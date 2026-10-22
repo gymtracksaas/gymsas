@@ -6,6 +6,8 @@ import { OwnerInvitationsService } from '../src/owner-invitations/owner-invitati
 import { DatabaseService } from '../src/database/database.service.js';
 import { PlatformAdminService } from '../src/platform-admin/platform-admin.service.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
+import { CredentialGateService } from '../src/auth/credential-gate.service.js';
+import { allowAllCredentialGate } from './support/credential-gate-test-double.js';
 
 describe('Owner invitation routes (e2e)', () => {
   let app: INestApplication;
@@ -56,6 +58,7 @@ describe('Owner invitation routes (e2e)', () => {
             ),
           },
         },
+        { provide: CredentialGateService, useValue: allowAllCredentialGate },
         {
           provide: PlatformAdminService,
           useValue: {

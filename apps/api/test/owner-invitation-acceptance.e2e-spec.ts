@@ -2,6 +2,8 @@ import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
+import { CredentialGateService } from '../src/auth/credential-gate.service.js';
+import { allowAllCredentialGate } from './support/credential-gate-test-double.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { OwnerInvitationAcceptanceController } from '../src/owner-invitations/owner-invitation-acceptance.controller.js';
 import { OwnerInvitationAcceptanceService } from '../src/owner-invitations/owner-invitation-acceptance.service.js';
@@ -38,6 +40,7 @@ describe('Owner invitation acceptance routes (e2e)', () => {
       controllers: [OwnerInvitationAcceptanceController],
       providers: [
         SupabaseJwtGuard,
+        { provide: CredentialGateService, useValue: allowAllCredentialGate },
         {
           provide: SupabaseJwtService,
           useValue: {

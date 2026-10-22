@@ -13,7 +13,9 @@ export type AdminAuditInput = {
     | 'staff_membership'
     | 'staff_role'
     | 'demo_request'
-    | 'provisioning_operation';
+    | 'provisioning_operation'
+    | 'credential_delivery'
+    | 'credential_gate';
   resourceId: string;
   metadata?: Record<string, unknown>;
 };

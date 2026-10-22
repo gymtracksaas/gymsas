@@ -1,13 +1,18 @@
 import { ConfigService } from '@nestjs/config';
+import { randomUUID } from 'node:crypto';
 import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { AdminApprovalService } from '../src/admin-approval/admin-approval.service.js';
 import { AdminAuditService } from '../src/admin-provisioning/admin-audit.service.js';
+import { CredentialGateService } from '../src/auth/credential-gate.service.js';
+import { CredentialIssuanceService } from '../src/credentials/credential-issuance.service.js';
+import { CredentialOnboardingService } from '../src/credentials/credential-onboarding.service.js';
 import { DatabaseService } from '../src/database/database.service.js';
 import { DemoRequestsService } from '../src/demo-requests/demo-requests.service.js';
 import { demoRequestKeyHash } from '../src/demo-requests/demo-requests.validation.js';
 import { PlatformAdminService } from '../src/platform-admin/platform-admin.service.js';
+import type { ResendCredentialMailService } from '../src/mail/resend-credential-mail.service.js';
 import {
   provisioningOperationId,
   provisioningOrganizationId,
@@ -16,7 +21,9 @@ import {
 } from '../src/admin-approval/provisioning-identifiers.js';
 import type {
   AuthAdminCreateOutcome,
+  AuthAdminCredentialGenerationOutcome,
   AuthAdminLookupOutcome,
+  AuthAdminPasswordOutcome,
   AuthAdminService,
 } from '../src/auth-admin/auth-admin.service.js';
 import {
@@ -57,7 +64,7 @@ function nextAddress(): string {
  * It records the correlation the provider would store, so a recovery can only
  * adopt a principal that carries the operation that reserved it.
  */
-class FakeAuthAdmin {
+class FakeAuthAdmin implements Pick<AuthAdminService, 'findCredentialGeneration' | 'setInitialCredential' | 'signOutGlobal'> {
   readonly created: string[] = [];
   readonly lookups: string[] = [];
   readonly correlation = new Map<string, string>();
@@ -101,6 +108,70 @@ class FakeAuthAdmin {
       operationId: this.correlation.get(principalId) ?? null,
     };
   }
+
+  /** GYM-79: the provider sets the initial password; the test only records it. */
+  readonly passwordUpdates: Array<{
+    principalId: string;
+    password: string;
+    generation: number;
+    operationId: string;
+    mutationId: string;
+  }> = [];
+  passwordOutcome: 'updated' | 'rejected' | 'unknown' = 'updated';
+  readonly generationLookups: string[] = [];
+  credentialGenerationOutcome: AuthAdminCredentialGenerationOutcome = { kind: 'absent' };
+
+  async setInitialCredential(
+    principalId: string,
+    password: string,
+    generation: number,
+    operationId: string,
+    mutationId: string,
+  ): Promise<AuthAdminPasswordOutcome> {
+    this.passwordUpdates.push({ principalId, password, generation, operationId, mutationId });
+    return { kind: this.passwordOutcome };
+  }
+
+  async findCredentialGeneration(principalId: string): Promise<AuthAdminCredentialGenerationOutcome> {
+    this.generationLookups.push(principalId);
+    return this.credentialGenerationOutcome;
+  }
+
+  readonly signOuts: string[] = [];
+  onSignOut?: (accessToken: string) => void | Promise<void>;
+
+  async signOutGlobal(accessToken: string) {
+    this.signOuts.push(accessToken);
+    if (this.onSignOut) await this.onSignOut(accessToken);
+    return { kind: 'signed_out' } as const;
+  }
+}
+
+/** The application mail double: it records that a message was accepted. */
+class FakeCredentialMail {
+  readonly sent: Array<{
+    to: string;
+    gymName: string;
+    temporaryPassword: string;
+    authUserId: string;
+    generation: number;
+  }> = [];
+  outcome: 'sent' | 'rejected' | 'unknown' | 'unavailable' = 'sent';
+
+  isConfigured(): boolean {
+    return true;
+  }
+
+  async sendCredential(mail: {
+    to: string;
+    gymName: string;
+    temporaryPassword: string;
+    authUserId: string;
+    generation: number;
+  }) {
+    this.sent.push(mail);
+    return { kind: this.outcome } as const;
+  }
 }
 
 describe('the approval provisioning flow against real PostgreSQL', () => {
@@ -108,6 +179,8 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
   let demoRequests: DemoRequestsService;
   let service: AdminApprovalService;
   let provider: FakeAuthAdmin;
+  let mail: FakeCredentialMail;
+  let issuance: CredentialIssuanceService;
   let runtime: ReturnType<typeof postgres>;
   let port: number;
 
@@ -115,11 +188,20 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     harness = await startCustomerPostgres({ observer: true });
     demoRequests = new DemoRequestsService(harness.database);
     provider = new FakeAuthAdmin(harness.admin);
+    mail = new FakeCredentialMail();
+    issuance = new CredentialIssuanceService(
+      harness.database,
+      new PlatformAdminService(),
+      new AdminAuditService(),
+      provider as unknown as AuthAdminService,
+      mail as unknown as ResendCredentialMailService,
+    );
     service = new AdminApprovalService(
       harness.database,
       new PlatformAdminService(),
       new AdminAuditService(),
       provider as unknown as AuthAdminService,
+      issuance,
     );
     const [server] = await harness.admin`SELECT inet_server_port() AS port`;
     port = Number(server.port);
@@ -145,6 +227,14 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     provider.onCreate = undefined;
     provider.createOutcome = undefined;
     provider.lookupOutcome = undefined;
+    provider.passwordUpdates.length = 0;
+    provider.passwordOutcome = 'updated';
+    provider.generationLookups.length = 0;
+    provider.credentialGenerationOutcome = { kind: 'absent' };
+    provider.signOuts.length = 0;
+    provider.onSignOut = undefined;
+    mail.sent.length = 0;
+    mail.outcome = 'sent';
   });
 
   async function createApplication(
@@ -225,9 +315,30 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
       fence: 1,
       failure_code: null,
     });
-    // The credential handoff intent is durable and holds no secret.
-    expect(operation.credential_intent_status).toBe('pending');
+    // The GYM-79 gate and delivery intent were written with the Owner, and the
+    // initial credential was delivered exactly once by the approval flow.
+    expect(operation.credential_intent_status).toBe('issued');
     expect(operation.credential_intent_at).not.toBeNull();
+    const [gate] = await harness.admin`SELECT * FROM private.credential_gates
+      WHERE auth_user_id = ${operation.auth_user_id}`;
+    expect(gate).toMatchObject({
+      generation: 1,
+      state: 'change_required',
+      organization_id: organizationId,
+      operation_id: operation.id,
+    });
+    const [intent] = await harness.admin`SELECT * FROM private.credential_delivery_intents
+      WHERE auth_user_id = ${operation.auth_user_id} AND generation = 1`;
+    expect(intent.status).toBe('sent');
+    expect(provider.passwordUpdates).toHaveLength(1);
+    expect(provider.passwordUpdates[0]).toMatchObject({
+      principalId: operation.auth_user_id,
+      generation: 1,
+      operationId: operation.id,
+      mutationId: expect.any(String),
+    });
+    expect(mail.sent).toHaveLength(1);
+    expect(mail.sent[0]?.to).toBe(INPUT.email);
 
     // The audit trail holds the decision, the claim and the completion.
     const events = await harness.admin`SELECT event_type, resource_type FROM private.audit_events
@@ -244,6 +355,260 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
       FROM private.audit_events WHERE resource_id IN (${applicationId}, ${String(operation.id)})`;
     expect(auditText.text).not.toContain(reservedPrincipalId(applicationId));
     expect(auditText.text).not.toContain(INPUT.email);
+  });
+
+  it.each([
+    { outcome: 'rejected' as const, expectedStatus: 'failed' },
+    { outcome: 'unknown' as const, expectedStatus: 'unknown' },
+  ])(
+    'keeps the gate closed when initial credential mail is $outcome',
+    async ({ outcome, expectedStatus }) => {
+      mail.outcome = outcome;
+      const applicationId = await createApplication();
+      await service.approve(customerFixture.platformOnly, applicationId, 0);
+
+      const ownerId = reservedPrincipalId(applicationId);
+      const [gate] =
+        await harness.admin`SELECT generation, state FROM private.credential_gates
+      WHERE auth_user_id = ${ownerId}`;
+      const [intent] =
+        await harness.admin`SELECT status FROM private.credential_delivery_intents
+      WHERE auth_user_id = ${ownerId} AND generation = 1`;
+      expect(gate).toMatchObject({ generation: 1, state: 'change_required' });
+      expect(intent.status).toBe(expectedStatus);
+      expect(provider.passwordUpdates).toHaveLength(1);
+      expect(mail.sent).toHaveLength(1);
+
+      const decision = await new CredentialGateService(
+        harness.database,
+      ).evaluate({
+        id: ownerId,
+        issuedAt: Math.floor(Date.now() / 1000),
+        credentialGeneration: 1,
+      });
+      expect(decision).toMatchObject({
+        kind: 'deny',
+        code: 'PASSWORD_CHANGE_REQUIRED',
+      });
+    },
+  );
+
+  it('does not retry an unknown Auth update or release its gate without a trusted receipt', async () => {
+    provider.passwordOutcome = 'unknown';
+    const applicationId = await createApplication();
+    await service.approve(customerFixture.platformOnly, applicationId, 0);
+    const operationId = provisioningOperationId(applicationId);
+    const ownerId = reservedPrincipalId(applicationId);
+
+    const [gate] = await harness.admin`SELECT generation, state, mutation_status
+      FROM private.credential_gates WHERE auth_user_id = ${ownerId}`;
+    expect(gate).toMatchObject({
+      generation: 1,
+      state: 'change_required',
+      mutation_status: 'unknown',
+    });
+    expect(provider.passwordUpdates).toHaveLength(1);
+    expect(mail.sent).toHaveLength(0);
+
+    await issuance.issueInitialCredential(
+      customerFixture.platformOnly,
+      operationId,
+    );
+    await expect(
+      issuance.reissueCredential(customerFixture.platformOnly, operationId),
+    ).rejects.toMatchObject({
+      response: { code: 'CREDENTIAL_RECONCILIATION_REQUIRED' },
+    });
+    expect(provider.passwordUpdates).toHaveLength(1);
+    expect(provider.generationLookups).toEqual([ownerId]);
+    expect(mail.sent).toHaveLength(0);
+  });
+
+  it('rotates an expired credential only through explicit Admin reissue without duplicating the Owner or organization', async () => {
+    const applicationId = await createApplication();
+    await service.approve(customerFixture.platformOnly, applicationId, 0);
+    const operationId = provisioningOperationId(applicationId);
+    const organizationId = provisioningOrganizationId(applicationId);
+    const ownerId = reservedPrincipalId(applicationId);
+
+    await issuance.issueInitialCredential(
+      customerFixture.platformOnly,
+      operationId,
+    );
+
+    // Seed a coherent historical issued generation. The test connection is
+    // the fixture owner; runtime updates cannot rewrite the gate's immutable
+    // issuance window, and the original intent has no gate FK to preserve.
+    const issuedAt = new Date(Date.now() - 73 * 60 * 60 * 1000);
+    const expiresAt = new Date(issuedAt.getTime() + 72 * 60 * 60 * 1000);
+    await harness.admin.begin(async (tx) => {
+      await tx`DELETE FROM private.credential_delivery_intents
+        WHERE auth_user_id = ${ownerId}`;
+      await tx`DELETE FROM private.credential_gates
+        WHERE auth_user_id = ${ownerId}`;
+      await tx`INSERT INTO private.credential_gates
+        (auth_user_id, generation, state, organization_id, operation_id,
+         issued_at, expires_at, invalid_before)
+        VALUES (${ownerId}, 1, 'change_required', ${organizationId}, ${operationId},
+          ${issuedAt}, ${expiresAt}, ${issuedAt})`;
+      await tx`INSERT INTO private.credential_delivery_intents
+        (id, auth_user_id, generation, organization_id, operation_id, status,
+         attempt, fence, credentials_issued_at, sent_at, created_at, updated_at)
+        VALUES (${randomUUID()}, ${ownerId}, 1, ${organizationId}, ${operationId},
+          'sent', 1, 1, ${issuedAt}, ${issuedAt}, ${issuedAt}, ${issuedAt})`;
+    });
+
+    const gates = new CredentialGateService(harness.database);
+    const stillValidTokenDecision = await gates.evaluate({
+      id: ownerId,
+      issuedAt: Math.floor(Date.now() / 1000) - 60,
+      credentialGeneration: 1,
+    });
+    expect(stillValidTokenDecision).toMatchObject({
+      kind: 'deny',
+      code: 'PASSWORD_CHANGE_EXPIRED',
+    });
+
+    await issuance.reissueCredential(customerFixture.platformOnly, operationId);
+
+    const [gate] = await harness.admin`SELECT generation, state, expires_at
+      FROM private.credential_gates WHERE auth_user_id = ${ownerId}`;
+    expect(gate.generation).toBe(2);
+    expect(gate.state).toBe('change_required');
+    expect(new Date(gate.expires_at).getTime()).toBeGreaterThan(Date.now());
+    const intents =
+      await harness.admin`SELECT generation, status FROM private.credential_delivery_intents
+      WHERE auth_user_id = ${ownerId} ORDER BY generation`;
+    expect(intents).toEqual([
+      expect.objectContaining({ generation: 1, status: 'superseded' }),
+      expect.objectContaining({ generation: 2, status: 'sent' }),
+    ]);
+    expect(provider.passwordUpdates).toHaveLength(2);
+    expect(
+      provider.passwordUpdates.map(({ generation }) => generation),
+    ).toEqual([1, 2]);
+    expect(
+      provider.passwordUpdates.every(
+        ({ principalId }) => principalId === ownerId,
+      ),
+    ).toBe(true);
+    expect(provider.passwordUpdates[0]?.password).not.toBe(
+      provider.passwordUpdates[1]?.password,
+    );
+    expect(mail.sent.map(({ generation }) => generation)).toEqual([1, 2]);
+
+    const organizationSlug = provisioningOrganizationSlug(INPUT.gymName, operationId);
+    const organizations = await harness.admin`SELECT id, slug FROM app.organizations
+      WHERE slug = ${organizationSlug}`;
+    const operations = await harness.admin`SELECT id, organization_id, auth_user_id
+      FROM private.provisioning_operations WHERE application_id = ${applicationId}`;
+    const owners =
+      await harness.admin`SELECT auth_user_id, role, revoked_at FROM app.staff_memberships
+      WHERE organization_id = ${organizationId}`;
+    expect(organizations).toEqual([{ id: organizationId, slug: organizationSlug }]);
+    expect(operations).toEqual([
+      {
+        id: operationId,
+        organization_id: organizationId,
+        auth_user_id: ownerId,
+      },
+    ]);
+    expect(owners).toEqual([
+      { auth_user_id: ownerId, role: 'owner', revoked_at: null },
+    ]);
+  });
+
+  it('completes a trusted first change after global signout and denies stale or wrong-generation JWTs', async () => {
+    const applicationId = await createApplication();
+    await service.approve(customerFixture.platformOnly, applicationId, 0);
+    const ownerId = reservedPrincipalId(applicationId);
+    const operationId = provisioningOperationId(applicationId);
+    const gates = new CredentialGateService(harness.database);
+    const onboarding = new CredentialOnboardingService(
+      harness.database,
+      gates,
+      provider as unknown as AuthAdminService,
+      new AdminAuditService(),
+    );
+    let gateAtSignout:
+      { state: string; mutation_status: string | null } | undefined;
+    provider.onSignOut = async () => {
+      const [row] =
+        await harness.admin`SELECT state, mutation_status FROM private.credential_gates
+        WHERE auth_user_id = ${ownerId}`;
+      gateAtSignout = {
+        state: String(row.state),
+        mutation_status:
+          row.mutation_status === null ? null : String(row.mutation_status),
+      };
+    };
+
+    const beforeChangeIat = Math.floor(Date.now() / 1000) - 60;
+    await onboarding.changePassword(
+      { id: ownerId, issuedAt: beforeChangeIat, credentialGeneration: 1 },
+      'synthetic-access-token',
+      { newPassword: 'New!Passphrase2026' },
+    );
+
+    expect(provider.signOuts).toEqual(['synthetic-access-token']);
+    expect(gateAtSignout).toEqual({
+      state: 'change_required',
+      mutation_status: 'auth_updated',
+    });
+    expect(provider.passwordUpdates).toHaveLength(2);
+    expect(provider.passwordUpdates[1]).toMatchObject({
+      principalId: ownerId,
+      generation: 1,
+      operationId,
+    });
+    const [completedGate] =
+      await harness.admin`SELECT generation, state, invalid_before, completed_at,
+      mutation_id, mutation_status FROM private.credential_gates WHERE auth_user_id = ${ownerId}`;
+    expect(completedGate).toMatchObject({
+      generation: 1,
+      state: 'completed',
+      mutation_id: null,
+      mutation_status: null,
+    });
+    expect(completedGate.invalid_before).toBeInstanceOf(Date);
+    expect(completedGate.completed_at).toBeInstanceOf(Date);
+
+    const cutoffSeconds = Math.floor(
+      completedGate.invalid_before.getTime() / 1000,
+    );
+    const oldJwt = await gates.evaluate({
+      id: ownerId,
+      issuedAt: beforeChangeIat,
+      credentialGeneration: 1,
+    });
+    const wrongGenerationJwt = await gates.evaluate({
+      id: ownerId,
+      issuedAt: cutoffSeconds + 2,
+      credentialGeneration: 2,
+    });
+    const currentJwt = await gates.evaluate({
+      id: ownerId,
+      issuedAt: cutoffSeconds + 2,
+      credentialGeneration: 1,
+    });
+    expect(oldJwt).toMatchObject({ kind: 'deny', code: 'SESSION_INVALIDATED' });
+    expect(wrongGenerationJwt).toMatchObject({
+      kind: 'deny',
+      code: 'SESSION_INVALIDATED',
+    });
+    expect(currentJwt).toEqual({ kind: 'allow' });
+
+    await issuance.issueInitialCredential(
+      customerFixture.platformOnly,
+      operationId,
+    );
+    await expect(
+      issuance.reissueCredential(customerFixture.platformOnly, operationId),
+    ).rejects.toMatchObject({
+      response: { code: 'CREDENTIAL_ALREADY_COMPLETED' },
+    });
+    expect(provider.passwordUpdates).toHaveLength(2);
+    expect(mail.sent).toHaveLength(1);
   });
 
   it('answers a replayed approval with the recorded outcome and never provisions twice', async () => {
@@ -298,6 +663,13 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
       new PlatformAdminService(),
       new AdminAuditService(),
       provider as unknown as AuthAdminService,
+      new CredentialIssuanceService(
+        secondDatabase,
+        new PlatformAdminService(),
+        new AdminAuditService(),
+        provider as unknown as AuthAdminService,
+        mail as unknown as ResendCredentialMailService,
+      ),
     );
     try {
       const results = await Promise.allSettled([
