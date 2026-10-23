@@ -191,8 +191,9 @@ beforeAll(async () => {
   // The reconciliation migration adds organizations.status and backfills
   // pre-existing rows to active; the GYM-81 expand migration adds the nullable
   // staff_memberships.custom_role_id column, and GYM-83 adds the nullable
-  // display_name/contact_email profile snapshot. Existing rows carry NULL there,
-  // and every other row value must survive unchanged.
+  // display_name/contact_email profile snapshot, and GYM-89 adds the
+  // assignment_revision counter. Existing rows carry NULL (or the default 1)
+  // there, and every other row value must survive unchanged.
   const withoutAdditiveColumns = (rows: {
     organizations: Record<string, unknown>[];
     memberships: Record<string, unknown>[];
@@ -206,6 +207,7 @@ beforeAll(async () => {
       delete membership['custom_role_id'];
       delete membership['display_name'];
       delete membership['contact_email'];
+      delete membership['assignment_revision'];
     }
     return clone;
   };
