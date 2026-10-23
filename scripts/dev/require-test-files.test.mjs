@@ -280,7 +280,7 @@ test("delivery chain passes when only one directory matches", () => {
   }
 });
 
-test("a matched path that disappears during preflight fails", (t) => {
+test("a matched broken symlink fails inspection", (t) => {
   if (process.platform === "win32") {
     return t.skip("symlink creation is not portable on native Windows");
   }
