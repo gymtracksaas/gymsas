@@ -11,6 +11,7 @@ import {
   type StaffRoleEditPreview,
 } from "../contracts";
 import { confirmRoleEditAction, previewRoleEditAction } from "../actions";
+import { applyRoleEditConfirmation, cancelRoleEdit, canConfirmRoleEdit } from "../edit-state";
 
 export function RoleEditForm({ organizationId, roleId, initialPermissions, catalog }: {
   organizationId: string; roleId: string; initialPermissions: string[]; catalog: StaffRolePermissionCatalog;
@@ -41,16 +42,15 @@ export function RoleEditForm({ organizationId, roleId, initialPermissions, catal
   }
 
   function confirm() {
-    if (!preview || unknown) return;
+    if (!preview || !canConfirmRoleEdit({ selected, preview, unknown, message })) return;
     setMessage(null);
     startTransition(async () => {
       const result = await confirmRoleEditAction({ organizationId, roleId, intent: preview.intent });
-      setUnknown(result.unknown);
-      setMessage(result.message);
-      if (result.ok) {
-        setPreview(null);
-        setSelected(result.role.permissions);
-      } else if (!result.unknown) setPreview(null);
+      const next = applyRoleEditConfirmation({ selected, preview, unknown, message }, result);
+      setUnknown(next.unknown);
+      setMessage(next.message);
+      setPreview(next.preview);
+      setSelected(next.selected);
     });
   }
 
@@ -82,7 +82,7 @@ export function RoleEditForm({ organizationId, roleId, initialPermissions, catal
       <p className="mt-1 text-xs text-slate-400">Expires {preview.expiresAt}. Confirming applies this exact set.</p>
       <ul className="mt-3 space-y-2 text-sm">{preview.affectedStaff.map((staff) => <li key={staff.membershipId}>Staff membership {staff.membershipId} · sites: {staff.siteIds.join(", ") || "no assigned sites"}</li>)}</ul>
       <button className="mt-4 rounded-lg bg-emerald-600 px-4 py-2 font-medium text-white disabled:opacity-50" disabled={pending || unknown} onClick={confirm} type="button">Confirm permission change</button>
-      <button className="ml-3 rounded-lg border border-slate-700 px-4 py-2" disabled={pending} onClick={() => setPreview(null)} type="button">Cancel</button>
+      <button className="ml-3 rounded-lg border border-slate-700 px-4 py-2" disabled={pending} onClick={() => { const next = cancelRoleEdit({ selected, preview, unknown, message }); setPreview(next.preview); }} type="button">Cancel</button>
     </div> : null}
   </section>;
 }

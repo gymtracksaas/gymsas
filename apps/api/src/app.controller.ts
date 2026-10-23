@@ -33,7 +33,8 @@ export class AppController {
       checks.runtimeRoleMatchesSessionUser !== true ||
       checks.runtimeRoleBypassesRls !== false ||
       checks.organizationsRlsActive !== true ||
-      checks.credentialGateSchemaReady !== true
+      checks.credentialGateSchemaReady !== true ||
+      checks.roleEditSchemaReady !== true
     ) {
       throw new ServiceUnavailableException('Database is not ready');
     }

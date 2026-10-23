@@ -109,6 +109,13 @@ describe.sequential('onboarding cutover schema and API readiness compatibility',
           .expect(unavailable);
       }
     }
+    await request(server()).get('/health/database').expect(503).expect(unavailable);
+    const roleEditMigration = readFileSync(
+      new URL('../../../supabase/migrations/20261023010000_staff_role_permission_editing.sql', import.meta.url),
+      'utf8',
+    );
+    await database().admin.unsafe(roleEditMigration);
+    await database().admin`INSERT INTO supabase_migrations.schema_migrations VALUES ('20261023010000')`;
     const ready = await request(server()).get('/health/database').expect(200);
     expect(ready.body.checks).toMatchObject({
       runtimeRoleIsExpected: true,
@@ -116,6 +123,7 @@ describe.sequential('onboarding cutover schema and API readiness compatibility',
       runtimeRoleBypassesRls: false,
       businessTablesRlsActive: true,
       credentialGateSchemaReady: true,
+      roleEditSchemaReady: true,
     });
     await request(server())
       .get('/readiness-test/protected')
@@ -170,6 +178,33 @@ describe.sequential('onboarding cutover schema and API readiness compatibility',
     } finally {
       await database()
         .admin`GRANT SELECT (mutation_generation) ON private.credential_gates TO gymtrack_runtime`;
+    }
+    await request(server()).get('/health/database').expect(200);
+  });
+
+  it('rejects missing FORCE RLS on the role edit intent table', async () => {
+    try {
+      await database().admin`ALTER TABLE private.staff_role_edit_intents NO FORCE ROW LEVEL SECURITY`;
+      expect((await database().database.checkReadiness()).roleEditSchemaReady).toBe(false);
+      await request(server()).get('/health/database').expect(503).expect(unavailable);
+    } finally {
+      await database().admin`ALTER TABLE private.staff_role_edit_intents FORCE ROW LEVEL SECURITY`;
+    }
+    expect((await database().database.checkReadiness()).roleEditSchemaReady).toBe(true);
+  });
+
+  it('rejects a missing edit revision column or edit-intent projection', async () => {
+    try {
+      await database().admin`ALTER TABLE app.staff_roles RENAME COLUMN edit_revision TO missing_edit_revision`;
+      await request(server()).get('/health/database').expect(503).expect(unavailable);
+    } finally {
+      await database().admin`ALTER TABLE app.staff_roles RENAME COLUMN missing_edit_revision TO edit_revision`;
+    }
+    try {
+      await database().admin`ALTER TABLE private.staff_role_edit_intents RENAME COLUMN impact_snapshot TO missing_impact_snapshot`;
+      await request(server()).get('/health/database').expect(503).expect(unavailable);
+    } finally {
+      await database().admin`ALTER TABLE private.staff_role_edit_intents RENAME COLUMN missing_impact_snapshot TO impact_snapshot`;
     }
     await request(server()).get('/health/database').expect(200);
   });

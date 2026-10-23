@@ -52,12 +52,13 @@ export type CustomerPostgresHarness = {
   admin: ReturnType<typeof postgres>;
   observer?: ReturnType<typeof postgres>;
   database: DatabaseService;
+  runtimeDatabases: DatabaseService[];
   close: () => Promise<void>;
 };
 
 /** Boot an isolated PostgreSQL 17 cluster, apply migrations and seed the common customer fixture. */
 export async function startCustomerPostgres(
-  options: { observer?: boolean; throughVersion?: string } = {},
+  options: { observer?: boolean; throughVersion?: string; runtimeConnections?: number } = {},
 ): Promise<CustomerPostgresHarness> {
   const directory = mkdtempSync(
     join(process.cwd(), '.gymtrack-customer-scope-'),
@@ -66,6 +67,7 @@ export async function startCustomerPostgres(
   let admin: ReturnType<typeof postgres> | undefined;
   let observer: ReturnType<typeof postgres> | undefined;
   let database: DatabaseService | undefined;
+  const additionalRuntimeDatabases: DatabaseService[] = [];
   let closed = false;
 
   const close = async (): Promise<void> => {
@@ -73,6 +75,7 @@ export async function startCustomerPostgres(
     closed = true;
     const shutdowns: Promise<unknown>[] = [];
     if (database) shutdowns.push(database.onModuleDestroy());
+    shutdowns.push(...additionalRuntimeDatabases.map((runtime) => runtime.onModuleDestroy()));
     if (observer) shutdowns.push(observer.end());
     if (admin) shutdowns.push(admin.end());
     await Promise.allSettled(shutdowns);
@@ -189,7 +192,18 @@ export async function startCustomerPostgres(
       }),
     );
 
-    return { admin, ...(observer ? { observer } : {}), database, close };
+    const runtimeConnections = options.runtimeConnections ?? 1;
+    if (!Number.isInteger(runtimeConnections) || runtimeConnections < 1 || runtimeConnections > 4) {
+      throw new Error('Invalid isolated runtime connection count');
+    }
+    for (let index = 1; index < runtimeConnections; index += 1) {
+      additionalRuntimeDatabases.push(new DatabaseService(new ConfigService({
+        DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${port}/postgres?max=1`,
+      })));
+    }
+
+    return { admin, ...(observer ? { observer } : {}), database,
+      runtimeDatabases: [database, ...additionalRuntimeDatabases], close };
   } catch (error) {
     await close();
     throw error;

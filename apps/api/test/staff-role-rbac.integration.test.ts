@@ -4,6 +4,7 @@ import { sql } from 'drizzle-orm';
 import request from 'supertest';
 
 import { AdminAuditService } from '../src/admin-provisioning/admin-audit.service.js';
+import { acquireOrganizationMutex } from '../src/admin-provisioning/organization-write-lock.js';
 import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { isImplementedAction } from '../src/authorization/implemented-actions.js';
@@ -64,7 +65,7 @@ import {
  *   - the existing custom-role permission resolution and the GYM-85 staff
  *     deactivation still work.
  */
-const { atlas, rif, suspendedOrg, provisioningOrg, atlasOne } = customerFixture;
+const { atlas, rif, suspendedOrg, provisioningOrg, atlasOne, atlasTwo } = customerFixture;
 
 const jwtUsers: Record<string, string> = {
   owner: id(11),
@@ -139,6 +140,7 @@ const inactiveBody = {
 let harness: CustomerPostgresHarness | undefined;
 let admin: CustomerPostgresHarness['admin'];
 let database: DatabaseService;
+let runtimeDatabases: DatabaseService[];
 let app: INestApplication;
 
 /** Read-only deployment for the custom-role resolution regression. */
@@ -179,10 +181,35 @@ async function auditRows(resourceId: string): Promise<
     FROM private.audit_events WHERE resource_id = ${resourceId}`;
 }
 
+async function holdOrganizationMutex(organizationId: string): Promise<() => Promise<void>> {
+  let acquired!: () => void;
+  let release!: () => void;
+  const acquiredLock = new Promise<void>((resolve) => { acquired = resolve; });
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  const transaction = runtimeDatabases[0]!.withIdentityWrite(id(11), async (tx) => {
+    await acquireOrganizationMutex(tx, organizationId);
+    acquired();
+    await released;
+  });
+  await acquiredLock;
+  return async () => { release(); await transaction; };
+}
+
+async function waitForRuntimeAdvisoryWaiters(expected: number, isPending: () => boolean): Promise<boolean> {
+  while (isPending()) {
+    const [row] = await admin`SELECT count(*)::int AS count FROM pg_stat_activity
+      WHERE usename = 'gymtrack_runtime' AND wait_event = 'advisory'`;
+    const count = row?.count as number | undefined;
+    if ((count ?? 0) >= expected) return true;
+  }
+  return false;
+}
+
 beforeAll(async () => {
-  harness = await startCustomerPostgres();
+  harness = await startCustomerPostgres({ runtimeConnections: 3 });
   admin = harness.admin;
   database = harness.database;
+  runtimeDatabases = harness.runtimeDatabases;
 
   // Owned synthetic fixtures: a second organization's Owner (the same role
   // name in another gym must be allowed) and a custom-role staff member.
@@ -375,7 +402,7 @@ describe('Owner role management through real restricted-role PostgreSQL (GYM-82/
     }
   });
 
-  it('serializes competing confirmations so exactly one proposal commits', async () => {
+  it('serializes competing confirmations on independent runtime connections', async () => {
     const created = await api().post('/staff-roles', {
       name: `Competing confirmation ${Date.now()}`,
       permissions: ['members.read'],
@@ -383,13 +410,99 @@ describe('Owner role management through real restricted-role PostgreSQL (GYM-82/
     const preview = await api().post(`/staff-roles/${created.body.id}/permission-edits`, {
       permissions: ['plans.read'],
     }).expect(201);
-    const results = await Promise.all([
-      api().post(`/staff-roles/${created.body.id}/permission-edits/confirm`, { intent: preview.body.intent }),
-      api().post(`/staff-roles/${created.body.id}/permission-edits/confirm`, { intent: preview.body.intent }),
-    ]);
-    expect(results.map((result) => result.status).sort((a, b) => a - b)).toEqual([201, 409]);
+    const pids = await Promise.all(runtimeDatabases.slice(1).map(async (db) => {
+      const [row] = await db.db.execute(sql.raw('SELECT pg_backend_pid() AS pid'));
+      return row['pid'];
+    }));
+    expect(new Set(pids).size).toBe(2);
+    const release = await holdOrganizationMutex(atlas);
+    let pending = 2;
+    const confirmation = (db: DatabaseService) => new StaffRolesWriteService(db, new AdminAuditService())
+      .confirmEdit({ id: id(11) }, atlas, created.body.id, preview.body.intent)
+      .finally(() => { pending -= 1; });
+    const results = [confirmation(runtimeDatabases[1]!), confirmation(runtimeDatabases[2]!)];
+    let bothBlocked: boolean;
+    try {
+      bothBlocked = await waitForRuntimeAdvisoryWaiters(2, () => pending > 0);
+    } finally {
+      await release();
+    }
+    expect(bothBlocked!).toBe(true);
+    const settled = await Promise.allSettled(results);
+    expect(settled.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    expect(settled.filter((result) => result.status === 'rejected')).toHaveLength(1);
     expect(await permissionRows(created.body.id)).toEqual(['plans.read']);
     expect(await auditRows(created.body.id)).toHaveLength(2);
+  });
+
+  it('serializes an edit with staff deactivation on separate runtime connections', async () => {
+    const created = await api().post('/staff-roles', { name: `Edit deactivate ${Date.now()}`, permissions: ['members.read'] }).expect(201);
+    const user = id(230), membership = id(231), assignment = id(232);
+    await admin`INSERT INTO auth.users VALUES (${user})`;
+    await admin`INSERT INTO app.staff_memberships (id, organization_id, auth_user_id, role, custom_role_id, revoked_at)
+      VALUES (${membership}, ${atlas}, ${user}, NULL, ${created.body.id}, NULL)`;
+    await admin`INSERT INTO app.site_assignments (id, organization_id, staff_membership_id, site_id)
+      VALUES (${assignment}, ${atlas}, ${membership}, ${atlasOne})`;
+    const preview = await api().post(`/staff-roles/${created.body.id}/permission-edits`, { permissions: ['plans.read'] }).expect(201);
+    const release = await holdOrganizationMutex(atlas);
+    let pending = 2;
+    const edit = new StaffRolesWriteService(runtimeDatabases[1]!, new AdminAuditService())
+      .confirmEdit({ id: id(11) }, atlas, created.body.id, preview.body.intent).finally(() => { pending -= 1; });
+    const deactivate = new StaffWriteService(runtimeDatabases[2]!).deactivate({ id: id(11) }, atlas, membership)
+      .finally(() => { pending -= 1; });
+    let bothBlocked: boolean;
+    try { bothBlocked = await waitForRuntimeAdvisoryWaiters(2, () => pending > 0); }
+    finally { await release(); }
+    expect(bothBlocked!).toBe(true);
+    const results = await Promise.allSettled([edit, deactivate]);
+    expect(results[1]?.status).toBe('fulfilled');
+    const [staff] = await admin`SELECT revoked_at FROM app.staff_memberships WHERE id = ${membership}`;
+    expect(staff?.revoked_at).not.toBeNull();
+    const [revision] = await admin`SELECT edit_revision FROM app.staff_roles WHERE id = ${created.body.id}`;
+    expect([1, 2]).toContain(revision?.edit_revision);
+    expect(await permissionRows(created.body.id)).toEqual(revision?.edit_revision === 2 ? ['plans.read'] : ['members.read']);
+    expect(results[0]?.status === 'fulfilled' || results[0]?.status === 'rejected').toBe(true);
+  });
+
+  it('rechecks the impact snapshot when an assignment changes during a waiting confirmation', async () => {
+    const created = await api().post('/staff-roles', { name: `Edit assignment ${Date.now()}`, permissions: ['members.read'] }).expect(201);
+    const user = id(233), membership = id(234), assignment = id(235);
+    await admin`INSERT INTO auth.users VALUES (${user})`;
+    await admin`INSERT INTO app.staff_memberships (id, organization_id, auth_user_id, role, custom_role_id, revoked_at)
+      VALUES (${membership}, ${atlas}, ${user}, NULL, ${created.body.id}, NULL)`;
+    await admin`INSERT INTO app.site_assignments (id, organization_id, staff_membership_id, site_id)
+      VALUES (${assignment}, ${atlas}, ${membership}, ${atlasOne})`;
+    const preview = await api().post(`/staff-roles/${created.body.id}/permission-edits`, { permissions: [] }).expect(201);
+    const release = await holdOrganizationMutex(atlas);
+    let pending = true;
+    const edit = new StaffRolesWriteService(runtimeDatabases[1]!, new AdminAuditService())
+      .confirmEdit({ id: id(11) }, atlas, created.body.id, preview.body.intent)
+      .finally(() => { pending = false; });
+    let blocked: boolean;
+    try {
+      blocked = await waitForRuntimeAdvisoryWaiters(1, () => pending);
+      expect(blocked).toBe(true);
+      await admin`UPDATE app.site_assignments SET site_id = ${atlasTwo} WHERE id = ${assignment}`;
+    } finally { await release(); }
+    await expect(edit).rejects.toMatchObject({ response: { code: 'BUSINESS_CONFLICT' } });
+    expect(await permissionRows(created.body.id)).toEqual(['members.read']);
+    expect(await auditRows(created.body.id)).toHaveLength(1);
+  });
+
+  it('does not let an Atlas mutex block an independent Rif role preview', async () => {
+    const role = await api('rifOwner', rif).post('/staff-roles', { name: `Rif independent ${Date.now()}`, permissions: [] }).expect(201);
+    const release = await holdOrganizationMutex(atlas);
+    let pending = true;
+    const preview = new StaffRolesWriteService(runtimeDatabases[1]!, new AdminAuditService())
+      .previewEdit({ id: rifOwnerUser }, rif, role.body.id, ['members.read'])
+      .finally(() => { pending = false; });
+    let atlasBlockedRif: boolean;
+    try {
+      atlasBlockedRif = await waitForRuntimeAdvisoryWaiters(1, () => pending);
+      if (!atlasBlockedRif) await preview;
+    } finally { await release(); }
+    expect(atlasBlockedRif!).toBe(false);
+    await preview;
   });
 
   it('rejects stale, cross-actor, cross-role and unknown confirmation intents', async () => {
@@ -480,7 +593,7 @@ describe('Owner role management through real restricted-role PostgreSQL (GYM-82/
     expect(await auditRows(created.body.id)).toHaveLength(1);
   });
 
-  it('revokes plans, memberships, periods and payments reads for the same valid JWT after edit', async () => {
+  it('revokes each exercised read action independently while retaining sibling grants', async () => {
     await admin`INSERT INTO auth.users VALUES (${permissionEditStaffUser})`;
     const created = await api().post('/staff-roles', {
       name: `Multi-domain edit ${Date.now()}`,
@@ -496,14 +609,23 @@ describe('Owner role management through real restricted-role PostgreSQL (GYM-82/
       await api('permissionEditStaff').get(path).expect(200);
     }
 
-    const preview = await api().post(`/staff-roles/${created.body.id}/permission-edits`, {
-      permissions: [],
-    }).expect(201);
-    await api().post(`/staff-roles/${created.body.id}/permission-edits/confirm`, {
-      intent: preview.body.intent,
-    }).expect(201);
-    for (const path of ['/membership-plans', '/memberships', '/membership-periods', '/payments']) {
-      await api('permissionEditStaff').get(path).expect(403).expect(forbiddenBody);
+    const targets = [
+      { key: 'members.read', denied: ['/members'], retained: ['/membership-plans'] },
+      { key: 'plans.read', denied: ['/membership-plans'], retained: ['/members'] },
+      { key: 'memberships.read', denied: ['/memberships'], retained: ['/members', '/membership-plans'] },
+      { key: 'periods.read', denied: ['/membership-periods', '/payments'], retained: ['/memberships'] },
+      { key: 'payments.read', denied: ['/payments'], retained: ['/membership-periods'] },
+    ];
+    for (const target of targets) {
+      const preview = await api().post(`/staff-roles/${created.body.id}/permission-edits`, {
+        permissions: ['members.read', 'plans.read', 'memberships.read', 'periods.read', 'payments.read']
+          .filter((key) => key !== target.key),
+      }).expect(201);
+      await api().post(`/staff-roles/${created.body.id}/permission-edits/confirm`, {
+        intent: preview.body.intent,
+      }).expect(201);
+      for (const path of target.denied) await api('permissionEditStaff').get(path).expect(403).expect(forbiddenBody);
+      for (const path of target.retained) await api('permissionEditStaff').get(path).expect(200);
     }
   });
 
@@ -780,11 +902,12 @@ describe('Owner role management through real restricted-role PostgreSQL (GYM-82/
       implemented: true,
       activated: true,
     });
-    // Implemented but not activated in this deployment: a distinct, honest state.
+    // The fixture activates plans.read, so its metadata must agree with the
+    // same rollout and implementation inputs used by the API.
     expect(byKey.get('plans.read')).toMatchObject({
       grantable: true,
       implemented: true,
-      activated: false,
+      activated: isImplementedAction('plans.read') && rollout.isActionEnabled('plans.read'),
     });
     // Grantable in the catalogue, but whether an implemented route binds the
     // action is the implemented-action registry's answer, not a hardcoded
@@ -1152,10 +1275,15 @@ describe('database boundary of the role tables (GYM-82)', () => {
       permissions: [],
     }).expect(201);
     const roleId = created.body.id as string;
-    await runtimeProbe(id(11), (tx) =>
-      tx`INSERT INTO app.staff_role_permissions (staff_role_id, permission_key)
-        VALUES (${roleId}, 'members.read')`,
-    );
+    // Commit the Owner grant (a rollback probe would hide the written row and
+    // make the assertion vacuous). The runtime identity is bound exactly as the
+    // API binds it; the database policies still authorize row and column.
+    await admin.begin(async (tx) => {
+      await tx`SET LOCAL ROLE gymtrack_runtime`;
+      await tx`SELECT set_config('gymtrack.auth_user_id', ${id(11)}, true)`;
+      await tx`INSERT INTO app.staff_role_permissions (staff_role_id, permission_key)
+        VALUES (${roleId}, 'members.read')`;
+    });
     expect(await permissionRows(roleId)).toEqual(['members.read']);
   });
 

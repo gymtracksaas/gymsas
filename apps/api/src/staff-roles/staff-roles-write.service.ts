@@ -8,6 +8,7 @@ import { DatabaseService } from '../database/database.service.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
 import { withCustomerWrite } from '../customer-domain/scope/customer-scope.js';
+import { bindStaffAdminScope } from '../staff/staff-scope.js';
 import type { StaffRoleDefinition } from './staff-roles.contracts.js';
 import type { StaffRoleEditPreview } from './staff-roles.contracts.js';
 import { staffRolePermissions, staffRoles } from '../database/schema/staff-roles.schema.js';
@@ -178,6 +179,10 @@ export class StaffRolesWriteService {
   async previewEdit(user: AuthenticatedUser, organizationId: string, roleId: string, permissions: string[]): Promise<StaffRoleEditPreview> {
     try {
       return await withCustomerWrite(this.database, user, { organizationHeader: organizationId, resource: 'staff' }, async (tx, scope) => {
+      // The impact query reads every membership governed by the role. The
+      // staff directory policy only exposes rows for the transaction-scoped
+      // organization the API has already verified, so bind it before reading.
+      await bindStaffAdminScope(tx, scope);
       const [role] = await tx.select({ revision: staffRoles.editRevision }).from(staffRoles).where(and(eq(staffRoles.id, roleId), eq(staffRoles.organizationId, scope.organizationId)));
       if (!role) throw new CustomerDomainError('NOT_FOUND');
       const existingRows = await tx.select({ key: staffRolePermissions.permissionKey }).from(staffRolePermissions).where(eq(staffRolePermissions.staffRoleId, roleId));
@@ -216,6 +221,9 @@ export class StaffRolesWriteService {
   async confirmEdit(user: AuthenticatedUser, organizationId: string, roleId: string, intent: string): Promise<StaffRoleDefinition> {
     try {
       return await withCustomerWrite(this.database, user, { organizationHeader: organizationId, resource: 'staff' }, async (tx, scope) => {
+      // Re-read the impact under the same verified staff scope used by preview;
+      // otherwise RLS hides every row and the snapshot check would pass vacuously.
+      await bindStaffAdminScope(tx, scope);
       const [preview] = await tx.execute(sql`SELECT id, role_id, source_revision, proposed_permissions, impact_snapshot
         FROM private.staff_role_edit_intents WHERE id = ${intent} AND organization_id = ${scope.organizationId}
           AND actor_auth_user_id = ${user.id} AND role_id = ${roleId} AND consumed_at IS NULL AND expires_at > clock_timestamp()
