@@ -16,6 +16,15 @@ import { MembersWriteService } from '../src/members/members-write.service.js';
 import { StaffController } from '../src/staff/staff.controller.js';
 import { StaffReadService } from '../src/staff/staff-read.service.js';
 import { StaffWriteService } from '../src/staff/staff-write.service.js';
+import { MembershipPlansController } from '../src/membership-plans/membership-plans.controller.js';
+import { MembershipPlansReadService } from '../src/membership-plans/membership-plans-read.service.js';
+import { MembershipPlansWriteService } from '../src/membership-plans/membership-plans-write.service.js';
+import { MembershipsController } from '../src/memberships/memberships.controller.js';
+import { MembershipsReadService } from '../src/memberships/memberships-read.service.js';
+import { MembershipsWriteService } from '../src/memberships/memberships-write.service.js';
+import { MembershipPeriodsController, PaymentsController } from '../src/payments/financial.controller.js';
+import { FinancialReadService } from '../src/payments/financial-read.service.js';
+import { FinancialWriteService } from '../src/payments/financial-write.service.js';
 import { StaffRolesController } from '../src/staff-roles/staff-roles.controller.js';
 import { StaffRolesReadService } from '../src/staff-roles/staff-roles-read.service.js';
 import { StaffRolesWriteService } from '../src/staff-roles/staff-roles-write.service.js';
@@ -71,6 +80,7 @@ const jwtUsers: Record<string, string> = {
   revokedOwner: id(205),
   platformOwner: id(207),
   customRoleStaff: id(210),
+  permissionEditStaff: id(216),
 };
 const verifyJwt = async (token: string) => {
   const userId = jwtUsers[token];
@@ -97,6 +107,9 @@ const customRoleStaffRole = id(212);
 const editImpactStaffUser = id(213);
 const editImpactStaffMembership = id(214);
 const editImpactStaffAssignment = id(215);
+const permissionEditStaffUser = id(216);
+const permissionEditStaffMembership = id(217);
+const permissionEditStaffAssignment = id(218);
 
 const forbiddenBody = {
   statusCode: 403,
@@ -129,7 +142,7 @@ let database: DatabaseService;
 let app: INestApplication;
 
 /** Read-only deployment for the custom-role resolution regression. */
-const rollout = new RbacRolloutState(['members.read']);
+const rollout = new RbacRolloutState(['members.read', 'plans.read', 'memberships.read', 'periods.read', 'payments.read']);
 
 const api = (token = 'owner', organizationId = atlas) => ({
   get: (path: string) =>
@@ -205,6 +218,10 @@ beforeAll(async () => {
       StaffRolesController,
       StaffController,
       MembersController,
+      MembershipPlansController,
+      MembershipsController,
+      MembershipPeriodsController,
+      PaymentsController,
     ],
     providers: [
       SupabaseJwtGuard,
@@ -221,6 +238,12 @@ beforeAll(async () => {
       },
       { provide: StaffReadService, useValue: new StaffReadService(database) },
       { provide: StaffWriteService, useValue: new StaffWriteService(database) },
+      { provide: MembershipPlansReadService, useValue: new MembershipPlansReadService(database, rollout) },
+      { provide: MembershipPlansWriteService, useValue: {} },
+      { provide: MembershipsReadService, useValue: new MembershipsReadService(database, rollout) },
+      { provide: MembershipsWriteService, useValue: {} },
+      { provide: FinancialReadService, useValue: new FinancialReadService(database, rollout) },
+      { provide: FinancialWriteService, useValue: {} },
       {
         provide: MembersReadService,
         useValue: new MembersReadService(database, rollout),
@@ -333,6 +356,155 @@ describe('Owner role management through real restricted-role PostgreSQL (GYM-82/
       intent: preview.body.intent,
     }).expect(409);
     expect(await auditRows(created.body.id)).toHaveLength(2);
+  });
+
+  it('stores and confirms empty, single and multiple permission proposals as text arrays', async () => {
+    for (const [index, proposed] of [[], ['plans.read'], ['members.read', 'plans.read']].entries()) {
+      const created = await api().post('/staff-roles', {
+        name: `Array proposal ${Date.now()} ${index}`,
+        permissions: ['members.read'],
+      }).expect(201);
+      const preview = await api().post(`/staff-roles/${created.body.id}/permission-edits`, {
+        permissions: proposed,
+      }).expect(201);
+      expect(preview.body.proposedPermissions).toEqual(proposed);
+      await api().post(`/staff-roles/${created.body.id}/permission-edits/confirm`, {
+        intent: preview.body.intent,
+      }).expect(201);
+      expect(await permissionRows(created.body.id)).toEqual(proposed);
+    }
+  });
+
+  it('serializes competing confirmations so exactly one proposal commits', async () => {
+    const created = await api().post('/staff-roles', {
+      name: `Competing confirmation ${Date.now()}`,
+      permissions: ['members.read'],
+    }).expect(201);
+    const preview = await api().post(`/staff-roles/${created.body.id}/permission-edits`, {
+      permissions: ['plans.read'],
+    }).expect(201);
+    const results = await Promise.all([
+      api().post(`/staff-roles/${created.body.id}/permission-edits/confirm`, { intent: preview.body.intent }),
+      api().post(`/staff-roles/${created.body.id}/permission-edits/confirm`, { intent: preview.body.intent }),
+    ]);
+    expect(results.map((result) => result.status).sort((a, b) => a - b)).toEqual([201, 409]);
+    expect(await permissionRows(created.body.id)).toEqual(['plans.read']);
+    expect(await auditRows(created.body.id)).toHaveLength(2);
+  });
+
+  it('rejects stale, cross-actor, cross-role and unknown confirmation intents', async () => {
+    const created = await api().post('/staff-roles', {
+      name: `Bound confirmation ${Date.now()}`,
+      permissions: ['members.read'],
+    }).expect(201);
+    const otherRole = await api().post('/staff-roles', {
+      name: `Other confirmation ${Date.now()}`,
+      permissions: [],
+    }).expect(201);
+    const first = await api().post(`/staff-roles/${created.body.id}/permission-edits`, {
+      permissions: ['plans.read'],
+    }).expect(201);
+    const stale = await api().post(`/staff-roles/${created.body.id}/permission-edits`, {
+      permissions: ['members.read', 'plans.read'],
+    }).expect(201);
+
+    await api('manager').post(`/staff-roles/${created.body.id}/permission-edits/confirm`, {
+      intent: first.body.intent,
+    }).expect(403);
+    await api().post(`/staff-roles/${otherRole.body.id}/permission-edits/confirm`, {
+      intent: first.body.intent,
+    }).expect(409).expect(conflictBody);
+    await api('owner', rif).post(`/staff-roles/${created.body.id}/permission-edits/confirm`, {
+      intent: first.body.intent,
+    }).expect(403).expect(forbiddenBody);
+    await api().post(`/staff-roles/${created.body.id}/permission-edits/confirm`, {
+      intent: id(9999),
+    }).expect(409).expect(conflictBody);
+    await api().post(`/staff-roles/${created.body.id}/permission-edits/confirm`, {
+      intent: first.body.intent,
+    }).expect(201);
+    await api().post(`/staff-roles/${created.body.id}/permission-edits/confirm`, {
+      intent: stale.body.intent,
+    }).expect(409).expect(conflictBody);
+    expect(await permissionRows(created.body.id)).toEqual(['plans.read']);
+    expect(await auditRows(created.body.id)).toHaveLength(2);
+  });
+
+  it('rejects a confirmation if its persisted proposal has been tampered with', async () => {
+    const created = await api().post('/staff-roles', {
+      name: `Tampered proposal ${Date.now()}`,
+      permissions: ['members.read'],
+    }).expect(201);
+    const preview = await api().post(`/staff-roles/${created.body.id}/permission-edits`, {
+      permissions: ['plans.read'],
+    }).expect(201);
+    await admin`UPDATE private.staff_role_edit_intents SET proposed_permissions = ARRAY['unknown.key']::text[]
+      WHERE id = ${preview.body.intent}`;
+    await api().post(`/staff-roles/${created.body.id}/permission-edits/confirm`, {
+      intent: preview.body.intent,
+    }).expect(409).expect(conflictBody);
+    expect(await permissionRows(created.body.id)).toEqual(['members.read']);
+    expect(await auditRows(created.body.id)).toHaveLength(1);
+  });
+
+  it('rechecks Owner membership and organization status between preview and confirm', async () => {
+    const created = await api().post('/staff-roles', {
+      name: `Lifecycle edit ${Date.now()}`,
+      permissions: ['members.read'],
+    }).expect(201);
+    const inactivePreview = await api().post(`/staff-roles/${created.body.id}/permission-edits`, {
+      permissions: ['plans.read'],
+    }).expect(201);
+    await admin`UPDATE app.organizations SET status = 'suspended' WHERE id = ${atlas}`;
+    try {
+      await api().post(`/staff-roles/${created.body.id}/permission-edits/confirm`, {
+        intent: inactivePreview.body.intent,
+      }).expect(409).expect(inactiveBody);
+    } finally {
+      await admin`UPDATE app.organizations SET status = 'active' WHERE id = ${atlas}`;
+    }
+    expect(await permissionRows(created.body.id)).toEqual(['members.read']);
+
+    const revokedPreview = await api().post(`/staff-roles/${created.body.id}/permission-edits`, {
+      permissions: ['plans.read'],
+    }).expect(201);
+    await admin`UPDATE app.staff_memberships SET revoked_at = clock_timestamp() WHERE id = ${id(32)}`;
+    try {
+      await api().post(`/staff-roles/${created.body.id}/permission-edits/confirm`, {
+        intent: revokedPreview.body.intent,
+      }).expect(403).expect(forbiddenBody);
+    } finally {
+      await admin`UPDATE app.staff_memberships SET revoked_at = NULL WHERE id = ${id(32)}`;
+    }
+    expect(await permissionRows(created.body.id)).toEqual(['members.read']);
+    expect(await auditRows(created.body.id)).toHaveLength(1);
+  });
+
+  it('revokes plans, memberships, periods and payments reads for the same valid JWT after edit', async () => {
+    await admin`INSERT INTO auth.users VALUES (${permissionEditStaffUser})`;
+    const created = await api().post('/staff-roles', {
+      name: `Multi-domain edit ${Date.now()}`,
+      permissions: ['members.read', 'plans.read', 'memberships.read', 'periods.read', 'payments.read'],
+    }).expect(201);
+    await admin`INSERT INTO app.staff_memberships
+      (id, organization_id, auth_user_id, role, custom_role_id, revoked_at)
+      VALUES (${permissionEditStaffMembership}, ${atlas}, ${permissionEditStaffUser}, NULL, ${created.body.id}, NULL)`;
+    await admin`INSERT INTO app.site_assignments
+      (id, organization_id, staff_membership_id, site_id)
+      VALUES (${permissionEditStaffAssignment}, ${atlas}, ${permissionEditStaffMembership}, ${atlasOne})`;
+    for (const path of ['/membership-plans', '/memberships', '/membership-periods', '/payments']) {
+      await api('permissionEditStaff').get(path).expect(200);
+    }
+
+    const preview = await api().post(`/staff-roles/${created.body.id}/permission-edits`, {
+      permissions: [],
+    }).expect(201);
+    await api().post(`/staff-roles/${created.body.id}/permission-edits/confirm`, {
+      intent: preview.body.intent,
+    }).expect(201);
+    for (const path of ['/membership-plans', '/memberships', '/membership-periods', '/payments']) {
+      await api('permissionEditStaff').get(path).expect(403).expect(forbiddenBody);
+    }
   });
 
   it('rolls back permissions, revision and intent consumption when the audit fails', async () => {
@@ -972,21 +1144,19 @@ describe('database boundary of the role tables (GYM-82)', () => {
     expect(await permissionRows(foreignId)).toEqual(permissionsBefore);
   });
 
-  it('denies a runtime grant against a role that already exists', async () => {
-    // The role was created by an earlier request, so attaching a permission to
-    // it now is a change to an existing role rather than part of a creation.
-    // Changing the permissions of an assigned role is GYM-84's surface.
+  it('allows a live Owner to add a permission to an existing role', async () => {
+    // GYM-84 grants this narrow existing-role path to Owners. The database
+    // still enforces the permission key check, row scope and Owner RLS policy.
     const created = await api().post('/staff-roles', {
       name: `Existing ${Date.now()}`,
       permissions: [],
     }).expect(201);
     const roleId = created.body.id as string;
-    const denied = await runtimeProbe(id(11), (tx) =>
+    await runtimeProbe(id(11), (tx) =>
       tx`INSERT INTO app.staff_role_permissions (staff_role_id, permission_key)
         VALUES (${roleId}, 'members.read')`,
-    ).catch((error: unknown) => error);
-    expectDatabaseCode(denied, '42501');
-    expect(await permissionRows(roleId)).toEqual([]);
+    );
+    expect(await permissionRows(roleId)).toEqual(['members.read']);
   });
 
   it('denies a runtime role insert without a live Owner membership', async () => {

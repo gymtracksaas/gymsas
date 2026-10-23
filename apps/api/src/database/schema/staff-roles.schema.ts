@@ -48,6 +48,7 @@ export const staffRoles = app.table(
   (t) => [
     check('staff_roles_name_check', sql`btrim(${t.name}) <> ''`),
     check('staff_roles_catalog_version_check', sql`${t.catalogVersion} > 0`),
+    check('staff_roles_edit_revision_check', sql`${t.editRevision} > 0`),
     check(
       'staff_roles_reserved_name_check',
       sql`lower(btrim(${t.name})) NOT IN ('owner', 'platform_admin')`,

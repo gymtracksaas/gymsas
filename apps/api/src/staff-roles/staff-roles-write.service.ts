@@ -63,6 +63,13 @@ export function staffRolePermissionInsert(
   `;
 }
 
+export function staffRolePermissionArray(permissionKeys: readonly string[]): SQL {
+  return sql`ARRAY[${sql.join(
+    permissionKeys.map((key) => sql`${key}`),
+    sql`, `,
+  )}]::text[]`;
+}
+
 function canonicalStaffImpact(value: unknown): string | null {
   if (!Array.isArray(value)) return null;
   const rows = value.map((entry) => {
@@ -185,9 +192,10 @@ export class StaffRolesWriteService {
         GROUP BY m.id, m.auth_user_id ORDER BY m.id`);
       const intent = randomUUID();
       const snapshot = affected.map((row) => ({ membershipId: row['membershipId'], authUserId: row['authUserId'], siteIds: row['siteIds'] }));
+      const proposedPermissions = staffRolePermissionArray(permissions);
       const [saved] = await tx.execute(sql`INSERT INTO private.staff_role_edit_intents
         (id, organization_id, role_id, actor_auth_user_id, source_revision, proposed_permissions, impact_snapshot)
-        VALUES (${intent}, ${scope.organizationId}, ${roleId}, ${user.id}, ${role.revision}, ${permissions}, ${JSON.stringify(snapshot)}::jsonb)
+        VALUES (${intent}, ${scope.organizationId}, ${roleId}, ${user.id}, ${role.revision}, ${proposedPermissions}, ${JSON.stringify(snapshot)}::jsonb)
         RETURNING to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS expires_at`);
       if (typeof saved?.['expires_at'] !== 'string') throw new CustomerDomainError('INTERNAL_ERROR');
       return { roleId, organizationId: scope.organizationId, sourceRevision: role.revision, proposedPermissions: permissions,
