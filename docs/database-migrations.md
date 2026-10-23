@@ -115,6 +115,18 @@ Until that artifact exists, catalog-dependent checks are pending; earlier catalo
 bytes must remain unchanged. This is authoring guidance, not evidence of schema
 application or provider/browser/DEV acceptance (GYM-88).
 
+GYM-84 reserves forward boundary `20261023010000_staff_role_permission_editing.sql`.
+It adds an explicit role edit revision, Owner-scoped permission replacement
+policies, and an actor-bound expiring preview-intent ledger. The API requires
+the `20261023010000` runtime catalog boundary before this feature is ready; the
+boundary's reviewed SELECT pin is unchanged from `20261020020000`, while its
+new write grants and RLS policies must be verified in the cumulative catalog.
+That catalog is intentionally absent until isolated CircleCI PostgreSQL 17
+generation runs on the integrated GYM-83-before-GYM-84 candidate. Do not create
+a local substitute. This source change is not evidence of migration application,
+runtime readiness, concurrent PostgreSQL acceptance, or employee journey
+acceptance.
+
 ## Staged cutover apply (GYM-77)
 
 ### Current DEV status

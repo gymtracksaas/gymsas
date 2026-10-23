@@ -57,6 +57,7 @@ export type DatabaseReadiness = {
   runtimeRoleOwnsBusinessTables: boolean;
   businessTablesRlsActive: boolean;
   credentialGateSchemaReady: boolean;
+  roleEditSchemaReady: boolean;
 };
 
 @Injectable()
@@ -141,6 +142,12 @@ export class DatabaseService implements OnModuleDestroy {
          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE n.nspname = 'private' AND c.relname = 'credential_gates'
            AND c.relkind IN ('r', 'p')) AS credential_gate_rls,
+        (SELECT c.relrowsecurity AND c.relforcerowsecurity
+           AND row_security_active(c.oid)
+           AND NOT pg_has_role(current_user, c.relowner, 'MEMBER')
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = 'private' AND c.relname = 'staff_role_edit_intents'
+           AND c.relkind IN ('r', 'p')) AS role_edit_rls,
         EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
           WHERE n.nspname = 'app' AND c.relname IN
             ('organizations', 'sites', 'staff_memberships', 'site_assignments',
@@ -159,6 +166,14 @@ export class DatabaseService implements OnModuleDestroy {
       .select()
       .from(schema.credentialGates)
       .where(sql`false`);
+    // GYM-84's Owner permission-edit transaction reads the edit intent and
+    // the role revision. Probe those exact projections without reading rows;
+    // this checks the required schema and runtime SELECT grants without
+    // widening the reviewed column-scoped SELECT contract.
+    await this.client`SELECT edit_revision FROM app.staff_roles WHERE false`;
+    await this.client`SELECT id, organization_id, role_id, actor_auth_user_id,
+      source_revision, proposed_permissions, impact_snapshot, expires_at,
+      consumed_at, created_at FROM private.staff_role_edit_intents WHERE false`;
     const [firstSite] = await this.client`
       SELECT has_function_privilege(current_user,
         'private.owner_first_site(integer,bigint,text,text)', 'EXECUTE')
@@ -183,6 +198,7 @@ export class DatabaseService implements OnModuleDestroy {
       organizationsRlsActive: role.organizations_rls === true,
       businessTablesRlsActive: role.business_rls === true,
       credentialGateSchemaReady: role.credential_gate_rls === true,
+      roleEditSchemaReady: role.role_edit_rls === true,
     };
   }
 

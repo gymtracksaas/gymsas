@@ -3,6 +3,7 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 
 import {
   staffRoleInsert,
+  staffRolePermissionArray,
   staffRolePermissionInsert,
 } from './staff-roles-write.service.js';
 
@@ -75,5 +76,19 @@ describe('staff role insert statements (GYM-82)', () => {
     expect(
       staffRolePermissionInsert('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', []),
     ).toBeNull();
+  });
+
+  it('binds edit proposals as a typed text array for every cardinality', () => {
+    const empty = dialect.sqlToQuery(staffRolePermissionArray([]));
+    expect(empty.sql).toBe('ARRAY[]::text[]');
+    expect(empty.params).toEqual([]);
+
+    const single = dialect.sqlToQuery(staffRolePermissionArray(['members.read']));
+    expect(single.sql).toBe('ARRAY[$1]::text[]');
+    expect(single.params).toEqual(['members.read']);
+
+    const multiple = dialect.sqlToQuery(staffRolePermissionArray(['members.read', 'plans.read']));
+    expect(multiple.sql).toBe('ARRAY[$1, $2]::text[]');
+    expect(multiple.params).toEqual(['members.read', 'plans.read']);
   });
 });

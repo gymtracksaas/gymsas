@@ -19,6 +19,8 @@ import { StaffRolesReadService } from './staff-roles-read.service.js';
 import { StaffRolesWriteService } from './staff-roles-write.service.js';
 import {
   createStaffRole,
+  confirmStaffRoleEdit,
+  editStaffRolePermissions,
   staffRoleQuery,
 } from './staff-roles.validation.js';
 
@@ -83,5 +85,25 @@ export class StaffRolesController {
   ) {
     const organizationId = organizationHeader(rawOrganizationId);
     return this.writes.create(user, organizationId, createStaffRole(body));
+  }
+
+  @Post(':roleId/permission-edits')
+  previewEdit(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') rawOrganizationId: unknown,
+    @Param('roleId') rawRoleId: unknown,
+    @Body() body: unknown,
+  ) {
+    return this.writes.previewEdit(user, organizationHeader(rawOrganizationId), uuid(rawRoleId), editStaffRolePermissions(body));
+  }
+
+  @Post(':roleId/permission-edits/confirm')
+  confirmEdit(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') rawOrganizationId: unknown,
+    @Param('roleId') rawRoleId: unknown,
+    @Body() body: unknown,
+  ) {
+    return this.writes.confirmEdit(user, organizationHeader(rawOrganizationId), uuid(rawRoleId), confirmStaffRoleEdit(body));
   }
 }

@@ -17,11 +17,13 @@ describe('custom-role SQL mapping (GYM-81 expand)', () => {
       'organization_id',
       'name',
       'catalog_version',
+      'edit_revision',
       'created_at',
     ]);
     expect(config.checks.map((check) => check.name)).toEqual([
       'staff_roles_name_check',
       'staff_roles_catalog_version_check',
+      'staff_roles_edit_revision_check',
       'staff_roles_reserved_name_check',
     ]);
     expect(config.foreignKeys.map((fk) => fk.getName())).toEqual([
@@ -36,6 +38,7 @@ describe('custom-role SQL mapping (GYM-81 expand)', () => {
     ]);
     expect(staffRoles.id.hasDefault).toBe(true);
     expect(staffRoles.catalogVersion.default).toBe(1);
+    expect(staffRoles.editRevision.default).toBe(1);
   });
 
   it('maps app.staff_role_permissions exactly', () => {

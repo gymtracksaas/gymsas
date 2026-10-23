@@ -95,3 +95,16 @@ export function createStaffRole(value: unknown): CreateStaffRole {
     permissions: staffRolePermissionKeys(body.permissions),
   };
 }
+
+export function editStaffRolePermissions(value: unknown): PermissionKey[] {
+  const body = bodyRecord(value, ['permissions']);
+  required(body, ['permissions']);
+  return staffRolePermissionKeys(body.permissions);
+}
+
+export function confirmStaffRoleEdit(value: unknown): string {
+  const body = bodyRecord(value, ['intent']);
+  required(body, ['intent']);
+  if (typeof body.intent !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.intent)) invalidRequest();
+  return body.intent;
+}

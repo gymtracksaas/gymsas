@@ -15,6 +15,7 @@ const ready: DatabaseReadiness = {
   runtimeRoleOwnsBusinessTables: false,
   businessTablesRlsActive: true,
   credentialGateSchemaReady: true,
+  roleEditSchemaReady: true,
 };
 
 describe('AppController', () => {
@@ -64,6 +65,7 @@ describe('AppController', () => {
     { organizationsRlsActive: false },
     { businessTablesRlsActive: false },
     { credentialGateSchemaReady: false },
+    { roleEditSchemaReady: false },
   ])('rejects an unsafe or incompatible database: %j', async (unsafe) => {
     checkReadiness.mockResolvedValue({
       ...ready,
@@ -77,6 +79,15 @@ describe('AppController', () => {
   it('does not accept a readiness result without the new schema check', async () => {
     const missingCheck = { ...ready };
     Reflect.deleteProperty(missingCheck, 'credentialGateSchemaReady');
+    checkReadiness.mockResolvedValue(missingCheck);
+    await expect(appController.databaseHealth()).rejects.toThrow(
+      'Database is not ready',
+    );
+  });
+
+  it('does not accept a readiness result without the GYM-84 schema check', async () => {
+    const missingCheck = { ...ready };
+    Reflect.deleteProperty(missingCheck, 'roleEditSchemaReady');
     checkReadiness.mockResolvedValue(missingCheck);
     await expect(appController.databaseHealth()).rejects.toThrow(
       'Database is not ready',

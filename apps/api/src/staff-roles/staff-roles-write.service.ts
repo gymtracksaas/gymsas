@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { sql, type SQL } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { and, eq, sql, type SQL } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { PERMISSION_CATALOG_VERSION } from '../authorization/permission-catalog.js';
 import { AdminAuditService } from '../admin-provisioning/admin-audit.service.js';
@@ -7,8 +8,11 @@ import { DatabaseService } from '../database/database.service.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
 import { withCustomerWrite } from '../customer-domain/scope/customer-scope.js';
+import { bindStaffAdminScope } from '../staff/staff-scope.js';
 import type { StaffRoleDefinition } from './staff-roles.contracts.js';
-import type { CreateStaffRole } from './staff-roles.validation.js';
+import type { StaffRoleEditPreview } from './staff-roles.contracts.js';
+import { staffRolePermissions, staffRoles } from '../database/schema/staff-roles.schema.js';
+import { staffRolePermissionKeys, type CreateStaffRole } from './staff-roles.validation.js';
 
 /**
  * The role insert.
@@ -58,6 +62,26 @@ export function staffRolePermissionInsert(
       sql`, `,
     )}
   `;
+}
+
+export function staffRolePermissionArray(permissionKeys: readonly string[]): SQL {
+  return sql`ARRAY[${sql.join(
+    permissionKeys.map((key) => sql`${key}`),
+    sql`, `,
+  )}]::text[]`;
+}
+
+function canonicalStaffImpact(value: unknown): string | null {
+  if (!Array.isArray(value)) return null;
+  const rows = value.map((entry) => {
+    if (!entry || typeof entry !== 'object') return null;
+    const row = entry as Record<string, unknown>;
+    if (typeof row['membershipId'] !== 'string' || typeof row['authUserId'] !== 'string' ||
+        !Array.isArray(row['siteIds']) || !row['siteIds'].every((siteId) => typeof siteId === 'string')) return null;
+    return { membershipId: row['membershipId'], authUserId: row['authUserId'], siteIds: [...row['siteIds'] as string[]].sort() };
+  });
+  if (rows.some((row) => row === null)) return null;
+  return JSON.stringify(rows);
 }
 
 /**
@@ -148,6 +172,91 @@ export class StaffRolesWriteService {
       // A concurrent create of the same normalized name in the same
       // organization is a business conflict (the per-organization unique index
       // is authoritative), never a 500 and never a partial role.
+      throw translateCustomerDatabaseError(error);
+    }
+  }
+
+  async previewEdit(user: AuthenticatedUser, organizationId: string, roleId: string, permissions: string[]): Promise<StaffRoleEditPreview> {
+    try {
+      return await withCustomerWrite(this.database, user, { organizationHeader: organizationId, resource: 'staff' }, async (tx, scope) => {
+      // The impact query reads every membership governed by the role. The
+      // staff directory policy only exposes rows for the transaction-scoped
+      // organization the API has already verified, so bind it before reading.
+      await bindStaffAdminScope(tx, scope);
+      const [role] = await tx.select({ revision: staffRoles.editRevision }).from(staffRoles).where(and(eq(staffRoles.id, roleId), eq(staffRoles.organizationId, scope.organizationId)));
+      if (!role) throw new CustomerDomainError('NOT_FOUND');
+      const existingRows = await tx.select({ key: staffRolePermissions.permissionKey }).from(staffRolePermissions).where(eq(staffRolePermissions.staffRoleId, roleId));
+      const existing = existingRows.map((row) => row.key).sort();
+      const existingSet = new Set<string>(existing);
+      const proposed = new Set<string>(permissions);
+      const affected = await tx.execute(sql`SELECT m.id AS "membershipId", m.auth_user_id AS "authUserId",
+        COALESCE(array_agg(a.site_id ORDER BY a.site_id) FILTER (WHERE a.site_id IS NOT NULL), ARRAY[]::uuid[]) AS "siteIds"
+        FROM app.staff_memberships m LEFT JOIN app.site_assignments a
+          ON a.organization_id = m.organization_id AND a.staff_membership_id = m.id AND a.revoked_at IS NULL
+        WHERE m.organization_id = ${scope.organizationId} AND m.custom_role_id = ${roleId} AND m.revoked_at IS NULL
+        GROUP BY m.id, m.auth_user_id ORDER BY m.id`);
+      const intent = randomUUID();
+      const snapshot = affected.map((row) => ({ membershipId: row['membershipId'], authUserId: row['authUserId'], siteIds: row['siteIds'] }));
+      const proposedPermissions = staffRolePermissionArray(permissions);
+      const [saved] = await tx.execute(sql`INSERT INTO private.staff_role_edit_intents
+        (id, organization_id, role_id, actor_auth_user_id, source_revision, proposed_permissions, impact_snapshot)
+        VALUES (${intent}, ${scope.organizationId}, ${roleId}, ${user.id}, ${role.revision}, ${proposedPermissions}, ${JSON.stringify(snapshot)}::jsonb)
+        RETURNING to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS expires_at`);
+      if (typeof saved?.['expires_at'] !== 'string') throw new CustomerDomainError('INTERNAL_ERROR');
+      return { roleId, organizationId: scope.organizationId, sourceRevision: role.revision, proposedPermissions: permissions,
+        added: permissions.filter((key) => !existingSet.has(key)), removed: existing.filter((key) => !proposed.has(key)),
+        affectedCount: snapshot.length,
+        // The private impact snapshot also binds the auth identity. The Owner
+        // only needs the gym-scoped membership identity and site scope to
+        // review impact; do not expose auth subject identifiers in the UI.
+        affectedStaff: snapshot.map((row) => ({ membershipId: row['membershipId'] as string, siteIds: row['siteIds'] as string[] })),
+        intent,
+        expiresAt: saved['expires_at'] };
+      });
+    } catch (error) {
+      throw translateCustomerDatabaseError(error);
+    }
+  }
+
+  async confirmEdit(user: AuthenticatedUser, organizationId: string, roleId: string, intent: string): Promise<StaffRoleDefinition> {
+    try {
+      return await withCustomerWrite(this.database, user, { organizationHeader: organizationId, resource: 'staff' }, async (tx, scope) => {
+      // Re-read the impact under the same verified staff scope used by preview;
+      // otherwise RLS hides every row and the snapshot check would pass vacuously.
+      await bindStaffAdminScope(tx, scope);
+      const [preview] = await tx.execute(sql`SELECT id, role_id, source_revision, proposed_permissions, impact_snapshot
+        FROM private.staff_role_edit_intents WHERE id = ${intent} AND organization_id = ${scope.organizationId}
+          AND actor_auth_user_id = ${user.id} AND role_id = ${roleId} AND consumed_at IS NULL AND expires_at > clock_timestamp()
+        FOR UPDATE`);
+      if (!preview) throw new CustomerDomainError('BUSINESS_CONFLICT');
+      const [role] = await tx.select().from(staffRoles).where(and(eq(staffRoles.id, roleId), eq(staffRoles.organizationId, scope.organizationId)));
+      if (!role || role.editRevision !== preview['source_revision']) throw new CustomerDomainError('BUSINESS_CONFLICT');
+      const rows = await tx.execute(sql`SELECT m.id AS "membershipId", m.auth_user_id AS "authUserId",
+        COALESCE(array_agg(a.site_id ORDER BY a.site_id) FILTER (WHERE a.site_id IS NOT NULL), ARRAY[]::uuid[]) AS "siteIds"
+        FROM app.staff_memberships m LEFT JOIN app.site_assignments a
+          ON a.organization_id = m.organization_id AND a.staff_membership_id = m.id AND a.revoked_at IS NULL
+        WHERE m.organization_id = ${scope.organizationId} AND m.custom_role_id = ${roleId} AND m.revoked_at IS NULL
+        GROUP BY m.id, m.auth_user_id ORDER BY m.id`);
+      const snapshot = rows.map((row) => ({ membershipId: row['membershipId'], authUserId: row['authUserId'], siteIds: row['siteIds'] }));
+      if (canonicalStaffImpact(snapshot) !== canonicalStaffImpact(preview['impact_snapshot'])) throw new CustomerDomainError('BUSINESS_CONFLICT');
+      let proposed: string[];
+      try {
+        proposed = staffRolePermissionKeys(preview['proposed_permissions']);
+      } catch {
+        throw new CustomerDomainError('BUSINESS_CONFLICT');
+      }
+      await tx.delete(staffRolePermissions).where(eq(staffRolePermissions.staffRoleId, roleId));
+      const grants = staffRolePermissionInsert(roleId, proposed);
+      if (grants) await tx.execute(grants);
+      const [updated] = await tx.update(staffRoles).set({ editRevision: role.editRevision + 1 }).where(and(eq(staffRoles.id, roleId), eq(staffRoles.editRevision, role.editRevision))).returning();
+      if (!updated) throw new CustomerDomainError('BUSINESS_CONFLICT');
+      await tx.execute(sql`UPDATE private.staff_role_edit_intents SET consumed_at = clock_timestamp() WHERE id = ${intent}`);
+      await this.audit.record(tx, { actorAuthUserId: user.id, eventType: 'staff_role.permissions_updated', organizationId: scope.organizationId,
+        resourceType: 'staff_role', resourceId: roleId, metadata: { revision: updated.editRevision, permissions: proposed } });
+      return { id: updated.id, organizationId: updated.organizationId, name: updated.name, catalogVersion: updated.catalogVersion,
+        permissions: proposed, createdAt: updated.createdAt.toISOString() };
+      });
+    } catch (error) {
       throw translateCustomerDatabaseError(error);
     }
   }

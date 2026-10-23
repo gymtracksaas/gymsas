@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { requestCustomerApi } from "@/lib/api/customer-api";
 import { RolesFailure, RolesShell } from "../_components/role-state";
+import { RoleEditForm } from "../_components/role-edit-form";
 import {
   permissionAvailability,
   permissionAvailabilityLabel,
@@ -103,6 +104,9 @@ export default async function RoleDetailPage({
           grants access once its operation is implemented and activated for this
           deployment, and no staff member is assigned to this role here.
         </p>
+
+        <RoleEditForm organizationId={role.data.organizationId} roleId={role.data.id}
+          initialPermissions={role.data.permissions} catalog={catalog.data} />
 
         <div className="mt-7">
           <Link

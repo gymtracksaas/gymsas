@@ -39,6 +39,8 @@ export const staffRoles = app.table(
      * catalogue, so an old or unknown version grants nothing implicitly.
      */
     catalogVersion: integer('catalog_version').notNull().default(1),
+    /** Monotonic edit revision; distinct from the permission catalogue version. */
+    editRevision: integer('edit_revision').notNull().default(1),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -46,6 +48,7 @@ export const staffRoles = app.table(
   (t) => [
     check('staff_roles_name_check', sql`btrim(${t.name}) <> ''`),
     check('staff_roles_catalog_version_check', sql`${t.catalogVersion} > 0`),
+    check('staff_roles_edit_revision_check', sql`${t.editRevision} > 0`),
     check(
       'staff_roles_reserved_name_check',
       sql`lower(btrim(${t.name})) NOT IN ('owner', 'platform_admin')`,

@@ -51,6 +51,19 @@ export type StaffRoleDefinition = {
 
 export type StaffRolePage = Page<StaffRoleDefinition>;
 
+export type StaffRoleEditPreview = {
+  roleId: string;
+  organizationId: string;
+  sourceRevision: number;
+  proposedPermissions: string[];
+  added: string[];
+  removed: string[];
+  affectedCount: number;
+  affectedStaff: Array<{ membershipId: string; siteIds: string[] }>;
+  intent: string;
+  expiresAt: string;
+};
+
 /**
  * One catalogue action as the Owner role editor may see it.
  *
