@@ -113,6 +113,26 @@ const selectedColumns = {
 selectedColumns['20261020010000'] = selectedColumns['20261020000000'];
 selectedColumns['20261020020000'] = selectedColumns['20261020010000'];
 selectedColumns['20261023010000'] = selectedColumns['20261020020000'];
+selectedColumns['20261023020000'] = selectedColumns['20261023010000'];
+selectedColumns['20261023020001'] = {
+  ...selectedColumns['20261023010000'],
+  'private.credential_gates': [
+    ...selectedColumns['20261023010000']['private.credential_gates'],
+    'staff_operation_id',
+  ],
+  'private.credential_delivery_intents': [
+    ...selectedColumns['20261023010000']['private.credential_delivery_intents'],
+    'staff_operation_id',
+  ],
+};
+selectedColumns['20261023030000'] = {
+  ...selectedColumns['20261023020001'],
+  'private.staff_assignment_edit_intents': [
+    'id', 'organization_id', 'staff_membership_id', 'actor_auth_user_id',
+    'source_revision', 'custom_role_id', 'site_ids', 'role_permission_fingerprint',
+    'expires_at', 'consumed_at', 'created_at',
+  ],
+};
 
 // The reviewed column-scoped SELECT grants of the financial boundary, written
 // out here INDEPENDENTLY of the implementation's pin map.

@@ -104,8 +104,26 @@ reviewedSelectColumns['20261023010000'] = reviewedSelectColumns['20261020020000'
 // GYM-89 adds an assignment revision and narrow update grants; no runtime
 // SELECT visibility changes, so the reviewed read surface is unchanged.
 reviewedSelectColumns['20261023020000'] = reviewedSelectColumns['20261023010000'];
-reviewedSelectColumns['20261023020001'] = reviewedSelectColumns['20261023020000'];
-reviewedSelectColumns['20261023030000'] = reviewedSelectColumns['20261023020001'];
+reviewedSelectColumns['20261023020001'] = {
+  ...reviewedSelectColumns['20261023010000'],
+  'private.credential_gates': [
+    ...reviewedSelectColumns['20261023010000']['private.credential_gates'],
+    'staff_operation_id',
+  ],
+  'private.credential_delivery_intents': [
+    ...reviewedSelectColumns['20261023010000']['private.credential_delivery_intents'],
+    'staff_operation_id',
+  ],
+};
+reviewedSelectColumns['20261023030000'] = {
+  ...reviewedSelectColumns['20261023020001'],
+  // GYM-89's actor-bound preview receipt is read only through this projection.
+  'private.staff_assignment_edit_intents': [
+    'id', 'organization_id', 'staff_membership_id', 'actor_auth_user_id',
+    'source_revision', 'custom_role_id', 'site_ids', 'role_permission_fingerprint',
+    'expires_at', 'consumed_at', 'created_at',
+  ],
+};
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.
@@ -170,6 +188,11 @@ export function verifyRuntimeProof(proof, catalogVersion = latestRuntimeCatalogV
     assert.notEqual(row.owner, 'gymtrack_runtime', `Runtime owns ${row.schema}.${row.name}`);
   }
   const privileges = proof.tables.map(({ owner: _owner, ...row }) => row);
-  assert.deepEqual(privileges, expectedTables(catalog, catalogVersion));
+  const expected = expectedTables(catalog, catalogVersion);
+  const mismatches = privileges.filter((row) => {
+    const match = expected.find((entry) => entry.schema === row.schema && entry.name === row.name);
+    return JSON.stringify(row) !== JSON.stringify(match);
+  }).map((row) => ({ actual: row, expected: expected.find((entry) => entry.schema === row.schema && entry.name === row.name) }));
+  assert.deepEqual(privileges, expected);
   return true;
 }
