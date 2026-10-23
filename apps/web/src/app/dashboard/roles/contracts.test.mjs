@@ -17,6 +17,7 @@ import {
   staffRolePageResponseValidator,
   staffRoleResponseValidator,
   validateStaffRole,
+  validateStaffRoleEditPreview,
   validateStaffRolePage,
   validateStaffRolePermissionCatalog,
 } from "./contracts.ts";
@@ -60,6 +61,34 @@ test("role responses bind organization and identity and drop unknown fields", ()
   assert.throws(() =>
     staffRoleResponseValidator(ORG, "00000000-0000-4000-8000-000000000081")(ROLE),
   );
+});
+
+test("role edit previews bind the tenant, exact diff, affected identities and expiring intent", () => {
+  const preview = {
+    roleId: ROLE.id,
+    organizationId: ORG,
+    sourceRevision: 2,
+    proposedPermissions: ["members.read", "plans.read"],
+    added: ["plans.read"],
+    removed: ["members.create"],
+    affectedCount: 1,
+    affectedStaff: [{
+      membershipId: "00000000-0000-4000-8000-000000000081",
+      siteIds: ["00000000-0000-4000-8000-000000000083"],
+    }],
+    intent: "00000000-0000-4000-8000-000000000084",
+    expiresAt: "2026-10-23T12:10:00.000Z",
+  };
+  assert.deepEqual(validateStaffRoleEditPreview(preview, ORG, ROLE.id), preview);
+  for (const invalid of [
+    { ...preview, organizationId: OTHER_ORG },
+    { ...preview, roleId: "00000000-0000-4000-8000-000000000081" },
+    { ...preview, affectedCount: 2 },
+    { ...preview, intent: "forged" },
+    { ...preview, added: ["members.update"] },
+    { ...preview, removed: ["members.create", "members.create"] },
+    { ...preview, affectedStaff: [{ ...preview.affectedStaff[0], siteIds: ["foreign"] }] },
+  ]) assert.throws(() => validateStaffRoleEditPreview(invalid, ORG, ROLE.id));
 });
 
 test("role page response enforces requested bounds and organization per item", () => {

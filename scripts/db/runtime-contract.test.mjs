@@ -112,6 +112,7 @@ const selectedColumns = {
 // Explicitly reviewed unchanged grants; unknown versions still have no pin.
 selectedColumns['20261020010000'] = selectedColumns['20261020000000'];
 selectedColumns['20261020020000'] = selectedColumns['20261020010000'];
+selectedColumns['20261023010000'] = selectedColumns['20261020020000'];
 
 // The reviewed column-scoped SELECT grants of the financial boundary, written
 // out here INDEPENDENTLY of the implementation's pin map.

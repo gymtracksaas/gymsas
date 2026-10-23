@@ -37,6 +37,8 @@ describe('staff role directory HTTP contract (GYM-82)', () => {
   const get = vi.fn();
   const permissionCatalogMetadata = vi.fn();
   const create = vi.fn();
+  const previewEdit = vi.fn();
+  const confirmEdit = vi.fn();
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
@@ -59,7 +61,11 @@ describe('staff role directory HTTP contract (GYM-82)', () => {
         },
         {
           provide: StaffRolesWriteService,
-          useValue: { create: (...args: unknown[]) => create(...args) },
+          useValue: {
+            create: (...args: unknown[]) => create(...args),
+            previewEdit: (...args: unknown[]) => previewEdit(...args),
+            confirmEdit: (...args: unknown[]) => confirmEdit(...args),
+          },
         },
       ],
     }).compile();
@@ -73,6 +79,8 @@ describe('staff role directory HTTP contract (GYM-82)', () => {
     get.mockReset();
     permissionCatalogMetadata.mockReset();
     create.mockReset();
+    previewEdit.mockReset();
+    confirmEdit.mockReset();
     list.mockImplementation(
       async (_user: unknown, _organization: string, query: { limit: number; offset: number }) => ({
         items: [],
@@ -126,6 +134,15 @@ describe('staff role directory HTTP contract (GYM-82)', () => {
         createdAt: '2026-10-20T09:00:00.000Z',
       }),
     );
+    previewEdit.mockImplementation(async (_user: unknown, organization: string, requested: string, permissions: string[]) => ({
+      roleId: requested, organizationId: organization, sourceRevision: 1,
+      proposedPermissions: permissions, added: permissions, removed: [],
+      affectedCount: 0, affectedStaff: [], intent: id(81), expiresAt: '2026-10-23T12:10:00.000Z',
+    }));
+    confirmEdit.mockImplementation(async (_user: unknown, organization: string, requested: string) => ({
+      id: requested, organizationId: organization, name: 'Front desk', catalogVersion: 1,
+      permissions: ['members.read'], createdAt: '2026-10-20T09:00:00.000Z',
+    }));
   });
 
   afterAll(async () => {
@@ -256,6 +273,39 @@ describe('staff role directory HTTP contract (GYM-82)', () => {
         .expect(customerHttpErrors.validation);
     }
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it('validates and forwards an exact permission preview request', async () => {
+    const response = await api().post(`/staff-roles/${roleId}/permission-edits`).send({
+      permissions: ['members.read'],
+    }).expect(201).expect('Cache-Control', 'private, no-store');
+    expect(response.body).toMatchObject({ roleId, organizationId, proposedPermissions: ['members.read'], affectedCount: 0 });
+    expect(previewEdit.mock.calls[0]![1]).toBe(organizationId);
+    expect(previewEdit.mock.calls[0]![2]).toBe(roleId);
+    expect(previewEdit.mock.calls[0]![3]).toEqual(['members.read']);
+    for (const body of [
+      { permissions: [], organizationId },
+      { permissions: ['unknown.permission'] },
+      { permissions: ['plans.create'] },
+      { permissions: ['members.read', 'members.read'] },
+    ]) {
+      await api().post(`/staff-roles/${roleId}/permission-edits`).send(body).expect(400).expect(customerHttpErrors.validation);
+    }
+    expect(previewEdit).toHaveBeenCalledTimes(1);
+  });
+
+  it('requires a strict confirmation intent and forwards the tenant from the header', async () => {
+    const intent = id(81);
+    const response = await api().post(`/staff-roles/${roleId}/permission-edits/confirm`).send({ intent })
+      .expect(201).expect('Cache-Control', 'private, no-store');
+    expect(response.body).toMatchObject({ id: roleId, organizationId });
+    expect(confirmEdit.mock.calls[0]![1]).toBe(organizationId);
+    expect(confirmEdit.mock.calls[0]![2]).toBe(roleId);
+    expect(confirmEdit.mock.calls[0]![3]).toBe(intent);
+    for (const body of [{ intent: 'forged' }, { intent, organizationId }]) {
+      await api().post(`/staff-roles/${roleId}/permission-edits/confirm`).send(body).expect(400).expect(customerHttpErrors.validation);
+    }
+    expect(confirmEdit).toHaveBeenCalledTimes(1);
   });
 
   it('rejects a blank, oversized or reserved role name', async () => {

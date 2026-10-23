@@ -31,6 +31,46 @@ export interface StaffRolePage {
   hasMore: boolean;
 }
 
+export interface StaffRoleEditPreview {
+  roleId: string;
+  organizationId: string;
+  sourceRevision: number;
+  proposedPermissions: string[];
+  added: string[];
+  removed: string[];
+  affectedCount: number;
+  affectedStaff: Array<{ membershipId: string; siteIds: string[] }>;
+  intent: string;
+  expiresAt: string;
+}
+
+export function validateStaffRoleEditPreview(value: unknown, organizationId: string, roleId: string): StaffRoleEditPreview {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid role edit preview");
+  const record = value as Record<string, unknown>;
+  if (record.organizationId !== organizationId || record.roleId !== roleId || !Number.isInteger(record.sourceRevision) || (record.sourceRevision as number) < 1 ||
+      !Array.isArray(record.proposedPermissions) || !record.proposedPermissions.every(text) ||
+      !Array.isArray(record.added) || !record.added.every(text) || !Array.isArray(record.removed) || !record.removed.every(text) ||
+      !Number.isInteger(record.affectedCount) || !Array.isArray(record.affectedStaff) || record.affectedCount !== record.affectedStaff.length ||
+      !text(record.intent) || !UUID.test(record.intent) || !validTimestamp(record.expiresAt)) throw new Error("Invalid role edit preview");
+  const proposed = record.proposedPermissions as string[];
+  const added = record.added as string[];
+  const removed = record.removed as string[];
+  if (new Set(proposed).size !== proposed.length || new Set(added).size !== added.length ||
+      new Set(removed).size !== removed.length || added.some((key) => !proposed.includes(key))) {
+    throw new Error("Invalid role edit diff");
+  }
+  const affectedStaff = record.affectedStaff.map((entry) => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new Error("Invalid affected staff");
+    const staff = entry as Record<string, unknown>;
+    if (!text(staff.membershipId) || !UUID.test(staff.membershipId) ||
+        !Array.isArray(staff.siteIds) || !staff.siteIds.every((siteId) => text(siteId) && UUID.test(siteId))) throw new Error("Invalid affected staff");
+    return { membershipId: staff.membershipId, siteIds: staff.siteIds as string[] };
+  });
+  return { roleId, organizationId, sourceRevision: record.sourceRevision as number, proposedPermissions: proposed,
+    added, removed, affectedCount: record.affectedCount as number,
+    affectedStaff, intent: record.intent, expiresAt: record.expiresAt };
+}
+
 export interface StaffRolePermission {
   key: string;
   label: string;

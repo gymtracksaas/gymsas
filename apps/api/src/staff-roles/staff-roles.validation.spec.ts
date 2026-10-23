@@ -22,6 +22,8 @@ import {
   staffRoleName,
   staffRolePermissionKeys,
   staffRoleQuery,
+  editStaffRolePermissions,
+  confirmStaffRoleEdit,
 } from './staff-roles.validation.js';
 
 const validationError = { status: 400 };
@@ -196,6 +198,25 @@ describe('staff role list pagination (GYM-82)', () => {
       expect(() => staffRoleQuery(url)).toThrowError(
         expect.objectContaining(validationError),
       );
+    }
+  });
+});
+
+describe('staff role edit request validation (GYM-84)', () => {
+  it('accepts exact permission sets including empty default-deny', () => {
+    expect(editStaffRolePermissions({ permissions: [] })).toEqual([]);
+    expect(editStaffRolePermissions({ permissions: ['members.read'] })).toEqual(['members.read']);
+  });
+
+  it('rejects extra fields, unknown/protected grants and malformed confirmation intents', () => {
+    for (const value of [
+      { permissions: [], organizationId: 'forged' },
+      { permissions: ['not.a.permission'] },
+      { permissions: ['plans.create'] },
+    ]) expect(() => editStaffRolePermissions(value)).toThrowError(expect.objectContaining(validationError));
+    expect(confirmStaffRoleEdit({ intent: '1e190f76-71cb-4bd3-8ee2-d81be7f5a508' })).toBe('1e190f76-71cb-4bd3-8ee2-d81be7f5a508');
+    for (const value of [{ intent: 'forged' }, { intent: '1e190f76-71cb-4bd3-8ee2-d81be7f5a508', organizationId: 'forged' }]) {
+      expect(() => confirmStaffRoleEdit(value)).toThrowError(expect.objectContaining(validationError));
     }
   });
 });

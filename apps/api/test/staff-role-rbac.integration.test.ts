@@ -94,6 +94,9 @@ const platformOwnerOrganization = id(209);
 const customRoleStaffUser = id(210);
 const customRoleStaffMembership = id(211);
 const customRoleStaffRole = id(212);
+const editImpactStaffUser = id(213);
+const editImpactStaffMembership = id(214);
+const editImpactStaffAssignment = id(215);
 
 const forbiddenBody = {
   statusCode: 403,
@@ -242,7 +245,7 @@ afterAll(async () => {
   if (harness) await harness.close();
 });
 
-describe('Owner role management through real restricted-role PostgreSQL (GYM-82)', () => {
+describe('Owner role management through real restricted-role PostgreSQL (GYM-82/84)', () => {
   it('connects through the real restricted runtime role', async () => {
     const roles = await database.db.execute(
       sql.raw('SELECT current_user, session_user'),
@@ -302,6 +305,114 @@ describe('Owner role management through real restricted-role PostgreSQL (GYM-82)
     expect(await auditRows(created.body.id)).toHaveLength(1);
   });
 
+  it('previews an exact permission replacement and commits it once with one audit', async () => {
+    const created = await api().post('/staff-roles', {
+      name: 'Edit preview fixture',
+      permissions: ['members.read'],
+    }).expect(201);
+    const preview = await api().post(`/staff-roles/${created.body.id}/permission-edits`, {
+      permissions: ['plans.read'],
+    }).expect(201);
+    expect(preview.body).toMatchObject({
+      roleId: created.body.id,
+      organizationId: atlas,
+      sourceRevision: 1,
+      proposedPermissions: ['plans.read'],
+      added: ['plans.read'],
+      removed: ['members.read'],
+      affectedCount: 0,
+      affectedStaff: [],
+    });
+    expect(await permissionRows(created.body.id)).toEqual(['members.read']);
+    await api().post(`/staff-roles/${created.body.id}/permission-edits/confirm`, {
+      intent: preview.body.intent,
+    }).expect(201);
+    expect(await permissionRows(created.body.id)).toEqual(['plans.read']);
+    expect(await auditRows(created.body.id)).toHaveLength(2);
+    await api().post(`/staff-roles/${created.body.id}/permission-edits/confirm`, {
+      intent: preview.body.intent,
+    }).expect(409);
+    expect(await auditRows(created.body.id)).toHaveLength(2);
+  });
+
+  it('rolls back permissions, revision and intent consumption when the audit fails', async () => {
+    const created = await api().post('/staff-roles', {
+      name: 'Edit rollback fixture',
+      permissions: ['members.read'],
+    }).expect(201);
+    const preview = await api().post(`/staff-roles/${created.body.id}/permission-edits`, {
+      permissions: ['plans.read'],
+    }).expect(201);
+    await admin`REVOKE INSERT ON private.audit_events FROM gymtrack_runtime`;
+    try {
+      await api().post(`/staff-roles/${created.body.id}/permission-edits/confirm`, {
+        intent: preview.body.intent,
+      }).expect(403);
+    } finally {
+      await admin`GRANT INSERT ON private.audit_events TO gymtrack_runtime`;
+    }
+    expect(await permissionRows(created.body.id)).toEqual(['members.read']);
+    expect(await auditRows(created.body.id)).toHaveLength(1);
+    const [revision] = await admin`SELECT edit_revision FROM app.staff_roles WHERE id = ${created.body.id}`;
+    expect(revision?.edit_revision).toBe(1);
+
+    // The failed transaction also rolled back consumption, so the same
+    // reviewed intent can be retried after the underlying failure is fixed.
+    await api().post(`/staff-roles/${created.body.id}/permission-edits/confirm`, {
+      intent: preview.body.intent,
+    }).expect(201);
+    expect(await permissionRows(created.body.id)).toEqual(['plans.read']);
+    expect(await auditRows(created.body.id)).toHaveLength(2);
+  });
+
+  it('rejects an expired intent without changing the role', async () => {
+    const created = await api().post('/staff-roles', {
+      name: 'Expired edit fixture',
+      permissions: ['members.read'],
+    }).expect(201);
+    const preview = await api().post(`/staff-roles/${created.body.id}/permission-edits`, {
+      permissions: [],
+    }).expect(201);
+    await admin`UPDATE private.staff_role_edit_intents SET expires_at = clock_timestamp() - interval '1 second'
+      WHERE id = ${preview.body.intent}`;
+    await api().post(`/staff-roles/${created.body.id}/permission-edits/confirm`, {
+      intent: preview.body.intent,
+    }).expect(409).expect(conflictBody);
+    expect(await permissionRows(created.body.id)).toEqual(['members.read']);
+    expect(await auditRows(created.body.id)).toHaveLength(1);
+  });
+
+  it('invalidates a preview when an employee site assignment changes', async () => {
+    const created = await api().post('/staff-roles', {
+      name: 'Impact snapshot fixture',
+      permissions: ['members.read'],
+    }).expect(201);
+    await admin`INSERT INTO auth.users VALUES (${editImpactStaffUser})`;
+    await admin`INSERT INTO app.staff_memberships
+      (id, organization_id, auth_user_id, role, custom_role_id, revoked_at)
+      VALUES (${editImpactStaffMembership}, ${atlas}, ${editImpactStaffUser}, NULL, ${created.body.id}, NULL)`;
+    await admin`INSERT INTO app.site_assignments
+      (id, organization_id, staff_membership_id, site_id)
+      VALUES (${editImpactStaffAssignment}, ${atlas}, ${editImpactStaffMembership}, ${atlasOne})`;
+
+    const preview = await api().post(`/staff-roles/${created.body.id}/permission-edits`, {
+      permissions: [],
+    }).expect(201);
+    expect(preview.body).toMatchObject({
+      affectedCount: 1,
+      affectedStaff: [{ membershipId: editImpactStaffMembership, siteIds: [atlasOne] }],
+    });
+    expect(preview.body.affectedStaff[0]).not.toHaveProperty('authUserId');
+
+    await admin`UPDATE app.site_assignments SET revoked_at = clock_timestamp()
+      WHERE id = ${editImpactStaffAssignment}`;
+    await api().post(`/staff-roles/${created.body.id}/permission-edits/confirm`, {
+      intent: preview.body.intent,
+    }).expect(409).expect(conflictBody);
+    expect(await permissionRows(created.body.id)).toEqual(['members.read']);
+    expect(await auditRows(created.body.id)).toHaveLength(1);
+  });
+
   it('answers a repeated normalized name with a stable conflict and no second role', async () => {
     const before = await roleRows(atlas);
     await api().post('/staff-roles', { name: 'Reception', permissions: [] })
@@ -350,6 +461,10 @@ describe('Owner role management through real restricted-role PostgreSQL (GYM-82)
         .expect(403).expect(forbiddenBody);
       await api(token).get('/staff-roles').expect(403);
       await api(token).get('/staff-roles/permissions').expect(403);
+      await api(token).post(`/staff-roles/${id(999)}/permission-edits`, { permissions: [] })
+        .expect(403).expect(forbiddenBody);
+      await api(token).post(`/staff-roles/${id(999)}/permission-edits/confirm`, { intent: id(998) })
+        .expect(403).expect(forbiddenBody);
     }
     expect((await roleRows(atlas)).length).toBe(before.length);
   });
@@ -365,6 +480,10 @@ describe('Owner role management through real restricted-role PostgreSQL (GYM-82)
     await api('revokedOwner')
       .post('/staff-roles', { name: 'Revoked owner role', permissions: [] })
       .expect(403).expect(forbiddenBody);
+    await api('revokedOwner').post(`/staff-roles/${id(999)}/permission-edits`, { permissions: [] })
+      .expect(403).expect(forbiddenBody);
+    await api('revokedOwner').post(`/staff-roles/${id(999)}/permission-edits/confirm`, { intent: id(998) })
+      .expect(403).expect(forbiddenBody);
     expect((await roleRows(atlas)).length).toBe(before.length);
   });
 
@@ -377,6 +496,10 @@ describe('Owner role management through real restricted-role PostgreSQL (GYM-82)
     await api('customRoleStaff').get(`/staff-roles/${id(999)}`).expect(403).expect(forbiddenBody);
     await api('customRoleStaff')
       .post('/staff-roles', { name: 'Custom role staff role', permissions: [] })
+      .expect(403).expect(forbiddenBody);
+    await api('customRoleStaff').post(`/staff-roles/${id(999)}/permission-edits`, { permissions: [] })
+      .expect(403).expect(forbiddenBody);
+    await api('customRoleStaff').post(`/staff-roles/${id(999)}/permission-edits/confirm`, { intent: id(998) })
       .expect(403).expect(forbiddenBody);
     expect((await roleRows(atlas)).length).toBe(before.length);
   });
@@ -653,11 +776,22 @@ describe('database boundary of the role tables (GYM-82)', () => {
       },
       {
         tablename: 'staff_role_permissions',
+        policyname: 'staff_role_permissions_owner_edit_delete',
+        cmd: 'DELETE',
+      },
+      {
+        tablename: 'staff_role_permissions',
+        policyname: 'staff_role_permissions_owner_edit_insert',
+        cmd: 'INSERT',
+      },
+      {
+        tablename: 'staff_role_permissions',
         policyname: 'staff_role_permissions_owner_insert',
         cmd: 'INSERT',
       },
       { tablename: 'staff_roles', policyname: 'staff_roles_member_select', cmd: 'SELECT' },
       { tablename: 'staff_roles', policyname: 'staff_roles_owner_insert', cmd: 'INSERT' },
+      { tablename: 'staff_roles', policyname: 'staff_roles_owner_revision_update', cmd: 'UPDATE' },
     ]);
 
     const gatePolicies = await admin`SELECT tablename, policyname, cmd, permissive,
@@ -707,6 +841,7 @@ describe('database boundary of the role tables (GYM-82)', () => {
       'staff_roles_name_check',
       'staff_roles_reserved_name_check',
       'staff_roles_catalog_version_check',
+      'staff_roles_edit_revision_check',
       'staff_role_permissions_key_check',
       'staff_role_permissions_pkey',
       'staff_roles_pkey',
@@ -719,7 +854,7 @@ describe('database boundary of the role tables (GYM-82)', () => {
     expect(indexes).toHaveLength(1);
   });
 
-  it('grants the runtime exactly SELECT plus the two INSERT column lists', async () => {
+  it('grants the runtime only the edit revision, permission replacement and existing creation columns', async () => {
     const privileges = await admin`SELECT table_name, privilege_type, column_name
       FROM information_schema.column_privileges
       WHERE grantee = 'gymtrack_runtime'
@@ -736,8 +871,8 @@ describe('database boundary of the role tables (GYM-82)', () => {
     expect(summary).toContain('staff_role_permissions.INSERT:permission_key');
     expect(summary).toContain('staff_roles.SELECT:id');
     expect(summary).toContain('staff_role_permissions.SELECT:permission_key');
-    expect(summary.filter((entry) => entry.includes('UPDATE'))).toEqual([]);
-    expect(summary.filter((entry) => entry.includes('DELETE'))).toEqual([]);
+    expect(summary).toContain('staff_roles.UPDATE:edit_revision');
+    expect(summary).not.toContain('staff_roles.UPDATE:name');
     // The role id and the timestamps stay the database's to generate.
     expect(summary).not.toContain('staff_roles.INSERT:id');
     expect(summary).not.toContain('staff_roles.INSERT:created_at');
@@ -748,7 +883,8 @@ describe('database boundary of the role tables (GYM-82)', () => {
     // `staff_role_permissions.INSERT:created_at`, so a table-level INSERT on
     // that table would still have looked like the grants proven above. Read
     // the table-level ACL of the restricted runtime role directly instead: it
-    // may never insert, update or delete a whole role row.
+    // may never insert or update a whole role row. Permission DELETE is the
+    // one table-level edit grant and remains bounded by Owner RLS.
     const [tablePrivileges] = await admin`SELECT
       has_table_privilege('gymtrack_runtime', 'app.staff_roles', 'INSERT') AS roles_insert,
       has_table_privilege('gymtrack_runtime', 'app.staff_role_permissions', 'INSERT') AS permissions_insert,
@@ -762,8 +898,39 @@ describe('database boundary of the role tables (GYM-82)', () => {
       roles_update: false,
       permissions_update: false,
       roles_delete: false,
-      permissions_delete: false,
+      permissions_delete: true,
     });
+    const [columns] = await admin`SELECT
+      has_column_privilege('gymtrack_runtime', 'app.staff_roles', 'edit_revision', 'UPDATE') AS revision_update,
+      has_column_privilege('gymtrack_runtime', 'app.staff_roles', 'name', 'UPDATE') AS name_update`;
+    expect(columns).toEqual({ revision_update: true, name_update: false });
+  });
+
+  it('keeps confirmation intents private, actor-bound and narrowly writable', async () => {
+    const created = await api().post('/staff-roles', {
+      name: `Intent boundary ${Date.now()}`,
+      permissions: [],
+    }).expect(201);
+    const preview = await api().post(`/staff-roles/${created.body.id}/permission-edits`)
+      .send({ permissions: ['members.read'] }).expect(201);
+    const ownerRows = await runtimeProbe(id(11), (tx) => tx`
+      SELECT id FROM private.staff_role_edit_intents WHERE id = ${preview.body.intent}`);
+    const managerRows = await runtimeProbe(id(12), (tx) => tx`
+      SELECT id FROM private.staff_role_edit_intents WHERE id = ${preview.body.intent}`);
+    expect(ownerRows).toHaveLength(1);
+    expect(managerRows).toEqual([]);
+
+    const [relation] = await admin`SELECT relrowsecurity, relforcerowsecurity
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'private' AND relname = 'staff_role_edit_intents'`;
+    expect(relation).toEqual({ relrowsecurity: true, relforcerowsecurity: true });
+    const [privileges] = await admin`SELECT
+      has_table_privilege('gymtrack_runtime', 'private.staff_role_edit_intents', 'SELECT') AS can_select,
+      has_table_privilege('gymtrack_runtime', 'private.staff_role_edit_intents', 'INSERT') AS table_insert,
+      has_table_privilege('gymtrack_runtime', 'private.staff_role_edit_intents', 'UPDATE') AS table_update,
+      has_column_privilege('gymtrack_runtime', 'private.staff_role_edit_intents', 'id', 'INSERT') AS id_insert,
+      has_column_privilege('gymtrack_runtime', 'private.staff_role_edit_intents', 'consumed_at', 'UPDATE') AS consumed_update`;
+    expect(privileges).toEqual({ can_select: true, table_insert: false, table_update: false, id_insert: true, consumed_update: true });
   });
 
   it('denies a runtime UPDATE and DELETE of a role', async () => {
@@ -855,7 +1022,7 @@ describe('database boundary of the role tables (GYM-82)', () => {
 });
 
 describe('existing behaviour the role slice must not break (GYM-82)', () => {
-  it('still resolves a custom role permission for its own staff member', async () => {
+  it('resolves permission removals for an already-issued JWT on its next request', async () => {
     const created = await api().post('/staff-roles', {
       name: `Members only ${Date.now()}`,
       permissions: ['members.read'],
@@ -875,9 +1042,20 @@ describe('existing behaviour the role slice must not break (GYM-82)', () => {
       members.body.items.map((item: { id: string }) => item.id),
     ).toContain(id(50));
 
-    // Removing the grant denies the next request with an unchanged token.
-    await admin`DELETE FROM app.staff_role_permissions
-      WHERE staff_role_id = ${roleId} AND permission_key = 'members.read'`;
+    const preview = await api().post(`/staff-roles/${roleId}/permission-edits`, {
+      permissions: [],
+    }).expect(201);
+    expect(preview.body).toMatchObject({
+      removed: ['members.read'],
+      affectedCount: 1,
+      affectedStaff: [{ membershipId: customStaffMembership, siteIds: [atlasOne] }],
+    });
+    await api().post(`/staff-roles/${roleId}/permission-edits/confirm`, {
+      intent: preview.body.intent,
+    }).expect(201);
+    expect(await permissionRows(roleId)).toEqual([]);
+    expect(await auditRows(roleId)).toHaveLength(2);
+    // The unchanged JWT is resolved against the new permission set.
     await api('customStaff', atlas).get('/members').expect(403).expect(forbiddenBody);
   });
 

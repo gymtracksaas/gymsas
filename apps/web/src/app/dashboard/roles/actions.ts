@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
-import { roleDetailHref, type RoleFormState } from "./contracts";
+import { roleDetailHref, staffRoleResponseValidator, validateStaffRoleEditPreview, type RoleFormState, type StaffRoleDefinition, type StaffRoleEditPreview } from "./contracts";
 import { submitRole } from "./mutations";
 
 const value = (data: FormData, key: string): string => {
@@ -56,4 +56,24 @@ export async function createRoleAction(
     ...(outcome.name !== undefined ? { name: outcome.name } : {}),
     ...(outcome.permissions !== undefined ? { permissions: outcome.permissions } : {}),
   };
+}
+
+export async function previewRoleEditAction(input: { organizationId: string; roleId: string; permissions: string[] }): Promise<{ ok: true; unknown: false; message: null; preview: StaffRoleEditPreview } | { ok: false; unknown: boolean; message: string; preview: null }> {
+  const response = await createCustomerApiRequester()<StaffRoleEditPreview>({
+    path: `/staff-roles/${input.roleId}/permission-edits`, organizationId: input.organizationId,
+    method: "POST", body: { permissions: input.permissions },
+    validateResponse: (value) => validateStaffRoleEditPreview(value, input.organizationId, input.roleId),
+  });
+  if (!response.ok) return { ok: false as const, unknown: response.failure === "uncertain-mutation", message: response.failure === "uncertain-mutation" ? "Preview outcome is unknown. Reload the role before continuing." : "Could not create the preview. Check access and try again.", preview: null };
+  return { ok: true as const, unknown: false, message: null, preview: response.data };
+}
+
+export async function confirmRoleEditAction(input: { organizationId: string; roleId: string; intent: string }): Promise<{ ok: true; unknown: false; message: string; role: StaffRoleDefinition } | { ok: false; unknown: boolean; message: string; role: null }> {
+  const response = await createCustomerApiRequester()<StaffRoleDefinition>({
+    path: `/staff-roles/${input.roleId}/permission-edits/confirm`, organizationId: input.organizationId,
+    method: "POST", body: { intent: input.intent }, validateResponse: staffRoleResponseValidator(input.organizationId, input.roleId),
+  });
+  if (!response.ok) return { ok: false as const, unknown: response.failure === "uncertain-mutation", message: response.failure === "uncertain-mutation" ? "Confirmation outcome is unknown. Reload this role to reconcile before making another change." : "The preview expired or the role impact changed. Create a fresh preview.", role: null };
+  revalidatePath(`/dashboard/roles/${input.roleId}`);
+  return { ok: true as const, unknown: false, message: "Permissions updated.", role: response.data };
 }

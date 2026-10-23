@@ -39,6 +39,8 @@ export const staffRoles = app.table(
      * catalogue, so an old or unknown version grants nothing implicitly.
      */
     catalogVersion: integer('catalog_version').notNull().default(1),
+    /** Monotonic edit revision; distinct from the permission catalogue version. */
+    editRevision: integer('edit_revision').notNull().default(1),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
