@@ -121,6 +121,8 @@ export interface GymtrackApiRequestInit {
   method?: string;
   /** JSON request body. Callers must never place secrets in a URL instead. */
   body?: unknown;
+  /** Feature-provided stable key for an idempotent mutation. */
+  idempotencyKey?: string;
   /** Validated customer organization selection; never caller-controlled headers. */
   organizationId?: string;
   /** Defaults to the global `fetch`. */
@@ -252,6 +254,12 @@ async function performGymtrackApiRequest<T>(
   }
 
   const headers = buildApiHeaders(auth.accessToken, resolveBypassSecret());
+  if (init.idempotencyKey !== undefined) {
+    if (!/^[A-Za-z0-9._:-]{16,200}$/.test(init.idempotencyKey)) {
+      throw new GymtrackApiError("validation", "Invalid request.", { status: 400, code: "INVALID_IDEMPOTENCY_KEY" });
+    }
+    headers["idempotency-key"] = init.idempotencyKey;
+  }
   if (requiresOrganization(path) && init.organizationId === undefined) {
     throw new GymtrackApiError("validation", "Gymtrack organization selection is required.", {
       status: 400,

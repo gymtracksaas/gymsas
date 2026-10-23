@@ -11,6 +11,7 @@ export type AdminAuditInput = {
     | 'site'
     | 'staff_invitation'
     | 'staff_membership'
+    | 'staff_provisioning_operation'
     | 'staff_role'
     | 'demo_request'
     | 'provisioning_operation'

@@ -55,6 +55,8 @@ export interface CustomerApiRequest<T = unknown> {
   organizationId: string | string[] | undefined;
   method?: "GET" | "POST" | "PATCH";
   body?: unknown;
+  /** Stable key for an idempotent POST; arbitrary headers remain unavailable. */
+  idempotencyKey?: string;
   validateResponse: ResponseValidator<T>;
   /** Optional feature rule checked against fresh context before any dispatch. */
   authorizeOrganization?: (organization: MeContextOrganization) => boolean;
@@ -220,6 +222,7 @@ export function createCustomerApiRequester(
     const result = await tryRequestGymtrackApi<unknown>(request.path, {
       method,
       ...(request.body !== undefined ? { body: request.body } : {}),
+      ...(request.idempotencyKey ? { idempotencyKey: request.idempotencyKey } : {}),
       organizationId,
       resolveAuth: async () => auth,
       ...(deps.fetcher ? { fetcher: deps.fetcher } : {}),

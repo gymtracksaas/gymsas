@@ -95,6 +95,34 @@ test("uses one verified auth snapshot for fresh context proof and exact customer
   });
 });
 
+test("forwards only a validated stable idempotency key for staff creation", async () => {
+  await withApiEnv(async () => {
+    const requests = [];
+    const result = await requestCustomerApi({
+      path: "/staff",
+      method: "POST",
+      organizationId: ORG_A,
+      idempotencyKey: "stable-staff-operation-001",
+      body: { displayName: "Amina", email: "amina@example.test", customRoleId: ORG_B, siteIds: [] },
+      validateResponse: (value) => value,
+      authorizeOrganization: (organization) => organization.role === "owner",
+    }, {
+      resolveAuth: async () => auth,
+      fetcher: async (url, init) => {
+        requests.push({ url, init });
+        return url.endsWith("/v1/me/context")
+          ? context()
+          : customerResponse({ operationId: ORG_B, status: "provisioned" });
+      },
+    });
+    assert.equal(result.ok, true);
+    assert.equal(requests[1].init.headers["idempotency-key"], "stable-staff-operation-001");
+    assert.deepEqual(JSON.parse(requests[1].init.body), {
+      displayName: "Amina", email: "amina@example.test", customRoleId: ORG_B, siteIds: [],
+    });
+  });
+});
+
 test("request-local requester reduces context reads from four to three and six to four", async () => {
   await withApiEnv(async () => {
     const requests = [];

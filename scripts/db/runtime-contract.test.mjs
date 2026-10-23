@@ -284,7 +284,12 @@ test('accepts only the reviewed Owner invitation runtime surface', () => {
     assert.throws(() => verifyRuntimeProof(widened, version));
   }
   const memberships = runtime.grants.find(row => row.name === 'staff_memberships');
-  assert.deepEqual(memberships?.insertColumns, ['organization_id', 'auth_user_id', 'role']);
+  // GYM-83 extends the reviewed Owner staff-creer insert to the custom role
+  // and the tenant profile snapshot; no identity or timestamp column is added.
+  assert.deepEqual(memberships?.insertColumns, [
+    'organization_id', 'auth_user_id', 'role', 'custom_role_id',
+    'display_name', 'contact_email',
+  ]);
   const state = proof();
   mutateTable(state, 'private', 'staff_invitations', { updateColumns: ['token_hash'] });
   assert.throws(() => verifyRuntimeProof(state));

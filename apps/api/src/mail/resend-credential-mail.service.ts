@@ -57,9 +57,9 @@ export function buildCredentialMailContent(input: {
   loginUrl: string;
 }): { readonly subject: string; readonly text: string; readonly html: string } {
   const gym = input.gymName.trim().length > 0 ? input.gymName.trim() : 'your gym';
-  const subject = `Your Gymtrack owner sign-in for ${gym}`;
+  const subject = `Your Gymtrack staff sign-in for ${gym}`;
   const text = [
-    `Your Gymtrack owner account for ${gym} is ready.`,
+    `Your Gymtrack staff account for ${gym} is ready.`,
     '',
     `Sign in at: ${input.loginUrl}`,
     `Email: the address this message was sent to`,
@@ -71,7 +71,7 @@ export function buildCredentialMailContent(input: {
     'If you did not expect this message, do not sign in and contact Gymtrack support.',
   ].join('\n');
   const html = [
-    `<p>Your Gymtrack owner account for <strong>${escapeHtml(gym)}</strong> is ready.</p>`,
+    `<p>Your Gymtrack staff account for <strong>${escapeHtml(gym)}</strong> is ready.</p>`,
     `<p><a href="${escapeHtml(input.loginUrl)}">Sign in to Gymtrack</a></p>`,
     `<p>Temporary password: <code>${escapeHtml(input.temporaryPassword)}</code></p>`,
     '<p>You must choose a new password the first time you sign in. This temporary password expires 72 hours after it was issued.</p>',

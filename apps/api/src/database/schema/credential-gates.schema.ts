@@ -19,6 +19,7 @@ export const credentialGates = privateSchema.table('credential_gates', {
   state: text('state').notNull(),
   organizationId: uuid('organization_id').notNull(),
   operationId: uuid('operation_id'),
+  staffOperationId: uuid('staff_operation_id'),
   issuedAt: timestamp('issued_at', { withTimezone: true }).notNull(),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   invalidBefore: timestamp('invalid_before', { withTimezone: true }).notNull(),
@@ -28,6 +29,10 @@ export const credentialGates = privateSchema.table('credential_gates', {
   mutationKind: text('mutation_kind'),
   mutationStatus: text('mutation_status'),
   mutationGeneration: integer('mutation_generation'),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  createdAt: timestamp('created_at', { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true })
+    .notNull()
+    .defaultNow(),
 });

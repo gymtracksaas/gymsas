@@ -1,5 +1,11 @@
-import { Injectable } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  Optional,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { and, eq, isNull, sql } from 'drizzle-orm';
+import { createHash, randomUUID } from 'node:crypto';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import {
   DatabaseService,
@@ -7,6 +13,16 @@ import {
 } from '../database/database.service.js';
 import { auditEvents } from '../database/schema/audit-events.schema.js';
 import { staffMemberships } from '../database/schema/staff-memberships.schema.js';
+import { staffProvisioningOperations } from '../database/schema/staff-provisioning-operations.schema.js';
+import { staffRoles } from '../database/schema/staff-roles.schema.js';
+import { sites } from '../database/schema/sites.schema.js';
+
+import { credentialGates } from '../database/schema/credential-gates.schema.js';
+import { credentialDeliveryIntents } from '../database/schema/credential-delivery-intents.schema.js';
+import { AuthAdminService } from '../auth-admin/auth-admin.service.js';
+import { AdminAuditService } from '../admin-provisioning/admin-audit.service.js';
+import { ResendCredentialMailService } from '../mail/resend-credential-mail.service.js';
+import { generateTemporaryPassword } from '../credentials/temporary-password.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { withCustomerWrite } from '../customer-domain/scope/customer-scope.js';
 import type { DeactivateStaffOutcome, StaffMember } from './staff.contracts.js';
@@ -17,7 +33,496 @@ type StaffMembershipRow = typeof staffMemberships.$inferSelect;
 
 @Injectable()
 export class StaffWriteService {
-  constructor(private readonly database: DatabaseService) {}
+  constructor(
+    private readonly database: DatabaseService,
+    @Optional() private readonly authAdmin?: AuthAdminService,
+    @Optional() private readonly audit?: AdminAuditService,
+    @Optional() private readonly mail?: ResendCredentialMailService,
+  ) {}
+
+  /** Owner-created staff use a distinct durable operation and never enter the
+   * Platform Admin approval ledger. Provider and mail calls stay outside tx. */
+  async create(
+    user: AuthenticatedUser,
+    organizationId: string,
+    input: import('./staff.contracts.js').CreateStaffMember,
+    idempotencyKey: string,
+  ) {
+    if (
+      !this.authAdmin ||
+      !this.audit ||
+      !this.mail ||
+      !this.authAdmin.isConfigured()
+    )
+      throw new ServiceUnavailableException();
+    const audit = this.audit;
+    const idempotencyKeyHash = createHash('sha256')
+      .update(idempotencyKey)
+      .digest('hex');
+    const requestFingerprint = createHash('sha256')
+      .update(JSON.stringify(input))
+      .digest('hex');
+    const reserved = randomUUID();
+    const operationId = randomUUID();
+    const operation = await withCustomerWrite(
+      this.database,
+      user,
+      { organizationHeader: organizationId, resource: 'staff' },
+      async (tx, scope) => {
+        await bindStaffAdminScope(tx, scope);
+        const [prior] = await tx
+          .select()
+          .from(staffProvisioningOperations)
+          .where(
+            and(
+              eq(
+                staffProvisioningOperations.organizationId,
+                scope.organizationId,
+              ),
+              eq(staffProvisioningOperations.actorAuthUserId, user.id),
+              eq(
+                staffProvisioningOperations.idempotencyKeyHash,
+                idempotencyKeyHash,
+              ),
+            ),
+          )
+          .limit(1);
+        if (prior) {
+          if (prior.requestFingerprint !== requestFingerprint)
+            throw new ConflictException(
+              'Idempotency key reused with different request',
+            );
+          const [delivery] = await tx
+            .select({ status: credentialDeliveryIntents.status })
+            .from(credentialDeliveryIntents)
+            .where(eq(credentialDeliveryIntents.staffOperationId, prior.id))
+            .limit(1);
+          return {
+            row: prior,
+            created: false,
+            organizationName: '',
+            credentialsDelivered: delivery?.status === 'sent',
+          };
+        }
+        const [org] = (await tx.execute(
+          sql`SELECT name FROM app.organizations WHERE id = ${scope.organizationId}`,
+        )) as unknown as Array<{ name: string }>;
+        const [role] = await tx
+          .select({ id: staffRoles.id })
+          .from(staffRoles)
+          .where(
+            and(
+              eq(staffRoles.id, input.customRoleId),
+              eq(staffRoles.organizationId, scope.organizationId),
+            ),
+          )
+          .limit(1);
+        if (!role) throw new CustomerDomainError('NOT_FOUND');
+        if (input.siteIds.length) {
+          const activeSites = await tx
+            .select({ id: sites.id })
+            .from(sites)
+            .where(and(eq(sites.organizationId, scope.organizationId)));
+          const available = new Set(activeSites.map((site) => site.id));
+          if (input.siteIds.some((id) => !available.has(id)))
+            throw new CustomerDomainError('VALIDATION_ERROR');
+        }
+        const [priorEmail] = (await tx.execute(
+          sql`SELECT private.staff_email_has_membership(${input.email}) AS present`,
+        )) as unknown as Array<{ present: boolean }>;
+        if (priorEmail?.present)
+          throw new CustomerDomainError('BUSINESS_CONFLICT');
+        const [row] = await tx
+          .insert(staffProvisioningOperations)
+          .values({
+            id: operationId,
+            organizationId: scope.organizationId,
+            actorAuthUserId: user.id,
+            reservedPrincipalId: reserved,
+            idempotencyKeyHash,
+            requestFingerprint,
+            displayName: input.displayName,
+            contactEmail: input.email,
+            customRoleId: input.customRoleId,
+            siteIds: input.siteIds,
+            status: 'reserved',
+          })
+          .returning();
+        await audit.record(tx, {
+          actorAuthUserId: user.id,
+          eventType: 'staff.provisioning_started',
+          organizationId: scope.organizationId,
+          resourceType: 'staff_provisioning_operation',
+          resourceId: operationId,
+          metadata: {
+            siteCount: input.siteIds.length,
+            customRoleId: input.customRoleId,
+          },
+        });
+        return {
+          row,
+          created: true,
+          organizationName: org?.name ?? '',
+          credentialsDelivered: false,
+        };
+      },
+    );
+    const updateOperationStatus = async (
+      status: 'provider_unknown' | 'failed',
+      failureCode: string,
+    ) =>
+      withCustomerWrite(
+        this.database,
+        user,
+        { organizationHeader: operation.row.organizationId, resource: 'staff' },
+        async (tx, scope) => {
+          await bindStaffAdminScope(tx, scope);
+          await tx
+            .update(staffProvisioningOperations)
+            .set({ status, failureCode, updatedAt: new Date() })
+            .where(
+              and(
+                eq(staffProvisioningOperations.id, operation.row.id),
+                eq(
+                  staffProvisioningOperations.organizationId,
+                  scope.organizationId,
+                ),
+                eq(staffProvisioningOperations.actorAuthUserId, user.id),
+              ),
+            );
+        },
+      );
+
+    if (!operation.created) {
+      if (operation.row.status === 'finalized')
+        return {
+          operationId: operation.row.id,
+          status: operation.credentialsDelivered
+            ? ('provisioned' as const)
+            : ('reconciliation_required' as const),
+        };
+      const lookup = await this.authAdmin.findPrincipalById(
+        operation.row.reservedPrincipalId,
+      );
+      if (lookup.kind === 'found') {
+        if (
+          lookup.operationId !== operation.row.id ||
+          lookup.principal.email.toLowerCase() !== operation.row.contactEmail
+        ) {
+          return {
+            operationId: operation.row.id,
+            status: 'reconciliation_required' as const,
+          };
+        }
+      } else if (
+        lookup.kind === 'absent' &&
+        operation.row.status !== 'failed'
+      ) {
+        // A retry uses the exact reserved identity and operation marker. The
+        // provider's unique identity/email constraints make concurrent POSTs
+        // converge; an email collision is adopted only after a correlated GET.
+        const retried = await this.authAdmin.createPrincipal({
+          principalId: operation.row.reservedPrincipalId,
+          email: operation.row.contactEmail,
+          operationId: operation.row.id,
+        });
+        let confirmed =
+          retried.kind === 'created' &&
+          retried.principal.id === operation.row.reservedPrincipalId &&
+          retried.principal.email.toLowerCase() === operation.row.contactEmail;
+        if (retried.kind === 'email_exists') {
+          const concurrent = await this.authAdmin.findPrincipalById(
+            operation.row.reservedPrincipalId,
+          );
+          confirmed =
+            concurrent.kind === 'found' &&
+            concurrent.operationId === operation.row.id &&
+            concurrent.principal.email.toLowerCase() ===
+              operation.row.contactEmail;
+        }
+        if (!confirmed) {
+          if (retried.kind === 'unknown' || retried.kind === 'rejected') {
+            await updateOperationStatus(
+              retried.kind === 'unknown' ? 'provider_unknown' : 'failed',
+              retried.kind === 'unknown'
+                ? 'AUTH_OUTCOME_UNKNOWN'
+                : 'AUTH_REJECTED',
+            );
+          }
+          return {
+            operationId: operation.row.id,
+            status: 'reconciliation_required' as const,
+          };
+        }
+      } else {
+        return {
+          operationId: operation.row.id,
+          status: 'reconciliation_required' as const,
+        };
+      }
+    } else {
+      const created = await this.authAdmin.createPrincipal({
+        principalId: reserved,
+        email: input.email,
+        operationId,
+      });
+      if (created.kind === 'email_exists' || created.kind === 'rejected') {
+        await updateOperationStatus(
+          'failed',
+          created.kind === 'email_exists' ? 'EMAIL_EXISTS' : 'AUTH_REJECTED',
+        );
+        throw new CustomerDomainError('BUSINESS_CONFLICT');
+      }
+      if (created.kind === 'unknown') {
+        await updateOperationStatus('provider_unknown', 'AUTH_OUTCOME_UNKNOWN');
+        return { operationId, status: 'reconciliation_required' as const };
+      }
+      if (
+        created.principal.id !== reserved ||
+        created.principal.email.toLowerCase() !== input.email
+      ) {
+        return { operationId, status: 'reconciliation_required' as const };
+      }
+    }
+
+    const mutationId = randomUUID();
+    const finalized = await withCustomerWrite(
+      this.database,
+      user,
+      { organizationHeader: organizationId, resource: 'staff' },
+      async (tx, scope) => {
+        await bindStaffAdminScope(tx, scope);
+        const [current] = await tx
+          .select()
+          .from(staffProvisioningOperations)
+          .where(eq(staffProvisioningOperations.id, operation.row.id))
+          .for('update');
+        if (
+          !current ||
+          current.organizationId !== scope.organizationId ||
+          current.actorAuthUserId !== user.id
+        )
+          throw new CustomerDomainError('FORBIDDEN');
+        if (current.status === 'finalized') {
+          const [delivery] = await tx
+            .select({ status: credentialDeliveryIntents.status })
+            .from(credentialDeliveryIntents)
+            .where(eq(credentialDeliveryIntents.staffOperationId, current.id))
+            .limit(1);
+          return {
+            membershipId: null,
+            organizationName: '',
+            credentialsDelivered: delivery?.status === 'sent',
+          };
+        }
+        const [role] = await tx
+          .select({ id: staffRoles.id })
+          .from(staffRoles)
+          .where(
+            and(
+              eq(staffRoles.id, current.customRoleId),
+              eq(staffRoles.organizationId, scope.organizationId),
+            ),
+          )
+          .limit(1);
+        if (!role) throw new CustomerDomainError('NOT_FOUND');
+        const [org] = (await tx.execute(
+          sql`SELECT name FROM app.organizations WHERE id = ${scope.organizationId} AND status = 'active'`,
+        )) as unknown as Array<{ name: string }>;
+        if (!org) throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
+        if (current.siteIds.length) {
+          const active = await tx
+            .select({ id: sites.id })
+            .from(sites)
+            .where(eq(sites.organizationId, scope.organizationId));
+          const set = new Set(active.map((s) => s.id));
+          if (current.siteIds.some((id) => !set.has(id)))
+            throw new CustomerDomainError('VALIDATION_ERROR');
+        }
+        await tx.execute(
+          sql`UPDATE private.staff_provisioning_operations SET status = 'principal_created', auth_user_id = ${current.reservedPrincipalId} WHERE id = ${current.id}`,
+        );
+        // These tables grant INSERT on only the columns this path owns.
+        // Drizzle emits DEFAULT for every omitted column, which PostgreSQL
+        // still checks against column-level grants, so write the projection out.
+        const [membership] = (await tx.execute(sql`
+          INSERT INTO app.staff_memberships
+            (organization_id, auth_user_id, role, custom_role_id, display_name, contact_email)
+          VALUES (${scope.organizationId}, ${current.reservedPrincipalId}, NULL,
+            ${current.customRoleId}, ${current.displayName}, ${current.contactEmail})
+          RETURNING id
+        `)) as unknown as Array<{ id: string }>;
+        if (!membership) throw new CustomerDomainError('INTERNAL_ERROR');
+        for (const siteId of current.siteIds)
+          await tx.execute(sql`
+            INSERT INTO app.site_assignments (organization_id, staff_membership_id, site_id)
+            VALUES (${scope.organizationId}, ${membership.id}, ${siteId})
+          `);
+        const now = new Date();
+        await tx.execute(sql`
+          INSERT INTO private.credential_gates
+            (auth_user_id, generation, state, organization_id, staff_operation_id,
+             issued_at, expires_at, invalid_before, mutation_id, mutation_kind,
+             mutation_status, mutation_generation)
+          VALUES (${current.reservedPrincipalId}, 1, 'change_required',
+            ${scope.organizationId}, ${current.id}, ${now.toISOString()}::timestamptz,
+            ${new Date(now.getTime() + 72 * 60 * 60 * 1000).toISOString()}::timestamptz,
+            ${now.toISOString()}::timestamptz, ${mutationId}, 'credential_issue',
+            'pending', 1)
+        `);
+        await tx.execute(sql`
+          INSERT INTO private.credential_delivery_intents
+            (id, auth_user_id, generation, organization_id, staff_operation_id,
+             status, attempt, fence)
+          VALUES (${randomUUID()}, ${current.reservedPrincipalId}, 1,
+            ${scope.organizationId}, ${current.id}, 'pending', 0, 0)
+        `);
+        await tx
+          .update(staffProvisioningOperations)
+          .set({ status: 'finalized', updatedAt: now })
+          .where(eq(staffProvisioningOperations.id, current.id));
+        await audit.record(tx, {
+          actorAuthUserId: user.id,
+          eventType: 'staff.created',
+          organizationId: scope.organizationId,
+          resourceType: 'staff_membership',
+          resourceId: membership.id,
+          metadata: {
+            operationId: current.id,
+            siteCount: current.siteIds.length,
+          },
+        });
+        return {
+          membershipId: membership.id,
+          organizationName: org.name,
+          credentialsDelivered: false,
+        };
+      },
+    );
+    if (finalized.membershipId === null)
+      return {
+        operationId: operation.row.id,
+        status: finalized.credentialsDelivered
+          ? ('provisioned' as const)
+          : ('reconciliation_required' as const),
+      };
+
+    const password = generateTemporaryPassword();
+    const authOutcome = await this.authAdmin.setInitialCredential(
+      operation.row.reservedPrincipalId,
+      password,
+      1,
+      operation.row.id,
+      mutationId,
+    );
+    const outcome =
+      authOutcome.kind === 'updated'
+        ? await this.mail.sendCredential({
+            to: input.email,
+            gymName: finalized.organizationName,
+            temporaryPassword: password,
+            authUserId: operation.row.reservedPrincipalId,
+            generation: 1,
+          })
+        : null;
+    await withCustomerWrite(
+      this.database,
+      user,
+      { organizationHeader: organizationId, resource: 'staff' },
+      async (tx, scope) => {
+        await bindStaffAdminScope(tx, scope);
+        const sent = outcome?.kind === 'sent';
+        const credentialsIssued = authOutcome.kind === 'updated';
+        const failureCode = sent
+          ? null
+          : authOutcome.kind === 'unknown'
+            ? 'AUTH_UPDATE_UNKNOWN'
+            : authOutcome.kind === 'rejected'
+              ? 'AUTH_UPDATE_REJECTED'
+              : outcome?.kind === 'unknown'
+                ? 'MAIL_OUTCOME_UNKNOWN'
+                : outcome?.kind === 'unavailable'
+                  ? 'MAIL_UNAVAILABLE'
+                  : 'MAIL_REJECTED';
+        if (credentialsIssued) {
+          await tx.execute(
+            sql`SELECT set_config('gymtrack.credential_mutation_id', ${mutationId}, true)`,
+          );
+          await tx
+            .update(credentialGates)
+            .set({ mutationStatus: 'auth_updated', updatedAt: new Date() })
+            .where(
+              and(
+                eq(
+                  credentialGates.authUserId,
+                  operation.row.reservedPrincipalId,
+                ),
+                eq(credentialGates.mutationId, mutationId),
+              ),
+            );
+          await tx
+            .update(credentialGates)
+            .set({
+              mutationId: null,
+              mutationKind: null,
+              mutationStatus: null,
+              mutationGeneration: null,
+              updatedAt: new Date(),
+            })
+            .where(
+              and(
+                eq(
+                  credentialGates.authUserId,
+                  operation.row.reservedPrincipalId,
+                ),
+                eq(credentialGates.mutationId, mutationId),
+              ),
+            );
+        } else {
+          await tx
+            .update(credentialGates)
+            .set({
+              mutationStatus:
+                authOutcome.kind === 'unknown' ? 'unknown' : 'rejected',
+              updatedAt: new Date(),
+            })
+            .where(
+              and(
+                eq(
+                  credentialGates.authUserId,
+                  operation.row.reservedPrincipalId,
+                ),
+                eq(credentialGates.mutationId, mutationId),
+              ),
+            );
+        }
+        await tx
+          .update(credentialDeliveryIntents)
+          .set({
+            status: sent
+              ? 'sent'
+              : failureCode === 'AUTH_UPDATE_UNKNOWN' ||
+                  failureCode === 'MAIL_OUTCOME_UNKNOWN'
+                ? 'unknown'
+                : 'failed',
+            failureCode,
+            credentialsIssuedAt: credentialsIssued ? new Date() : null,
+            sentAt: sent ? new Date() : null,
+            updatedAt: new Date(),
+          })
+          .where(
+            eq(credentialDeliveryIntents.staffOperationId, operation.row.id),
+          );
+      },
+    );
+    return {
+      operationId: operation.row.id,
+      status:
+        authOutcome.kind === 'updated' && outcome?.kind === 'sent'
+          ? ('provisioned' as const)
+          : ('reconciliation_required' as const),
+    };
+  }
 
   /**
    * Deactivate a Manager staff account in the caller's own organization.

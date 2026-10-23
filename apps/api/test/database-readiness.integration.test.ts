@@ -49,7 +49,7 @@ describe.sequential('onboarding cutover schema and API readiness compatibility',
     }).compile();
     app = module.createNestApplication();
     await app.init();
-  });
+  }, 180000);
 
   afterAll(async () => {
     try {
@@ -94,6 +94,9 @@ describe.sequential('onboarding cutover schema and API readiness compatibility',
       '20261020000000_credential_onboarding.sql',
       '20261020010000_owner_first_site.sql',
       '20261020020000_signup_invitation_cutover.sql',
+      '20261023010000_staff_role_permission_editing.sql',
+      '20261023020000_credential_staff_eligibility.sql',
+      '20261023020001_staff_creation.sql',
     ]) {
       const migration = readFileSync(
         new URL(`../../../supabase/migrations/${name}`, import.meta.url),
@@ -102,20 +105,13 @@ describe.sequential('onboarding cutover schema and API readiness compatibility',
       await database().admin.unsafe(migration);
       await database()
         .admin`INSERT INTO supabase_migrations.schema_migrations VALUES (${name.slice(0, 14)})`;
-      if (!name.startsWith('20261020020000')) {
+      if (!name.startsWith('20261023020001')) {
         await request(server())
           .get('/health/database')
           .expect(503)
           .expect(unavailable);
       }
     }
-    await request(server()).get('/health/database').expect(503).expect(unavailable);
-    const roleEditMigration = readFileSync(
-      new URL('../../../supabase/migrations/20261023010000_staff_role_permission_editing.sql', import.meta.url),
-      'utf8',
-    );
-    await database().admin.unsafe(roleEditMigration);
-    await database().admin`INSERT INTO supabase_migrations.schema_migrations VALUES ('20261023010000')`;
     const ready = await request(server()).get('/health/database').expect(200);
     expect(ready.body.checks).toMatchObject({
       runtimeRoleIsExpected: true,

@@ -3,12 +3,9 @@ import type { Page } from '../customer-domain/contracts/resources.js';
 /**
  * Public staff-administration shapes (GYM-85).
  *
- * The directory exposes only staff_memberships, its active site assignments and
- * the lifecycle timestamps. There is no staff profile/email store yet: Owner
- * staff invitation and custom-role administration are separate, unimplemented
- * work (GYM-83/84), so the account is identified by its staff membership id and
- * Auth user id. Adding invented display names or emails here would be
- * unverifiable data.
+ * The directory exposes staff membership, its active site assignments,
+ * lifecycle timestamps and the profile fields stored on the membership. The
+ * custom role label and grant administration remain separate work (GYM-84).
  */
 export type StaffRole = 'owner' | 'manager';
 
@@ -19,11 +16,13 @@ export type StaffMember = {
   id: string;
   organizationId: string;
   authUserId: string;
+  displayName: string | null;
+  contactEmail: string | null;
+  customRoleName: string | null;
   /**
    * The legacy role, or `null` for a membership governed by a custom role
    * (`staff_memberships.custom_role_id`). A custom role is never reported as
-   * `'manager'`. The custom role's identity/label is not exposed by this
-   * directory yet; that is GYM-84 work.
+   * `'manager'`.
    */
   role: StaffRole | null;
   status: StaffAccountStatus;
@@ -42,4 +41,16 @@ export type StaffPage = Page<StaffMember>;
 export type DeactivateStaffOutcome = {
   staff: StaffMember;
   changed: boolean;
+};
+
+export type CreateStaffMember = {
+  displayName: string;
+  email: string;
+  customRoleId: string;
+  siteIds: string[];
+};
+
+export type CreateStaffMemberOutcome = {
+  operationId: string;
+  status: 'provisioned' | 'reconciliation_required';
 };

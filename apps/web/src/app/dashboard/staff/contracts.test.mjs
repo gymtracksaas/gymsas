@@ -6,12 +6,14 @@ import {
   deactivateStaffResponseValidator,
   staffAccountRoleLabel,
   staffDetailHref,
+  staffDisplayLabel,
   staffFailureMessage,
   staffListHref,
   staffMemberResponseValidator,
   staffPageResponseValidator,
   staffRoleDetailLabel,
   staffStateLabel,
+  validateCreateStaffOutcome,
   validateStaffMember,
   validateStaffPage,
 } from "./contracts.ts";
@@ -23,6 +25,9 @@ const STAFF = {
   id: "00000000-0000-4000-8000-000000000033",
   organizationId: ORG,
   authUserId: "00000000-0000-4000-8000-000000000012",
+  displayName: "Yassine Staff",
+  contactEmail: "yassine@example.test",
+  customRoleName: null,
   role: "manager",
   status: "active",
   revokedAt: null,
@@ -134,6 +139,36 @@ test("staff state and failure copy stay truthful and distinct", () => {
   assert.match(staffFailureMessage("not-found"), /unavailable in the selected organization/i);
   assert.match(staffFailureMessage("organization-inactive"), /read-only/i);
   assert.match(staffFailureMessage("unavailable"), /temporarily unavailable/i);
+});
+
+test("a custom role label is displayed but never becomes a Manager claim", () => {
+  const custom = { ...STAFF, role: null, customRoleName: "Front desk" };
+  assert.equal(staffRoleDetailLabel(custom), "Custom role: Front desk");
+  assert.equal(staffDisplayLabel(custom), "Yassine Staff");
+  assert.equal(staffDisplayLabel({ ...custom, displayName: null }), "yassine@example.test");
+  assert.equal(staffDisplayLabel({ ...custom, displayName: null, contactEmail: null }), "Custom role account");
+});
+
+test("staff creation outcome accepts only the two durable statuses", () => {
+  const operationId = "00000000-0000-4000-8000-000000000099";
+  assert.deepEqual(validateCreateStaffOutcome({ operationId, status: "provisioned" }), {
+    operationId, status: "provisioned",
+  });
+  assert.deepEqual(validateCreateStaffOutcome({ operationId, status: "reconciliation_required" }), {
+    operationId, status: "reconciliation_required",
+  });
+  for (const invalid of [
+    null,
+    { operationId, status: "created" },
+    { operationId: "not-a-uuid", status: "provisioned" },
+    { status: "provisioned" },
+  ]) assert.throws(() => validateCreateStaffOutcome(invalid));
+  // Unknown response fields never reach the UI, so a leaked credential field
+  // cannot be rendered even if a broken server added one.
+  assert.deepEqual(
+    validateCreateStaffOutcome({ operationId, status: "provisioned", temporaryPassword: "secret" }),
+    { operationId, status: "provisioned" },
+  );
 });
 
 test("staff destinations carry only organization context", () => {

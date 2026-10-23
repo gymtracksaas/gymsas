@@ -167,6 +167,20 @@ describe('the Auth administration adapter', () => {
     );
   });
 
+  it('fails closed when the provider does not persist this operation correlation', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      id: principalId,
+      email: 'salma@example.ma',
+      app_metadata: { gymtrack_provisioning_operation_id: '33333333-3333-4333-8333-333333333333' },
+    }), { status: 200 })));
+
+    await expect(configured().createPrincipal({
+      principalId,
+      email: 'salma@example.ma',
+      operationId,
+    })).resolves.toEqual({ kind: 'unknown' });
+  });
+
   it('distinguishes a known password refusal from an unknown provider outcome', async () => {
     const cases: Array<[number, string]> = [
       [400, 'rejected'],

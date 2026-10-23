@@ -8,7 +8,7 @@ import { inspectCatalog, pg17CreatorFixture, verifyLocalMigrations, verifySnapsh
 import { execFileSync } from 'node:child_process';
 
 // Explicit candidate versions only: frozen develop/main catalogs are never rewritten.
-const candidates = new Set(['20261019140000', '20261019150000', '20261019160000', '20261019170000', '20261019180000', '20261019200000', '20261019210000', '20261019220000', '20261019230000', '20261020000000', '20261020010000', '20261020020000', '20261023010000']);
+const candidates = new Set(['20261019140000', '20261019150000', '20261019160000', '20261019170000', '20261019180000', '20261019200000', '20261019210000', '20261019220000', '20261019230000', '20261020000000', '20261020010000', '20261020020000', '20261023020000', '20261023020001', '20261023010000']);
 // Catalog versions that already exist on develop or main. They are frozen: the
 // run never writes them, it only skips them.
 const frozenCandidates = new Set();

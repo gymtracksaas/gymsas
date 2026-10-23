@@ -114,6 +114,8 @@ export async function buildRbacTestApp(options: {
     ],
     providers: [
       SupabaseJwtGuard,
+      PlatformAdminService,
+      { provide: DatabaseService, useValue: database },
       realCredentialGateProvider(database),
       { provide: SupabaseJwtService, useValue: { verify: verifyJwt } },
       { provide: RbacRolloutState, useValue: rollout },

@@ -7,6 +7,7 @@ import { MailModule } from '../mail/mail.module.js';
 import { PlatformAdminModule } from '../platform-admin/platform-admin.module.js';
 import { CredentialIssuanceService } from './credential-issuance.service.js';
 import { CredentialOnboardingService } from './credential-onboarding.service.js';
+import { StaffCredentialReissueService } from './staff-credential-reissue.service.js';
 import { CredentialsController } from './credentials.controller.js';
 
 /**
@@ -17,9 +18,19 @@ import { CredentialsController } from './credentials.controller.js';
  * authenticated surface while a gate is set.
  */
 @Module({
-  imports: [AuthModule, AuthAdminModule, MailModule, PlatformAdminModule, AdminProvisioningModule],
+  imports: [
+    AuthModule,
+    AuthAdminModule,
+    MailModule,
+    PlatformAdminModule,
+    AdminProvisioningModule,
+  ],
   controllers: [CredentialsController],
-  providers: [CredentialIssuanceService, CredentialOnboardingService],
-  exports: [CredentialIssuanceService],
+  providers: [
+    CredentialIssuanceService,
+    CredentialOnboardingService,
+    StaffCredentialReissueService,
+  ],
+  exports: [CredentialIssuanceService, StaffCredentialReissueService],
 })
 export class CredentialsModule {}

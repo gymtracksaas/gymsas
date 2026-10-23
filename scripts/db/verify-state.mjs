@@ -559,6 +559,21 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND p.pronargs = 2 AND p.pronargdefaults = 0
             AND p.prorettype = 'boolean'::regtype AND p.prosecdef
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261023020000')}
+            AND p.proname = 'credential_membership_eligibility'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_auth_user_id uuid, p_organization_id uuid'
+            AND p.pronargs = 2 AND p.prorettype = 'text'::regtype AND p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261023020001')}
+            AND p.proname = 'staff_email_has_membership'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_email text'
+            AND p.pronargs = 1 AND p.prorettype = 'boolean'::regtype AND p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261023020001')}
+            AND p.proname = 'lock_staff_credential_operation_reference'
+            AND p.pronargs = 0 AND p.prorettype = 'trigger'::regtype
+            AND NOT p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) @> ARRAY['search_path=pg_catalog'])
           AND NOT (p.proname IN (
             'require_credential_gate_transition',
             'require_credential_intent_transition'

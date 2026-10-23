@@ -45,6 +45,9 @@ export const staffMemberships = app.table(
      * matches the database attnum order of the expand migration.
      */
     customRoleId: uuid('custom_role_id'),
+    /** Organization-scoped contact snapshot supplied by the creating Owner. */
+    displayName: text('display_name'),
+    contactEmail: text('contact_email'),
   },
   (t) => [
     unique('staff_memberships_org_id_key').on(t.organizationId, t.id),
