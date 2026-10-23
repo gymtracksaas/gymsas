@@ -26,7 +26,7 @@ import { isAcceptableNewPassword } from './temporary-password.js';
  * These are the only two authenticated routes reachable while a credential
  * gate is set. Both are server-derived:
  *
- *   - the status read projects the gate and the live Owner membership, and
+ *   - the status read projects the gate and the live staff membership, and
  *     carries no credential, token, email or arbitrary tenant detail;
  *   - the change command claims durable identity-level mutation ownership,
  *     asks the provider to set the replacement, and clears the gate only after
@@ -123,7 +123,6 @@ export class CredentialOnboardingService {
           and(
             eq(staffMemberships.organizationId, gate.organizationId),
             eq(staffMemberships.authUserId, user.id),
-            eq(staffMemberships.role, 'owner'),
             isNull(staffMemberships.revokedAt),
           ),
         )
@@ -210,10 +209,10 @@ export class CredentialOnboardingService {
       if (gate.operationId === null) throw new ServiceUnavailableException({ statusCode: 503, code: 'CREDENTIAL_RECONCILIATION_REQUIRED', message: 'Credential state could not be confirmed; contact a Platform Admin' });
 
       const [eligibility] = await tx.execute<{ status: string }>(sql`
-        SELECT private.credential_owner_eligibility(${user.id}::uuid, ${gate.organizationId}::uuid) AS status
+        SELECT private.credential_membership_eligibility(${user.id}::uuid, ${gate.organizationId}::uuid) AS status
       `);
       if (eligibility?.status !== 'eligible') {
-        throw conflict('OWNER_NOT_ELIGIBLE', 'The active Owner account is not eligible to complete onboarding');
+        throw conflict('STAFF_NOT_ELIGIBLE', 'The active staff account is not eligible to complete onboarding');
       }
       if (gate.mutationStatus === 'pending' || gate.mutationStatus === 'unknown' || gate.mutationStatus === 'auth_updated') {
         // Another request (or a crashed worker) owns the provider call. Its
@@ -289,7 +288,7 @@ export class CredentialOnboardingService {
     const completed = await this.database.withIdentityWrite(user.id, async (tx) => {
       const now = new Date();
       const [eligibility] = await tx.execute<{ status: string }>(sql`
-        SELECT private.credential_owner_eligibility(${user.id}::uuid, ${claim.gate.organizationId}::uuid) AS status
+        SELECT private.credential_membership_eligibility(${user.id}::uuid, ${claim.gate.organizationId}::uuid) AS status
       `);
       if (eligibility?.status !== 'eligible') return false;
       await tx.execute(sql`SELECT set_config('gymtrack.credential_change_self', ${user.id}, true)`);

@@ -6,6 +6,7 @@ import { CredentialOnboardingService } from './credential-onboarding.service.js'
 import { CredentialIssuanceService } from './credential-issuance.service.js';
 
 const OWNER_ID = '00000000-0000-4000-8000-000000000079';
+const STAFF_ID = '00000000-0000-4000-8000-000000000074';
 const ADMIN_ID = '00000000-0000-4000-8000-000000000078';
 const OPERATION_ID = '00000000-0000-4000-8000-000000000077';
 const MUTATION_ID = '00000000-0000-4000-8000-000000000076';
@@ -104,6 +105,28 @@ async function expectCode(promise: Promise<unknown>, code: string): Promise<void
 }
 
 describe('CredentialOnboardingService provider mutation ownership', () => {
+  it('allows an active non-Owner staff identity through the credential-change eligibility check', async () => {
+    const state = { gate: gate({ authUserId: STAFF_ID }) };
+    const authAdmin = {
+      setInitialCredential: vi.fn(async () => ({ kind: 'updated' as const })),
+      signOutGlobal: vi.fn(async () => ({ kind: 'signed_out' as const })),
+    };
+    const service = new CredentialOnboardingService(
+      serializedDatabase(state) as never,
+      { read: vi.fn(async () => ({ ...state.gate })) } as never,
+      authAdmin as never,
+      { record: vi.fn(async () => {}) } as never,
+    );
+
+    await expect(service.changePassword(
+      { id: STAFF_ID, issuedAt: 1_800_000_000, credentialGeneration: 2 },
+      'access-token',
+      { newPassword: 'Staff-new-pass-48!' },
+    )).resolves.toEqual({ changed: true });
+    expect(authAdmin.setInitialCredential).toHaveBeenCalledTimes(1);
+    expect(state.gate.state).toBe('completed');
+  });
+
   it('serializes overlapping changes and does not let a losing Auth write overwrite the winner', async () => {
     const state = { gate: gate() };
     const database = serializedDatabase(state);
