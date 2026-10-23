@@ -97,6 +97,7 @@ describe.sequential('onboarding cutover schema and API readiness compatibility',
       '20261023010000_staff_role_permission_editing.sql',
       '20261023020000_credential_staff_eligibility.sql',
       '20261023020001_staff_creation.sql',
+      '20261023030000_staff_assignment_editing.sql',
     ]) {
       const migration = readFileSync(
         new URL(`../../../supabase/migrations/${name}`, import.meta.url),
@@ -105,7 +106,7 @@ describe.sequential('onboarding cutover schema and API readiness compatibility',
       await database().admin.unsafe(migration);
       await database()
         .admin`INSERT INTO supabase_migrations.schema_migrations VALUES (${name.slice(0, 14)})`;
-      if (!name.startsWith('20261023020001')) {
+      if (!name.startsWith('20261023030000')) {
         await request(server())
           .get('/health/database')
           .expect(503)
@@ -120,6 +121,7 @@ describe.sequential('onboarding cutover schema and API readiness compatibility',
       businessTablesRlsActive: true,
       credentialGateSchemaReady: true,
       roleEditSchemaReady: true,
+      assignmentEditSchemaReady: true,
     });
     await request(server())
       .get('/readiness-test/protected')
@@ -145,6 +147,26 @@ describe.sequential('onboarding cutover schema and API readiness compatibility',
     }
     expect(
       (await database().database.checkReadiness()).credentialGateSchemaReady,
+    ).toBe(true);
+  });
+
+  it('rejects missing FORCE RLS on the assignment edit intents', async () => {
+    try {
+      await database()
+        .admin`ALTER TABLE private.staff_assignment_edit_intents NO FORCE ROW LEVEL SECURITY`;
+      expect(
+        (await database().database.checkReadiness()).assignmentEditSchemaReady,
+      ).toBe(false);
+      await request(server())
+        .get('/health/database')
+        .expect(503)
+        .expect(unavailable);
+    } finally {
+      await database()
+        .admin`ALTER TABLE private.staff_assignment_edit_intents FORCE ROW LEVEL SECURITY`;
+    }
+    expect(
+      (await database().database.checkReadiness()).assignmentEditSchemaReady,
     ).toBe(true);
   });
 

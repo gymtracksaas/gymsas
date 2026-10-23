@@ -14,6 +14,8 @@ import {
   staffRoleDetailLabel,
   staffStateLabel,
   validateCreateStaffOutcome,
+  validateStaffAssignmentPreview,
+  updateStaffAssignmentResponseValidator,
   validateStaffMember,
   validateStaffPage,
 } from "./contracts.ts";
@@ -27,11 +29,13 @@ const STAFF = {
   authUserId: "00000000-0000-4000-8000-000000000012",
   displayName: "Yassine Staff",
   contactEmail: "yassine@example.test",
+  customRoleId: null,
   customRoleName: null,
   role: "manager",
   status: "active",
   revokedAt: null,
   siteIds: [SITE_A],
+  assignmentRevision: 1,
   createdAt: "2026-10-12T12:00:00.000Z",
 };
 const DEACTIVATED = {
@@ -79,6 +83,9 @@ test("staff validators reject malformed state, ids, and envelopes", () => {
     { ...STAFF, status: "deleted" },
     { ...STAFF, siteIds: [7] },
     { ...STAFF, siteIds: ["00000000-0000-0000-0000-000000000021"] },
+    { ...STAFF, assignmentRevision: 0 },
+    { ...STAFF, assignmentRevision: 1.5 },
+    { ...STAFF, customRoleId: "foreign" },
     { ...STAFF, revokedAt: "2026-10-18T08:00:00.000Z" }, // active must not carry a revocation
     { ...DEACTIVATED, revokedAt: null }, // deactivated must carry one
     { ...DEACTIVATED, revokedAt: "not-a-timestamp" },
@@ -169,6 +176,38 @@ test("staff creation outcome accepts only the two durable statuses", () => {
     validateCreateStaffOutcome({ operationId, status: "provisioned", temporaryPassword: "secret" }),
     { operationId, status: "provisioned" },
   );
+});
+
+test("assignment preview only accepts the bound, exact shape", () => {
+  const preview = {
+    staffMembershipId: STAFF.id,
+    organizationId: ORG,
+    sourceRevision: 3,
+    currentRole: { id: "00000000-0000-4000-8000-000000000081", name: "Desk", effectivePermissions: ["members.read"] },
+    proposedRole: { id: "00000000-0000-4000-8000-000000000082", name: "Front desk", effectivePermissions: ["plans.read"] },
+    currentSiteIds: [SITE_A],
+    proposedSiteIds: [],
+    addedSiteIds: [],
+    removedSiteIds: [SITE_A],
+    effectiveAdded: ["plans.read"],
+    effectiveRemoved: ["members.read"],
+    intent: "00000000-0000-4000-8000-000000000099",
+    expiresAt: "2026-10-23T09:00:00.000Z",
+  };
+  assert.deepEqual(validateStaffAssignmentPreview(preview), preview);
+  assert.throws(() => validateStaffAssignmentPreview({ ...preview, sourceRevision: 0 }));
+  assert.throws(() => validateStaffAssignmentPreview({ ...preview, intent: "not-a-uuid" }));
+  assert.throws(() => validateStaffAssignmentPreview({ ...preview, proposedSiteIds: [7] }));
+  assert.throws(() => validateStaffAssignmentPreview({ ...preview, currentRole: { id: null } }));
+});
+
+test("reassignment outcome must carry the same employee and a boolean change flag", () => {
+  const validate = updateStaffAssignmentResponseValidator(ORG, STAFF.id);
+  assert.deepEqual(validate({ staff: { ...STAFF, assignmentRevision: 2 }, changed: true }), {
+    staff: { ...STAFF, assignmentRevision: 2 }, changed: true,
+  });
+  assert.throws(() => validate({ staff: STAFF, changed: "yes" }));
+  assert.throws(() => validate({ staff: { ...STAFF, id: "00000000-0000-4000-8000-000000000034" }, changed: true }));
 });
 
 test("staff destinations carry only organization context", () => {

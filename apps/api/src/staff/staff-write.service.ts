@@ -14,8 +14,10 @@ import {
 import { auditEvents } from '../database/schema/audit-events.schema.js';
 import { staffMemberships } from '../database/schema/staff-memberships.schema.js';
 import { staffProvisioningOperations } from '../database/schema/staff-provisioning-operations.schema.js';
-import { staffRoles } from '../database/schema/staff-roles.schema.js';
+import { staffRolePermissions, staffRoles } from '../database/schema/staff-roles.schema.js';
 import { sites } from '../database/schema/sites.schema.js';
+import { siteAssignments } from '../database/schema/site-assignments.schema.js';
+import { staffAssignmentEditIntents } from '../database/schema/staff-assignment-edit-intents.schema.js';
 
 import { credentialGates } from '../database/schema/credential-gates.schema.js';
 import { credentialDeliveryIntents } from '../database/schema/credential-delivery-intents.schema.js';
@@ -25,9 +27,22 @@ import { ResendCredentialMailService } from '../mail/resend-credential-mail.serv
 import { generateTemporaryPassword } from '../credentials/temporary-password.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { withCustomerWrite } from '../customer-domain/scope/customer-scope.js';
-import type { DeactivateStaffOutcome, StaffMember } from './staff.contracts.js';
+import {
+  isPermissionKey,
+  permissionCatalog,
+} from '../authorization/permission-catalog.js';
+import { RbacRolloutState } from '../authorization/rbac-rollout.js';
+import type {
+  DeactivateStaffOutcome,
+  StaffAssignmentPreview,
+  StaffAssignmentRole,
+  StaffMember,
+  UpdateStaffAssignment,
+  UpdateStaffAssignmentOutcome,
+} from './staff.contracts.js';
 import { loadActiveSiteIds, toStaffMember } from './staff-membership.js';
 import { bindStaffAdminScope } from './staff-scope.js';
+import { staffRolePermissionFingerprint } from './staff-assignment.validation.js';
 
 type StaffMembershipRow = typeof staffMemberships.$inferSelect;
 
@@ -38,6 +53,7 @@ export class StaffWriteService {
     @Optional() private readonly authAdmin?: AuthAdminService,
     @Optional() private readonly audit?: AdminAuditService,
     @Optional() private readonly mail?: ResendCredentialMailService,
+    @Optional() private readonly rollout: RbacRolloutState = RbacRolloutState.disabled(),
   ) {}
 
   /** Owner-created staff use a distinct durable operation and never enter the
@@ -623,6 +639,315 @@ export class StaffWriteService {
         };
       },
     );
+  }
+
+  /**
+   * Read-only preview of one exact reassignment. The intent binds the actor,
+   * gym, target membership revision, proposed role, desired sites and the
+   * role's stored permission digest for a short window. Nothing about the
+   * membership changes here.
+   */
+  async previewAssignment(
+    user: AuthenticatedUser,
+    organizationId: string,
+    staffMembershipId: string,
+    input: UpdateStaffAssignment,
+  ): Promise<StaffAssignmentPreview> {
+    return withCustomerWrite(
+      this.database,
+      user,
+      { organizationHeader: organizationId, resource: 'staff' },
+      async (tx, scope) => {
+        await bindStaffAdminScope(tx, scope);
+        const [membership] = await tx
+          .select()
+          .from(staffMemberships)
+          .where(
+            and(
+              eq(staffMemberships.organizationId, scope.organizationId),
+              eq(staffMemberships.id, staffMembershipId),
+            ),
+          )
+          .limit(1);
+        if (!membership) throw new CustomerDomainError('NOT_FOUND');
+        this.assertReassignable(membership);
+        const proposed = await this.loadAssignmentRole(
+          tx,
+          scope.organizationId,
+          input.customRoleId,
+        );
+        if (!proposed) throw new CustomerDomainError('NOT_FOUND');
+        await this.assertAssignmentSites(
+          tx,
+          scope.organizationId,
+          input.siteIds,
+        );
+        const currentSiteIds = (
+          await loadActiveSiteIds(tx, scope.organizationId, [membership.id])
+        ).get(membership.id) ?? [];
+        const current = await this.loadAssignmentRole(
+          tx,
+          scope.organizationId,
+          membership.customRoleId as string,
+        );
+        if (!current) throw new CustomerDomainError('NOT_FOUND');
+        const addedSiteIds = input.siteIds.filter(
+          (siteId) => !currentSiteIds.includes(siteId),
+        );
+        const removedSiteIds = currentSiteIds.filter(
+          (siteId) => !input.siteIds.includes(siteId),
+        );
+        const effectiveAdded = proposed.effectivePermissions.filter(
+          (key) => !current.effectivePermissions.includes(key),
+        );
+        const effectiveRemoved = current.effectivePermissions.filter(
+          (key) => !proposed.effectivePermissions.includes(key),
+        );
+        const intent = randomUUID();
+        const [saved] = (await tx.execute(sql`
+          INSERT INTO private.staff_assignment_edit_intents
+            (id, organization_id, staff_membership_id, actor_auth_user_id,
+             source_revision, custom_role_id, site_ids, role_permission_fingerprint)
+          VALUES (${intent}, ${scope.organizationId}, ${membership.id}, ${user.id},
+            ${membership.assignmentRevision}, ${proposed.id},
+            ${sql`ARRAY[${sql.join(input.siteIds.map((siteId) => sql`${siteId}::uuid`), sql`, `)}]::uuid[]`},
+            ${proposed.fingerprint})
+          RETURNING to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS expires_at
+        `)) as unknown as Array<{ expires_at: string }>;
+        if (typeof saved?.expires_at !== 'string')
+          throw new CustomerDomainError('INTERNAL_ERROR');
+        return {
+          staffMembershipId: membership.id,
+          organizationId: scope.organizationId,
+          sourceRevision: membership.assignmentRevision,
+          currentRole: this.assignmentRoleView(current),
+          proposedRole: this.assignmentRoleView(proposed),
+          currentSiteIds,
+          proposedSiteIds: input.siteIds,
+          addedSiteIds,
+          removedSiteIds,
+          effectiveAdded,
+          effectiveRemoved,
+          intent,
+          expiresAt: saved.expires_at,
+        };
+      },
+    );
+  }
+
+  /**
+   * Apply the exact reviewed proposal. A stale revision, a changed role
+   * permission set, an expired/consumed intent, a revoked target or a
+   * protected Owner cannot mutate anything.
+   */
+  async confirmAssignment(
+    user: AuthenticatedUser,
+    organizationId: string,
+    staffMembershipId: string,
+    intent: string,
+  ): Promise<UpdateStaffAssignmentOutcome> {
+    return withCustomerWrite(
+      this.database,
+      user,
+      { organizationHeader: organizationId, resource: 'staff' },
+      async (tx, scope) => {
+        await bindStaffAdminScope(tx, scope);
+        const [reviewed] = (await tx.execute(sql`
+          SELECT id, source_revision, custom_role_id, site_ids, role_permission_fingerprint
+          FROM private.staff_assignment_edit_intents
+          WHERE id = ${intent} AND organization_id = ${scope.organizationId}
+            AND staff_membership_id = ${staffMembershipId}
+            AND actor_auth_user_id = ${user.id}
+            AND consumed_at IS NULL AND expires_at > clock_timestamp()
+          FOR UPDATE
+        `)) as unknown as Array<{
+          id: string;
+          source_revision: number;
+          custom_role_id: string;
+          site_ids: string[];
+          role_permission_fingerprint: string;
+        }>;
+        if (!reviewed) throw new CustomerDomainError('BUSINESS_CONFLICT');
+        const [membership] = await tx
+          .select()
+          .from(staffMemberships)
+          .where(
+            and(
+              eq(staffMemberships.organizationId, scope.organizationId),
+              eq(staffMemberships.id, staffMembershipId),
+            ),
+          )
+          .for('update');
+        if (!membership) throw new CustomerDomainError('NOT_FOUND');
+        this.assertReassignable(membership);
+        if (membership.assignmentRevision !== reviewed.source_revision)
+          throw new CustomerDomainError('BUSINESS_CONFLICT');
+        const proposed = await this.loadAssignmentRole(
+          tx,
+          scope.organizationId,
+          reviewed.custom_role_id,
+        );
+        if (!proposed) throw new CustomerDomainError('NOT_FOUND');
+        if (proposed.fingerprint !== reviewed.role_permission_fingerprint)
+          throw new CustomerDomainError('BUSINESS_CONFLICT');
+        const proposedSiteIds = [...reviewed.site_ids];
+        await this.assertAssignmentSites(
+          tx,
+          scope.organizationId,
+          proposedSiteIds,
+        );
+        const currentSiteIds = (
+          await loadActiveSiteIds(tx, scope.organizationId, [membership.id])
+        ).get(membership.id) ?? [];
+        const addedSiteIds = proposedSiteIds.filter(
+          (siteId) => !currentSiteIds.includes(siteId),
+        );
+        const removedSiteIds = currentSiteIds.filter(
+          (siteId) => !proposedSiteIds.includes(siteId),
+        );
+        const changed =
+          membership.customRoleId !== proposed.id ||
+          addedSiteIds.length > 0 ||
+          removedSiteIds.length > 0;
+        const now = new Date();
+        if (!changed) {
+          await tx
+            .update(staffAssignmentEditIntents)
+            .set({ consumedAt: now })
+            .where(eq(staffAssignmentEditIntents.id, reviewed.id));
+          return {
+            staff: await this.materialize(tx, scope.organizationId, membership),
+            changed: false,
+          };
+        }
+        const [updated] = await tx
+          .update(staffMemberships)
+          .set({
+            customRoleId: proposed.id,
+            assignmentRevision: membership.assignmentRevision + 1,
+          })
+          .where(
+            and(
+              eq(staffMemberships.organizationId, scope.organizationId),
+              eq(staffMemberships.id, membership.id),
+              eq(staffMemberships.assignmentRevision, reviewed.source_revision),
+            ),
+          )
+          .returning();
+        if (!updated) throw new CustomerDomainError('BUSINESS_CONFLICT');
+        for (const siteId of removedSiteIds) {
+          await tx
+            .update(siteAssignments)
+            .set({ revokedAt: now })
+            .where(
+              and(
+                eq(siteAssignments.organizationId, scope.organizationId),
+                eq(siteAssignments.staffMembershipId, membership.id),
+                eq(siteAssignments.siteId, siteId),
+                isNull(siteAssignments.revokedAt),
+              ),
+            );
+        }
+        for (const siteId of addedSiteIds) {
+          await tx.execute(sql`
+            INSERT INTO app.site_assignments (organization_id, staff_membership_id, site_id)
+            VALUES (${scope.organizationId}, ${membership.id}, ${siteId})
+          `);
+        }
+        await tx
+          .update(staffAssignmentEditIntents)
+          .set({ consumedAt: now })
+          .where(eq(staffAssignmentEditIntents.id, reviewed.id));
+        await this.audit?.record(tx, {
+          actorAuthUserId: user.id,
+          eventType: 'staff.assignment_changed',
+          organizationId: scope.organizationId,
+          resourceType: 'staff_membership',
+          resourceId: membership.id,
+          metadata: {
+            fromRoleId: membership.customRoleId,
+            toRoleId: proposed.id,
+            addedSiteIds,
+            removedSiteIds,
+            sourceRevision: reviewed.source_revision,
+            assignmentRevision: membership.assignmentRevision + 1,
+          },
+        });
+        return {
+          staff: await this.materialize(tx, scope.organizationId, updated),
+          changed: true,
+        };
+      },
+    );
+  }
+
+  /** Only a live custom-role employee can be reassigned; no legacy conversion. */
+  private assertReassignable(membership: StaffMembershipRow): void {
+    if (membership.role === 'owner') throw new CustomerDomainError('FORBIDDEN');
+    if (membership.revokedAt !== null)
+      throw new CustomerDomainError('BUSINESS_CONFLICT');
+    if (membership.customRoleId === null)
+      throw new CustomerDomainError('BUSINESS_CONFLICT');
+  }
+
+  private async assertAssignmentSites(
+    tx: DatabaseTransaction,
+    organizationId: string,
+    siteIds: readonly string[],
+  ): Promise<void> {
+    if (siteIds.length === 0) return;
+    const rows = await tx
+      .select({ id: sites.id })
+      .from(sites)
+      .where(eq(sites.organizationId, organizationId));
+    const available = new Set(rows.map((row) => row.id));
+    if (siteIds.some((siteId) => !available.has(siteId)))
+      throw new CustomerDomainError('VALIDATION_ERROR');
+  }
+
+  private async loadAssignmentRole(
+    tx: DatabaseTransaction,
+    organizationId: string,
+    roleId: string,
+  ): Promise<(StaffAssignmentRole & { fingerprint: string }) | null> {
+    const [role] = await tx
+      .select({ id: staffRoles.id, name: staffRoles.name })
+      .from(staffRoles)
+      .where(
+        and(
+          eq(staffRoles.id, roleId),
+          eq(staffRoles.organizationId, organizationId),
+        ),
+      )
+      .limit(1);
+    if (!role) return null;
+    const rows = await tx
+      .select({ key: staffRolePermissions.permissionKey })
+      .from(staffRolePermissions)
+      .where(eq(staffRolePermissions.staffRoleId, role.id));
+    const stored = rows.map((row) => row.key).sort();
+    const effectivePermissions = stored.filter(
+      (key) =>
+        isPermissionKey(key) &&
+        permissionCatalog[key].grantable &&
+        this.rollout.isActionEnabled(key),
+    );
+    return {
+      id: role.id,
+      name: role.name,
+      effectivePermissions,
+      fingerprint: staffRolePermissionFingerprint(stored),
+    };
+  }
+
+  private assignmentRoleView(
+    role: StaffAssignmentRole & { fingerprint: string },
+  ): StaffAssignmentRole {
+    return {
+      id: role.id,
+      name: role.name,
+      effectivePermissions: [...role.effectivePermissions],
+    };
   }
 
   private async materialize(

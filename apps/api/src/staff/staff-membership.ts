@@ -18,11 +18,13 @@ export function toStaffMember(
     authUserId: row.authUserId,
     displayName: row.displayName,
     contactEmail: row.contactEmail,
+    customRoleId: row.customRoleId,
     customRoleName,
     role: row.role,
     status: row.revokedAt === null ? 'active' : 'deactivated',
     revokedAt: row.revokedAt === null ? null : row.revokedAt.toISOString(),
     siteIds: [...siteIds],
+    assignmentRevision: row.assignmentRevision,
     createdAt: row.createdAt.toISOString(),
   };
 }

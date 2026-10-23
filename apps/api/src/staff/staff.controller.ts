@@ -24,6 +24,10 @@ import { StaffReadService } from './staff-read.service.js';
 import { StaffWriteService } from './staff-write.service.js';
 import { staffQuery } from './staff-scope.js';
 import { createStaffMember } from './staff-create.validation.js';
+import {
+  confirmStaffAssignment,
+  updateStaffAssignment,
+} from './staff-assignment.validation.js';
 import { invalidRequest } from '../customer-domain/errors/customer-domain.error.js';
 import { PlatformAdminGuard } from '../platform-admin/platform-admin.guard.js';
 import { StaffCredentialReissueService } from '../credentials/staff-credential-reissue.service.js';
@@ -78,6 +82,40 @@ export class StaffController {
       organizationId,
       createStaffMember(body),
       rawIdempotencyKey,
+    );
+  }
+
+  @Post(':staffMembershipId/assignment-edits')
+  @HttpCode(HttpStatus.OK)
+  previewAssignment(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') rawOrganizationId: unknown,
+    @Param('staffMembershipId') rawStaffMembershipId: unknown,
+    @Body() body: unknown,
+  ) {
+    const organizationId = organizationHeader(rawOrganizationId);
+    return this.writes.previewAssignment(
+      user,
+      organizationId,
+      uuid(rawStaffMembershipId),
+      updateStaffAssignment(body),
+    );
+  }
+
+  @Post(':staffMembershipId/assignment-edits/confirm')
+  @HttpCode(HttpStatus.OK)
+  confirmAssignment(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') rawOrganizationId: unknown,
+    @Param('staffMembershipId') rawStaffMembershipId: unknown,
+    @Body() body: unknown,
+  ) {
+    const organizationId = organizationHeader(rawOrganizationId);
+    return this.writes.confirmAssignment(
+      user,
+      organizationId,
+      uuid(rawStaffMembershipId),
+      confirmStaffAssignment(body).intent,
     );
   }
 

@@ -14,6 +14,7 @@ export interface StaffMember {
   authUserId: string;
   displayName: string | null;
   contactEmail: string | null;
+  customRoleId: string | null;
   customRoleName: string | null;
   /**
    * The legacy role, or `null` when the membership is governed by a custom role
@@ -42,6 +43,33 @@ export interface DeactivateStaffOutcome {
 
 export interface CreateStaffOutcome { operationId: string; status: "provisioned" | "reconciliation_required" }
 
+export interface StaffAssignmentRole {
+  id: string | null;
+  name: string | null;
+  effectivePermissions: string[];
+}
+
+export interface StaffAssignmentPreview {
+  staffMembershipId: string;
+  organizationId: string;
+  sourceRevision: number;
+  currentRole: StaffAssignmentRole;
+  proposedRole: StaffAssignmentRole;
+  currentSiteIds: string[];
+  proposedSiteIds: string[];
+  addedSiteIds: string[];
+  removedSiteIds: string[];
+  effectiveAdded: string[];
+  effectiveRemoved: string[];
+  intent: string;
+  expiresAt: string;
+}
+
+export interface UpdateStaffAssignmentOutcome {
+  staff: StaffMember;
+  changed: boolean;
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const text = (value: unknown): value is string => typeof value === "string";
 
@@ -58,7 +86,11 @@ export const validateStaffMember: ResponseValidator<StaffMember> = (value) => {
       !text(record.authUserId) || !UUID.test(record.authUserId) ||
       !(record.displayName === null || text(record.displayName)) ||
       !(record.contactEmail === null || text(record.contactEmail)) ||
+      !(record.customRoleId === null || (text(record.customRoleId) && UUID.test(record.customRoleId))) ||
       !(record.customRoleName === null || text(record.customRoleName)) ||
+      typeof record.assignmentRevision !== "number" ||
+      !Number.isInteger(record.assignmentRevision) ||
+      record.assignmentRevision < 1 ||
       (record.role !== "owner" && record.role !== "manager" && record.role !== null) ||
       (record.status !== "active" && record.status !== "deactivated") ||
       !Array.isArray(record.siteIds) || !record.siteIds.every((site) => text(site) && UUID.test(site)) ||
@@ -72,7 +104,9 @@ export const validateStaffMember: ResponseValidator<StaffMember> = (value) => {
     authUserId: record.authUserId,
     displayName: record.displayName as string | null,
     contactEmail: record.contactEmail as string | null,
+    customRoleId: record.customRoleId as string | null,
     customRoleName: record.customRoleName as string | null,
+    assignmentRevision: record.assignmentRevision,
     role: record.role,
     status: record.status,
     revokedAt: record.revokedAt,
@@ -113,6 +147,61 @@ export const validateCreateStaffOutcome: ResponseValidator<CreateStaffOutcome> =
       (record.status !== "provisioned" && record.status !== "reconciliation_required")) throw new Error("Invalid staff creation outcome");
   return { operationId: record.operationId, status: record.status };
 };
+
+const isUuid = (value: unknown): value is string => text(value) && UUID.test(value);
+const stringList = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((entry) => text(entry));
+const uuidList = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((entry) => isUuid(entry));
+
+const validateAssignmentRole = (value: unknown): StaffAssignmentRole => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid role preview");
+  const record = value as Record<string, unknown>;
+  if (!(record.id === null || isUuid(record.id)) ||
+      !(record.name === null || text(record.name)) ||
+      !stringList(record.effectivePermissions)) throw new Error("Invalid role preview");
+  return {
+    id: record.id as string | null,
+    name: record.name as string | null,
+    effectivePermissions: record.effectivePermissions,
+  };
+};
+
+export const validateStaffAssignmentPreview: ResponseValidator<StaffAssignmentPreview> = (value) => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid assignment preview");
+  const record = value as Record<string, unknown>;
+  if (!isUuid(record.staffMembershipId) || !isUuid(record.organizationId) ||
+      typeof record.sourceRevision !== "number" || !Number.isInteger(record.sourceRevision) || record.sourceRevision < 1 ||
+      !uuidList(record.currentSiteIds) || !uuidList(record.proposedSiteIds) ||
+      !uuidList(record.addedSiteIds) || !uuidList(record.removedSiteIds) ||
+      !stringList(record.effectiveAdded) || !stringList(record.effectiveRemoved) ||
+      !isUuid(record.intent) || !text(record.expiresAt)) throw new Error("Invalid assignment preview");
+  return {
+    staffMembershipId: record.staffMembershipId,
+    organizationId: record.organizationId,
+    sourceRevision: record.sourceRevision,
+    currentRole: validateAssignmentRole(record.currentRole),
+    proposedRole: validateAssignmentRole(record.proposedRole),
+    currentSiteIds: record.currentSiteIds,
+    proposedSiteIds: record.proposedSiteIds,
+    addedSiteIds: record.addedSiteIds,
+    removedSiteIds: record.removedSiteIds,
+    effectiveAdded: record.effectiveAdded,
+    effectiveRemoved: record.effectiveRemoved,
+    intent: record.intent,
+    expiresAt: record.expiresAt,
+  };
+};
+
+export function updateStaffAssignmentResponseValidator(organizationId: string, staffMembershipId: string): ResponseValidator<UpdateStaffAssignmentOutcome> {
+  return (value) => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid reassignment outcome");
+    const record = value as Record<string, unknown>;
+    if (typeof record.changed !== "boolean") throw new Error("Invalid reassignment outcome");
+    const staff = staffMemberResponseValidator(organizationId, staffMembershipId)(record.staff);
+    return { staff, changed: record.changed };
+  };
+}
 
 export function staffPageResponseValidator(
   organizationId: string,

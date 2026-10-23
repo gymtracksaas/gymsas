@@ -619,15 +619,18 @@ describe('GYM-81 database constraints for one role per membership', () => {
     expect(unchanged).toHaveLength(1);
     expect(unchanged[0]).toMatchObject({ name: 'Front desk' });
 
-    // A role is never assigned to staff through the runtime either.
+    // GYM-89 grants the two assignment columns to the fenced reassignment
+    // transaction. The row policy still requires the transaction-scoped
+    // staff-admin organization that only the verified API binds, so a bare
+    // identity update matches no row and never changes the pairing.
     const pairingWrite = await database
       .withIdentityWrite(atlasOwner, (tx) =>
         tx.execute(sql`UPDATE app.staff_memberships SET custom_role_id = ${roleRead}
           WHERE id = ${mNoGrant}`),
       )
       .catch((error: unknown) => error);
-    expectDatabaseCode(pairingWrite, '42501');
-    // The denied update left the pairing unchanged.
+    expect(pairingWrite).not.toBeInstanceOf(Error);
+    // The update left the pairing unchanged.
     const pairingRows = await admin`
       SELECT custom_role_id FROM app.staff_memberships WHERE id = ${mNoGrant}`;
     expect(pairingRows).toHaveLength(1);
