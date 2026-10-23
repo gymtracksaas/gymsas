@@ -291,6 +291,7 @@ it('uses the actual restricted login role and has effective RLS on every busines
     businessTablesRlsActive: true,
     credentialGateSchemaReady: true,
     roleEditSchemaReady: true,
+    staffCreationSchemaReady: true,
   });
 });
 
