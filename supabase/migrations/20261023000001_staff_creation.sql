@@ -182,7 +182,7 @@ GRANT INSERT (auth_user_id, generation, state, organization_id, staff_operation_
 GRANT SELECT (staff_operation_id) ON private.credential_gates TO gymtrack_runtime;
 GRANT INSERT (id, auth_user_id, generation, organization_id, staff_operation_id, status, attempt, fence)
   ON private.credential_delivery_intents TO gymtrack_runtime;
-GRANT SELECT (staff_operation_id) ON private.credential_delivery_intents TO gymtrack_runtime;
+GRANT SELECT (staff_operation_id, status) ON private.credential_delivery_intents TO gymtrack_runtime;
 GRANT UPDATE (status, failure_code, credentials_issued_at, sent_at, updated_at)
   ON private.credential_delivery_intents TO gymtrack_runtime;
 

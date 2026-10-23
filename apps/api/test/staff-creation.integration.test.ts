@@ -280,7 +280,7 @@ describe('Owner staff creation through real restricted-role PostgreSQL (GYM-83)'
     const first = await api().post('/staff', key('idem'), payload).expect(200);
     const second = await api().post('/staff', key('idem'), payload).expect(200);
     expect(second.body.operationId).toBe(first.body.operationId);
-    expect(second.body.status).toBe('reconciliation_required');
+    expect(second.body.status).toBe('provisioned');
 
     const memberships = await admin`SELECT count(*)::int AS count FROM app.staff_memberships
       WHERE organization_id = ${atlas} AND contact_email = ${email}`;
@@ -392,6 +392,13 @@ describe('Owner staff creation through real restricted-role PostgreSQL (GYM-83)'
     const [intent] = await admin`SELECT status, failure_code FROM private.credential_delivery_intents
       WHERE staff_operation_id = ${response.body.operationId}`;
     expect(intent).toMatchObject({ status: 'unknown', failure_code: 'AUTH_UPDATE_UNKNOWN' });
+
+    const retry = await api().post('/staff', key('password-unknown'), body(roleId, { email })).expect(200);
+    expect(retry.body).toMatchObject({
+      operationId: response.body.operationId,
+      status: 'reconciliation_required',
+    });
+    expect(sent).not.toHaveBeenCalled();
   });
 
   it('converges concurrent creates with different keys and one email', async () => {
@@ -429,8 +436,16 @@ describe('Owner staff creation through real restricted-role PostgreSQL (GYM-83)'
     ]);
 
     expect(first.operationId).toBe(second.operationId);
-    expect(first.status).toBe('provisioned');
-    expect(second.status).toBe('provisioned');
+    expect(['provisioned', 'reconciliation_required']).toContain(first.status);
+    expect(['provisioned', 'reconciliation_required']).toContain(second.status);
+    const reconciled = await firstService.create(
+      { id: id(11) },
+      atlas,
+      payload,
+      key('independent-race'),
+    );
+    expect(reconciled.status).toBe('provisioned');
+    expect(sent).toHaveBeenCalledTimes(1);
     expect([...principals.values()].filter((principal) => principal.email === email)).toHaveLength(1);
     expect(await admin`SELECT count(*)::int AS count FROM app.staff_memberships
       WHERE organization_id = ${atlas} AND contact_email = ${email}`).toEqual([{ count: 1 }]);

@@ -92,7 +92,17 @@ export class StaffWriteService {
             throw new ConflictException(
               'Idempotency key reused with different request',
             );
-          return { row: prior, created: false, organizationName: '' };
+          const [delivery] = await tx
+            .select({ status: credentialDeliveryIntents.status })
+            .from(credentialDeliveryIntents)
+            .where(eq(credentialDeliveryIntents.staffOperationId, prior.id))
+            .limit(1);
+          return {
+            row: prior,
+            created: false,
+            organizationName: '',
+            credentialsDelivered: delivery?.status === 'sent',
+          };
         }
         const [org] = (await tx.execute(
           sql`SELECT name FROM app.organizations WHERE id = ${scope.organizationId}`,
@@ -149,7 +159,12 @@ export class StaffWriteService {
             customRoleId: input.customRoleId,
           },
         });
-        return { row, created: true, organizationName: org?.name ?? '' };
+        return {
+          row,
+          created: true,
+          organizationName: org?.name ?? '',
+          credentialsDelivered: false,
+        };
       },
     );
     const updateOperationStatus = async (
@@ -182,7 +197,9 @@ export class StaffWriteService {
       if (operation.row.status === 'finalized')
         return {
           operationId: operation.row.id,
-          status: 'provisioned' as const,
+          status: operation.credentialsDelivered
+            ? ('provisioned' as const)
+            : ('reconciliation_required' as const),
         };
       const lookup = await this.authAdmin.findPrincipalById(
         operation.row.reservedPrincipalId,
@@ -286,8 +303,18 @@ export class StaffWriteService {
           current.actorAuthUserId !== user.id
         )
           throw new CustomerDomainError('FORBIDDEN');
-        if (current.status === 'finalized')
-          return { membershipId: null, organizationName: '' };
+        if (current.status === 'finalized') {
+          const [delivery] = await tx
+            .select({ status: credentialDeliveryIntents.status })
+            .from(credentialDeliveryIntents)
+            .where(eq(credentialDeliveryIntents.staffOperationId, current.id))
+            .limit(1);
+          return {
+            membershipId: null,
+            organizationName: '',
+            credentialsDelivered: delivery?.status === 'sent',
+          };
+        }
         const [role] = await tx
           .select({ id: staffRoles.id })
           .from(staffRoles)
@@ -365,13 +392,19 @@ export class StaffWriteService {
             siteCount: current.siteIds.length,
           },
         });
-        return { membershipId: membership.id, organizationName: org.name };
+        return {
+          membershipId: membership.id,
+          organizationName: org.name,
+          credentialsDelivered: false,
+        };
       },
     );
     if (finalized.membershipId === null)
       return {
         operationId: operation.row.id,
-        status: 'provisioned' as const,
+        status: finalized.credentialsDelivered
+          ? ('provisioned' as const)
+          : ('reconciliation_required' as const),
       };
 
     const password = generateTemporaryPassword();
