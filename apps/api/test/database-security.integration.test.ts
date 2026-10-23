@@ -190,8 +190,9 @@ beforeAll(async () => {
     'assignments', (SELECT jsonb_agg(a ORDER BY id) FROM app.site_assignments a)) AS rows`;
   // The reconciliation migration adds organizations.status and backfills
   // pre-existing rows to active; the GYM-81 expand migration adds the nullable
-  // staff_memberships.custom_role_id column. Existing rows carry NULL there, and
-  // every other row value must survive unchanged.
+  // staff_memberships.custom_role_id column, and GYM-83 adds the nullable
+  // display_name/contact_email profile snapshot. Existing rows carry NULL there,
+  // and every other row value must survive unchanged.
   const withoutAdditiveColumns = (rows: {
     organizations: Record<string, unknown>[];
     memberships: Record<string, unknown>[];
@@ -201,7 +202,11 @@ beforeAll(async () => {
       memberships: Record<string, unknown>[];
     };
     for (const organization of clone.organizations) delete organization['status'];
-    for (const membership of clone.memberships) delete membership['custom_role_id'];
+    for (const membership of clone.memberships) {
+      delete membership['custom_role_id'];
+      delete membership['display_name'];
+      delete membership['contact_email'];
+    }
     return clone;
   };
   expect(withoutAdditiveColumns(afterRows[0]?.rows)).toEqual(
