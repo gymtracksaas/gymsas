@@ -3,8 +3,10 @@ import Link from "next/link";
 import { requestCustomerApi } from "@/lib/api/customer-api";
 import { StaffFailure, StaffShell } from "../_components/staff-state";
 import { DeactivateStaffForm } from "../_components/deactivate-staff";
+import { AssignStaffForm } from "../_components/assign-staff";
 import { deactivateStaffAction } from "../actions";
 import { canDeactivateStaff, staffAccountRoleLabel, staffMemberResponseValidator, staffRoleDetailLabel, staffStateLabel, validUuid, type StaffMember } from "../contracts";
+import { staffRolePageResponseValidator, type StaffRolePage } from "../../roles/contracts";
 import { selectedStaffOrganization } from "../workspace";
 
 export const dynamic = "force-dynamic";
@@ -28,6 +30,14 @@ export default async function StaffDetailPage({ params, searchParams }: {
 
   const staff = result.data;
   const organization = result.organization;
+  const canReassign = organization.role === "owner" && organization.status === "active" &&
+    staff.status === "active" && staff.role === null;
+  const rolesResult = canReassign ? await requestCustomerApi<StaffRolePage>({
+    path: "/staff-roles?limit=100&offset=0",
+    organizationId: result.organizationId,
+    validateResponse: staffRolePageResponseValidator(result.organizationId, 100, 0),
+    authorizeOrganization: (viewed) => viewed.role === "owner",
+  }) : null;
   const activeSites = staff.siteIds
     .map((siteId) => organization.sites.find((site) => site.id.toLowerCase() === siteId.toLowerCase())?.name)
     .filter((name): name is string => typeof name === "string");
@@ -73,6 +83,31 @@ export default async function StaffDetailPage({ params, searchParams }: {
             Back to Staff
           </Link>
         </div>
+
+        {canReassign ? (
+          <section aria-labelledby="assign-staff-title" className="mt-8 border-t border-slate-800 pt-6">
+            <h2 className="text-lg font-semibold" id="assign-staff-title">Change role and site access</h2>
+            <p className="mt-2 text-sm text-slate-300">
+              Preview the exact role and site change, then confirm it. Access is
+              re-evaluated from the live assignment on the next request, including
+              with an access token that is still valid. The password is unchanged.
+            </p>
+            <div className="mt-4">
+              {rolesResult && !rolesResult.ok ? (
+                <p className="text-sm text-amber-200" role="status">Custom roles are unavailable right now; reload to edit this assignment.</p>
+              ) : rolesResult?.ok ? (
+                <AssignStaffForm
+                  currentRoleId={staff.customRoleId}
+                  currentSiteIds={staff.siteIds}
+                  organizationId={result.organizationId}
+                  roles={rolesResult.data.items}
+                  sites={organization.sites}
+                  staffMembershipId={staff.id}
+                />
+              ) : null}
+            </div>
+          </section>
+        ) : null}
 
         {canDeactivateStaff(organization, staff) ? (
           <section aria-labelledby="deactivate-staff-title" className="mt-8 border-t border-slate-800 pt-6">

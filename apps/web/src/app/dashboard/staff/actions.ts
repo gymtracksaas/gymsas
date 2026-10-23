@@ -5,7 +5,11 @@ import { revalidatePath } from "next/cache";
 import { requestCustomerApi } from "@/lib/api/customer-api";
 import {
   validateCreateStaffOutcome,
+  validateStaffAssignmentPreview,
+  updateStaffAssignmentResponseValidator,
   type CreateStaffOutcome,
+  type StaffAssignmentPreview,
+  type UpdateStaffAssignmentOutcome,
   deactivateStaffResponseValidator,
   staffFailureMessage,
   type DeactivateStaffOutcome,
@@ -113,5 +117,75 @@ export async function deactivateStaffAction(
     message: result.data.changed
       ? "Access to this gym is revoked. The account keeps its sign-in and any other gym memberships."
       : "This staff member was already deactivated.",
+  };
+}
+
+export interface AssignmentPreviewResult {
+  ok: boolean;
+  message: string;
+  preview?: StaffAssignmentPreview;
+}
+
+/** Owner requests a read-only preview of one exact role/site replacement. */
+export async function previewAssignmentAction(input: {
+  organizationId: string;
+  staffMembershipId: string;
+  customRoleId: string;
+  siteIds: string[];
+}): Promise<AssignmentPreviewResult> {
+  if (!input.organizationId || !input.staffMembershipId || !input.customRoleId) {
+    return { ok: false, message: "Select one custom role and any sites before previewing." };
+  }
+  const result = await requestCustomerApi<StaffAssignmentPreview>({
+    path: `/staff/${encodeURIComponent(input.staffMembershipId)}/assignment-edits`,
+    organizationId: input.organizationId,
+    method: "POST",
+    body: { customRoleId: input.customRoleId, siteIds: input.siteIds },
+    validateResponse: validateStaffAssignmentPreview,
+    authorizeOrganization: (organization) => organization.role === "owner" && organization.status === "active",
+  });
+  if (!result.ok) {
+    return { ok: false, message: staffFailureMessage(result.failure) };
+  }
+  return { ok: true, message: "Review the exact change, then confirm it.", preview: result.data };
+}
+
+export interface AssignmentConfirmResult {
+  ok: boolean;
+  unknown: boolean;
+  message: string;
+}
+
+/** Owner confirms exactly the reviewed preview; no automatic retry follows. */
+export async function confirmAssignmentAction(input: {
+  organizationId: string;
+  staffMembershipId: string;
+  intent: string;
+}): Promise<AssignmentConfirmResult> {
+  const result = await requestCustomerApi<UpdateStaffAssignmentOutcome>({
+    path: `/staff/${encodeURIComponent(input.staffMembershipId)}/assignment-edits/confirm`,
+    organizationId: input.organizationId,
+    method: "POST",
+    body: { intent: input.intent },
+    validateResponse: updateStaffAssignmentResponseValidator(input.organizationId, input.staffMembershipId),
+    authorizeOrganization: (organization) => organization.role === "owner" && organization.status === "active",
+  });
+  if (!result.ok) {
+    if (result.failure === "uncertain-mutation") {
+      return { ok: false, unknown: true, message: "The result is unknown. Reload this employee before making another change; no automatic retry was sent." };
+    }
+    if (result.failure === "conflict") {
+      return { ok: false, unknown: false, message: "The employee or the selected role changed. Preview the current values again." };
+    }
+    return { ok: false, unknown: false, message: staffFailureMessage(result.failure) };
+  }
+  revalidatePath("/dashboard/staff");
+  revalidatePath(`/dashboard/staff/${input.staffMembershipId}`);
+  return {
+    ok: true,
+    unknown: false,
+    message: result.data.changed
+      ? "Role and site access updated. New requests use the new grants immediately."
+      : "No change was needed. The reviewed proposal already matches the current assignment.",
   };
 }

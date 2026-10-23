@@ -154,8 +154,9 @@ describe('Owner deactivates staff through real restricted-role PostgreSQL', () =
     expect(ids).not.toContain(id(36)); // suspended organization
     expect(ids).not.toContain(id(37)); // provisioning organization
     expect(Object.keys(owner.body.items[0]).sort()).toEqual([
-      'authUserId', 'contactEmail', 'createdAt', 'customRoleName', 'displayName',
-      'id', 'organizationId', 'revokedAt', 'role', 'siteIds', 'status',
+      'assignmentRevision', 'authUserId', 'contactEmail', 'createdAt', 'customRoleId',
+      'customRoleName', 'displayName', 'id', 'organizationId', 'revokedAt', 'role',
+      'siteIds', 'status',
     ]);
 
     const byId = new Map<string, StaffBody>(

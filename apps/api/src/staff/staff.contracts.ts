@@ -18,6 +18,7 @@ export type StaffMember = {
   authUserId: string;
   displayName: string | null;
   contactEmail: string | null;
+  customRoleId: string | null;
   customRoleName: string | null;
   /**
    * The legacy role, or `null` for a membership governed by a custom role
@@ -29,6 +30,8 @@ export type StaffMember = {
   revokedAt: string | null;
   /** Active (non-revoked) site assignments at read time. */
   siteIds: string[];
+  /** Assignment concurrency counter; the Owner preview binds this value. */
+  assignmentRevision: number;
   createdAt: string;
 };
 
@@ -53,4 +56,39 @@ export type CreateStaffMember = {
 export type CreateStaffMemberOutcome = {
   operationId: string;
   status: 'provisioned' | 'reconciliation_required';
+};
+
+/** The exact replacement the Owner reviews before confirming. */
+export type UpdateStaffAssignment = {
+  customRoleId: string;
+  siteIds: string[];
+};
+
+export type StaffAssignmentRole = {
+  id: string | null;
+  name: string | null;
+  /** Stored role keys that are effective in this deployment right now. */
+  effectivePermissions: string[];
+};
+
+export type StaffAssignmentPreview = {
+  staffMembershipId: string;
+  organizationId: string;
+  sourceRevision: number;
+  currentRole: StaffAssignmentRole;
+  proposedRole: StaffAssignmentRole;
+  currentSiteIds: string[];
+  proposedSiteIds: string[];
+  addedSiteIds: string[];
+  removedSiteIds: string[];
+  /** Effective access gained and lost by the exact proposal. */
+  effectiveAdded: string[];
+  effectiveRemoved: string[];
+  intent: string;
+  expiresAt: string;
+};
+
+export type UpdateStaffAssignmentOutcome = {
+  staff: StaffMember;
+  changed: boolean;
 };

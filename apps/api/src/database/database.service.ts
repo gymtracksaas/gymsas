@@ -57,8 +57,12 @@ export type DatabaseReadiness = {
   runtimeRoleOwnsBusinessTables: boolean;
   businessTablesRlsActive: boolean;
   credentialGateSchemaReady: boolean;
+<<<<<<< HEAD
   roleEditSchemaReady: boolean;
   staffCreationSchemaReady: boolean;
+=======
+  assignmentEditSchemaReady: boolean;
+>>>>>>> b325d0f (feat(gym-89): preview and confirm employee role and site reassignment)
 };
 
 @Injectable()
@@ -147,8 +151,13 @@ export class DatabaseService implements OnModuleDestroy {
            AND row_security_active(c.oid)
            AND NOT pg_has_role(current_user, c.relowner, 'MEMBER')
          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+<<<<<<< HEAD
          WHERE n.nspname = 'private' AND c.relname = 'staff_role_edit_intents'
            AND c.relkind IN ('r', 'p')) AS role_edit_rls,
+=======
+         WHERE n.nspname = 'private' AND c.relname = 'staff_assignment_edit_intents'
+           AND c.relkind IN ('r', 'p')) AS assignment_edit_rls,
+>>>>>>> b325d0f (feat(gym-89): preview and confirm employee role and site reassignment)
         EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
           WHERE n.nspname = 'app' AND c.relname IN
             ('organizations', 'sites', 'staff_memberships', 'site_assignments',
@@ -167,6 +176,7 @@ export class DatabaseService implements OnModuleDestroy {
       .select()
       .from(schema.credentialGates)
       .where(sql`false`);
+<<<<<<< HEAD
     // GYM-84's Owner permission-edit transaction reads the edit intent and
     // the role revision. Probe those exact projections without reading rows;
     // this checks the required schema and runtime SELECT grants without
@@ -187,6 +197,15 @@ export class DatabaseService implements OnModuleDestroy {
       WHERE n.nspname = 'private' AND c.relname = 'staff_provisioning_operations'
         AND c.relkind IN ('r', 'p')
     `;
+=======
+    // GYM-89's reassignment transaction reads the membership revision and the
+    // actor-bound intent. Probe the exact projections without reading rows.
+    await this.client`SELECT assignment_revision FROM app.staff_memberships WHERE false`;
+    await this.client`SELECT id, organization_id, staff_membership_id, actor_auth_user_id,
+      source_revision, custom_role_id, site_ids, role_permission_fingerprint,
+      expires_at, consumed_at, created_at
+      FROM private.staff_assignment_edit_intents WHERE false`;
+>>>>>>> b325d0f (feat(gym-89): preview and confirm employee role and site reassignment)
     const [firstSite] = await this.client`
       SELECT has_function_privilege(current_user,
         'private.owner_first_site(integer,bigint,text,text)', 'EXECUTE')
@@ -211,8 +230,12 @@ export class DatabaseService implements OnModuleDestroy {
       organizationsRlsActive: role.organizations_rls === true,
       businessTablesRlsActive: role.business_rls === true,
       credentialGateSchemaReady: role.credential_gate_rls === true,
+<<<<<<< HEAD
       roleEditSchemaReady: role.role_edit_rls === true,
       staffCreationSchemaReady: staffCreation?.allowed === true,
+=======
+      assignmentEditSchemaReady: role.assignment_edit_rls === true,
+>>>>>>> b325d0f (feat(gym-89): preview and confirm employee role and site reassignment)
     };
   }
 

@@ -44,8 +44,12 @@ describe('AppController (e2e)', () => {
           runtimeRoleOwnsBusinessTables: false,
           businessTablesRlsActive: true,
           credentialGateSchemaReady: true,
+<<<<<<< HEAD
           roleEditSchemaReady: true,
           staffCreationSchemaReady: true,
+=======
+          assignmentEditSchemaReady: true,
+>>>>>>> b325d0f (feat(gym-89): preview and confirm employee role and site reassignment)
         }),
       })
       .overrideProvider(CredentialGateService)
@@ -111,8 +115,12 @@ describe('AppController (e2e)', () => {
           runtimeRoleOwnsBusinessTables: false,
           businessTablesRlsActive: true,
           credentialGateSchemaReady: true,
+<<<<<<< HEAD
           roleEditSchemaReady: true,
           staffCreationSchemaReady: true,
+=======
+          assignmentEditSchemaReady: true,
+>>>>>>> b325d0f (feat(gym-89): preview and confirm employee role and site reassignment)
         },
       });
   });
@@ -126,8 +134,12 @@ describe('AppController (e2e)', () => {
     { organizationsRlsActive: false },
     { businessTablesRlsActive: false },
     { credentialGateSchemaReady: false },
+<<<<<<< HEAD
     { roleEditSchemaReady: false },
     { staffCreationSchemaReady: false },
+=======
+    { assignmentEditSchemaReady: false },
+>>>>>>> b325d0f (feat(gym-89): preview and confirm employee role and site reassignment)
   ])('/health/database rejects unsafe readiness checks: %j', async (unsafe) => {
     const database = app.get(DatabaseService);
     vi.spyOn(database, 'checkReadiness').mockResolvedValue({
@@ -140,8 +152,12 @@ describe('AppController (e2e)', () => {
       runtimeRoleOwnsBusinessTables: false,
       businessTablesRlsActive: true,
       credentialGateSchemaReady: true,
+<<<<<<< HEAD
       roleEditSchemaReady: true,
       staffCreationSchemaReady: true,
+=======
+      assignmentEditSchemaReady: true,
+>>>>>>> b325d0f (feat(gym-89): preview and confirm employee role and site reassignment)
       ...unsafe,
     });
 

@@ -3,6 +3,7 @@ import {
   check,
   foreignKey,
   index,
+  integer,
   pgSchema,
   text,
   timestamp,
@@ -48,6 +49,8 @@ export const staffMemberships = app.table(
     /** Organization-scoped contact snapshot supplied by the creating Owner. */
     displayName: text('display_name'),
     contactEmail: text('contact_email'),
+    /** Assignment concurrency counter; advanced by an Owner reassignment only. */
+    assignmentRevision: integer('assignment_revision').notNull().default(1),
   },
   (t) => [
     unique('staff_memberships_org_id_key').on(t.organizationId, t.id),

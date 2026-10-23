@@ -4,6 +4,7 @@ export * from './staff-memberships.schema.js';
 export * from './staff-roles.schema.js';
 export * from './site-assignments.schema.js';
 export * from './staff-provisioning-operations.schema.js';
+export * from './staff-assignment-edit-intents.schema.js';
 export * from './audit-events.schema.js';
 export * from './customers.schema.js';
 export * from './membership-plans.schema.js';

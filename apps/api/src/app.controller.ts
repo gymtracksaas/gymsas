@@ -34,8 +34,12 @@ export class AppController {
       checks.runtimeRoleBypassesRls !== false ||
       checks.organizationsRlsActive !== true ||
       checks.credentialGateSchemaReady !== true ||
+<<<<<<< HEAD
       checks.roleEditSchemaReady !== true ||
       checks.staffCreationSchemaReady !== true
+=======
+      checks.assignmentEditSchemaReady !== true
+>>>>>>> b325d0f (feat(gym-89): preview and confirm employee role and site reassignment)
     ) {
       throw new ServiceUnavailableException('Database is not ready');
     }

@@ -15,8 +15,12 @@ const ready: DatabaseReadiness = {
   runtimeRoleOwnsBusinessTables: false,
   businessTablesRlsActive: true,
   credentialGateSchemaReady: true,
+<<<<<<< HEAD
   roleEditSchemaReady: true,
   staffCreationSchemaReady: true,
+=======
+  assignmentEditSchemaReady: true,
+>>>>>>> b325d0f (feat(gym-89): preview and confirm employee role and site reassignment)
 };
 
 describe('AppController', () => {
@@ -66,8 +70,12 @@ describe('AppController', () => {
     { organizationsRlsActive: false },
     { businessTablesRlsActive: false },
     { credentialGateSchemaReady: false },
+<<<<<<< HEAD
     { roleEditSchemaReady: false },
     { staffCreationSchemaReady: false },
+=======
+    { assignmentEditSchemaReady: false },
+>>>>>>> b325d0f (feat(gym-89): preview and confirm employee role and site reassignment)
   ])('rejects an unsafe or incompatible database: %j', async (unsafe) => {
     checkReadiness.mockResolvedValue({
       ...ready,
