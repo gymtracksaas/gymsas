@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm';
 import { AdminAuditService } from '../src/admin-provisioning/admin-audit.service.js';
 import type { AuthAdminService } from '../src/auth-admin/auth-admin.service.js';
 import { StaffCredentialReissueService } from '../src/credentials/staff-credential-reissue.service.js';
+import { StaffWriteService } from '../src/staff/staff-write.service.js';
 import { DatabaseService } from '../src/database/database.service.js';
 import { PlatformAdminService } from '../src/platform-admin/platform-admin.service.js';
 import {
@@ -40,19 +41,45 @@ type Receipt =
 let receipt: Receipt = { kind: 'absent' };
 type MailOutcome = 'sent' | 'rejected' | 'unknown' | 'unavailable';
 let mailOutcome: MailOutcome = 'sent';
+let receiptMode: 'fixed' | 'dynamic' = 'fixed';
+const credentialScript: Array<() => Promise<{ kind: CredentialOutcome }>> = [];
 const sent = vi.fn(async (_input: { generation: number; authUserId: string }) => ({
   kind: mailOutcome,
 }));
 
 const authAdmin = {
   isConfigured: () => true,
-  findCredentialGeneration: async () => receipt,
-  setInitialCredential: async () => ({ kind: credentialOutcome }),
+  findCredentialGeneration: async (authUserId: string) => {
+    if (receiptMode === 'dynamic') {
+      const [gate] = await admin`SELECT generation, mutation_id, staff_operation_id
+        FROM private.credential_gates WHERE auth_user_id = ${authUserId}`;
+      if (!gate?.mutation_id) return { kind: 'absent' as const };
+      return {
+        kind: 'found' as const,
+        generation: gate.generation as number,
+        operationId: gate.staff_operation_id as string,
+        mutationId: gate.mutation_id as string,
+      };
+    }
+    return receipt;
+  },
+  setInitialCredential: async () => {
+    const scripted = credentialScript.shift();
+    return scripted ? scripted() : { kind: credentialOutcome };
+  },
   createPrincipal: async () => ({ kind: 'rejected' }),
   findPrincipalById: async () => ({ kind: 'absent' }),
 } as unknown as AuthAdminService;
 
 const mail = { sendCredential: sent } as never;
+
+function deferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
 
 function service(audit: AdminAuditService = new AdminAuditService()) {
   return new StaffCredentialReissueService(
@@ -106,7 +133,7 @@ async function seedIntent(options: {
 }
 
 beforeAll(async () => {
-  harness = await startCustomerPostgres();
+  harness = await startCustomerPostgres({ runtimeConnections: 2 });
   admin = harness.admin;
   database = harness.database;
 
@@ -134,6 +161,8 @@ beforeEach(async () => {
   credentialOutcome = 'updated';
   mailOutcome = 'sent';
   receipt = { kind: 'absent' };
+  receiptMode = 'fixed';
+  credentialScript.length = 0;
   sent.mockClear();
   await admin`DELETE FROM private.credential_delivery_intents WHERE auth_user_id = ${staffUser}`;
   await admin`UPDATE private.staff_provisioning_operations
@@ -312,6 +341,163 @@ describe('Admin staff credential reissue through restricted PostgreSQL (GYM-83)'
       sent_at: null,
     });
     expect(intent?.credentials_issued_at).not.toBeNull();
+  });
+
+  it('does not fail a reissue whose intent a concurrent reissue superseded', async () => {
+    const secondDatabase = harness?.runtimeDatabases[1];
+    expect(secondDatabase).toBeDefined();
+    const first = new StaffCredentialReissueService(
+      database,
+      new PlatformAdminService(),
+      authAdmin,
+      mail,
+      new AdminAuditService(),
+    );
+    const second = new StaffCredentialReissueService(
+      secondDatabase!,
+      new PlatformAdminService(),
+      authAdmin,
+      mail,
+      new AdminAuditService(),
+    );
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    receiptMode = 'dynamic';
+    credentialScript.push(async () => {
+      entered.resolve();
+      await release.promise;
+      return { kind: 'updated' };
+    });
+    credentialScript.push(async () => ({ kind: 'updated' }));
+
+    const firstPromise = first.reissue({ id: adminUser }, operationId);
+    await entered.promise;
+    const secondResult = await second.reissue({ id: adminUser }, operationId);
+    expect(secondResult).toEqual({ status: 'sent' });
+    release.resolve();
+    const firstResult = await firstPromise;
+    expect(firstResult).toEqual({ status: 'reconciliation_required' });
+
+    const [gate] = await admin`SELECT generation, mutation_id, mutation_status
+      FROM private.credential_gates WHERE auth_user_id = ${staffUser}`;
+    expect(gate).toMatchObject({
+      generation: 3,
+      mutation_id: null,
+      mutation_status: null,
+    });
+    const intents = await admin`SELECT generation, status FROM private.credential_delivery_intents
+      WHERE auth_user_id = ${staffUser} ORDER BY generation`;
+    expect(intents).toEqual([
+      { generation: 1, status: 'superseded' },
+      { generation: 2, status: 'superseded' },
+      { generation: 3, status: 'sent' },
+    ]);
+  });
+
+  it('keeps the Owner create response authoritative when a reissue supersedes its intent', async () => {
+    receiptMode = 'dynamic';
+    const roleId = randomUUID();
+    const email = `create-reissue-${Date.now()}@atlas.test`;
+    await admin`INSERT INTO app.staff_roles(id, organization_id, name, catalog_version)
+      VALUES (${roleId}, ${atlas}, 'Create reissue', 1)`;
+    const created = new Map<string, { id: string; email: string; operationId: string }>();
+    const createAuth = {
+      isConfigured: () => true,
+      createPrincipal: async (input: {
+        principalId: string;
+        email: string;
+        operationId: string;
+      }) => {
+        created.set(input.principalId, {
+          id: input.principalId,
+          email: input.email,
+          operationId: input.operationId,
+        });
+        await admin`INSERT INTO auth.users(id) VALUES (${input.principalId}) ON CONFLICT DO NOTHING`;
+        return {
+          kind: 'created' as const,
+          principal: { id: input.principalId, email: input.email },
+        };
+      },
+      findPrincipalById: async (principalId: string) => {
+        const principal = created.get(principalId);
+        return principal
+          ? {
+              kind: 'found' as const,
+              principal: { id: principal.id, email: principal.email },
+              operationId: principal.operationId,
+            }
+          : { kind: 'absent' as const };
+      },
+      setInitialCredential: async () => ({ kind: 'updated' as const }),
+      findCredentialGeneration: (authUserId: string) =>
+        authAdmin.findCredentialGeneration(authUserId),
+    };
+    let inReissue = false;
+    const createMail = {
+      sendCredential: async () => {
+        if (!inReissue) {
+          inReissue = true;
+          try {
+            const [operation] = await admin`SELECT id FROM private.staff_provisioning_operations
+              WHERE organization_id = ${atlas} AND contact_email = ${email}`;
+            expect(operation?.id).toBeDefined();
+            const result = await service().reissue({ id: adminUser }, operation!.id as string);
+            expect(result).toEqual({ status: 'sent' });
+          } finally {
+            inReissue = false;
+          }
+        }
+        return { kind: 'sent' as const };
+      },
+    };
+    const createService = new StaffWriteService(
+      database,
+      createAuth as never,
+      new AdminAuditService(),
+      createMail as never,
+    );
+
+    const result = await createService.create(
+      { id: id(11) },
+      atlas,
+      { displayName: 'Create Reissue', email, customRoleId: roleId, siteIds: [] },
+      `create-reissue-${Date.now()}-0000000000000001`,
+    );
+    expect(result.status).toBe('provisioned');
+
+    const [operation] = await admin`SELECT status, failure_code FROM private.staff_provisioning_operations
+      WHERE organization_id = ${atlas} AND contact_email = ${email}`;
+    expect(operation).toEqual({ status: 'finalized', failure_code: null });
+    const [membership] = await admin`SELECT auth_user_id FROM app.staff_memberships
+      WHERE organization_id = ${atlas} AND contact_email = ${email}`;
+    const [gate] = await admin`SELECT generation, mutation_id, mutation_status
+      FROM private.credential_gates WHERE auth_user_id = ${membership?.auth_user_id}`;
+    expect(gate).toMatchObject({
+      generation: 2,
+      mutation_id: null,
+      mutation_status: null,
+    });
+    const intents = await admin`SELECT generation, status FROM private.credential_delivery_intents
+      WHERE staff_operation_id = (SELECT id FROM private.staff_provisioning_operations
+        WHERE organization_id = ${atlas} AND contact_email = ${email})
+      ORDER BY generation`;
+    expect(intents).toEqual([
+      { generation: 1, status: 'superseded' },
+      { generation: 2, status: 'sent' },
+    ]);
+  });
+
+  it('does not expose a non-Owner membership to a non-platform-admin with the readiness scope', async () => {
+    const rows = await database.withIdentity(id(12), async (tx) => {
+      await tx.execute(
+        sql`SELECT set_config('gymtrack.admin_readiness_organization_id', ${atlas}, true)`,
+      );
+      return tx.execute(
+        sql`SELECT id FROM app.staff_memberships WHERE id = ${membershipId}`,
+      );
+    });
+    expect(rows).toHaveLength(0);
   });
 
   it('rolls the claim back when the audit write fails', async () => {

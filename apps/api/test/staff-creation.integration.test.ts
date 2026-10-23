@@ -412,6 +412,9 @@ describe('Owner staff creation through real restricted-role PostgreSQL (GYM-83)'
       WHERE organization_id = ${atlas} AND contact_email = ${email}`;
     expect(memberships[0]?.count).toBe(1);
     expect([...principals.values()].filter((principal) => principal.email === email)).toHaveLength(1);
+    const [operation] = await admin`SELECT status, failure_code FROM private.staff_provisioning_operations
+      WHERE id = ${first.body.operationId}`;
+    expect(operation).toEqual({ status: 'finalized', failure_code: null });
   });
 
   it('does not finalize when the provider reports the email already exists', async () => {
@@ -554,6 +557,43 @@ describe('Owner staff creation through real restricted-role PostgreSQL (GYM-83)'
     release.resolve();
     const late = await latePromise;
     expect(late).toMatchObject({ operationId: winner.operationId, status: 'provisioned' });
+
+    await expectAuthoritativeSingleSuccess(email, winner.operationId);
+  });
+
+  it('clears a late failure code when the winning request finalizes afterwards', async () => {
+    const roleId = await createRole();
+    const email = uniqueEmail();
+    const payload = body(roleId, { email, siteIds: [id(20)] });
+    const secondDatabase = harness?.runtimeDatabases[1];
+    const firstService = new StaffWriteService(database, authAdmin as never, new AdminAuditService(), mail as never);
+    const secondService = new StaffWriteService(secondDatabase!, authAdmin as never, new AdminAuditService(), mail as never);
+    const lateEntered = deferred<void>();
+    const winnerEntered = deferred<void>();
+    const releaseLate = deferred<void>();
+    const releaseWinner = deferred<void>();
+    createScript.push(async () => {
+      lateEntered.resolve();
+      await releaseLate.promise;
+      return { kind: 'unknown' };
+    });
+    createScript.push(async (input) => {
+      winnerEntered.resolve();
+      await releaseWinner.promise;
+      return completeCreate(input);
+    });
+
+    // The late outcome commits first; only then may the winner finalize.
+    const latePromise = firstService.create({ id: id(11) }, atlas, payload, key('reverse-order'));
+    await lateEntered.promise;
+    const winnerPromise = secondService.create({ id: id(11) }, atlas, payload, key('reverse-order'));
+    await winnerEntered.promise;
+    releaseLate.resolve();
+    const late = await latePromise;
+    expect(late.status).toBe('reconciliation_required');
+    releaseWinner.resolve();
+    const winner = await winnerPromise;
+    expect(winner.status).toBe('provisioned');
 
     await expectAuthoritativeSingleSuccess(email, winner.operationId);
   });

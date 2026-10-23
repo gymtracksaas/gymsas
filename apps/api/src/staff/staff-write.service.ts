@@ -407,6 +407,7 @@ export class StaffWriteService {
             membershipId: null,
             organizationName: '',
             credentialsDelivered: delivery?.status === 'sent',
+            deliveryIntentId: null,
           };
         }
         const [role] = await tx
@@ -464,16 +465,17 @@ export class StaffWriteService {
             ${now.toISOString()}::timestamptz, ${mutationId}, 'credential_issue',
             'pending', 1)
         `);
+        const deliveryIntentId = randomUUID();
         await tx.execute(sql`
           INSERT INTO private.credential_delivery_intents
             (id, auth_user_id, generation, organization_id, staff_operation_id,
              status, attempt, fence)
-          VALUES (${randomUUID()}, ${current.reservedPrincipalId}, 1,
+          VALUES (${deliveryIntentId}, ${current.reservedPrincipalId}, 1,
             ${scope.organizationId}, ${current.id}, 'pending', 0, 0)
         `);
         await tx
           .update(staffProvisioningOperations)
-          .set({ status: 'finalized', updatedAt: now })
+          .set({ status: 'finalized', failureCode: null, updatedAt: now })
           .where(eq(staffProvisioningOperations.id, current.id));
         await audit.record(tx, {
           actorAuthUserId: user.id,
@@ -490,6 +492,7 @@ export class StaffWriteService {
           membershipId: membership.id,
           organizationName: org.name,
           credentialsDelivered: false,
+          deliveryIntentId,
         };
       },
     );
@@ -590,6 +593,10 @@ export class StaffWriteService {
               ),
             );
         }
+        // Fence this write to the intent this request created. A concurrent
+        // Admin reissue may have superseded generation 1; the superseded row
+        // must not be written, and the response must reflect the latest
+        // authoritative delivery state instead of this request's stale one.
         await tx
           .update(credentialDeliveryIntents)
           .set({
@@ -605,17 +612,15 @@ export class StaffWriteService {
             updatedAt: new Date(),
           })
           .where(
-            eq(credentialDeliveryIntents.staffOperationId, operation.row.id),
+            and(
+              eq(credentialDeliveryIntents.id, finalized.deliveryIntentId),
+              eq(credentialDeliveryIntents.generation, 1),
+              eq(credentialDeliveryIntents.status, 'pending'),
+            ),
           );
       },
     );
-    return {
-      operationId: operation.row.id,
-      status:
-        authOutcome.kind === 'updated' && outcome?.kind === 'sent'
-          ? ('provisioned' as const)
-          : ('reconciliation_required' as const),
-    };
+    return authoritativeOperationResult();
   }
 
   /**

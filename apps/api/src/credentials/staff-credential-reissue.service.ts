@@ -315,8 +315,11 @@ export class StaffCredentialReissueService {
       generation: claim.generation,
     });
     if (mail.kind === 'sent') {
-      await this.record(admin.id, claim, 'sent', null, true);
-      return { status: 'sent' };
+      const applied = await this.record(admin.id, claim, 'sent', null, true);
+      // A concurrent reissue may have superseded this generation after the
+      // mail was accepted. The mail cannot be recalled; report reconciliation
+      // rather than claiming the superseded generation is the current one.
+      return { status: applied ? 'sent' : 'reconciliation_required' };
     }
     await this.record(
       admin.id,
@@ -343,8 +346,8 @@ export class StaffCredentialReissueService {
     status: 'sent' | 'failed' | 'unknown',
     failureCode: string | null,
     credentialsIssued: boolean,
-  ): Promise<void> {
-    await this.database.withIdentityWrite(adminId, async (tx) => {
+  ): Promise<boolean> {
+    return this.database.withIdentityWrite(adminId, async (tx) => {
       const [gate] = await tx
         .select({
           mutationId: credentialGates.mutationId,
@@ -385,7 +388,7 @@ export class StaffCredentialReissueService {
             .where(eq(credentialGates.authUserId, claim.authUserId));
         }
       }
-      await tx
+      const [updated] = await tx
         .update(credentialDeliveryIntents)
         .set({
           status,
@@ -399,8 +402,11 @@ export class StaffCredentialReissueService {
           and(
             eq(credentialDeliveryIntents.id, claim.intentId),
             eq(credentialDeliveryIntents.generation, claim.generation),
+            eq(credentialDeliveryIntents.status, 'pending'),
           ),
-        );
+        )
+        .returning({ id: credentialDeliveryIntents.id });
+      return updated !== undefined;
     });
   }
 }

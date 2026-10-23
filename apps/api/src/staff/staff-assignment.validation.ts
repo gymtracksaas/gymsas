@@ -25,6 +25,10 @@ export function confirmStaffAssignment(value: unknown): { intent: string } {
   return { intent: uuid(body.intent) };
 }
 
+/** Locale-independent ordering so the digest is stable across environments. */
+const byCodeUnit = (a: string, b: string): number =>
+  a < b ? -1 : a > b ? 1 : 0;
+
 /**
  * Bind a preview to the exact stored permission state of BOTH roles it
  * reviewed. Editing either the current or the proposed role after the preview
@@ -37,8 +41,8 @@ export function staffAssignmentRolePairFingerprint(
   return createHash('sha256')
     .update(
       JSON.stringify({
-        current: [...currentKeys].sort(),
-        proposed: [...proposedKeys].sort(),
+        current: [...currentKeys].sort(byCodeUnit),
+        proposed: [...proposedKeys].sort(byCodeUnit),
       }),
     )
     .digest('hex');
