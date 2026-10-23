@@ -66,22 +66,26 @@ function service(audit: AdminAuditService = new AdminAuditService()) {
 
 async function seedGate(options: {
   generation?: number;
-  expiresAt?: Date;
+  expired?: boolean;
   mutationId?: string | null;
   mutationStatus?: string | null;
   mutationGeneration?: number | null;
 } = {}): Promise<void> {
   const now = new Date();
   const generation = options.generation ?? 1;
+  // The gate CHECK requires expires_at = issued_at + 72 hours.
+  const issuedAt = new Date(
+    now.getTime() - (options.expired ? 73 : 1) * 60 * 60 * 1000,
+  );
+  const expiresAt = new Date(issuedAt.getTime() + 72 * 60 * 60 * 1000);
   await admin`DELETE FROM private.credential_gates WHERE auth_user_id = ${staffUser}`;
   await admin`INSERT INTO private.credential_gates
     (auth_user_id, generation, state, organization_id, staff_operation_id,
      issued_at, expires_at, invalid_before, mutation_id, mutation_kind,
      mutation_status, mutation_generation)
     VALUES (${staffUser}, ${generation}, 'change_required', ${atlas}, ${operationId},
-      ${new Date(now.getTime() - 60 * 60 * 1000).toISOString()}::timestamptz,
-      ${(options.expiresAt ?? new Date(now.getTime() + 71 * 60 * 60 * 1000)).toISOString()}::timestamptz,
-      ${new Date(now.getTime() - 60 * 60 * 1000).toISOString()}::timestamptz,
+      ${issuedAt.toISOString()}::timestamptz, ${expiresAt.toISOString()}::timestamptz,
+      ${issuedAt.toISOString()}::timestamptz,
       ${options.mutationId ?? null}, ${options.mutationId ? 'credential_issue' : null},
       ${options.mutationStatus ?? null}, ${options.mutationGeneration ?? null})`;
 }
@@ -156,7 +160,7 @@ describe('Admin staff credential reissue through restricted PostgreSQL (GYM-83)'
     });
     expect(new Date(gate.expires_at as string).getTime()).toBeGreaterThan(Date.now());
 
-    const intents = await admin`SELECT generation, status, staff_operation_id, sent_at
+    const intents = await admin`SELECT id, generation, status, staff_operation_id, sent_at
       FROM private.credential_delivery_intents WHERE auth_user_id = ${staffUser}
       ORDER BY generation`;
     expect(intents).toHaveLength(2);
@@ -203,7 +207,7 @@ describe('Admin staff credential reissue through restricted PostgreSQL (GYM-83)'
       .withIdentityWrite(adminUser, (tx) =>
         tx.execute(sql`INSERT INTO private.credential_delivery_intents
           VALUES (${randomUUID()}, ${staffUser}, 9, ${atlas}, 1, ${operationId},
-            'pending', 0, 0, NULL, NULL, NULL, now(), now())`),
+            NULL, 'pending', 0, 0, NULL, NULL, NULL, now(), now())`),
       )
       .catch((error: unknown) => error);
     expectDatabaseCode(tableWide, '42501');
@@ -265,6 +269,7 @@ describe('Admin staff credential reissue through restricted PostgreSQL (GYM-83)'
       operationId,
       mutationId,
     };
+    sent.mockClear();
     const blocked = await service().reissue({ id: adminUser }, operationId);
     expect(blocked).toEqual({ status: 'reconciliation_required' });
     const [unchanged] = await admin`SELECT generation FROM private.credential_gates
@@ -275,7 +280,7 @@ describe('Admin staff credential reissue through restricted PostgreSQL (GYM-83)'
 
   it('reissues an expired change-required gate with a fresh 72-hour window', async () => {
     await admin`DELETE FROM private.credential_delivery_intents WHERE auth_user_id = ${staffUser}`;
-    await seedGate({ expiresAt: new Date(Date.now() - 60 * 60 * 1000) });
+    await seedGate({ expired: true });
     await seedIntent({ generation: 1, status: 'failed', failureCode: 'MAIL_REJECTED' });
 
     const result = await service().reissue({ id: adminUser }, operationId);
