@@ -57,7 +57,7 @@ const createScript: Array<
 > = [];
 let createMode: 'created' | 'unknown-with-create' | 'unknown-without-create' | 'email-exists' = 'created';
 let passwordUpdateMode: 'updated' | 'unknown' = 'updated';
-const sent = vi.fn<(input: { to: string; temporaryPassword: string }) => Promise<{ kind: 'sent' }>>(
+const sent = vi.fn<(input: { to: string; temporaryPassword: string }) => Promise<{ kind: 'sent' } | { kind: 'rejected' }>>(
   async () => ({ kind: 'sent' }),
 );
 
@@ -644,16 +644,16 @@ describe('Owner staff creation through real restricted-role PostgreSQL (GYM-83)'
     const releaseMail = deferred<void>();
     // Only A's duplicate fallback gets an uncorrelated lookup. B still uses
     // the reserved identity and operation provenance to create and finalize.
+    const creates = vi.spyOn(authAdmin, 'createPrincipal');
+    const credentials = vi.spyOn(authAdmin, 'setInitialCredential');
     const lateAuth = {
       ...authAdmin,
       findPrincipalById: async (): Promise<AuthAdminLookupOutcome> => ({ kind: 'absent' }),
     };
-    const creates = vi.spyOn(authAdmin, 'createPrincipal');
-    const credentials = vi.spyOn(authAdmin, 'setInitialCredential');
     sent.mockImplementationOnce(async () => {
       mailEntered.resolve();
       await releaseMail.promise;
-      if (delivery === 'failed') throw new Error('Synthetic mail rejection');
+      if (delivery === 'failed') return { kind: 'rejected' };
       return { kind: 'sent' };
     });
     const firstService = new StaffWriteService(database, lateAuth as never, new AdminAuditService(), mail as never);
