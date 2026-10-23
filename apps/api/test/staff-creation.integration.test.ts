@@ -136,7 +136,7 @@ const body = (customRoleId: string, overrides: Record<string, unknown> = {}) => 
 });
 
 beforeAll(async () => {
-  harness = await startCustomerPostgres();
+  harness = await startCustomerPostgres({ runtimeConnections: 2 });
   admin = harness.admin;
   database = harness.database;
   await admin`INSERT INTO auth.users(id) VALUES (${id(60)})`;
@@ -412,6 +412,31 @@ describe('Owner staff creation through real restricted-role PostgreSQL (GYM-83)'
       WHERE organization_id = ${atlas}
         AND auth_user_id = (SELECT auth_user_id FROM app.staff_memberships WHERE contact_email = ${email})`;
     expect(grants[0]?.count).toBe(1);
+  });
+
+  it('serializes equal idempotency keys across independent restricted-runtime connections', async () => {
+    const roleId = await createRole();
+    const email = uniqueEmail();
+    const payload = body(roleId, { email, siteIds: [id(20)] });
+    const secondDatabase = harness?.runtimeDatabases[1];
+    expect(secondDatabase).toBeDefined();
+    const firstService = new StaffWriteService(database, authAdmin as never, new AdminAuditService(), mail as never);
+    const secondService = new StaffWriteService(secondDatabase!, authAdmin as never, new AdminAuditService(), mail as never);
+
+    const [first, second] = await Promise.all([
+      firstService.create({ id: id(11) }, atlas, payload, key('independent-race')),
+      secondService.create({ id: id(11) }, atlas, payload, key('independent-race')),
+    ]);
+
+    expect(first.operationId).toBe(second.operationId);
+    expect(first.status).toBe('provisioned');
+    expect(second.status).toBe('provisioned');
+    expect([...principals.values()].filter((principal) => principal.email === email)).toHaveLength(1);
+    expect(await admin`SELECT count(*)::int AS count FROM app.staff_memberships
+      WHERE organization_id = ${atlas} AND contact_email = ${email}`).toEqual([{ count: 1 }]);
+    expect(await admin`SELECT count(*)::int AS count FROM private.credential_gates
+      WHERE organization_id = ${atlas}
+        AND auth_user_id = (SELECT auth_user_id FROM app.staff_memberships WHERE contact_email = ${email})`).toEqual([{ count: 1 }]);
   });
 
   it('writes the creation audit event once with no credential material', async () => {

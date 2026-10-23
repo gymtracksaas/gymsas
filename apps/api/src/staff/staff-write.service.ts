@@ -182,7 +182,7 @@ export class StaffWriteService {
       if (operation.row.status === 'finalized')
         return {
           operationId: operation.row.id,
-          status: 'reconciliation_required' as const,
+          status: 'provisioned' as const,
         };
       const lookup = await this.authAdmin.findPrincipalById(
         operation.row.reservedPrincipalId,
@@ -371,7 +371,7 @@ export class StaffWriteService {
     if (finalized.membershipId === null)
       return {
         operationId: operation.row.id,
-        status: 'reconciliation_required' as const,
+        status: 'provisioned' as const,
       };
 
     const password = generateTemporaryPassword();
