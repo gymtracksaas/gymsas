@@ -422,6 +422,8 @@ describe('Owner staff creation through real restricted-role PostgreSQL (GYM-83)'
     const roleId = await createRole();
     const email = uniqueEmail();
     createMode = 'email-exists';
+    const unrelatedPrincipal = randomUUID();
+    principals.set(unrelatedPrincipal, { id: unrelatedPrincipal, email, operationId: null });
     const response = await api().post('/staff', key('provider-email'), body(roleId, { email })).expect(409);
     expect(response.body.code).toBe('BUSINESS_CONFLICT');
     const memberships = await admin`SELECT count(*)::int AS count FROM app.staff_memberships
@@ -430,6 +432,21 @@ describe('Owner staff creation through real restricted-role PostgreSQL (GYM-83)'
     const [operation] = await admin`SELECT status, failure_code FROM private.staff_provisioning_operations
       WHERE organization_id = ${atlas} AND contact_email = ${email}`;
     expect(operation).toMatchObject({ status: 'failed', failure_code: 'EMAIL_EXISTS' });
+  });
+
+  it('keeps a genuine initial Auth rejection as a creation conflict', async () => {
+    const roleId = await createRole();
+    const email = uniqueEmail();
+    createScript.push(async () => ({ kind: 'rejected' }));
+    const response = await api().post('/staff', key('auth-rejected'), body(roleId, { email })).expect(409);
+    expect(response.body.code).toBe('BUSINESS_CONFLICT');
+    expect(await admin`SELECT status, failure_code FROM private.staff_provisioning_operations
+      WHERE organization_id = ${atlas} AND contact_email = ${email}`).toEqual([
+      { status: 'failed', failure_code: 'AUTH_REJECTED' },
+    ]);
+    expect(await admin`SELECT id FROM app.staff_memberships
+      WHERE organization_id = ${atlas} AND contact_email = ${email}`).toHaveLength(0);
+    expect(sent).not.toHaveBeenCalled();
   });
 
   it('keeps the credential gate when the password update outcome is unknown', async () => {

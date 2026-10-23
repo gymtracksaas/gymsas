@@ -222,8 +222,13 @@ export class StaffWriteService {
         },
       );
 
-    /** The authoritative answer for this operation, read under the org mutex. */
-    const authoritativeOperationResult = async (): Promise<{
+    /**
+     * Read under the org mutex. Late failures may return reconciliation only
+     * for a finalized operation; delivery alone cannot prove creation succeeded.
+     */
+    const authoritativeOperationResult = async (
+      { requireFinalized = false }: { requireFinalized?: boolean } = {},
+    ): Promise<{
       operationId: string;
       status: 'provisioned' | 'reconciliation_required';
     }> =>
@@ -248,11 +253,14 @@ export class StaffWriteService {
             )
             .limit(1);
           if (!current) throw new CustomerDomainError('NOT_FOUND');
-          if (current.status !== 'finalized')
+          if (current.status !== 'finalized') {
+            if (requireFinalized)
+              throw new CustomerDomainError('BUSINESS_CONFLICT');
             return {
               operationId: current.id,
               status: 'reconciliation_required' as const,
             };
+          }
           const [delivery] = await tx
             .select({ status: credentialDeliveryIntents.status })
             .from(credentialDeliveryIntents)
@@ -353,17 +361,13 @@ export class StaffWriteService {
           correlated.principal.email.toLowerCase() === input.email;
         if (!ours) {
           await transitionOperationStatus('failed', 'EMAIL_EXISTS');
-          const outcome = await authoritativeOperationResult();
-          if (outcome.status === 'provisioned') return outcome;
-          throw new CustomerDomainError('BUSINESS_CONFLICT');
+          return authoritativeOperationResult({ requireFinalized: true });
         }
         // Correlated to this operation: fall through to finalization. If the
         // other request already finalized, finalization returns that outcome.
       } else if (created.kind === 'rejected') {
         await transitionOperationStatus('failed', 'AUTH_REJECTED');
-        const outcome = await authoritativeOperationResult();
-        if (outcome.status === 'provisioned') return outcome;
-        throw new CustomerDomainError('BUSINESS_CONFLICT');
+        return authoritativeOperationResult({ requireFinalized: true });
       } else if (created.kind === 'unknown') {
         await transitionOperationStatus(
           'provider_unknown',
