@@ -48,8 +48,7 @@ Sprint 2 implementation. The baseline SHA above identifies the inspected source 
 ### A.1 Current implementation reconciliation
 
 The following source implementation was inspected at baseline
-`ede9b73a44da649a9c228b2cf1ae1069d9ba39d9` (the parent of this docs-only
-commit):
+`ede9b73a44da649a9c228b2cf1ae1069d9ba39d9` (the documentation series base):
 
 | Ticket | Current source behavior | Evidence |
 |---|---|---|
@@ -488,7 +487,7 @@ capability test; the hosted round trip remains a parent/environment gate.
 | ------------------------------------------------------ | ----------------------------------------------- | ------------------------------------------------------------------ |
 | Named actors, operations, states, failure/retry        | B transition table T1–T13; E failure matrix; GYM-78/79/80 source in A.1 | PASS as specification; implementation exists for GYM-78/79/80, while GYM-88 hosted certification remains separate |
 | Current versus Round 1, no duplicate migration/reset   | A source comparison, F compatibility, G handoff | PASS; no applied SQL rewritten by GYM-78                          |
-| Owner bootstrap at zero sites without business access  | C layered checks, T7–T10, G negative tests; GYM-78 finalize    | Implemented for the approval path; isolated PostgreSQL acceptance evidence is recorded in the [GYM-72 TNR report](../qa/GYM-72-TNR-REPORT.md); the separately blocked PG17 security-suite cases remain distinct |
+| Owner bootstrap at zero sites without business access  | C layered checks, T7–T10, G negative tests; GYM-78 finalize    | Satisfied as design; current implementation does not provide a bootstrap path without business access, and D6's provisioning read restriction remains a separate implementation gap. The [GYM-72 TNR report](../qa/GYM-72-TNR-REPORT.md) records historical legacy coverage only and is not bootstrap proof; separately blocked PG17 security-suite cases remain distinct |
 | No unapproved/wrong-Owner/suspended operational access | C API/service/tx/RLS contract; E races; T11–T13 | Design invariant recorded; D6's no-business-access rule is not enforced for a credential-completed new Owner in provisioning and needs a separate implementation change |
 | Undecided site/activation policy not invented          | D and H D2–D11                                  | D2/D3 and D6/D7 are decided; D6's new-provisioning read restriction remains an implementation gap; GYM-73 D10 is resolved |
 | Audit, concurrency, migration, compatibility testable  | E cases, F rollout, G test boundaries           | PASS as acceptance specification; local tests plus parent real-DB/CI gates |
