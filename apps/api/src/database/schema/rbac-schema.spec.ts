@@ -70,6 +70,8 @@ describe('custom-role SQL mapping (GYM-81 expand)', () => {
       'created_at',
       'revoked_at',
       'custom_role_id',
+      'display_name',
+      'contact_email',
     ]);
     // A custom-role membership stores no fabricated legacy role.
     expect(staffMemberships.role.notNull).toBe(false);
