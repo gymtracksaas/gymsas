@@ -49,35 +49,46 @@ const verifyJwt = async (token: string) => {
 };
 
 type Principal = { id: string; email: string; operationId: string | null };
+type CreateInput = { principalId: string; email: string; operationId: string };
 const principals = new Map<string, Principal>();
+// Deterministic script for concurrency tests: one entry per create call.
+const createScript: Array<
+  (input: CreateInput) => Promise<AuthAdminCreateOutcome>
+> = [];
 let createMode: 'created' | 'unknown-with-create' | 'unknown-without-create' | 'email-exists' = 'created';
 let passwordUpdateMode: 'updated' | 'unknown' = 'updated';
 const sent = vi.fn<(input: { to: string; temporaryPassword: string }) => Promise<{ kind: 'sent' }>>(
   async () => ({ kind: 'sent' }),
 );
 
+async function completeCreate(
+  input: CreateInput,
+): Promise<AuthAdminCreateOutcome> {
+  principals.set(input.principalId, {
+    id: input.principalId,
+    email: input.email,
+    operationId: input.operationId,
+  });
+  await admin`INSERT INTO auth.users(id) VALUES (${input.principalId}) ON CONFLICT DO NOTHING`;
+  return { kind: 'created', principal: { id: input.principalId, email: input.email } };
+}
+
 const authAdmin = {
   isConfigured: () => true,
-  createPrincipal: async (input: {
-    principalId: string;
-    email: string;
-    operationId: string;
-  }): Promise<AuthAdminCreateOutcome> => {
+  createPrincipal: async (input: CreateInput): Promise<AuthAdminCreateOutcome> => {
+    const scripted = createScript.shift();
+    if (scripted) return scripted(input);
     if (createMode === 'email-exists') return { kind: 'email_exists' };
     const existing = [...principals.values()].find(
       (principal) => principal.email.toLowerCase() === input.email.toLowerCase(),
     );
     if (existing) return { kind: 'email_exists' };
     if (createMode === 'unknown-without-create') return { kind: 'unknown' };
-    principals.set(input.principalId, {
-      id: input.principalId,
-      email: input.email,
-      operationId: input.operationId,
-    });
-    // The provider's principal is the FK target the membership references.
-    await admin`INSERT INTO auth.users(id) VALUES (${input.principalId}) ON CONFLICT DO NOTHING`;
-    if (createMode === 'unknown-with-create') return { kind: 'unknown' };
-    return { kind: 'created', principal: { id: input.principalId, email: input.email } };
+    if (createMode === 'unknown-with-create') {
+      await completeCreate(input);
+      return { kind: 'unknown' };
+    }
+    return completeCreate(input);
   },
   findPrincipalById: async (principalId: string): Promise<AuthAdminLookupOutcome> => {
     const principal = principals.get(principalId);
@@ -112,6 +123,14 @@ const api = (token = 'owner', organizationId = atlas) => ({
       .set('Authorization', 'Bearer ' + token)
       .set('X-Organization-Id', organizationId),
 });
+
+function deferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
 
 const key = (suffix: string) => `staff-create-${suffix}-0000000000000001`;
 const uniqueEmail = () => `staff-${Date.now()}-${Math.random().toString(16).slice(2)}@atlas.test`;
@@ -174,9 +193,39 @@ afterAll(async () => {
 
 beforeEach(() => {
   createMode = 'created';
+  createScript.length = 0;
   passwordUpdateMode = 'updated';
   sent.mockClear();
 });
+
+async function expectAuthoritativeSingleSuccess(
+  email: string,
+  operationId: string,
+): Promise<void> {
+  const [operation] = await admin`SELECT status, failure_code FROM private.staff_provisioning_operations
+    WHERE id = ${operationId}`;
+  expect(operation).toMatchObject({ status: 'finalized', failure_code: null });
+  const memberships = await admin`SELECT id, auth_user_id FROM app.staff_memberships
+    WHERE organization_id = ${atlas} AND contact_email = ${email}`;
+  expect(memberships).toHaveLength(1);
+  const gates = await admin`SELECT state, generation, mutation_status FROM private.credential_gates
+    WHERE auth_user_id = ${memberships[0]?.auth_user_id}`;
+  expect(gates).toEqual([
+    { state: 'change_required', generation: 1, mutation_status: null },
+  ]);
+  const intents = await admin`SELECT status FROM private.credential_delivery_intents
+    WHERE staff_operation_id = ${operationId}`;
+  expect(intents).toEqual([{ status: 'sent' }]);
+  const audits = await admin`SELECT event_type, COUNT(*)::int AS count
+    FROM private.audit_events WHERE resource_id = ${memberships[0]?.id}
+    GROUP BY event_type`;
+  expect(audits).toEqual([{ event_type: 'staff.created', count: 1 }]);
+  const operationAudits = await admin`SELECT event_type, COUNT(*)::int AS count
+    FROM private.audit_events WHERE resource_id = ${operationId}
+    GROUP BY event_type`;
+  expect(operationAudits).toEqual([{ event_type: 'staff.provisioning_started', count: 1 }]);
+  expect(sent).toHaveBeenCalledTimes(1);
+}
 
 describe('Owner staff creation through real restricted-role PostgreSQL (GYM-83)', () => {
   it('creates one custom-role membership with a credential gate and no plaintext password', async () => {
@@ -452,6 +501,90 @@ describe('Owner staff creation through real restricted-role PostgreSQL (GYM-83)'
     expect(await admin`SELECT count(*)::int AS count FROM private.credential_gates
       WHERE organization_id = ${atlas}
         AND auth_user_id = (SELECT auth_user_id FROM app.staff_memberships WHERE contact_email = ${email})`).toEqual([{ count: 1 }]);
+  });
+
+  it('keeps finalized success when a same-key request returns unknown late', async () => {
+    const roleId = await createRole();
+    const email = uniqueEmail();
+    const payload = body(roleId, { email, siteIds: [id(20)] });
+    const secondDatabase = harness?.runtimeDatabases[1];
+    expect(secondDatabase).toBeDefined();
+    const firstService = new StaffWriteService(database, authAdmin as never, new AdminAuditService(), mail as never);
+    const secondService = new StaffWriteService(secondDatabase!, authAdmin as never, new AdminAuditService(), mail as never);
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    createScript.push(async () => {
+      entered.resolve();
+      await release.promise;
+      return { kind: 'unknown' };
+    });
+    createScript.push((input) => completeCreate(input));
+
+    const latePromise = firstService.create({ id: id(11) }, atlas, payload, key('late-unknown'));
+    await entered.promise;
+    const winner = await secondService.create({ id: id(11) }, atlas, payload, key('late-unknown'));
+    expect(winner.status).toBe('provisioned');
+    release.resolve();
+    const late = await latePromise;
+    expect(late).toMatchObject({ operationId: winner.operationId, status: 'provisioned' });
+
+    await expectAuthoritativeSingleSuccess(email, winner.operationId);
+  });
+
+  it('reconciles a late duplicate-email response against the reserved principal', async () => {
+    const roleId = await createRole();
+    const email = uniqueEmail();
+    const payload = body(roleId, { email, siteIds: [id(20)] });
+    const secondDatabase = harness?.runtimeDatabases[1];
+    const firstService = new StaffWriteService(database, authAdmin as never, new AdminAuditService(), mail as never);
+    const secondService = new StaffWriteService(secondDatabase!, authAdmin as never, new AdminAuditService(), mail as never);
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    createScript.push(async () => {
+      entered.resolve();
+      await release.promise;
+      return { kind: 'email_exists' };
+    });
+    createScript.push((input) => completeCreate(input));
+
+    const latePromise = firstService.create({ id: id(11) }, atlas, payload, key('late-duplicate'));
+    await entered.promise;
+    const winner = await secondService.create({ id: id(11) }, atlas, payload, key('late-duplicate'));
+    expect(winner.status).toBe('provisioned');
+    release.resolve();
+    const late = await latePromise;
+    expect(late).toMatchObject({ operationId: winner.operationId, status: 'provisioned' });
+
+    await expectAuthoritativeSingleSuccess(email, winner.operationId);
+  });
+
+  it('keeps finalized success when an earlier blocked request is rejected later', async () => {
+    const roleId = await createRole();
+    const email = uniqueEmail();
+    const payload = body(roleId, { email, siteIds: [id(20)] });
+    const secondDatabase = harness?.runtimeDatabases[1];
+    const firstService = new StaffWriteService(database, authAdmin as never, new AdminAuditService(), mail as never);
+    const secondService = new StaffWriteService(secondDatabase!, authAdmin as never, new AdminAuditService(), mail as never);
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    createScript.push(async () => {
+      entered.resolve();
+      await release.promise;
+      return { kind: 'rejected' };
+    });
+    createScript.push((input) => completeCreate(input));
+
+    // The blocked request starts first (so its snapshot is `reserved`), then
+    // the second request completes the operation, then the first is released.
+    const blockedPromise = secondService.create({ id: id(11) }, atlas, payload, key('late-rejected'));
+    await entered.promise;
+    const winner = await firstService.create({ id: id(11) }, atlas, payload, key('late-rejected'));
+    expect(winner.status).toBe('provisioned');
+    release.resolve();
+    const blocked = await blockedPromise;
+    expect(blocked).toMatchObject({ operationId: winner.operationId, status: 'provisioned' });
+
+    await expectAuthoritativeSingleSuccess(email, winner.operationId);
   });
 
   it('writes the creation audit event once with no credential material', async () => {

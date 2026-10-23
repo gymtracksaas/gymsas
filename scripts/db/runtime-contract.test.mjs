@@ -133,6 +133,7 @@ selectedColumns['20261023030000'] = {
     'expires_at', 'consumed_at', 'created_at',
   ],
 };
+selectedColumns['20261023040000'] = selectedColumns['20261023030000'];
 
 // The reviewed column-scoped SELECT grants of the financial boundary, written
 // out here INDEPENDENTLY of the implementation's pin map.

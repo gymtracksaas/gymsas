@@ -17,6 +17,7 @@ import { MembershipPlansReadService } from '../src/membership-plans/membership-p
 import { MembershipPlansWriteService } from '../src/membership-plans/membership-plans-write.service.js';
 import { PlatformAdminService } from '../src/platform-admin/platform-admin.service.js';
 import { StaffController } from '../src/staff/staff.controller.js';
+import { StaffRolesWriteService } from '../src/staff-roles/staff-roles-write.service.js';
 import { StaffReadService } from '../src/staff/staff-read.service.js';
 import { StaffWriteService } from '../src/staff/staff-write.service.js';
 import { realCredentialGateProvider } from './support/credential-gate-test-double.js';
@@ -287,6 +288,63 @@ describe('Owner reassigns staff through real restricted-role PostgreSQL (GYM-89)
 
     // roleF is unused here; it only proves two roles can coexist for the gym.
     expect(roleF).toBeTruthy();
+  });
+
+  it('rejects a preview whose current role permissions changed before confirmation', async () => {
+    const roleA = await createRole(['members.read', 'plans.read']);
+    const roleB = await createRole(['plans.read']);
+    await admin`UPDATE app.staff_memberships SET custom_role_id = ${roleA} WHERE id = ${employeeMembership}`;
+    await admin`DELETE FROM app.site_assignments WHERE staff_membership_id = ${employeeMembership}`;
+    await admin`INSERT INTO app.site_assignments(id, organization_id, staff_membership_id, site_id)
+      VALUES (${id(160)}, ${atlas}, ${employeeMembership}, ${id(20)})`;
+    const before = await assignmentRevision();
+    const auditsBefore = (await auditRows()).filter(
+      (row) => row.event_type === 'staff.assignment_changed',
+    ).length;
+
+    const preview = await api().post(`/staff/${employeeMembership}/assignment-edits`, {
+      customRoleId: roleB,
+      siteIds: [id(20)],
+    }).expect(200);
+
+    // Edit the CURRENT role through the real role-edit service after the
+    // preview. The membership revision does not change, so only binding the
+    // current role's permission state can reject the stale proposal.
+    const roles = new StaffRolesWriteService(database, new AdminAuditService());
+    const edit = await roles.previewEdit(
+      { id: id(11) },
+      atlas,
+      roleA,
+      ['plans.read'],
+    );
+    await roles.confirmEdit({ id: id(11) }, atlas, roleA, edit.intent);
+
+    await api().post(`/staff/${employeeMembership}/assignment-edits/confirm`, {
+      intent: preview.body.intent,
+    }).expect(409);
+    const [membership] = await admin`SELECT custom_role_id, assignment_revision
+      FROM app.staff_memberships WHERE id = ${employeeMembership}`;
+    expect(membership?.custom_role_id).toBe(roleA);
+    expect(membership?.assignment_revision).toBe(before);
+    const auditsAfter = (await auditRows()).filter(
+      (row) => row.event_type === 'staff.assignment_changed',
+    ).length;
+    expect(auditsAfter).toBe(auditsBefore);
+
+    // A fresh preview of the now-current state still confirms successfully.
+    const fresh = await api().post(`/staff/${employeeMembership}/assignment-edits`, {
+      customRoleId: roleB,
+      siteIds: [id(20)],
+    }).expect(200);
+    const confirmed = await api().post(
+      `/staff/${employeeMembership}/assignment-edits/confirm`,
+      { intent: fresh.body.intent },
+    );
+    expect(confirmed.status).toBe(200);
+    expect(confirmed.body).toMatchObject({
+      changed: true,
+      staff: { customRoleId: roleB, assignmentRevision: before + 1 },
+    });
   });
 
   it('treats an already-applied proposal as a stable no-op and rejects replay', async () => {

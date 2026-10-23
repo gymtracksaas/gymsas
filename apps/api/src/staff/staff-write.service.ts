@@ -4,7 +4,7 @@ import {
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import {
@@ -42,7 +42,7 @@ import type {
 } from './staff.contracts.js';
 import { loadActiveSiteIds, toStaffMember } from './staff-membership.js';
 import { bindStaffAdminScope } from './staff-scope.js';
-import { staffRolePermissionFingerprint } from './staff-assignment.validation.js';
+import { staffAssignmentRolePairFingerprint } from './staff-assignment.validation.js';
 
 type StaffMembershipRow = typeof staffMemberships.$inferSelect;
 
@@ -112,6 +112,7 @@ export class StaffWriteService {
             .select({ status: credentialDeliveryIntents.status })
             .from(credentialDeliveryIntents)
             .where(eq(credentialDeliveryIntents.staffOperationId, prior.id))
+            .orderBy(desc(credentialDeliveryIntents.generation))
             .limit(1);
           return {
             row: prior,
@@ -183,7 +184,12 @@ export class StaffWriteService {
         };
       },
     );
-    const updateOperationStatus = async (
+    /**
+     * Move a non-terminal operation to a late-outcome state. The predicate is
+     * the concurrency guard: a request that lost the race must never overwrite
+     * a finalized operation with failed/provider_unknown.
+     */
+    const transitionOperationStatus = async (
       status: 'provider_unknown' | 'failed',
       failureCode: string,
     ) =>
@@ -193,7 +199,7 @@ export class StaffWriteService {
         { organizationHeader: operation.row.organizationId, resource: 'staff' },
         async (tx, scope) => {
           await bindStaffAdminScope(tx, scope);
-          await tx
+          const [updated] = await tx
             .update(staffProvisioningOperations)
             .set({ status, failureCode, updatedAt: new Date() })
             .where(
@@ -204,8 +210,64 @@ export class StaffWriteService {
                   scope.organizationId,
                 ),
                 eq(staffProvisioningOperations.actorAuthUserId, user.id),
+                inArray(staffProvisioningOperations.status, [
+                  'reserved',
+                  'principal_created',
+                  'provider_unknown',
+                ]),
               ),
-            );
+            )
+            .returning();
+          return updated ?? null;
+        },
+      );
+
+    /** The authoritative answer for this operation, read under the org mutex. */
+    const authoritativeOperationResult = async (): Promise<{
+      operationId: string;
+      status: 'provisioned' | 'reconciliation_required';
+    }> =>
+      withCustomerWrite(
+        this.database,
+        user,
+        { organizationHeader: operation.row.organizationId, resource: 'staff' },
+        async (tx, scope) => {
+          await bindStaffAdminScope(tx, scope);
+          const [current] = await tx
+            .select()
+            .from(staffProvisioningOperations)
+            .where(
+              and(
+                eq(staffProvisioningOperations.id, operation.row.id),
+                eq(
+                  staffProvisioningOperations.organizationId,
+                  scope.organizationId,
+                ),
+                eq(staffProvisioningOperations.actorAuthUserId, user.id),
+              ),
+            )
+            .limit(1);
+          if (!current) throw new CustomerDomainError('NOT_FOUND');
+          if (current.status !== 'finalized')
+            return {
+              operationId: current.id,
+              status: 'reconciliation_required' as const,
+            };
+          const [delivery] = await tx
+            .select({ status: credentialDeliveryIntents.status })
+            .from(credentialDeliveryIntents)
+            .where(
+              eq(credentialDeliveryIntents.staffOperationId, current.id),
+            )
+            .orderBy(desc(credentialDeliveryIntents.generation))
+            .limit(1);
+          return {
+            operationId: current.id,
+            status:
+              delivery?.status === 'sent'
+                ? ('provisioned' as const)
+                : ('reconciliation_required' as const),
+          };
         },
       );
 
@@ -258,17 +320,15 @@ export class StaffWriteService {
         }
         if (!confirmed) {
           if (retried.kind === 'unknown' || retried.kind === 'rejected') {
-            await updateOperationStatus(
+            await transitionOperationStatus(
               retried.kind === 'unknown' ? 'provider_unknown' : 'failed',
               retried.kind === 'unknown'
                 ? 'AUTH_OUTCOME_UNKNOWN'
                 : 'AUTH_REJECTED',
             );
           }
-          return {
-            operationId: operation.row.id,
-            status: 'reconciliation_required' as const,
-          };
+          // Re-read: a concurrent request may already have finalized.
+          return authoritativeOperationResult();
         }
       } else {
         return {
@@ -282,22 +342,39 @@ export class StaffWriteService {
         email: input.email,
         operationId,
       });
-      if (created.kind === 'email_exists' || created.kind === 'rejected') {
-        await updateOperationStatus(
-          'failed',
-          created.kind === 'email_exists' ? 'EMAIL_EXISTS' : 'AUTH_REJECTED',
-        );
+      if (created.kind === 'email_exists') {
+        // A concurrent request may have created the exact reserved identity.
+        // Only that correlated principal may be adopted; an unrelated email
+        // collision stays fail-closed.
+        const correlated = await this.authAdmin.findPrincipalById(reserved);
+        const ours =
+          correlated.kind === 'found' &&
+          correlated.operationId === operationId &&
+          correlated.principal.email.toLowerCase() === input.email;
+        if (!ours) {
+          await transitionOperationStatus('failed', 'EMAIL_EXISTS');
+          const outcome = await authoritativeOperationResult();
+          if (outcome.status === 'provisioned') return outcome;
+          throw new CustomerDomainError('BUSINESS_CONFLICT');
+        }
+        // Correlated to this operation: fall through to finalization. If the
+        // other request already finalized, finalization returns that outcome.
+      } else if (created.kind === 'rejected') {
+        await transitionOperationStatus('failed', 'AUTH_REJECTED');
+        const outcome = await authoritativeOperationResult();
+        if (outcome.status === 'provisioned') return outcome;
         throw new CustomerDomainError('BUSINESS_CONFLICT');
-      }
-      if (created.kind === 'unknown') {
-        await updateOperationStatus('provider_unknown', 'AUTH_OUTCOME_UNKNOWN');
-        return { operationId, status: 'reconciliation_required' as const };
-      }
-      if (
+      } else if (created.kind === 'unknown') {
+        await transitionOperationStatus(
+          'provider_unknown',
+          'AUTH_OUTCOME_UNKNOWN',
+        );
+        return authoritativeOperationResult();
+      } else if (
         created.principal.id !== reserved ||
         created.principal.email.toLowerCase() !== input.email
       ) {
-        return { operationId, status: 'reconciliation_required' as const };
+        return authoritativeOperationResult();
       }
     }
 
@@ -324,6 +401,7 @@ export class StaffWriteService {
             .select({ status: credentialDeliveryIntents.status })
             .from(credentialDeliveryIntents)
             .where(eq(credentialDeliveryIntents.staffOperationId, current.id))
+            .orderBy(desc(credentialDeliveryIntents.generation))
             .limit(1);
           return {
             membershipId: null,
@@ -711,7 +789,7 @@ export class StaffWriteService {
           VALUES (${intent}, ${scope.organizationId}, ${membership.id}, ${user.id},
             ${membership.assignmentRevision}, ${proposed.id},
             ${sql`ARRAY[${sql.join(input.siteIds.map((siteId) => sql`${siteId}::uuid`), sql`, `)}]::uuid[]`},
-            ${proposed.fingerprint})
+            ${staffAssignmentRolePairFingerprint(current.storedKeys, proposed.storedKeys)})
           RETURNING to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS expires_at
         `)) as unknown as Array<{ expires_at: string }>;
         if (typeof saved?.expires_at !== 'string')
@@ -788,7 +866,18 @@ export class StaffWriteService {
           reviewed.custom_role_id,
         );
         if (!proposed) throw new CustomerDomainError('NOT_FOUND');
-        if (proposed.fingerprint !== reviewed.role_permission_fingerprint)
+        const currentRole = await this.loadAssignmentRole(
+          tx,
+          scope.organizationId,
+          membership.customRoleId as string,
+        );
+        if (!currentRole) throw new CustomerDomainError('BUSINESS_CONFLICT');
+        if (
+          staffAssignmentRolePairFingerprint(
+            currentRole.storedKeys,
+            proposed.storedKeys,
+          ) !== reviewed.role_permission_fingerprint
+        )
           throw new CustomerDomainError('BUSINESS_CONFLICT');
         const proposedSiteIds = [...reviewed.site_ids];
         await this.assertAssignmentSites(
@@ -909,7 +998,9 @@ export class StaffWriteService {
     tx: DatabaseTransaction,
     organizationId: string,
     roleId: string,
-  ): Promise<(StaffAssignmentRole & { fingerprint: string }) | null> {
+  ): Promise<
+    (StaffAssignmentRole & { storedKeys: string[] }) | null
+  > {
     const [role] = await tx
       .select({ id: staffRoles.id, name: staffRoles.name })
       .from(staffRoles)
@@ -936,12 +1027,12 @@ export class StaffWriteService {
       id: role.id,
       name: role.name,
       effectivePermissions,
-      fingerprint: staffRolePermissionFingerprint(stored),
+      storedKeys: stored,
     };
   }
 
   private assignmentRoleView(
-    role: StaffAssignmentRole & { fingerprint: string },
+    role: StaffAssignmentRole & { storedKeys: string[] },
   ): StaffAssignmentRole {
     return {
       id: role.id,

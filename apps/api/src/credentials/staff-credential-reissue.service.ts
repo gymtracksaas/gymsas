@@ -243,18 +243,18 @@ export class StaffCredentialReissueService {
             ),
           );
         const intentId = randomUUID();
-        await tx
-          .insert(credentialDeliveryIntents)
-          .values({
-            id: intentId,
-            authUserId: gate.authUserId,
-            generation,
-            organizationId: gate.organizationId,
-            staffOperationId: operationId,
-            status: 'pending',
-            attempt: 1,
-            fence: 1,
-          });
+        // The runtime may insert only this column list. Drizzle names every
+        // table column and emits DEFAULT for the rest, which PostgreSQL still
+        // checks against the column-level INSERT grant, so write it out.
+        const [inserted] = (await tx.execute(sql`
+          INSERT INTO private.credential_delivery_intents
+            (id, auth_user_id, generation, organization_id, staff_operation_id, status, attempt, fence)
+          VALUES (${intentId}, ${gate.authUserId}, ${generation}, ${gate.organizationId},
+            ${operationId}, 'pending', 1, 1)
+          RETURNING id
+        `)) as unknown as Array<{ id: string }>;
+        if (inserted?.id !== intentId)
+          throw new ConflictException('Credential intent was not created');
         await tx
           .update(staffProvisioningOperations)
           .set({ credentialGeneration: generation, updatedAt: now })

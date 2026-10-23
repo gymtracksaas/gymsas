@@ -124,6 +124,9 @@ reviewedSelectColumns['20261023030000'] = {
     'expires_at', 'consumed_at', 'created_at',
   ],
 };
+// GYM-83 repair adds a Platform-Admin membership read policy; no SELECT grant
+// or column visibility changes.
+reviewedSelectColumns['20261023040000'] = reviewedSelectColumns['20261023030000'];
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.

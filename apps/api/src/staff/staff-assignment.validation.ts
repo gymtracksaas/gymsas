@@ -26,11 +26,20 @@ export function confirmStaffAssignment(value: unknown): { intent: string } {
 }
 
 /**
- * Bind a preview to the exact stored permission state of the proposed role.
- * A later permission edit changes this digest and invalidates the confirmation.
+ * Bind a preview to the exact stored permission state of BOTH roles it
+ * reviewed. Editing either the current or the proposed role after the preview
+ * changes this digest and invalidates the confirmation.
  */
-export function staffRolePermissionFingerprint(keys: readonly string[]): string {
+export function staffAssignmentRolePairFingerprint(
+  currentKeys: readonly string[],
+  proposedKeys: readonly string[],
+): string {
   return createHash('sha256')
-    .update(JSON.stringify([...keys].sort()))
+    .update(
+      JSON.stringify({
+        current: [...currentKeys].sort(),
+        proposed: [...proposedKeys].sort(),
+      }),
+    )
     .digest('hex');
 }
