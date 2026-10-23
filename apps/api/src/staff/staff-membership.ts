@@ -10,6 +10,7 @@ type StaffMembershipRow = typeof staffMemberships.$inferSelect;
 export function toStaffMember(
   row: StaffMembershipRow,
   siteIds: readonly string[],
+  customRoleName: string | null = null,
 ): StaffMember {
   return {
     id: row.id,
@@ -17,6 +18,7 @@ export function toStaffMember(
     authUserId: row.authUserId,
     displayName: row.displayName,
     contactEmail: row.contactEmail,
+    customRoleName,
     role: row.role,
     status: row.revokedAt === null ? 'active' : 'deactivated',
     revokedAt: row.revokedAt === null ? null : row.revokedAt.toISOString(),

@@ -41,6 +41,8 @@ export default async function StaffDetailPage({ params, searchParams }: {
           <span className="rounded-full border border-slate-700 px-3 py-1 text-sm">{staffStateLabel(staff)}</span>
         </div>
         <dl className="mt-5 grid gap-4 sm:grid-cols-2">
+          <Detail label="Name" value={staff.displayName ?? "Name unavailable"} />
+          <Detail label="Email" value={staff.contactEmail ?? "Email unavailable"} />
           <Detail label="Role" value={staffRoleDetailLabel(staff)} />
           <Detail label="Access" value={deactivated ? "Revoked" : "Active"} />
           <Detail label="Auth account" value={staff.authUserId} />

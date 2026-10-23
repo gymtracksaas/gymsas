@@ -18,11 +18,11 @@ export type StaffMember = {
   authUserId: string;
   displayName: string | null;
   contactEmail: string | null;
+  customRoleName: string | null;
   /**
    * The legacy role, or `null` for a membership governed by a custom role
    * (`staff_memberships.custom_role_id`). A custom role is never reported as
-   * `'manager'`. The custom role's identity/label is not exposed by this
-   * directory yet; that is GYM-84 work.
+   * `'manager'`.
    */
   role: StaffRole | null;
   status: StaffAccountStatus;

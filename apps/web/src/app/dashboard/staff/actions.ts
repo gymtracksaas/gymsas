@@ -4,10 +4,61 @@ import { revalidatePath } from "next/cache";
 
 import { requestCustomerApi } from "@/lib/api/customer-api";
 import {
+  validateCreateStaffOutcome,
+  type CreateStaffOutcome,
   deactivateStaffResponseValidator,
   staffFailureMessage,
   type DeactivateStaffOutcome,
 } from "./contracts";
+
+export interface CreateStaffState {
+  message: string | null;
+  outcomeUnknown?: boolean;
+  displayName?: string;
+  email?: string;
+  customRoleId?: string;
+  siteIds?: string[];
+  idempotencyKey?: string;
+}
+export type CreateStaffAction = (state: CreateStaffState, data: FormData) => Promise<CreateStaffState>;
+
+const field = (data: FormData, name: string): string => {
+  const entry = data.get(name);
+  return typeof entry === "string" ? entry.trim() : "";
+};
+
+export async function createStaffAction(_state: CreateStaffState, data: FormData): Promise<CreateStaffState> {
+  const organizationId = field(data, "organizationId");
+  const displayName = field(data, "displayName");
+  const email = field(data, "email").toLowerCase();
+  const customRoleId = field(data, "customRoleId");
+  const idempotencyKey = field(data, "idempotencyKey");
+  const siteIds = data.getAll("siteIds").filter((entry): entry is string => typeof entry === "string");
+  const preserved = { displayName, email, customRoleId, siteIds, idempotencyKey };
+  if (!organizationId || !displayName || !email || !customRoleId || !/^[A-Za-z0-9._:-]{16,200}$/.test(idempotencyKey)) {
+    return { ...preserved, message: "Enter a name, email, custom role, and valid site selection." };
+  }
+
+  const result = await requestCustomerApi<CreateStaffOutcome>({
+    path: "/staff",
+    organizationId,
+    method: "POST",
+    idempotencyKey,
+    body: { displayName, email, customRoleId, siteIds },
+    validateResponse: validateCreateStaffOutcome,
+    authorizeOrganization: (organization) => organization.role === "owner" && organization.status === "active",
+  });
+  if (!result.ok) {
+    if (result.failure === "uncertain-mutation") {
+      return { ...preserved, outcomeUnknown: true, message: "The result is unknown. Retry reconciliation with the same details to safely resolve this request." };
+    }
+    return { ...preserved, message: staffFailureMessage(result.failure) };
+  }
+  revalidatePath("/dashboard/staff");
+  return { message: result.data.status === "provisioned"
+    ? "Staff account created. The staff member must set a new password at first sign-in. No password is displayed here."
+    : "The request needs reconciliation. Keep this form open and retry with the same details." };
+}
 
 export interface DeactivateStaffState {
   message: string | null;

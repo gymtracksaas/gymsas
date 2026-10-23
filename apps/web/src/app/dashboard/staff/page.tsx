@@ -1,9 +1,13 @@
 import Link from "next/link";
+import { randomUUID } from "node:crypto";
 
 import { requestCustomerApi } from "@/lib/api/customer-api";
 import { StaffFailure, StaffShell } from "./_components/staff-state";
-import { staffAccountRoleLabel, staffPageResponseValidator, staffStateLabel, type StaffPage } from "./contracts";
+import { CreateStaffForm } from "./_components/create-staff-form";
+import { createStaffAction } from "./actions";
+import { staffDisplayLabel, staffPageResponseValidator, staffStateLabel, type StaffPage } from "./contracts";
 import { selectedStaffOrganization } from "./workspace";
+import { staffRolePageResponseValidator, type StaffRolePage } from "../roles/contracts";
 
 export const dynamic = "force-dynamic";
 const LIMIT = 25;
@@ -34,6 +38,13 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
   if (!result.ok) return <StaffFailure failure={result.failure} />;
 
   const readOnly = result.organization.status !== "active";
+  const isOwner = result.organization.role === "owner";
+  const rolesResult = isOwner && !readOnly ? await requestCustomerApi<StaffRolePage>({
+    path: "/staff-roles?limit=100&offset=0",
+    organizationId: result.organizationId,
+    validateResponse: staffRolePageResponseValidator(result.organizationId, 100, 0),
+    authorizeOrganization: (organization) => organization.role === "owner",
+  }) : null;
   const next = result.data.hasMore
     ? `/dashboard/staff?organization=${encodeURIComponent(result.organizationId)}&offset=${offset + LIMIT}`
     : null;
@@ -48,6 +59,17 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
           ? "This organization is read-only. Staff access cannot change while it is inactive."
           : "Owner controls for staff access. Deactivating a staff member revokes access to this gym immediately; history is kept."}
       </p>
+      {isOwner && !readOnly ? (
+        <section aria-labelledby="create-staff-title" className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
+          <h2 className="text-lg font-semibold" id="create-staff-title">Create staff account</h2>
+          <p className="my-2 text-sm text-slate-300">Assign exactly one custom role. A staff member must change their temporary password within 72 hours. Owners cannot resend credentials themselves.</p>
+          {rolesResult && !rolesResult.ok ? <p className="text-sm text-amber-200" role="status">Custom roles are unavailable right now; retry loading Staff to create an account.</p> : null}
+          {rolesResult?.ok ? rolesResult.data.items.length === 0
+            ? <p className="text-sm text-slate-300">Create a custom role first in <Link className="text-emerald-300 underline" href={`/dashboard/roles?organization=${encodeURIComponent(result.organizationId)}`}>Roles</Link>.</p>
+            : <CreateStaffForm action={createStaffAction} organizationId={result.organizationId} sites={result.organization.sites} roles={rolesResult.data.items} idempotencyKey={randomUUID()} />
+            : null}
+        </section>
+      ) : null}
       {result.data.items.length === 0 ? (
         <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
           <h2 className="text-lg font-semibold">No staff yet</h2>
@@ -60,10 +82,10 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
               <li className="flex flex-wrap items-center justify-between gap-3 p-4" key={staff.id}>
                 <div className="min-w-0">
                   <p className="font-medium">
-                    {staffAccountRoleLabel(staff)}
+                    {staffDisplayLabel(staff)}
                   </p>
                   <p className="mt-1 break-all text-sm text-slate-400">
-                    Account {staff.authUserId} · {staffStateLabel(staff)} ·{" "}
+                    {staff.contactEmail ?? "Email unavailable"} · {staffStateLabel(staff)} ·{" "}
                     {staff.siteIds.length === 0 ? "No site access" : `${staff.siteIds.length} site(s)`}
                   </p>
                 </div>

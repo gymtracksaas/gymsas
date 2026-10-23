@@ -12,6 +12,9 @@ export interface StaffMember {
   id: string;
   organizationId: string;
   authUserId: string;
+  displayName: string | null;
+  contactEmail: string | null;
+  customRoleName: string | null;
   /**
    * The legacy role, or `null` when the membership is governed by a custom role
    * (GYM-81). A custom role is never reported as `"manager"`; this directory
@@ -37,6 +40,8 @@ export interface DeactivateStaffOutcome {
   changed: boolean;
 }
 
+export interface CreateStaffOutcome { operationId: string; status: "provisioned" | "reconciliation_required" }
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const text = (value: unknown): value is string => typeof value === "string";
 
@@ -51,6 +56,9 @@ export const validateStaffMember: ResponseValidator<StaffMember> = (value) => {
   if (!text(record.id) || !UUID.test(record.id) ||
       !text(record.organizationId) || !UUID.test(record.organizationId) ||
       !text(record.authUserId) || !UUID.test(record.authUserId) ||
+      !(record.displayName === null || text(record.displayName)) ||
+      !(record.contactEmail === null || text(record.contactEmail)) ||
+      !(record.customRoleName === null || text(record.customRoleName)) ||
       (record.role !== "owner" && record.role !== "manager" && record.role !== null) ||
       (record.status !== "active" && record.status !== "deactivated") ||
       !Array.isArray(record.siteIds) || !record.siteIds.every((site) => text(site) && UUID.test(site)) ||
@@ -62,6 +70,9 @@ export const validateStaffMember: ResponseValidator<StaffMember> = (value) => {
     id: record.id,
     organizationId: record.organizationId,
     authUserId: record.authUserId,
+    displayName: record.displayName as string | null,
+    contactEmail: record.contactEmail as string | null,
+    customRoleName: record.customRoleName as string | null,
     role: record.role,
     status: record.status,
     revokedAt: record.revokedAt,
@@ -94,6 +105,14 @@ export function staffMemberResponseValidator(
     return staff;
   };
 }
+
+export const validateCreateStaffOutcome: ResponseValidator<CreateStaffOutcome> = (value) => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid staff creation outcome");
+  const record = value as Record<string, unknown>;
+  if (!text(record.operationId) || !UUID.test(record.operationId) ||
+      (record.status !== "provisioned" && record.status !== "reconciliation_required")) throw new Error("Invalid staff creation outcome");
+  return { operationId: record.operationId, status: record.status };
+};
 
 export function staffPageResponseValidator(
   organizationId: string,
@@ -154,11 +173,15 @@ export function staffAccountRoleLabel(staff: StaffMember): string {
   return "Custom role account";
 }
 
+export function staffDisplayLabel(staff: StaffMember): string {
+  return staff.displayName?.trim() || staff.contactEmail?.trim() || staffAccountRoleLabel(staff);
+}
+
 /** Detail-row role label; the protected Owner is called out as such. */
 export function staffRoleDetailLabel(staff: StaffMember): string {
   if (staff.role === "owner") return "Owner (protected)";
   if (staff.role === "manager") return "Manager";
-  return "Custom role";
+  return staff.customRoleName ? `Custom role: ${staff.customRoleName}` : "Custom role";
 }
 
 /** Truthful state copy: deactivated is terminal in Sprint 2 (no reactivation). */

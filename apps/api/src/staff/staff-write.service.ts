@@ -16,7 +16,7 @@ import { staffMemberships } from '../database/schema/staff-memberships.schema.js
 import { staffProvisioningOperations } from '../database/schema/staff-provisioning-operations.schema.js';
 import { staffRoles } from '../database/schema/staff-roles.schema.js';
 import { sites } from '../database/schema/sites.schema.js';
-import { siteAssignments } from '../database/schema/site-assignments.schema.js';
+
 import { credentialGates } from '../database/schema/credential-gates.schema.js';
 import { credentialDeliveryIntents } from '../database/schema/credential-delivery-intents.schema.js';
 import { AuthAdminService } from '../auth-admin/auth-admin.service.js';
@@ -315,48 +315,41 @@ export class StaffWriteService {
         await tx.execute(
           sql`UPDATE private.staff_provisioning_operations SET status = 'principal_created', auth_user_id = ${current.reservedPrincipalId} WHERE id = ${current.id}`,
         );
-        const [membership] = await tx
-          .insert(staffMemberships)
-          .values({
-            organizationId: scope.organizationId,
-            authUserId: current.reservedPrincipalId,
-            role: null,
-            customRoleId: current.customRoleId,
-            displayName: current.displayName,
-            contactEmail: current.contactEmail,
-          })
-          .returning({ id: staffMemberships.id });
+        // These tables grant INSERT on only the columns this path owns.
+        // Drizzle emits DEFAULT for every omitted column, which PostgreSQL
+        // still checks against column-level grants, so write the projection out.
+        const [membership] = (await tx.execute(sql`
+          INSERT INTO app.staff_memberships
+            (organization_id, auth_user_id, role, custom_role_id, display_name, contact_email)
+          VALUES (${scope.organizationId}, ${current.reservedPrincipalId}, NULL,
+            ${current.customRoleId}, ${current.displayName}, ${current.contactEmail})
+          RETURNING id
+        `)) as unknown as Array<{ id: string }>;
+        if (!membership) throw new CustomerDomainError('INTERNAL_ERROR');
         for (const siteId of current.siteIds)
-          await tx.insert(siteAssignments).values({
-            organizationId: scope.organizationId,
-            staffMembershipId: membership.id,
-            siteId,
-          });
+          await tx.execute(sql`
+            INSERT INTO app.site_assignments (organization_id, staff_membership_id, site_id)
+            VALUES (${scope.organizationId}, ${membership.id}, ${siteId})
+          `);
         const now = new Date();
-        await tx.insert(credentialGates).values({
-          authUserId: current.reservedPrincipalId,
-          generation: 1,
-          state: 'change_required',
-          organizationId: scope.organizationId,
-          staffOperationId: current.id,
-          issuedAt: now,
-          expiresAt: new Date(now.getTime() + 72 * 60 * 60 * 1000),
-          invalidBefore: now,
-          mutationId,
-          mutationKind: 'credential_issue',
-          mutationStatus: 'pending',
-          mutationGeneration: 1,
-        });
-        await tx.insert(credentialDeliveryIntents).values({
-          id: randomUUID(),
-          authUserId: current.reservedPrincipalId,
-          generation: 1,
-          organizationId: scope.organizationId,
-          staffOperationId: current.id,
-          status: 'pending',
-          attempt: 0,
-          fence: 0,
-        });
+        await tx.execute(sql`
+          INSERT INTO private.credential_gates
+            (auth_user_id, generation, state, organization_id, staff_operation_id,
+             issued_at, expires_at, invalid_before, mutation_id, mutation_kind,
+             mutation_status, mutation_generation)
+          VALUES (${current.reservedPrincipalId}, 1, 'change_required',
+            ${scope.organizationId}, ${current.id}, ${now.toISOString()}::timestamptz,
+            ${new Date(now.getTime() + 72 * 60 * 60 * 1000).toISOString()}::timestamptz,
+            ${now.toISOString()}::timestamptz, ${mutationId}, 'credential_issue',
+            'pending', 1)
+        `);
+        await tx.execute(sql`
+          INSERT INTO private.credential_delivery_intents
+            (id, auth_user_id, generation, organization_id, staff_operation_id,
+             status, attempt, fence)
+          VALUES (${randomUUID()}, ${current.reservedPrincipalId}, 1,
+            ${scope.organizationId}, ${current.id}, 'pending', 0, 0)
+        `);
         await tx
           .update(staffProvisioningOperations)
           .set({ status: 'finalized', updatedAt: now })
