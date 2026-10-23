@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useActionState } from "react";
 import type { CreateStaffAction, CreateStaffState } from "../actions";
 import type { StaffRoleDefinition } from "../../roles/contracts";
 import { SECONDARY_ACTION_CLASS } from "@/components/actions";
@@ -17,28 +17,22 @@ export function CreateStaffForm({
   idempotencyKey: string;
 }) {
   const [state, formAction, pending] = useActionState(action, initial);
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [roleId, setRoleId] = useState("");
-  const [siteIds, setSiteIds] = useState<string[]>([]);
-  useEffect(() => {
-    if (state.displayName !== undefined) setName(state.displayName);
-    if (state.email !== undefined) setEmail(state.email);
-    if (state.customRoleId !== undefined) setRoleId(state.customRoleId);
-    if (state.siteIds !== undefined) setSiteIds(state.siteIds);
-  }, [state]);
+  const name = state.displayName ?? "";
+  const email = state.email ?? "";
+  const roleId = state.customRoleId ?? "";
+  const siteIds = state.siteIds ?? [];
   return (
     <form action={formAction} aria-busy={pending} className="grid gap-4 sm:grid-cols-2">
       <input name="organizationId" type="hidden" value={organizationId} />
       <input name="idempotencyKey" type="hidden" value={state.idempotencyKey ?? idempotencyKey} />
       <label className="grid gap-1 text-sm">Name
-        <input autoComplete="name" className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" maxLength={120} name="displayName" required value={name} onChange={(event) => setName(event.currentTarget.value)} />
+        <input autoComplete="name" className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" defaultValue={name} maxLength={120} name="displayName" required />
       </label>
       <label className="grid gap-1 text-sm">Email
-        <input autoComplete="email" className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" name="email" type="email" required value={email} onChange={(event) => setEmail(event.currentTarget.value)} />
+        <input autoComplete="email" className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" defaultValue={email} name="email" type="email" required />
       </label>
       <label className="grid gap-1 text-sm sm:col-span-2">Custom role
-        <select className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" name="customRoleId" required value={roleId} onChange={(event) => setRoleId(event.currentTarget.value)}>
+        <select className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" defaultValue={roleId} name="customRoleId" required>
           <option value="" disabled>Select one role</option>
           {roles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
         </select>
@@ -48,7 +42,7 @@ export function CreateStaffForm({
         <p className="text-sm text-slate-400">Choose any sites. Leaving all unchecked gives no site access; organization-wide plan permissions remain organization-wide.</p>
         {sites.map((site) => (
           <label className="flex items-center gap-2 text-sm" key={site.id}>
-            <input checked={siteIds.includes(site.id)} name="siteIds" type="checkbox" value={site.id} onChange={(event) => setSiteIds((current) => event.currentTarget.checked ? [...current, site.id] : current.filter((id) => id !== site.id))} />{site.name}
+            <input defaultChecked={siteIds.includes(site.id)} name="siteIds" type="checkbox" value={site.id} />{site.name}
           </label>
         ))}
         {sites.length === 0 ? <p className="text-sm text-slate-400">There are no active sites.</p> : null}
