@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "node --experimental-strip-types --test \"src/**/*.test.mjs\""
+    "test": "node ../../scripts/dev/require-test-files.mjs \"src/**/*.test.mjs\" && node --experimental-strip-types --test \"src/**/*.test.mjs\""
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

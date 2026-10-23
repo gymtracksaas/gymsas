@@ -21,7 +21,7 @@
     "doctor": "node scripts/dev/doctor.mjs",
     "sonar:pr": "node scripts/ci/sonar-pr-status.mjs",
     "check:contract": "python3 scripts/ci/validate-customer-openapi.py docs/customer-domain-api-contract.yaml",
-    "test:delivery": "node --test scripts/tests/*.test.mjs scripts/db/*.test.mjs scripts/delivery/*.test.mjs scripts/ci/*.test.mjs scripts/dev/*.test.mjs",
+    "test:delivery": "node scripts/dev/require-test-files.mjs \"scripts/tests/*.test.mjs\" \"scripts/db/*.test.mjs\" \"scripts/delivery/*.test.mjs\" \"scripts/ci/*.test.mjs\" \"scripts/dev/*.test.mjs\" && node --test \"scripts/tests/*.test.mjs\" \"scripts/db/*.test.mjs\" \"scripts/delivery/*.test.mjs\" \"scripts/ci/*.test.mjs\" \"scripts/dev/*.test.mjs\"",
     "check:web": "pnpm run lint:web && pnpm run typecheck:web && pnpm run test:web && pnpm run build:web",
     "check:api": "pnpm run lint:api && pnpm run typecheck:api && pnpm run test:api && pnpm run test:e2e:api && pnpm run build:api",
     "check": "pnpm run check:contract && pnpm run check:web && pnpm run check:api && pnpm run test:delivery",
