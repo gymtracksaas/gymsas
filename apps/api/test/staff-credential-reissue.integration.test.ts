@@ -206,8 +206,8 @@ describe('Admin staff credential reissue through restricted PostgreSQL (GYM-83)'
     const tableWide = await database
       .withIdentityWrite(adminUser, (tx) =>
         tx.execute(sql`INSERT INTO private.credential_delivery_intents
-          VALUES (${randomUUID()}, ${staffUser}, 9, ${atlas}, 1, ${operationId},
-            NULL, 'pending', 0, 0, NULL, NULL, NULL, now(), now())`),
+          VALUES (${randomUUID()}, ${staffUser}, 9, ${atlas}, NULL,
+            'pending', 0, 0, NULL, NULL, NULL, NULL, now(), now(), ${operationId})`),
       )
       .catch((error: unknown) => error);
     expectDatabaseCode(tableWide, '42501');
