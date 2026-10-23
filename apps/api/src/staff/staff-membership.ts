@@ -15,6 +15,8 @@ export function toStaffMember(
     id: row.id,
     organizationId: row.organizationId,
     authUserId: row.authUserId,
+    displayName: row.displayName,
+    contactEmail: row.contactEmail,
     role: row.role,
     status: row.revokedAt === null ? 'active' : 'deactivated',
     revokedAt: row.revokedAt === null ? null : row.revokedAt.toISOString(),

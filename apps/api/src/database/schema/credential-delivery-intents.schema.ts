@@ -18,14 +18,21 @@ export const credentialDeliveryIntents = privateSchema.table(
     generation: integer('generation').notNull(),
     organizationId: uuid('organization_id').notNull(),
     operationId: uuid('operation_id'),
+    staffOperationId: uuid('staff_operation_id'),
     status: text('status').notNull(),
     attempt: integer('attempt').notNull().default(0),
     fence: integer('fence').notNull().default(0),
     leaseExpiresAt: timestamp('lease_expires_at', { withTimezone: true }),
     failureCode: text('failure_code'),
-    credentialsIssuedAt: timestamp('credentials_issued_at', { withTimezone: true }),
+    credentialsIssuedAt: timestamp('credentials_issued_at', {
+      withTimezone: true,
+    }),
     sentAt: timestamp('sent_at', { withTimezone: true }),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
   },
 );

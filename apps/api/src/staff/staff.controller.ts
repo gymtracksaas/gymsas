@@ -2,19 +2,31 @@ import {
   Controller,
   Get,
   Headers,
+  Body,
   HttpCode,
   HttpStatus,
   Param,
   Post,
   Req,
+  Optional,
+  ServiceUnavailableException,
+  UseGuards,
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
-import { CustomerDomainHttp, organizationHeader, uuid } from '../customer-domain/index.js';
+import {
+  CustomerDomainHttp,
+  organizationHeader,
+  uuid,
+} from '../customer-domain/index.js';
 import { StaffReadService } from './staff-read.service.js';
 import { StaffWriteService } from './staff-write.service.js';
 import { staffQuery } from './staff-scope.js';
+import { createStaffMember } from './staff-create.validation.js';
+import { invalidRequest } from '../customer-domain/errors/customer-domain.error.js';
+import { PlatformAdminGuard } from '../platform-admin/platform-admin.guard.js';
+import { StaffCredentialReissueService } from '../credentials/staff-credential-reissue.service.js';
 
 /**
  * Owner staff administration (GYM-85).
@@ -30,7 +42,44 @@ export class StaffController {
   constructor(
     private readonly reads: StaffReadService,
     private readonly writes: StaffWriteService,
+    @Optional()
+    private readonly credentialReissue?: StaffCredentialReissueService,
   ) {}
+
+  @Post('operations/:operationId/credential/reissue')
+  @UseGuards(PlatformAdminGuard)
+  @HttpCode(HttpStatus.OK)
+  reissueCredential(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('operationId') rawOperationId: unknown,
+  ) {
+    if (!this.credentialReissue) throw new ServiceUnavailableException();
+    return this.credentialReissue.reissue(user, uuid(rawOperationId));
+  }
+
+  @Post()
+  @HttpCode(HttpStatus.OK)
+  create(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') rawOrganizationId: unknown,
+    @Headers('idempotency-key') rawIdempotencyKey: unknown,
+    @Body() body: unknown,
+  ) {
+    const organizationId = organizationHeader(rawOrganizationId);
+    if (
+      typeof rawIdempotencyKey !== 'string' ||
+      rawIdempotencyKey.length < 16 ||
+      rawIdempotencyKey.length > 200
+    ) {
+      invalidRequest();
+    }
+    return this.writes.create(
+      user,
+      organizationId,
+      createStaffMember(body),
+      rawIdempotencyKey,
+    );
+  }
 
   @Get()
   list(
@@ -39,7 +88,11 @@ export class StaffController {
     @Req() request: Request,
   ) {
     const organizationId = organizationHeader(rawOrganizationId);
-    return this.reads.list(user, organizationId, staffQuery(request.originalUrl));
+    return this.reads.list(
+      user,
+      organizationId,
+      staffQuery(request.originalUrl),
+    );
   }
 
   @Get(':staffMembershipId')

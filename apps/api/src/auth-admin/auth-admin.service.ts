@@ -170,13 +170,22 @@ export class AuthAdminService {
     const record = body as Record<string, unknown>;
     const id = record['id'];
     if (typeof id !== 'string' || id.length === 0) return { kind: 'unknown' };
-    if (id !== input.principalId) {
-      // The provider ignored the reserved id, so the correlation this design
-      // relies on is not in place. Fail closed: the outcome is unknown and the
-      // principal must not be adopted.
+    const email = typeof record['email'] === 'string' ? record['email'] : '';
+    const metadata = record['app_metadata'];
+    const recordedOperationId =
+      metadata && typeof metadata === 'object' && !Array.isArray(metadata)
+        ? (metadata as Record<string, unknown>)[AUTH_ADMIN_OPERATION_METADATA_KEY]
+        : undefined;
+    if (
+      id !== input.principalId ||
+      email.toLowerCase() !== input.email.toLowerCase() ||
+      recordedOperationId !== input.operationId
+    ) {
+      // The provider did not return the full reserved id, address and operation
+      // correlation. Fail closed: the outcome is unknown and the principal
+      // must not be adopted.
       return { kind: 'unknown' };
     }
-    const email = typeof record['email'] === 'string' ? record['email'] : input.email;
     return { kind: 'created', principal: { id, email } };
   }
 
