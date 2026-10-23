@@ -43,8 +43,6 @@ export function AssignStaffForm({
   const [unknown, setUnknown] = useState(false);
   const [pending, startTransition] = useTransition();
 
-  const roleName = (id: string) =>
-    roles.find((role) => role.id === id)?.name ?? "Unknown role";
   const siteName = (id: string) =>
     sites.find((site) => site.id === id)?.name ?? id;
 

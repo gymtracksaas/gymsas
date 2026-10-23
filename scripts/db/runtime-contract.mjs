@@ -101,6 +101,11 @@ reviewedSelectColumns['20261020020000'] = reviewedSelectColumns['20261020010000'
 // GYM-84 changes write grants and adds an edit-intent ledger without widening
 // runtime SELECT visibility. Its cumulative catalog is produced by isolated CI.
 reviewedSelectColumns['20261023010000'] = reviewedSelectColumns['20261020020000'];
+// GYM-89 adds an assignment revision and narrow update grants; no runtime
+// SELECT visibility changes, so the reviewed read surface is unchanged.
+reviewedSelectColumns['20261023020000'] = reviewedSelectColumns['20261023010000'];
+reviewedSelectColumns['20261023020001'] = reviewedSelectColumns['20261023020000'];
+reviewedSelectColumns['20261023030000'] = reviewedSelectColumns['20261023020001'];
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.
