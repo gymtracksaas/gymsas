@@ -55,9 +55,10 @@ export async function createStaffAction(_state: CreateStaffState, data: FormData
     return { ...preserved, message: staffFailureMessage(result.failure) };
   }
   revalidatePath("/dashboard/staff");
-  return { message: result.data.status === "provisioned"
-    ? "Staff account created. The staff member must set a new password at first sign-in. No password is displayed here."
-    : "The request needs reconciliation. Keep this form open and retry with the same details." };
+  if (result.data.status === "reconciliation_required") {
+    return { ...preserved, outcomeUnknown: true, message: "The request needs reconciliation. Retry with the same details; the operation key prevents duplicate accounts." };
+  }
+  return { message: "Staff account created. The staff member must set a new password at first sign-in. No password is displayed here." };
 }
 
 export interface DeactivateStaffState {

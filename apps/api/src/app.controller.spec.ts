@@ -16,6 +16,7 @@ const ready: DatabaseReadiness = {
   businessTablesRlsActive: true,
   credentialGateSchemaReady: true,
   roleEditSchemaReady: true,
+  staffCreationSchemaReady: true,
 };
 
 describe('AppController', () => {
@@ -66,6 +67,7 @@ describe('AppController', () => {
     { businessTablesRlsActive: false },
     { credentialGateSchemaReady: false },
     { roleEditSchemaReady: false },
+    { staffCreationSchemaReady: false },
   ])('rejects an unsafe or incompatible database: %j', async (unsafe) => {
     checkReadiness.mockResolvedValue({
       ...ready,
@@ -92,6 +94,13 @@ describe('AppController', () => {
     await expect(appController.databaseHealth()).rejects.toThrow(
       'Database is not ready',
     );
+  });
+
+  it('does not accept a readiness result without the GYM-83 schema check', async () => {
+    const missingCheck = { ...ready };
+    Reflect.deleteProperty(missingCheck, 'staffCreationSchemaReady');
+    checkReadiness.mockResolvedValue(missingCheck);
+    await expect(appController.databaseHealth()).rejects.toThrow('Database is not ready');
   });
 
   it('hides missing-table details and keeps liveness available', async () => {

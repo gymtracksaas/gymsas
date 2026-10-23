@@ -34,7 +34,8 @@ export class AppController {
       checks.runtimeRoleBypassesRls !== false ||
       checks.organizationsRlsActive !== true ||
       checks.credentialGateSchemaReady !== true ||
-      checks.roleEditSchemaReady !== true
+      checks.roleEditSchemaReady !== true ||
+      checks.staffCreationSchemaReady !== true
     ) {
       throw new ServiceUnavailableException('Database is not ready');
     }

@@ -58,6 +58,7 @@ export type DatabaseReadiness = {
   businessTablesRlsActive: boolean;
   credentialGateSchemaReady: boolean;
   roleEditSchemaReady: boolean;
+  staffCreationSchemaReady: boolean;
 };
 
 @Injectable()
@@ -174,6 +175,18 @@ export class DatabaseService implements OnModuleDestroy {
     await this.client`SELECT id, organization_id, role_id, actor_auth_user_id,
       source_revision, proposed_permissions, impact_snapshot, expires_at,
       consumed_at, created_at FROM private.staff_role_edit_intents WHERE false`;
+    await this.client`SELECT id, organization_id, actor_auth_user_id, reserved_principal_id,
+      auth_user_id, idempotency_key_hash, request_fingerprint, display_name,
+      contact_email, custom_role_id, site_ids, status, attempt, fence,
+      lease_expires_at, failure_code, credential_generation, created_at, updated_at
+      FROM private.staff_provisioning_operations WHERE false`;
+    const [staffCreation] = await this.client`
+      SELECT c.relrowsecurity AND c.relforcerowsecurity AND row_security_active(c.oid)
+        AND NOT pg_has_role(current_user, c.relowner, 'MEMBER') AS allowed
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'private' AND c.relname = 'staff_provisioning_operations'
+        AND c.relkind IN ('r', 'p')
+    `;
     const [firstSite] = await this.client`
       SELECT has_function_privilege(current_user,
         'private.owner_first_site(integer,bigint,text,text)', 'EXECUTE')
@@ -199,6 +212,7 @@ export class DatabaseService implements OnModuleDestroy {
       businessTablesRlsActive: role.business_rls === true,
       credentialGateSchemaReady: role.credential_gate_rls === true,
       roleEditSchemaReady: role.role_edit_rls === true,
+      staffCreationSchemaReady: staffCreation?.allowed === true,
     };
   }
 
