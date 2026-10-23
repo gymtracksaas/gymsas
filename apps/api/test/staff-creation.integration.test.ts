@@ -201,6 +201,7 @@ beforeEach(() => {
 async function expectAuthoritativeSingleSuccess(
   email: string,
   operationId: string,
+  deliveryStatus = 'sent',
 ): Promise<void> {
   const [operation] = await admin`SELECT status, failure_code FROM private.staff_provisioning_operations
     WHERE id = ${operationId}`;
@@ -215,7 +216,7 @@ async function expectAuthoritativeSingleSuccess(
   ]);
   const intents = await admin`SELECT status FROM private.credential_delivery_intents
     WHERE staff_operation_id = ${operationId}`;
-  expect(intents).toEqual([{ status: 'sent' }]);
+  expect(intents).toEqual([{ status: deliveryStatus }]);
   const audits = await admin`SELECT event_type, COUNT(*)::int AS count
     FROM private.audit_events WHERE resource_id = ${memberships[0]?.id}
     GROUP BY event_type`;
@@ -625,6 +626,95 @@ describe('Owner staff creation through real restricted-role PostgreSQL (GYM-83)'
     expect(blocked).toMatchObject({ operationId: winner.operationId, status: 'provisioned' });
 
     await expectAuthoritativeSingleSuccess(email, winner.operationId);
+  });
+
+  it.each(
+    (['rejected', 'email_exists'] as const).flatMap((authOutcome) =>
+      (['pending', 'failed', 'sent'] as const).map((delivery) => ({ authOutcome, delivery })),
+    ),
+  )('returns authoritative $delivery delivery after late $authOutcome', async ({ authOutcome, delivery }) => {
+    const roleId = await createRole();
+    const email = uniqueEmail();
+    const payload = body(roleId, { email, siteIds: [id(20)] });
+    const secondDatabase = harness!.runtimeDatabases[1]!;
+    expect(secondDatabase).not.toBe(database);
+    const authEntered = deferred<void>();
+    const releaseAuth = deferred<void>();
+    const mailEntered = deferred<void>();
+    const releaseMail = deferred<void>();
+    // Only A's duplicate fallback gets an uncorrelated lookup. B still uses
+    // the reserved identity and operation provenance to create and finalize.
+    const lateAuth = {
+      ...authAdmin,
+      findPrincipalById: async (): Promise<AuthAdminLookupOutcome> => ({ kind: 'absent' }),
+    };
+    const creates = vi.spyOn(authAdmin, 'createPrincipal');
+    const credentials = vi.spyOn(authAdmin, 'setInitialCredential');
+    sent.mockImplementationOnce(async () => {
+      mailEntered.resolve();
+      await releaseMail.promise;
+      if (delivery === 'failed') throw new Error('Synthetic mail rejection');
+      return { kind: 'sent' };
+    });
+    const firstService = new StaffWriteService(database, lateAuth as never, new AdminAuditService(), mail as never);
+    const secondService = new StaffWriteService(secondDatabase, authAdmin as never, new AdminAuditService(), mail as never);
+    createScript.push(async () => {
+      authEntered.resolve();
+      await releaseAuth.promise;
+      return { kind: authOutcome };
+    });
+    createScript.push((input) => completeCreate(input));
+    const requestKey = key(`incomplete-${authOutcome}-${delivery}`);
+    const latePromise = firstService.create({ id: id(11) }, atlas, payload, requestKey);
+    // Attach immediately so a regression rejection is observed and cleanup
+    // can always release B's provider barrier before the assertion fails.
+    const lateResult = latePromise.then(
+      (value) => ({ value, error: null }),
+      (error: unknown) => ({ value: null, error }),
+    );
+    let winnerPromise: ReturnType<StaffWriteService['create']> | undefined;
+    try {
+      await authEntered.promise;
+      winnerPromise = secondService.create({ id: id(11) }, atlas, payload, requestKey);
+      await mailEntered.promise;
+      const [operation] = await admin`SELECT id, status, failure_code FROM private.staff_provisioning_operations
+        WHERE organization_id = ${atlas} AND contact_email = ${email}`;
+      expect(operation).toMatchObject({ status: 'finalized', failure_code: null });
+      expect(await admin`SELECT status FROM private.credential_delivery_intents
+        WHERE staff_operation_id = ${operation!.id}`).toEqual([{ status: 'pending' }]);
+      if (delivery !== 'pending') {
+        releaseMail.resolve();
+        await winnerPromise;
+      }
+      releaseAuth.resolve();
+      const late = await lateResult;
+      expect(late.error).toBeNull();
+      expect(late.value).toEqual({
+        operationId: operation!.id,
+        status: delivery === 'sent' ? 'provisioned' : 'reconciliation_required',
+      });
+      // A's response must not issue credentials or send another message,
+      // including while B's first message is still pending.
+      expect(creates).toHaveBeenCalledTimes(2);
+      expect(credentials).toHaveBeenCalledTimes(1);
+      expect(sent).toHaveBeenCalledTimes(1);
+      releaseMail.resolve();
+      const winner = await winnerPromise;
+      const expected = { operationId: operation!.id, status: delivery === 'failed' ? 'reconciliation_required' : 'provisioned' };
+      expect(winner).toEqual(expected);
+      expect(await firstService.create({ id: id(11) }, atlas, payload, requestKey)).toEqual(expected);
+      await expectAuthoritativeSingleSuccess(email, operation!.id, delivery === 'failed' ? 'failed' : 'sent');
+      expect([...principals.values()].filter((principal) => principal.email === email)).toHaveLength(1);
+      expect(creates).toHaveBeenCalledTimes(2);
+      expect(credentials).toHaveBeenCalledTimes(1);
+    } finally {
+      releaseAuth.resolve();
+      releaseMail.resolve();
+      await lateResult;
+      if (winnerPromise) await winnerPromise;
+      creates.mockRestore();
+      credentials.mockRestore();
+    }
   });
 
   it('writes the creation audit event once with no credential material', async () => {
