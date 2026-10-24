@@ -243,18 +243,18 @@ export class StaffCredentialReissueService {
             ),
           );
         const intentId = randomUUID();
-        await tx
-          .insert(credentialDeliveryIntents)
-          .values({
-            id: intentId,
-            authUserId: gate.authUserId,
-            generation,
-            organizationId: gate.organizationId,
-            staffOperationId: operationId,
-            status: 'pending',
-            attempt: 1,
-            fence: 1,
-          });
+        // The runtime may insert only this column list. Drizzle names every
+        // table column and emits DEFAULT for the rest, which PostgreSQL still
+        // checks against the column-level INSERT grant, so write it out.
+        const [inserted] = (await tx.execute(sql`
+          INSERT INTO private.credential_delivery_intents
+            (id, auth_user_id, generation, organization_id, staff_operation_id, status, attempt, fence)
+          VALUES (${intentId}, ${gate.authUserId}, ${generation}, ${gate.organizationId},
+            ${operationId}, 'pending', 1, 1)
+          RETURNING id
+        `)) as unknown as Array<{ id: string }>;
+        if (inserted?.id !== intentId)
+          throw new ConflictException('Credential intent was not created');
         await tx
           .update(staffProvisioningOperations)
           .set({ credentialGeneration: generation, updatedAt: now })
@@ -315,8 +315,11 @@ export class StaffCredentialReissueService {
       generation: claim.generation,
     });
     if (mail.kind === 'sent') {
-      await this.record(admin.id, claim, 'sent', null, true);
-      return { status: 'sent' };
+      const applied = await this.record(admin.id, claim, 'sent', null, true);
+      // A concurrent reissue may have superseded this generation after the
+      // mail was accepted. The mail cannot be recalled; report reconciliation
+      // rather than claiming the superseded generation is the current one.
+      return { status: applied ? 'sent' : 'reconciliation_required' };
     }
     await this.record(
       admin.id,
@@ -343,8 +346,8 @@ export class StaffCredentialReissueService {
     status: 'sent' | 'failed' | 'unknown',
     failureCode: string | null,
     credentialsIssued: boolean,
-  ): Promise<void> {
-    await this.database.withIdentityWrite(adminId, async (tx) => {
+  ): Promise<boolean> {
+    return this.database.withIdentityWrite(adminId, async (tx) => {
       const [gate] = await tx
         .select({
           mutationId: credentialGates.mutationId,
@@ -385,7 +388,7 @@ export class StaffCredentialReissueService {
             .where(eq(credentialGates.authUserId, claim.authUserId));
         }
       }
-      await tx
+      const [updated] = await tx
         .update(credentialDeliveryIntents)
         .set({
           status,
@@ -399,8 +402,11 @@ export class StaffCredentialReissueService {
           and(
             eq(credentialDeliveryIntents.id, claim.intentId),
             eq(credentialDeliveryIntents.generation, claim.generation),
+            eq(credentialDeliveryIntents.status, 'pending'),
           ),
-        );
+        )
+        .returning({ id: credentialDeliveryIntents.id });
+      return updated !== undefined;
     });
   }
 }
