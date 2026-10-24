@@ -5,7 +5,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import {
@@ -16,8 +16,6 @@ import { AuthAdminService } from '../auth-admin/auth-admin.service.js';
 import { AdminAuditService } from '../admin-provisioning/admin-audit.service.js';
 import { DatabaseService } from '../database/database.service.js';
 import { credentialGates } from '../database/schema/credential-gates.schema.js';
-import { organizations } from '../database/schema/organizations.schema.js';
-import { staffMemberships } from '../database/schema/staff-memberships.schema.js';
 import { isAcceptableNewPassword } from './temporary-password.js';
 
 /**
@@ -115,19 +113,12 @@ export class CredentialOnboardingService {
         };
       }
 
-      const [membership] = await tx
-        .select({ status: organizations.status })
-        .from(staffMemberships)
-        .innerJoin(organizations, eq(organizations.id, staffMemberships.organizationId))
-        .where(
-          and(
-            eq(staffMemberships.organizationId, gate.organizationId),
-            eq(staffMemberships.authUserId, user.id),
-            isNull(staffMemberships.revokedAt),
-          ),
-        )
-        .limit(1);
-      const organizationStatus = membership?.status ?? null;
+      // This projection stays available while the restrictive business policy
+      // hides memberships and organizations, including after password change.
+      const [row] = await tx.execute<{ status: OnboardingStatus['organizationStatus'] }>(sql`
+        SELECT private.credential_onboarding_organization_status() AS status
+      `);
+      const organizationStatus = row?.status ?? null;
 
       // The signed Auth claim binds this session to the provider-side
       // generation. It fails closed if a delayed/unknown Auth request races an

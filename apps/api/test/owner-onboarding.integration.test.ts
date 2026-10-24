@@ -1,3 +1,6 @@
+import { CredentialGateService } from '../src/auth/credential-gate.service.js';
+import { CredentialOnboardingService } from '../src/credentials/credential-onboarding.service.js';
+import { withCustomerRead } from '../src/customer-domain/scope/customer-scope.js';
 import { ConfigService } from '@nestjs/config';
 import { AdminProvisioningService } from '../src/admin-provisioning/admin-provisioning.service.js';
 import { AdminAuditService } from '../src/admin-provisioning/admin-audit.service.js';
@@ -93,6 +96,166 @@ describe('restricted-runtime Owner first-site command', () => {
       FROM app.organizations WHERE id=${org}`;
     return row;
   }
+  it.each(['change_required', 'completed'])(
+    'keeps new provisioning principals setup-only with %s credentials at the runtime boundary',
+    async (state) => {
+      const f = await seed(state);
+      // Give this identity existing business rows in another legitimate scope,
+      // so the all-table denial cannot pass merely because onboarding is empty.
+      const additionalMembership = randomUUID();
+      await harness.admin`INSERT INTO app.staff_memberships(id,organization_id,auth_user_id,role)
+        VALUES (${additionalMembership},${customerFixture.atlas},${f.actor},'manager')`;
+      await harness.admin`INSERT INTO app.site_assignments(organization_id,staff_membership_id,site_id)
+        VALUES (${customerFixture.atlas},${additionalMembership},${customerFixture.atlasOne})`;
+      const tables = [
+        'organizations',
+        'sites',
+        'site_assignments',
+        'staff_memberships',
+        'customers',
+        'membership_plans',
+        'memberships',
+        'membership_periods',
+        'payments',
+        'period_settlements',
+        'payment_reversals',
+        'staff_roles',
+        'staff_role_permissions',
+      ];
+      for (const table of tables) {
+        expect(
+          await harness.database.withIdentity(f.actor, (tx) =>
+            tx.execute(sql`SELECT 1 FROM app.${sql.raw(table)} LIMIT 1`),
+          ),
+        ).toHaveLength(0);
+      }
+      const user = {
+        id: f.actor,
+        credentialGeneration: 1,
+        issuedAt: Math.floor(Date.now() / 1000),
+      };
+      const gates = new CredentialGateService(harness.database);
+      expect(await gates.evaluate(user)).toMatchObject({
+        kind: 'deny',
+        code:
+          state === 'completed'
+            ? 'ORGANIZATION_SETUP_REQUIRED'
+            : 'PASSWORD_CHANGE_REQUIRED',
+      });
+      const onboarding = new CredentialOnboardingService(
+        harness.database,
+        gates,
+        {} as never,
+        {} as never,
+      );
+      expect(await onboarding.getStatus(user)).toMatchObject({
+        organizationStatus: 'provisioning',
+        nextStep:
+          state === 'completed' ? 'create_first_site' : 'change_password',
+      });
+      for (const organizationId of [f.org, customerFixture.atlas]) {
+        await expect(
+          withCustomerRead(
+            harness.database,
+            user,
+            {
+              organizationHeader: organizationId,
+              resource: 'membership-plans',
+            },
+            async () => 'unreachable',
+          ),
+        ).rejects.toMatchObject({ response: { code: 'FORBIDDEN' } });
+      }
+      expect(
+        await harness.database.withIdentityWrite(f.actor, (tx) =>
+          tx.execute(sql`
+        UPDATE app.organizations SET name = 'must stay denied' WHERE id = ${f.org} RETURNING id
+      `),
+        ),
+      ).toHaveLength(0);
+      if (state === 'completed') {
+        expect((await command(f.actor, 'Activated')).state).toBe('completed');
+        expect(await gates.evaluate(user)).toEqual({ kind: 'allow' });
+        expect(
+          await harness.database.withIdentity(f.actor, (tx) =>
+            tx.execute(sql`
+          SELECT id FROM app.customers WHERE organization_id = ${customerFixture.atlas}
+        `),
+          ),
+        ).toHaveLength(1);
+        expect(
+          await harness.database.withIdentity(f.actor, (tx) =>
+            tx.execute(sql`
+          SELECT id FROM app.organizations WHERE id = ${f.org}
+        `),
+          ),
+        ).toHaveLength(1);
+      }
+    },
+  );
+  it('keeps the self status projection narrow and preserves established historical reads', async () => {
+    const f = await seed();
+    const status = (actor: string) =>
+      harness.database.withIdentity(actor, async (tx) => {
+        const [row] = await tx.execute<{ status: string | null }>(sql`
+        SELECT private.credential_onboarding_organization_status() AS status
+      `);
+        return row.status;
+      });
+    expect(await status(f.actor)).toBe('provisioning');
+    expect(await status(customerFixture.atlasOwner)).toBeNull();
+    expect(await status(randomUUID())).toBeNull();
+    expect(
+      await harness.database.withAnonymousWrite(async (tx) => {
+        const [row] = await tx.execute<{ status: string | null }>(sql`
+        SELECT private.credential_onboarding_organization_status() AS status
+      `);
+        return row.status;
+      }),
+    ).toBeNull();
+    await harness.admin`UPDATE app.staff_memberships SET revoked_at = now() WHERE id = ${f.membership}`;
+    expect(await status(f.actor)).toBeNull();
+    const [privileges] = await harness.admin`SELECT
+      has_function_privilege('gymtrack_runtime', 'private.credential_onboarding_organization_status()', 'EXECUTE') AS runtime,
+      has_function_privilege('anon', 'private.credential_onboarding_organization_status()', 'EXECUTE') AS anon,
+      has_function_privilege('authenticated', 'private.credential_onboarding_organization_status()', 'EXECUTE') AS authenticated,
+      has_function_privilege('service_role', 'private.credential_onboarding_organization_status()', 'EXECUTE') AS service_role`;
+    expect(privileges).toEqual({
+      runtime: true,
+      anon: false,
+      authenticated: false,
+      service_role: false,
+    });
+    const gates = new CredentialGateService(harness.database);
+    // A legacy provisioning membership has no gate: do not broaden D6 to it.
+    expect(
+      await gates.evaluate({ id: customerFixture.provisioningOwner }),
+    ).toEqual({ kind: 'allow' });
+    const user = { id: customerFixture.suspendedOwner };
+    expect(await gates.evaluate(user)).toEqual({ kind: 'allow' });
+    expect(
+      await withCustomerRead(
+        harness.database,
+        user,
+        {
+          organizationHeader: customerFixture.suspendedOrg,
+          resource: 'members',
+        },
+        (tx) =>
+          tx.execute(
+            sql`SELECT id FROM app.customers WHERE organization_id = ${customerFixture.suspendedOrg}`,
+          ),
+      ),
+    ).toHaveLength(1);
+    await expect(
+      withCustomerRead(
+        harness.database,
+        user,
+        { organizationHeader: customerFixture.atlas, resource: 'members' },
+        async () => 'unreachable',
+      ),
+    ).rejects.toMatchObject({ response: { code: 'FORBIDDEN' } });
+  });
   it('serves the complete guarded HTTP journey through real module and runtime transactions', async () => {
     const f = await seed();
     identity = {
@@ -163,15 +326,7 @@ describe('restricted-runtime Owner first-site command', () => {
       },
     ]);
     const f = await seed();
-    expect((await me.getContext({ id: f.actor })).organizations).toEqual([
-      {
-        id: f.org,
-        name: 'Onboarding',
-        role: 'owner',
-        status: 'provisioning',
-        sites: [],
-      },
-    ]);
+    expect((await me.getContext({ id: f.actor })).organizations).toEqual([]);
     const created = await command(f.actor, 'Atlas');
     expect((await me.getContext({ id: f.actor })).organizations).toEqual([
       {

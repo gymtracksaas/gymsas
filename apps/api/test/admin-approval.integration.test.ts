@@ -596,7 +596,7 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
       kind: 'deny',
       code: 'SESSION_INVALIDATED',
     });
-    expect(currentJwt).toEqual({ kind: 'allow' });
+    expect(currentJwt).toEqual({ kind: 'deny', status: 403, code: 'ORGANIZATION_SETUP_REQUIRED' });
 
     await issuance.issueInitialCredential(
       customerFixture.platformOnly,

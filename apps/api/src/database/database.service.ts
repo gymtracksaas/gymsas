@@ -206,6 +206,8 @@ export class DatabaseService implements OnModuleDestroy {
         'private.owner_first_site(integer,bigint,text,text)', 'EXECUTE')
         AND has_function_privilege(current_user,
           'private.legacy_invitation_account_eligible(text,text)', 'EXECUTE')
+        AND has_function_privilege(current_user,
+          'private.credential_onboarding_organization_status()', 'EXECUTE')
         AND NOT has_any_column_privilege(current_user,
           'private.staff_invitations', 'INSERT')
         AND EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'app'

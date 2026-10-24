@@ -1,0 +1,165 @@
+import { type INestApplication } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { Test } from '@nestjs/testing';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import request from 'supertest';
+import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
+import type { CredentialGateRow } from '../src/auth/credential-gate.service.js';
+import { DatabaseModule } from '../src/database/database.module.js';
+import { DatabaseService } from '../src/database/database.service.js';
+import { CredentialsModule } from '../src/credentials/credentials.module.js';
+import { MembersModule } from '../src/members/members.module.js';
+import { MembershipPlansModule } from '../src/membership-plans/membership-plans.module.js';
+import { MembershipsModule } from '../src/memberships/memberships.module.js';
+import { PaymentsModule } from '../src/payments/payments.module.js';
+import { StaffModule } from '../src/staff/staff.module.js';
+import { StaffRolesModule } from '../src/staff-roles/staff-roles.module.js';
+import { MeModule } from '../src/me/me.module.js';
+import { OwnerOnboardingModule } from '../src/owner-onboarding/owner-onboarding.module.js';
+
+const actor = '00000000-0000-4000-8000-000000000096';
+const org = '00000000-0000-4000-8000-000000000097';
+const foreignOrg = '00000000-0000-4000-8000-000000000098';
+
+// Actual production modules, services, credential evaluator and JWT guard.
+// Only the verified identity and database transport are doubled. Real RLS and
+// the first-site transition are covered in isolated PostgreSQL acceptance.
+describe('new provisioning identity HTTP boundary', () => {
+  let app: INestApplication;
+  let gate: CredentialGateRow;
+  const dialect = new PgDialect();
+  const execute = vi.fn(async (query) => {
+    const text = dialect.sqlToQuery(query).sql;
+    if (text.includes('credential_gate_allows_business_access'))
+      return [{ allowed: false, organizationStatus: 'provisioning' }];
+    if (text.includes('credential_onboarding_organization_status'))
+      return [{ status: 'provisioning' }];
+    if (text.includes('owner_first_site'))
+      return [{ result: { state: 'ready', timezone: 'Africa/Casablanca' } }];
+    throw new Error('Unexpected business query');
+  });
+  beforeAll(async () => {
+    const tx = {
+      execute,
+      select: () => ({
+        from: () => ({ where: () => ({ limit: async () => [gate] }) }),
+      }),
+    };
+    const database = {
+      withIdentity: async (_id: string, work: (value: typeof tx) => unknown) =>
+        work(tx),
+      withIdentityWrite: async (
+        _id: string,
+        work: (value: typeof tx) => unknown,
+      ) => work(tx),
+    };
+    const module = await Test.createTestingModule({
+      imports: [
+        ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }),
+        DatabaseModule,
+        MembersModule,
+        MembershipPlansModule,
+        MembershipsModule,
+        PaymentsModule,
+        StaffModule,
+        StaffRolesModule,
+        MeModule,
+        CredentialsModule,
+        OwnerOnboardingModule,
+      ],
+    })
+      .overrideProvider(DatabaseService)
+      .useValue(database)
+      .overrideProvider(SupabaseJwtService)
+      .useValue({
+        verify: async () => ({
+          id: actor,
+          credentialGeneration: 1,
+          issuedAt: Math.floor(Date.now() / 1000),
+        }),
+      })
+      .compile();
+    app = module.createNestApplication();
+    await app.init();
+  });
+  beforeEach(() => {
+    execute.mockClear();
+    gate = {
+      authUserId: actor,
+      organizationId: org,
+      operationId: null,
+      generation: 1,
+      state: 'completed',
+      issuedAt: new Date(Date.now() - 3600000),
+      expiresAt: new Date(Date.now() + 3600000),
+      invalidBefore: new Date(Date.now() - 1800000),
+      completedAt: new Date(Date.now() - 1800000),
+      revokedAt: null,
+      mutationId: null,
+      mutationKind: null,
+      mutationStatus: null,
+      mutationGeneration: null,
+    };
+  });
+  afterAll(async () => app?.close());
+
+  it.each(['change_required', 'completed'] as const)(
+    'denies actual business modules with valid JWTs and %s credentials',
+    async (state) => {
+      gate = { ...gate, state };
+      const routes = [
+        '/members',
+        '/membership-plans',
+        '/memberships',
+        '/membership-periods',
+        '/payments',
+        '/staff',
+        '/staff-roles',
+        '/staff-roles/permissions',
+      ];
+      for (const tenant of [org, foreignOrg]) {
+        for (const path of routes) {
+          await request(app.getHttpServer())
+            .get(path)
+            .set('Authorization', 'Bearer synthetic')
+            .set('x-organization-id', tenant)
+            .expect(403);
+        }
+        for (const path of [
+          '/members',
+          '/membership-plans',
+          '/memberships',
+          '/membership-periods',
+          '/staff',
+          '/staff-roles',
+        ]) {
+          await request(app.getHttpServer())
+            .post(path)
+            .send({})
+            .set('Authorization', 'Bearer synthetic')
+            .set('x-organization-id', tenant)
+            .expect(403);
+        }
+      }
+      await request(app.getHttpServer())
+        .get('/v1/me/context')
+        .set('Authorization', 'Bearer synthetic')
+        .expect(403);
+    },
+  );
+  it('preserves minimal status and first-site setup after completion', async () => {
+    await request(app.getHttpServer())
+      .get('/v1/me/onboarding')
+      .set('Authorization', 'Bearer synthetic')
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body.organizationStatus).toBe('provisioning');
+        expect(body.nextStep).toBe('create_first_site');
+      });
+    await request(app.getHttpServer())
+      .get('/owner/onboarding/first-site')
+      .set('Authorization', 'Bearer synthetic')
+      .expect(200)
+      .expect({ state: 'ready', timezone: 'Africa/Casablanca' });
+  });
+});

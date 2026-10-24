@@ -44,9 +44,9 @@ export function extractBearerToken(authorization: unknown): string | null {
  *
  * Default is deny: once a gate row exists in any state other than `completed`
  * (or a completed row whose cutoff invalidates this token), every route is
- * refused unless it carries `@CredentialGateExempt()`. The allowlist has two
- * routes: the minimal onboarding status read and the trusted password-change
- * command. Logout is a web route that ends the session and is unaffected.
+ * refused unless it carries `@CredentialGateExempt()`. The allowlist covers the minimal onboarding status, trusted password-change
+ * command, and first-site setup, which rechecks credentials internally.
+ * Completed credentials still do not unlock provisioning business access. Logout is a web route that ends the session and is unaffected.
  *
  * A database failure while reading the gate is answered with 503, never with
  * "allowed".

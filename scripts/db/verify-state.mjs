@@ -542,6 +542,12 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND p.pronargs = 0 AND p.prorettype = 'boolean'::regtype
             AND p.prosecdef
             AND COALESCE(p.proconfig, ARRAY[]::text[]) @> ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261024000000')}
+            AND p.proname = 'credential_onboarding_organization_status'
+            AND pg_get_function_identity_arguments(p.oid) = ''
+            AND p.pronargs = 0 AND p.pronargdefaults = 0
+            AND p.prorettype = 'text'::regtype AND p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
           AND NOT (p.proname = 'credential_owner_eligibility'
             AND p.pronargs = 2
             AND pg_get_function_identity_arguments(p.oid) = 'p_auth_user_id uuid, p_organization_id uuid'

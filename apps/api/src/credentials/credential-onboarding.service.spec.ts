@@ -292,3 +292,29 @@ describe('CredentialOnboardingService provider mutation ownership', () => {
     expect(withIdentityWrite).not.toHaveBeenCalled();
   });
 });
+
+describe('minimal credential onboarding status', () => {
+  it.each(['change_required', 'completed'] as const)(
+    'keeps provisioning status available with %s credentials and no business query',
+    async (state) => {
+      const execute = vi.fn(async () => [{ status: 'provisioning' }]);
+      const database = {
+        withIdentity: async (_id: string, work: (tx: any) => unknown) =>
+          work({ execute }),
+      };
+      const service = new CredentialOnboardingService(
+        database as never,
+        { read: async () => gate({ state }) } as never,
+        {} as never,
+        {} as never,
+      );
+      expect(await service.getStatus(owner())).toMatchObject({
+        credentialState: state,
+        organizationStatus: 'provisioning',
+        nextStep:
+          state === 'completed' ? 'create_first_site' : 'change_password',
+      });
+      expect(execute).toHaveBeenCalledOnce();
+    },
+  );
+});

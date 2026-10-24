@@ -127,6 +127,9 @@ reviewedSelectColumns['20261023030000'] = {
 // GYM-83 repair adds a Platform-Admin membership read policy; no SELECT grant
 // or column visibility changes.
 reviewedSelectColumns['20261023040000'] = reviewedSelectColumns['20261023030000'];
+// GYM-96 changes the identity-bound gate and adds a minimal status function;
+// table/column grants remain unchanged.
+reviewedSelectColumns['20261024000000'] = reviewedSelectColumns['20261023040000'];
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.
