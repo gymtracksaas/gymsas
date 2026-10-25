@@ -6,8 +6,8 @@ import { startCustomerPostgres, type CustomerPostgresHarness } from './support/c
 const { grantPlatformAdmin } = await import(
   new URL('../../../scripts/admin/bootstrap.mjs', import.meta.url).href
 );
-const target = '00000000-0000-4000-8000-000000000014';
-const rollbackTarget = '00000000-0000-4000-8000-000000000015';
+const target = '00000014-0000-4000-8000-000000000001';
+const rollbackTarget = '00000014-0000-4000-8000-000000000002';
 const input = { target: 'dev', projectRef: 'synthetic-isolated',
   operatorRef: '00000000-0000-4000-8000-000000000016' };
 
