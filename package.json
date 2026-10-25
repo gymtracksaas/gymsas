@@ -35,7 +35,8 @@
     "test:e2e:smoke": "playwright test --project=chromium-desktop --project=chromium-mobile --project=api",
     "test:e2e:accounts": "node --experimental-strip-types tests/e2e/require-accounts.ts && playwright test --project=chromium-accounts",
     "typecheck:e2e": "pnpm --filter api exec tsc --noEmit --project ../../tests/e2e/tsconfig.json",
-    "lint:e2e": "node apps/api/node_modules/oxlint/bin/oxlint tests/e2e playwright.config.ts"
+    "lint:e2e": "node apps/api/node_modules/oxlint/bin/oxlint tests/e2e playwright.config.ts",
+    "admin:bootstrap": "node scripts/admin/bootstrap.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.64.1"

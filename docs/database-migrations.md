@@ -1,5 +1,8 @@
 # SQL migration workflow
 
+For the existing-account operator grant command, see [Platform Admin bootstrap](admin-bootstrap.md).
+It uses existing schema and has separate owner execution gates; it is not a migration.
+
 For application changes, follow this order: write and review versioned SQL plus application code → commit and push the candidate → open/update the MR and inspect required CI → preview and apply authorized migrations to shared Supabase DEV with the guarded command → test local API/web against DEV → fix, push and update MR evidence. Existing CI and independent-review requirements remain in force. Provider operations and hosted acceptance are owner responsibilities.
 
 The only schema history is the ordered SQL under [supabase/migrations](../supabase/migrations/). Inspect existing migrations, `manifest.json`, `scripts/db/catalogs` and [environment targets](environments.md) before authoring. Drizzle maps and queries runtime data; it does not create another migration history. The Admin Lite reconciliation `20261002114404` is part of canonical registered history; extend it with new forward SQL rather than recreating or modifying it.
