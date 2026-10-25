@@ -91,6 +91,17 @@ export function assertSafeTarget(): void {
   }
 }
 
+export function assertManagedOrigins(): void {
+  for (const target of [environment.web, environment.api]) {
+    const url = new URL(target);
+    if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.port) {
+      throw new Error(
+        "Managed QA origins require HTTP, IPv4 loopback and explicit non-default ports: E2E_WEB_BASE_URL / E2E_API_BASE_URL",
+      );
+    }
+  }
+}
+
 export function assertAccountSafety(): void {
   let provider: URL;
   try { provider = new URL(environment.supabase); }

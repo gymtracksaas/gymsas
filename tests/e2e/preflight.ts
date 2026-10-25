@@ -46,10 +46,7 @@ if (accounts.some((arg) => arg !== "--accounts") || accounts.length > 1) {
       failures.push("E2E_START_SERVERS");
       console.log("INVALID: E2E_START_SERVERS (owned managed startup requires 1)");
     }
-    if (![config.environment.web, config.environment.api].every((value) => new URL(value).hostname === "127.0.0.1")) {
-      failures.push("managed origins");
-      console.log("INVALID: E2E_WEB_BASE_URL / E2E_API_BASE_URL (managed startup requires IPv4 loopback)");
-    }
+    config.assertManagedOrigins();
     if (accounts.length) {
       const missing = config.missingAccountConfiguration();
       for (const name of missing) check(name, false);
