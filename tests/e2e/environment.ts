@@ -3,10 +3,15 @@ import { resolve } from "node:path";
 
 // Native env parsing does not execute shell code. Process variables take precedence.
 const localFile = resolve(".env.qa");
-if (existsSync(localFile)) process.loadEnvFile(localFile);
+if (existsSync(localFile)) {
+  try { process.loadEnvFile(localFile); }
+  catch { throw new Error("Invalid QA configuration: .env.qa"); }
+}
 
 function origin(name: string, fallback: string): string {
-  const url = new URL(process.env[name] || fallback);
+  let url: URL;
+  try { url = new URL(process.env[name] || fallback); }
+  catch { throw new Error(`Invalid QA origin: ${name}`); }
   if (
     !["http:", "https:"].includes(url.protocol) ||
     url.username ||
@@ -87,7 +92,9 @@ export function assertSafeTarget(): void {
 }
 
 export function assertAccountSafety(): void {
-  const provider = new URL(environment.supabase);
+  let provider: URL;
+  try { provider = new URL(environment.supabase); }
+  catch { throw new Error("Invalid QA origin: E2E_SUPABASE_URL"); }
   if (
     provider.protocol !== "https:" ||
     provider.username ||
