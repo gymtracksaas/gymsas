@@ -124,3 +124,13 @@ test('managed preflight accepts default and custom configured startup origins', 
     assert.ok(!result.output.includes('INVALID:'));
   }
 });
+
+test('managed preflight rejects web and API sharing a port', () => {
+  const result = run({
+    ...managed,
+    E2E_WEB_BASE_URL: 'http://127.0.0.1:3101',
+    E2E_API_BASE_URL: 'http://127.0.0.1:3101',
+  }, [], undefined, true);
+  assert.equal(result.status, 1, result.output);
+  assert.ok(result.output.includes('Managed QA origins require distinct web and API ports'));
+});

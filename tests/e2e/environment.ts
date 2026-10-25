@@ -100,6 +100,9 @@ export function assertManagedOrigins(): void {
       );
     }
   }
+  if (new URL(environment.web).port === new URL(environment.api).port) {
+    throw new Error("Managed QA origins require distinct web and API ports");
+  }
 }
 
 export function assertAccountSafety(): void {
