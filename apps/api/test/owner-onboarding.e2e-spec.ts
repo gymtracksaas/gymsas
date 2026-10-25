@@ -7,7 +7,7 @@ import { DatabaseService } from '../src/database/database.service.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import {
   CredentialGateService,
-  type CredentialGateDecision,
+  type CredentialGateRow,
 } from '../src/auth/credential-gate.service.js';
 
 // Real feature module, controller, service, validation and guard. Only the
@@ -15,13 +15,20 @@ import {
 describe('Owner first-site module HTTP', () => {
   let app: INestApplication;
   let result: object;
-  let decision: CredentialGateDecision;
+  let gate: CredentialGateRow | null;
+  const evaluate = vi.fn();
   beforeEach(async () => {
     result = {
       state: 'completed',
       siteId: '00000000-0000-4000-8000-000000000080',
     };
-    decision = { kind: 'allow' };
+    gate = null;
+    evaluate.mockReset();
+    evaluate.mockResolvedValue({
+      kind: 'deny',
+      status: 403,
+      code: 'ORGANIZATION_SETUP_REQUIRED',
+    });
     const module = await Test.createTestingModule({
       imports: [DatabaseModule, OwnerOnboardingModule],
     })
@@ -39,7 +46,7 @@ describe('Owner first-site module HTTP', () => {
         }),
       })
       .overrideProvider(CredentialGateService)
-      .useValue({ evaluate: async () => decision, read: async () => null })
+      .useValue({ evaluate, read: async () => gate })
       .compile();
     app = module.createNestApplication();
     await app.init();
@@ -57,6 +64,7 @@ describe('Owner first-site module HTTP', () => {
       siteId: '00000000-0000-4000-8000-000000000080',
     });
     expect(response.headers['cache-control']).toBe('private, no-store');
+    expect(evaluate).not.toHaveBeenCalled();
   });
   it.each([
     { name: '' },
@@ -103,7 +111,29 @@ describe('Owner first-site module HTTP', () => {
     'SESSION_INVALIDATED',
   ] as const)('retains the %s gate', async (code) => {
     const status = code === 'SESSION_INVALIDATED' ? 401 : 403;
-    decision = { kind: 'deny', code, status };
+    gate = {
+      authUserId: '00000000-0000-4000-8000-000000000001',
+      organizationId: '00000000-0000-4000-8000-000000000002',
+      generation: 1,
+      operationId: null,
+      issuedAt: new Date(0),
+      expiresAt: new Date(
+        code === 'PASSWORD_CHANGE_EXPIRED' ? 0 : Date.now() + 60000,
+      ),
+      invalidBefore: new Date(100000),
+      completedAt: null,
+      revokedAt: null,
+      mutationId: null,
+      mutationKind: null,
+      mutationStatus: null,
+      mutationGeneration: null,
+      state:
+        code === 'SESSION_INVALIDATED'
+          ? 'completed'
+          : code === 'CREDENTIAL_REVOKED'
+            ? 'revoked'
+            : 'change_required',
+    };
     const response = await request(app.getHttpServer())
       .post(path)
       .set('Authorization', 'Bearer test')

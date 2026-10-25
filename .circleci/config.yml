@@ -255,7 +255,10 @@ jobs:
           name: Confirm the generation is deterministic
           command: |
             set -eu
-            candidate=scripts/db/catalogs/20261020020000.json
+            candidate=scripts/db/catalogs/20261024000000.json
+            if [ ! -f "$candidate" ]; then
+              candidate=scripts/db/catalogs/20261020020000.json
+            fi
             if [ ! -f "$candidate" ]; then
               candidate=scripts/db/catalogs/20261020010000.json
             fi

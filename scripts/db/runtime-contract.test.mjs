@@ -134,6 +134,8 @@ selectedColumns['20261023030000'] = {
   ],
 };
 selectedColumns['20261023040000'] = selectedColumns['20261023030000'];
+// GYM-96 changes functions only; its reviewed SELECT columns stay identical.
+selectedColumns['20261024000000'] = selectedColumns['20261023040000'];
 
 // The reviewed column-scoped SELECT grants of the financial boundary, written
 // out here INDEPENDENTLY of the implementation's pin map.

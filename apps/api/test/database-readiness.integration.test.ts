@@ -98,6 +98,8 @@ describe.sequential('onboarding cutover schema and API readiness compatibility',
       '20261023020000_credential_staff_eligibility.sql',
       '20261023020001_staff_creation.sql',
       '20261023030000_staff_assignment_editing.sql',
+      '20261023040000_staff_reissue_admin_read.sql',
+      '20261024000000_provisioning_business_access.sql',
     ]) {
       const migration = readFileSync(
         new URL(`../../../supabase/migrations/${name}`, import.meta.url),
@@ -106,7 +108,7 @@ describe.sequential('onboarding cutover schema and API readiness compatibility',
       await database().admin.unsafe(migration);
       await database()
         .admin`INSERT INTO supabase_migrations.schema_migrations VALUES (${name.slice(0, 14)})`;
-      if (!name.startsWith('20261023030000')) {
+      if (!name.startsWith('20261024000000')) {
         await request(server())
           .get('/health/database')
           .expect(503)

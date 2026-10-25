@@ -90,6 +90,18 @@ checks the completed credential generation/session and approved provisioning
 provenance, and atomically writes the site, private retry receipt, activation and
 two audit events. It grants no general provisioning business access.
 
+GYM-96 adds boundary `20261024000000`: the existing identity-bound credential
+business policy continues to deny a completed principal while its gate-bound
+organization is provisioning. The guard requires both that predicate and the
+new no-argument self lifecycle projection; missing the projection fails protected
+requests closed and keeps readiness unavailable on older schemas. The projection
+returns only the current gate-bound live membership's organization status, so
+`/start` can choose first-site setup without reading business context. First-site
+routes retain their internal credential/provenance checks and narrow command.
+This does not change historical scoped suspended reads or no-gate legacy access.
+Generate and verify its cumulative catalog through isolated CI before merge;
+no shared environment application or journey acceptance is implied.
+
 Generate its cumulative catalog only through CircleCI's `candidate-catalog`
 job (`regenerate-candidate-catalogs.mjs`), retrieve the genuine
 `candidate-catalog/20261020010000.json` artifact, and commit it before candidate

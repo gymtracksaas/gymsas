@@ -3,7 +3,7 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 
 import {
   DatabaseService,
@@ -54,6 +54,7 @@ export const PASSWORD_CHANGE_REQUIRED_CODE = 'PASSWORD_CHANGE_REQUIRED';
 export const PASSWORD_CHANGE_EXPIRED_CODE = 'PASSWORD_CHANGE_EXPIRED';
 export const CREDENTIAL_REVOKED_CODE = 'CREDENTIAL_REVOKED';
 export const SESSION_INVALIDATED_CODE = 'SESSION_INVALIDATED';
+export const ORGANIZATION_SETUP_REQUIRED_CODE = 'ORGANIZATION_SETUP_REQUIRED';
 
 export type CredentialGateDenial = {
   readonly kind: 'deny';
@@ -63,10 +64,12 @@ export type CredentialGateDenial = {
     | typeof PASSWORD_CHANGE_REQUIRED_CODE
     | typeof PASSWORD_CHANGE_EXPIRED_CODE
     | typeof CREDENTIAL_REVOKED_CODE
-    | typeof SESSION_INVALIDATED_CODE;
+    | typeof SESSION_INVALIDATED_CODE
+    | typeof ORGANIZATION_SETUP_REQUIRED_CODE;
 };
 
-export type CredentialGateDecision = { readonly kind: 'allow' } | CredentialGateDenial;
+export type CredentialGateDecision =
+  { readonly kind: 'allow' } | CredentialGateDenial;
 
 /**
  * Pure decision over one gate row, one token issue time and one clock reading.
@@ -119,16 +122,21 @@ export function decideGateAccess(
 export function credentialGateException(denial: CredentialGateDenial): Error {
   const body = { statusCode: denial.status, code: denial.code };
   if (denial.status === 401) {
-    return new UnauthorizedException({ ...body, message: 'Session is no longer valid' });
+    return new UnauthorizedException({
+      ...body,
+      message: 'Session is no longer valid',
+    });
   }
   return new ForbiddenException({
     ...body,
     message:
-      denial.code === CREDENTIAL_REVOKED_CODE
-        ? 'Credential access is revoked'
-        : denial.code === PASSWORD_CHANGE_EXPIRED_CODE
-          ? 'The initial credential has expired'
-          : 'A password change is required',
+      denial.code === ORGANIZATION_SETUP_REQUIRED_CODE
+        ? 'Organization setup must be completed'
+        : denial.code === CREDENTIAL_REVOKED_CODE
+          ? 'Credential access is revoked'
+          : denial.code === PASSWORD_CHANGE_EXPIRED_CODE
+            ? 'The initial credential has expired'
+            : 'A password change is required',
   });
 }
 
@@ -181,9 +189,31 @@ export class CredentialGateService {
    * an "allow".
    */
   async evaluate(user: AuthenticatedUser): Promise<CredentialGateDecision> {
-    const gate = await this.database.withIdentity(user.id, (tx) =>
-      this.read(tx, user.id),
-    );
-    return decideGateAccess(gate, user.issuedAt, user.credentialGeneration, new Date());
+    return this.database.withIdentity(user.id, async (tx) => {
+      const gate = await this.read(tx, user.id);
+      const decision = decideGateAccess(
+        gate,
+        user.issuedAt,
+        user.credentialGeneration,
+        new Date(),
+      );
+      if (decision.kind === 'deny') return decision;
+      // Completion unlocks credentials, not a provisioning organization's
+      // business routes. Use the restrictive RLS predicate and require the new
+      // status projection too: a pre-GYM-96 schema must fail closed.
+      const [row] = await tx.execute<{
+        allowed: boolean;
+        organizationStatus: string | null;
+      }>(sql`
+        SELECT private.credential_gate_allows_business_access() AS allowed,
+          private.credential_onboarding_organization_status() AS "organizationStatus"
+      `);
+      return row?.allowed === true &&
+        (row.organizationStatus === null ||
+          row.organizationStatus === 'active' ||
+          row.organizationStatus === 'suspended')
+        ? decision
+        : { kind: 'deny', status: 403, code: ORGANIZATION_SETUP_REQUIRED_CODE };
+    });
   }
 }
