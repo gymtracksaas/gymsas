@@ -108,7 +108,7 @@ const managed = {
 };
 
 for (const name of ['E2E_WEB_BASE_URL', 'E2E_API_BASE_URL']) {
-  for (const value of ['https://127.0.0.1:3100', 'http://127.0.0.1', 'http://127.0.0.1:80', 'http://localhost:3100']) {
+  for (const value of ['https://127.0.0.1:3100', 'http://127.0.0.1', 'http://127.0.0.1:80', 'http://localhost:3100', 'http://127.0.0.1:0', 'http://127.0.0.1:00000']) {
     test(`managed preflight rejects ${name}=${value}`, () => {
       const result = run({ ...managed, [name]: value }, [], undefined, true);
       assert.equal(result.status, 1);
@@ -118,7 +118,7 @@ for (const name of ['E2E_WEB_BASE_URL', 'E2E_API_BASE_URL']) {
 }
 
 test('managed preflight accepts default and custom configured startup origins', () => {
-  for (const origins of [{}, { E2E_WEB_BASE_URL: 'http://127.0.0.1:4200', E2E_API_BASE_URL: 'http://127.0.0.1:4201' }]) {
+  for (const origins of [{}, { E2E_WEB_BASE_URL: 'http://127.0.0.1:4200', E2E_API_BASE_URL: 'http://127.0.0.1:4201' }, { E2E_WEB_BASE_URL: 'http://127.0.0.1:00001', E2E_API_BASE_URL: 'http://127.0.0.1:65535' }, { E2E_WEB_BASE_URL: 'http://127.0.0.1:65535', E2E_API_BASE_URL: 'http://127.0.0.1:00001' }]) {
     const result = run({ ...managed, ...origins }, [], undefined, true);
     assert.equal(result.status, 0, result.output);
     assert.ok(!result.output.includes('INVALID:'));
@@ -128,9 +128,17 @@ test('managed preflight accepts default and custom configured startup origins', 
 test('managed preflight rejects web and API sharing a port', () => {
   const result = run({
     ...managed,
-    E2E_WEB_BASE_URL: 'http://127.0.0.1:3101',
+    E2E_WEB_BASE_URL: 'http://127.0.0.1:03101',
     E2E_API_BASE_URL: 'http://127.0.0.1:3101',
   }, [], undefined, true);
   assert.equal(result.status, 1, result.output);
   assert.ok(result.output.includes('Managed QA origins require distinct web and API ports'));
 });
+
+for (const name of ['E2E_WEB_BASE_URL', 'E2E_API_BASE_URL']) {
+  test(`managed preflight rejects out-of-range ${name}`, () => {
+    const result = run({ ...managed, [name]: 'http://127.0.0.1:65536' }, [], undefined, true);
+    assert.equal(result.status, 1, result.output);
+    assert.ok(result.output.includes(`Invalid QA origin: ${name}`));
+  });
+}

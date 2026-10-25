@@ -94,7 +94,11 @@ export function assertSafeTarget(): void {
 export function assertManagedOrigins(): void {
   for (const target of [environment.web, environment.api]) {
     const url = new URL(target);
-    if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.port) {
+    const port = Number(url.port);
+    if (
+      url.protocol !== "http:" || url.hostname !== "127.0.0.1" ||
+      !Number.isInteger(port) || port < 1 || port > 65535
+    ) {
       throw new Error(
         "Managed QA origins require HTTP, IPv4 loopback and explicit non-default ports: E2E_WEB_BASE_URL / E2E_API_BASE_URL",
       );
