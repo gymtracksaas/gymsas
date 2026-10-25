@@ -31,7 +31,7 @@ against that resource's own permission, never against the route's.
 | Prefilled creation — `POST /memberships` from `/dashboard/memberships/new?memberId=…` | `app.customers` (the prefilled member), `app.membership_plans`, `app.memberships` | The same four keys as standard creation. The prefilled path is a separate surface and re-checks the capability at the member's own site | Same as standard creation | Same as standard creation; the member is fixed and the site follows that member |
 | Plan-changing update — `PATCH /memberships/:id` naming a different `planId` | `app.membership_plans` (the referenced plan), `app.membership_periods` (the coverage a correction would touch) | For a **custom role**: `memberships.update` **plus** the `memberships.read` echo co-grant **plus** the conditional cross-resource co-grant `plans.read`, asserted only when the request names a plan. For a **legacy Owner/Manager** the catalogue keys are ignored — the legacy branch of `assertCustomerPermission` reads no catalogue key, so `plans.read` binds no legacy caller — and the plan is looked up in the caller's own scope under the legacy rules | 403 FORBIDDEN for a custom role without `plans.read`; 403 FORBIDDEN for a custom role even with `plans.read` (the coverage guard below); 409 BUSINESS_CONFLICT for a legacy role whose agreement carries coverage; 404 for a plan outside the scope | The plan field is read-only for a custom role, so the web never sends a plan-named request. A legacy role keeps the plan choice |
 | Date or status update — `PATCH /memberships/:id` with dates and/or the recorded status | `app.memberships` (the row), `app.membership_periods` (the coverage, for a date change) | `memberships.update` **plus** `memberships.read`. No plan is named, so `plans.read` is not required | 403 FORBIDDEN for a custom role that changes a date (the coverage guard below); 200 for a status-only change; 409 BUSINESS_CONFLICT for a legacy role whose agreement carries coverage | The recorded status is always editable; the date fields are read-only for a custom role |
-| Financial correction guard — the agreement protection behind the two rows above | `app.membership_periods`, read by the API under the caller's own scope and enforced by the trigger `private.sync_membership_payment_snapshot` | `app.membership_periods` has **no** custom-role SELECT branch (GYM-93 owns it), so a custom role reads zero period rows. An empty period read is therefore NOT evidence that no coverage exists | A custom role: every plan or date correction is refused with 403 FORBIDDEN, uniformly, before any write, and the refusal never reveals whether coverage exists. A legacy role that can read the coverage: 409 BUSINESS_CONFLICT. The database trigger still rejects a protected change with SQLSTATE 23514 for every caller | The edit form offers the recorded status only for a custom role, and says why |
+| Financial correction guard — the agreement protection behind the two rows above | `app.membership_periods`, read by the API under the caller's own scope and enforced by the trigger `private.sync_membership_payment_snapshot` | GYM-93 adds custom-role period visibility under `periods.read` and live site assignment, but `canObserveMembershipCoverage` still excludes custom roles. Membership grants alone do not authorize coverage reads; the correction guard is not conditional on financial grants | A custom role: every plan or date correction is refused with 403 FORBIDDEN, uniformly, before any write, and the refusal never reveals whether coverage exists. A legacy role that can read the coverage: 409 BUSINESS_CONFLICT. The database trigger still rejects a protected change with SQLSTATE 23514 for every caller | The edit form offers the recorded status only for a custom role, and says why |
 
 ### Reading the matrix
 
@@ -57,18 +57,16 @@ recorded status** of an existing membership.
 
 - A plan correction and a date correction are refused, uniformly, with 403
   FORBIDDEN, and nothing is persisted.
-- The reason is a missing dependency, not a product rule: `app.membership_periods`
-  is readable today only by legacy Owner and Manager staff, so a custom role
-  cannot observe a membership's billing coverage. An empty period read is not
-  evidence that no coverage exists, and a correction against unknown coverage
-  cannot be resolved safely.
-- The refusal is uniform: it is identical whether the membership carries
-  coverage or not, so it never leaks the existence of a period, a receipt or a
-  settlement to a role that may not read them.
-- This is a narrowing pending GYM-93, which owns the custom-role branch on
-  `app.membership_periods`. When that branch exists, the coverage becomes
-  observable for a custom role and the guard can be resolved from evidence
-  instead of refused. It is not a permanent rule.
+- GYM-93 now supplies the custom-role period SELECT branch, and its financial
+  API requires stored and activated `periods.read` plus live site assignment.
+  Membership grants alone do not imply that access.
+- The Membership write path still hard-codes
+  `canObserveMembershipCoverage(scope)` to `scope.role !== 'custom'`. Thus even
+  a custom caller with financial grants is refused a plan/date correction.
+  GYM-93 did not lift this guard; see its
+  [reverse-dependency record](gym-93-financial-permissions.md#database-evidence).
+- The refusal is identical whether coverage exists or not. Revising it needs
+  a separately reviewed Membership change, including denial/error mapping.
 - The database trigger `private.sync_membership_payment_snapshot` remains the
   last line of defence for every caller, including a custom one: it rejects a
   protected agreement change with SQLSTATE 23514 regardless of the caller's
@@ -78,9 +76,16 @@ Letting the trigger adjudicate instead of refusing up front would require a
 deliberate decision outside GYM-92: the trigger is `SECURITY DEFINER`, so its
 coverage check is not RLS-filtered, and the shared SQLSTATE classifier maps
 23514 to an internal error, so a trigger rejection would surface as HTTP 500
-rather than a refusal the caller can act on. GYM-93 owns that decision.
+rather than a refusal the caller can act on. The merged GYM-93 work leaves
+this Membership decision unresolved.
 
-## Known gaps in this slice
+## Historical GYM-92 implementation gaps
+
+The following records the original candidate handoff, not current migration
+readiness. The generated `20261019200000` catalog is now committed in
+`scripts/db/catalogs/20261019200000.json`; do not regenerate frozen history.
+Current CI/review and shared-DEV evidence belong in the MR and
+[migration runbook](../database-migrations.md).
 
 - The true cumulative catalog for `20261019200000` is not captured yet: it can
   only be produced against a real PostgreSQL 17, so the registered catalog

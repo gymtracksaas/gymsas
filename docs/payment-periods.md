@@ -1,18 +1,20 @@
-# Payment-period API preparation
+# Payment-period API scope
 
 [GYM-56](https://linear.app/egawilldoit/issue/GYM-56/payments-v1-add-membership-periods-cash-receipts-settlements-and)
-is in progress. This candidate delivers agreement-currency snapshots, canonical
+is complete for its narrowed, merged scope: agreement-currency snapshots, canonical
 calendar calculations and period generation/read APIs. Cash recording and
-reversal commands still need implementation after the remaining product answers;
-the complete payment workflow is not delivered by this candidate.
+reversal journeys remain separate work in [GYM-63](https://linear.app/egawilldoit/issue/GYM-63)
+and [GYM-64](https://linear.app/egawilldoit/issue/GYM-64); the complete cash-payment
+workflow is not implemented by this slice.
 
 ## Current operations
 
 The implemented operations and response shapes are specified in
 [the OpenAPI contract](payment-periods-api.yaml).
 
-All routes require the verified Supabase bearer and `X-Organization-Id`. Only
-live Owners or Managers may read their allowed organization/sites. Suspended
+All routes require the verified Supabase bearer and `X-Organization-Id`. Live
+Owners, Managers and custom staff with the activated grants below may read their
+allowed organization/sites. Suspended
 organizations retain permitted reads; writes are denied. Responses are private,
 no-store. Reuse the existing 400/401/403/404/409/503 error contract.
 
@@ -108,24 +110,19 @@ creating coverage. Once a period exists, plan/date changes to that agreement are
 rejected; recorded status changes remain available. Renewal creates its own new
 agreement under GYM-68.
 
-An organization-defined custom role cannot observe a membership's coverage:
-`app.membership_periods` is readable only by legacy Owner and Manager staff, so
-an empty period read is not evidence that no coverage exists. Such a role is
-therefore refused any plan or date correction of an existing membership instead
-of being told whether coverage exists, and it may still change the recorded
-status. The refusal is uniform: it is identical whether the membership carries
-coverage or not, so it never reveals the existence of a period, a receipt or a
-settlement to a role that may not read them. The database trigger that rejects
-a protected agreement change stays the last line of defence for every caller.
+A custom role can read assigned-site coverage through the GYM-93 financial
+operations when `periods.read` is stored and activated. Membership grants alone
+do not authorize that read.
 
-Concretely, a custom role that holds `memberships.update` (together with the
-`memberships.read` echo co-grant the API requires) may change only the
-recorded status of an existing membership; a plan or date correction is
-refused with 403 FORBIDDEN and nothing is persisted. This is a narrowing
-pending GYM-93, which owns the custom-role branch on `app.membership_periods`
-and therefore the point at which the coverage becomes observable for such a
-caller; it is not a permanent rule. The full dependency matrix and the shipped
-capability are recorded in
+The Membership write path still uniformly refuses custom-role plan or date
+corrections with 403 FORBIDDEN, whether coverage exists or not, even if the role
+also has financial grants. `canObserveMembershipCoverage` in
+`apps/api/src/memberships/memberships-write.service.ts` still excludes custom
+roles; GYM-93 did not change that guard. With activated `memberships.update` and
+`memberships.read`, a custom role may change the recorded status. Lifting the
+correction restriction requires a separate reviewed change; merging the
+financial read policies did not lift it. The database trigger remains the last
+line of defence for protected agreement changes. See
 [GYM-92 Membership permissions](architecture/gym-92-membership-permissions.md).
 
 ## Test the implemented slice
@@ -147,8 +144,9 @@ overlap, partial legacy coverage, currency, Owner/Manager/site/tenant denials,
 suspension and both migration catalogues. They do not prove hosted DEV behavior
 or cash-receipt atomicity, which is still to be implemented.
 
-Manual API testing against shared DEV must wait for coordinated migration
-application and the actual candidate API deployment. Use an owned synthetic
+Manual API testing against shared DEV requires the applicable schema and a
+compatible local API, following the [migration runbook](database-migrations.md).
+Local acceptance does not establish deployed or hosted acceptance. Use an owned synthetic
 agreement, POST a period, GET it again, repeat the same keyed command, then try a
 different key for the same interval and verify 409. Confirm the original
 agreement dates and recorded status have not changed. Follow the migration
@@ -161,4 +159,5 @@ Then implement cash payment + settlement + idempotency + audit atomically, and
 Owner-only reversal preserving the receipt. Test double submission, distinct-key
 concurrency, injected failures, exact amounts, seven-day reasoned backdating,
 live revocation and immutable paid coverage. Add their executable HTTP contract
-and rerun isolated PostgreSQL and hosted acceptance before completing GYM-56.
+and run isolated PostgreSQL and the applicable owner-led hosted acceptance for
+GYM-63/GYM-64. GYM-56 completion certifies its narrowed scope only.
