@@ -1,5 +1,25 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { accessSync, constants, existsSync, readFileSync } from "node:fs";
+import { delimiter, isAbsolute, join } from "node:path";
+
+// Absolute-only resolution: a relative PATH entry would probe a working-directory
+// executable instead of the installed toolchain.
+function findExecutable(name: string): string | undefined {
+  const names = process.platform === "win32" ? [`${name}.cmd`, `${name}.exe`, name] : [name];
+  for (const directory of (process.env.PATH ?? "").split(delimiter)) {
+    if (!isAbsolute(directory)) continue;
+    for (const candidate of names) {
+      const path = join(directory, candidate);
+      try {
+        accessSync(path, constants.X_OK);
+        return path;
+      } catch {
+        // Try the next candidate.
+      }
+    }
+  }
+  return undefined;
+}
 
 // Preparation only: no server, browser, provider request or fixture mutation.
 const accounts = process.argv.slice(2);
@@ -14,8 +34,9 @@ if (accounts.some((arg) => arg !== "--accounts") || accounts.length > 1) {
   };
   const manifest = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
   check("Node (package.json engines)", process.version.startsWith(`v${manifest.engines.node.replace(".x", ".")}`));
-  const pnpm = spawnSync("pnpm", ["--version"], { encoding: "utf8", timeout: 10000 });
-  check("pnpm (package.json packageManager)", pnpm.status === 0 && pnpm.stdout.trim() === manifest.packageManager.split("@")[1]);
+  const pnpmPath = findExecutable("pnpm");
+  const pnpm = pnpmPath ? spawnSync(pnpmPath, ["--version"], { encoding: "utf8", timeout: 10000 }) : null;
+  check("pnpm (package.json packageManager)", pnpm?.status === 0 && pnpm.stdout?.trim() === manifest.packageManager.split("@")[1]);
   for (const file of [
     "node_modules/@playwright/test/package.json",
     "apps/api/node_modules/oxlint/bin/oxlint",

@@ -23,7 +23,9 @@ Run from the repository root with Node **24.18.x** and pnpm **11.15.0**
    (dedicated fixture configuration). Both are read-only, service-free checks:
    no browser launch, network probe, database, install or fixture creation.
    They report pinned toolchain, installed runner/browser executable, build-file
-   presence and configuration by safe names. Exit 1 means missing/invalid
+   presence and configuration by safe names. The pnpm probe resolves absolute
+   `PATH` entries only, so a relative entry cannot substitute a
+   working-directory executable. Exit 1 means missing/invalid
    prerequisites; exit 2 means invalid arguments. Exit 0 means preparation only.
 6. Run `pnpm typecheck:e2e` and `pnpm lint:e2e`. Stop here for GYM-95.
 

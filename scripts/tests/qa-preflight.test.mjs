@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 
 const script = resolve('tests/e2e/preflight.ts');
-function run(values = {}, args = [], file, prepared = false) {
+function run(values = {}, args = [], file, prepared = false, before = () => {}) {
   const cwd = mkdtempSync(join(tmpdir(), 'qa-preflight-'));
   try {
     if (prepared) {
@@ -19,6 +19,7 @@ function run(values = {}, args = [], file, prepared = false) {
       }
     }
     if (file) writeFileSync(join(cwd, '.env.qa'), file);
+    before(cwd);
     const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('E2E_') && !name.startsWith('NEXT_PUBLIC_')));
     const childEnv = { ...env, ...values };
     if (prepared) {
@@ -75,6 +76,31 @@ test('unknown arguments are rejected without echoing input', () => {
   const result = run({}, ['private-argument']);
   assert.equal(result.status, 2);
   assert.ok(!result.output.includes('private-argument'));
+});
+
+function fakePnpm(directory, version) {
+  mkdirSync(directory, { recursive: true });
+  const file = join(directory, 'pnpm');
+  writeFileSync(file, `#!/bin/sh\necho ${version}\n`);
+  chmodSync(file, 0o755);
+}
+
+test('ignores relative PATH entries when probing pnpm', () => {
+  const result = run({ PATH: '.' }, [], undefined, false, (cwd) => fakePnpm(cwd, '11.15.0'));
+  assert.ok(result.output.includes('MISSING: pnpm (package.json packageManager)'), result.output);
+});
+
+test('probes pnpm from absolute PATH entries and compares the pinned version', { skip: process.platform === 'win32' }, () => {
+  const pinned = JSON.parse(readFileSync(resolve('package.json'), 'utf8')).packageManager.split('@')[1];
+  const directory = mkdtempSync(join(tmpdir(), 'qa-preflight-bin-'));
+  try {
+    fakePnpm(directory, pinned);
+    const matching = run({ PATH: directory });
+    assert.ok(matching.output.includes('READY: pnpm (package.json packageManager)'), matching.output);
+    fakePnpm(directory, '0.0.1');
+    const mismatched = run({ PATH: directory });
+    assert.ok(mismatched.output.includes('MISSING: pnpm (package.json packageManager)'), mismatched.output);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
 test('complete account configuration reuses provider safety without leaking malformed input', () => {
