@@ -57,6 +57,14 @@ test('invalid origins never expose supplied URL credentials or values', () => {
   }
 });
 
+test('reports one status per build variable and never a value', () => {
+  const result = run({ NEXT_PUBLIC_API_URL: 'http://private-user:private-password@127.0.0.1:3101/x?y=1' });
+  const lines = result.output.split('\n').filter((line) => line.includes('NEXT_PUBLIC_API_URL'));
+  assert.deepEqual(lines, ['INVALID: NEXT_PUBLIC_API_URL']);
+  assert.ok(!result.output.includes('private-password'));
+  assert.ok(!result.output.includes('private-user'));
+});
+
 test('account preparation fails closed with missing fixture names and no passwords', () => {
   const result = run({ E2E_OWNER_PASSWORD: 'sentinel-private-password' }, ['--accounts']);
   assert.equal(result.status, 1);
@@ -86,7 +94,8 @@ function fakePnpm(directory, version) {
 }
 
 test('ignores relative PATH entries when probing pnpm', () => {
-  const result = run({ PATH: '.' }, [], undefined, false, (cwd) => fakePnpm(cwd, '11.15.0'));
+  const pinned = JSON.parse(readFileSync(resolve('package.json'), 'utf8')).packageManager.split('@')[1];
+  const result = run({ PATH: '.' }, [], undefined, false, (cwd) => fakePnpm(cwd, pinned));
   assert.ok(result.output.includes('MISSING: pnpm (package.json packageManager)'), result.output);
 });
 

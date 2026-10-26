@@ -2,6 +2,18 @@ import { spawnSync } from "node:child_process";
 import { accessSync, constants, existsSync, readFileSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
 
+// A build variable is ready only when its supplied value is a bare origin, so a
+// credential, query, fragment or path is reported as INVALID rather than ready.
+function validOrigin(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return ["http:", "https:"].includes(url.protocol) &&
+      !url.username && !url.password && !url.search && !url.hash && url.pathname === "/";
+  } catch {
+    return false;
+  }
+}
+
 // Absolute-only resolution: a relative PATH entry would probe a working-directory
 // executable instead of the installed toolchain.
 function findExecutable(name: string): string | undefined {
@@ -49,16 +61,14 @@ if (accounts.some((arg) => arg !== "--accounts") || accounts.length > 1) {
     check("Playwright Chromium executable", existsSync(chromium.executablePath()));
   } catch { check("Playwright Chromium executable", false); }
   for (const name of ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "NEXT_PUBLIC_API_URL"]) {
-    check(name, Boolean(process.env[name]));
-    if (process.env[name] && name.endsWith("_URL")) {
-      try {
-        const url = new URL(process.env[name]!);
-        if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash || url.pathname !== "/") throw new Error();
-      } catch {
-        failures.push(name);
-        console.log(`INVALID: ${name}`);
-      }
+    const value = process.env[name];
+    if (!value) { check(name, false); continue; }
+    if (name.endsWith("_URL") && !validOrigin(value)) {
+      failures.push(name);
+      console.log(`INVALID: ${name}`);
+      continue;
     }
+    check(name, true);
   }
   try {
     const config = await import("./environment.ts");
