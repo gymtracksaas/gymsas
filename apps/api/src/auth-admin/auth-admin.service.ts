@@ -433,14 +433,29 @@ export class AuthAdminService {
     return new URL(`/auth/v1/admin${path}`, base);
   }
 
+  /**
+   * The admin request headers for the configured key format.
+   *
+   * Modern `sb_secret_` keys are API keys, not JWTs: the secret belongs in
+   * `apikey` only, because a Bearer copy is rejected as an invalid JWT before
+   * the request reaches the admin route. Legacy `service_role` keys are JWTs
+   * and keep the Bearer copy the installed provider expects.
+   */
   private adminHeaders(): Record<string, string> {
     const secret = this.secret() ?? '';
-    return {
+    const headers: Record<string, string> = {
       apikey: secret,
-      authorization: `Bearer ${secret}`,
       accept: 'application/json',
       'content-type': 'application/json',
     };
+    if (!this.isModernSecretKey(secret)) {
+      headers.authorization = `Bearer ${secret}`;
+    }
+    return headers;
+  }
+
+  private isModernSecretKey(secret: string): boolean {
+    return secret.startsWith('sb_secret_');
   }
 
   private async readJson(response: Response): Promise<Record<string, unknown> | null> {
