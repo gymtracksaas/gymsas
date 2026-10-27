@@ -1,8 +1,41 @@
 # Existing-behavior browser regression
 
-This suite tests the existing application, not an implementation of Sprint 2
-onboarding. GYM-72 is design-only. Approval, emailed initial credentials, forced
-password change and Owner first-site creation remain downstream work.
+This suite exercises existing application behavior. Preparation for
+[GYM-95](https://linear.app/egawilldoit/issue/GYM-95) does not run browser or
+provider acceptance; future acceptance remains GYM-88 / its operational issues.
+
+## Service-free preparation
+
+Run from the repository root with Node **24.18.x** and pnpm **11.15.0**
+(`package.json` is authoritative), in this order:
+
+1. Inspect the candidate SHA and clean/owned checkout; preserve unrelated edits.
+2. Run `pnpm install --frozen-lockfile` only when dependencies are missing/stale.
+3. Prepare ignored `.env.qa` from `.env.qa.example`; never source `.env.dev` or
+   pass it to a runtime. `.env.qa` is parsed as data by the existing environment
+   helper; process variables take precedence. It configures tests, not app builds.
+4. Supply the three build-time public variables below, then run `pnpm build:api`
+   followed by `pnpm build:web`. Finish both before any server startup. Anonymous
+   preparation can use a synthetic HTTPS Supabase origin and public placeholder
+   key, with `NEXT_PUBLIC_API_URL=http://127.0.0.1:3101`; these are not Auth proof.
+   Dedicated-account builds must use the approved dedicated public provider/key.
+5. Run `pnpm qa:preflight` (anonymous/local) or `pnpm qa:preflight --accounts`
+   (dedicated fixture configuration). Both are read-only, service-free checks:
+   no browser launch, network probe, database, install or fixture creation.
+   They report pinned toolchain, installed runner/browser executable, build-file
+   presence and configuration by safe names. The pnpm probe resolves absolute
+   `PATH` entries only, so a relative entry cannot substitute a
+   working-directory executable. Exit 1 means missing/invalid
+   prerequisites; exit 2 means invalid arguments. Exit 0 means preparation only.
+6. Run `pnpm typecheck:e2e` and `pnpm lint:e2e`. Stop here for GYM-95.
+
+On the Linux `openclaw` VM use `/home/ubuntu/.local/bin/heavy` for each finite
+install/build/type/lint check, serialized; never put servers in that slot.
+Preflight reads current exported build variables but cannot prove what was
+inlined in an existing bundle. Build files may be stale: record the built SHA
+and configuration source and rebuild after candidate/public-config changes.
+A browser executable's presence does not prove OS-library/runtime usability.
+No preparation result establishes fixture state, Auth reachability or acceptance.
 
 ## Prerequisites and commands
 
@@ -26,7 +59,7 @@ inlines `NEXT_PUBLIC_*` into the browser bundle **at build time**; exporting the
 only to the later server process is not enough. With the URL or key missing at
 build time the login form throws before any provider request, and the four
 simulated provider-error cases fail with `intercepted === 0` even though the
-generic "Sign-in failed" text still renders. The GitLab QA configuration sets
+generic "Sign-in failed" text still renders. The inactive GitLab QA configuration sets
 placeholder values before `pnpm build:web`; local runs must do the same.
 
 - `pnpm typecheck:e2e` checks the QA TypeScript configuration.
@@ -44,8 +77,11 @@ placeholder values before `pnpm build:web`; local runs must do the same.
   the exact subset actually executed.
 
 `E2E_START_SERVERS=1` asks Playwright to start local servers on default ports
-3100/3101 and refuses reuse of an unknown process. For existing controlled servers,
-set it to `0` and provide both base URLs. On Windows, if managed child-process
+3100/3101 and refuses reuse of an unknown process. The preparation command requires this owned managed mode and IPv4 loopback
+origins. Never attach to an unknown listener or kill it to free a port. Existing
+controlled servers (`E2E_START_SERVERS=0`) are an explicit operational alternative,
+not certified by this preparation check: record their candidate SHA, configuration
+source and owned PIDs before a separately authorized run. On Windows, if managed child-process
 shutdown is blocked, launch the two candidate servers separately, record their
 PIDs and run against them; stop only those recorded processes afterward.
 
@@ -149,3 +185,22 @@ The auth server in `local-auth-server.ts` is a fixture, not a credential
 store. It serves the project's JWKS and password grant so the application's own
 verification code runs unchanged, and it signs tokens for the synthetic
 fixture identities only.
+
+The existing `scripts/qa/acceptance-stack.mjs` remains the resource owner for
+`qa:admin-journey`: it records children/provider/cluster before subsequent startup,
+attempts every cleanup, awaits child exit with TERM/KILL escalation and preserves
+a cluster directory if shutdown is unconfirmed. Its focused service-free regressions
+are `node --test scripts/qa/acceptance-stack.test.mjs`. Do not run that journey or
+`member-permissions/run.sh` during preparation: both start disposable PostgreSQL.
+For any later authorized acceptance, keep cleanup in the existing teardown path,
+record only owned resources, and report cleanup failures as unresolved evidence.
+
+Before sharing evidence, record exact SHA, command, mode, OS/toolchain, result,
+assertion/skip counts and cleanup outcome. Keep raw logs/reports in ignored local
+storage and inspect them for credentials/fixture data before attaching anything.
+Use the existing `check-artifacts.ts` publication gate described above after an
+actual successful acceptance run; do not create synthetic passing reports during
+preparation. Missing accounts, skipped scenarios, a preflight pass and a successful
+build must each remain explicitly distinct from QA acceptance. Independent
+non-author review of the final SHA, both mandatory CircleCI jobs, normal develop
+merge and protected postmerge validation remain parent-owned delivery gates.

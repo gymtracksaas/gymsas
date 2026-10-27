@@ -3,10 +3,15 @@ import { resolve } from "node:path";
 
 // Native env parsing does not execute shell code. Process variables take precedence.
 const localFile = resolve(".env.qa");
-if (existsSync(localFile)) process.loadEnvFile(localFile);
+if (existsSync(localFile)) {
+  try { process.loadEnvFile(localFile); }
+  catch { throw new Error("Invalid QA configuration: .env.qa"); }
+}
 
 function origin(name: string, fallback: string): string {
-  const url = new URL(process.env[name] || fallback);
+  let url: URL;
+  try { url = new URL(process.env[name] || fallback); }
+  catch { throw new Error(`Invalid QA origin: ${name}`); }
   if (
     !["http:", "https:"].includes(url.protocol) ||
     url.username ||
@@ -86,8 +91,28 @@ export function assertSafeTarget(): void {
   }
 }
 
+export function assertManagedOrigins(): void {
+  for (const target of [environment.web, environment.api]) {
+    const url = new URL(target);
+    const port = Number(url.port);
+    if (
+      url.protocol !== "http:" || url.hostname !== "127.0.0.1" ||
+      !Number.isInteger(port) || port < 1 || port > 65535
+    ) {
+      throw new Error(
+        "Managed QA origins require HTTP, IPv4 loopback and explicit non-default ports: E2E_WEB_BASE_URL / E2E_API_BASE_URL",
+      );
+    }
+  }
+  if (new URL(environment.web).port === new URL(environment.api).port) {
+    throw new Error("Managed QA origins require distinct web and API ports");
+  }
+}
+
 export function assertAccountSafety(): void {
-  const provider = new URL(environment.supabase);
+  let provider: URL;
+  try { provider = new URL(environment.supabase); }
+  catch { throw new Error("Invalid QA origin: E2E_SUPABASE_URL"); }
   if (
     provider.protocol !== "https:" ||
     provider.username ||

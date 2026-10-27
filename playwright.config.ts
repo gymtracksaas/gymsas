@@ -1,15 +1,13 @@
 import { defineConfig, devices } from "@playwright/test";
 import { join } from "node:path";
-import { assertSafeTarget, environment } from "./tests/e2e/environment";
+import { assertManagedOrigins, assertSafeTarget, environment } from "./tests/e2e/environment";
 
 assertSafeTarget();
 const startServers = process.env.E2E_START_SERVERS === "1";
 const web = new URL(environment.web);
 const api = new URL(environment.api);
 const artifacts = process.env.E2E_ARTIFACT_ROOT || ".";
-if (startServers && ![web, api].every((url) => url.hostname === "127.0.0.1")) {
-  throw new Error("Managed QA servers must bind to IPv4 loopback");
-}
+if (startServers) assertManagedOrigins();
 
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -76,12 +74,12 @@ export default defineConfig({
           stdout: "ignore",
           stderr: "pipe",
           env: {
-            PORT: api.port || "3101",
+            PORT: api.port,
             CORS_ALLOWED_ORIGINS: environment.web,
           },
         },
         {
-          command: `node apps/web/node_modules/next/dist/bin/next start apps/web --hostname 127.0.0.1 --port ${web.port || "3100"}`,
+          command: `node apps/web/node_modules/next/dist/bin/next start apps/web --hostname 127.0.0.1 --port ${web.port}`,
           url: `${environment.web}/login`,
           reuseExistingServer: false,
           timeout: 60000,
