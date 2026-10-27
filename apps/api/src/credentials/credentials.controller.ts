@@ -1,5 +1,6 @@
 import {
   Body,
+  BadRequestException,
   Controller,
   Get,
   Header,
@@ -21,8 +22,8 @@ import {
  * The only authenticated routes reachable while the credential gate is set
  * (GYM-79).
  *
- * The guard still verifies the JWT on both routes; `@CredentialGateExempt()`
- * skips only the gate denial, and the change command re-reads the gate itself.
+ * The guard still verifies the JWT on every route; `@CredentialGateExempt()`
+ * skips only the gate denial, and both commands re-read the gate themselves.
  * No business, Admin or context route is exempted.
  */
 @UseGuards(SupabaseJwtGuard)
@@ -50,5 +51,15 @@ export class CredentialsController {
       extractBearerToken(authorization),
       body,
     );
+  }
+
+  @Post('password-change/resume')
+  @CredentialGateExempt()
+  @Header('Cache-Control', 'private, no-store')
+  resume(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
+    if (body !== undefined && (body === null || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 0)) {
+      throw new BadRequestException({ statusCode: 400, code: 'INVALID_PASSWORD_CHANGE', message: 'No input is accepted for reconciliation' });
+    }
+    return this.onboarding.resumePasswordChange(user);
   }
 }

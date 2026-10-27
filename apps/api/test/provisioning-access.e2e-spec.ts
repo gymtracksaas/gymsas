@@ -88,6 +88,7 @@ describe('new provisioning identity HTTP boundary', () => {
       authUserId: actor,
       organizationId: org,
       operationId: null,
+    staffOperationId: null,
       generation: 1,
       state: 'completed',
       issuedAt: new Date(Date.now() - 3600000),

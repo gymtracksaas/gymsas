@@ -26,6 +26,7 @@ export default async function StartPage() {
   const onboarding = await getCredentialOnboarding();
   if (onboarding.kind === "loaded" && ["change_required", "expired", "revoked", "superseded"].includes(onboarding.status.credentialState)) {
     const state = onboarding.status.credentialState;
+    const reconcile = onboarding.status.nextStep === "reconcile_password_change";
     const expiredAt = onboarding.status.expiresAt
       ? new Date(onboarding.status.expiresAt).toLocaleString("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })
       : null;
@@ -33,15 +34,18 @@ export default async function StartPage() {
       <AppScreen
         eyebrow={APP_EYEBROW}
         lead="This account must complete credential onboarding before opening any Gymtrack workspace."
-        title={state === "change_required" ? "Change your temporary password" : state === "expired" ? "Temporary password expired" : state === "superseded" ? "Credential replaced" : "Credential access revoked"}
+        title={state === "change_required" ? reconcile ? "Confirm your password change" : "Credential onboarding" : state === "expired" ? "Temporary password expired" : state === "superseded" ? "Credential replaced" : "Credential access revoked"}
         width="wide"
       >
-        {state === "change_required" ? (
+        {state === "change_required" && (onboarding.status.canChangePassword || reconcile) ? (
           <div className="space-y-5">
             <p className="text-sm leading-relaxed text-slate-300">
-              Change the password before {expiredAt ?? "the 72-hour window ends"}. You can sign in again with the temporary password until then.
+              {reconcile
+                ? "An earlier password update is awaiting confirmation. Confirming checks that update without setting another password. If you signed out, use your current credential to sign in; contact a Platform Admin if it is uncertain."
+                : `Change the password before ${expiredAt ?? "the 72-hour window ends"}.`}
+
             </p>
-            <PasswordChangeForm />
+            <PasswordChangeForm mode={reconcile ? "resume" : "change"} />
           </div>
         ) : (
           <div className="space-y-4">

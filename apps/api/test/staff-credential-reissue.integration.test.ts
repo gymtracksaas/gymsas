@@ -3,6 +3,8 @@ import { sql } from 'drizzle-orm';
 import { AdminAuditService } from '../src/admin-provisioning/admin-audit.service.js';
 import type { AuthAdminService } from '../src/auth-admin/auth-admin.service.js';
 import { StaffCredentialReissueService } from '../src/credentials/staff-credential-reissue.service.js';
+import { CredentialOnboardingService } from '../src/credentials/credential-onboarding.service.js';
+import { CredentialGateService } from '../src/auth/credential-gate.service.js';
 import { StaffWriteService } from '../src/staff/staff-write.service.js';
 import { DatabaseService } from '../src/database/database.service.js';
 import { PlatformAdminService } from '../src/platform-admin/platform-admin.service.js';
@@ -173,6 +175,44 @@ beforeEach(async () => {
 });
 
 describe('Admin staff credential reissue through restricted PostgreSQL (GYM-83)', () => {
+  function onboarding(audit = new AdminAuditService()) {
+    return new CredentialOnboardingService(database, new CredentialGateService(database), authAdmin, audit);
+  }
+
+  it('completes a real staff gate anchored only by staff_operation_id', async () => {
+    await expect(onboarding().changePassword({ id: staffUser, credentialGeneration: 1 }, 'synthetic', { newPassword: 'Staff-Changed-48!' })).resolves.toEqual({ changed: true });
+    const [gate] = await admin`SELECT state, operation_id, staff_operation_id FROM private.credential_gates WHERE auth_user_id = ${staffUser}`;
+    expect(gate).toEqual({ state: 'completed', operation_id: null, staff_operation_id: operationId });
+  });
+
+  it('resumes staff completion after an audit rollback using its staff receipt', async () => {
+    const interrupted = { record: async () => { throw new Error('synthetic staff audit interruption'); } } as unknown as AdminAuditService;
+    const user = { id: staffUser, credentialGeneration: 1 };
+    await expect(onboarding(interrupted).changePassword(user, 'synthetic', { newPassword: 'Staff-Changed-48!' })).rejects.toThrow('synthetic staff audit interruption');
+    receiptMode = 'dynamic';
+    await expect(onboarding().resumePasswordChange(user)).resolves.toEqual({ changed: true });
+  });
+
+  it('denies an expired staff gate before provider or recovery work', async () => {
+    await seedGate({ expired: true });
+    const user = { id: staffUser, credentialGeneration: 1 };
+    await expect(onboarding().changePassword(user, 'synthetic', { newPassword: 'Staff-Changed-48!' })).rejects.toMatchObject({ response: { code: 'PASSWORD_CHANGE_EXPIRED' } });
+    await expect(onboarding().resumePasswordChange(user)).rejects.toMatchObject({ response: { code: 'PASSWORD_CHANGE_EXPIRED' } });
+  });
+
+  it('keeps a receipt-confirmed mutation gated when the staff membership has been revoked', async () => {
+    const user = { id: staffUser, credentialGeneration: 1 };
+    const interrupted = { record: async () => { throw new Error('synthetic interruption'); } } as unknown as AdminAuditService;
+    await expect(onboarding(interrupted).changePassword(user, 'synthetic', { newPassword: 'Staff-Changed-48!' })).rejects.toThrow('synthetic interruption');
+    receiptMode = 'dynamic';
+    await admin`UPDATE app.staff_memberships SET revoked_at = now() WHERE id = ${membershipId}`;
+    try {
+      await expect(onboarding().resumePasswordChange(user)).rejects.toMatchObject({ response: { code: 'PASSWORD_CHANGE_NOT_APPLIED' } });
+      const [gate] = await admin`SELECT state, mutation_status FROM private.credential_gates WHERE auth_user_id = ${staffUser}`;
+      expect(gate).toEqual({ state: 'change_required', mutation_status: 'auth_updated' });
+    } finally { await admin`UPDATE app.staff_memberships SET revoked_at = NULL WHERE id = ${membershipId}`; }
+  });
+
   it('reissues with only the granted insert columns and links the new intent', async () => {
     const result = await service().reissue({ id: adminUser }, operationId);
     expect(result).toEqual({ status: 'sent' });

@@ -18,6 +18,7 @@ function gate(overrides: Partial<CredentialGateRow> = {}): CredentialGateRow {
     state: 'change_required',
     organizationId: '00000000-0000-4000-8000-000000000075',
     operationId: OPERATION_ID,
+    staffOperationId: null,
     issuedAt: new Date('2026-10-20T00:00:00.000Z'),
     expiresAt: new Date(Date.now() + 60 * 60 * 1000),
     invalidBefore: new Date('2026-10-20T00:00:00.000Z'),
@@ -106,7 +107,7 @@ async function expectCode(promise: Promise<unknown>, code: string): Promise<void
 
 describe('CredentialOnboardingService provider mutation ownership', () => {
   it('allows an active non-Owner staff identity through the credential-change eligibility check', async () => {
-    const state = { gate: gate({ authUserId: STAFF_ID }) };
+    const state = { gate: gate({ authUserId: STAFF_ID, operationId: null, staffOperationId: OPERATION_ID }) };
     const authAdmin = {
       setInitialCredential: vi.fn(async () => ({ kind: 'updated' as const })),
       signOutGlobal: vi.fn(async () => ({ kind: 'signed_out' as const })),
@@ -205,7 +206,7 @@ describe('CredentialOnboardingService provider mutation ownership', () => {
   it('keeps the gate closed when Owner eligibility changes before completion', async () => {
     const state = { gate: gate() };
     // The first eligibility result is the mutation claim. Eligibility is then
-    // rechecked after Auth update and signout, when the Owner has been revoked.
+    // rechecked after the atomic Auth update/revocation, when the Owner has been revoked.
     const database = serializedDatabase(state, ['eligible', 'eligible', 'eligible', 'ineligible']);
     const authAdmin = {
       setInitialCredential: vi.fn(async () => ({ kind: 'updated' as const })),
@@ -220,7 +221,7 @@ describe('CredentialOnboardingService provider mutation ownership', () => {
 
     await expectCode(service.changePassword(owner(), 'access-token', { newPassword: 'Revoked-new-pass-48!' }), 'PASSWORD_CHANGE_NOT_APPLIED');
     expect(authAdmin.setInitialCredential).toHaveBeenCalledTimes(1);
-    expect(authAdmin.signOutGlobal).toHaveBeenCalledTimes(1);
+    expect(authAdmin.signOutGlobal).not.toHaveBeenCalled();
     expect(state.gate.state).toBe('change_required');
     expect(state.gate.mutationStatus).toBe('auth_updated');
 
@@ -294,6 +295,55 @@ describe('CredentialOnboardingService provider mutation ownership', () => {
 });
 
 describe('minimal credential onboarding status', () => {
+  it.each(['pending', 'unknown', 'auth_updated'])('does not offer another password write for %s ownership', async (mutationStatus) => {
+    const state = { gate: gate({ mutationId: MUTATION_ID, mutationKind: 'password_change', mutationStatus, mutationGeneration: 2 }) };
+    const service = new CredentialOnboardingService(
+      serializedDatabase(state) as never,
+      { read: async () => ({ ...state.gate }) } as never,
+      {} as never, {} as never,
+    );
+    expect(await service.getStatus(owner())).toMatchObject({
+      canChangePassword: false, nextStep: 'reconcile_password_change',
+    });
+  });
+
+  it.each(['pending', 'unknown', 'auth_updated'])('resumes a receipt-confirmed %s change without another password write or logout', async (mutationStatus) => {
+    const state = { gate: gate({ mutationId: MUTATION_ID, mutationKind: 'password_change', mutationStatus, mutationGeneration: 2 }) };
+    const authAdmin = {
+      findCredentialGeneration: vi.fn(async () => ({ kind: 'found', generation: 2, operationId: OPERATION_ID, mutationId: MUTATION_ID })),
+      setInitialCredential: vi.fn(), signOutGlobal: vi.fn(),
+    };
+    const service = new CredentialOnboardingService(
+      serializedDatabase(state) as never,
+      { read: async () => ({ ...state.gate }) } as never,
+      authAdmin as never, { record: vi.fn(async () => {}) } as never,
+    );
+    await expect(service.resumePasswordChange(owner())).resolves.toEqual({ changed: true });
+    expect(state.gate.state).toBe('completed');
+    expect(authAdmin.setInitialCredential).not.toHaveBeenCalled();
+    expect(authAdmin.signOutGlobal).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['identity', { authUserId: STAFF_ID }, 'PASSWORD_CHANGE_NOT_REQUIRED'],
+    ['generation', { generation: 3 }, 'CREDENTIAL_SUPERSEDED'],
+    ['mutation generation', { mutationGeneration: 1 }, 'CREDENTIAL_RECONCILIATION_REQUIRED'],
+    ['expiry', { expiresAt: new Date(0) }, 'PASSWORD_CHANGE_EXPIRED'],
+    ['revocation', { state: 'revoked' }, 'CREDENTIAL_REVOKED'],
+    ['missing anchor', { operationId: null }, 'CREDENTIAL_RECONCILIATION_REQUIRED'],
+    ['ambiguous anchor', { staffOperationId: OPERATION_ID }, 'CREDENTIAL_RECONCILIATION_REQUIRED'],
+  ] as const)('rejects a mismatched %s before reading the provider', async (_name, overrides, code) => {
+    const state = { gate: gate({ mutationId: MUTATION_ID, mutationKind: 'password_change', mutationStatus: 'auth_updated', mutationGeneration: 2, ...overrides }) };
+    const authAdmin = { findCredentialGeneration: vi.fn(), setInitialCredential: vi.fn() };
+    const service = new CredentialOnboardingService(
+      serializedDatabase(state) as never, { read: async () => ({ ...state.gate }) } as never,
+      authAdmin as never, { record: vi.fn() } as never,
+    );
+    await expectCode(service.resumePasswordChange(owner()), code);
+    expect(authAdmin.findCredentialGeneration).not.toHaveBeenCalled();
+    expect(authAdmin.setInitialCredential).not.toHaveBeenCalled();
+  });
+
   it.each(['change_required', 'completed'] as const)(
     'keeps provisioning status available with %s credentials and no business query',
     async (state) => {

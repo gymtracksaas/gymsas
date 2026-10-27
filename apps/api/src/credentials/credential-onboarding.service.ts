@@ -10,6 +10,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import {
   CredentialGateService,
+  type CredentialGateRow,
   PASSWORD_CHANGE_EXPIRED_CODE,
 } from '../auth/credential-gate.service.js';
 import { AuthAdminService } from '../auth-admin/auth-admin.service.js';
@@ -19,19 +20,11 @@ import { credentialGates } from '../database/schema/credential-gates.schema.js';
 import { isAcceptableNewPassword } from './temporary-password.js';
 
 /**
- * The minimal onboarding read and the trusted password change (GYM-79).
- *
- * These are the only two authenticated routes reachable while a credential
- * gate is set. Both are server-derived:
- *
- *   - the status read projects the gate and the live staff membership, and
- *     carries no credential, token, email or arbitrary tenant detail;
- *   - the change command claims durable identity-level mutation ownership,
- *     asks the provider to set the replacement, and clears the gate only after
- *     a known provider result and confirmed refresh-session revocation.
- *
- * The clear and session cutoff commit together after global refresh-session
- * revocation succeeds; `invalid_before` is an additional defence.
+ * Credential onboarding is reachable with a verified identity while business
+ * access remains gated. Admin password updates commit the password, correlation
+ * receipt and global refresh-session revocation together. Completion then locks
+ * the live gate and commits the session cutoff and audit atomically. Recovery
+ * reads that exact receipt; it never dispatches another provider write.
  */
 
 export type OnboardingCredentialState =
@@ -44,6 +37,7 @@ export type OnboardingCredentialState =
 
 export type OnboardingNextStep =
   | 'change_password'
+  | 'reconcile_password_change'
   | 'await_admin_reissue'
   | 'create_first_site'
   | 'workspace';
@@ -153,27 +147,26 @@ export class CredentialOnboardingService {
         };
       }
       const expired = gate.expiresAt.getTime() <= Date.now();
+      const owned = gate.mutationStatus !== null &&
+        (gate.mutationStatus !== 'rejected' || gate.mutationKind !== 'password_change');
+      const resumable = owned && gate.mutationKind === 'password_change' &&
+        gate.mutationId !== null && gate.mutationGeneration === gate.generation;
+      const anchored = (gate.operationId !== null) !== (gate.staffOperationId !== null);
       return {
         credentialState: expired ? 'expired' : 'change_required',
-        canChangePassword: !expired,
-        nextStep: expired ? 'await_admin_reissue' : 'change_password',
+        canChangePassword: !expired && !owned && anchored,
+        nextStep: expired || !anchored
+          ? 'await_admin_reissue'
+          : resumable
+            ? 'reconcile_password_change'
+            : owned ? 'await_admin_reissue' : 'change_password',
         organizationStatus,
         expiresAt: gate.expiresAt.toISOString(),
       };
     });
   }
 
-  /**
-   * Set a replacement password and clear the gate.
-   *
-   * Ordering is the security contract:
-   *   1. the gate is re-read live;
-   *   2. the provider sets the password (outside every transaction);
- *   3. refresh-session revocation must also have a known success;
- *   4. only then does a compare-and-set on the generation, an unexpired
-   *      window and the transaction-local self-change scope, and stores the
-   *      `invalid_before` cutoff.
-   */
+  /** Claim ownership, perform the atomic Admin update, then complete locally. */
   async changePassword(
     user: AuthenticatedUser,
     accessToken: string | null,
@@ -197,7 +190,7 @@ export class CredentialOnboardingService {
       if (gate.state === 'revoked') throw conflict('CREDENTIAL_REVOKED', 'Credential access is revoked');
       if (user.credentialGeneration !== gate.generation) throw conflict('CREDENTIAL_SUPERSEDED', 'This credential has been replaced by an administrator');
       if (gate.expiresAt.getTime() <= Date.now()) throw conflict(PASSWORD_CHANGE_EXPIRED_CODE, 'The initial credential has expired; an administrator must reissue it');
-      if (gate.operationId === null) throw new ServiceUnavailableException({ statusCode: 503, code: 'CREDENTIAL_RECONCILIATION_REQUIRED', message: 'Credential state could not be confirmed; contact a Platform Admin' });
+      const operationId = this.operationAnchor(gate);
 
       const [eligibility] = await tx.execute<{ status: string }>(sql`
         SELECT private.credential_membership_eligibility(${user.id}::uuid, ${gate.organizationId}::uuid) AS status
@@ -230,7 +223,7 @@ export class CredentialOnboardingService {
       ));
       return {
         gate,
-        operationId: gate.operationId,
+        operationId,
         mutationId,
       };
     });
@@ -265,25 +258,68 @@ export class CredentialOnboardingService {
       });
     }
 
-    // A known global refresh-token revocation is required before clearing the
-    // durable gate. Unknown revocation leaves the gate and mutation owner set.
-    const signOut = await this.authAdmin.signOutGlobal(accessToken);
-    if (signOut.kind !== 'signed_out') {
-      throw new ServiceUnavailableException({
-        statusCode: 503,
-        code: 'SESSION_REVOCATION_UNCONFIRMED',
-        message: 'The password changed, but session revocation is not confirmed; reconciliation is required',
-      });
-    }
+    // Admin PUT /users/:id commits the password, receipt and global session
+    // revocation atomically. A second logout uses the session just revoked and
+    // can fail with session_not_found. No logout error is evidence of success.
+    return this.completePasswordChange(user, claim.gate, claim.mutationId);
+  }
 
+  /** Reconcile this identity's existing password mutation without any Auth write. */
+  async resumePasswordChange(user: AuthenticatedUser): Promise<PasswordChangeView> {
+    const gate = await this.database.withIdentity(user.id, (tx) => this.gates.read(tx, user.id));
+    this.assertResumable(user, gate);
+    const operationId = this.operationAnchor(gate);
+    const receipt = await this.authAdmin.findCredentialGeneration(user.id);
+    if (receipt.kind !== 'found' || receipt.generation !== gate.generation ||
+      receipt.operationId !== operationId || receipt.mutationId !== gate.mutationId) {
+      throw new ServiceUnavailableException({ statusCode: 503, code: 'CREDENTIAL_RECONCILIATION_REQUIRED', message: 'The existing password update is unconfirmed; contact a Platform Admin' });
+    }
+    // Only this exact marker establishes that the Admin password transaction,
+    // including revocation, committed. Absence never releases an in-flight write.
+    return this.completePasswordChange(user, gate, gate.mutationId!);
+  }
+
+  private operationAnchor(gate: CredentialGateRow): string {
+    if ((gate.operationId !== null) === (gate.staffOperationId !== null)) {
+      throw new ServiceUnavailableException({ statusCode: 503, code: 'CREDENTIAL_RECONCILIATION_REQUIRED', message: 'Credential operation could not be confirmed' });
+    }
+    return (gate.operationId ?? gate.staffOperationId)!;
+  }
+
+  private assertResumable(user: AuthenticatedUser, gate: CredentialGateRow | null): asserts gate is CredentialGateRow {
+    if (gate?.state === 'revoked') throw conflict('CREDENTIAL_REVOKED', 'Credential access is revoked');
+    if (!gate || gate.authUserId !== user.id || gate.state !== 'change_required') throw conflict('PASSWORD_CHANGE_NOT_REQUIRED', 'No pending password change is available');
+    if (gate.revokedAt !== null) throw conflict('CREDENTIAL_REVOKED', 'Credential access is revoked');
+    if (user.credentialGeneration !== gate.generation) throw conflict('CREDENTIAL_SUPERSEDED', 'This credential has been replaced');
+    if (gate.expiresAt.getTime() <= Date.now()) throw conflict(PASSWORD_CHANGE_EXPIRED_CODE, 'The initial credential has expired; an administrator must reissue it');
+    if (gate.mutationKind !== 'password_change' || gate.mutationId === null ||
+      gate.mutationGeneration !== gate.generation || !['pending', 'unknown', 'auth_updated'].includes(gate.mutationStatus ?? '')) {
+      throw new ServiceUnavailableException({ statusCode: 503, code: 'CREDENTIAL_RECONCILIATION_REQUIRED', message: 'No recoverable password update could be confirmed' });
+    }
+  }
+
+  private async completePasswordChange(user: AuthenticatedUser, expected: CredentialGateRow, mutationId: string): Promise<PasswordChangeView> {
     const completed = await this.database.withIdentityWrite(user.id, async (tx) => {
+      const live = await this.gates.read(tx, user.id, true);
+      this.assertResumable(user, live);
+      if (live.generation !== expected.generation || live.organizationId !== expected.organizationId ||
+        live.operationId !== expected.operationId || live.staffOperationId !== expected.staffOperationId || live.mutationId !== mutationId) {
+        throw conflict('PASSWORD_CHANGE_NOT_APPLIED', 'The credential operation changed during reconciliation');
+      }
       const now = new Date();
       const [eligibility] = await tx.execute<{ status: string }>(sql`
-        SELECT private.credential_membership_eligibility(${user.id}::uuid, ${claim.gate.organizationId}::uuid) AS status
+        SELECT private.credential_membership_eligibility(${user.id}::uuid, ${expected.organizationId}::uuid) AS status
       `);
       if (eligibility?.status !== 'eligible') return false;
       await tx.execute(sql`SELECT set_config('gymtrack.credential_change_self', ${user.id}, true)`);
-      await tx.execute(sql`SELECT set_config('gymtrack.credential_mutation_id', ${claim.mutationId}, true)`);
+      await tx.execute(sql`SELECT set_config('gymtrack.credential_mutation_id', ${mutationId}, true)`);
+      if (live.mutationStatus !== 'auth_updated') {
+        await tx.update(credentialGates).set({ mutationStatus: 'auth_updated', updatedAt: now }).where(and(
+          eq(credentialGates.authUserId, user.id), eq(credentialGates.mutationId, mutationId),
+          eq(credentialGates.generation, expected.generation),
+          sql`${credentialGates.mutationStatus} IN ('pending', 'unknown')`,
+        ));
+      }
       const [updated] = await tx
         .update(credentialGates)
         .set({
@@ -299,8 +335,8 @@ export class CredentialOnboardingService {
         .where(
           and(
             eq(credentialGates.authUserId, user.id),
-            eq(credentialGates.generation, claim.gate.generation),
-            eq(credentialGates.mutationId, claim.mutationId),
+            eq(credentialGates.generation, expected.generation),
+            eq(credentialGates.mutationId, mutationId),
             eq(credentialGates.mutationStatus, 'auth_updated'),
             eq(credentialGates.state, 'change_required'),
             sql`${credentialGates.expiresAt} > now()`,
@@ -312,10 +348,10 @@ export class CredentialOnboardingService {
       await this.audit.record(tx, {
         actorAuthUserId: user.id,
         eventType: 'credential.change_completed',
-        organizationId: claim.gate.organizationId,
+        organizationId: expected.organizationId,
         resourceType: 'credential_gate',
         resourceId: user.id,
-        metadata: { generation: claim.gate.generation },
+        metadata: { generation: expected.generation, operationId: this.operationAnchor(expected), mutationId },
       });
       return true;
     });
