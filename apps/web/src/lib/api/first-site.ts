@@ -46,17 +46,20 @@ export function normalizeFirstSite(value: unknown): FirstSiteStatus | null {
   return null;
 }
 
-export async function getFirstSite() {
-  const result = await tryRequestGymtrackApi<unknown>(FIRST_SITE_PATH);
-  if (!result.ok)
+export async function getFirstSite(send: typeof tryRequestGymtrackApi = tryRequestGymtrackApi) {
+  const result = await send<unknown>(FIRST_SITE_PATH);
+  if (!result.ok) {
+    if (result.error.status === 403) {
+      const credentialReview = ["PASSWORD_CHANGE_REQUIRED", "PASSWORD_CHANGE_EXPIRED", "CREDENTIAL_REVOKED"].includes(result.error.code ?? "");
+      return { kind: "denied", credentialReview } as const;
+    }
     return {
       kind:
         result.error.status === 401
           ? "unauthenticated"
-          : result.error.status === 403
-            ? "denied"
-            : "unavailable",
+          : "unavailable",
     } as const;
+  }
   const status = normalizeFirstSite(result.data);
   return status
     ? ({ kind: "loaded", status } as const)

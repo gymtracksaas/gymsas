@@ -72,7 +72,11 @@ export class OwnerOnboardingService {
       if (row.result.state === 'invalid')
         throw new BadRequestException('Invalid first site');
       if (row.result.state === 'denied')
-        throw new ForbiddenException('First-site onboarding is not available');
+        throw new ForbiddenException({
+          statusCode: 403,
+          code: 'FIRST_SITE_NOT_ELIGIBLE',
+          message: 'First-site onboarding is not available',
+        });
       return row.result;
     });
   }

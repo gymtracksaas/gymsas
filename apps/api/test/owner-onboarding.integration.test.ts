@@ -48,7 +48,7 @@ describe('restricted-runtime Owner first-site command', () => {
     }
   });
 
-  async function seed(state = 'completed') {
+  async function seed(state = 'completed', claimedVersion = 0, approvedVersion = 1) {
     const actor = randomUUID(),
       org = randomUUID(),
       operation = randomUUID(),
@@ -60,9 +60,9 @@ describe('restricted-runtime Owner first-site command', () => {
     await harness.admin`INSERT INTO app.staff_memberships(id,organization_id,auth_user_id,role)
       VALUES (${membership},${org},${actor},'owner')`;
     await harness.admin`INSERT INTO private.demo_requests(id,full_name,email,phone,gym_name,status,decision_version,decided_at,decided_by_auth_user_id,idempotency_key_hash,request_fingerprint)
-      VALUES (${application},'Owner','owner@example.ma','+212612345678','Onboarding','approved',1,now(),${actor},${org.replaceAll('-', '').repeat(2)},${'a'.repeat(64)})`;
+      VALUES (${application},'Owner','owner@example.ma','+212612345678','Onboarding','approved',${approvedVersion},now(),${actor},${org.replaceAll('-', '').repeat(2)},${'a'.repeat(64)})`;
     await harness.admin`INSERT INTO private.provisioning_operations(id,application_id,claimed_decision_version,organization_id,reserved_principal_id,auth_user_id,membership_id,status,stage)
-      VALUES (${operation},${application},1,${org},${actor},${actor},${membership},'finalized','finalized')`;
+      VALUES (${operation},${application},${claimedVersion},${org},${actor},${actor},${membership},'finalized','finalized')`;
     await harness.admin`INSERT INTO private.credential_gates(auth_user_id,generation,state,organization_id,operation_id,issued_at,expires_at,invalid_before,completed_at,revoked_at)
       VALUES (${actor},1,${state},${org},${operation},now()-interval '1 hour',now()+interval '71 hours',now()-interval '30 minutes',${state == 'completed' ? new Date(Date.now() - 1800000) : null},${state == 'revoked' ? new Date() : null})`;
     return { actor, org, operation, membership };
@@ -449,6 +449,11 @@ describe('restricted-runtime Owner first-site command', () => {
         ),
       ),
     ).rejects.toThrow();
+  });
+  it.each([[1, 1], [0, 2], [2, 1]])('denies unrelated approval versions (claimed %s, approved %s)', async (claimed, approved) => {
+    const f = await seed('completed', claimed, approved);
+    expect(await command(f.actor, 'Denied')).toEqual({ state: 'denied' });
+    expect(await counts(f.org)).toEqual({ status: 'provisioning', sites: 0, receipts: 0, audits: 0 });
   });
   it('blocks held provenance and existing sites without activating', async () => {
     const f = await seed();

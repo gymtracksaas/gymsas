@@ -94,6 +94,11 @@ describe('Owner first-site module HTTP', () => {
         .statusCode,
     ).toBe(401);
     result = { state: 'denied' };
+    const denied = await request(app.getHttpServer())
+      .get(path)
+      .set('Authorization', 'Bearer test')
+      .expect(403);
+    expect(denied.body.code).toBe('FIRST_SITE_NOT_ELIGIBLE');
     expect(
       (
         await request(app.getHttpServer())

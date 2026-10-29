@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeFirstSite, submitFirstSite } from "./first-site.ts";
+import { getFirstSite, normalizeFirstSite, submitFirstSite } from "./first-site.ts";
 import { GymtrackApiError } from "./server-api.ts";
 
 test("first-site mutation sends only approved fields and accepts a completed result", async () => {
@@ -57,4 +57,31 @@ test("status parser exposes remaining checks and rejects malformed success", () 
     reason: "hold",
   });
   assert.equal(normalizeFirstSite({ state: "completed" }), null);
+});
+
+for (const code of ["FIRST_SITE_NOT_ELIGIBLE", "UNKNOWN_CODE", undefined]) {
+  test(`eligibility denial ${code} offers no credential redirect loop`, async () => {
+    const result = await getFirstSite(async () => ({
+      ok: false,
+      error: new GymtrackApiError("unavailable", "Request failed", { status: 403, code }),
+    }));
+    assert.deepEqual(result, { kind: "denied", credentialReview: false });
+  });
+}
+for (const code of ["PASSWORD_CHANGE_REQUIRED", "PASSWORD_CHANGE_EXPIRED", "CREDENTIAL_REVOKED"]) {
+  test(`${code} permits review of credential onboarding`, async () => {
+    const result = await getFirstSite(async () => ({
+      ok: false,
+      error: new GymtrackApiError("unavailable", "Request failed", { status: 403, code }),
+    }));
+    assert.deepEqual(result, { kind: "denied", credentialReview: true });
+  });
+}
+test("first-site status keeps authentication and outages distinct", async () => {
+  for (const [status, kind] of [[401, "unauthenticated"], [503, "unavailable"]]) {
+    assert.deepEqual(await getFirstSite(async () => ({
+      ok: false,
+      error: new GymtrackApiError("unavailable", "Request failed", { status }),
+    })), { kind });
+  }
 });
