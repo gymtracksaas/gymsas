@@ -149,11 +149,14 @@ describe('the credential onboarding routes (e2e)', () => {
   const onboarding = {
     getStatus: vi.fn(async () => status),
     changePassword: vi.fn(async () => ({ changed: true })),
+    resumePasswordChange: vi.fn(async () => ({ changed: true })),
   };
 
   beforeEach(async () => {
     evaluate.mockReset();
     evaluate.mockResolvedValue({ kind: 'allow' });
+    onboarding.resumePasswordChange.mockReset();
+    onboarding.resumePasswordChange.mockResolvedValue({ changed: true });
     onboarding.getStatus.mockClear();
     onboarding.changePassword.mockClear();
     onboarding.changePassword.mockResolvedValue({ changed: true });
@@ -206,6 +209,20 @@ describe('the credential onboarding routes (e2e)', () => {
       'synthetic',
       { newPassword: 'a-new-long-password' },
     );
+  });
+
+  it('requires verified identity for resume and rejects supplied identity or mutation fields', async () => {
+    await request(app.getHttpServer()).post('/v1/me/password-change/resume').send({}).expect(401);
+    for (const body of [{ authUserId: USER.id }, { generation: 1 }, { mutationId: 'supplied' }, []]) {
+      await request(app.getHttpServer()).post('/v1/me/password-change/resume')
+        .set('Authorization', 'Bearer synthetic').send(body).expect(400);
+    }
+    expect(onboarding.resumePasswordChange).not.toHaveBeenCalled();
+    await request(app.getHttpServer()).post('/v1/me/password-change/resume')
+      .set('Authorization', 'Bearer synthetic').send({}).expect(201, { changed: true })
+      .expect('Cache-Control', 'private, no-store');
+    expect(onboarding.resumePasswordChange).toHaveBeenCalledWith(USER);
+    expect(evaluate).not.toHaveBeenCalled();
   });
 
   it('maps an unconfirmed provider outcome to 503 without echoing the password', async () => {

@@ -116,6 +116,7 @@ describe('Owner first-site module HTTP', () => {
       organizationId: '00000000-0000-4000-8000-000000000002',
       generation: 1,
       operationId: null,
+    staffOperationId: null,
       issuedAt: new Date(0),
       expiresAt: new Date(
         code === 'PASSWORD_CHANGE_EXPIRED' ? 0 : Date.now() + 60000,

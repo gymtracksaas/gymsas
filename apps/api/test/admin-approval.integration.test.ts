@@ -1,6 +1,8 @@
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import postgres from 'postgres';
+import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { AdminApprovalService } from '../src/admin-approval/admin-approval.service.js';
@@ -185,7 +187,7 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
   let port: number;
 
   beforeAll(async () => {
-    harness = await startCustomerPostgres({ observer: true });
+    harness = await startCustomerPostgres({ observer: true, runtimeConnections: 4 });
     demoRequests = new DemoRequestsService(harness.database);
     provider = new FakeAuthAdmin(harness.admin);
     mail = new FakeCredentialMail();
@@ -518,7 +520,7 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     ]);
   });
 
-  it('completes a trusted first change after global signout and denies stale or wrong-generation JWTs', async () => {
+  it('completes a trusted first change after atomic provider revocation and denies stale or wrong-generation JWTs', async () => {
     const applicationId = await createApplication();
     await service.approve(customerFixture.platformOnly, applicationId, 0);
     const ownerId = reservedPrincipalId(applicationId);
@@ -530,19 +532,6 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
       provider as unknown as AuthAdminService,
       new AdminAuditService(),
     );
-    let gateAtSignout:
-      { state: string; mutation_status: string | null } | undefined;
-    provider.onSignOut = async () => {
-      const [row] =
-        await harness.admin`SELECT state, mutation_status FROM private.credential_gates
-        WHERE auth_user_id = ${ownerId}`;
-      gateAtSignout = {
-        state: String(row.state),
-        mutation_status:
-          row.mutation_status === null ? null : String(row.mutation_status),
-      };
-    };
-
     const beforeChangeIat = Math.floor(Date.now() / 1000) - 60;
     await onboarding.changePassword(
       { id: ownerId, issuedAt: beforeChangeIat, credentialGeneration: 1 },
@@ -550,11 +539,7 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
       { newPassword: 'New!Passphrase2026' },
     );
 
-    expect(provider.signOuts).toEqual(['synthetic-access-token']);
-    expect(gateAtSignout).toEqual({
-      state: 'change_required',
-      mutation_status: 'auth_updated',
-    });
+    expect(provider.signOuts).toEqual([]);
     expect(provider.passwordUpdates).toHaveLength(2);
     expect(provider.passwordUpdates[1]).toMatchObject({
       principalId: ownerId,
@@ -609,6 +594,164 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     });
     expect(provider.passwordUpdates).toHaveLength(2);
     expect(mail.sent).toHaveLength(1);
+  });
+
+  async function pendingOwner(status: 'pending' | 'unknown' | 'auth_updated' = 'auth_updated') {
+    const applicationId = await createApplication();
+    await service.approve(customerFixture.platformOnly, applicationId, 0);
+    const user = { id: reservedPrincipalId(applicationId), issuedAt: Math.floor(Date.now() / 1000) - 60, credentialGeneration: 1 };
+    const mutationId = randomUUID();
+    // The claim and receipt transitions use the same restricted-role scopes as
+    // production. Only fixture provisioning uses the harness owner connection.
+    await harness.database.withIdentityWrite(user.id, async (tx) => {
+      await tx.execute(sql`SELECT set_config('gymtrack.credential_change_self', ${user.id}, true)`);
+      await tx.execute(sql`UPDATE private.credential_gates SET mutation_id = ${mutationId}::uuid,
+        mutation_kind = 'password_change', mutation_status = 'pending', mutation_generation = 1
+        WHERE auth_user_id = ${user.id}::uuid`);
+      if (status !== 'pending') await tx.execute(sql`UPDATE private.credential_gates SET mutation_status = ${status}
+        WHERE auth_user_id = ${user.id}::uuid`);
+    });
+    const operationId = provisioningOperationId(applicationId);
+    provider.credentialGenerationOutcome = { kind: 'found', generation: 1, operationId, mutationId };
+    return { user, operationId, mutationId, organizationId: provisioningOrganizationId(applicationId) };
+  }
+
+  function onboarding(database = harness.database, audit = new AdminAuditService()) {
+    return new CredentialOnboardingService(database, new CredentialGateService(database), provider as unknown as AuthAdminService, audit);
+  }
+
+  it('executes the operator preflight read-only and resolves only the slug ledger Owner', async () => {
+    const { user, organizationId, operationId, mutationId } = await pendingOwner();
+    // The disposable Auth stub normally has only id. Add only the safe columns
+    // used by this operator query; this is not a hosted schema operation.
+    await harness.admin`ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS raw_app_meta_data jsonb,
+      ADD COLUMN IF NOT EXISTS created_at timestamptz, ADD COLUMN IF NOT EXISTS updated_at timestamptz`;
+    await harness.admin`UPDATE auth.users SET raw_app_meta_data = ${harness.admin.json({
+      gymtrack_provisioning_operation_id: operationId, gymtrack_credential_generation: 1,
+      gymtrack_credential_mutation_id: mutationId,
+    })}::jsonb WHERE id = ${user.id}`;
+    await harness.admin`UPDATE app.organizations SET slug = 'alpha-gym-c02a93ea8a5a' WHERE id = ${organizationId}`;
+    const script = readFileSync(new URL('../../../docs/alpha-gym-password-change-readonly.sql', import.meta.url), 'utf8');
+    const results = await harness.admin.unsafe(script).simple();
+    const rows = results.flat().filter((row: Record<string, unknown>) => 'observed_at' in row);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      transaction_read_only: 'on', owner_identity_resolved: true,
+      owner_auth_user_id: user.id, provisioning_operation_id: operationId,
+      gate_operation_matches: true, gate_organization_matches: true,
+      auth_operation_id: operationId, auth_generation: '1', auth_mutation_id: mutationId,
+      completion_audit_count: 0,
+    });
+    await harness.admin`UPDATE app.organizations SET slug = ${provisioningOrganizationSlug('Atlas Gym', operationId)} WHERE id = ${organizationId}`;
+  });
+
+  for (const status of ['pending', 'unknown', 'auth_updated'] as const) {
+    it(`resumes ${status} with an exact committed receipt and no second password or logout write`, async () => {
+      const { user, mutationId, operationId, organizationId } = await pendingOwner(status);
+      const writes = provider.passwordUpdates.length;
+      expect(await onboarding().getStatus(user)).toMatchObject({ canChangePassword: false, nextStep: 'reconcile_password_change' });
+      await expect(onboarding().resumePasswordChange(user)).resolves.toEqual({ changed: true });
+      expect(provider.passwordUpdates).toHaveLength(writes);
+      expect(provider.signOuts).toEqual([]);
+      const [gate] = await harness.admin`SELECT state, invalid_before, completed_at, mutation_id FROM private.credential_gates WHERE auth_user_id = ${user.id}`;
+      expect(gate).toMatchObject({ state: 'completed', mutation_id: null });
+      expect(gate.invalid_before).toEqual(gate.completed_at);
+      const events = await harness.admin`SELECT metadata FROM private.audit_events WHERE resource_id = ${user.id} AND event_type = 'credential.change_completed'`;
+      expect(events).toEqual([{ metadata: { generation: 1, operationId, mutationId } }]);
+      expect(await new CredentialGateService(harness.database).evaluate(user)).toMatchObject({ kind: 'deny', code: 'SESSION_INVALIDATED' });
+      const fresh = { ...user, issuedAt: Math.floor(gate.invalid_before.getTime() / 1000) + 2 };
+      expect(await onboarding().getStatus(fresh)).toMatchObject({ nextStep: 'create_first_site' });
+      await harness.database.withIdentity(user.id, async (tx) => {
+        expect(await tx.execute(sql`SELECT id FROM app.organizations WHERE id = ${organizationId}::uuid`)).toHaveLength(0);
+        expect(await tx.execute(sql`SELECT id FROM app.staff_memberships WHERE organization_id = ${organizationId}::uuid`)).toHaveLength(0);
+      });
+    });
+  }
+
+  it('rolls completion, cutoff and audit back together and then resumes the same update', async () => {
+    const applicationId = await createApplication();
+    await service.approve(customerFixture.platformOnly, applicationId, 0);
+    const user = { id: reservedPrincipalId(applicationId), credentialGeneration: 1 };
+    const [before] = await harness.admin`SELECT invalid_before FROM private.credential_gates WHERE auth_user_id = ${user.id}`;
+    const failingAudit = { record: async () => { throw new Error('synthetic audit interruption'); } } as unknown as AdminAuditService;
+    await expect(onboarding(harness.database, failingAudit).changePassword(user, 'synthetic', { newPassword: 'Synthetic-Changed-48!' })).rejects.toThrow('synthetic audit interruption');
+    const [blocked] = await harness.admin`SELECT state, completed_at, invalid_before, mutation_id, mutation_status FROM private.credential_gates WHERE auth_user_id = ${user.id}`;
+    expect(blocked).toMatchObject({ state: 'change_required', completed_at: null, invalid_before: before.invalid_before, mutation_status: 'auth_updated' });
+    expect(await harness.admin`SELECT id FROM private.audit_events WHERE resource_id = ${user.id} AND event_type = 'credential.change_completed'`).toHaveLength(0);
+    const update = provider.passwordUpdates.at(-1)!;
+    provider.credentialGenerationOutcome = { kind: 'found', generation: update.generation, operationId: update.operationId, mutationId: update.mutationId };
+    await expect(onboarding().resumePasswordChange(user)).resolves.toEqual({ changed: true });
+    expect(provider.passwordUpdates).toHaveLength(2);
+  });
+
+  for (const mismatch of ['absent', 'unknown', 'generation', 'operation', 'mutation'] as const) {
+    it(`keeps durable ownership when the receipt is ${mismatch}`, async () => {
+      const { user, mutationId, operationId } = await pendingOwner('unknown');
+      provider.credentialGenerationOutcome = mismatch === 'absent' || mismatch === 'unknown' ? { kind: mismatch } : {
+        kind: 'found', generation: mismatch === 'generation' ? 2 : 1,
+        operationId: mismatch === 'operation' ? randomUUID() : operationId,
+        mutationId: mismatch === 'mutation' ? randomUUID() : mutationId,
+      };
+      await expect(onboarding().resumePasswordChange(user)).rejects.toMatchObject({ response: { code: 'CREDENTIAL_RECONCILIATION_REQUIRED' } });
+      const [gate] = await harness.admin`SELECT mutation_id, mutation_status, state FROM private.credential_gates WHERE auth_user_id = ${user.id}`;
+      expect(gate).toEqual({ mutation_id: mutationId, mutation_status: 'unknown', state: 'change_required' });
+      expect(provider.passwordUpdates).toHaveLength(1);
+    });
+  }
+
+  it('rechecks the exact live generation after a provider receipt read races Admin reissue', async () => {
+    const { user, operationId, mutationId } = await pendingOwner();
+    let release!: () => void;
+    let entered!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const started = new Promise<void>((resolve) => { entered = resolve; });
+    const reader = { findCredentialGeneration: async () => {
+      entered(); await held; return { kind: 'found', generation: 1, operationId, mutationId };
+    } } as unknown as AuthAdminService;
+    const delayed = new CredentialOnboardingService(harness.runtimeDatabases[1], new CredentialGateService(harness.runtimeDatabases[1]), reader, new AdminAuditService());
+    const recovery = delayed.resumePasswordChange(user);
+    const outcome = recovery.catch((error: unknown) => error);
+    await started;
+    try { await issuance.reissueCredential(customerFixture.platformOnly, operationId); } finally { release(); }
+    expect(await outcome).toMatchObject({ response: { code: 'CREDENTIAL_SUPERSEDED' } });
+    const [gate] = await harness.admin`SELECT generation, state FROM private.credential_gates WHERE auth_user_id = ${user.id}`;
+    expect(gate).toEqual({ generation: 2, state: 'change_required' });
+    expect(await harness.admin`SELECT id FROM private.audit_events WHERE resource_id = ${user.id} AND event_type = 'credential.change_completed'`).toHaveLength(0);
+  });
+
+  it('serializes recovery, change and reissue on independent runtime connections', async () => {
+    const { user, operationId } = await pendingOwner();
+    let release!: () => void;
+    let started!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const entered = new Promise<void>((resolve) => { started = resolve; });
+    const audit = new AdminAuditService();
+    const pausedAudit = { record: async (...args: Parameters<AdminAuditService['record']>) => { started(); await held; await audit.record(...args); } } as AdminAuditService;
+    const recovery = onboarding(harness.runtimeDatabases[0], pausedAudit).resumePasswordChange(user);
+    await entered;
+    // These start on separate pools while the first completion owns its row lock.
+    const competing = onboarding(harness.runtimeDatabases[1]).resumePasswordChange(user);
+    const change = onboarding(harness.runtimeDatabases[2]).changePassword(user, 'synthetic', { newPassword: 'Must-not-overwrite-48!' });
+    const concurrentIssuance = new CredentialIssuanceService(harness.runtimeDatabases[3], new PlatformAdminService(), new AdminAuditService(), provider as unknown as AuthAdminService, mail as unknown as ResendCredentialMailService);
+    const reissue = concurrentIssuance.reissueCredential(customerFixture.platformOnly, operationId);
+    const outcomes = Promise.allSettled([recovery, competing, change, reissue]);
+    // An observer proves the database is actually waiting, rather than relying
+    // on Promise.all through one pooled connection or a timing sleep.
+    let waits = 0;
+    try {
+      const deadline = Date.now() + 3000;
+      while (Date.now() < deadline && waits < 3) {
+        const [row] = await harness.observer!`SELECT count(*)::int AS count FROM pg_stat_activity
+          WHERE usename = 'gymtrack_runtime' AND wait_event_type = 'Lock'`;
+        waits = Number(row.count);
+      }
+      expect(waits).toBeGreaterThanOrEqual(3);
+    } finally { release(); }
+    const results = await outcomes;
+    expect(results.map((r) => r.status)).toEqual(['fulfilled', 'rejected', 'rejected', 'rejected']);
+    await expect(issuance.reissueCredential(customerFixture.platformOnly, operationId)).rejects.toMatchObject({ response: { code: 'CREDENTIAL_ALREADY_COMPLETED' } });
+    expect(provider.passwordUpdates).toHaveLength(1);
+    expect(await harness.admin`SELECT id FROM private.audit_events WHERE resource_id = ${user.id} AND event_type = 'credential.change_completed'`).toHaveLength(1);
   });
 
   it('answers a replayed approval with the recorded outcome and never provisions twice', async () => {

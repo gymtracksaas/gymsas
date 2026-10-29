@@ -242,8 +242,10 @@ export class AuthAdminService {
    * never logged, returned or persisted here.
    *
    * `PUT /auth/v1/admin/users/{id}` with `{ password, email_confirm: true }` is
-   * the installed SDK's `admin.updateUserById` call. Refresh-session
-   * revocation is a separate required step before the application gate clears.
+   * the installed SDK's `admin.updateUserById` call. Supabase Auth's Admin
+   * handler calls UpdatePassword(tx, nil): global session deletion commits in
+   * the same transaction. Unlike the public updateUser path, no session survives.
+   * See docs/credential-password-recovery.md for the pinned provider contract.
    */
   async setPassword(
     principalId: string,
@@ -389,8 +391,9 @@ export class AuthAdminService {
    *
    * The installed SDK's admin sign-out takes the caller's own access token and
    * a scope, not a user id: `POST /auth/v1/logout?scope=global` with the user's
-   * bearer token. The gate's `invalid_before` cutoff is an additional defence;
-   * the gate cannot clear until this call has a known successful response.
+   * bearer token. This standalone operation remains strict about failure.
+   * Initial password updates already revoke sessions in the Admin transaction;
+   * onboarding must not log out the session that transaction just removed.
    */
   async signOutGlobal(accessToken: string): Promise<AuthAdminSignOutOutcome> {
     const base = this.baseUrl();

@@ -387,6 +387,15 @@ describe('the Auth administration adapter', () => {
     });
 
     it('reports the committed credential generation or an unknown provider outcome', async () => {
+      vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({
+        id: 'different-principal', app_metadata: {
+          gymtrack_credential_generation: 2,
+          gymtrack_provisioning_operation_id: operationId,
+          gymtrack_credential_mutation_id: mutationId,
+        },
+      })));
+      await expect(configured().findCredentialGeneration(principalId)).resolves.toEqual({ kind: 'unknown' });
+
       vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 404 })));
       await expect(
         configured().findCredentialGeneration(principalId),
@@ -412,6 +421,7 @@ describe('the Auth administration adapter', () => {
       const cases: Array<[Response | Error, string]> = [
         [new Response(null, { status: 500 }), 'unknown'],
         [new Response(null, { status: 401 }), 'rejected'],
+        [new Response(null, { status: 403 }), 'rejected'],
         [new Error('network'), 'unknown'],
         [new Response(null, { status: 204 }), 'signed_out'],
       ];

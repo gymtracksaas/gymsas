@@ -38,6 +38,7 @@ export type CredentialGateRow = {
   readonly state: CredentialGateState;
   readonly organizationId: string;
   readonly operationId: string | null;
+  readonly staffOperationId: string | null;
   readonly issuedAt: Date;
   readonly expiresAt: Date;
   readonly invalidBefore: Date;
@@ -157,6 +158,7 @@ export class CredentialGateService {
         state: credentialGates.state,
         organizationId: credentialGates.organizationId,
         operationId: credentialGates.operationId,
+        staffOperationId: credentialGates.staffOperationId,
         issuedAt: credentialGates.issuedAt,
         expiresAt: credentialGates.expiresAt,
         invalidBefore: credentialGates.invalidBefore,

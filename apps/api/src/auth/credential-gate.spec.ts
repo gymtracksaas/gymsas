@@ -115,6 +115,7 @@ function gate(overrides: Partial<CredentialGateRow> = {}): CredentialGateRow {
     state: 'change_required',
     organizationId: 'org-1',
     operationId: 'operation-1',
+    staffOperationId: null,
     issuedAt: new Date('2026-10-20T12:00:00.000Z'),
     expiresAt: new Date('2026-10-23T12:00:00.000Z'),
     invalidBefore: new Date('2026-10-20T12:00:00.000Z'),
