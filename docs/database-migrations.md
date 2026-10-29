@@ -139,6 +139,25 @@ a local substitute. This source change is not evidence of migration application,
 runtime readiness, concurrent PostgreSQL acceptance, or employee journey
 acceptance.
 
+### First-site approval correction (GYM-88)
+
+`20261029080543_owner_first_site_approval_version.sql` replaces only the existing
+first-site command. Approval stores the pending version in the immutable ledger
+and commits the approved application at that version plus one. First-site
+provenance must compare against that successor; equal or unrelated versions stay
+denied. No ledger rewrite, credential reissue, runtime grant or policy change is
+needed. The signature and old API compatibility remain unchanged.
+
+Generate the genuine cumulative `20261029080543.json` with CircleCI's candidate
+job and review it against the previous catalog: only `owner_first_site`'s source
+may change. Commit that artifact before final validation/review. Apply this
+forward migration through the existing guarded DEV procedure, verify restricted
+runtime status/create and denial cases, and record its receipt before merge.
+Until applied, the hosted first-site denial remains. Application CI, independent
+review, local DEV acceptance and hosted QA are separate evidence; none is claimed
+by adding this migration. Do not clear credential gates or edit approved records
+as a workaround. Rollback requires a reviewed forward correction.
+
 ## Staged cutover apply (GYM-77)
 
 ### Current DEV status

@@ -10,6 +10,7 @@ import { AdminAuditService } from '../src/admin-provisioning/admin-audit.service
 import { CredentialGateService } from '../src/auth/credential-gate.service.js';
 import { CredentialIssuanceService } from '../src/credentials/credential-issuance.service.js';
 import { CredentialOnboardingService } from '../src/credentials/credential-onboarding.service.js';
+import { OwnerOnboardingService } from '../src/owner-onboarding/owner-onboarding.service.js';
 import { DatabaseService } from '../src/database/database.service.js';
 import { DemoRequestsService } from '../src/demo-requests/demo-requests.service.js';
 import { demoRequestKeyHash } from '../src/demo-requests/demo-requests.validation.js';
@@ -594,6 +595,27 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     });
     expect(provider.passwordUpdates).toHaveLength(2);
     expect(mail.sent).toHaveLength(1);
+    // Exercise the real approval ledger, not a separately seeded equal-version
+    // fixture: approval claims version 0 and commits decision version 1.
+    const [versions] = await harness.admin`SELECT p.claimed_decision_version, a.decision_version
+      FROM private.provisioning_operations p JOIN private.demo_requests a ON a.id = p.application_id
+      WHERE p.id = ${operationId}`;
+    expect(versions).toEqual({ claimed_decision_version: 0, decision_version: 1 });
+    const firstSite = new OwnerOnboardingService(harness.database, gates);
+    const fresh = { id: ownerId, issuedAt: cutoffSeconds + 2, credentialGeneration: 1 };
+    // Reproduce the released predicate against this real approval, then apply
+    // the forward correction without rewriting the existing application/ledger.
+    const historical = readFileSync(new URL('../../../supabase/migrations/20261020010000_owner_first_site.sql', import.meta.url), 'utf8');
+    const oldCommand = historical.match(/CREATE FUNCTION private\.owner_first_site[\s\S]*?\$\$;/)![0]
+      .replace('CREATE FUNCTION', 'CREATE OR REPLACE FUNCTION');
+    try {
+      await harness.admin.unsafe(oldCommand);
+      await expect(firstSite.status(fresh)).rejects.toMatchObject({ response: { code: 'FIRST_SITE_NOT_ELIGIBLE' } });
+    } finally {
+      await harness.admin.unsafe(readFileSync(new URL('../../../supabase/migrations/20261029080543_owner_first_site_approval_version.sql', import.meta.url), 'utf8'));
+    }
+    expect(await firstSite.status(fresh)).toEqual({ state: 'ready', timezone: 'Africa/Casablanca' });
+    expect(await firstSite.create(fresh, { name: 'First approved site' })).toMatchObject({ state: 'completed' });
   });
 
   async function pendingOwner(status: 'pending' | 'unknown' | 'auth_updated' = 'auth_updated') {
@@ -661,6 +683,8 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
       expect(await new CredentialGateService(harness.database).evaluate(user)).toMatchObject({ kind: 'deny', code: 'SESSION_INVALIDATED' });
       const fresh = { ...user, issuedAt: Math.floor(gate.invalid_before.getTime() / 1000) + 2 };
       expect(await onboarding().getStatus(fresh)).toMatchObject({ nextStep: 'create_first_site' });
+      expect(await new OwnerOnboardingService(harness.database, new CredentialGateService(harness.database)).status(fresh))
+        .toEqual({ state: 'ready', timezone: 'Africa/Casablanca' });
       await harness.database.withIdentity(user.id, async (tx) => {
         expect(await tx.execute(sql`SELECT id FROM app.organizations WHERE id = ${organizationId}::uuid`)).toHaveLength(0);
         expect(await tx.execute(sql`SELECT id FROM app.staff_memberships WHERE organization_id = ${organizationId}::uuid`)).toHaveLength(0);

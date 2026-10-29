@@ -31,11 +31,15 @@ export default async function FirstSitePage() {
               ? "Setup status is unavailable. Try again; no setup decision was made."
               : result.kind === "loaded" && result.status.state === "blocked"
                 ? blockedMessages[result.status.reason]
-                : "First-site setup is unavailable for this account. Complete password onboarding or ask your administrator to review access."}
+                : result.kind === "denied" && result.credentialReview
+                  ? "Credential onboarding must be reviewed before first-site setup."
+                  : "First-site access could not be confirmed. A Platform Admin must review this account's provisioning record."}
           </p>
-          <a className="inline-block underline" href="/start">
-            Check remaining steps
-          </a>
+          {result.kind === "denied" && result.credentialReview ? (
+            <a className="inline-block underline" href="/start">Review credential onboarding</a>
+          ) : result.kind === "unavailable" ? (
+            <a className="inline-block underline" href="/onboarding/first-site">Try again</a>
+          ) : null}
           <LogoutForm label="Sign out" />
         </div>
       )}

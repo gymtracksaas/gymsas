@@ -130,6 +130,8 @@ reviewedSelectColumns['20261023040000'] = reviewedSelectColumns['20261023030000'
 // GYM-96 changes the identity-bound gate and adds a minimal status function;
 // table/column grants remain unchanged.
 reviewedSelectColumns['20261024000000'] = reviewedSelectColumns['20261023040000'];
+// First-site approval correction changes no runtime grants.
+reviewedSelectColumns['20261029080543'] = reviewedSelectColumns['20261024000000'];
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.
