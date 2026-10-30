@@ -1,18 +1,22 @@
 import { createObserveModule } from '@nestjs/observe';
 import { observeQueryRedaction, readObserveSettings } from './observe.config.js';
 
-// One matched module/instrument pair for the entire Nest application.
-const { ObserveModule, ObserveInstrument } = createObserveModule({
-  sourceContext: false,
-  attachTraceIdToLogs: false,
-});
-
 const settings = readObserveSettings(process.env);
 
-// No dynamic module, worker, exporter, credentials or instrumentation hook when off.
-export const observeImports = settings.enabled
+// Construct the SDK only when opted in. createObserveModule() patches global
+// fetch, so even invoking it without registering forRoot() changes the API
+// when Observe is supposedly off.
+const observe = settings.enabled
+  ? createObserveModule({
+      sourceContext: false,
+      attachTraceIdToLogs: false,
+    })
+  : undefined;
+
+// Exactly one matched module/instrument pair for an enabled Nest application.
+export const observeImports = observe && settings.enabled
   ? [
-      ObserveModule.forRoot({
+      observe.ObserveModule.forRoot({
         appKey: settings.appKey,
         appSecret: settings.appSecret,
         serviceId: 'gymtrack-api',
@@ -30,6 +34,6 @@ export const observeImports = settings.enabled
     ]
   : [];
 
-export const observeFactoryOptions = settings.enabled
-  ? { instrument: ObserveInstrument }
+export const observeFactoryOptions = observe
+  ? { instrument: observe.ObserveInstrument }
   : {};
