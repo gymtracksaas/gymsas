@@ -1,4 +1,4 @@
-import { observeQueryRedaction, readObserveSettings } from './observe.config.js';
+import { observeHealthIgnore, observeQueryRedaction, readObserveSettings } from './observe.config.js';
 
 describe('NestJS Observe rollout settings', () => {
   it('defaults to disabled without credentials', () => {
@@ -54,6 +54,27 @@ describe('NestJS Observe rollout settings', () => {
       observeQueryRedaction, '[REDACTED]',
     )).toBe('/v1/members[REDACTED]');
     expect('/health'.replace(observeQueryRedaction, '[REDACTED]')).toBe('/health');
+  });
+
+  it('ignores health URLs with query strings but not other routes', () => {
+    for (const url of [
+      '/health',
+      '/health/',
+      '/health?probe=1',
+      '/health/database',
+      '/health/database/',
+      '/health/database?probe=1',
+    ]) {
+      expect(observeHealthIgnore.test(url), url).toBe(true);
+    }
+    for (const url of [
+      '/healthcheck',
+      '/health/database/deeper',
+      '/v1/health',
+      '/members?status=active',
+    ]) {
+      expect(observeHealthIgnore.test(url), url).toBe(false);
+    }
   });
 
   it('uses the exact Vercel revision and a distinguishable local fallback', () => {

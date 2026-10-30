@@ -76,7 +76,7 @@ describe('NestJS Observe module bootstrap', () => {
         tracesSampleRate: 0.1,
         http: expect.objectContaining({
           capture: false,
-          ignore: ['/health', '/health/database'],
+          ignore: [expect.any(RegExp)],
           queryParamsObfuscateRegex: expect.any(RegExp),
         }),
       }),

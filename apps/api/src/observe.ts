@@ -1,5 +1,5 @@
 import { createObserveModule } from '@nestjs/observe';
-import { observeQueryRedaction, readObserveSettings } from './observe.config.js';
+import { observeHealthIgnore, observeQueryRedaction, readObserveSettings } from './observe.config.js';
 
 const settings = readObserveSettings(process.env);
 
@@ -22,7 +22,7 @@ export const observeImports = observe && settings.enabled
         serviceId: 'gymtrack-api',
         serviceVersion: settings.serviceVersion,
         http: {
-          ignore: ['/health', '/health/database'],
+          ignore: [observeHealthIgnore],
           capture: false,
           queryParamsObfuscateRegex: observeQueryRedaction,
         },
