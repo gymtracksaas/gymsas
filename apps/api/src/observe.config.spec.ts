@@ -1,4 +1,4 @@
-import { readObserveSettings } from './observe.config.js';
+import { observeQueryRedaction, readObserveSettings } from './observe.config.js';
 
 describe('NestJS Observe rollout settings', () => {
   it('defaults to disabled without credentials', () => {
@@ -31,15 +31,29 @@ describe('NestJS Observe rollout settings', () => {
     ).toThrow(/requires OBSERVE_APP_KEY and OBSERVE_APP_SECRET/);
   });
 
-  it('blocks production even when DEV credentials are accidentally supplied', () => {
-    expect(() =>
-      readObserveSettings({
-        OBSERVE_ENABLED: 'true',
-        VERCEL_ENV: 'production',
-        OBSERVE_APP_KEY: 'key',
-        OBSERVE_APP_SECRET: 'secret',
-      }),
-    ).toThrow(/production rollout is not approved/);
+  it('never makes production unavailable because monitoring was enabled accidentally', () => {
+    expect(readObserveSettings({
+      OBSERVE_ENABLED: 'true',
+      VERCEL_ENV: 'production',
+    })).toEqual({ enabled: false });
+    expect(readObserveSettings({
+      OBSERVE_ENABLED: 'true',
+      VERCEL_ENV: 'production',
+      OBSERVE_APP_KEY: 'key',
+      OBSERVE_APP_SECRET: 'secret',
+    })).toEqual({ enabled: false });
+    expect(readObserveSettings({
+      OBSERVE_ENABLED: 'invalid',
+      VERCEL_ENV: 'production',
+    })).toEqual({ enabled: false });
+  });
+
+  it('redacts the entire URL query string while preserving route paths', () => {
+    expect(observeQueryRedaction.global).toBe(true);
+    expect('/v1/members?email=customer@example.test&memberId=123'.replace(
+      observeQueryRedaction, '[REDACTED]',
+    )).toBe('/v1/members[REDACTED]');
+    expect('/health'.replace(observeQueryRedaction, '[REDACTED]')).toBe('/health');
   });
 
   it('uses the exact Vercel revision and a distinguishable local fallback', () => {

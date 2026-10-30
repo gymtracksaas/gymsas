@@ -1,5 +1,5 @@
 import { createObserveModule } from '@nestjs/observe';
-import { readObserveSettings } from './observe.config.js';
+import { observeQueryRedaction, readObserveSettings } from './observe.config.js';
 
 // One matched module/instrument pair for the entire Nest application.
 const { ObserveModule, ObserveInstrument } = createObserveModule({
@@ -17,7 +17,11 @@ export const observeImports = settings.enabled
         appSecret: settings.appSecret,
         serviceId: 'gymtrack-api',
         serviceVersion: settings.serviceVersion,
-        http: { ignore: ['/health', '/health/database'], capture: false },
+        http: {
+          ignore: ['/health', '/health/database'],
+          capture: false,
+          queryParamsObfuscateRegex: observeQueryRedaction,
+        },
         tracesSampleRate: 0.1,
         runtimeMetrics: false,
         outgoing: false,
