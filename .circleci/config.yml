@@ -210,7 +210,10 @@ jobs:
         default: untrusted
     docker:
       - image: postgres:17.11-bookworm
-    resource_class: small
+    # Measured Batch 1/2 critical path: 216-226 s of a 219-229 s workflow wall,
+    # while every application job stayed below 156 s. Only this job moves to
+    # medium; the split application jobs and candidate-catalog stay on small.
+    resource_class: medium
     working_directory: /workspace/gymtrack
     steps:
       - run:

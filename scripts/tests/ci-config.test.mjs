@@ -197,13 +197,34 @@ test('the candidate generator runs as a non-root account that owns the checkout'
   assert.doesNotMatch(commands, /core\.safeDirectory/);
 });
 
+// The measured resource-class contract. Only the job measured as the workflow
+// critical path may leave `small`; every other executor stays conservative
+// until its own measurement justifies a change.
+const expectedResourceClasses = {
+  'database-validation': 'medium',
+  'candidate-catalog': 'small',
+  'web-validation': 'small',
+  'api-unit-validation': 'small',
+  'api-e2e-validation': 'small',
+  'delivery-validation': 'small',
+};
+
+test('exactly one job runs on medium: the measured critical database job', () => {
+  const mediumJobs = Object.entries(circle.jobs)
+    .filter(([, job]) => job.resource_class === 'medium')
+    .map(([name]) => name);
+  assert.deepEqual(mediumJobs, ['database-validation'],
+    'the database job is the measured critical path and must be the only medium executor');
+});
+
 test('every build job preserves exact checkout, pins, frozen install and cache scope', () => {
   const buildJobs = Object.entries(circle.jobs).filter(([name]) => name !== 'validation-gate');
   assert.deepEqual(buildJobs.map(([name]) => name).sort(),
     [...validationJobs, 'candidate-catalog'].sort());
 
   for (const [name, job] of buildJobs) {
-    assert.equal(job.resource_class, 'small', `${name} must stay on small`);
+    assert.equal(job.resource_class, expectedResourceClasses[name],
+      `${name} must use its measured resource class`);
     assert.deepEqual(job.parameters.cache_scope.enum, ['untrusted', 'protected']);
     assert.equal(job.parameters.cache_scope.default, 'untrusted');
 
