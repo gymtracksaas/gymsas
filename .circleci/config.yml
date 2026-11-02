@@ -3,7 +3,67 @@ version: 2.1
 # Validation uses GitLab branch pushes. MR-only trigger filtering is deferred;
 # preserve protected push coverage. See docs/agents/circleci-cutover.md.
 jobs:
-  application-validation:
+  # The application checks are split into independent jobs so the serial
+  # `pnpm check` chain no longer determines the workflow wall time. Every job
+  # repeats the checkout, toolchain and install guards, and only
+  # `web-validation` writes the pnpm store cache.
+  web-validation:
+    parameters:
+      cache_scope:
+        type: enum
+        enum: [untrusted, protected]
+        default: untrusted
+    docker:
+      - image: node:24.18.0-bookworm
+    resource_class: small
+    # The store cache is branch-scoped and discarded after a week: it is a
+    # convenience for repeat pushes, not a durable artifact.
+    retention:
+      caches: 7d
+    steps:
+      - checkout
+      - run:
+          name: Verify checkout revision
+          command: |
+            set -eu
+            actual="$(git rev-parse HEAD)"
+            test -n "${CIRCLE_SHA1:-}"
+            test "$actual" = "$CIRCLE_SHA1"
+            printf 'CircleCI checkout verified: %s\n' "$actual"
+      - run:
+          name: Install pinned application toolchain
+          command: |
+            set -eu
+            corepack enable
+            corepack prepare pnpm@11.15.0 --activate
+            test "$(pnpm --version)" = "11.15.0"
+            pnpm config set store-dir /tmp/pnpm-store
+      - restore_cache:
+          name: Restore pnpm store
+          keys:
+            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+      - run:
+          name: Install frozen application dependencies
+          command: pnpm install --frozen-lockfile
+      - save_cache:
+          name: Save pnpm store
+          key: pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+          paths:
+            - /tmp/pnpm-store
+      - run:
+          name: Lint web
+          command: pnpm --filter web lint
+      - run:
+          name: Typecheck web
+          command: pnpm --filter web typecheck
+      - run:
+          name: Test web
+          command: pnpm --filter web test
+      - run:
+          name: Build web
+          command: pnpm --filter web build
+
+  api-unit-validation:
     parameters:
       cache_scope:
         type: enum
@@ -23,8 +83,52 @@ jobs:
             test "$actual" = "$CIRCLE_SHA1"
             printf 'CircleCI checkout verified: %s\n' "$actual"
       - run:
-          name: Install contract validator
-          command: apt-get update -qq && apt-get install -y -qq python3-yaml
+          name: Install pinned application toolchain
+          command: |
+            set -eu
+            corepack enable
+            corepack prepare pnpm@11.15.0 --activate
+            test "$(pnpm --version)" = "11.15.0"
+            pnpm config set store-dir /tmp/pnpm-store
+      - restore_cache:
+          name: Restore pnpm store
+          keys:
+            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+      - run:
+          name: Install frozen application dependencies
+          command: pnpm install --frozen-lockfile
+      - run:
+          name: Lint API
+          command: pnpm --filter api lint
+      - run:
+          name: Typecheck API
+          command: pnpm --filter api exec tsc --noEmit
+      - run:
+          name: Test API unit
+          command: pnpm --filter api test
+      - run:
+          name: Build API
+          command: pnpm --filter api build
+
+  api-e2e-validation:
+    parameters:
+      cache_scope:
+        type: enum
+        enum: [untrusted, protected]
+        default: untrusted
+    docker:
+      - image: node:24.18.0-bookworm
+    resource_class: small
+    steps:
+      - checkout
+      - run:
+          name: Verify checkout revision
+          command: |
+            set -eu
+            actual="$(git rev-parse HEAD)"
+            test -n "${CIRCLE_SHA1:-}"
+            test "$actual" = "$CIRCLE_SHA1"
+            printf 'CircleCI checkout verified: %s\n' "$actual"
       - run:
           name: Install pinned application toolchain
           command: |
@@ -36,18 +140,57 @@ jobs:
       - restore_cache:
           name: Restore pnpm store
           keys:
-            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}
+            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
       - run:
           name: Install frozen application dependencies
           command: pnpm install --frozen-lockfile
-      - save_cache:
-          name: Save pnpm store
-          key: pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}
-          paths:
-            - /tmp/pnpm-store
       - run:
-          name: Application, delivery and script validation
-          command: pnpm check
+          name: Test API HTTP
+          command: pnpm --filter api test:e2e
+
+  delivery-validation:
+    parameters:
+      cache_scope:
+        type: enum
+        enum: [untrusted, protected]
+        default: untrusted
+    docker:
+      - image: node:24.18.0-bookworm
+    resource_class: small
+    steps:
+      - checkout
+      - run:
+          name: Verify checkout revision
+          command: |
+            set -eu
+            actual="$(git rev-parse HEAD)"
+            test -n "${CIRCLE_SHA1:-}"
+            test "$actual" = "$CIRCLE_SHA1"
+            printf 'CircleCI checkout verified: %s\n' "$actual"
+      - run:
+          name: Install pinned application toolchain
+          command: |
+            set -eu
+            corepack enable
+            corepack prepare pnpm@11.15.0 --activate
+            test "$(pnpm --version)" = "11.15.0"
+            pnpm config set store-dir /tmp/pnpm-store
+      - restore_cache:
+          name: Restore pnpm store
+          keys:
+            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+      - run:
+          name: Install frozen application dependencies
+          command: pnpm install --frozen-lockfile
+      - run:
+          name: Install contract validator
+          command: apt-get update -qq && apt-get install -y -qq python3-yaml
+      - run:
+          name: Validate the customer API contract
+          command: pnpm check:contract
+      - run:
+          name: Delivery and script validation
+          command: pnpm test:delivery
       - run:
           name: Validate migration history against protected branches
           command: |
@@ -67,6 +210,10 @@ jobs:
         default: untrusted
     docker:
       - image: postgres:17.11-bookworm
+    # Batch 3 measured this job on `medium` and rejected it: 220.6 s versus
+    # 216.2-226.3 s on `small`, i.e. inside run-to-run variance, at twice the
+    # credit rate. Keep `small`; this job stays the measured critical path and a
+    # wall gain has not been demonstrated.
     resource_class: small
     working_directory: /workspace/gymtrack
     steps:
@@ -99,7 +246,7 @@ jobs:
       - restore_cache:
           name: Restore pnpm store
           keys:
-            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}
+            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
       - run:
           name: Install frozen application dependencies
           command: pnpm install --frozen-lockfile
@@ -168,7 +315,7 @@ jobs:
       - restore_cache:
           name: Restore pnpm store
           keys:
-            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}
+            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
       - run:
           name: Install frozen application dependencies
           command: pnpm install --frozen-lockfile
@@ -289,6 +436,13 @@ jobs:
           path: scripts/db/catalogs
           destination: candidate-catalog
 
+  # Strict orchestration gate. A no-op job consumes no compute and is
+  # terminal-success only when every required validation job succeeded. It
+  # does not prove that the jobs ran: evidence and tests certify the exact job
+  # set instead of trusting this `requires` list.
+  validation-gate:
+    type: no-op
+
 workflows:
   pilot-validation:
     when:
@@ -302,12 +456,25 @@ workflows:
               - equal: [develop, << pipeline.git.branch >>]
               - equal: [main, << pipeline.git.branch >>]
     jobs:
-      - application-validation:
+      - web-validation:
+          cache_scope: untrusted
+      - api-unit-validation:
+          cache_scope: untrusted
+      - api-e2e-validation:
+          cache_scope: untrusted
+      - delivery-validation:
           cache_scope: untrusted
       - database-validation:
           cache_scope: untrusted
       - candidate-catalog:
           cache_scope: untrusted
+      - validation-gate:
+          requires:
+            - web-validation
+            - api-unit-validation
+            - api-e2e-validation
+            - delivery-validation
+            - database-validation
 
   protected-branch-validation:
     when:
@@ -318,7 +485,20 @@ workflows:
             - equal: [develop, << pipeline.git.branch >>]
             - equal: [main, << pipeline.git.branch >>]
     jobs:
-      - application-validation:
+      - web-validation:
+          cache_scope: protected
+      - api-unit-validation:
+          cache_scope: protected
+      - api-e2e-validation:
+          cache_scope: protected
+      - delivery-validation:
           cache_scope: protected
       - database-validation:
           cache_scope: protected
+      - validation-gate:
+          requires:
+            - web-validation
+            - api-unit-validation
+            - api-e2e-validation
+            - delivery-validation
+            - database-validation
