@@ -226,8 +226,16 @@ test('every build job preserves exact checkout, pins, frozen install and cache s
     const keys = job.steps[restoreIndex].restore_cache.keys;
     assert.equal(keys.length, 1, `${name} has no cross-scope fallback`);
     assert.match(keys[0], /pnpm-v2-<< parameters\.cache_scope >>-\{\{ \.Branch \}\}/);
-    assert.match(keys[0], /checksum "pnpm-lock.yaml"/);
+    assert.match(keys[0], /checksum "package\.json"/);
+    assert.match(keys[0], /checksum "pnpm-lock\.yaml"/);
+    // The pnpm workspace file carries the install policy (allowBuilds), so a
+    // policy change must invalidate the store rather than reuse stale packages.
+    assert.match(keys[0], /checksum "pnpm-workspace\.yaml" \}\}$/,
+      `${name} must invalidate the store on the workspace install policy`);
     assert.match(keys[0], /\{\{ arch \}\}/);
+    // The download store only: a cached node_modules would bypass the frozen
+    // install and its integrity check.
+    assert.doesNotMatch(JSON.stringify(job), /node_modules/);
   }
 
   for (const name of ['web-validation', 'api-unit-validation', 'api-e2e-validation', 'delivery-validation']) {
@@ -307,5 +315,13 @@ test('exactly one save_cache exists: web-validation, after install, storing the 
 
   const restoreKeys = web.steps.find(item => item.restore_cache).restore_cache.keys;
   assert.equal(step.save_cache.key, restoreKeys[0], 'the writer uses the restored key, not a new one');
-  assert.equal(step.save_cache.retention, undefined, 'retention is a later, separately measured batch');
+  // Writer-only retention: the store is a convenience for repeat pushes, so it
+  // is discarded after a week instead of consuming the 2 GB storage allowance.
+  assert.deepEqual(circle.jobs['web-validation'].retention, { caches: '7d' },
+    'the single writer declares job-level cache retention');
+  for (const name of Object.keys(circle.jobs)) {
+    if (name === 'web-validation') continue;
+    assert.equal(circle.jobs[name].retention, undefined,
+      `${name} does not write the cache, so it declares no retention`);
+  }
 });

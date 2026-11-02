@@ -16,6 +16,10 @@ jobs:
     docker:
       - image: node:24.18.0-bookworm
     resource_class: small
+    # The store cache is branch-scoped and discarded after a week: it is a
+    # convenience for repeat pushes, not a durable artifact.
+    retention:
+      caches: 7d
     steps:
       - checkout
       - run:
@@ -37,13 +41,13 @@ jobs:
       - restore_cache:
           name: Restore pnpm store
           keys:
-            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}
+            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
       - run:
           name: Install frozen application dependencies
           command: pnpm install --frozen-lockfile
       - save_cache:
           name: Save pnpm store
-          key: pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}
+          key: pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
           paths:
             - /tmp/pnpm-store
       - run:
@@ -89,7 +93,7 @@ jobs:
       - restore_cache:
           name: Restore pnpm store
           keys:
-            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}
+            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
       - run:
           name: Install frozen application dependencies
           command: pnpm install --frozen-lockfile
@@ -136,7 +140,7 @@ jobs:
       - restore_cache:
           name: Restore pnpm store
           keys:
-            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}
+            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
       - run:
           name: Install frozen application dependencies
           command: pnpm install --frozen-lockfile
@@ -174,7 +178,7 @@ jobs:
       - restore_cache:
           name: Restore pnpm store
           keys:
-            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}
+            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
       - run:
           name: Install frozen application dependencies
           command: pnpm install --frozen-lockfile
@@ -238,7 +242,7 @@ jobs:
       - restore_cache:
           name: Restore pnpm store
           keys:
-            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}
+            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
       - run:
           name: Install frozen application dependencies
           command: pnpm install --frozen-lockfile
@@ -307,7 +311,7 @@ jobs:
       - restore_cache:
           name: Restore pnpm store
           keys:
-            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}
+            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
       - run:
           name: Install frozen application dependencies
           command: pnpm install --frozen-lockfile

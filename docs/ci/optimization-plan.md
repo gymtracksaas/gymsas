@@ -1,6 +1,6 @@
 # CircleCI optimization plan
 
-**Status:** **Batch 1 implemented** in `.circleci/config.yml`, the evidence contract, the CI tests and the `docs/agents` runbooks; **measurement pending**, so no speedup or credit effect is claimed. Batches 2–5 remain proposed. No CircleCI or GitLab setting, secret or database has been changed.
+**Status:** **Batch 1 implemented** in `.circleci/config.yml`, the evidence contract, the CI tests and the `docs/agents` runbooks, and timed on one cold and one warm feature run (workflow 219.6 s / 229.1 s; `database-validation` critical at 216.2 s / 226.3 s). **Batch 2 implemented** in configuration, tests and runbooks: the cache key now includes the workspace install policy and the single writer declares 7-day retention; storage and hit-rate measurement is pending, so no speedup or credit effect is claimed. Batches 3–5 remain proposed. No CircleCI or GitLab setting, secret or database has been changed.
 
 **Baseline:** `origin/develop` at `d0ecb46862566f8e4316d3a6f58cfd624f3f1008`, successful workflow median **328.97 s**, recent mean **62.4 credits/workflow**.
 
@@ -74,7 +74,7 @@ flowchart TB
 
 | Change | Why | Expected effect | Credit effect |
 |---|---|---|---|
-| Correct the cache policy: keep `.Branch` in protected keys, remove it only for untrusted; add `pnpm-workspace.yaml`/`allowBuilds` to invalidation; 7-day retention on the single writer; no broad fallback | 45% miss rate; 1,895 application-job cache-related storage credits | Writer saves ~8–12 s per avoided miss; readers ~2–5 s | Modeled storage reduction; measure over a week before claiming it |
+| Invalidate the pnpm store on `pnpm-workspace.yaml` and keep a 7-day retention on the single writer; no broad fallback | A cold save wrote **175 MiB**; the 30-day export attributes **1,895 application storage credits** to the cache | Credit effect is storage: the exported 175 MiB cache is discarded after a week instead of accumulating | Modeled storage reduction; measure over at least a week before claiming it |
 | Remove redundant apt/Node installation where a pinned image already provides the tool | 3–12 s per job | Small wall gain | Small credit gain |
 
 ### P2 — only with evidence and an explicit coverage decision
@@ -99,8 +99,8 @@ Baseline for projections: **328.97 s** successful workflow median; **62.4 credit
 | Scenario | Wall p50 (measured/modeled) | Compute/run | Storage/run | Credits/month at 313 runs | Free-plan headroom |
 |---|---:|---:|---:|---:|---:|
 | Baseline (current) | 328.97 s | 46.9 | 15.5 | ~19.5k | ~10.5k |
-| Batch 1: split application, all `small` | **~200–220 s** | unmeasured | unmeasured | unmeasured | - |
-| Batch 2: cache correction | ~200–220 s (unchanged) | unmeasured | modeled lower | modeled lower | - |
+| Batch 1: split application, all `small` | 219.6 s cold / 229.1 s warm (measured, one run each) | unmeasured | unmeasured | unmeasured | - |
+| Batch 2: cache correction | no wall change claimed; measured Batch 1 runs were 219.6–229.1 s | unmeasured | modeled lower | modeled lower | - |
 | Batch 3: right-size the measured critical job (modeled DB `medium`) | **~130–170 s** | unmeasured | unmeasured | unmeasured | - |
 | Batch 5: + two DB shards and `web-validation` `medium` | **~100–120 s** aggressive | unmeasured | unmeasured | unmeasured | - |
 
@@ -182,33 +182,42 @@ The first draft was corrected after an independent review. Verified measurements
 - Restore the previous evidence script and CI test expectations.
 - No service, cache, database or application rollback is required.
 
-## 6. Batch 2 — cache policy correction and measurement
+## 6. Batch 2 — cache invalidation and retention
 
-**Goal:** correct the cache policy without conflating it with the job split, then measure storage and hit-rate effects.
+**Status:** implemented in `.circleci/config.yml`, the CI tests and the runbooks; **measurement pending**. Storage and hit-rate effects are unmeasured and must not be cited as results.
+
+**Goal:** keep the cache trustworthy and stop paying to retain stale stores, without conflating the change with the job split.
+
+Measured context from the Batch 1 runs and the 30-day usage export:
+
+- The cold run wrote **175 MiB** to `pnpm-v2-untrusted-docs/ci-performance-audit-...`.
+- The export attributes **1,895 storage credits** to the application job's cache.
+- Batch 1 wall was **219.6 s** cold and **229.1 s** warm; `database-validation` was critical at **216.2 s / 226.3 s**.
+- Restores took **6.5–7.7 s**, installs **17–20 s**, and a skipped save about **0.1 s**. Hits did not reliably shorten the workflow, so this batch's rationale is storage and credits, not speed.
 
 ### 6.1 Changes
 
 - Keep `protected` / `untrusted` scopes; prefixes are **not** enforced trust boundaries.
-- Keep `{{ .Branch }}` in **protected** keys. Remove it only for **untrusted** branches.
-- Keep `{{ arch }}`, Node, pnpm, `package.json` and `pnpm-lock.yaml` checksums; add `pnpm-workspace.yaml` and the `allowBuilds` configuration to invalidation so an install-policy change cannot reuse a stale store.
-- Add `retention: caches: 7d` to the single writer.
-- Keep one writer; no broad fallback key, and no `v3` rotation unless the cache is deliberately being reset.
-- Do not enable auto-cancel as part of this batch.
+- Keep `{{ .Branch }}` in **both** scopes. No evidence yet establishes that a store written on one branch is safe to reuse on another.
+- Keep `{{ arch }}`, Node, pnpm, `package.json` and `pnpm-lock.yaml` checksums; append `{{ checksum "pnpm-workspace.yaml" }}` so an install-policy (`allowBuilds`) change cannot reuse a stale store.
+- Add job-level `retention: caches: 7d` to `web-validation`, the only writer. Reader jobs do not write and declare no retention.
+- Keep one writer; no fallback key, no scope mixing and no `v3` rotation.
+- Defer cross-branch sharing: writer trust is not established.
 
-Proposed untrusted key shape:
+Implemented key shape, identical for restore and save in every cache-aware job:
 
 ```yaml
-pnpm-v2-untrusted-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
 ```
 
 ### 6.2 Validation
 
-- A second push on the same branch restores the untrusted cache; a different branch also restores it.
-- A protected-branch run still uses its own key and never restores an untrusted cache.
+- A second push on the same branch restores the untrusted cache; a protected-branch run still uses its own key and never restores an untrusted cache.
 - Change `pnpm-workspace.yaml` on a disposable branch and confirm the key misses.
+- Confirm `web-validation` is the only job that saves, that its save key equals its restore key, and that only it declares 7-day retention.
 - Log the restored key/size; do not fail correctness on a miss.
 - Measure hit rate and storage credits over at least one week, including a lockfile change. Replace the modeled storage reduction with the measured number.
-- Confirm the application writer saves roughly 8–12 s per avoided miss and reader jobs roughly 2–5 s; a database hit may not be faster than a cold install.
+- Do not claim a wall gain: Batch 1 hits did not reliably shorten the workflow, and a database hit may be slower than a cold install. Report storage/credits and treat any wall effect as a separate measurement.
 
 ### 6.3 Rollback
 
@@ -344,7 +353,7 @@ Requirements:
 |---|---|
 | A split job is accidentally omitted from the gate | Test asserts the gate's `requires` list equals the full validation set; a deliberate failing job proves the workflow cannot be green. |
 | Evidence is green only at the gate | Require every underlying validation job, each exactly once and terminal-success, from the same pipeline. |
-| Cache scope leak | Keep `protected`/`untrusted` in the key; keep the "no cross-scope fallback" test; keep `.Branch` in protected keys and remove it only for untrusted. |
+| Cache scope leak | Keep `protected`/`untrusted` and `.Branch` in the key; keep the "no cross-scope fallback" test; do not share a store across branches until writer trust is established. |
 | Cache poisoning of a shared key | pnpm verifies package integrity against the frozen lockfile; do not cache `node_modules`; keep the scope boundary and one writer. |
 | Cache key misses an install-policy change | Include `pnpm-workspace.yaml` and `allowBuilds` in invalidation. |
 | `medium` exceeds the Free plan | Verify the resource class in the account; fall back to `small`; monitor usage. |
@@ -381,10 +390,10 @@ Requirements:
 
 ### Batch 2
 
-- [ ] Keep `.Branch` in protected keys; remove it only for untrusted.
-- [ ] Add `pnpm-workspace.yaml`/`allowBuilds` invalidation and 7-day retention on the single writer.
-- [ ] Keep one writer and no broad fallback; no `v3` rotation unless deliberately resetting.
-- [ ] Measure hit rate and storage over a week; replace modeled storage numbers.
+- [x] Keep `.Branch` in both scopes; cross-branch sharing deferred because writer trust is not established.
+- [x] Add `pnpm-workspace.yaml` invalidation and 7-day job-level retention on the single writer.
+- [x] Keep one writer and no broad fallback; no `v3` rotation unless deliberately resetting.
+- [ ] Measure hit rate and storage over at least a week; replace modeled storage numbers.
 
 ### Batch 3
 
@@ -427,4 +436,4 @@ Requirements:
 
 Approve **Batch 1** first: split the application validation into four jobs, add a strict `validation-gate`, and keep every executor `small`. It removes the serial `pnpm check` chain without a service or cache change. The modeled wall is **~200–220 s** because `database-validation` remains ~214 s; that range must be replaced by the measured result.
 
-Do not bundle auto-cancel, cache rotation or `medium` into Batch 1. Batch 2 corrects and measures the cache, Batch 3 right-sizes only the measured critical job, Batch 4 investigates redundant TypeScript/build work, and Batch 5 is the optional sharding decision. Auto-cancel is a separate deferred policy decision, and the 100–120 s aggressive case is not a commitment.
+Do not bundle auto-cancel, cache rotation or `medium` into Batch 1. Batch 2 (implemented) invalidates the cache on the workspace install policy, retains it for seven days and measures the storage effect; it does not claim a wall gain. Batch 3 right-sizes only the measured critical job, Batch 4 investigates redundant TypeScript/build work, and Batch 5 is the optional sharding decision. Auto-cancel is a separate deferred policy decision, and the 100–120 s aggressive case is not a commitment.
