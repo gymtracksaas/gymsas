@@ -64,25 +64,38 @@ test('actual CircleCI conditions select one full workflow per supported event', 
   }
 });
 
-const validationJobs = ['application-validation', 'database-validation'];
+// The workflow-specific job-set contract for the actual configuration. This is
+// intentionally explicit: a `requires` edge is not proof that a filtered job
+// ran, so evidence and tests assert the exact job set for each workflow.
+const expectedJobsByWorkflow = {
+  'pilot-validation': [
+    'application-validation',
+    'database-validation',
+    'candidate-catalog',
+  ],
+  'protected-branch-validation': [
+    'application-validation',
+    'database-validation',
+  ],
+};
 
-test('every selected workflow requires both validation jobs with the appropriate cache scope', () => {
+test('the actual workflows match the explicit per-workflow job-set contract exactly', () => {
+  assert.deepEqual(
+    Object.keys(circle.workflows).sort(),
+    Object.keys(expectedJobsByWorkflow).sort(),
+    'no workflow may be added without updating the job-set contract',
+  );
+
+  for (const [name, expectedJobs] of Object.entries(expectedJobsByWorkflow)) {
+    const actualJobs = circle.workflows[name].jobs.map(job => Object.keys(job)[0]).sort();
+    assert.deepEqual(actualJobs, [...expectedJobs].sort(), `${name} must run exactly its contract set`);
+  }
+});
+
+test('every required job is mandatory and uses the workflow cache scope', () => {
   for (const [name, workflow] of Object.entries(circle.workflows)) {
-    const jobs = workflow.jobs.map(job => Object.keys(job)[0]);
-    // Both validation jobs are mandatory in every workflow.
-    for (const required of validationJobs) {
-      assert.ok(jobs.includes(required), `${name} must run ${required}`);
-    }
-    // The only job a workflow may add is the candidate-catalog generator, and
-    // only on an unmerged branch: it produces a reviewable artifact for a
-    // candidate and never validates the committed expectations.
-    const extra = jobs.filter(job => !validationJobs.includes(job));
-    if (name === 'protected-branch-validation') {
-      assert.deepEqual(extra, [], 'a protected branch runs validation only');
-    } else {
-      assert.deepEqual(extra, ['candidate-catalog'],
-        'the untrusted workflow may add the candidate generator');
-    }
+    assert.deepEqual(workflow.jobs.map(job => Object.keys(job)[0]).sort(),
+      [...expectedJobsByWorkflow[name]].sort());
     for (const job of workflow.jobs) {
       const parameters = Object.values(job)[0];
       assert.equal(parameters.cache_scope,
@@ -90,6 +103,15 @@ test('every selected workflow requires both validation jobs with the appropriate
       assert.equal(parameters.context, undefined);
     }
   }
+});
+
+test('the candidate catalog is pilot-only', () => {
+  const pilotJobs = circle.workflows['pilot-validation'].jobs.map(job => Object.keys(job)[0]);
+  const protectedJobs = circle.workflows['protected-branch-validation'].jobs
+    .map(job => Object.keys(job)[0]);
+  assert.ok(pilotJobs.includes('candidate-catalog'), 'pilot evidence requires the candidate generator');
+  assert.ok(!protectedJobs.includes('candidate-catalog'),
+    'a protected branch must not generate a candidate artifact');
 });
 
 test('the candidate catalog generator is separate from the validation of committed expectations', () => {

@@ -1,49 +1,306 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assertCircleCiEvidence, assertIndependentApproval } from './circleci-evidence.mjs';
+import {
+  assertCircleCiEvidence,
+  assertIndependentApproval,
+  requiredJobsByWorkflow,
+  requiredJobsForWorkflow,
+} from './circleci-evidence.mjs';
 
 const head = 'a'.repeat(40);
-const evidence = {
-  sha: head,
-  ref: 'refs/merge-requests/64/head',
-  pipelineId: 'circleci-pipeline-123',
-  workflow: 'pilot-validation',
-  jobs: [
-    { name: 'application-validation', status: 'success' },
-    { name: 'database-validation', status: 'success' },
-  ],
-};
-const expected = {
+const previousHead = 'b'.repeat(40);
+const projectId = 'circleci-project-456';
+const pipelineId = 'circleci-pipeline-123';
+const featureRef = 'refs/heads/feat/123-example';
+const developRef = 'refs/heads/develop';
+
+function job(name, overrides = {}) {
+  return { name, status: 'success', pipelineId, projectId, ...overrides };
+}
+
+function evidenceFor(workflow, ref, jobs) {
+  return { sha: head, ref, pipelineId, projectId, workflow, jobs };
+}
+
+const pilotExpected = {
   expectedSha: head,
-  expectedRef: 'refs/merge-requests/64/head',
-  expectedPipelineId: 'circleci-pipeline-123',
+  expectedRef: featureRef,
+  expectedPipelineId: pipelineId,
+  expectedProjectId: projectId,
   expectedWorkflow: 'pilot-validation',
 };
+const protectedExpected = {
+  expectedSha: head,
+  expectedRef: developRef,
+  expectedPipelineId: pipelineId,
+  expectedProjectId: projectId,
+  expectedWorkflow: 'protected-branch-validation',
+};
+const pilotEvidence = evidenceFor('pilot-validation', featureRef, [
+  job('application-validation'),
+  job('database-validation'),
+  job('candidate-catalog'),
+]);
+const protectedEvidence = evidenceFor('protected-branch-validation', developRef, [
+  job('application-validation'),
+  job('database-validation'),
+]);
 
-test('CircleCI evidence must bind both successful jobs to the exact MR candidate', () => {
-  assert.doesNotThrow(() => assertCircleCiEvidence({ ...expected, evidence }));
-  for (const patch of [
-    { sha: 'b'.repeat(40) },
-    { ref: 'chore/45-developer_platform_readiness_and_quality_gates' },
-    { pipelineId: 'circleci-pipeline-old' },
-    { workflow: 'unrelated-workflow' },
-    { jobs: [{ name: 'application-validation', status: 'success' }] },
-    { jobs: [...evidence.jobs, evidence.jobs[0]] },
-    { jobs: [{ ...evidence.jobs[0], status: 'canceled' }, evidence.jobs[1]] },
-    { jobs: [{ ...evidence.jobs[0], status: 'pending' }, evidence.jobs[1]] },
-    { jobs: [{ ...evidence.jobs[0], status: 'failed' }, evidence.jobs[1]] },
-  ]) {
-    assert.throws(() => assertCircleCiEvidence({ ...expected, evidence: { ...evidence, ...patch } }));
+test('the current workflow-specific job sets are explicit', () => {
+  assert.deepEqual(requiredJobsForWorkflow('pilot-validation'), [
+    'application-validation',
+    'database-validation',
+    'candidate-catalog',
+  ]);
+  assert.deepEqual(requiredJobsForWorkflow('protected-branch-validation'), [
+    'application-validation',
+    'database-validation',
+  ]);
+  assert.deepEqual(Object.keys(requiredJobsByWorkflow).sort(), [
+    'pilot-validation',
+    'protected-branch-validation',
+  ]);
+  // Callers receive a copy and cannot mutate the shared contract.
+  const copy = requiredJobsForWorkflow('pilot-validation');
+  copy.push('injected-job');
+  assert.deepEqual(requiredJobsForWorkflow('pilot-validation'), [
+    'application-validation',
+    'database-validation',
+    'candidate-catalog',
+  ]);
+  assert.throws(() => requiredJobsForWorkflow('unrelated-workflow'), /Unknown CircleCI workflow/);
+});
+
+test('an unknown workflow is rejected even when a required job set is supplied', () => {
+  assert.throws(() => assertCircleCiEvidence({
+    ...pilotExpected,
+    expectedWorkflow: 'unrelated-workflow',
+    requiredJobs: ['application-validation', 'database-validation', 'candidate-catalog'],
+    evidence: { ...pilotEvidence, workflow: 'unrelated-workflow' },
+  }), /Unknown CircleCI workflow/);
+});
+
+test('correct pilot evidence passes only with the exact three jobs', () => {
+  assert.doesNotThrow(() => assertCircleCiEvidence({ ...pilotExpected, evidence: pilotEvidence }));
+});
+
+test('correct protected evidence passes without the candidate catalog', () => {
+  assert.doesNotThrow(() => assertCircleCiEvidence({ ...protectedExpected, evidence: protectedEvidence }));
+});
+
+test('missing required jobs are rejected', () => {
+  for (const missing of ['application-validation', 'database-validation']) {
+    assert.throws(() => assertCircleCiEvidence({
+      ...pilotExpected,
+      evidence: { ...pilotEvidence, jobs: pilotEvidence.jobs.filter((item) => item.name !== missing) },
+    }), new RegExp(`missing the required job "${missing}"`));
   }
+  assert.throws(() => assertCircleCiEvidence({
+    ...pilotExpected,
+    evidence: { ...pilotEvidence, jobs: pilotEvidence.jobs.filter((item) => item.name !== 'candidate-catalog') },
+  }), /missing the required job "candidate-catalog"/);
+});
+
+test('the candidate catalog is pilot-only', () => {
+  // Missing from pilot evidence.
+  assert.throws(() => assertCircleCiEvidence({
+    ...pilotExpected,
+    evidence: { ...pilotEvidence, jobs: [job('application-validation'), job('database-validation')] },
+  }), /missing the required job "candidate-catalog"/);
+
+  // Present in protected evidence is an unexpected job.
+  assert.throws(() => assertCircleCiEvidence({
+    ...protectedExpected,
+    evidence: {
+      ...protectedEvidence,
+      jobs: [...protectedEvidence.jobs, job('candidate-catalog')],
+    },
+  }), /unexpected job "candidate-catalog"/);
+});
+
+test('failed, canceled, skipped, pending and otherwise non-success jobs are rejected', () => {
+  for (const status of ['failed', 'canceled', 'skipped', 'pending', 'not_run', 'error']) {
+    assert.throws(() => assertCircleCiEvidence({
+      ...pilotExpected,
+      evidence: {
+        ...pilotEvidence,
+        jobs: pilotEvidence.jobs.map((item) => item.name === 'application-validation'
+          ? { ...item, status }
+          : item),
+      },
+    }), /not successful and terminal/);
+  }
+});
+
+test('duplicate jobs are rejected', () => {
+  assert.throws(() => assertCircleCiEvidence({
+    ...pilotExpected,
+    evidence: {
+      ...pilotEvidence,
+      jobs: [...pilotEvidence.jobs, job('application-validation')],
+    },
+  }), /more than once/);
+});
+
+test('incorrect candidate identity is rejected', () => {
+  for (const patch of [
+    { sha: previousHead },
+    { ref: developRef },
+    { pipelineId: 'circleci-pipeline-old' },
+    { projectId: 'circleci-project-old' },
+    { workflow: 'unrelated-workflow' },
+  ]) {
+    assert.throws(() => assertCircleCiEvidence({
+      ...pilotExpected,
+      evidence: { ...pilotEvidence, ...patch },
+    }));
+  }
+  assert.throws(() => assertCircleCiEvidence({
+    ...pilotExpected,
+    evidence: { ...pilotEvidence, sha: previousHead },
+  }), /current candidate SHA/);
+});
+
+test('evidence for a different workflow is rejected even with matching jobs', () => {
+  assert.throws(() => assertCircleCiEvidence({
+    ...protectedExpected,
+    evidence: { ...protectedEvidence, workflow: 'pilot-validation' },
+  }), /current workflow/);
+});
+
+test('every job must belong to the evidence pipeline and project', () => {
+  assert.throws(() => assertCircleCiEvidence({
+    ...pilotExpected,
+    evidence: {
+      ...pilotEvidence,
+      jobs: pilotEvidence.jobs.map((item) => item.name === 'database-validation'
+        ? { ...item, pipelineId: 'circleci-pipeline-other' }
+        : item),
+    },
+  }), /different pipeline/);
+  assert.throws(() => assertCircleCiEvidence({
+    ...pilotExpected,
+    evidence: {
+      ...pilotEvidence,
+      jobs: pilotEvidence.jobs.map((item) => item.name === 'database-validation'
+        ? { ...item, projectId: 'circleci-project-other' }
+        : item),
+    },
+  }), /different project/);
+});
+
+test('invalid and incomplete evidence shapes are rejected', () => {
+  const incompleteJobs = [
+    {},
+    { name: 'application-validation' },
+    { name: 'application-validation', status: 'success' },
+    { name: 'application-validation', status: 'success', pipelineId },
+    { name: 'application-validation', status: 'success', projectId },
+  ];
+  for (const invalid of [
+    null,
+    undefined,
+    {},
+    { ...pilotEvidence, jobs: null },
+    { ...pilotEvidence, jobs: 'application-validation' },
+    { ...pilotEvidence, jobs: [null] },
+    { ...pilotEvidence, jobs: ['application-validation'] },
+    { ...pilotEvidence, jobs: incompleteJobs },
+  ]) {
+    assert.throws(() => assertCircleCiEvidence({ ...pilotExpected, evidence: invalid }));
+  }
+
+  // The request itself must name every expected identity, including the project.
+  assert.throws(() => assertCircleCiEvidence({
+    ...pilotExpected,
+    expectedProjectId: undefined,
+    evidence: pilotEvidence,
+  }), /request is incomplete/);
+  assert.throws(() => assertCircleCiEvidence({
+    ...pilotExpected,
+    expectedSha: undefined,
+    evidence: pilotEvidence,
+  }), /request is incomplete/);
+});
+
+test('a green validation-gate alone cannot satisfy a set with underlying jobs', () => {
+  // The current pilot set requires the real jobs, not a gate.
+  assert.throws(() => assertCircleCiEvidence({
+    ...pilotExpected,
+    evidence: { ...pilotEvidence, jobs: [job('validation-gate')] },
+  }), /unexpected job "validation-gate"/);
+
+  const splitJobs = [
+    'web-validation',
+    'api-unit-validation',
+    'api-e2e-validation',
+    'delivery-validation',
+    'database-validation',
+    'candidate-catalog',
+    'validation-gate',
+  ];
+  assert.throws(() => assertCircleCiEvidence({
+    ...pilotExpected,
+    requiredJobs: splitJobs,
+    evidence: { ...pilotEvidence, jobs: [job('validation-gate')] },
+  }), /missing the required job "web-validation"/);
+});
+
+test('a future split set is accepted only when explicitly supplied and complete', () => {
+  const splitJobs = [
+    'web-validation',
+    'api-unit-validation',
+    'api-e2e-validation',
+    'delivery-validation',
+    'database-validation',
+    'candidate-catalog',
+    'validation-gate',
+  ];
+  const splitEvidence = {
+    ...pilotEvidence,
+    jobs: splitJobs.map((name) => job(name)),
+  };
+
+  // Not accepted under the current default pilot set.
+  assert.throws(() => assertCircleCiEvidence({
+    ...pilotExpected,
+    evidence: splitEvidence,
+  }), /unexpected job "web-validation"/);
+
+  // Accepted with the explicit future set, all successful.
+  assert.doesNotThrow(() => assertCircleCiEvidence({
+    ...pilotExpected,
+    requiredJobs: splitJobs,
+    evidence: splitEvidence,
+  }));
+
+  // Still rejected when one underlying job is missing.
+  assert.throws(() => assertCircleCiEvidence({
+    ...pilotExpected,
+    requiredJobs: splitJobs,
+    evidence: { ...splitEvidence, jobs: splitEvidence.jobs.filter((item) => item.name !== 'api-e2e-validation') },
+  }), /missing the required job "api-e2e-validation"/);
+});
+
+test('stale evidence cannot be replayed for a new candidate', () => {
+  // A previous SHA that once passed is not evidence for the new head.
+  assert.throws(() => assertCircleCiEvidence({
+    ...pilotExpected,
+    expectedSha: head,
+    evidence: { ...pilotEvidence, sha: previousHead },
+  }), /current candidate SHA/);
 });
 
 test('approval must be independently recorded for the exact current head and remain active', () => {
   const approval = { headSha: head, reviewerId: 22, active: true, revoked: false };
   assert.doesNotThrow(() => assertIndependentApproval({ currentHeadSha: head, authorId: 11, approval }));
   for (const patch of [
-    { headSha: 'b'.repeat(40) },
+    { headSha: previousHead },
     { reviewerId: 11 },
+    { reviewerId: undefined },
+    { reviewerId: null },
     { active: false },
+    { active: undefined },
     { revoked: true },
   ]) {
     assert.throws(() => assertIndependentApproval({
@@ -52,4 +309,21 @@ test('approval must be independently recorded for the exact current head and rem
       approval: { ...approval, ...patch },
     }));
   }
+  for (const invalid of [null, undefined, {}, 'approved']) {
+    assert.throws(() => assertIndependentApproval({
+      currentHeadSha: head,
+      authorId: 11,
+      approval: invalid,
+    }));
+  }
+  assert.throws(() => assertIndependentApproval({
+    currentHeadSha: '',
+    authorId: 11,
+    approval,
+  }), /missing, stale, revoked/);
+  assert.throws(() => assertIndependentApproval({
+    currentHeadSha: head,
+    authorId: undefined,
+    approval,
+  }), /missing, stale, revoked/);
 });
