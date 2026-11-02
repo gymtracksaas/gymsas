@@ -210,10 +210,11 @@ jobs:
         default: untrusted
     docker:
       - image: postgres:17.11-bookworm
-    # Measured Batch 1/2 critical path: 216-226 s of a 219-229 s workflow wall,
-    # while every application job stayed below 156 s. Only this job moves to
-    # medium; the split application jobs and candidate-catalog stay on small.
-    resource_class: medium
+    # Batch 3 measured this job on `medium` and rejected it: 220.6 s versus
+    # 216.2-226.3 s on `small`, i.e. inside run-to-run variance, at twice the
+    # credit rate. Keep `small`; this job stays the measured critical path and a
+    # wall gain has not been demonstrated.
+    resource_class: small
     working_directory: /workspace/gymtrack
     steps:
       - run:

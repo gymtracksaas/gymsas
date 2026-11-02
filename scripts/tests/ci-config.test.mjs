@@ -197,11 +197,13 @@ test('the candidate generator runs as a non-root account that owns the checkout'
   assert.doesNotMatch(commands, /core\.safeDirectory/);
 });
 
-// The measured resource-class contract. Only the job measured as the workflow
-// critical path may leave `small`; every other executor stays conservative
-// until its own measurement justifies a change.
+// The measured resource-class contract. Batch 3 benchmarked the critical
+// `database-validation` job on `medium`: 220.6 s against 216.2-226.3 s on
+// `small`, inside run-to-run variance and at twice the credit rate. The change
+// was rejected, so every build job stays on `small` until a measurement
+// justifies a difference.
 const expectedResourceClasses = {
-  'database-validation': 'medium',
+  'database-validation': 'small',
   'candidate-catalog': 'small',
   'web-validation': 'small',
   'api-unit-validation': 'small',
@@ -209,12 +211,12 @@ const expectedResourceClasses = {
   'delivery-validation': 'small',
 };
 
-test('exactly one job runs on medium: the measured critical database job', () => {
+test('no build job runs on medium after the rejected database benchmark', () => {
   const mediumJobs = Object.entries(circle.jobs)
     .filter(([, job]) => job.resource_class === 'medium')
     .map(([name]) => name);
-  assert.deepEqual(mediumJobs, ['database-validation'],
-    'the database job is the measured critical path and must be the only medium executor');
+  assert.deepEqual(mediumJobs, [],
+    'the medium database benchmark was rejected and must not be reintroduced without a measurement');
 });
 
 test('every build job preserves exact checkout, pins, frozen install and cache scope', () => {

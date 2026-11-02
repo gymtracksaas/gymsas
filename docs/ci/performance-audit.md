@@ -27,11 +27,11 @@ The highest-payoff safe direction is:
 4. Add database sharding only if the measured benefit justifies the extra credits.
 5. Treat auto-cancel as a **separate, deferred policy decision**. It is not part of the first batch because global auto-cancel also covers `develop` and conflicts with exact-merged-SHA release evidence.
 
-Projected result, all modeled and unverified until measured:
+Projected result; the database `medium` item was then tested and disproven in Batch 3:
 
 - Split application, database still `small`: **~200–220 s**, because database remains at ~214 s.
-- Split application plus database on `medium`: **~130–170 s**; the **130–140 s** end is the optimistic case, not a promise.
-- Optional two database shards plus `web-validation` on `medium`: **~100–120 s** aggressive, not promised.
+- Split application plus database on `medium`: modeled **~130–170 s**, **tested and disproven (Batch 3)**: the `medium` database job measured **220.6 s** against **216–226 s** on `small` and the change was reverted. No speedup is claimed.
+- Optional two database shards plus `web-validation` on `medium`: **~100–120 s** aggressive, not promised, and still unverified.
 
 Credit neutrality is modeled and conditional on the storage reduction actually materializing; it is not a measured result.
 
@@ -307,12 +307,12 @@ The known subphases (**187.4 s**) and the residual (**~80.1 s**) sum to **~267.5
 ### P0 — real, measured, low-risk to change
 
 1. **Serial `pnpm check` in one job.** 267.8 s of 326 s in run #318 (median 271.49 s, n=19). Web, API and delivery phases have no dependency on each other after install, yet run one after another.
-2. **One-core executor at 99% CPU.** All CPU-heavy phases contend for a single vCPU. `medium` should reduce CPU-bound phases; only the job on the critical path needs it.
+2. **One-core executor at 99% CPU.** All CPU-heavy phases contend for a single vCPU. A faster executor should reduce CPU-bound phases, and only the job on the critical path would need one — but Batch 3 tested that on the database job and measured no gain (220.6 s on `medium` against 216–226 s on `small`).
 3. **Branch-scoped cache.** 45% miss rate and 1,895 application-job cache-related storage credits (2,210 including the database and candidate artifacts). The cache key includes `.Branch`, so every new branch writes a new cache. Only `application-validation` saves, so the reader jobs simply take cold installs on their own misses.
 
 ### P1 — high value after the application is split
 
-4. **Database job becomes critical.** Its 160.20 s acceptance suite and ~52 s setup will exceed the split application jobs. `medium` is the first lever; sharding is the second.
+4. **Database job becomes critical.** Its 160.20 s acceptance suite and ~52 s setup will exceed the split application jobs. `medium` was tested in Batch 3 and reverted with no wall gain; sharding is the next lever and remains modeled and unverified.
 5. **Repeated setup per split job.** Each new job repeats checkout, apt, corepack and install (~35–50 s). This is acceptable for wall time but must be counted in credits; caching and image choices can reduce it.
 6. **`apt-get` and Node installation on every database/candidate run.** 7.9 s for git/ssh and 8.8 s to install Node every time.
 
@@ -357,7 +357,7 @@ Status meanings: `ALREADY IMPLEMENTED`, `IMPROVE`, `MISSING`, `NOT APPLICABLE`, 
 | 16 | Parallel typecheck/build | NEEDS EVIDENCE | Typecheck and build are serial in both apps; they may already share or contend for the same TypeScript work. | Separate jobs or parallel steps on `medium`; do not run both on a 1-CPU `small`. | Unknown; ~10–20 s only if the phases are genuinely independent and CPU allows. | Background TypeScript may contend with the build; prove the work is not duplicated before adopting. |
 | 17 | Concurrent safe setup steps | IMPROVE | `apt-get update/install` and corepack are serial; DB job installs git, then apt again, then Node. | Combine apt packages into one install; use an image with git/curl/ca-certificates already present. | 3–9 s per job. | Low risk; verify tool versions. |
 | 18 | Parallel packaging jobs | NOT APPLICABLE | No Docker image, package or release artifact is built. | None. | None. | Revisit if delivery is activated. |
-| 19 | CPU/memory-aware executor concurrency | IMPROVE | `small` 1 vCPU/2 GB; CPU 99%/92%, median RAM 47%/51%, but application RAM peaks at 98%. | Use `medium` for the critical database job; keep application jobs `small` until they exceed the database wall. | Wall reduction without paying for mostly unused median memory; the peak still needs headroom. | Credits double per minute; validate wall and usage. |
+| 19 | CPU/memory-aware executor concurrency | IMPROVE | `small` 1 vCPU/2 GB; CPU 99%/92%, median RAM 47%/51%, but application RAM peaks at 98%. Batch 3 tested `database-validation` on `medium` and reverted it. | Keep `medium` out until a measurement supports it; Batch 3 measured the critical database job at 220.6 s on `medium` against 216–226 s on `small`, so the split application jobs and the database job stay `small`. | No wall reduction was observed from `medium`; it doubles the credit rate, so the tradeoff is unfavourable until a new measurement says otherwise. | Credits double per minute; Batch 3 result is negative, re-measure before any future executor change. |
 
 ### 6.3 Caching (20–30)
 
@@ -379,8 +379,8 @@ Status meanings: `ALREADY IMPLEMENTED`, `IMPROVE`, `MISSING`, `NOT APPLICABLE`, 
 
 | # | Technique | Status | Code evidence | CircleCI-compatible implementation | Benefit / free-credit impact | Risks and validation |
 |---:|---|---|---|---|---|---|
-| 31 | Fast runners; compare CircleCI resource classes, no Blacksmith | NEEDS EVIDENCE | Baseline all jobs `small`; CPU 99% median. Batch 3 moves only `database-validation` to `medium` for measurement. | Use `medium` only for the critical job; compare measured wall and credits. Do not introduce Blacksmith or self-hosted runners. | Medium scaling is modeled, not measured; the ~130–170 s split+medium range is unverified. | Cost and plan limits; validate with a timed batch before claiming any wall or credit number. |
-| 32 | Right-size CPU/memory | IMPROVE | `small` 1 vCPU/2 GB; application RAM peaks at 98% even though the median is 47%. | `database-validation` -> `medium` only when measured as critical; keep application jobs `small` until the database is no longer critical. | Modeled best credit/wall tradeoff; not measured. | `medium` doubles credits per minute; monitor monthly usage and the memory peak. |
+| 31 | Fast runners; compare CircleCI resource classes, no Blacksmith | NEEDS EVIDENCE | Baseline all jobs `small`; CPU 99% median. Batch 3 moved only `database-validation` to `medium`, measured it at 220.6 s against 216–226 s on `small`, and reverted it. | Compare resource classes only with a timed run; the `medium` benchmark for the critical database job produced no measurable gain. Do not introduce Blacksmith or self-hosted runners. | No speedup measured: the ~130–170 s split+medium range was disproven, and `medium` doubles credits per minute. | Cost and plan limits; a future executor change needs its own timed comparison, not the model. |
+| 32 | Right-size CPU/memory | IMPROVE | `small` 1 vCPU/2 GB; application RAM peaks at 98% even though the median is 47%. Batch 3 tested `database-validation` on `medium` and found no gain. | Keep every job on `small`; Batch 3 measured the database job at 220.6 s on `medium` against 216–226 s on `small` and reverted it. | No measured wall gain; `medium` doubles credits per minute, so the credit/wall tradeoff is worse for the same result. | Re-measure before any future right-sizing; monitor monthly usage and the memory peak. |
 | 33 | Sparse checkout | NOT APPLICABLE | Checkout is 1.3 s; migration-history check needs refs. | None. | Negligible. | Adds complexity for no measured gain. |
 | 34 | Minimal change-detection checkout | NOT APPLICABLE | Full checkout is 1.3 s; `check-history.mjs` fetches protected refs separately. | None. | Negligible. | None. |
 | 35 | Avoid unnecessary runtime/tool installation | IMPROVE | Application apt 3.4 s; database apt 7.9 s + Node install 8.8 s; candidate repeats it. | Preinstall tools in the image or combine apt packages; do not install deployment/runtime credentials. | 3–12 s per job. | Image maintenance; keep pinned versions. |
@@ -440,11 +440,11 @@ An independent review of the first draft corrected the following. Verified measu
 ## 8. Risks and open questions
 
 1. **Can the repository's push trigger deliver a dynamic-config continuation reliably?** The cutover history shows no-workflow pipelines from an MR-only experiment. Changed-file detection should not be attempted until the exact GitLab event and continuation behavior is certified on a disposable branch.
-2. **Does `medium` actually halve the CPU-bound phases?** CPU is saturated, but I/O and process startup do not scale linearly. The ~130–170 s range is modeled; measure a single feature run and a `develop` run before treating any part of it as expected.
+2. **Does a faster executor actually shorten the CPU-bound phases?** CPU is saturated, but I/O and process startup do not scale linearly. Batch 3 answered this for the database job: `medium` measured 220.6 s against 216–226 s on `small` and was reverted. The ~130–170 s range is **disproven** for `medium`; do not reuse it.
 3. **How much storage does the pnpm store really occupy?** The export gives credits, not per-cache bytes. The proposed key change should be measured over at least one week, including a lockfile change.
 4. **Is cancellation of an older `develop` run acceptable?** This is a deferred policy decision, not part of Batch 1. `main` is the default branch and is excluded by CircleCI auto-cancel; `develop` is non-default and can be canceled. If a specific merged SHA must retain evidence, rerun it or record the evidence before the next push.
 5. **Will splitting jobs break the external status or the evidence script?** The workflow status name is what GitLab consumes, so splitting inside the same workflow should preserve it. `scripts/ci/circleci-evidence.mjs` and `scripts/tests/ci-config.test.mjs` must be updated deliberately, not weakened.
-6. **Does the Free plan allow `medium`?** The current CircleCI pricing page lists `medium` as available on Free; verify in the account before rollout. Do not use `large`.
+6. **Does the Free plan allow `medium`?** The current CircleCI pricing page lists `medium` as available on Free, and the Batch 3 run executed on it, which removes the availability question; the result was still negative. Do not use `large`.
 
 ## 9. Data provenance and limitations
 
