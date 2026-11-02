@@ -161,7 +161,7 @@ The first draft was corrected after an independent review. Verified measurements
 
 5. **Tests, evidence and docs:**
    - Replace the workflow-specific job-set contract in `scripts/tests/ci-config.test.mjs` with the split sets; keep the exact-SHA, frozen-install, no-secret, single-save and cache-scope assertions.
-   - Supply the split set explicitly to `assertCircleCiEvidence`; require all validation jobs, each exactly once, all terminal-success, all from the evidence pipeline ID. A green gate alone is not evidence.
+   - `assertCircleCiEvidence` always derives the canonical set from the workflow; callers cannot supply or narrow it. Require all validation jobs, each exactly once, all terminal-success, all from the evidence pipeline ID. A green gate alone is not evidence.
    - Update the runbook paragraphs that name the job list.
    - Keep workflow names unchanged.
 

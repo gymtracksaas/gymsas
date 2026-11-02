@@ -78,11 +78,10 @@ test('the current workflow-specific job sets are explicit', () => {
   assert.throws(() => requiredJobsForWorkflow('unrelated-workflow'), /Unknown CircleCI workflow/);
 });
 
-test('an unknown workflow is rejected even when a required job set is supplied', () => {
+test('an unknown workflow is rejected', () => {
   assert.throws(() => assertCircleCiEvidence({
     ...pilotExpected,
     expectedWorkflow: 'unrelated-workflow',
-    requiredJobs: pilotJobs,
     evidence: { ...pilotEvidence, workflow: 'unrelated-workflow' },
   }), /Unknown CircleCI workflow/);
 });
@@ -143,8 +142,8 @@ test('the candidate catalog is pilot-only', () => {
   }), /unexpected job "candidate-catalog"/);
 });
 
-test('failed, canceled, skipped, pending and otherwise non-success jobs are rejected', () => {
-  for (const status of ['failed', 'canceled', 'skipped', 'pending', 'not_run', 'error']) {
+test('failed, canceled, cancelled, skipped, pending and otherwise non-success jobs are rejected', () => {
+  for (const status of ['failed', 'canceled', 'cancelled', 'skipped', 'pending', 'not_run', 'error']) {
     for (const name of ['web-validation', 'api-unit-validation', 'api-e2e-validation',
       'delivery-validation', 'database-validation', 'validation-gate']) {
       assert.throws(() => assertCircleCiEvidence({
@@ -258,15 +257,29 @@ test('invalid and incomplete evidence shapes are rejected', () => {
     expectedSha: undefined,
     evidence: pilotEvidence,
   }), /request is incomplete/);
+});
+
+test('a request field cannot replace the canonical required job set', () => {
+  // The canonical set is derived from the workflow, so a caller-supplied list
+  // that happens to match it changes nothing: complete evidence still passes.
+  assert.doesNotThrow(() => assertCircleCiEvidence({
+    ...pilotExpected,
+    requiredJobs: [...pilotJobs],
+    evidence: pilotEvidence,
+  }));
+
+  // A narrowing request cannot make incomplete evidence acceptable.
   assert.throws(() => assertCircleCiEvidence({
     ...pilotExpected,
     requiredJobs: [],
-    evidence: pilotEvidence,
-  }), /non-empty list/);
+    evidence: { ...pilotEvidence, jobs: pilotEvidence.jobs.filter((item) => item.name !== 'database-validation') },
+  }), /missing the required job "database-validation"/);
+
+  // A request that tries to redefine the contract is likewise ignored.
   assert.throws(() => assertCircleCiEvidence({
     ...pilotExpected,
     requiredJobs: ['web-validation', 'web-validation'],
-    evidence: pilotEvidence,
+    evidence: { ...pilotEvidence, jobs: [...pilotEvidence.jobs, job('web-validation')] },
   }), /more than once/);
 });
 
@@ -276,8 +289,6 @@ test('a green validation-gate alone cannot satisfy the required set', () => {
     evidence: { ...pilotEvidence, jobs: [job('validation-gate')] },
   }), /missing the required job "web-validation"/);
 
-  // Even an explicit required set that names only the gate still fails on its
-  // own identity checks: the gate is not evidence for the underlying jobs.
   assert.throws(() => assertCircleCiEvidence({
     ...pilotExpected,
     evidence: {
@@ -289,6 +300,24 @@ test('a green validation-gate alone cannot satisfy the required set', () => {
   assert.throws(() => assertCircleCiEvidence({
     ...protectedExpected,
     evidence: { ...protectedEvidence, jobs: [job('validation-gate')] },
+  }), /missing the required job "web-validation"/);
+});
+
+test('a caller-supplied required job override cannot substitute gate-only evidence', () => {
+  // Gate-only evidence with the correct identity: the only thing missing is the
+  // rest of the canonical set, so this proves the override is not honoured.
+  const pilotGateOnly = { ...pilotEvidence, jobs: [job('validation-gate')] };
+  assert.throws(() => assertCircleCiEvidence({
+    ...pilotExpected,
+    requiredJobs: ['validation-gate'],
+    evidence: pilotGateOnly,
+  }), /missing the required job "web-validation"/);
+
+  const protectedGateOnly = { ...protectedEvidence, jobs: [job('validation-gate')] };
+  assert.throws(() => assertCircleCiEvidence({
+    ...protectedExpected,
+    requiredJobs: ['validation-gate'],
+    evidence: protectedGateOnly,
   }), /missing the required job "web-validation"/);
 });
 

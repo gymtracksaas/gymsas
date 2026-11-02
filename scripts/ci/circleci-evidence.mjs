@@ -41,9 +41,11 @@ function assertExpectedIdentity({ expectedSha, expectedRef, expectedPipelineId, 
   }
 }
 
+// Internal validation of the canonical set. Callers cannot supply or replace it:
+// the required jobs always come from requiredJobsForWorkflow(expectedWorkflow).
 function normalizeRequiredJobs(requiredJobs) {
   if (!Array.isArray(requiredJobs) || requiredJobs.length === 0) {
-    throw new Error('CircleCI evidence requires a non-empty list of required job names.');
+    throw new Error('CircleCI evidence requires a non-empty canonical job set.');
   }
   const seen = new Set();
   for (const name of requiredJobs) {
@@ -51,11 +53,11 @@ function normalizeRequiredJobs(requiredJobs) {
       throw new Error('CircleCI evidence required job names must be non-empty strings.');
     }
     if (seen.has(name)) {
-      throw new Error(`CircleCI evidence required job list contains "${name}" more than once.`);
+      throw new Error(`CircleCI evidence canonical job set contains "${name}" more than once.`);
     }
     seen.add(name);
   }
-  return new Set(requiredJobs);
+  return seen;
 }
 
 export function requiredJobsForWorkflow(workflow) {
@@ -72,7 +74,6 @@ export function assertCircleCiEvidence({
   expectedProjectId,
   expectedWorkflow,
   evidence,
-  requiredJobs = requiredJobsForWorkflow(expectedWorkflow),
 } = {}) {
   assertExpectedIdentity({
     expectedSha,
@@ -81,7 +82,7 @@ export function assertCircleCiEvidence({
     expectedProjectId,
     expectedWorkflow,
   });
-  const required = normalizeRequiredJobs(requiredJobs);
+  const required = normalizeRequiredJobs(requiredJobsForWorkflow(expectedWorkflow));
 
   if (!evidence || typeof evidence !== 'object' || Array.isArray(evidence)) {
     throw new Error('CircleCI evidence is missing or not an object.');
