@@ -1,6 +1,6 @@
 # CircleCI optimization plan
 
-**Status:** **Batch 1 implemented** in `.circleci/config.yml`, the evidence contract, the CI tests and the `docs/agents` runbooks, and timed on one cold and one warm feature run (workflow 219.6 s / 229.1 s; `database-validation` critical at 216.2 s / 226.3 s). **Batch 2 implemented** in configuration, tests and runbooks: the cache key now includes the workspace install policy and the single writer declares 7-day retention; storage and hit-rate measurement is pending, so no speedup or credit effect is claimed. **Batch 3 benchmarked and rejected** in configuration, tests and runbooks: only `database-validation` moved from `small` to `medium` on the Batch 1/2 critical-path measurement, and the timed run was **not faster** — medium workflow **223.4 s** with `database-validation` at **220.6 s**, against **216.2 s / 226.3 s / 224.0 s** on `small` — while `medium` doubles the credit rate. The change was reverted; every build job is `small` again and no speedup is claimed. Batches 4–5 remain proposed. No CircleCI or GitLab setting, secret or database has been changed.
+**Status:** **Batch 1 implemented and measured.** The split graph ran at **219.6 s** cold and **229.1 s** warm; `database-validation` was critical at **216.2 s / 226.3 s**. **Batch 2 implemented**: the cache key includes the workspace install policy and the single writer declares 7-day retention; storage measurement is pending, so no speedup or credit effect is claimed. **Batch 3 benchmarked and rejected**: only `database-validation` moved to `medium`, ran at **223.4 s** workflow / **220.6 s** database (inside the `small` range of 216.2–226.3 s), doubled the credit rate, and was reverted. **Batch 4 and Batch 5 are deferred.** The final current small-executor pipeline measured **216.8 s** on pipeline #322 with `database-validation` at **214.0 s**, a **34%** reduction from the 328.97 s baseline. No CircleCI or GitLab setting, secret or database has been changed.
 
 **Baseline:** `origin/develop` at `d0ecb46862566f8e4316d3a6f58cfd624f3f1008`, successful workflow median **328.97 s**, recent mean **62.4 credits/workflow**.
 
@@ -58,7 +58,7 @@ flowchart TB
 ### 2.3 Later stages (modeled, unverified until measured)
 
 - **Batch 3 (tested on `medium`, rejected):** split application plus `database-validation` on `medium` modeled **~130–170 s**; the measured result **disproved** that range for `medium` — workflow **223.4 s** and database job **220.6 s**, inside the `small` range of **216.2–226.3 s**. `medium` was reverted and the final state keeps `database-validation` on `small`; no speedup is claimed. The optional database-sharding target in Batch 5 remains separate and unverified.
-- **Batch 5 (optional):** two database shards plus `web-validation` on `medium` -> **~100–120 s** aggressive, not promised. The Batch 3 result does not support `medium`; treat this model as unverified.
+- **Batch 5 (deferred):** two database shards model at **~150 s**, not **~100–120 s**; `web-validation` on `medium` is not supported by the Batch 3 result. Treat the shard model as unverified and cost-check it before implementation.
 - Every one of these ranges must be replaced by a measured value before it is used for a decision.
 
 ## 3. P0 / P1 / P2 opportunities
@@ -98,14 +98,14 @@ Baseline for projections: **328.97 s** successful workflow median; **62.4 credit
 
 | Scenario | Wall p50 (measured/modeled) | Compute/run | Storage/run | Credits/month at 313 runs | Free-plan headroom |
 |---|---:|---:|---:|---:|---:|
-| Baseline (current) | 328.97 s | 46.9 | 15.5 | ~19.5k | ~10.5k |
+| Baseline (pre-change) | 328.97 s | 46.9 | 15.5 | ~19.5k | ~10.5k |
 | Batch 1: split application, all `small` | 219.6 s cold / 229.1 s warm (measured, one run each) | unmeasured | unmeasured | unmeasured | - |
 | Batch 2: cache correction | no wall change claimed; the Batch 2 run measured 226.8 s with `database-validation` at 224.0 s | unmeasured | modeled lower | modeled lower | - |
 | Batch 3: only `database-validation` on `medium` (**measured on a new commit, then rejected**) | **223.4 s** workflow; database job **220.6 s**, acceptance **181.8 s** — within the `small` range of 216.2 s / 226.3 s / 224.0 s (acceptance 165.5 s / 165.1 s) | unmeasured | unmeasured | unmeasured | - |
-| Batch 3 (current state after the revert): `database-validation` back on `small` | workflow **219.6–229.1 s measured**; no `medium` job remains | unmeasured | unmeasured | unmeasured | - |
-| Batch 5: + two DB shards and `web-validation` `medium` | **~100–120 s** aggressive | unmeasured | unmeasured | unmeasured | - |
+| **Final current (Batch 1 + Batch 2, all `small`)** | **216.8 s measured** (pipeline #322); database **214.0 s**; web **135.1 s**; API unit **120.8 s**; delivery **113.4 s**; API e2e **86.6 s**; candidate **62.6 s** | **61.0 measured from job seconds** | ~4.0 modeled (7-day retention; export pending) | **~20.4k modeled** (61.0 × 313 + ~1.3k storage) | ~3.6k |
+| Batch 5 (deferred): two DB shards | ~150 s modeled, not committed | ~68 modeled | ~4 modeled | ~22–23k modeled | ~1–2k |
 
-Credit neutrality is **modeled and conditional**, not measured. It assumes the extra installs from four application jobs are offset by the storage reduction once the cache policy is corrected. If the 7-day export does not show that, the split still stands on wall time and the credit question is re-evaluated before Batch 5. Batch 3 changed the executor class of one job for a measured run and reverted it: `medium` doubled that job's credit rate without a wall gain, so the final state carries no `medium` credit effect.
+Credit neutrality is **modeled and conditional**, not measured. The final compute estimate uses the measured 732.6 job-seconds in pipeline #322 at the small rate (5 credits/min); storage is modeled by halving the previous application cache retention. The 7-day usage export is still required to replace the storage model. Batch 3 changed the executor class of one job for a measured run and reverted it: `medium` doubled that job's credit rate without a wall gain, so the final state carries no `medium` credit effect.
 
 The previous draft's "~19.4k credits, credit-neutral" and "~23.8k at 100–110 s" figures were projections presented too confidently and are removed. The modeled **~130–170 s** figure for `database-validation` on `medium` is **disproven**: the timed run measured 223.4 s wall and a 220.6 s database job. Do not treat the 100–120 s aggressive case as a commitment; it belongs to the optional, unverified sharding decision in Batch 5.
 
@@ -268,6 +268,8 @@ The `medium` pipeline (`d9c24a6`, pipeline #321) measured:
 
 ## 8. Batch 4 — redundant TypeScript, build and test-initialization investigation
 
+**Status:** **deferred.** The database job remains the critical path at 214.0 s; the longest application job is web at 135.1 s. Removing duplicate TypeScript/build work cannot reduce wall time until the database path changes, and it could reduce coverage. It may be worth a credit-only experiment later, but it is not a safe wall-clock lever now.
+
 **Goal:** determine whether typecheck/build work is duplicated across the split jobs before changing anything.
 
 ### 8.1 Investigation
@@ -284,6 +286,8 @@ The `medium` pipeline (`d9c24a6`, pipeline #321) measured:
 - If not, record the negative result and leave the jobs unchanged.
 
 ## 9. Batch 5 — optional database sharding
+
+**Status:** **deferred.** The current pipeline already meets the 200–220 s objective at 216.8 s. Two shards model at roughly 150 s, but add about 7–8 compute credits per run and put the estimated monthly total near the 24k guardrail. It also requires modifying the database harness, proving the file union and extending evidence for parallel runs. Do not implement without an owner decision and a measured credit headroom check.
 
 **Goal:** reduce the database job only if the measured wall and credits after Batch 3 justify it. The modeled target is ~90–100 s per shard; it is not a commitment.
 
@@ -423,15 +427,16 @@ Requirements:
 
 ### Batch 4
 
+- [ ] **Deferred.** The database job is critical at 214.0 s and the longest application job is 135.1 s, so duplicate TypeScript/build work cannot reduce wall time. Revisit only as a credit-only experiment with full coverage proof.
 - [ ] Measure typecheck/build duplication and `.tsbuildinfo` persistence.
 - [ ] Prove a clean/full comparison before adopting any incremental or parallel change.
-- [ ] Record a negative result if no safe saving exists.
 
 ### Batch 5 (optional)
 
+- [ ] **Deferred.** The current 216.8 s pipeline meets the 200–220 s objective. Two shards model at ~150 s but add ~7–8 compute credits/run and approach the 24k guardrail. Owner decision required.
 - [ ] Decide from measured credits whether two database shards are worth it.
 - [ ] Prove file union, test counts, single shared-cluster run, no DEV.
-- [ ] Confirm the modeled ~100–120 s aggressive case is not treated as a commitment.
+- [ ] Confirm the modeled ~150 s shard case is not treated as a commitment.
 
 ### Deferred (separate approval)
 
@@ -452,8 +457,15 @@ Requirements:
 - Wall time and credits are measured after each batch, not assumed.
 - Rollback is config-only and does not touch SQL or hosted data.
 
-## 17. Decision requested
+## 17. Final decision
 
-Approve **Batch 1** first: split the application validation into four jobs, add a strict `validation-gate`, and keep every executor `small`. It removes the serial `pnpm check` chain without a service or cache change. The modeled wall is **~200–220 s** because `database-validation` remains ~214 s; that range must be replaced by the measured result.
+The current branch is ready for owner review, not merge. The final small-executor pipeline measured **216.8 s** on pipeline #322, with `database-validation` at **214.0 s** and the longest application job (web) at **135.1 s**. That is a **34%** reduction from the 328.97 s baseline. The modeled monthly cost is **~20.4k credits** (61.0 compute credits/workflow × 313 plus ~1.3k modeled storage), pending the 7-day usage export; this is inside the 24k guardrail but must be confirmed from billed usage.
 
-Do not bundle auto-cancel, cache rotation or `medium` into Batch 1. Batch 2 (implemented) invalidates the cache on the workspace install policy, retains it for seven days and measures the storage effect; it does not claim a wall gain. Batch 3 tested `medium` for the measured critical job and **rejected it** — the workflow was 223.4 s and the database job 220.6 s, inside the `small` range of 216.2–226.3 s at twice the credit rate — so the current state keeps every executor, including `database-validation`, on `small` and claims no speedup. Batch 4 investigates redundant TypeScript/build work, and Batch 5 is the optional sharding decision. Auto-cancel is a separate deferred policy decision, and the 100–120 s aggressive case is not a commitment.
+The verified changes are:
+
+1. Batch 0: corrected audit/evidence contract and exact workflow job-set enforcement.
+2. Batch 1: split application validation into four jobs plus a strict gate, all `small`.
+3. Batch 2: workspace-policy cache invalidation and 7-day writer retention, branch-scoped trust preserved.
+4. Batch 3: `medium` database benchmark rejected and reverted; no executor change remains.
+
+Batch 4 (duplicate TypeScript/build work) and Batch 5 (database sharding) are deferred. Batch 4 cannot improve the current critical path; Batch 5 is a larger, costlier change that needs an owner decision and measured credit headroom. Auto-cancel remains disabled and is a separate policy decision. Do not merge, deploy or release from this branch without the owner's review and the post-merge protected-workflow check.

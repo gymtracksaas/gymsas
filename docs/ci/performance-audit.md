@@ -31,7 +31,7 @@ Projected result; the database `medium` item was then tested and disproven in Ba
 
 - Split application, database still `small`: **~200–220 s**, because database remains at ~214 s.
 - Split application plus database on `medium`: modeled **~130–170 s**, **tested and disproven (Batch 3)**: the `medium` database job measured **220.6 s** against **216–226 s** on `small` and the change was reverted. No speedup is claimed.
-- Optional two database shards plus `web-validation` on `medium`: **~100–120 s** aggressive, not promised, and still unverified.
+- Optional two database shards: **~150 s modeled**, not promised, and still unverified; Batch 3 disproved `medium` for the database job.
 
 Credit neutrality is modeled and conditional on the storage reduction actually materializing; it is not a measured result.
 
