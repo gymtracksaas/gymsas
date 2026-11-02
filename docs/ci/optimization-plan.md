@@ -1,6 +1,6 @@
 # CircleCI optimization plan
 
-**Status:** proposed; no `.circleci/config.yml`, CircleCI setting, GitLab setting, secret or database has been changed.
+**Status:** **Batch 1 implemented** in `.circleci/config.yml`, the evidence contract, the CI tests and the `docs/agents` runbooks; **measurement pending**, so no speedup or credit effect is claimed. Batches 2–5 remain proposed. No CircleCI or GitLab setting, secret or database has been changed.
 
 **Baseline:** `origin/develop` at `d0ecb46862566f8e4316d3a6f58cfd624f3f1008`, successful workflow median **328.97 s**, recent mean **62.4 credits/workflow**.
 
@@ -124,6 +124,8 @@ The first draft was corrected after an independent review. Verified measurements
 - Batch 1 is now the application split with all executors `small`; cache, right-sizing, TypeScript/build investigation, sharding and auto-cancel are separate later decisions.
 
 ## 5. Batch 1 — split application validation
+
+**Status:** implemented in configuration, evidence, tests and runbooks; **measurement pending**. The graph below is now the checked-in target, with `check:contract` and the migration-history check in `delivery-validation`. The modeled `~200–220 s` wall and any credit effect remain unmeasured and must not be cited as results.
 
 **Goal:** remove the serial `pnpm check` critical path with a structural job-graph change. No service setting, cache key or resource class changes in this batch.
 

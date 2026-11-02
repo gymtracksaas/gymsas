@@ -69,7 +69,9 @@ No credential value appears in this document. Job output was read through the AP
 - There are no approval rules and no automatic approval controller. Independent review of the exact head remains a manual requirement.
 - `main` currently has no `.circleci/config.yml`; the audited configuration is the one on `develop`. A config change reaches `main` only through the normal release path.
 
-### 3.2 Workflows and jobs
+### 3.2 Baseline workflows and jobs (before Batch 1)
+
+The graph and job table below describe the measured baseline. Batch 1 replaced `application-validation` with `web-validation`, `api-unit-validation`, `api-e2e-validation`, `delivery-validation` and `validation-gate`; see the optimization plan for the implemented graph.
 
 ```mermaid
 flowchart TB
@@ -84,7 +86,7 @@ flowchart TB
   end
 ```
 
-Current jobs:
+Baseline jobs:
 
 | Job | Image | Resource | Main work |
 |---|---|---|---|

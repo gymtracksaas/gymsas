@@ -31,6 +31,18 @@ function evaluate(condition, values) {
   }
 }
 
+function commandsOf(job) {
+  return job.steps.filter(step => step.run).map(step => step.run.command).join('\n');
+}
+
+function jobNamesOf(workflow) {
+  return workflow.jobs.map(job => Object.keys(job)[0]);
+}
+
+function parametersOf(workflow, name) {
+  return workflow.jobs.find(job => Object.keys(job)[0] === name)[name];
+}
+
 test('native GitLab execution stays disabled for every event', () => {
   assert.deepEqual(gitlab.workflow.rules, [{ when: 'never' }]);
   const jobs = Object.entries(gitlab).filter(([name]) => name !== 'workflow');
@@ -67,16 +79,16 @@ test('actual CircleCI conditions select one full workflow per supported event', 
 // The workflow-specific job-set contract for the actual configuration. This is
 // intentionally explicit: a `requires` edge is not proof that a filtered job
 // ran, so evidence and tests assert the exact job set for each workflow.
+const validationJobs = [
+  'web-validation',
+  'api-unit-validation',
+  'api-e2e-validation',
+  'delivery-validation',
+  'database-validation',
+];
 const expectedJobsByWorkflow = {
-  'pilot-validation': [
-    'application-validation',
-    'database-validation',
-    'candidate-catalog',
-  ],
-  'protected-branch-validation': [
-    'application-validation',
-    'database-validation',
-  ],
+  'pilot-validation': [...validationJobs, 'candidate-catalog', 'validation-gate'],
+  'protected-branch-validation': [...validationJobs, 'validation-gate'],
 };
 
 test('the actual workflows match the explicit per-workflow job-set contract exactly', () => {
@@ -87,37 +99,63 @@ test('the actual workflows match the explicit per-workflow job-set contract exac
   );
 
   for (const [name, expectedJobs] of Object.entries(expectedJobsByWorkflow)) {
-    const actualJobs = circle.workflows[name].jobs.map(job => Object.keys(job)[0]).sort();
+    const actualJobs = jobNamesOf(circle.workflows[name]).sort();
     assert.deepEqual(actualJobs, [...expectedJobs].sort(), `${name} must run exactly its contract set`);
+    assert.equal(new Set(actualJobs).size, actualJobs.length, `${name} must not repeat a job`);
   }
-});
 
-test('every required job is mandatory and uses the workflow cache scope', () => {
-  for (const [name, workflow] of Object.entries(circle.workflows)) {
-    assert.deepEqual(workflow.jobs.map(job => Object.keys(job)[0]).sort(),
-      [...expectedJobsByWorkflow[name]].sort());
-    for (const job of workflow.jobs) {
-      const parameters = Object.values(job)[0];
-      assert.equal(parameters.cache_scope,
-        name === 'protected-branch-validation' ? 'protected' : 'untrusted');
-      assert.equal(parameters.context, undefined);
-    }
-  }
+  // The configuration defines exactly the jobs its workflows can run.
+  assert.deepEqual(
+    Object.keys(circle.jobs).sort(),
+    [...new Set(Object.values(expectedJobsByWorkflow).flat())].sort(),
+    'no job may exist outside the workflow contracts',
+  );
 });
 
 test('the candidate catalog is pilot-only', () => {
-  const pilotJobs = circle.workflows['pilot-validation'].jobs.map(job => Object.keys(job)[0]);
-  const protectedJobs = circle.workflows['protected-branch-validation'].jobs
-    .map(job => Object.keys(job)[0]);
+  const pilotJobs = jobNamesOf(circle.workflows['pilot-validation']);
+  const protectedJobs = jobNamesOf(circle.workflows['protected-branch-validation']);
   assert.ok(pilotJobs.includes('candidate-catalog'), 'pilot evidence requires the candidate generator');
   assert.ok(!protectedJobs.includes('candidate-catalog'),
     'a protected branch must not generate a candidate artifact');
 });
 
+test('validation-gate is a no-op job requiring exactly the five validation jobs', () => {
+  const gate = circle.jobs['validation-gate'];
+  assert.deepEqual(gate, { type: 'no-op' },
+    'the gate must consume no compute: no steps, resource class or cache parameters');
+
+  for (const [name, expectedScope] of [
+    ['pilot-validation', 'untrusted'],
+    ['protected-branch-validation', 'protected'],
+  ]) {
+    const parameters = parametersOf(circle.workflows[name], 'validation-gate');
+    assert.ok(parameters, `${name} must invoke the gate`);
+    assert.deepEqual(Object.keys(parameters), ['requires'], 'the gate takes only a requires list');
+    assert.deepEqual([...parameters.requires].sort(), [...validationJobs].sort(),
+      `${name} gate must require every validation job`);
+    assert.equal(new Set(parameters.requires).size, validationJobs.length,
+      `${name} gate must not repeat a requirement`);
+    assert.equal(parameters.filters, undefined);
+    assert.equal(parameters.when, undefined);
+    assert.equal(parameters.cache_scope, undefined, 'the gate is not a cache-aware build job');
+    assert.equal(parameters.context, undefined);
+
+    for (const job of jobNamesOf(circle.workflows[name])) {
+      const jobParameters = parametersOf(circle.workflows[name], job);
+      assert.equal(jobParameters.filters, undefined, `${job} must stay mandatory`);
+      assert.equal(jobParameters.when, undefined, `${job} must stay mandatory`);
+      assert.equal(jobParameters.context, undefined);
+      if (job === 'validation-gate') continue;
+      assert.equal(jobParameters.cache_scope, expectedScope, `${job} must use the workflow cache scope`);
+    }
+  }
+});
+
 test('the candidate catalog generator is separate from the validation of committed expectations', () => {
   const candidate = circle.jobs['candidate-catalog'];
   assert.ok(candidate, 'the candidate generator job exists');
-  const commands = candidate.steps.filter(step => step.run).map(step => step.run.command).join('\n');
+  const commands = commandsOf(candidate);
   // It GENERATES a candidate from the ordered SQL history and checks that the
   // generated artifact describes the migration. It never validates the
   // committed expectations and never replaces the validation jobs.
@@ -133,16 +171,11 @@ test('the candidate catalog generator is separate from the validation of committ
   // The database validation keeps checking the COMMITTED catalog.
   const db = circle.jobs['database-validation'];
   assert.ok(db.steps.some(step => step.run?.command.includes('./scripts/db/test-isolated.sh')));
-  // A protected branch never generates a candidate.
-  const protectedJobs = circle.workflows['protected-branch-validation'].jobs
-    .map(job => Object.keys(job)[0]);
-  assert.ok(!protectedJobs.includes('candidate-catalog'),
-    'a protected branch must not generate a candidate artifact');
 });
 
 test('the candidate generator runs as a non-root account that owns the checkout', () => {
   const candidate = circle.jobs['candidate-catalog'];
-  const commands = candidate.steps.filter(step => step.run).map(step => step.run.command).join('\n');
+  const commands = commandsOf(candidate);
 
   // initdb refuses to run as root, and the generation must not run as root
   // either: BOTH generation passes run under the non-root account.
@@ -164,18 +197,43 @@ test('the candidate generator runs as a non-root account that owns the checkout'
   assert.doesNotMatch(commands, /core\.safeDirectory/);
 });
 
-test('validation preserves exact checkout, frozen install, full app and database checks', () => {
-  for (const job of Object.values(circle.jobs)) {
-    assert.equal(job.resource_class, 'small');
-    const commands = job.steps.filter(step => step.run).map(step => step.run.command).join('\n');
-    assert.match(commands, /test "\$actual" = "\$CIRCLE_SHA1"/);
-    assert.match(commands, /pnpm install --frozen-lockfile/);
-    assert.doesNotMatch(JSON.stringify(job), /GITLAB_API_TOKEN|DATABASE_URL|MIGRATION_DATABASE_URL|SOPS_AGE_KEY|VERCEL_TOKEN|SUPABASE_SERVICE_ROLE_KEY/);
+test('every build job preserves exact checkout, pins, frozen install and cache scope', () => {
+  const buildJobs = Object.entries(circle.jobs).filter(([name]) => name !== 'validation-gate');
+  assert.deepEqual(buildJobs.map(([name]) => name).sort(),
+    [...validationJobs, 'candidate-catalog'].sort());
+
+  for (const [name, job] of buildJobs) {
+    assert.equal(job.resource_class, 'small', `${name} must stay on small`);
+    assert.deepEqual(job.parameters.cache_scope.enum, ['untrusted', 'protected']);
+    assert.equal(job.parameters.cache_scope.default, 'untrusted');
+
+    const commands = commandsOf(job);
+    assert.match(commands, /test "\$actual" = "\$CIRCLE_SHA1"/, `${name} must verify the exact revision`);
+    assert.match(commands, /git rev-parse HEAD/, `${name} must read the checked-out revision`);
+    assert.match(commands, /test -n "\$\{CIRCLE_SHA1:-\}"/, `${name} must require CIRCLE_SHA1`);
+    assert.match(commands, /corepack prepare pnpm@11\.15\.0 --activate/, `${name} must pin pnpm`);
+    assert.match(commands, /test "\$\(pnpm --version\)" = "11\.15\.0"/, `${name} must assert pnpm`);
+    assert.match(commands, /pnpm install --frozen-lockfile/, `${name} must install frozen`);
+    assert.match(commands, /store-dir \/tmp\/pnpm-store/);
+    assert.doesNotMatch(commands, /pnpm check(\s|$)/, `${name} must not run the serial aggregate`);
+    assert.doesNotMatch(JSON.stringify(job),
+      /GITLAB_API_TOKEN|DATABASE_URL|MIGRATION_DATABASE_URL|SOPS_AGE_KEY|VERCEL_TOKEN|SUPABASE_SERVICE_ROLE_KEY|SUPABASE_ANON_KEY/,
+      `${name} must not receive hosted credentials`);
+
+    const restoreIndex = job.steps.findIndex(step => step.restore_cache);
+    const installIndex = job.steps.findIndex(step => step.run?.command === 'pnpm install --frozen-lockfile');
+    assert.ok(restoreIndex >= 0 && restoreIndex < installIndex, `${name} must restore before install`);
+    const keys = job.steps[restoreIndex].restore_cache.keys;
+    assert.equal(keys.length, 1, `${name} has no cross-scope fallback`);
+    assert.match(keys[0], /pnpm-v2-<< parameters\.cache_scope >>-\{\{ \.Branch \}\}/);
+    assert.match(keys[0], /checksum "pnpm-lock.yaml"/);
+    assert.match(keys[0], /\{\{ arch \}\}/);
   }
-  const app = circle.jobs['application-validation'];
-  const appCommands = app.steps.filter(step => step.run).map(step => step.run.command).join('\n');
-  assert.match(appCommands, /pnpm check/);
-  assert.match(appCommands, /check-history\.mjs develop main/);
+
+  for (const name of ['web-validation', 'api-unit-validation', 'api-e2e-validation', 'delivery-validation']) {
+    assert.equal(circle.jobs[name].docker[0].image, 'node:24.18.0-bookworm');
+  }
+
   const db = circle.jobs['database-validation'];
   assert.equal(db.docker[0].image, 'postgres:17.11-bookworm');
   assert.ok(db.steps.some(step => step.run?.command.includes('./scripts/db/test-isolated.sh')));
@@ -195,23 +253,59 @@ test('validation preserves exact checkout, frozen install, full app and database
   );
 });
 
-test('cache restores precede frozen installs and protected keys cannot fall back to untrusted keys', () => {
-  for (const job of Object.values(circle.jobs)) {
-    assert.deepEqual(job.parameters.cache_scope.enum, ['untrusted', 'protected']);
-    assert.equal(job.parameters.cache_scope.default, 'untrusted');
-    const restoreIndex = job.steps.findIndex(step => step.restore_cache);
-    const installIndex = job.steps.findIndex(step => step.run?.command === 'pnpm install --frozen-lockfile');
-    assert.ok(restoreIndex >= 0 && restoreIndex < installIndex);
-    const keys = job.steps[restoreIndex].restore_cache.keys;
-    assert.equal(keys.length, 1, 'no cross-scope fallback');
-    assert.match(keys[0], /<< parameters.cache_scope >>-\{\{ \.Branch \}\}/);
-    assert.match(keys[0], /checksum "pnpm-lock.yaml"/);
-    assert.match(keys[0], /\{\{ arch \}\}/);
-    for (const step of job.steps.filter(step => step.save_cache)) {
-      assert.ok(job.steps.indexOf(step) > installIndex);
-      assert.equal(step.save_cache.key, keys[0]);
-      assert.deepEqual(step.save_cache.paths, ['/tmp/pnpm-store']);
-    }
+test('web-validation runs lint, typecheck, test and build for web only', () => {
+  const commands = commandsOf(circle.jobs['web-validation']);
+  for (const command of ['pnpm --filter web lint', 'pnpm --filter web typecheck',
+    'pnpm --filter web test', 'pnpm --filter web build']) {
+    assert.ok(commands.includes(command), `web-validation must run ${command}`);
   }
-  assert.equal(Object.values(circle.jobs).flatMap(job => job.steps).filter(step => step.save_cache).length, 1);
+  assert.doesNotMatch(commands, /--filter api/);
+  assert.doesNotMatch(commands, /test:e2e/);
+  assert.doesNotMatch(commands, /test:delivery/);
+});
+
+test('api-unit-validation runs lint, tsc --noEmit, unit tests and build', () => {
+  const commands = commandsOf(circle.jobs['api-unit-validation']);
+  for (const command of ['pnpm --filter api lint', 'pnpm --filter api exec tsc --noEmit',
+    'pnpm --filter api test', 'pnpm --filter api build']) {
+    assert.ok(commands.includes(command), `api-unit-validation must run ${command}`);
+  }
+  assert.doesNotMatch(commands, /test:e2e/);
+  assert.doesNotMatch(commands, /--filter web/);
+});
+
+test('api-e2e-validation runs only the API HTTP suite', () => {
+  const commands = commandsOf(circle.jobs['api-e2e-validation']);
+  assert.ok(commands.includes('pnpm --filter api test:e2e'));
+  assert.doesNotMatch(commands, /pnpm --filter api test$/m);
+  assert.doesNotMatch(commands, /--filter web/);
+});
+
+test('delivery-validation runs the contract, delivery suite and migration history', () => {
+  const commands = commandsOf(circle.jobs['delivery-validation']);
+  assert.match(commands, /apt-get install -y -qq python3-yaml/);
+  assert.ok(commands.includes('pnpm check:contract'));
+  assert.ok(commands.includes('pnpm test:delivery'));
+  assert.match(commands, /if \[ "\$\(git rev-parse --is-shallow-repository\)" = true \]; then\s+git fetch --no-tags --unshallow origin/);
+  assert.match(commands, /git fetch --no-tags origin refs\/heads\/develop refs\/heads\/main/);
+  assert.match(commands, /node scripts\/db\/check-history\.mjs develop main/);
+  assert.doesNotMatch(commands, /--filter (web|api)/);
+});
+
+test('exactly one save_cache exists: web-validation, after install, storing the pnpm store', () => {
+  const saves = Object.entries(circle.jobs)
+    .flatMap(([name, job]) => (job.steps ?? []).filter(step => step.save_cache).map(step => ({ name, step })));
+  assert.equal(saves.length, 1, 'a single cache writer keeps the store authoritative');
+  const [{ name, step }] = saves;
+  assert.equal(name, 'web-validation');
+
+  const web = circle.jobs['web-validation'];
+  const installIndex = web.steps.findIndex(item => item.run?.command === 'pnpm install --frozen-lockfile');
+  const saveIndex = web.steps.findIndex(item => item.save_cache);
+  assert.ok(saveIndex > installIndex, 'the writer saves after a successful install');
+  assert.deepEqual(step.save_cache.paths, ['/tmp/pnpm-store']);
+
+  const restoreKeys = web.steps.find(item => item.restore_cache).restore_cache.keys;
+  assert.equal(step.save_cache.key, restoreKeys[0], 'the writer uses the restored key, not a new one');
+  assert.equal(step.save_cache.retention, undefined, 'retention is a later, separately measured batch');
 });

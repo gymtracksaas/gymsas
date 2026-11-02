@@ -3,13 +3,21 @@
 // validation jobs ran. Keep these explicit and unfiltered.
 export const requiredJobsByWorkflow = Object.freeze({
   'pilot-validation': Object.freeze([
-    'application-validation',
+    'web-validation',
+    'api-unit-validation',
+    'api-e2e-validation',
+    'delivery-validation',
     'database-validation',
     'candidate-catalog',
+    'validation-gate',
   ]),
   'protected-branch-validation': Object.freeze([
-    'application-validation',
+    'web-validation',
+    'api-unit-validation',
+    'api-e2e-validation',
+    'delivery-validation',
     'database-validation',
+    'validation-gate',
   ]),
 });
 
