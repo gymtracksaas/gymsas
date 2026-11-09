@@ -17,6 +17,8 @@ GitHub Actions owns config-repository CI/CD. Its PR validation runs on config ch
 
 `DATABASE_URL` is API-only runtime configuration using `gymtrack_runtime` in shared DEV. `MIGRATION_DATABASE_URL` is injected only into the authorized migration operator process from the approved secret channel; it is not in ordinary API/web env files or runtime configuration. SOPS age identities and GitLab/Vercel tokens also stay out of runtime config. Browser `NEXT_PUBLIC_*` variables are public; API protection bypass is server-only. Runtime password provisioning/rotation is separate from changing its encrypted URL.
 
+The offline [delivery contracts](delivery-contracts.md) specify future controller inputs and failure behavior. They do not activate delivery or replace this procedure.
+
 ## Which mode runs
 
 The removed GitLab app jobs cannot run regardless of `GYMTRACK_DELIVERY_ENABLED` or `GYMTRACK_PROD_ENABLED`; do not imply these variables activate them. The GitHub config repository's existing DEV config-only workflow is preserved and is not authorization to run app migration/deployment. Re-enabling delivery requires a separately reviewed change to protected identity, exact app/config candidate pairing, shared environment lock, durable receipts, credentials, recovery and the current cutover issue's prerequisites.

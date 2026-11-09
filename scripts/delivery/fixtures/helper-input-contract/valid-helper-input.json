@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "invocation": {
+    "appSha": "1111111111111111111111111111111111111111",
+    "configSha": "2222222222222222222222222222222222222222",
+    "policySha": "3333333333333333333333333333333333333333",
+    "observedAtUtc": "2026-11-09T10:00:00Z"
+  },
+  "roots": {
+    "approvedExecutableRoot": "/opt/approved/executables",
+    "candidateDataRoot": "/data/candidate",
+    "approvedToolDependencyRoot": "/opt/approved/tools",
+    "privateOutputRoot": "/var/private/output"
+  },
+  "rootsHashes": {
+    "approvedExecutableRoot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "candidateDataRoot": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "approvedToolDependencyRoot": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "privateOutputRoot": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+  },
+  "policy": {
+    "identities": {
+      "allowedAppShas": [
+        "1111111111111111111111111111111111111111"
+      ],
+      "allowedConfigShas": [
+        "2222222222222222222222222222222222222222"
+      ],
+      "allowedPolicyShas": [
+        "3333333333333333333333333333333333333333"
+      ]
+    },
+    "digests": {
+      "approvedTargetContractDigest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    },
+    "rootsHashes": {
+      "approvedExecutableRoot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "candidateDataRoot": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "approvedToolDependencyRoot": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "privateOutputRoot": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    },
+    "targetIdentity": {
+      "environment": "dev",
+      "targetId": "fixture-dev"
+    },
+    "maxObservationAgeSeconds": 300
+  },
+  "candidate": {
+    "appSha": "1111111111111111111111111111111111111111",
+    "configSha": "2222222222222222222222222222222222222222",
+    "policySha": "3333333333333333333333333333333333333333",
+    "targetContractDigest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  },
+  "target": {
+    "approvedTargetContractDigest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "environment": "dev",
+    "targetId": "fixture-dev",
+    "observedAtUtc": "2026-11-09T09:59:00Z",
+    "sourceApiRef": "synthetic-target-observation"
+  },
+  "attempt": {
+    "id": "attempt-fixture",
+    "ownerId": 101,
+    "payloadDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "hold": {
+    "attemptId": "attempt-fixture",
+    "ownerId": 101,
+    "kind": "integration"
+  },
+  "privilegedInventory": {
+    "privilegedImports": [
+      {
+        "root": "approvedExecutableRoot",
+        "path": "helper.mjs",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    ],
+    "subprocesses": [],
+    "dataReads": [
+      {
+        "root": "candidateDataRoot",
+        "path": "catalog.json",
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    ],
+    "noRuntimeRewiring": true
+  }
+}

@@ -1,0 +1,94 @@
+{
+  "id": "ci/valid-pilot",
+  "kind": "ci",
+  "description": "Complete pilot-validation execution: all seven canonical jobs successful and associated.",
+  "input": {
+    "expected": {
+      "appSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "ref": "refs/heads/main",
+      "pipelineId": "pipeline-1001",
+      "projectId": "project-fixture",
+      "workflow": "pilot-validation",
+      "jobSetVersion": "owner-fixture-jobset-1",
+      "configDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    "evidence": {
+      "schemaVersion": 1,
+      "projectId": "project-fixture",
+      "ref": "refs/heads/main",
+      "appSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "pipelineId": "pipeline-1001",
+      "workflow": "pilot-validation",
+      "workflowInstanceId": "instance-1001",
+      "configDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "jobSetVersion": "owner-fixture-jobset-1",
+      "jobs": [
+        {
+          "name": "web-validation",
+          "serviceId": "svc-pilot-web",
+          "status": "success",
+          "pipelineId": "pipeline-1001",
+          "workflowInstanceId": "instance-1001",
+          "projectId": "project-fixture"
+        },
+        {
+          "name": "api-unit-validation",
+          "serviceId": "svc-pilot-unit",
+          "status": "success",
+          "pipelineId": "pipeline-1001",
+          "workflowInstanceId": "instance-1001",
+          "projectId": "project-fixture"
+        },
+        {
+          "name": "api-e2e-validation",
+          "serviceId": "svc-pilot-e2e",
+          "status": "success",
+          "pipelineId": "pipeline-1001",
+          "workflowInstanceId": "instance-1001",
+          "projectId": "project-fixture"
+        },
+        {
+          "name": "delivery-validation",
+          "serviceId": "svc-pilot-delivery",
+          "status": "success",
+          "pipelineId": "pipeline-1001",
+          "workflowInstanceId": "instance-1001",
+          "projectId": "project-fixture"
+        },
+        {
+          "name": "database-validation",
+          "serviceId": "svc-pilot-db",
+          "status": "success",
+          "pipelineId": "pipeline-1001",
+          "workflowInstanceId": "instance-1001",
+          "projectId": "project-fixture"
+        },
+        {
+          "name": "candidate-catalog",
+          "serviceId": "svc-pilot-catalog",
+          "status": "success",
+          "pipelineId": "pipeline-1001",
+          "workflowInstanceId": "instance-1001",
+          "projectId": "project-fixture"
+        },
+        {
+          "name": "validation-gate",
+          "serviceId": "svc-pilot-gate",
+          "status": "success",
+          "pipelineId": "pipeline-1001",
+          "workflowInstanceId": "instance-1001",
+          "projectId": "project-fixture"
+        }
+      ],
+      "supersededRuns": null,
+      "paginationComplete": true,
+      "observedAtUtc": "2026-11-09T10:00:00Z",
+      "sourceApiRef": "circleci fixture pipeline-1001",
+      "startedAtUtc": "2026-11-09T09:00:00Z",
+      "relatedRunsComplete": true
+    }
+  },
+  "expected": {
+    "accepted": true
+  }
+}

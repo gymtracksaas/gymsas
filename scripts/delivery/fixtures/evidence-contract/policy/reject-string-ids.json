@@ -1,0 +1,25 @@
+{
+  "id": "policy/reject-string-ids",
+  "kind": "policy",
+  "description": "String user IDs are ambiguous and must be rejected; only numeric GitLab IDs count.",
+  "input": {
+    "schemaVersion": 1,
+    "policyVersion": "owner-fixture-2026-11-09-1",
+    "reviewerIds": [
+      "101"
+    ],
+    "releaserIds": [
+      201,
+      202,
+      203
+    ],
+    "reconcilerIds": [
+      301
+    ],
+    "botIds": null
+  },
+  "expected": {
+    "accepted": false,
+    "messageIncludes": "positive safe integer"
+  }
+}

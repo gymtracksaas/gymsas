@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "operationKind": "prod-release",
+  "targetIdentity": {
+    "environment": "prod",
+    "targetId": "target-fixture-prod-001"
+  },
+  "appSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "configSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "policySha": "cccccccccccccccccccccccccccccccccccccccc",
+  "toolDigest": "1111111111111111111111111111111111111111111111111111111111111111",
+  "dependencyDigest": "2222222222222222222222222222222222222222222222222222222222222222",
+  "configurationDigest": "3333333333333333333333333333333333333333333333333333333333333333",
+  "observedSchemaPrefix": "20261001000000",
+  "catalogDigest": "4444444444444444444444444444444444444444444444444444444444444444",
+  "sqlMigrations": [
+    {
+      "checksum": "5555555555555555555555555555555555555555555555555555555555555555",
+      "filename": "20261001000000_create_fixture.sql"
+    },
+    {
+      "checksum": "6666666666666666666666666666666666666666666666666666666666666666",
+      "filename": "20261002000000_add_fixture.sql"
+    }
+  ],
+  "preparedArtifactId": "artifact-fixture-001",
+  "deploymentId": "deploy-fixture-001",
+  "targetBuildInputDigest": "7777777777777777777777777777777777777777777777777777777777777777",
+  "targetBuildConfigDigest": "8888888888888888888888888888888888888888888888888888888888888888",
+  "secretVersionRef": "secret-version-fixture-001",
+  "devAcceptanceRef": {
+    "digest": "9999999999999999999999999999999999999999999999999999999999999999",
+    "serviceId": "service-fixture-001"
+  },
+  "hotfixEvidenceRef": null,
+  "ciEvidenceRef": {
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "serviceId": "service-fixture-002"
+  },
+  "reviewEvidenceRef": {
+    "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "serviceId": "service-fixture-003"
+  },
+  "compatibilityEvidenceRef": {
+    "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "serviceId": "service-fixture-004"
+  },
+  "recoveryEvidenceRef": null,
+  "ownerId": 42
+}
