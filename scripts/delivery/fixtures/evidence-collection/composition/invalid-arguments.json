@@ -1,0 +1,25 @@
+{
+  "id": "composition/invalid-arguments",
+  "kind": "composition",
+  "synthetic": true,
+  "description": "CI evidence requested without its trusted client and selection. The composition layer denies before any collector runs. All identities are synthetic.",
+  "input": {
+    "collectors": {
+      "ci": {
+        "accepted": true,
+        "evidence": { "synthetic": "ci-normalized-evidence" },
+        "reason": { "code": "OK", "message": "CircleCI decision accepted." },
+        "provenance": { "synthetic": true }
+      }
+    },
+    "collectEvidence": {
+      "ciExpected": { "synthetic": "trusted-ci-expected" },
+      "now": "2026-11-09T10:00:00Z"
+    }
+  },
+  "expected": {
+    "accepted": false,
+    "reasonCode": "INVALID_ARGUMENT",
+    "observationUpdateAvailable": false
+  }
+}

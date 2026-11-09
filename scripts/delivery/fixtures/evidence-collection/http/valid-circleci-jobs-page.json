@@ -1,0 +1,17 @@
+{
+  "id": "http/valid-circleci-jobs-page",
+  "synthetic": true,
+  "provenance": "Synthetic hand-authored fixture; not a recorded service response.",
+  "request": {
+    "path": "/project/gh/trackgym101/gymsas/workflow/default/jobs",
+    "query": { "per_page": 7 }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "synthetic-request-1"
+    },
+    "body": "{\"items\":[{\"id\":\"synthetic-job-1\",\"name\":\"web-validation\",\"status\":\"success\"}],\"next_page_token\":\"synthetic-next-page\"}"
+  }
+}

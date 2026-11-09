@@ -1,0 +1,34 @@
+{
+  "id": "composition/deny-collector-throws",
+  "kind": "composition",
+  "synthetic": true,
+  "description": "The CI collector throws a raw error carrying sensitive-looking text. The composition envelope must deny with a sanitized generic message that does not leak it. All identities are synthetic.",
+  "input": {
+    "collectors": {
+      "ci": { "throws": true },
+      "gitlab": {
+        "accepted": true,
+        "evidence": { "synthetic": "review-normalized-evidence" },
+        "reason": { "code": "OK", "message": "GitLab decision accepted." },
+        "provenance": { "synthetic": true },
+        "observationUpdate": { "complete": true, "approvals": [], "revocations": [] }
+      }
+    },
+    "collectEvidence": {
+      "ciExpected": { "synthetic": "trusted-ci-expected" },
+      "ciSelection": { "synthetic": "trusted-ci-selection" },
+      "gitlabProjectId": 86933795,
+      "gitlabMrIid": 12,
+      "gitlabKind": "review",
+      "gitlabExpected": { "synthetic": "trusted-review-expected" },
+      "gitlabPolicy": { "synthetic": "trusted-policy" },
+      "gitlabPriorObserved": { "complete": true, "approvals": [], "revocations": [] },
+      "now": "2026-11-09T10:00:00Z"
+    }
+  },
+  "expected": {
+    "accepted": false,
+    "reasonCode": "SUBDECISION_DENIED",
+    "observationUpdateAvailable": true
+  }
+}

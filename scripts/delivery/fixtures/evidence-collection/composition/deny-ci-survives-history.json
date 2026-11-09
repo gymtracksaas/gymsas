@@ -1,0 +1,81 @@
+{
+  "id": "composition/deny-ci-survives-history",
+  "kind": "composition",
+  "synthetic": true,
+  "description": "CI denies; GitLab denies but observed a revocation. The observation update must survive the overall denial. All identities are synthetic.",
+  "input": {
+    "collectors": {
+      "ci": {
+        "accepted": false,
+        "evidence": null,
+        "reason": {
+          "code": "CI_CONFIG_DIGEST_MISMATCH",
+          "message": "Executed config digest does not match protected policy."
+        },
+        "provenance": {
+          "synthetic": true,
+          "sourceApiRef": "circleci fixture pipeline-1001"
+        }
+      },
+      "gitlab": {
+        "accepted": false,
+        "evidence": null,
+        "reason": {
+          "code": "REVIEW_REVOKED",
+          "message": "The latest reviewer action is a revocation."
+        },
+        "provenance": {
+          "synthetic": true,
+          "sourceApiRef": "gitlab fixture MR !12"
+        },
+        "observationUpdate": {
+          "complete": true,
+          "approvals": [],
+          "revocations": [
+            {
+              "noteId": 5009,
+              "authorId": 101,
+              "subject": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "mrId": 12,
+              "contentHash": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+            }
+          ]
+        }
+      }
+    },
+    "collectEvidence": {
+      "ciExpected": {
+        "synthetic": "trusted-ci-expected",
+        "appSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "ciSelection": {
+        "synthetic": "trusted-ci-selection",
+        "projectSlug": "trackgym101/gymsas",
+        "workflowInstanceId": "instance-1001"
+      },
+      "gitlabProjectId": 86933795,
+      "gitlabMrIid": 12,
+      "gitlabKind": "review",
+      "gitlabExpected": {
+        "synthetic": "trusted-review-expected",
+        "subjectSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "authorId": 404,
+        "mrId": 12
+      },
+      "gitlabPolicy": {
+        "synthetic": "trusted-policy"
+      },
+      "gitlabPriorObserved": {
+        "complete": true,
+        "approvals": [],
+        "revocations": []
+      },
+      "now": "2026-11-09T10:00:00Z"
+    }
+  },
+  "expected": {
+    "accepted": false,
+    "reasonCode": "SUBDECISION_DENIED",
+    "observationUpdateAvailable": true
+  }
+}

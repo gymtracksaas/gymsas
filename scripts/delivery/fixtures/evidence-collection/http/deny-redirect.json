@@ -1,0 +1,16 @@
+{
+  "id": "http/deny-redirect",
+  "synthetic": true,
+  "provenance": "Synthetic hand-authored fixture; not a recorded service response.",
+  "request": {
+    "path": "/projects/86933795/merge_requests/12/notes",
+    "query": {}
+  },
+  "response": {
+    "status": 302,
+    "headers": {
+      "location": "https://attacker-fixture.invalid/steal"
+    },
+    "body": ""
+  }
+}

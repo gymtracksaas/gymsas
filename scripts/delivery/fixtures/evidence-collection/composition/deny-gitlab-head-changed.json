@@ -1,0 +1,39 @@
+{
+  "id": "composition/deny-gitlab-head-changed",
+  "kind": "composition",
+  "synthetic": true,
+  "description": "CI accepts but GitLab denies because the MR head changed during collection. CI acceptance must not mask the identity mismatch. All identities are synthetic.",
+  "input": {
+    "collectors": {
+      "ci": {
+        "accepted": true,
+        "evidence": { "synthetic": "ci-normalized-evidence" },
+        "reason": { "code": "OK", "message": "CircleCI decision accepted." },
+        "provenance": { "synthetic": true }
+      },
+      "gitlab": {
+        "accepted": false,
+        "evidence": null,
+        "reason": { "code": "HEAD_CHANGED_DURING_COLLECTION", "message": "MR head changed between the before and after observations." },
+        "provenance": { "synthetic": true },
+        "observationUpdate": { "complete": true, "approvals": [], "revocations": [] }
+      }
+    },
+    "collectEvidence": {
+      "ciExpected": { "synthetic": "trusted-ci-expected" },
+      "ciSelection": { "synthetic": "trusted-ci-selection" },
+      "gitlabProjectId": 86933795,
+      "gitlabMrIid": 12,
+      "gitlabKind": "review",
+      "gitlabExpected": { "synthetic": "trusted-review-expected" },
+      "gitlabPolicy": { "synthetic": "trusted-policy" },
+      "gitlabPriorObserved": { "complete": true, "approvals": [], "revocations": [] },
+      "now": "2026-11-09T10:00:00Z"
+    }
+  },
+  "expected": {
+    "accepted": false,
+    "reasonCode": "SUBDECISION_DENIED",
+    "observationUpdateAvailable": true
+  }
+}

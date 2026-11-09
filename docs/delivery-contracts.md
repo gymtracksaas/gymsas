@@ -28,6 +28,8 @@ Module: [evidence-contract.mjs](../scripts/delivery/evidence-contract.mjs). Expo
 
 The JSON [evidence fixtures](../scripts/delivery/fixtures/evidence-contract/) carry explicit expected decisions. Tests add identity replay, note deletion/edit/revocation, native-reviewer mismatch, ordering and malformed-type cases. MR04 must persist observations even when an authorization decision is denied; otherwise deletion history could be lost.
 
+Read-only collection composition (MR04 split 4) lives in [evidence-collector.mjs](../scripts/delivery/evidence-collector.mjs) and is documented in [evidence-collection.md](evidence-collection.md), with [synthetic composition fixtures](../scripts/delivery/fixtures/evidence-collection/composition/). The `collectEvidence` entrypoint lazily composes the CircleCI and GitLab collectors, keeps their decisions separate, surfaces the GitLab `observationUpdate` even on denial, and requires a durable MR06 history commit before any action.
+
 ## Sealed payload
 
 Module: [release-contract.mjs](../scripts/delivery/release-contract.mjs). The [schema and golden fixture](../scripts/delivery/fixtures/release-contract/SCHEMA.md) list every exact field and export.
