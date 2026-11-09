@@ -39,7 +39,7 @@ test('verified snapshot executes node with sanitized environment and no inherite
   const out = String(runPrivileged({
     input: s.input, files: s.files, program: 'node',
     args: ['--input-type=module', '-e', `${printEnv('NODE_OPTIONS')};process.stdout.write('|');${printEnv('PATH')};process.stdout.write('|');${printEnv('SOPS_AGE_KEY')}`],
-    env: { NODE_OPTIONS: undefined }, encoding: 'utf8',
+    env: { NODE_OPTIONS: undefined }, encoding: 'utf8', cwd: s.roots.privateOutputRoot,
   }));
   assert.ok(out.startsWith(`absent|${trustedPath}|absent`));
 });
@@ -63,7 +63,7 @@ test('unmanifested candidate bytes change the root digest and deny before any su
   assert.equal(existsSync(sentinel), false, 'subprocess must not run when snapshot fails');
 });
 
-test('credential canary in the parent env reaches only the sql capability child', t => {
+test('credential canary is not inherited and credential capabilities are disabled', t => {
   const s = snapshot(t);
   const canary = join(s.dir, 'canary-secret.txt');
   writeFileSync(canary, 'credential-free adversarial canary');
@@ -73,17 +73,19 @@ test('credential canary in the parent env reaches only the sql capability child'
   evilInput.privilegedInventory.privilegedImports.push({ root: 'candidateDataRoot', path: '../canary-secret.txt', sha256: hash('credential-free adversarial canary') });
   assert.throws(() => runPrivileged({ input: evilInput, files: s.files, program: 'node', args: ['--version'], encoding: 'utf8' }));
   // The canary lives in the real parent env: the default child must see it
-  // as absent, the sql capability child must see exactly it.
+  // as absent; credential-bearing capabilities must be rejected.
   const saved = process.env.MIGRATION_DATABASE_URL;
   process.env.MIGRATION_DATABASE_URL = 'postgres://canary-db';
   t.after(() => { if (saved === undefined) delete process.env.MIGRATION_DATABASE_URL; else process.env.MIGRATION_DATABASE_URL = saved; });
   const run = capability => String(runPrivileged({
     input: s.input, files: s.files, program: 'node', capability,
     args: ['--input-type=module', '-e', printEnv('MIGRATION_DATABASE_URL')],
-    encoding: 'utf8',
+    encoding: 'utf8', cwd: s.roots.privateOutputRoot,
   }));
   assert.equal(run('default'), 'absent');
-  assert.equal(run('sql'), 'postgres://canary-db');
+  for (const capability of ['sql', 'sops', 'hosting', 'git-remote']) {
+    assert.throws(() => run(capability), /PRIVILEGED_ENTRY_DENIED: Capability disabled/);
+  }
   rmSync(canary);
 });
 
@@ -93,6 +95,7 @@ test('cwd is confined to the private output root; candidate roots and escapes ar
     input: s.input, files: s.files, program: 'node',
     args: ['--input-type=module', '-e', printEnv('PATH')], encoding: 'utf8', cwd,
   });
+  assert.throws(run(undefined), /PRIVILEGED_ENTRY_DENIED: cwd must be an absolute path/);
   assert.throws(run(s.roots.candidateDataRoot), /PRIVILEGED_ENTRY_DENIED: cwd must be inside/);
   assert.throws(run(s.roots.approvedExecutableRoot), /PRIVILEGED_ENTRY_DENIED: cwd must be inside/);
   assert.throws(run('/tmp'), /PRIVILEGED_ENTRY_DENIED: cwd must be inside/);
@@ -102,9 +105,9 @@ test('cwd is confined to the private output root; candidate roots and escapes ar
 
 test('loader env, relative cwd and unknown capability fail closed with stable codes', t => {
   const s = snapshot(t);
-  assert.throws(() => runPrivileged({ input: s.input, files: s.files, program: 'node', args: ['--version'], env: { LD_PRELOAD: '/evil.so' } }), /PRIVILEGED_ENTRY_DENIED/);
+  assert.throws(() => runPrivileged({ input: s.input, files: s.files, program: 'node', args: ['--version'], cwd: s.roots.privateOutputRoot, env: { LD_PRELOAD: '/evil.so' } }), /PRIVILEGED_ENTRY_DENIED/);
   assert.throws(() => runPrivileged({ input: s.input, files: s.files, program: 'node', args: ['--version'], cwd: 'relative/path' }), /PRIVILEGED_ENTRY_DENIED/);
-  assert.throws(() => runPrivileged({ input: s.input, files: s.files, program: 'node', args: ['--version'], capability: 'everything' }), /TRUSTED_PROCESS_DENIED/);
+  assert.throws(() => runPrivileged({ input: s.input, files: s.files, program: 'node', args: ['--version'], cwd: s.roots.privateOutputRoot, capability: 'everything' }), /PRIVILEGED_ENTRY_DENIED/);
 });
 
 test('entry config digest is stable, 64 hex, and capability keys never include loader or secret unions', () => {

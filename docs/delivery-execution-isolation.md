@@ -90,6 +90,8 @@ and `git --config-env` are denied. `GIT_ASKPASS` is explicit-only: a
 parent-supplied value naming a candidate-planted script is dropped, never
 executed; only a caller-supplied absolute path is used.
 
+**Activation blocker:** These overrides do not neutralize all local Git configuration, including filters, `core.sshCommand` and `core.askPass`; raw Git grandchildren do not inherit the command-line overrides. Candidate-writable repositories must not be used with privileged credentials. The legacy coordinator migration path also runs candidate-controlled scripts and PostgreSQL dependencies with the migration credential; it is not isolated and must not be treated as the trusted execution path.
+
 Legacy compatibility note: HTTPS remotes with a token embedded in the URL
 keep working (no helper involved). Fetch/clone flows that relied on a
 runner-configured credential helper, SSH agent/config in `~/.ssh`, or
@@ -100,15 +102,14 @@ coordinator clone does. Direct `git` in CI job scripts (outside
 
 [`privileged-entry.mjs`](../scripts/delivery/privileged-entry.mjs) is the
 fresh entry for later adapters. `runPrivileged({ input, files, program,
-args, capability, env, cwd? })` verifies the snapshot before creating any
-subprocess, rejects loader env values, confines an explicit `cwd` to the
+args, capability, env, cwd })` verifies the snapshot before creating any
+subprocess, rejects loader env values, requires and confines `cwd` to the
 private output root (candidate roots, traversal escapes and symlinked
 components are denied — this is what stops relative node/bash script
 resolution from picking up candidate files), and exports
-`ENTRY_CONFIG`/`entryConfigDigest` (entryVersion 2: capabilities, PATH,
+`ENTRY_CONFIG`/`entryConfigDigest` (entryVersion 3: capabilities, enabled capabilities, PATH,
 forced git env and git `-c` overrides) as the entry-configuration identity.
-An omitted `cwd` inherits the caller's working directory, so privileged
-adapters should always pass an explicit private-root `cwd`.
+An omitted `cwd` is rejected. The entry rejects all credential-bearing capabilities (`git-remote`, `sql`, `sops`, and `hosting`) until isolation is implemented and verified. This restriction does not change the legacy manual coordinator.
 
 ## Pinned closure and policy installation
 
@@ -166,10 +167,5 @@ owner action.
 
 ## Handoff to #6 and #8
 
-- #6 consumes `runPrivileged` with capability `default` for state pushes and
-  the same snapshot verification, with an explicit private-root `cwd`; it
-  must persist each transition before any external write (its own requirement).
-- #8 must route privileged SQL subprocesses through `sql` and decryption
-  through `sops`, keeping credentials in separate narrow environments, and
-  must pin the PostgreSQL client path from the approved tool root (recorded
-  gap in the manifest) instead of candidate app dependencies.
+- #6 must not use the entry for credentialed state pushes until isolation is proved. Its eventual implementation must verify the snapshot, use an explicit private-root `cwd`, and persist each transition before external writes.
+- #8 must implement and prove isolated SQL and decryption execution before enabling their capabilities, and pin the PostgreSQL client from the approved tool root rather than candidate app dependencies.

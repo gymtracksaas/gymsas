@@ -28,10 +28,8 @@ export const trustedPath = windows
 // passwd-entry fallback for a missing HOME cannot be abused either.
 const nullDevice = windows ? 'NUL' : '/dev/null';
 const baseCapabilities = ['LANG', 'LC_ALL', 'LC_CTYPE', 'TZ', 'TMPDIR'];
-// Forced for every child: git behavior must never consult candidate config
-// files or prompt on a terminal. Harmless for node/sops/bash children, and
-// inherited by grandchildren (e.g. a node helper's own git fetch), which
-// closes the nested-spawn path that a git-only override would miss.
+// Forced for every child and inherited by grandchildren. These settings
+// suppress global and system config, but not repository-local config.
 export const forcedGitEnv = Object.freeze({
   GIT_CONFIG_NOSYSTEM: '1',
   GIT_CONFIG_GLOBAL: nullDevice,

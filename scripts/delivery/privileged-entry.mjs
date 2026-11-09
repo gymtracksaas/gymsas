@@ -16,7 +16,8 @@ import { runTrustedProcess, capabilityAllowlist, availableCapabilities, trustedP
 // this digest so policy SHA, lockfile digest and entry identity travel
 // together; the manifest carries the recorded value.
 export const ENTRY_CONFIG = Object.freeze({
-  entryVersion: 2,
+  entryVersion: 3,
+  enabledCapabilities: Object.freeze(['default', 'ci-context']),
   capabilities: capabilityAllowlist,
   trustedPath,
   forcedGitEnv,
@@ -48,14 +49,12 @@ function rejectLoaderEnv(env) {
 export { availableCapabilities };
 
 /**
- * A caller-supplied cwd must stay inside the private output root (the only
+ * The required cwd must stay inside the private output root (the only
  * root the privileged child may write). Any other root — notably the
  * candidate data root, where relative node/bash script resolution would
  * pick up candidate files — is denied, as are symlinked cwd components that
  * escape the root. The entry never derives a working directory from
- * candidate data. When cwd is omitted the child inherits the caller's
- * working directory, so privileged adapters should pass an explicit
- * private-root cwd.
+ * candidate data. Omitting cwd is rejected.
  */
 function assertPrivateCwd(cwd, privateOutputRoot) {
   if (typeof cwd !== 'string' || !cwd.startsWith('/')) deny('cwd must be an absolute path.');
@@ -81,12 +80,13 @@ export function runPrivileged({ input, files, program, args, capability = 'defau
   if (typeof program !== 'string' || !program) deny('Program required.');
   if (!Array.isArray(args)) deny('Arguments must be an array.');
   rejectLoaderEnv(env);
+  if (!ENTRY_CONFIG.enabledCapabilities.includes(capability)) deny('Capability disabled pending isolation proof.');
   // Snapshot first: identity, roots, inventory and actual bytes must pass
   // before any subprocess is created (and before cwd is trusted).
   const snapshot = verifyHelperSnapshot(input, files);
   if (!snapshot.verifiedSnapshot) deny('Snapshot verification failed.');
-  if (cwd !== undefined) assertPrivateCwd(cwd, input.roots.privateOutputRoot);
-  return runTrustedProcess(program, args, { capability, env, ...(cwd ? { cwd } : {}), ...options });
+  assertPrivateCwd(cwd, input.roots.privateOutputRoot);
+  return runTrustedProcess(program, args, { capability, env, cwd, ...options });
 }
 
 // Test helper: render the allowlist for one capability without leaking values.
