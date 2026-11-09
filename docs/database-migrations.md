@@ -197,7 +197,16 @@ pnpm db:apply:dev --through 20261019170000   # stage one: the expand step
 pnpm db:apply:dev --through 20261019180000   # stage two: the correcting step
 ```
 
-Both commands keep the interactive authorization of the plain apply: the
+To verify the prefix a staged apply installed, run `scripts/db/verify-state.mjs` with no boundary for the full registered history, or pass one registered 14-digit version for the inclusive prefix through that version:
+
+```
+node scripts/db/verify-state.mjs after                            # full registered history
+node scripts/db/verify-state.mjs after 20261019220000             # inclusive prefix through that version
+```
+
+An omitted boundary means "all registered versions". An explicitly empty, malformed or unregistered boundary is rejected before any database session is opened, never as a fallback to the full history. The CLI keeps its generic failure message to avoid exposing secrets. The target, checksum and catalog guards still apply.
+
+Both staged apply commands keep the interactive authorization of the plain apply: the
 operator types `APPLY DEV`, and the target, the creator contract, the
 credential separation and the advisory lock are verified first.
 
