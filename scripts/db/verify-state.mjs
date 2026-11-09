@@ -65,6 +65,14 @@ const approved = JSON.parse(readFileSync(new URL('../../supabase/migrations/mani
 const versions = Object.keys(approved).map(name => name.slice(0, 14));
 export function registeredMigrationVersions() { return [...versions]; }
 
+export function migrationVersionsThrough(boundary) {
+  if (boundary === undefined) return [...versions];
+  if (typeof boundary !== 'string' || !/^\d{14}$/.test(boundary) || !versions.includes(boundary)) {
+    throw new Error('Unknown migration boundary.');
+  }
+  return versions.slice(0, versions.indexOf(boundary) + 1);
+}
+
 export function verifyLocalMigrations() {
   assert.deepEqual(readdirSync(migrations).filter(name => name.endsWith('.sql')).sort((a, b) => a.localeCompare(b)), Object.keys(approved));
   for (const [name, hash] of Object.entries(approved)) {
@@ -652,20 +660,15 @@ async function inspect(target) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
+    // A staged cutover proves the prefix it installed, so the expected history
+    // stops at the requested boundary. Invalid explicit boundaries fail here,
+    // before target validation or any database session.
+    const expectedVersions = migrationVersionsThrough(process.argv[3]);
     verifyLocalMigrations();
     const target = process.env.GYMTRACK_TARGET_ENV ?? 'dev';
     const contract = migrationCreatorContracts[target];
     assert.ok(contract?.verified, 'Migration creator contract unverified');
     verifyMigrationTarget(target);
-    // A staged cutover proves the prefix it installed, so the expected history
-    // stops at the requested boundary.
-    const boundary = process.argv[3];
-    const expectedVersions = boundary
-      ? versions.slice(0, versions.indexOf(boundary) + 1)
-      : versions;
-    if (boundary && expectedVersions.length !== versions.indexOf(boundary) + 1) {
-      throw new Error('Unknown migration boundary.');
-    }
     const proof = verifySnapshot(process.argv[2], await inspect(target), target, expectedVersions);
     process.stdout.write(`DEV catalog verification: ${JSON.stringify(proof)}\n`);
   } catch (error) {
