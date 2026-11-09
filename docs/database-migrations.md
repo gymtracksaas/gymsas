@@ -1,5 +1,7 @@
 # SQL migration workflow
 
+Current state: the guarded manual premerge DEV migration procedure remains authoritative. The proposed postmerge protected-CI publisher is not implemented or active and requires a supervised cutover; CI does not apply hosted SQL. Independent exact-revision review follows [REVIEW.md](../REVIEW.md); GitLab task conventions are documented in [agents/gitlab-tasks.md](agents/gitlab-tasks.md). Tracker migration from Linear remains pending verification, so Linear stays the usable coordination mechanism until an explicit GitLab handoff records the same owner, slot and candidate state.
+
 For application changes, follow this order: write and review versioned SQL plus application code → commit and push the candidate → open/update the MR and inspect required CI → preview and apply authorized migrations to shared Supabase DEV with the guarded command → test local API/web against DEV → fix, push and update MR evidence. Existing CI and independent-review requirements remain in force. Provider operations and hosted acceptance are owner responsibilities.
 
 The only schema history is the ordered SQL under [supabase/migrations](../supabase/migrations/). Inspect existing migrations, `manifest.json`, `scripts/db/catalogs` and [environment targets](environments.md) before authoring. Drizzle maps and queries runtime data; it does not create another migration history. The Admin Lite reconciliation `20261002114404` is part of canonical registered history; extend it with new forward SQL rather than recreating or modifying it.
@@ -20,7 +22,7 @@ An authorized agent may load `/home/ubuntu/gymsas/.env.dev` as data with Node's 
 
 ## Author and apply
 
-1. Read the Linear issue, dependencies and active shared-DEV blockers.
+1. Read the current tracker issue (Linear remains the usable coordination mechanism until an explicit verified GitLab handoff records the same migration owner, exclusive slot and candidate/blocker state; see [agents/gitlab-tasks.md](agents/gitlab-tasks.md)), dependencies and active shared-DEV blockers.
 2. Identify the migration owner and affected API/frontend issues.
 3. Coordinate one applied-but-unmerged schema candidate at a time.
 4. Create SQL with `pnpm db:new <name>`, write/review versioned SQL and corresponding application changes, and register reviewed catalog/checksum data with `pnpm db:register`.
@@ -48,7 +50,7 @@ Use the [standard MR template](../.gitlab/merge_request_templates/Default.md) fo
 - **Risky:** grants/RLS changes, destructive schema changes, data rewrites, or DDL with potentially material locks. Push the committed candidate in a draft MR first, obtain successful isolated database CI and SQL review, then apply under the agreed compatibility/recovery plan. A new SQL/catalog revision invalidates that evidence. Passing CI alone does not authorize destructive shared-DEV writes.
 - **No SQL change:** API/web-only work does not apply migrations. Business-table API changes still require database acceptance in CI.
 
-Keep one applied-but-unmerged migration candidate at a time. The owner claims that slot in Linear before application, records the secret-free receipt promptly, and clears the blocker only after the exact SQL/checksums are merged and reconciled. The advisory lock only serializes execution; it does not enforce this team ownership policy. If work is abandoned or CI fails after an apply, the owner remains responsible for a reviewed forward correction or completing the merge. Never delete the applied history, reset shared DEV or reapply SQL blindly.
+Keep one applied-but-unmerged migration candidate at a time. The owner claims that slot in the current tracker (Linear until a verified GitLab handoff; see [agents/gitlab-tasks.md](agents/gitlab-tasks.md)) before application, records the secret-free receipt promptly, and clears the blocker only after the exact SQL/checksums are merged and reconciled. The advisory lock only serializes execution; it does not enforce this team ownership policy. If work is abandoned or CI fails after an apply, the owner remains responsible for a reviewed forward correction or completing the merge. Never delete the applied history, reset shared DEV or reapply SQL blindly.
 
 A merge into `develop` records an already-applied migration; it does not apply it again. CI validates disposable PostgreSQL and repository history only. Provider deployment and hosted acceptance are verified by the owner separately; agents report local acceptance only.
 

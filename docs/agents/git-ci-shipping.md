@@ -14,6 +14,8 @@ Independent review of the exact final SHA remains a manual team requirement, not
 
 ## Migrations and delivery
 
+Current state: the guarded manual premerge DEV migration procedure remains authoritative. The proposed postmerge protected-CI publisher is not implemented or active and requires a supervised cutover; CI does not apply hosted SQL. Independent exact-revision review follows [REVIEW.md](../../REVIEW.md). GitLab task conventions are documented in [gitlab-tasks.md](gitlab-tasks.md); they do not replace this merge gate or activate delivery. Tracker migration from Linear remains pending verification, so Linear stays the usable coordination mechanism until an explicit GitLab handoff records the same owner, slot and candidate state.
+
 Use the standard [MR template](../../.gitlab/merge_request_templates/Default.md). Schema changes record an owner, reviewed risk, ordered versions/checksums, applied commit/receipt, compatibility proof and whether DEV is ahead of `develop`. Follow [database migrations](../database-migrations.md); risky SQL needs successful isolated database CI before manual application. No CI or preview applies hosted SQL.
 
 No migration, preparation or deployment jobs remain in active GitLab YAML. The guarded scripts remain available for reviewed recovery, not an active release path. GitHub Actions owns the separate [config repository](https://github.com/trackgym101/-gymsas-config); its DEV config-delivery workflow requires the repository variable `CONFIG_DEV_DELIVERY_ENABLED` to be exactly `true`. Verify its live setting separately; GYM-48 is not a delivery prerequisite. This application workflow does not activate config delivery or production.

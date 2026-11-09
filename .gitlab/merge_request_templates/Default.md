@@ -1,6 +1,6 @@
 ## Outcome
 
-<!-- Link the issue. Explain the user-visible result and affected surfaces. -->
+<!-- GitLab currently defaults to main. An MR into develop does not automatically close its issue; close manually only after its completion boundary is met. Link the real GitLab issue. Use `Closes #<iid>` only when merging meets the issue's completion boundary. Features still awaiting required hosted acceptance must remain open. Explain the user-visible result and affected surfaces. -->
 
 ## Validation and review
 
@@ -18,7 +18,7 @@
 
 <!-- Write "No schema change" for API/web-only work. Otherwise complete these fields. Never paste credentials. -->
 
-- Migration owner and coordinating Linear issue:
+- Migration owner and coordinating GitLab issue (conditional on verified transfer; preserve legacy GYM IDs/source links until transfer is recorded):
 - Risk: routine compatible / risky (grants, RLS, destructive changes, data rewrite or potentially blocking DDL):
 - SQL reviewer and reviewed commit:
 - Ordered versions and registered checksums:
@@ -30,6 +30,17 @@
 - Existing deployed API compatibility result:
 - Applied → final MR → merged SHA/checksum mapping:
 - Forward correction or abandonment owner if this cannot merge promptly:
+
+## Acceptance
+
+- Issue completion boundary met (hosted acceptance not pending): yes / no
+- If no, issue remains open and reason:
+- Unresolved findings or deferred scope:
+
+## Recovery
+
+- Rollback / forward-correction owner:
+- Recovery method and compatibility limits:
 
 ## Delivery evidence
 
