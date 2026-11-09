@@ -85,6 +85,8 @@ Module: [helper-input-contract.mjs](../scripts/delivery/helper-input-contract.mj
 
 Offline inspection is a snapshot, not a race-proof sandbox. MR05 must provide immutable read-only inputs, process/environment isolation and no candidate execution with credentials. MR08 must adapt privileged helpers without runtime rewiring. Filesystem errors reject; callers must sanitize error output before exposing private paths.
 
+MR05 isolation is implemented offline in [delivery-execution-isolation.md](delivery-execution-isolation.md): [`trusted-process.mjs`](../scripts/ci/trusted-process.mjs) per-capability env allowlists, [`privileged-entry.mjs`](../scripts/delivery/privileged-entry.mjs) snapshot-gated entry, [`policy-installation.manifest.json`](../scripts/delivery/policy-installation.manifest.json) pinned closure plus adversarial tests. Account-level CircleCI restrictions and the `ops/delivery-policy` installation remain pending owner actions; unattended execution stays disabled.
+
 ## Verification and remaining work
 
 Run these focused tests with the VM heavy wrapper when applicable:

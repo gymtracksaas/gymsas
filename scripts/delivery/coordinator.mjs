@@ -26,9 +26,17 @@ export function assertAgreements(notes,reviewers,digest) {
   }
   if (reviewers.some(id=>latest.get(id) !== `release-approve ${digest}`)) throw new Error('The three developers must record agreement on this exact candidate in the release MR.');
 }
+const trustedCapability = (program, args) => {
+  if (program === 'sops') return 'sops';
+  if (program === 'bash') return 'sql';
+  if (program === 'node') return 'ci-context';
+  // Git that contacts a remote gets its own narrow credential environment.
+  // Local git reads use the credential-free default.
+  return args.includes('clone') ? 'git-remote' : 'default';
+};
 function command(program,args,options={}) {
   assertDeliveryArguments(program, args);
-  try { return runTrustedProcess(program,args,{encoding:'utf8',stdio:['ignore','pipe','pipe'],...options}); }
+  try { return runTrustedProcess(program,args,{capability:trustedCapability(program,args),encoding:'utf8',stdio:['ignore','pipe','pipe'],...options}); }
   catch { throw new Error(`${program} failed; subprocess output suppressed to protect credentials.`); }
 }
 export function commitTree(sha, execute=command) {

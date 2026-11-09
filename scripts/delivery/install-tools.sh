@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Pinned tool installation for the future ops/delivery-policy runner.
+# Versions and checksums are recorded in policy-installation.manifest.json.
+# This script performs no secret, migration or publication action.
 set -euo pipefail
 case "$(uname -m)" in
   x86_64) arch=amd64; checksum=e5bec3346a873ae91d871550f3e698c1aad962aff462a080e40f25fde17fef6b ;;
@@ -10,4 +13,5 @@ curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --loca
   -o /usr/local/bin/sops
 printf '%s  %s\n' "$checksum" /usr/local/bin/sops | sha256sum -c -
 chmod 0755 /usr/local/bin/sops
+# --ignore-scripts: candidate package hooks must not run during privileged install.
 npm install --global --ignore-scripts vercel@54.14.5

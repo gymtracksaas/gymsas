@@ -1,0 +1,28 @@
+{
+  "manifestVersion": 1,
+  "description": "Pinned tool/dependency closure for the future ops/delivery-policy installation. Recorded digests are verified at install time; this file authorizes no live use.",
+  "policyBranch": "ops/delivery-policy",
+  "stateBranch": "ops/delivery-state",
+  "node": { "version": "24.18.0", "installer": "scripts/ci/install-node.sh" },
+  "pnpm": { "version": "11.15.0", "lockfile": "pnpm-lock.yaml", "lockfileSha256": "89c9eae24329f5a1261a4326662142ea2bb2d1db76dba02f06df3dd8fbd78ba4" },
+  "sops": {
+    "version": "v3.13.3",
+    "checksums": {
+      "amd64": "e5bec3346a873ae91d871550f3e698c1aad962aff462a080e40f25fde17fef6b",
+      "arm64": "53b0abacd38ef1b12a66d6c100956691b9cefce018d91f81e73ddf7438b94d77"
+    },
+    "installPath": "/usr/local/bin/sops"
+  },
+  "vercel": { "version": "54.14.5", "install": "npm install --global --ignore-scripts vercel@54.14.5" },
+  "postgresClient": {
+    "status": "gap-recorded",
+    "requirement": "Privileged PostgreSQL clients must resolve from the approved tool/dependency root, never from candidate app dependencies. No approved client path is pinned in this package."
+  },
+  "entryConfigDigestSource": "scripts/delivery/privileged-entry.mjs ENTRY_CONFIG: capabilities + trustedPath + entryVersion",
+  "activation": "disabled",
+  "ownerActionsPending": [
+    "install and verify the reviewed policy revision on ops/delivery-policy",
+    "restrict CircleCI account/contexts so candidate jobs cannot obtain protected contexts",
+    "record approved controller SHA, lockfile digest and entry-config identity before any activation"
+  ]
+}
