@@ -1,0 +1,108 @@
+{
+  "id": "gitlab/release-valid",
+  "kind": "release",
+  "synthetic": true,
+  "description": "SYNTHETIC fixture: three distinct configured developers post exact unedited release-approve notes for the sealed digest.",
+  "inputs": {
+    "projectId": 880001,
+    "mrIid": 8,
+    "expected": {
+      "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "authorId": 404,
+      "releaseMrId": 77
+    },
+    "now": "2026-11-09T12:30:00Z"
+  },
+  "responses": {
+    "mrBefore": {
+      "id": 77,
+      "iid": 8,
+      "project_id": 880001,
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "state": "opened",
+      "author": {
+        "id": 404,
+        "username": "fixture-author",
+        "bot": false
+      }
+    },
+    "notesPages": [
+      {
+        "body": [
+          {
+            "id": 7001,
+            "body": "release-approve cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "author": {
+              "id": 201,
+              "bot": false
+            },
+            "created_at": "2026-11-09T12:00:00Z",
+            "updated_at": "2026-11-09T12:00:00Z",
+            "system": false,
+            "noteable_type": "MergeRequest",
+            "noteable_iid": 8,
+            "project_id": 880001
+          },
+          {
+            "id": 7002,
+            "body": "release-approve cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "author": {
+              "id": 202,
+              "bot": false
+            },
+            "created_at": "2026-11-09T12:10:00Z",
+            "updated_at": "2026-11-09T12:10:00Z",
+            "system": false,
+            "noteable_type": "MergeRequest",
+            "noteable_iid": 8,
+            "project_id": 880001
+          },
+          {
+            "id": 7003,
+            "body": "release-approve cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "author": {
+              "id": 203,
+              "bot": false
+            },
+            "created_at": "2026-11-09T12:20:00Z",
+            "updated_at": "2026-11-09T12:20:00Z",
+            "system": false,
+            "noteable_type": "MergeRequest",
+            "noteable_iid": 8,
+            "project_id": 880001
+          }
+        ],
+        "headers": {
+          "x-page": "1",
+          "x-next-page": "",
+          "x-total-pages": "1"
+        }
+      }
+    ],
+    "mrAfter": {
+      "id": 77,
+      "iid": 8,
+      "project_id": 880001,
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "state": "opened",
+      "author": {
+        "id": 404,
+        "username": "fixture-author",
+        "bot": false
+      }
+    },
+    "discussionsPages": [
+      {
+        "body": [],
+        "headers": {
+          "x-page": "1",
+          "x-total-pages": "1",
+          "x-next-page": ""
+        }
+      }
+    ]
+  },
+  "expect": {
+    "accepted": true
+  }
+}

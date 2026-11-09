@@ -1,0 +1,232 @@
+{
+  "id": "circleci/deny-config-digest-mismatch",
+  "synthetic": true,
+  "description": "SYNTHETIC: compiled config digest differs from the approved policy digest.",
+  "expected": {
+    "appSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ref": "refs/heads/main",
+    "pipelineId": "00000000-0000-4000-8000-000000001001",
+    "projectId": "00000000-0000-4000-8000-000000000001",
+    "workflow": "pilot-validation",
+    "jobSetVersion": "owner-fixture-jobset-1",
+    "configDigest": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+  },
+  "selection": {
+    "projectSlug": "circleci/11111111-2222-3333-4444-555555555555/gitlab-proj-1",
+    "workflowInstanceId": "00000000-0000-4000-8000-000000000501"
+  },
+  "now": "2026-11-09T11:00:00Z",
+  "api": {
+    "GET /project/circleci/11111111-2222-3333-4444-555555555555/gitlab-proj-1": [
+      {
+        "status": 200,
+        "body": {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "name": "gymsas",
+          "slug": "circleci/11111111-2222-3333-4444-555555555555/gitlab-proj-1",
+          "organization_name": "org",
+          "vcs_info": {
+            "provider": "GitLab",
+            "vcs_url": "https://gitlab.example.invalid/trackgym101/gymsas",
+            "default_branch": "develop"
+          }
+        }
+      }
+    ],
+    "GET /workflow/00000000-0000-4000-8000-000000000501": [
+      {
+        "status": 200,
+        "body": {
+          "id": "00000000-0000-4000-8000-000000000501",
+          "name": "pilot-validation",
+          "pipeline_id": "00000000-0000-4000-8000-000000001001",
+          "pipeline_number": 7,
+          "project_slug": "circleci/11111111-2222-3333-4444-555555555555/gitlab-proj-1",
+          "created_at": "2026-11-09T09:00:00Z",
+          "started_by": "00000000-0000-4000-8000-000000000042",
+          "status": "success"
+        }
+      }
+    ],
+    "GET /pipeline/00000000-0000-4000-8000-000000001001": [
+      {
+        "status": 200,
+        "body": {
+          "created_at": "2026-11-09T09:00:00Z",
+          "errors": [],
+          "id": "00000000-0000-4000-8000-000000001001",
+          "number": 7,
+          "project_slug": "circleci/11111111-2222-3333-4444-555555555555/gitlab-proj-1",
+          "state": "created",
+          "trigger": {
+            "actor": {
+              "login": "owner-bot",
+              "avatar_url": ""
+            },
+            "received_at": "2026-11-09T09:00:00Z",
+            "type": "webhook"
+          },
+          "updated_at": "2026-11-09T09:00:00Z",
+          "vcs": {
+            "branch": "main",
+            "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "provider_name": "GitLab",
+            "origin_repository_url": "https://gitlab.example.invalid/trackgym101/gymsas",
+            "target_repository_url": "https://gitlab.example.invalid/trackgym101/gymsas"
+          },
+          "warnings": []
+        }
+      }
+    ],
+    "GET /pipeline/00000000-0000-4000-8000-000000001001/config": [
+      {
+        "status": 200,
+        "body": {
+          "compiled": "version: 2.1\n# synthetic pilot-validation compiled config\nworkflows:\n  pilot-validation:\n    jobs: []\n",
+          "source": "# synthetic source config\nversion: 2.1\n# synthetic pilot-validation compiled config\nworkflows:\n  pilot-validation:\n    jobs: []\n",
+          "compiled-setup-config": "",
+          "setup-config": ""
+        }
+      }
+    ],
+    "GET /workflow/00000000-0000-4000-8000-000000000501/job": [
+      {
+        "status": 200,
+        "body": {
+          "items": [
+            {
+              "dependencies": [],
+              "id": "00000000-0000-4000-8000-000000009000",
+              "job_number": 1,
+              "name": "web-validation",
+              "project_slug": "circleci/11111111-2222-3333-4444-555555555555/gitlab-proj-1",
+              "started_at": "2026-11-09T09:00:00Z",
+              "status": "success",
+              "type": "build"
+            },
+            {
+              "dependencies": [],
+              "id": "00000000-0000-4000-8000-000000009001",
+              "job_number": 2,
+              "name": "api-unit-validation",
+              "project_slug": "circleci/11111111-2222-3333-4444-555555555555/gitlab-proj-1",
+              "started_at": "2026-11-09T09:00:00Z",
+              "status": "success",
+              "type": "build"
+            },
+            {
+              "dependencies": [],
+              "id": "00000000-0000-4000-8000-000000009002",
+              "job_number": 3,
+              "name": "api-e2e-validation",
+              "project_slug": "circleci/11111111-2222-3333-4444-555555555555/gitlab-proj-1",
+              "started_at": "2026-11-09T09:00:00Z",
+              "status": "success",
+              "type": "build"
+            },
+            {
+              "dependencies": [],
+              "id": "00000000-0000-4000-8000-000000009003",
+              "job_number": 4,
+              "name": "delivery-validation",
+              "project_slug": "circleci/11111111-2222-3333-4444-555555555555/gitlab-proj-1",
+              "started_at": "2026-11-09T09:00:00Z",
+              "status": "success",
+              "type": "build"
+            },
+            {
+              "dependencies": [],
+              "id": "00000000-0000-4000-8000-000000009004",
+              "job_number": 5,
+              "name": "database-validation",
+              "project_slug": "circleci/11111111-2222-3333-4444-555555555555/gitlab-proj-1",
+              "started_at": "2026-11-09T09:00:00Z",
+              "status": "success",
+              "type": "build"
+            },
+            {
+              "dependencies": [],
+              "id": "00000000-0000-4000-8000-000000009005",
+              "job_number": 6,
+              "name": "candidate-catalog",
+              "project_slug": "circleci/11111111-2222-3333-4444-555555555555/gitlab-proj-1",
+              "started_at": "2026-11-09T09:00:00Z",
+              "status": "success",
+              "type": "build"
+            },
+            {
+              "dependencies": [],
+              "id": "00000000-0000-4000-8000-000000009006",
+              "job_number": 7,
+              "name": "validation-gate",
+              "project_slug": "circleci/11111111-2222-3333-4444-555555555555/gitlab-proj-1",
+              "started_at": "2026-11-09T09:00:00Z",
+              "status": "success",
+              "type": "build"
+            }
+          ],
+          "next_page_token": null
+        }
+      }
+    ],
+    "GET /project/circleci/11111111-2222-3333-4444-555555555555/gitlab-proj-1/pipeline?branch=main": [
+      {
+        "status": 200,
+        "body": {
+          "items": [
+            {
+              "created_at": "2026-11-09T09:00:00Z",
+              "errors": [],
+              "id": "00000000-0000-4000-8000-000000001001",
+              "number": 7,
+              "project_slug": "circleci/11111111-2222-3333-4444-555555555555/gitlab-proj-1",
+              "state": "created",
+              "trigger": {
+                "actor": {
+                  "login": "owner-bot",
+                  "avatar_url": ""
+                },
+                "received_at": "2026-11-09T09:00:00Z",
+                "type": "webhook"
+              },
+              "updated_at": "2026-11-09T09:00:00Z",
+              "vcs": {
+                "branch": "main",
+                "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "provider_name": "GitLab",
+                "origin_repository_url": "https://gitlab.example.invalid/trackgym101/gymsas",
+                "target_repository_url": "https://gitlab.example.invalid/trackgym101/gymsas"
+              },
+              "warnings": []
+            }
+          ],
+          "next_page_token": null
+        }
+      }
+    ],
+    "GET /pipeline/00000000-0000-4000-8000-000000001001/workflow": [
+      {
+        "status": 200,
+        "body": {
+          "items": [
+            {
+              "id": "00000000-0000-4000-8000-000000000501",
+              "name": "pilot-validation",
+              "pipeline_id": "00000000-0000-4000-8000-000000001001",
+              "pipeline_number": 7,
+              "project_slug": "circleci/11111111-2222-3333-4444-555555555555/gitlab-proj-1",
+              "created_at": "2026-11-09T09:00:00Z",
+              "started_by": "00000000-0000-4000-8000-000000000042",
+              "status": "success"
+            }
+          ],
+          "next_page_token": null
+        }
+      }
+    ]
+  },
+  "decision": {
+    "accepted": false,
+    "code": "executed-config-digest-mismatch"
+  }
+}
