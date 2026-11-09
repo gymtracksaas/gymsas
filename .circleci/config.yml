@@ -197,10 +197,9 @@ jobs:
             set -eu
             if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
               git fetch --no-tags --unshallow origin
-            else
-              git fetch --no-tags origin refs/heads/develop refs/heads/main
             fi
-            node scripts/db/check-history.mjs develop main
+            git fetch --no-tags origin +refs/heads/develop:refs/ci/history/develop +refs/heads/main:refs/ci/history/main
+            node scripts/db/check-history.mjs --prefetched develop main
 
   database-validation:
     parameters:

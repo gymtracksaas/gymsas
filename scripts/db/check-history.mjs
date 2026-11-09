@@ -1,11 +1,14 @@
 import { runTrustedProcess } from '../ci/trusted-process.mjs';
 import { readFileSync } from 'node:fs';
-const requestedBranches=process.argv.slice(2);
+const args=process.argv.slice(2);
+const prefetched=args[0] === '--prefetched';
+const requestedBranches=prefetched ? args.slice(1) : args;
 const branches=requestedBranches.length ? requestedBranches : [process.env.CI_MERGE_REQUEST_TARGET_BRANCH_NAME].filter(Boolean);
 for (const branch of [...new Set(branches)]) {
   if (!['main','develop'].includes(branch)) throw new Error('Unsupported integration branch.');
-  runTrustedProcess('git',['fetch','--no-tags','origin',`refs/heads/${branch}`],{stdio:'pipe'});
-  const base=runTrustedProcess('git',['merge-base','HEAD','FETCH_HEAD'],{encoding:'utf8'}).trim();
+  if (!prefetched) runTrustedProcess('git',['fetch','--no-tags','origin',`refs/heads/${branch}`],{stdio:'pipe'});
+  const ref=prefetched ? `refs/ci/history/${branch}` : 'FETCH_HEAD';
+  const base=runTrustedProcess('git',['merge-base','HEAD',ref],{encoding:'utf8'}).trim();
   if (!/^[a-f0-9]{40}$/.test(base)) throw new Error('Invalid migration baseline SHA.');
   const catalogPaths=runTrustedProcess('git',['ls-tree','-r','--name-only',base,'scripts/db/catalogs'],{encoding:'utf8'}).trim().split('\n').filter(Boolean);
   for(const path of catalogPaths) {

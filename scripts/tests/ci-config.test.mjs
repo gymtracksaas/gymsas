@@ -318,8 +318,8 @@ test('delivery-validation runs the contract, delivery suite and migration histor
   assert.ok(commands.includes('pnpm check:contract'));
   assert.ok(commands.includes('pnpm test:delivery'));
   assert.match(commands, /if \[ "\$\(git rev-parse --is-shallow-repository\)" = true \]; then\s+git fetch --no-tags --unshallow origin/);
-  assert.match(commands, /git fetch --no-tags origin refs\/heads\/develop refs\/heads\/main/);
-  assert.match(commands, /node scripts\/db\/check-history\.mjs develop main/);
+  assert.match(commands, /git fetch --no-tags origin \+refs\/heads\/develop:refs\/ci\/history\/develop \+refs\/heads\/main:refs\/ci\/history\/main/);
+  assert.match(commands, /node scripts\/db\/check-history\.mjs --prefetched develop main/);
   assert.doesNotMatch(commands, /--filter (web|api)/);
 });
 
