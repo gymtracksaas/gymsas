@@ -69,6 +69,8 @@ A successful hotfix creates an obligation pinned to its published SHA. Only the 
 
 MR06 must atomically persist each returned state and full event receipt before executing its intent. A caller must not interpret an in-memory transition as a durable reservation. Recovery must authenticate worker termination and actual service state. Proof references and `workersStopped: true` are assertions whose truth later adapters must verify. They are not verified by this pure model.
 
+The MR06 storage implementation lives in [delivery-state.md](delivery-state.md): `scripts/delivery/state-store.mjs` persists the exact lifecycle v1 object plus keyed evidence history and full receipts in one exact-parent commit, confirmed only by remote read-back. It remains disabled outside authorized rehearsals; live push credentials, worker/provider authentication, and merge/publishing adapters are explicit remaining gaps there.
+
 ## Trusted helper inputs and files
 
 Module: [helper-input-contract.mjs](../scripts/delivery/helper-input-contract.mjs). Example: [valid-helper-input.json](../scripts/delivery/fixtures/helper-input-contract/valid-helper-input.json).
