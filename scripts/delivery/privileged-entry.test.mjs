@@ -44,39 +44,60 @@ test('verified snapshot executes node with sanitized environment and no inherite
   assert.ok(out.startsWith(`absent|${trustedPath}|absent`));
 });
 
-test('tampered candidate node_modules or helper bytes deny before any subprocess runs', t => {
+test('unmanifested candidate bytes change the root digest and deny before any subprocess runs', t => {
   const s = snapshot(t);
-  const sentinel = join(s.roots.privateOutputRoot, 'executed.txt');
-  const evil = "require('fs').writeFileSync(process.argv[1], 'executed')";
-  // Candidate tries to plant executable bytes in its data root.
+  const sentinel = join(s.dir, 'executed.txt');
+  const evil = 'candidate-planted executable bytes';
+  // Candidate plants extra bytes in its data root. The manifest is updated
+  // to match the bytes on disk, but the approved root digest in policy now
+  // disagrees, so the snapshot check must deny before any subprocess runs.
+  // (This proves manifest/digest enforcement; it does not by itself prove
+  // node module-resolution isolation — see the cwd test below.)
   writeFileSync(join(s.roots.candidateDataRoot, 'node_modules-evil.mjs'), evil);
   s.files.candidateDataRoot.push({ path: 'node_modules-evil.mjs', sha256: hash(evil) });
   assert.throws(() => runPrivileged({
     input: s.input, files: s.files, program: 'node',
-    args: ['--input-type=module', '-e', `require('fs').writeFileSync('${sentinel}', 'executed')`],
+    args: ['--input-type=module', '-e', `import { writeFileSync } from 'node:fs'; writeFileSync('${sentinel}', 'executed')`],
     encoding: 'utf8',
   }));
   assert.equal(existsSync(sentinel), false, 'subprocess must not run when snapshot fails');
-  rmSync(join(s.roots.candidateDataRoot, 'node_modules-evil.mjs')) ;
 });
 
-test('credential canary placed outside roots is unreadable through the entry env', t => {
+test('credential canary in the parent env reaches only the sql capability child', t => {
   const s = snapshot(t);
   const canary = join(s.dir, 'canary-secret.txt');
   writeFileSync(canary, 'credential-free adversarial canary');
-  // A candidate that ran first (e.g. a package hook) left a surviving process
-  // and files behind, but the privileged child sees no credential key and
-  // cannot widen the snapshot to admit the canary as privileged input.
+  // A candidate that ran first cannot widen the snapshot to admit an
+  // out-of-roots path as a privileged import.
   const evilInput = structuredClone(s.input);
   evilInput.privilegedInventory.privilegedImports.push({ root: 'candidateDataRoot', path: '../canary-secret.txt', sha256: hash('credential-free adversarial canary') });
   assert.throws(() => runPrivileged({ input: evilInput, files: s.files, program: 'node', args: ['--version'], encoding: 'utf8' }));
-  const out = String(runPrivileged({
-    input: s.input, files: s.files, program: 'node',
+  // The canary lives in the real parent env: the default child must see it
+  // as absent, the sql capability child must see exactly it.
+  const saved = process.env.MIGRATION_DATABASE_URL;
+  process.env.MIGRATION_DATABASE_URL = 'postgres://canary-db';
+  t.after(() => { if (saved === undefined) delete process.env.MIGRATION_DATABASE_URL; else process.env.MIGRATION_DATABASE_URL = saved; });
+  const run = capability => String(runPrivileged({
+    input: s.input, files: s.files, program: 'node', capability,
     args: ['--input-type=module', '-e', printEnv('MIGRATION_DATABASE_URL')],
     encoding: 'utf8',
   }));
-  assert.equal(out, 'absent');
+  assert.equal(run('default'), 'absent');
+  assert.equal(run('sql'), 'postgres://canary-db');
   rmSync(canary);
+});
+
+test('cwd is confined to the private output root; candidate roots and escapes are denied', t => {
+  const s = snapshot(t);
+  const run = cwd => () => runPrivileged({
+    input: s.input, files: s.files, program: 'node',
+    args: ['--input-type=module', '-e', printEnv('PATH')], encoding: 'utf8', cwd,
+  });
+  assert.throws(run(s.roots.candidateDataRoot), /PRIVILEGED_ENTRY_DENIED: cwd must be inside/);
+  assert.throws(run(s.roots.approvedExecutableRoot), /PRIVILEGED_ENTRY_DENIED: cwd must be inside/);
+  assert.throws(run('/tmp'), /PRIVILEGED_ENTRY_DENIED: cwd must be inside/);
+  assert.throws(run(`${s.roots.privateOutputRoot}/../candidateDataRoot`), /PRIVILEGED_ENTRY_DENIED: cwd must be inside/);
+  assert.equal(String(run(s.roots.privateOutputRoot)()), trustedPath);
 });
 
 test('loader env, relative cwd and unknown capability fail closed with stable codes', t => {
@@ -88,7 +109,7 @@ test('loader env, relative cwd and unknown capability fail closed with stable co
 
 test('entry config digest is stable, 64 hex, and capability keys never include loader or secret unions', () => {
   assert.match(entryConfigDigest, /^[a-f0-9]{64}$/);
-  assert.deepEqual(capabilityKeys('default'), ['HOME', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TZ', 'TMPDIR']);
+  assert.deepEqual(capabilityKeys('default'), ['LANG', 'LC_ALL', 'LC_CTYPE', 'TZ', 'TMPDIR']);
   for (const key of capabilityKeys('sops')) assert.ok(key !== 'VERCEL_TOKEN' && key !== 'MIGRATION_DATABASE_URL');
   for (const key of capabilityKeys('hosting')) assert.ok(key !== 'SOPS_AGE_KEY');
 });

@@ -19,15 +19,34 @@ export const trustedPath = windows
 // `env` value when present and otherwise from the parent environment. Every
 // other parent key, including credentials for other capabilities, is dropped.
 // There is intentionally no capability that unions these sets.
-const baseCapabilities = ['HOME', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TZ', 'TMPDIR'];
+//
+// HOME is deliberately absent: in CI it is candidate-writable, and git (or
+// grandchildren such as assert-current-head's raw git fetch) would read
+// ~/.gitconfig from it, including credential helpers and fsmonitor hooks.
+// Git additionally never reads global/system config (see forcedGitEnv) and
+// gets -c overrides for local-repo config (see runTrustedProcess), so the
+// passwd-entry fallback for a missing HOME cannot be abused either.
+const nullDevice = windows ? 'NUL' : '/dev/null';
+const baseCapabilities = ['LANG', 'LC_ALL', 'LC_CTYPE', 'TZ', 'TMPDIR'];
+// Forced for every child: git behavior must never consult candidate config
+// files or prompt on a terminal. Harmless for node/sops/bash children, and
+// inherited by grandchildren (e.g. a node helper's own git fetch), which
+// closes the nested-spawn path that a git-only override would miss.
+export const forcedGitEnv = Object.freeze({
+  GIT_CONFIG_NOSYSTEM: '1',
+  GIT_CONFIG_GLOBAL: nullDevice,
+  GIT_CONFIG_SYSTEM: nullDevice,
+  GIT_TERMINAL_PROMPT: '0',
+});
 export const capabilityAllowlist = Object.freeze({
   // Ordinary git reads, checks, lookups. No credential keys.
   default: Object.freeze([...baseCapabilities]),
   // Git operations that need a credential via an approved askpass helper.
-  // The askpass path itself is caller supplied and must be absolute.
+  // GIT_ASKPASS is never inherited from the parent environment: it is only
+  // set when the caller supplies it explicitly (see sanitizeTrustedEnv).
   'git-remote': Object.freeze([
     ...baseCapabilities,
-    'GIT_ASKPASS', 'GIT_TERMINAL_PROMPT', 'GITLAB_CONFIG_READ_TOKEN',
+    'GITLAB_CONFIG_READ_TOKEN',
   ]),
   // Config decryption only. SOPS key never reaches other capabilities.
   sops: Object.freeze([...baseCapabilities, 'SOPS_AGE_KEY']),
@@ -41,10 +60,17 @@ export const capabilityAllowlist = Object.freeze({
     'CI_MERGE_REQUEST_SOURCE_PROJECT_ID', 'CI_MERGE_REQUEST_SOURCE_BRANCH_SHA',
   ]),
   // Guarded migration execution. The database URL travels only here.
+  // Includes the CI identity keys that scripts/db/migrate.sh's chain reads
+  // (write-context needs CI_JOB_NAME/CI_COMMIT_REF_PROTECTED/CI_COMMIT_TAG;
+  // assert-current-head needs the CI_MERGE_REQUEST_SOURCE_* keys) so the
+  // legacy coordinator's bash migrate keeps working with the narrow env.
   sql: Object.freeze([
     ...baseCapabilities,
-    'CI', 'CI_COMMIT_BRANCH', 'CI_COMMIT_SHA', 'CI_PROJECT_ID', 'CI_JOB_ID',
+    'CI', 'CI_COMMIT_BRANCH', 'CI_COMMIT_SHA', 'CI_COMMIT_REF_PROTECTED',
+    'CI_COMMIT_TAG', 'CI_PROJECT_ID', 'CI_JOB_ID', 'CI_JOB_NAME',
     'CI_PIPELINE_ID', 'CI_PIPELINE_SOURCE', 'CI_MERGE_REQUEST_TARGET_BRANCH_NAME',
+    'CI_MERGE_REQUEST_SOURCE_BRANCH_NAME', 'CI_MERGE_REQUEST_SOURCE_PROJECT_ID',
+    'CI_MERGE_REQUEST_SOURCE_BRANCH_SHA',
     'MIGRATION_DATABASE_URL', 'DATABASE_URL',
     'GYMTRACK_TARGET_ENV', 'GYMTRACK_RELEASE_AUTHORIZED',
     'GYMTRACK_MANUAL_DEV', 'GYMTRACK_PROD_ENABLED', 'GYMTRACK_DELIVERY_ENABLED',
@@ -59,8 +85,11 @@ export const availableCapabilities = Object.freeze(Object.keys(capabilityAllowli
 // Supplying any of them explicitly is denied; they are never inherited.
 const deniedPrefixes = ['NODE_', 'NPM_', 'PNPM_', 'COREPACK_', 'LD_', 'DYLD_'];
 const deniedKeys = new Set([
-  'GIT_CONFIG_COUNT', 'GIT_EXEC_PATH', 'GIT_TEMPLATE_DIR', 'GIT_WRAPPER_DIR',
+  'GIT_CONFIG_COUNT', 'GIT_CONFIG', 'GIT_EXEC_PATH', 'GIT_TEMPLATE_DIR', 'GIT_WRAPPER_DIR',
   'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+  'GIT_DIR', 'GIT_WORK_TREE', 'GIT_NAMESPACE', 'GIT_INDEX_FILE', 'GIT_PREFIX',
+  'GIT_SSH', 'GIT_SSH_COMMAND', 'GIT_SSH_VARIANT', 'GIT_PAGER', 'GIT_EDITOR',
+  'GIT_SEQUENCE_EDITOR', 'GIT_EXTERNAL_DIFF', 'GIT_PROXY_COMMAND',
   'SSH_ASKPASS', 'ASKPASS', 'SUDO_ASKPASS', 'BROWSER', 'PAGER',
 ]);
 function isDeniedKey(key) {
@@ -92,20 +121,48 @@ export function sanitizeTrustedEnv(capability = 'default', providedEnv = {}, par
     if (isDeniedKey(key)) deny(`Execution-affecting env denied: ${key}`);
   }
   const allowed = capabilityAllowlist[capability];
-  const env = { PATH: trustedPath };
+  const env = { PATH: trustedPath, ...forcedGitEnv };
   for (const key of allowed) {
     const value = providedEnv[key] ?? parentEnv[key];
     if (value !== undefined) env[key] = String(value);
   }
-  // Least-privilege defaults for git behavior; never inherit candidate toggles.
-  if (capability === 'default' || capability === 'git-remote') {
-    env.GIT_TERMINAL_PROMPT = '0';
-  }
-  if (capability === 'git-remote' && providedEnv.GIT_ASKPASS !== undefined
-    && (!isAbsolute(providedEnv.GIT_ASKPASS) || providedEnv.GIT_ASKPASS.includes('\0'))) {
-    deny('GIT_ASKPASS must be an absolute path.');
+  // GIT_ASKPASS is explicit-only. An inherited value could name a
+  // candidate-planted script and git would execute it with the capability
+  // token in its environment; parent-supplied askpass is dropped, never
+  // validated-and-kept. The effective value (explicit only) must be absolute.
+  if (capability === 'git-remote' && providedEnv.GIT_ASKPASS !== undefined) {
+    if (!isAbsolute(providedEnv.GIT_ASKPASS) || providedEnv.GIT_ASKPASS.includes('\0')) {
+      deny('GIT_ASKPASS must be an absolute path.');
+    }
+    env.GIT_ASKPASS = providedEnv.GIT_ASKPASS;
   }
   return Object.freeze(env);
+}
+
+// Local-repo config (.git/config, include.path chains) is not neutralized by
+// the env above: a candidate that ran earlier in the same checkout can plant
+// credential.helper / core.fsmonitor / hooks there, and git would execute
+// them while the capability token is in the environment. These prepended -c
+// overrides reset those lists after all file configs are read; askpass still
+// works (verified), so the git-remote credential flow is preserved.
+export const gitConfigOverrides = Object.freeze([
+  '-c', 'credential.helper=',
+  '-c', 'core.fsmonitor=',
+  '-c', `core.hooksPath=${nullDevice}`,
+  '-c', 'core.pager=cat',
+  '-c', 'protocol.ext.allow=never',
+]);
+// Callers must not re-enable the neutralized vectors (or alias/include
+// redirection) through their own -c/--config-env options: for single-valued
+// keys a later -c wins, so the check must run on the caller's args.
+const dangerousGitConfig = /^(credential(\..*)?\.helper|core\.(fsmonitor|hookspath|pager|sshcommand)|protocol\.|include\.|alias\.)/i;
+function assertGitArgsSafe(args) {
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--config-env') deny('git --config-env denied.');
+    if (args[i] === '-c' && dangerousGitConfig.test(args[i + 1] ?? '')) {
+      deny(`git config override denied: ${(args[i + 1] ?? '').split('=')[0]}`);
+    }
+  }
 }
 
 export function runTrustedProcess(program, args, options = {}) {
@@ -117,5 +174,9 @@ export function runTrustedProcess(program, args, options = {}) {
   const { capability = 'default', env: providedEnv = {}, ...rest } = options;
   if (rest.shell !== undefined && rest.shell !== false) deny('Shell must be false.');
   const env = sanitizeTrustedEnv(capability, providedEnv, process.env);
+  if (program === 'git') {
+    assertGitArgsSafe(args);
+    return execFileSync(executable, [...gitConfigOverrides, ...args], { ...rest, shell: false, env });
+  }
   return execFileSync(executable, args, { ...rest, shell: false, env });
 }

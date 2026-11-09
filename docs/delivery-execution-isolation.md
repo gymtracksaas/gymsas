@@ -3,7 +3,9 @@
 MR05 implements offline isolation for issue #5. It prepares the execution
 boundary later delivery work (#6, #8) may use; it enables no live merge,
 migration, publication or unattended execution. The guarded manual premerge DEV
-procedure remains authoritative until the exclusive MR12 handoff.
+procedure remains authoritative until the exclusive MR12 handoff. Nothing in
+this package verifies live CircleCI account settings; that remains an
+activation blocker (see "Account restrictions" below).
 
 ## Execution model
 
@@ -12,9 +14,30 @@ Three roots plus private output are verified by
 `verifyHelperSnapshot` on every privileged call (read-only approved executable
 root, read-only candidate data root, approved tool/dependency root, private
 output directory). Candidate files are data only: `noRuntimeRewiring: true`,
-and imports/subprocesses may resolve only through approved executable/tool
-roots. The snapshot is an offline check, not a race-proof sandbox; read-only
-mounting and account isolation below are required before any activation.
+and imports/subprocesses listed in the inventory may resolve only through
+approved executable/tool roots. The snapshot is an offline check, not a
+race-proof sandbox; read-only mounting and account isolation below are
+required before any activation.
+
+Known residual gaps in this layer:
+
+- Module resolution: the snapshot proves the contents of the approved roots,
+  not the parents of those roots. A `node_modules` directory sitting in a
+  parent of the approved executable root could shadow a bare import. Policy
+  installation must place approved roots where no candidate-writable ancestor
+  exists (or prove the ancestors trusted); this code cannot prove that itself.
+- `runPrivileged` re-verifies the snapshot on every call, but a file changed
+  between verification and `exec` inside the same process is a race the
+  snapshot cannot close. Read-only roots are the activation-time answer.
+- Subprocess paths outside `runTrustedProcess` are not hardened by this
+  package: `scripts/ci/assert-current-head.mjs` uses raw `execFileSync('git',
+  …)`, and `.circleci/config.yml` runs raw `git fetch` in unprivileged
+  validation jobs. When the coordinator runs `assert-current-head.mjs` as a
+  `ci-context` child, that inner git inherits the sanitized child
+  environment (forced git config, no `HOME`); run directly in CI, it
+  inherits the full job environment. Those are unprivileged validation
+  paths, not privileged children, and must not be promoted to privileged
+  use without routing them through the same boundary.
 
 ## Environment and executable boundary
 
@@ -22,38 +45,86 @@ mounting and account isolation below are required before any activation.
 `process.env`. Each child receives PATH (forced to the trusted system path)
 plus only the allowlist for one capability:
 
-| Capability | Keys beyond base (`HOME`, locale, `TZ`, `TMPDIR`) |
+| Capability | Keys beyond base (locale, `TZ`, `TMPDIR`) |
 | --- | --- |
 | `default` | none (credential-free git reads) |
-| `git-remote` | `GIT_ASKPASS`, `GIT_TERMINAL_PROMPT`, `GITLAB_CONFIG_READ_TOKEN` |
+| `git-remote` | `GITLAB_CONFIG_READ_TOKEN` (askpass is explicit-only, below) |
 | `sops` | `SOPS_AGE_KEY` |
 | `ci-context` | `CI_*` identity keys only |
-| `sql` | `MIGRATION_DATABASE_URL`/`DATABASE_URL`, `GYMTRACK_*` control keys |
+| `sql` | `MIGRATION_DATABASE_URL`/`DATABASE_URL`, `GYMTRACK_*` control keys, `CI_JOB_NAME`, `CI_COMMIT_REF_PROTECTED`, `CI_COMMIT_TAG`, `CI_MERGE_REQUEST_SOURCE_*` identity keys |
 | `hosting` | `VERCEL_TOKEN` |
 
 There is no union capability. `NODE_*`, `NPM_*`, `PNPM_*`, `COREPACK_*`,
-`LD_*`/`DYLD_*` and git-config redirections are never inherited and are denied
-when supplied explicitly; `GIT_TERMINAL_PROMPT=0` is forced for git
-capabilities, and `GIT_ASKPASS` must be an absolute path. All subprocesses use
-absolute approved executables (`git`, `node`, `sops`, `bash`) with
-`shell: false`. The legacy coordinator
-([`coordinator.mjs`](../scripts/delivery/coordinator.mjs)) now selects a
-capability per program (sops→`sops`, bash→`sql`, node→`ci-context`, git
+`LD_*`/`DYLD_*`, git-config redirections (`GIT_CONFIG_COUNT`,
+`GIT_CONFIG_KEY_*`, `GIT_CONFIG`, `GIT_CONFIG_PARAMETERS`), SSH/editor/pager
+command overrides (`GIT_SSH_COMMAND`, `GIT_PAGER`, …) and repo-identity
+redirections (`GIT_DIR`, `GIT_WORK_TREE`, …) are never inherited and are
+denied when supplied explicitly. All subprocesses use absolute approved
+executables (`git`, `node`, `sops`, `bash`) with `shell: false`. The legacy
+coordinator ([`coordinator.mjs`](../scripts/delivery/coordinator.mjs)) selects
+a capability per program (sops→`sops`, bash→`sql`, node→`ci-context`, git
 clone→`git-remote`, other git→`default`) instead of spreading the parent
-environment.
+environment; its clone and migrate calls now pass only their explicit keys
+(`GIT_ASKPASS`; `GYMTRACK_TARGET_ENV`/`GYMTRACK_RELEASE_AUTHORIZED`) and rely
+on the allowlist parent fallback for the token, CI identity and database URL.
+
+### Git config and `HOME` hardening
+
+`HOME` is never passed to a child: in CI it is candidate-writable, and git —
+or grandchildren such as `assert-current-head.mjs`'s own git fetch — would
+read `~/.gitconfig` from it, including `credential.helper` and
+`core.fsmonitor` hooks that execute with the capability token in the
+environment. Every child is forced
+`GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`,
+`GIT_CONFIG_SYSTEM=/dev/null` and `GIT_TERMINAL_PROMPT=0`, so no global or
+system config file is read and no terminal prompt is attempted (the passwd
+fallback for a missing `HOME` is inert because the global file is `/dev/null`).
+
+Local-repo config (`.git/config`, `include.path` chains) is not covered by
+the environment, so every `git` invocation additionally gets prepended
+`-c credential.helper= -c core.fsmonitor= -c core.hooksPath=/dev/null
+-c core.pager=cat -c protocol.ext.allow=never`, which resets those vectors
+after all file configs are read while preserving the askpass credential
+flow. Callers cannot re-enable them: `-c` overrides of the neutralized keys
+and `git --config-env` are denied. `GIT_ASKPASS` is explicit-only: a
+parent-supplied value naming a candidate-planted script is dropped, never
+executed; only a caller-supplied absolute path is used.
+
+Legacy compatibility note: HTTPS remotes with a token embedded in the URL
+keep working (no helper involved). Fetch/clone flows that relied on a
+runner-configured credential helper, SSH agent/config in `~/.ssh`, or
+`http.extraHeader` from global config will now fail closed. Callers needing
+credentialed remotes must use `git-remote` with an explicit askpass, as the
+coordinator clone does. Direct `git` in CI job scripts (outside
+`runTrustedProcess`) is unaffected.
 
 [`privileged-entry.mjs`](../scripts/delivery/privileged-entry.mjs) is the
 fresh entry for later adapters. `runPrivileged({ input, files, program,
 args, capability, env, cwd? })` verifies the snapshot before creating any
-subprocess, rejects loader env values, and exports
-`ENTRY_CONFIG`/`entryConfigDigest` as the entry-configuration identity.
+subprocess, rejects loader env values, confines an explicit `cwd` to the
+private output root (candidate roots, traversal escapes and symlinked
+components are denied — this is what stops relative node/bash script
+resolution from picking up candidate files), and exports
+`ENTRY_CONFIG`/`entryConfigDigest` (entryVersion 2: capabilities, PATH,
+forced git env and git `-c` overrides) as the entry-configuration identity.
+An omitted `cwd` inherits the caller's working directory, so privileged
+adapters should always pass an explicit private-root `cwd`.
 
 ## Pinned closure and policy installation
 
 [`policy-installation.manifest.json`](../scripts/delivery/policy-installation.manifest.json)
-records node 24.18.0, pnpm 11.15.0 with the lockfile digest, sops v3.13.3
-per-architecture checksums, and vercel 54.14.5. `install-tools.sh` runs with
-`--ignore-scripts` so candidate hooks cannot execute during install.
+records node 24.18.0, pnpm 11.15.0 with the lockfile digest (verified against
+`pnpm-lock.yaml` when this package was prepared), sops v3.13.3
+per-architecture checksums, vercel 54.14.5, and the recorded
+`entryConfigDigest`; recompute and compare the digest at installation time.
+`install-tools.sh` forces a trusted PATH, runs with `--ignore-scripts` so
+candidate hooks cannot execute during install, and must run only in the
+reviewed policy-installation context (as root for `/usr/local/bin`), never
+from a candidate checkout. Two gaps are recorded in the manifest, not papered
+over: the vercel install resolves from the npm registry with no integrity
+hash, and no approved PostgreSQL client path is pinned yet. Both must be
+closed before activation; privileged PostgreSQL clients must resolve from
+the approved tool/dependency root, never candidate app dependencies.
 
 The reviewed `ops/delivery-policy` installation is separate from ordinary
 application merges and is not created in this package. Application install,
@@ -83,16 +154,21 @@ node --test scripts/delivery/privileged-entry.test.mjs scripts/ci/trusted-proces
 pnpm test:delivery
 ```
 
-Tests use synthetic canaries only: tampered candidate bytes and
-`node_modules`, credential env vars, PATH/loader injection, unknown programs
-and capabilities, and shell metacharacters. They cannot close the
-effective-permissions criterion; that remains a pending owner action.
+Tests use synthetic canaries only, set in the real parent environment (the
+child assertions cannot pass vacuously): a malicious `HOME` gitconfig
+credential helper, local-repo credential helper and fsmonitor, inherited
+`GIT_ASKPASS`, credential env vars per capability, cwd escapes from the
+private root, unmanifested candidate bytes, PATH/loader injection, unknown
+programs/capabilities, `-c`/`--config-env` re-enablement attempts, shell
+metacharacters, and legacy git caller flows (init/add/commit/clone). They
+cannot close the effective-permissions criterion; that remains a pending
+owner action.
 
 ## Handoff to #6 and #8
 
 - #6 consumes `runPrivileged` with capability `default` for state pushes and
-  the same snapshot verification; it must persist each transition before any
-  external write (its own requirement).
+  the same snapshot verification, with an explicit private-root `cwd`; it
+  must persist each transition before any external write (its own requirement).
 - #8 must route privileged SQL subprocesses through `sql` and decryption
   through `sops`, keeping credentials in separate narrow environments, and
   must pin the PostgreSQL client path from the approved tool root (recorded

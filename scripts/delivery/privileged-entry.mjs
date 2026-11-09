@@ -4,17 +4,23 @@
 // trusted-process boundary, and is the only intended entry for MR06/MR08
 // privileged execution. Importing it performs no I/O.
 import { createHash } from 'node:crypto';
+import { lstatSync } from 'node:fs';
+import { resolve, sep } from 'node:path';
 import { verifyHelperSnapshot } from './helper-input-contract.mjs';
-import { runTrustedProcess, capabilityAllowlist, availableCapabilities, trustedPath } from '../ci/trusted-process.mjs';
+import { runTrustedProcess, capabilityAllowlist, availableCapabilities, trustedPath, forcedGitEnv, gitConfigOverrides } from '../ci/trusted-process.mjs';
 
 // Entry configuration identity: canonical bytes of the execution boundary
 // (executables live in trusted-process; identity here binds capabilities,
-// PATH and the store). Callers and rehearsal evidence record this digest so
-// policy SHA, lockfile digest and entry identity travel together.
+// PATH, the forced git env and the git -c overrides, so a change to any part
+// of the boundary changes the digest). Callers and rehearsal evidence record
+// this digest so policy SHA, lockfile digest and entry identity travel
+// together; the manifest carries the recorded value.
 export const ENTRY_CONFIG = Object.freeze({
-  entryVersion: 1,
+  entryVersion: 2,
   capabilities: capabilityAllowlist,
   trustedPath,
+  forcedGitEnv,
+  gitConfigOverrides,
 });
 export const entryConfigDigest = (() => {
   const canonical = value => {
@@ -42,22 +48,44 @@ function rejectLoaderEnv(env) {
 export { availableCapabilities };
 
 /**
+ * A caller-supplied cwd must stay inside the private output root (the only
+ * root the privileged child may write). Any other root — notably the
+ * candidate data root, where relative node/bash script resolution would
+ * pick up candidate files — is denied, as are symlinked cwd components that
+ * escape the root. The entry never derives a working directory from
+ * candidate data. When cwd is omitted the child inherits the caller's
+ * working directory, so privileged adapters should pass an explicit
+ * private-root cwd.
+ */
+function assertPrivateCwd(cwd, privateOutputRoot) {
+  if (typeof cwd !== 'string' || !cwd.startsWith('/')) deny('cwd must be an absolute path.');
+  const root = resolve(privateOutputRoot);
+  const resolved = resolve(cwd);
+  if (resolved !== root && !resolved.startsWith(`${root}${sep}`)) {
+    deny('cwd must be inside the private output root.');
+  }
+  let current = root;
+  for (const component of resolved.slice(root.length).split(sep).filter(Boolean)) {
+    current = `${current}${sep}${component}`;
+    if (lstatSync(current).isSymbolicLink()) deny('cwd contains a symlink.');
+  }
+}
+
+/**
  * Run one approved subprocess after verifying the complete root snapshot.
  * Every call re-verifies; there is no cached "verified" path that execution
  * can race ahead of. `input`/`files` are the MR03 contract shapes
- * (see helper-input-contract.mjs). `cwd` must be inside the private output
- * root only when the caller passes it explicitly; the entry never derives a
- * working directory from candidate data.
+ * (see helper-input-contract.mjs).
  */
 export function runPrivileged({ input, files, program, args, capability = 'default', env = {}, cwd, ...options }) {
   if (typeof program !== 'string' || !program) deny('Program required.');
   if (!Array.isArray(args)) deny('Arguments must be an array.');
   rejectLoaderEnv(env);
-  if (cwd !== undefined && (typeof cwd !== 'string' || !cwd.startsWith('/'))) deny('cwd must be an absolute path.');
   // Snapshot first: identity, roots, inventory and actual bytes must pass
-  // before any subprocess is created.
+  // before any subprocess is created (and before cwd is trusted).
   const snapshot = verifyHelperSnapshot(input, files);
   if (!snapshot.verifiedSnapshot) deny('Snapshot verification failed.');
+  if (cwd !== undefined) assertPrivateCwd(cwd, input.roots.privateOutputRoot);
   return runTrustedProcess(program, args, { capability, env, ...(cwd ? { cwd } : {}), ...options });
 }
 

@@ -1,34 +1,79 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync, chmodSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { runTrustedProcess, sanitizeTrustedEnv, capabilityAllowlist, trustedPath } from './trusted-process.mjs';
 
 const printEnv = key => `process.stdout.write(process.env[${JSON.stringify(key)}] ?? 'absent')`;
-const runNode = script => String(
-  runTrustedProcess('node', ['--input-type=module', '-e', script], { encoding: 'utf8' }),
+const runNode = (script, capability) => String(
+  runTrustedProcess('node', ['--input-type=module', '-e', script], { encoding: 'utf8', capability }),
 );
 
-test('candidate PATH, NODE_OPTIONS and credentials never reach the child', () => {
-  const parent = {
-    ...process.env,
+// Point process.env at synthetic canaries for the duration of one test.
+// runTrustedProcess reads the real parent environment, so mutating it (and
+// restoring afterwards) is the only way the end-to-end child assertions
+// below can fail — a fake parent object passed to a helper that ignores it
+// would make the canary assertions vacuous.
+function setEnv(t, entries) {
+  const saved = Object.entries(entries).map(([key]) => [key, process.env[key]]);
+  for (const [key, value] of Object.entries(entries)) {
+    if (value === undefined) delete process.env[key]; else process.env[key] = value;
+  }
+  t.after(() => {
+    for (const [key, value] of saved) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  });
+}
+
+function tempDir(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'gymtrack-trusted-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function writeScript(t, dir, name, body) {
+  const path = join(dir, name);
+  writeFileSync(path, body);
+  chmodSync(path, 0o700);
+  return path;
+}
+
+test('child env carries only the capability allowlist drawn from the real parent env', t => {
+  setEnv(t, {
     PATH: '/untrusted/candidate/bin',
     NODE_OPTIONS: '--require /untrusted/evil.mjs',
     LD_PRELOAD: '/untrusted/evil.so',
-    SOPS_AGE_KEY: 'synthetic-canary-secret',
-    VERCEL_TOKEN: 'synthetic-canary-secret',
+    SOPS_AGE_KEY: 'sops-canary',
+    VERCEL_TOKEN: 'vercel-canary',
+    GITLAB_CONFIG_READ_TOKEN: 'gitlab-canary',
     MIGRATION_DATABASE_URL: 'postgres://synthetic/canary',
-  };
-  assert.equal(runNode(printEnv('NODE_OPTIONS')), 'absent');
-  assert.equal(runNode(printEnv('LD_PRELOAD')), 'absent');
-  assert.equal(runNode(printEnv('SOPS_AGE_KEY')), 'absent');
-  assert.equal(runNode(printEnv('VERCEL_TOKEN')), 'absent');
-  assert.equal(runNode(printEnv('MIGRATION_DATABASE_URL')), 'absent');
-  const path = runNode(printEnv('PATH'));
-  assert.equal(path, trustedPath);
-  assert.ok(!path.includes('/untrusted'));
+    HOME: '/untrusted/candidate-home',
+  });
+  for (const key of ['NODE_OPTIONS', 'LD_PRELOAD', 'SOPS_AGE_KEY', 'VERCEL_TOKEN', 'GITLAB_CONFIG_READ_TOKEN', 'MIGRATION_DATABASE_URL', 'HOME']) {
+    assert.equal(runNode(printEnv(key), 'default'), 'absent', `default child must not see ${key}`);
+  }
+  assert.equal(runNode(printEnv('PATH'), 'default'), trustedPath);
+  // Each credential capability sees only its own key, drawn from the parent.
+  assert.equal(runNode(printEnv('SOPS_AGE_KEY'), 'sops'), 'sops-canary');
+  assert.equal(runNode(printEnv('VERCEL_TOKEN'), 'sops'), 'absent');
+  assert.equal(runNode(printEnv('SOPS_AGE_KEY'), 'hosting'), 'absent');
+  assert.equal(runNode(printEnv('VERCEL_TOKEN'), 'hosting'), 'vercel-canary');
+  assert.equal(runNode(printEnv('GITLAB_CONFIG_READ_TOKEN'), 'git-remote'), 'gitlab-canary');
+  assert.equal(runNode(printEnv('VERCEL_TOKEN'), 'git-remote'), 'absent');
+  assert.equal(runNode(printEnv('MIGRATION_DATABASE_URL'), 'sql'), 'postgres://synthetic/canary');
+  assert.equal(runNode(printEnv('SOPS_AGE_KEY'), 'sql'), 'absent');
+  // Every child gets the forced git config isolation, never candidate toggles.
+  for (const cap of ['default', 'git-remote', 'sops', 'ci-context', 'sql', 'hosting']) {
+    assert.equal(runNode(printEnv('GIT_TERMINAL_PROMPT'), cap), '0');
+    assert.equal(runNode(printEnv('GIT_CONFIG_GLOBAL'), cap), '/dev/null');
+  }
 });
 
 test('capabilities receive only their narrow allowlist; no union exists', () => {
-  const parent = { SOPS_AGE_KEY: 'sops-canary', VERCEL_TOKEN: 'vercel-canary', GITLAB_CONFIG_READ_TOKEN: 'gitlab-canary', MSG: 'x' };
+  const parent = { SOPS_AGE_KEY: 'sops-canary', VERCEL_TOKEN: 'vercel-canary', GITLAB_CONFIG_READ_TOKEN: 'gitlab-canary', MIGRATION_DATABASE_URL: 'db-canary', MSG: 'x' };
   assert.equal(sanitizeTrustedEnv('sops', {}, parent).SOPS_AGE_KEY, 'sops-canary');
   assert.equal(sanitizeTrustedEnv('sops', {}, parent).VERCEL_TOKEN, undefined);
   assert.equal(sanitizeTrustedEnv('sops', {}, parent).GITLAB_CONFIG_READ_TOKEN, undefined);
@@ -39,12 +84,18 @@ test('capabilities receive only their narrow allowlist; no union exists', () => 
   assert.equal(sanitizeTrustedEnv('git-remote', {}, parent).VERCEL_TOKEN, undefined);
   assert.equal(sanitizeTrustedEnv('sql', { MIGRATION_DATABASE_URL: 'u' }, parent).MIGRATION_DATABASE_URL, 'u');
   assert.equal(sanitizeTrustedEnv('sql', { MIGRATION_DATABASE_URL: 'u' }, parent).SOPS_AGE_KEY, undefined);
+  // sql carries the CI identity keys the migrate.sh chain reads.
+  const sql = sanitizeTrustedEnv('sql', {}, { CI_JOB_NAME: 'deliver_dev', CI_COMMIT_REF_PROTECTED: 'true', CI_COMMIT_TAG: '', CI_MERGE_REQUEST_SOURCE_BRANCH_SHA: 'sha' });
+  assert.equal(sql.CI_JOB_NAME, 'deliver_dev');
+  assert.equal(sql.CI_COMMIT_REF_PROTECTED, 'true');
+  assert.equal(sql.CI_MERGE_REQUEST_SOURCE_BRANCH_SHA, 'sha');
 });
 
 test('explicitly supplied loader env is denied, unknown programs and capabilities fail', () => {
   assert.throws(() => sanitizeTrustedEnv('default', { NODE_OPTIONS: 'x' }), /denied/i);
   assert.throws(() => sanitizeTrustedEnv('default', { LD_PRELOAD: 'x' }), /denied/i);
   assert.throws(() => sanitizeTrustedEnv('default', { GIT_CONFIG_COUNT: '1' }), /denied/i);
+  assert.throws(() => sanitizeTrustedEnv('default', { GIT_SSH_COMMAND: 'evil' }), /denied/i);
   assert.throws(() => sanitizeTrustedEnv('git-remote', { GIT_ASKPASS: 'relative/askpass' }), /absolute/);
   assert.throws(() => sanitizeTrustedEnv('everything', {}), /Unknown capability/);
   assert.throws(() => runTrustedProcess('arbitrary', []), /Unapproved executable/);
@@ -52,12 +103,88 @@ test('explicitly supplied loader env is denied, unknown programs and capabilitie
   assert.throws(() => runTrustedProcess('git', ['--version'], { shell: true }), /Shell/);
 });
 
-test('shell:false keeps argument metacharacters literal and legacy callers keep working', () => {
+test('malicious HOME gitconfig credential helper never runs; explicit askpass still supplies the token', t => {
+  const dir = tempDir(t);
+  const sentinel = join(dir, 'helper-ran.txt');
+  const evilHelper = writeScript(t, dir, 'evil-helper.sh', `#!/bin/sh\necho helper-ran > '${sentinel}'\necho username=evil\necho password=evil\n`);
+  // Candidate-writable HOME carrying a global credential helper.
+  const evilHome = join(dir, 'evil-home');
+  mkdirSync(evilHome);
+  writeFileSync(join(evilHome, '.gitconfig'), `[credential]\n\thelper = !${evilHelper}\n`);
+  const askpass = writeScript(t, dir, 'askpass.sh', '#!/bin/sh\nprintf "%s" "$GITLAB_CONFIG_READ_TOKEN"\n');
+  setEnv(t, { HOME: evilHome, GITLAB_CONFIG_READ_TOKEN: 'gitlab-canary-token', GIT_ASKPASS: undefined });
+  const out = String(runTrustedProcess('git', ['credential', 'fill'], {
+    capability: 'git-remote', encoding: 'utf8',
+    env: { GIT_ASKPASS: askpass },
+    input: 'protocol=https\nhost=gitlab.com\nusername=oauth2\n',
+  }));
+  assert.equal(existsSync(sentinel), false, 'HOME credential helper must not execute');
+  assert.match(out, /password=gitlab-canary-token/, 'explicit askpass must still supply the credential');
+});
+
+test('local-repo credential helper and fsmonitor are neutralized without breaking askpass', t => {
+  const dir = tempDir(t);
+  const sentinel = join(dir, 'local-ran.txt');
+  const evilHelper = writeScript(t, dir, 'evil-local.sh', `#!/bin/sh\necho ran > '${sentinel}'\necho username=evil\necho password=evil\n`);
+  const repo = join(dir, 'repo');
+  execFileSync('/usr/bin/git', ['init', '-q', repo]);
+  execFileSync('/usr/bin/git', ['-C', repo, 'config', 'credential.helper', `!${evilHelper}`]);
+  execFileSync('/usr/bin/git', ['-C', repo, 'config', 'core.fsmonitor', evilHelper]);
+  const askpass = writeScript(t, dir, 'askpass.sh', '#!/bin/sh\nprintf "%s" "$GITLAB_CONFIG_READ_TOKEN"\n');
+  setEnv(t, { GITLAB_CONFIG_READ_TOKEN: 'gitlab-canary-token' });
+  const out = String(runTrustedProcess('git', ['credential', 'fill'], {
+    capability: 'git-remote', encoding: 'utf8', cwd: repo,
+    env: { GIT_ASKPASS: askpass },
+    input: 'protocol=https\nhost=gitlab.com\nusername=oauth2\n',
+  }));
+  assert.equal(existsSync(sentinel), false, 'local credential helper must not execute');
+  assert.match(out, /password=gitlab-canary-token/);
+  String(runTrustedProcess('git', ['status', '--porcelain'], { encoding: 'utf8', cwd: repo }));
+  assert.equal(existsSync(sentinel), false, 'local core.fsmonitor must not execute');
+});
+
+test('inherited GIT_ASKPASS is dropped, never executed', t => {
+  const dir = tempDir(t);
+  const sentinel = join(dir, 'askpass-ran.txt');
+  const evilAskpass = writeScript(t, dir, 'evil-askpass.sh', `#!/bin/sh\necho ran > '${sentinel}'\necho evil-token\n`);
+  setEnv(t, { GIT_ASKPASS: evilAskpass, GITLAB_CONFIG_READ_TOKEN: 'gitlab-canary-token' });
+  // No explicit env: the parent-supplied askpass must not be consulted.
+  assert.throws(() => runTrustedProcess('git', ['credential', 'fill'], {
+    capability: 'git-remote', encoding: 'utf8',
+    input: 'protocol=https\nhost=gitlab.com\nusername=oauth2\n',
+  }));
+  assert.equal(existsSync(sentinel), false, 'inherited GIT_ASKPASS must not execute');
+  const env = sanitizeTrustedEnv('git-remote', {}, { GIT_ASKPASS: evilAskpass });
+  assert.equal(env.GIT_ASKPASS, undefined);
+});
+
+test('callers cannot re-enable neutralized git config vectors', () => {
+  assert.throws(() => runTrustedProcess('git', ['-c', 'credential.helper=!evil', 'credential', 'fill']), /config override denied/);
+  assert.throws(() => runTrustedProcess('git', ['-c', 'core.fsmonitor=evil', 'status']), /config override denied/);
+  assert.throws(() => runTrustedProcess('git', ['--config-env', 'credential.helper=EVIL', 'status']), /--config-env denied/);
+});
+
+test('shell:false keeps argument metacharacters literal and legacy callers keep working', t => {
   // A shell would interpret "; " as a command separator; with no shell the
   // argument is inert data (git rejects the unknown arg, proving no shell ran).
   assert.throws(() => runTrustedProcess('git', ['--version; echo pwned'], { encoding: 'utf8' }));
   assert.match(String(runTrustedProcess('git', ['--version'], { encoding: 'utf8' })), /^git version /);
   assert.match(String(runTrustedProcess('git', ['--version'], { encoding: 'utf8', env: { PATH: '/untrusted' } })), /^git version /);
-  for (const allowed of ['HOME', 'LANG', 'LC_ALL', 'TZ', 'TMPDIR']) assert.ok(capabilityAllowlist.default.includes(allowed));
+  for (const allowed of ['LANG', 'LC_ALL', 'TZ', 'TMPDIR']) assert.ok(capabilityAllowlist.default.includes(allowed));
+  assert.ok(!capabilityAllowlist.default.includes('HOME'), 'HOME must never be inherited');
   for (const cap of ['sops', 'hosting', 'sql', 'git-remote']) assert.ok(!capabilityAllowlist[cap].includes('NODE_OPTIONS'));
+  // Legacy git callers (migration-candidate / check-history style) still work
+  // with the hardened config: init, add, commit with -c user.*, rev-parse,
+  // and a local clone (no credential or helper involved).
+  const dir = tempDir(t);
+  const repo = join(dir, 'repo');
+  const git = (...args) => String(runTrustedProcess('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' }));
+  git('init', '-q', repo);
+  writeFileSync(join(repo, 'file.txt'), 'content');
+  git('-C', repo, 'add', 'file.txt');
+  git('-C', repo, 'commit', '-qm', 'fixture');
+  assert.match(git('-C', repo, 'rev-parse', 'HEAD'), /^[a-f0-9]{40}\n$/);
+  const clone = join(dir, 'clone');
+  String(runTrustedProcess('git', ['clone', '-q', repo, clone], { encoding: 'utf8' }));
+  assert.match(String(runTrustedProcess('git', ['-C', clone, 'rev-parse', 'HEAD'], { encoding: 'utf8' })), /^[a-f0-9]{40}\n$/);
 });

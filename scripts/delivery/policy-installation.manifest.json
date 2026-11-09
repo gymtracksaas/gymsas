@@ -13,12 +13,13 @@
     },
     "installPath": "/usr/local/bin/sops"
   },
-  "vercel": { "version": "54.14.5", "install": "npm install --global --ignore-scripts vercel@54.14.5" },
+  "vercel": { "version": "54.14.5", "install": "npm install --global --ignore-scripts vercel@54.14.5", "status": "gap-recorded", "gap": "npm resolves the version from the registry at install time with no integrity hash recorded here; a mutable or compromised registry response can change the installed bytes. Pin an integrity digest before activation." },
   "postgresClient": {
     "status": "gap-recorded",
     "requirement": "Privileged PostgreSQL clients must resolve from the approved tool/dependency root, never from candidate app dependencies. No approved client path is pinned in this package."
   },
-  "entryConfigDigestSource": "scripts/delivery/privileged-entry.mjs ENTRY_CONFIG: capabilities + trustedPath + entryVersion",
+  "entryConfigDigest": "c454cfdd73ebe9c1ec30fe22000140023e1cb36eec7399dfc846cdc4d9ed3eb9",
+  "entryConfigDigestSource": "scripts/delivery/privileged-entry.mjs ENTRY_CONFIG (entryVersion 2): capabilities + trustedPath + forcedGitEnv + gitConfigOverrides; recompute and compare this value at policy installation time",
   "activation": "disabled",
   "ownerActionsPending": [
     "install and verify the reviewed policy revision on ops/delivery-policy",
