@@ -2,7 +2,7 @@
 
 ## 1. Establish the outcome and current phase
 
-Read root/app guidance and `CONTEXT.md`, then the linked issue, acceptance criteria and blockers. Inspect git status, the target branch, affected code, tests and contracts. Use `pnpm doctor` for local prerequisite diagnosis; it does not connect to services or establish hosted readiness. Resume an existing authorized branch without discarding unrelated edits. For new application work start from updated `develop`; config work belongs in the active GitHub config repo targeting `main`.
+Read root/app guidance and `CONTEXT.md`, then the linked issue, acceptance criteria and blockers. Inspect git status, the target branch, affected code, tests and contracts. Use `pnpm doctor` for local prerequisite diagnosis; it does not connect to services or establish hosted readiness. Resume an existing authorized branch without discarding unrelated edits. For new application work start from updated `develop`; config work belongs in the active GitHub config repo targeting `main`. For tracker conventions and the pending Linear-to-GitLab migration handoff, see [GitLab tasks](gitlab-tasks.md).
 
 State the user-visible outcome, affected boundaries and smallest useful verification. Resolve unknown behavior from code and official version-matched docs. Ask about an unresolved product decision only when it changes correctness; continue independent authorized work. Do not infer feature completeness from an existing table, route or page.
 
@@ -45,8 +45,8 @@ Follow [completion and validation handling](agent-execution.md#observe-completio
 
 Self-review the diff for acceptance criteria, unauthorized fields, tenant/site denial, secrets, compatibility, unrelated changes and stale docs. Open/update the MR description with outcome, scope, test evidence and remaining blockers. Use the repository MR template when available. Use [Git/CI shipping](git-ci-shipping.md) as the canonical merge gate:
 
-- All applicable required checks in the candidate's CI configuration succeed, including both CircleCI jobs for the final source SHA, with correct workflow/config and MR pipeline/ref association. Vercel-only success is insufficient.
-- An independent reviewer reviews that exact final SHA; every later push needs fresh CI and review. Self-review is not independent approval.
+- All applicable required checks in the candidate's CI configuration succeed, including the complete applicable CircleCI workflow's canonical job set for the final source SHA, as defined in [Git/CI shipping](git-ci-shipping.md) and checked by the existing `scripts/ci/circleci-evidence.mjs` validator when invoked, with correct workflow/config and MR pipeline/ref association. A gate-only green is insufficient. Vercel-only success is insufficient.
+- An independent reviewer reviews that exact final SHA per [REVIEW.md](../../REVIEW.md); every later push needs fresh CI and review. Self-review is not independent approval.
 - Applicable migration ownership, checksum/receipt, compatibility and DEV-ahead evidence is complete; unresolved acceptance or activation blockers keep the MR draft.
 - Merge conflicts and blocking discussions are resolved. Recheck the current head and gates immediately before any authorized merge.
 
