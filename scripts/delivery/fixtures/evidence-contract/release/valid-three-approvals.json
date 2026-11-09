@@ -1,0 +1,73 @@
+{
+  "id": "release/valid-three-approvals",
+  "kind": "release",
+  "description": "Three distinct configured developers post exact unedited release-approve notes for the sealed digest.",
+  "input": {
+    "policy": {
+      "schemaVersion": 1,
+      "policyVersion": "owner-fixture-2026-11-09-1",
+      "reviewerIds": [
+        101,
+        102
+      ],
+      "releaserIds": [
+        201,
+        202,
+        203
+      ],
+      "reconcilerIds": [
+        301
+      ],
+      "botIds": [
+        555
+      ]
+    },
+    "expected": {
+      "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "authorId": 404,
+      "releaseMrId": 77
+    },
+    "evidence": {
+      "schemaVersion": 1,
+      "releaseMrId": 77,
+      "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "notes": [
+        {
+          "noteId": 7001,
+          "authorId": 201,
+          "body": "release-approve cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "createdAtUtc": "2026-11-09T12:00:00Z",
+          "edited": false,
+          "bot": false
+        },
+        {
+          "noteId": 7002,
+          "authorId": 202,
+          "body": "release-approve cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "createdAtUtc": "2026-11-09T12:10:00Z",
+          "edited": false,
+          "bot": false
+        },
+        {
+          "noteId": 7003,
+          "authorId": 203,
+          "body": "release-approve cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "createdAtUtc": "2026-11-09T12:20:00Z",
+          "edited": false,
+          "bot": false
+        }
+      ],
+      "paginationComplete": true,
+      "priorObserved": {
+        "complete": true,
+        "approvals": [],
+        "revocations": []
+      },
+      "observedAtUtc": "2026-11-09T12:30:00Z",
+      "sourceApiRef": "gitlab fixture release MR !77"
+    }
+  },
+  "expected": {
+    "accepted": true
+  }
+}

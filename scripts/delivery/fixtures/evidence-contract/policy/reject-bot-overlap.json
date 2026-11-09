@@ -1,0 +1,28 @@
+{
+  "id": "policy/reject-bot-overlap",
+  "kind": "policy",
+  "description": "An ID claimed as both a human reviewer and a bot is a conflicting identity and must be denied.",
+  "input": {
+    "schemaVersion": 1,
+    "policyVersion": "owner-fixture-2026-11-09-1",
+    "reviewerIds": [
+      101,
+      555
+    ],
+    "releaserIds": [
+      201,
+      202,
+      203
+    ],
+    "reconcilerIds": [
+      301
+    ],
+    "botIds": [
+      555
+    ]
+  },
+  "expected": {
+    "accepted": false,
+    "messageIncludes": "conflicting identity"
+  }
+}
