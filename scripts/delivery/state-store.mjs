@@ -728,6 +728,9 @@ export function createStateStore({ transport, branch = STATE_BRANCH } = {}) {
     // than event.attemptId). Extra receipts have no lifecycle ref, so they are
     // bound to the event attempt here.
     const eventAttemptId = event.attemptId ?? event.attempt?.id ?? null;
+    if (eventAttemptId === null && extraReceipts.length > 0) {
+      denied('Extra receipts require a lifecycle event attempt context.');
+    }
     for (const extra of extraReceipts) {
       validateReceiptRecord(extra, 'Extra receipt');
       if (extra.event !== event.type) {

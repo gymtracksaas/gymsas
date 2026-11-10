@@ -69,7 +69,8 @@ full receipt must match the event's receipt reference and event type; the
 authoritative attempt/event binding is enforced when the bundle is validated
 against the lifecycle receipt the transition appends. `extraReceipts` have no
 lifecycle reference, so each is bound to the event's attempt and event type
-before it is persisted. Durable intent (the new state, including journaled
+before it is persisted; events with no attempt context (`nominate`) reject
+extra receipts. Durable intent (the new state, including journaled
 `intendedOperations`) is therefore persisted **before** any caller could
 perform the external operation the intent describes. State outage, missing
 state, corrupt state, or an illegal transition denies the operation and

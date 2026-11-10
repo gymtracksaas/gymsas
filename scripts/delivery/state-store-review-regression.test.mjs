@@ -512,6 +512,49 @@ test('mismatched receipts: extra receipts must bind the lifecycle event attempt 
   );
 });
 
+test('mismatched receipts: extra receipts are denied when the event has no attempt context', async (t) => {
+  const { store } = await makeDisposableRemote(t);
+  await bootstrapStore(store);
+  const prod = tuple('prod');
+  const hotfix = makeAttempt('app-only-hotfix', prod);
+  hotfix.phase = 'succeeded';
+  const hotfixReceipt = makeReceipt({ serviceId: 's-hotfix', attemptId: hotfix.id, event: 'advance', payload: { fixture: 'synthetic' } });
+  const lifecycle = {
+    ...createLifecycleState(),
+    activeAttempts: [hotfix],
+    publishedTuples: [prod],
+    reconciliationObligation: {
+      hotfixSha: prod.appSha,
+      ownerId: OWNER,
+      nomination: null,
+      hotfixReceipt: { digest: hotfixReceipt.digest, serviceId: 's-hotfix' },
+    },
+    receipts: [{ attemptId: hotfix.id, event: 'advance', ref: { digest: hotfixReceipt.digest, serviceId: 's-hotfix' } }],
+  };
+  await store.commitBundle({
+    expectedParentSha: (await store.readState()).commitSha,
+    bundle: { lifecycle, history: emptyHistory(), receipts: { schemaVersion: 1, records: [hotfixReceipt] } },
+    committer: COMMITTER,
+  });
+  const nominateReceipt = makeReceipt({ serviceId: 's-nominate', attemptId: hotfix.id, event: 'nominate', payload: { fixture: 'synthetic' } });
+  const extra = makeReceipt({ serviceId: 's-extra', attemptId: hotfix.id, event: 'nominate', payload: { fixture: 'synthetic' } });
+  await assert.rejects(
+    () => store.applyTransition({
+      event: {
+        type: 'nominate', actorId: OWNER,
+        nomination: { mrId: 77, candidateSha: sha('e') },
+        reviewRef: { digest: 'a'.repeat(64), serviceId: 's-review' },
+        receipt: { digest: nominateReceipt.digest, serviceId: 's-nominate' },
+      },
+      receipt: nominateReceipt,
+      extraReceipts: [extra],
+      committer: COMMITTER,
+    }),
+    (error) => isDenied(error),
+    'nominate has no event attempt context for extra receipts',
+  );
+});
+
 test('mismatched receipts: reconciliation verification receipts must belong to the reconciled attempt', async (t) => {
   const { store } = await makeDisposableRemote(t);
   await bootstrapStore(store);
