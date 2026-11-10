@@ -22,7 +22,7 @@ Keep dated results in the existing issue/MR. Do not create another status ledger
 
 Record the issue, responsible owner, app repository/branch/SHA, target environment, expected current app/schema and any config repository/SHA. A branch name is not an immutable release identity. Recheck current state when resuming another agent's work.
 
-Classify the task as application-only, SQL, config-only or coordinated app/config. Identify compatibility and recovery before any shared write. Confirm authorization for each external write; permission to edit code or open an MR does not authorize a release.
+Classify the task as application-only, SQL, config-only or coordinated app/config. Identify compatibility and recovery before any shared write. Check each external write against existing task authority and the [standing DEV authorization](../AGENTS.md#standing-authorization-for-project-work); do not ask again when these already cover the action. Permission to edit code or open an MR does not authorize a release.
 
 Agents implement, run focused checks and perform authorized local acceptance. Shared DEV SQL uses the approved migration procedure. Provider project changes, publication and hosted acceptance remain owner responsibilities. Work alone unless delegation was explicitly requested.
 
@@ -49,7 +49,7 @@ Use the existing commands from the repository root:
 | Apply DEV SQL | `pnpm db:apply:dev` | Approved candidate/slot and interactive `APPLY DEV` confirmation |
 | Check disposable database behavior | `pnpm test:database` | CI or an equipped workstation; not shared DEV acceptance |
 
-These commands are pointers, not permission to execute them. Follow the migration guide's credential loading, SQL review, risk-specific pre-apply CI, target checks, lock and staged-cutover exceptions. Never bypass the interactive guard or fabricate CI identity. Do not use generic apply for an unsupported staged boundary.
+Use these commands within existing task authority and standing DEV authorization. An authorized agent may enter the interactive `APPLY DEV` confirmation after verifying the designated DEV target and completing prerequisites, without another owner confirmation. Follow the migration guide's credential loading, SQL review, risk-specific pre-apply CI, target checks, lock and staged-cutover exceptions. Never bypass the interactive guard or fabricate CI identity. Do not use generic apply for an unsupported staged boundary.
 
 Preserve the secret-free receipt before another apply can overwrite it. Record ordered versions/checksums, applied SHA and DEV-ahead status. Test local API/web with restricted runtime credentials, including affected success and denial paths and compatibility with the deployed app. Any later candidate change needs the affected checks and final-SHA evidence renewed. An app rollback cannot undo SQL.
 
