@@ -31,6 +31,7 @@ Use [focused local checks](docs/agents/testing-debugging.md#focused-checks) duri
 | Change | Guidance / source |
 |---|---|
 | Web journey, session or API caller | [Web rules](apps/web/AGENTS.md), `apps/web/src` |
+| UI components, styling or interaction design | [UI/UX guide](docs/UI-UX.md), `apps/web/components.json` |
 | API operation or authorization | [API rules](apps/api/AGENTS.md), `apps/api/src`, `apps/api/test` |
 | Financial/calendar behavior | [Implemented scope](docs/payment-periods.md), [contract](docs/payment-periods-api.yaml) |
 | Schema, grants, RLS or connection behavior | [Security](docs/agents/database-security.md), [migrations](docs/database-migrations.md) |
