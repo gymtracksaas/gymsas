@@ -130,5 +130,12 @@ export function verifyHelperSnapshot(input, files) {
       if (!files[entry.root].some(file => file.path === entry.path && file.sha256 === entry.sha256)) deny('Inventory file is not in the approved root manifest');
     }
   }
-  return verifyRootsOffline({ roots: validated.roots, rootsHashes: validated.rootsHashes, files });
+  const inspection = verifyRootsOffline({ roots: validated.roots, rootsHashes: validated.rootsHashes, files });
+  // Return the validated roots/inventory so an execution entry can enforce
+  // approved identities from the same checked copy, not the caller's object.
+  return deepFreeze({
+    ...inspection,
+    roots: validated.roots,
+    privilegedInventory: validated.privilegedInventory,
+  });
 }

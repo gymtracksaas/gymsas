@@ -4,7 +4,7 @@ import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { rootManifestDigest, TRUSTED_ROOTS } from './helper-input-contract.mjs';
+import { rootManifestDigest, verifyHelperSnapshot, TRUSTED_ROOTS } from './helper-input-contract.mjs';
 import { runPrivileged, capabilityKeys, entryConfigDigest } from './privileged-entry.mjs';
 import { trustedPath } from '../ci/trusted-process.mjs';
 
@@ -32,6 +32,17 @@ function snapshot(t) {
     noRuntimeRewiring: true,
   };
   return { dir, roots, files, rootsHashes, input };
+}
+
+// Add a file and refresh both policy root digests so a later snapshot passes.
+// Execution tests need the snapshot to succeed; otherwise they would pass on
+// the digest check rather than the execution-identity check under test.
+function addFile(s, root, path, content) {
+  writeFileSync(join(s.roots[root], path), content);
+  s.files[root].push({ path, sha256: hash(content) });
+  const hashes = Object.fromEntries(TRUSTED_ROOTS.map(k => [k, rootManifestDigest(s.files[k])]));
+  s.input.rootsHashes = hashes;
+  s.input.policy.rootsHashes = hashes;
 }
 
 test('verified snapshot executes node with sanitized environment and no inherited secrets', t => {
@@ -103,6 +114,39 @@ test('cwd is confined to the private output root; candidate roots and escapes ar
   assert.throws(run('/tmp'), /PRIVILEGED_ENTRY_DENIED: cwd must be inside/);
   assert.throws(run(`${s.roots.privateOutputRoot}/../candidateDataRoot`), /PRIVILEGED_ENTRY_DENIED: cwd must be inside/);
   assert.equal(String(run(s.roots.privateOutputRoot)()), trustedPath);
+});
+
+test('candidate data scripts and unlisted approved files cannot be executed', t => {
+  const s = snapshot(t);
+  const candidateSentinel = join(s.dir, 'candidate-executed.txt');
+  const unlistedSentinel = join(s.dir, 'unlisted-executed.txt');
+  const payload = sentinel => `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(sentinel)}, 'executed');`;
+  addFile(s, 'candidateDataRoot', 'evil.mjs', payload(candidateSentinel));
+  addFile(s, 'approvedExecutableRoot', 'unlisted.mjs', payload(unlistedSentinel));
+  // Both manifests now match their policy digests, so snapshot verification
+  // passes; only the approved-execution-identity check can deny these calls.
+  assert.equal(verifyHelperSnapshot(s.input, s.files).verifiedSnapshot, true);
+  const run = (program, args) => () => runPrivileged({
+    input: s.input, files: s.files, program, args, encoding: 'utf8', cwd: s.roots.privateOutputRoot,
+  });
+  assert.throws(run('node', [join(s.roots.candidateDataRoot, 'evil.mjs')]), /approved executable identity/);
+  assert.throws(run('node', ['../candidateDataRoot/evil.mjs']), /approved executable identity/);
+  assert.throws(run('node', ['--', join(s.roots.candidateDataRoot, 'evil.mjs')]), /approved executable identity/);
+  assert.throws(run('node', ['--require', join(s.roots.candidateDataRoot, 'evil.mjs'), '--version']), /module-loading option denied/);
+  assert.throws(run('node', [`--import=${join(s.roots.candidateDataRoot, 'evil.mjs')}`, '--version']), /module-loading option denied/);
+  assert.throws(run('bash', [join(s.roots.candidateDataRoot, 'evil.mjs')]), /approved executable identity/);
+  assert.throws(run('bash', ['-c', 'echo must-not-run']), /command string denied/);
+  // An approved-root file that the reviewed inventory never listed is still
+  // not an approved execution identity.
+  assert.throws(run('node', [join(s.roots.approvedExecutableRoot, 'unlisted.mjs')]), /approved executable identity/);
+  assert.equal(existsSync(candidateSentinel), false, 'candidate script must not run');
+  assert.equal(existsSync(unlistedSentinel), false, 'unlisted approved-root script must not run');
+  // The inventory-listed approved helper remains executable.
+  assert.equal(String(runPrivileged({
+    input: s.input, files: s.files, program: 'node',
+    args: [join(s.roots.approvedExecutableRoot, 'helper.mjs')],
+    encoding: 'utf8', cwd: s.roots.privateOutputRoot,
+  })), '');
 });
 
 test('loader env, relative cwd and unknown capability fail closed with stable codes', t => {

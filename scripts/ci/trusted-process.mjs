@@ -150,18 +150,38 @@ export const gitConfigOverrides = Object.freeze([
   '-c', 'core.pager=cat',
   '-c', 'protocol.ext.allow=never',
 ]);
-// Callers must not re-enable the neutralized vectors (or alias/include
-// redirection) through their own -c/--config-env options: for single-valued
-// keys a later -c wins, so the check must run on the caller's args.
-const dangerousGitConfig = /^(credential(\..*)?\.helper|core\.(fsmonitor|hookspath|pager|sshcommand)|protocol\.|include\.|alias\.)/i;
+// Only these keys may be supplied by callers through -c. Git config is an
+// execution surface, not just data: credential.helper, core.fsmonitor/
+// hooksPath/pager/sshCommand/askPass, filter.*, http.*, protocol.*,
+// include/includeIf and url.*.insteadOf can run commands or redirect
+// credentials to another host. A denylist cannot enumerate those spellings or
+// future vectors (for example `includeIf` does not match `include.`), so
+// callers get a small allowlist of non-executing identity/commit settings.
+const callerGitConfigAllowlist = new Set([
+  'user.name',
+  'user.email',
+  'commit.gpgsign',
+  'init.defaultbranch',
+]);
+// Git options that choose or execute another program, independent of config.
+const deniedGitOptions = /^(--exec-path|--upload-pack|--receive-pack|--git-dir|--work-tree)(=|$)/;
 function assertGitArgsSafe(args) {
   for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
     // Both spellings: `--config-env <k>=<var>` and `--config-env=<k>=<var>`.
     // The attached form is what git actually accepts, so checking only the
     // bare option leaves the neutralized keys re-enablable.
-    if (args[i] === '--config-env' || args[i].startsWith('--config-env=')) deny('git --config-env denied.');
-    if (args[i] === '-c' && dangerousGitConfig.test(args[i + 1] ?? '')) {
-      deny(`git config override denied: ${(args[i + 1] ?? '').split('=')[0]}`);
+    if (arg === '--config-env' || arg.startsWith('--config-env=')) deny('git --config-env denied.');
+    if (deniedGitOptions.test(arg)) deny(`git execution redirection denied: ${arg.split('=')[0]}`);
+    // Git only accepts `-c <k>=<v>`, but reject the attached spelling too so a
+    // different git version cannot turn it into an unchecked config source.
+    if (/^-c.+/.test(arg)) deny('git attached -c config denied.');
+    if (arg === '-c') {
+      const assignment = args[i + 1] ?? '';
+      const separator = assignment.indexOf('=');
+      const key = (separator === -1 ? assignment : assignment.slice(0, separator)).trim().toLowerCase();
+      if (!callerGitConfigAllowlist.has(key)) deny(`git config override denied: ${key || '(empty)'}`);
+      i++;
     }
   }
 }

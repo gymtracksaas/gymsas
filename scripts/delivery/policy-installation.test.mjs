@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { ENTRY_CONFIG, entryConfigDigest } from './privileged-entry.mjs';
+import { ENTRY_CONFIG, approvedExecutionRoots, entryConfigDigest } from './privileged-entry.mjs';
 
 // The installation manifest is a reviewed claim, not executable authority.
 // These checks keep its recorded digests, versions and gaps from drifting away
@@ -17,6 +17,12 @@ test('recorded entry-config digest is the executable entry configuration', () =>
   assert.match(manifest.entryConfigDigest, /^[a-f0-9]{64}$/);
   assert.equal(manifest.entryConfigDigest, entryConfigDigest);
   assert.match(manifest.entryConfigDigestSource, new RegExp(`entryVersion ${ENTRY_CONFIG.entryVersion}\\b`));
+  assert.deepEqual(ENTRY_CONFIG.approvedExecutionRoots, approvedExecutionRoots);
+  assert.deepEqual([...approvedExecutionRoots], ['approvedExecutableRoot', 'approvedToolDependencyRoot']);
+  assert.match(manifest.entryConfigDigestSource, /configuration identity only/i);
+  for (const separate of ['executable paths', 'module bytes', 'policy SHAs', 'account restrictions']) {
+    assert.ok(manifest.entryConfigDigestSource.includes(separate), `entry identity scope must name ${separate} as separate`);
+  }
 });
 
 test('recorded node and pnpm pins match the repository declarations', () => {

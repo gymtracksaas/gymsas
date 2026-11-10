@@ -30,14 +30,27 @@ Known residual gaps in this layer:
   between verification and `exec` inside the same process is a race the
   snapshot cannot close. Read-only roots are the activation-time answer.
 - Subprocess paths outside `runTrustedProcess` are not hardened by this
-  package: `scripts/ci/assert-current-head.mjs` uses raw `execFileSync('git',
-  …)`, and `.circleci/config.yml` runs raw `git fetch` in unprivileged
-  validation jobs. When the coordinator runs `assert-current-head.mjs` as a
-  `ci-context` child, that inner git inherits the sanitized child
-  environment (forced git config, no `HOME`); run directly in CI, it
-  inherits the full job environment. Those are unprivileged validation
-  paths, not privileged children, and must not be promoted to privileged
-  use without routing them through the same boundary.
+  package: `scripts/ci/assert-current-head.mjs` and
+  `scripts/delivery/assert-current-main.mjs` use raw `execFileSync('git', …)`,
+  and `.circleci/config.yml` runs raw `git fetch` in unprivileged validation
+  jobs. When the coordinator runs `assert-current-head.mjs` as a `ci-context`
+  child, that inner git inherits the sanitized child environment (forced git
+  config, no `HOME`) but not the command-line `-c` overrides; run directly in
+  CI, it inherits the full job environment. Those are unprivileged validation
+  paths, not privileged children, and must not be promoted to privileged use
+  without routing them through the same boundary.
+- Command-line overrides cannot reset every repository-local git setting.
+  `url.*.insteadOf`/`pushInsteadOf` rewrites and other non-reset local config
+  are still read by commands that discover a repository, so a credentialed git
+  operation must never run inside a candidate-writable checkout. Caller
+  `-c url.*` and `-c include*` values are denied, but that does not neutralize
+  config already in a candidate's `.git/config`.
+- The retained coordinator process is not itself isolated. It reads the full
+  parent environment, calls the GitLab API with `GITLAB_API_TOKEN`, dynamically
+  imports candidate config scripts with that environment, and its migration
+  callback runs candidate `scripts/db/migrate.sh` with the `sql` capability.
+  Only its `runTrustedProcess` children receive the narrow environment. It is
+  disabled machinery, not an activation-ready trusted controller.
 
 ## Environment and executable boundary
 
@@ -68,6 +81,34 @@ environment; its clone and migrate calls now pass only their explicit keys
 (`GIT_ASKPASS`; `GYMTRACK_TARGET_ENV`/`GYMTRACK_RELEASE_AUTHORIZED`) and rely
 on the allowlist parent fallback for the token, CI identity and database URL.
 
+### Credential-stripped legacy git paths
+
+The existing migration-history fetches and reads use `runTrustedProcess` with
+the `default` capability, so their children receive no token, no `HOME` and the
+forced git config: `scripts/db/assert-current-develop.mjs` fetches the fixed
+`develop` ref; `scripts/db/check-history.mjs` fetches the requested
+`main`/`develop` ref unless `--prefetched` is supplied; and
+`scripts/db/regenerate-candidate-catalogs.mjs` reads `origin/develop` and
+`origin/main` trees. Those reads are credential-stripped, but they still run
+against the candidate repository, so local config execution risks above apply.
+Fetches that need a credential are not routed through them.
+
+Raw git outside `runTrustedProcess` remains unprivileged and is not covered by
+the command-line overrides: `scripts/ci/assert-current-head.mjs` (also used by
+the coordinator as a `ci-context` child), `scripts/delivery/assert-current-main.mjs`,
+and direct git in `.circleci/config.yml` validation jobs. They receive no
+privileged capability and must not be promoted without the same boundary.
+
+The retained coordinator's `command()` helper routes the GitLab config clone
+through `git-remote` (explicit askpass, token from the allowlist parent
+fallback) and everything else through `default`; the clone URL is fixed and a
+clone does not read the candidate working tree's repository config. Its
+`node`, `sops`, `bash` and git children still execute candidate repository or
+candidate config files, and the coordinator process around them keeps the full
+parent environment (including `GITLAB_API_TOKEN` and decrypted values after
+`deliver()` starts). That legacy path is documented as an activation blocker,
+not as isolated execution.
+
 ### Git config and `HOME` hardening
 
 `HOME` is never passed to a child: in CI it is candidate-writable, and git —
@@ -85,13 +126,20 @@ the environment, so every `git` invocation additionally gets prepended
 `-c credential.helper= -c core.fsmonitor= -c core.hooksPath=/dev/null
 -c core.pager=cat -c protocol.ext.allow=never`, which resets those vectors
 after all file configs are read while preserving the askpass credential
-flow. Callers cannot re-enable them: `-c` overrides of the neutralized keys
-and both `git --config-env` spellings (`--config-env <key>=<var>` and
-`--config-env=<key>=<var>`) are denied. `GIT_ASKPASS` is explicit-only: a
-parent-supplied value naming a candidate-planted script is dropped, never
+flow. Callers cannot re-enable them through arguments. `-c` is allowlisted to
+non-executing identity/commit keys only (`user.name`, `user.email`,
+`commit.gpgsign`, `init.defaultBranch`); every other key is denied, including
+`credential.*`, `core.*`, `filter.*`, `http.*`, `protocol.*`, `alias.*`,
+`include.*` and `includeIf.*`. This replaced the earlier key denylist, which
+missed `includeIf` (it matches `include.` but not `includeIf.`) and let a
+caller include a file that restored `credential.helper` after the neutralized
+override. Both `git --config-env` spellings are denied, as are attached `-c`
+config and execution-redirection options (`--exec-path`, `--upload-pack`,
+`--receive-pack`, `--git-dir`, `--work-tree`). `GIT_ASKPASS` is explicit-only:
+a parent-supplied value naming a candidate-planted script is dropped, never
 executed; only a caller-supplied absolute path is used.
 
-**Activation blocker:** These overrides do not neutralize all local Git configuration, including filters, `core.sshCommand` and `core.askPass`; raw Git grandchildren do not inherit the command-line overrides. Candidate-writable repositories must not be used with privileged credentials. The legacy coordinator migration path also runs candidate-controlled scripts and PostgreSQL dependencies with the migration credential; it is not isolated and must not be treated as the trusted execution path.
+**Activation blocker:** These overrides reset only the listed keys. Repository-local `filter.*`, `core.sshCommand`, `core.askPass`, `url.*` rewrites and other config remain effective, and raw Git grandchildren do not inherit the command-line overrides. Candidate-writable repositories must not be used with privileged credentials. The legacy coordinator migration path also runs candidate-controlled scripts, candidate config imports and PostgreSQL dependencies with the migration credential; it is not isolated and must not be treated as the trusted execution path.
 
 Legacy compatibility note: HTTPS remotes with a token embedded in the URL
 keep working (no helper involved). Fetch/clone flows that relied on a
@@ -104,13 +152,38 @@ coordinator clone does. Direct `git` in CI job scripts (outside
 [`privileged-entry.mjs`](../scripts/delivery/privileged-entry.mjs) is the
 fresh entry for later adapters. `runPrivileged({ input, files, program,
 args, capability, env, cwd })` verifies the snapshot before creating any
-subprocess, rejects loader env values, requires and confines `cwd` to the
-private output root (candidate roots, traversal escapes and symlinked
-components are denied — this is what stops relative node/bash script
-resolution from picking up candidate files), and exports
-`ENTRY_CONFIG`/`entryConfigDigest` (entryVersion 3: capabilities, enabled capabilities, PATH,
-forced git env and git `-c` overrides) as the entry-configuration identity.
-An omitted `cwd` is rejected. The entry rejects all credential-bearing capabilities (`git-remote`, `sql`, `sops`, and `hosting`) until isolation is implemented and verified. This restriction does not change the legacy manual coordinator.
+subprocess, rejects loader env values, and requires `cwd` to be an existing
+path inside the private output root (candidate roots, traversal escapes and
+symlinked components are denied). After the snapshot it also enforces an
+approved execution identity for `node` and `bash`: a script argument must
+resolve below `approvedExecutableRoot` or `approvedToolDependencyRoot` and be
+listed by root-relative path in the validated `privilegedImports` or
+`subprocesses` inventory. Candidate data-root scripts, relative escapes,
+unlisted approved-root files, `bash -c`/stdin and node module-loading options
+(`--require`, `--import`, `--loader`, `--experimental-policy`, `--env-file`)
+are denied; inline `node -e`/`-p` code from the trusted caller remains allowed.
+The entry rejects all credential-bearing capabilities (`git-remote`, `sql`,
+`sops`, and `hosting`) until isolation is implemented and verified. This
+restriction does not change the legacy manual coordinator.
+
+### Entry identity and platform scope
+
+`entryConfigDigest` hashes only `ENTRY_CONFIG` (entryVersion 4): enabled
+capabilities, the per-capability allowlists, trusted PATH, forced git
+environment, git `-c` overrides and `approvedExecutionRoots`. It is an
+entry-configuration identity, not a controller or tool-closure digest. It does
+not cover the absolute `executables` paths, module bytes, the Node/pnpm/SOPS/
+Vercel closure, policy roots/SHAs, or CircleCI account restrictions; those are
+recorded separately as the policy SHA, lockfile digest and installation
+manifest. The code that computes the digest is not itself sealed by it.
+
+The reviewed and tested platform is Linux: the absolute paths
+`/usr/bin/git`, `/usr/bin/bash`, `/usr/local/bin/sops`, `/dev/null`, POSIX
+paths and `#!/bin/sh` fixtures, and the manifest's Linux Node installer. The
+Windows branches in `trusted-process.mjs` are unverified and untested; the
+helper contract additionally requires canonical POSIX absolute roots, so
+Windows is not a supported target of this package. Do not claim Linux
+isolation proof for another OS.
 
 ## Pinned closure and policy installation
 
@@ -166,12 +239,15 @@ child assertions cannot pass vacuously): a malicious `HOME` gitconfig
 credential helper, local-repo credential helper and fsmonitor, inherited
 `GIT_ASKPASS`, credential env vars per capability, cwd escapes from the
 private root, unmanifested candidate bytes, PATH/loader injection, unknown
-programs/capabilities, `-c` and both `--config-env` spellings, shell
-metacharacters, legacy git caller flows (init/add/commit/clone), and manifest
-digest/version drift. Snapshot-denial tests pass a valid private `cwd` and
-assert the `HELPER_INPUT_DENIED` code, so they cannot pass on the cwd check
-alone. They cannot close the effective-permissions criterion; that remains a
-pending owner action.
+programs/capabilities, denied `-c` keys (including a live `includeIf`
+credential-helper reproduction and `url.*.insteadOf`), both `--config-env`
+spellings, shell metacharacters, candidate and unlisted approved-root script
+arguments, node loader options, legacy git caller flows (init/add/commit/clone),
+and manifest digest/version drift. Snapshot-denial tests pass a valid private
+`cwd` and assert the `HELPER_INPUT_DENIED` code, so they cannot pass on the cwd
+check alone; execution-identity tests refresh the policy digests so only that
+check can deny. They cannot close the effective-permissions criterion; that
+remains a pending owner action.
 
 ## Handoff to #6 and #8
 

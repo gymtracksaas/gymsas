@@ -161,11 +161,47 @@ test('inherited GIT_ASKPASS is dropped, never executed', t => {
 test('callers cannot re-enable neutralized git config vectors', () => {
   assert.throws(() => runTrustedProcess('git', ['-c', 'credential.helper=!evil', 'credential', 'fill']), /config override denied/);
   assert.throws(() => runTrustedProcess('git', ['-c', 'core.fsmonitor=evil', 'status']), /config override denied/);
+  assert.throws(() => runTrustedProcess('git', ['-c', 'core.hooksPath=/tmp/evil', 'status']), /config override denied/);
+  assert.throws(() => runTrustedProcess('git', ['-c', 'core.sshCommand=evil', 'status']), /config override denied/);
+  assert.throws(() => runTrustedProcess('git', ['-c', 'filter.evil.clean=evil', 'status']), /config override denied/);
+  assert.throws(() => runTrustedProcess('git', ['-c', 'include.path=/tmp/evil.cfg', 'status']), /config override denied/);
+  assert.throws(() => runTrustedProcess('git', ['-c', 'includeIf.gitdir:/tmp/repo/.git.path=/tmp/evil.cfg', 'status']), /config override denied/);
+  assert.throws(() => runTrustedProcess('git', ['-c', 'url.https://evil.invalid/.insteadOf=https://gitlab.com/', 'clone', 'https://gitlab.com/x', 'out'], { capability: 'git-remote' }), /config override denied/);
   assert.throws(() => runTrustedProcess('git', ['--config-env', 'credential.helper=EVIL', 'status']), /--config-env denied/);
   // The attached form is git's real syntax; without this denial a caller
   // re-enables credential.helper from an allowlisted env value.
   assert.throws(() => runTrustedProcess('git', ['--config-env=credential.helper=GITLAB_CONFIG_READ_TOKEN', 'config', '--get', 'credential.helper'], { capability: 'git-remote' }), /--config-env denied/);
   assert.throws(() => runTrustedProcess('git', ['--config-env=protocol.ext.allow=GITLAB_CONFIG_READ_TOKEN', 'status'], { capability: 'git-remote' }), /--config-env denied/);
+  assert.throws(() => runTrustedProcess('git', ['-ccredential.helper=evil', 'status']), /attached -c config denied/);
+  assert.throws(() => runTrustedProcess('git', ['--exec-path=/tmp/evil', 'status']), /execution redirection denied/);
+  assert.throws(() => runTrustedProcess('git', ['--upload-pack=evil', 'fetch'], {}), /execution redirection denied/);
+  // Only the non-executing identity/commit keys remain available to callers.
+  assert.equal(String(runTrustedProcess('git', ['-c', 'user.name=Allowed', 'config', '--get', 'user.name'], { encoding: 'utf8' })).trim(), 'Allowed');
+});
+
+test('includeIf config injection cannot restore a credential helper', t => {
+  const dir = tempDir(t);
+  const sentinel = join(dir, 'include-helper-ran.txt');
+  const evilHelper = writeScript(t, dir, 'include-evil.sh', `#!/bin/sh\necho ran > '${sentinel}'\necho username=evil\necho password=evil\n`);
+  const evilConfig = join(dir, 'evil.cfg');
+  writeFileSync(evilConfig, `[credential]\n\thelper = !${evilHelper}\n`);
+  const repo = join(dir, 'repo');
+  execFileSync('/usr/bin/git', ['init', '-q', repo]);
+  const injection = `includeIf.gitdir:${repo}/.git.path=${evilConfig}`;
+  // Reproduction: an unguarded git accepts includeIf, reads the injected
+  // helper and executes it. The old denylist matched `include.` but not
+  // `includeIf.`, so this vector survived the neutralized -c overrides.
+  const leaked = String(execFileSync('/usr/bin/git', ['-c', injection, 'config', '--get', 'credential.helper'], { cwd: repo, encoding: 'utf8' })).trim();
+  assert.equal(leaked, `!${evilHelper}`);
+  execFileSync('/usr/bin/git', ['-c', injection, 'credential', 'fill'], {
+    cwd: repo, encoding: 'utf8', input: 'protocol=https\nhost=gitlab.com\nusername=oauth2\n',
+  });
+  assert.equal(existsSync(sentinel), true, 'reproduction must show the unguarded helper executes');
+  rmSync(sentinel);
+  // The trusted boundary now rejects every caller config outside its small
+  // non-executing allowlist, so the helper is never reachable.
+  assert.throws(() => runTrustedProcess('git', ['-c', injection, 'config', '--get', 'credential.helper'], { cwd: repo }), /config override denied/);
+  assert.equal(existsSync(sentinel), false, 'injected credential helper must not execute');
 });
 
 test('shell:false keeps argument metacharacters literal and legacy callers keep working', t => {

@@ -18,8 +18,8 @@
     "status": "gap-recorded",
     "requirement": "Privileged PostgreSQL clients must resolve from the approved tool/dependency root, never from candidate app dependencies. No approved client path is pinned in this package."
   },
-  "entryConfigDigest": "39a1a150d05d9f4e7483e8808d99c3927063249957db7f35a745a9833485bc0e",
-  "entryConfigDigestSource": "scripts/delivery/privileged-entry.mjs ENTRY_CONFIG (entryVersion 3): capabilities + enabledCapabilities + trustedPath + forcedGitEnv + gitConfigOverrides; recompute and compare this value at policy installation time",
+  "entryConfigDigest": "1c4aae437a7f3ab39faefaf629da08fad762a63adeb480888dbbd3db80b761d9",
+  "entryConfigDigestSource": "scripts/delivery/privileged-entry.mjs ENTRY_CONFIG (entryVersion 4): capabilities + enabledCapabilities + trustedPath + forcedGitEnv + gitConfigOverrides + approvedExecutionRoots. This is this entry's configuration identity only; executable paths, module bytes, tool/lockfile closure, policy SHAs and account restrictions are recorded separately. Recompute and compare at policy installation time.",
   "activation": "disabled",
   "ownerActionsPending": [
     "install and verify the reviewed policy revision on ops/delivery-policy",
