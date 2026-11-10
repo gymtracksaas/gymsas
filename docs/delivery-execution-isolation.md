@@ -86,7 +86,8 @@ the environment, so every `git` invocation additionally gets prepended
 -c core.pager=cat -c protocol.ext.allow=never`, which resets those vectors
 after all file configs are read while preserving the askpass credential
 flow. Callers cannot re-enable them: `-c` overrides of the neutralized keys
-and `git --config-env` are denied. `GIT_ASKPASS` is explicit-only: a
+and both `git --config-env` spellings (`--config-env <key>=<var>` and
+`--config-env=<key>=<var>`) are denied. `GIT_ASKPASS` is explicit-only: a
 parent-supplied value naming a candidate-planted script is dropped, never
 executed; only a caller-supplied absolute path is used.
 
@@ -114,10 +115,14 @@ An omitted `cwd` is rejected. The entry rejects all credential-bearing capabilit
 ## Pinned closure and policy installation
 
 [`policy-installation.manifest.json`](../scripts/delivery/policy-installation.manifest.json)
-records node 24.18.0, pnpm 11.15.0 with the lockfile digest (verified against
-`pnpm-lock.yaml` when this package was prepared), sops v3.13.3
+records node 24.18.0, pnpm 11.15.0 with the lockfile digest, sops v3.13.3
 per-architecture checksums, vercel 54.14.5, and the recorded
-`entryConfigDigest`; recompute and compare the digest at installation time.
+`entryConfigDigest`. [`policy-installation.test.mjs`](../scripts/delivery/policy-installation.test.mjs)
+re-derives those values from the repository (lockfile sha256, `package.json`
+pins, the node installer, `install-tools.sh` and the entry digest), so the
+manifest cannot drift silently and its recorded gaps and disabled activation
+cannot be dropped without a test failure. Recomputing and comparing the same
+values inside the policy-installation context is still an owner action.
 `install-tools.sh` forces a trusted PATH, runs with `--ignore-scripts` so
 candidate hooks cannot execute during install, and must run only in the
 reviewed policy-installation context (as root for `/usr/local/bin`), never
@@ -128,19 +133,20 @@ closed before activation; privileged PostgreSQL clients must resolve from
 the approved tool/dependency root, never candidate app dependencies.
 
 The reviewed `ops/delivery-policy` installation is separate from ordinary
-application merges and is not created in this package. Application install,
-build and test jobs share no writable files, dependency directories,
-credentials or surviving processes with privileged jobs. Policy/state branches
-must be excluded from ordinary app workflows.
+application merges and is not created in this package. Before activation,
+application install, build and test jobs must share no writable files,
+dependency directories, credentials or surviving processes with privileged
+jobs. Policy/state branches must be excluded from ordinary app workflows.
 
 ## Account restrictions and owner-run fallback
 
-This package proves code-level isolation only (focused tests below). It does
-not verify CircleCI account settings. Before any activation the owner must, as
-recorded pending actions: install the reviewed policy revision, restrict
-CircleCI contexts so candidate branches, reruns and config overrides cannot
-obtain protected contexts, and record the approved controller SHA, lockfile
-digest and entry-config identity against a disposable rehearsal.
+The focused tests below cover parts of the code boundary; they do not prove
+end-to-end isolation or verify CircleCI account settings. Before activation,
+the owner must complete the recorded pending actions: install the reviewed
+policy revision, restrict CircleCI contexts so candidate branches, reruns and
+config overrides cannot obtain protected contexts, and record the approved
+controller SHA, lockfile digest and entry-config identity against a
+disposable rehearsal.
 
 If account-level restrictions are unsupported, unattended execution stays
 disabled. An owner-run alternative must prove equivalent isolation and use the
@@ -151,7 +157,7 @@ attached to any rehearsal in this package.
 ## Tests
 
 ```bash
-node --test scripts/delivery/privileged-entry.test.mjs scripts/ci/trusted-process.test.mjs
+node --test scripts/delivery/privileged-entry.test.mjs scripts/delivery/policy-installation.test.mjs scripts/ci/trusted-process.test.mjs
 pnpm test:delivery
 ```
 
@@ -160,10 +166,12 @@ child assertions cannot pass vacuously): a malicious `HOME` gitconfig
 credential helper, local-repo credential helper and fsmonitor, inherited
 `GIT_ASKPASS`, credential env vars per capability, cwd escapes from the
 private root, unmanifested candidate bytes, PATH/loader injection, unknown
-programs/capabilities, `-c`/`--config-env` re-enablement attempts, shell
-metacharacters, and legacy git caller flows (init/add/commit/clone). They
-cannot close the effective-permissions criterion; that remains a pending
-owner action.
+programs/capabilities, `-c` and both `--config-env` spellings, shell
+metacharacters, legacy git caller flows (init/add/commit/clone), and manifest
+digest/version drift. Snapshot-denial tests pass a valid private `cwd` and
+assert the `HELPER_INPUT_DENIED` code, so they cannot pass on the cwd check
+alone. They cannot close the effective-permissions criterion; that remains a
+pending owner action.
 
 ## Handoff to #6 and #8
 

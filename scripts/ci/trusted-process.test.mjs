@@ -162,6 +162,10 @@ test('callers cannot re-enable neutralized git config vectors', () => {
   assert.throws(() => runTrustedProcess('git', ['-c', 'credential.helper=!evil', 'credential', 'fill']), /config override denied/);
   assert.throws(() => runTrustedProcess('git', ['-c', 'core.fsmonitor=evil', 'status']), /config override denied/);
   assert.throws(() => runTrustedProcess('git', ['--config-env', 'credential.helper=EVIL', 'status']), /--config-env denied/);
+  // The attached form is git's real syntax; without this denial a caller
+  // re-enables credential.helper from an allowlisted env value.
+  assert.throws(() => runTrustedProcess('git', ['--config-env=credential.helper=GITLAB_CONFIG_READ_TOKEN', 'config', '--get', 'credential.helper'], { capability: 'git-remote' }), /--config-env denied/);
+  assert.throws(() => runTrustedProcess('git', ['--config-env=protocol.ext.allow=GITLAB_CONFIG_READ_TOKEN', 'status'], { capability: 'git-remote' }), /--config-env denied/);
 });
 
 test('shell:false keeps argument metacharacters literal and legacy callers keep working', t => {

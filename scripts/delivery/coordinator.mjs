@@ -26,13 +26,15 @@ export function assertAgreements(notes,reviewers,digest) {
   }
   if (reviewers.some(id=>latest.get(id) !== `release-approve ${digest}`)) throw new Error('The three developers must record agreement on this exact candidate in the release MR.');
 }
-const trustedCapability = (program, args) => {
+// Classify only the actual git subcommand: a data argument that happens to
+// equal "clone" (for example `git -C clone status`) must not receive the
+// credential capability. Remote git verbs other than clone keep the
+// credential-free default and fail closed rather than elevate.
+export const trustedCapability = (program, args) => {
   if (program === 'sops') return 'sops';
   if (program === 'bash') return 'sql';
   if (program === 'node') return 'ci-context';
-  // Git that contacts a remote gets its own narrow credential environment.
-  // Local git reads use the credential-free default.
-  return args.includes('clone') ? 'git-remote' : 'default';
+  return args[0] === 'clone' ? 'git-remote' : 'default';
 };
 function command(program,args,options={}) {
   assertDeliveryArguments(program, args);

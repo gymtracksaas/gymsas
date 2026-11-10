@@ -156,7 +156,10 @@ export const gitConfigOverrides = Object.freeze([
 const dangerousGitConfig = /^(credential(\..*)?\.helper|core\.(fsmonitor|hookspath|pager|sshcommand)|protocol\.|include\.|alias\.)/i;
 function assertGitArgsSafe(args) {
   for (let i = 0; i < args.length; i++) {
-    if (args[i] === '--config-env') deny('git --config-env denied.');
+    // Both spellings: `--config-env <k>=<var>` and `--config-env=<k>=<var>`.
+    // The attached form is what git actually accepts, so checking only the
+    // bare option leaves the neutralized keys re-enablable.
+    if (args[i] === '--config-env' || args[i].startsWith('--config-env=')) deny('git --config-env denied.');
     if (args[i] === '-c' && dangerousGitConfig.test(args[i + 1] ?? '')) {
       deny(`git config override denied: ${(args[i + 1] ?? '').split('=')[0]}`);
     }

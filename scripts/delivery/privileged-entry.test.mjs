@@ -55,11 +55,13 @@ test('unmanifested candidate bytes change the root digest and deny before any su
   // node module-resolution isolation — see the cwd test below.)
   writeFileSync(join(s.roots.candidateDataRoot, 'node_modules-evil.mjs'), evil);
   s.files.candidateDataRoot.push({ path: 'node_modules-evil.mjs', sha256: hash(evil) });
+  // A valid private cwd is supplied so the denial cannot come from the cwd
+  // check: only snapshot/digest enforcement can reject this call.
   assert.throws(() => runPrivileged({
     input: s.input, files: s.files, program: 'node',
     args: ['--input-type=module', '-e', `import { writeFileSync } from 'node:fs'; writeFileSync('${sentinel}', 'executed')`],
-    encoding: 'utf8',
-  }));
+    encoding: 'utf8', cwd: s.roots.privateOutputRoot,
+  }), /HELPER_INPUT_DENIED/);
   assert.equal(existsSync(sentinel), false, 'subprocess must not run when snapshot fails');
 });
 
@@ -71,7 +73,7 @@ test('credential canary is not inherited and credential capabilities are disable
   // out-of-roots path as a privileged import.
   const evilInput = structuredClone(s.input);
   evilInput.privilegedInventory.privilegedImports.push({ root: 'candidateDataRoot', path: '../canary-secret.txt', sha256: hash('credential-free adversarial canary') });
-  assert.throws(() => runPrivileged({ input: evilInput, files: s.files, program: 'node', args: ['--version'], encoding: 'utf8' }));
+  assert.throws(() => runPrivileged({ input: evilInput, files: s.files, program: 'node', args: ['--version'], encoding: 'utf8', cwd: s.roots.privateOutputRoot }), /HELPER_INPUT_DENIED/);
   // The canary lives in the real parent env: the default child must see it
   // as absent; credential-bearing capabilities must be rejected.
   const saved = process.env.MIGRATION_DATABASE_URL;
