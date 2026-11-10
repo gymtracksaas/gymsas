@@ -105,7 +105,7 @@ The #12 cutover is a separate owner-run operation. It requires completed depende
 6. Run the exact reviewed pilot through merge, protected CI, preparation, target checks, authorized SQL, deployment and smoke.
 7. Owner accepts the identified DEV behavior and records proof before routine activation.
 
-The pilot receipt must connect issue/MR, app/config/policy and tool identities, state revision, CI, SQL checksums, deployments and observed acceptance. Run the plan's emergency-contact example: save/reload, preserve older members and deny another gym access. Record partial-failure recovery before claiming cutover acceptance.
+The pilot receipt must connect issue/MR, app/config/policy and tool identities, state revision, CI, SQL checksums, deployments and observed acceptance. Use an existing approved journey or separately reviewed fixture to verify save/reload, older-data compatibility and cross-tenant denial. The plan's emergency-contact example is illustrative and does not add product scope. Record partial-failure recovery before claiming cutover acceptance.
 
 A failed pilot retains its hold. Restoring an old route requires exclusive owner reconciliation and proof that new workers/provider requests cannot still mutate. Never run two publishers. PROD remains outside this cutover.
 
