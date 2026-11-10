@@ -8,6 +8,14 @@ Work alone unless the human request or user-supplied task prompt explicitly asks
 
 When requested, stay within the requested count, roles and task. A worker may not spawn more workers unless recursive delegation is explicitly included. The coordination and handoff rules below apply only to authorized delegation; they are not a standing instruction to spawn agents.
 
+Before starting any requested subagent, ask the user which model to use and wait for their answer unless they already specified the model for that delegation. Confirm a model for each role when multiple roles use different models. Do not choose a default, silently inherit the parent model or substitute another model/provider when the requested one is unavailable. Report unavailable models and ask for a replacement; continue independent solo work while waiting. This model-selection requirement is an explicit exception to routine autonomous implementation decisions.
+
+## Recover routine local failures
+
+Diagnose missing prerequisites, shell/path issues and focused-check failures before handing them back to the owner. Within task authority, use the pinned toolchain, load approved env files as data, and start tracked local services needed for acceptance. Install dependencies only when needed and after establishing checkout ownership and acquiring the required heavy slot. Preserve unrelated edits and processes.
+
+After a failure, inspect its actual result and relevant inputs, fix the cause and rerun the smallest affected check. Do not repeat an unchanged failing command, weaken a gate or bypass the host's resource controls. If recovery needs missing authority or an owner-only operation, report that specific blocker and continue independent work. Existing authorization remains valid across retries, but recheck the target and state before retrying a shared write with an uncertain outcome.
+
 ## Delegate an outcome, not duplicate ownership
 
 - When delegation is explicitly requested, the parent assigns each subagent a bounded outcome, acceptance criteria, owned files, relevant guidance, dependencies and the allowed verification scope. Split only independent work within that request.

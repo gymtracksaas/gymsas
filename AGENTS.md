@@ -9,7 +9,7 @@ Gymtrack helps Moroccan gym operators manage organizations, sites, members, plan
 3. Trace the existing caller, contract, implementation and tests. Reuse the nearest established helper; when an example conflicts with a security boundary or explicit rule, report the conflict instead of copying it.
 4. Follow the [task workflow](docs/agents/task-workflow.md) through verification and handoff; use [REVIEW.md](REVIEW.md) for independent exact-revision review, [Git/CI shipping](docs/agents/git-ci-shipping.md) as the canonical merge gate and the [agent delivery runbook](docs/agent-delivery-runbook.md) to coordinate SQL, merge and owner delivery. For local execution, shell differences or long-running checks, follow [agent execution](docs/agents/agent-execution.md). Complete authorized work without repeated confirmation; stop for a missing product decision or authority that affects correctness. Merge readiness alone does not authorize a merge or release.
 
-Work alone unless the human request or task prompt explicitly asks for delegation. A review requirement does not authorize spawning agents. When requested, follow the [delegation boundaries](docs/agents/agent-execution.md#subagents-are-opt-in).
+Work alone by default. Use subagents only when the human request or task prompt explicitly asks for delegation. Before starting any subagent, ask which model to use and wait for the answer unless the user has already specified the model for that delegation. Do not silently inherit or choose a model, or substitute another model if the requested one is unavailable. A review requirement does not authorize spawning agents. When requested, follow the [delegation boundaries](docs/agents/agent-execution.md#subagents-are-opt-in).
 
 ## Commands
 
@@ -44,6 +44,12 @@ Use [focused local checks](docs/agents/testing-debugging.md#focused-checks) duri
 | Architecture, patterns or performance | [Design and optimization rules](docs/agents/architecture-and-design.md) |
 | Dependency/API behavior | [Stack ownership](docs/agents/dependencies-stack.md), [official references](docs/agents/official-documentation.md) |
 | Environment values | [Active GitHub config repo](https://github.com/trackgym101/-gymsas-config), target `main`; its [workflow](https://github.com/trackgym101/-gymsas-config/blob/main/docs/WORKFLOW.md) owns config delivery |
+
+## Standing authorization for project work
+
+- Agents may read and use local environment files, including `.env.dev`, for authorized project work without asking again. Load them as data with Node environment-file support. Keep environment files out of Git and credentials out of logs, reports and command output; never source files or dump environment values.
+- Agents may apply migrations required by the authorized task to the designated development database without asking again, after verifying the target and completing the [migration procedure](docs/database-migrations.md#author-and-apply). This includes entering `APPLY DEV` in the existing interactive wrapper. Preserve migration-slot coordination, SQL review, required pre-apply checks and receipts. This authorization does not cover production, shared DEV resets, provider configuration, merges or deployments.
+- Continue reversible implementation, focused checks and local DEV acceptance within the authorized task without repeated confirmation. Ask only when a missing product decision, uncertain target, conflicting migration ownership or missing authority prevents safe progress. Report the concrete blocker and continue independent work where possible.
 
 ## Boundaries that must survive every change
 
