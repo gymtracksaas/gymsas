@@ -174,6 +174,10 @@ test('callers cannot re-enable neutralized git config vectors', () => {
   assert.throws(() => runTrustedProcess('git', ['--config-env=protocol.ext.allow=GITLAB_CONFIG_READ_TOKEN', 'status'], { capability: 'git-remote' }), /--config-env denied/);
   assert.throws(() => runTrustedProcess('git', ['-ccredential.helper=evil', 'status']), /attached -c config denied/);
   assert.throws(() => runTrustedProcess('git', ['--exec-path=/tmp/evil', 'status']), /execution redirection denied/);
+  // Unknown global options must not hide the actual subcommand or a -c override.
+  assert.throws(() => runTrustedProcess('git', ['--shallow-file', '/tmp/x', 'commit', '-S']), /global option denied/);
+  assert.throws(() => runTrustedProcess('git', ['--shallow-file', '/tmp/x', '-c', 'alias.pwn=!evil', 'pwn']), /global option denied/);
+  assert.throws(() => runTrustedProcess('git', ['--unknown-global', 'value', 'status']), /global option denied/);
   assert.throws(() => runTrustedProcess('git', ['--upload-pack=evil', 'fetch'], {}), /execution redirection denied/);
   // Subcommand options parsed by parse-options accept abbreviations; `--upload-p`
   // and `--receive-p` really start the named program, so prefixes are denied.

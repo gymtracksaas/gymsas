@@ -210,9 +210,19 @@ const gitGlobalValueOptions = new Set([
 function gitSubcommand(args) {
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
-    if (gitGlobalValueOptions.has(arg)) { i++; continue; }
+    if (gitGlobalValueOptions.has(arg)) {
+      if (i + 1 >= args.length) deny('git global option requires a value.');
+      i++;
+      continue;
+    }
     if (arg === '--') return null;
-    if (arg.startsWith('-')) continue;
+    if (arg.startsWith('-')) {
+      // Unknown globals may consume the next argument. Treating their value as
+      // the subcommand would bypass all checks on the actual command.
+      if (['--version', '--help', '-h'].includes(arg) || isDeniedGitOption(arg) ||
+          arg === '--config-env' || arg.startsWith('--config-env=') || /^-c.+/.test(arg)) continue;
+      deny(`git global option denied: ${arg.split('=')[0]}`);
+    }
     return { name: arg, index: i };
   }
   return null;
