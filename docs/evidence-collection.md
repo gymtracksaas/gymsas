@@ -139,6 +139,13 @@ Corrupt prior records are quarantined without an update. Only an explicit truste
 first-use record can establish an empty complete history; current API pages
 cannot prove that no approval was deleted before collection began.
 
+The MR06 durable store implementing this handoff is
+[delivery-state.md](delivery-state.md)
+(`scripts/delivery/state-store.mjs`, `applyHistoryUpdate`): it persists the
+complete update — on acceptance and denial alike — keyed by
+service/project/MR/kind/subject, requires audited first-use initialization,
+and confirms the commit by remote read-back before any caller may act on it.
+
 ## Credentials and endpoint access before activation
 
 MR04 does not provision or load credentials. MR05 must isolate them from
