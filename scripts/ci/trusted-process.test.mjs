@@ -178,6 +178,9 @@ test('callers cannot re-enable neutralized git config vectors', () => {
   assert.throws(() => runTrustedProcess('git', ['--shallow-file', '/tmp/x', 'commit', '-S']), /global option denied/);
   assert.throws(() => runTrustedProcess('git', ['--shallow-file', '/tmp/x', '-c', 'alias.pwn=!evil', 'pwn']), /global option denied/);
   assert.throws(() => runTrustedProcess('git', ['--unknown-global', 'value', 'status']), /global option denied/);
+  assert.throws(() => runTrustedProcess('git', ['--no-pager', 'status']), /global option denied/);
+  assert.throws(() => runTrustedProcess('git', ['--namespace']), /global option requires a value/);
+  assert.throws(() => runTrustedProcess('git', ['--namespace', 'test', 'commit', '-S']), /signing/);
   assert.throws(() => runTrustedProcess('git', ['--upload-pack=evil', 'fetch'], {}), /execution redirection denied/);
   // Subcommand options parsed by parse-options accept abbreviations; `--upload-p`
   // and `--receive-p` really start the named program, so prefixes are denied.

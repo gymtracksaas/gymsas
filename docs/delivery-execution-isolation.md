@@ -171,7 +171,9 @@ missed `includeIf` (it matches `include.` but not `includeIf.`) and let a
 caller include a file that restored `credential.helper` after the neutralized
 override. Both `git --config-env` spellings are denied, as are attached `-c`
 config and the global execution-redirection options (`--exec-path`,
-`--git-dir`, `--work-tree`). `GIT_ASKPASS` is explicit-only:
+`--git-dir`, `--work-tree`). Unknown global options are denied; supported
+global options are restricted to the explicit allowlist in
+`scripts/ci/trusted-process.mjs`. `GIT_ASKPASS` is explicit-only:
 a parent-supplied value naming a candidate-planted script is dropped, never
 executed; only a caller-supplied absolute path is used.
 
@@ -186,7 +188,8 @@ program. Values of unrelated options stay data: `--` ends option parsing, so
 `git status -- <path>` and pathspecs named like options keep working, and
 `commit -m --exec` remains a message. Option tables are per-subcommand because
 the same spelling can be a value, a flag or a program selector depending on the
-command.
+command. These checks do not cover every subcommand that can start a program;
+new privileged callers must restrict their commands and arguments separately.
 
 **Activation blocker:** These overrides reset only the listed keys. Repository-local `filter.*`, `core.sshCommand`, `core.askPass`, `url.*` rewrites and other config remain effective, and raw Git grandchildren do not inherit the command-line overrides. Candidate-writable repositories must not be used with privileged credentials. The legacy coordinator migration path also runs candidate-controlled scripts, candidate config imports and PostgreSQL dependencies with the migration credential; it is not isolated and must not be treated as the trusted execution path.
 
