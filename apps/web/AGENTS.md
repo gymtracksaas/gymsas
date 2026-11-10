@@ -22,6 +22,7 @@ Read [root guidance](../../AGENTS.md), relevant [domain context](../../CONTEXT.m
 
 ## Render and mutate deliberately
 
+- For UI work, read the [UI/UX guide](../../docs/UI-UX.md). Use the installed shadcn/ui components and CLI configuration in this app; keep feature behavior and API contracts intact when migrating existing screens.
 - Use Server Components for noninteractive work and place `use client` at the smallest interactive boundary. Send minimal serializable view data to clients. Browser APIs belong in client code; server credentials/modules do not.
 - Keep protected fetches private and uncached across identities. The canonical transport uses `cache: "no-store"`; do not replace it with a shared cache or enable Cache Components during an unrelated feature. Request-local identity memoization is different from a cross-request cache.
 - Reuse feature contracts, action patterns, formatting helpers and UI components. See `src/app/dashboard/members/actions.ts` for mutation result handling. Keep `redirect()` outside generic catches; model expected validation/access/service failures as safe outcomes and preserve loading/empty/error/denied states.
