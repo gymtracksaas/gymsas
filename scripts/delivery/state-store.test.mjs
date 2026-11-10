@@ -215,7 +215,8 @@ test('lost accepted-push response is confirmed by read-back; resolve-uncertain n
   const claim = await lossyStore.applyTransition({ event, receipt: full, committer: COMMITTER });
   const { commitSha } = await store.readState();
   assert.equal(claim.stateCommit, commitSha, 'confirmed by fetched exact commit, not by push response');
-  assert.equal(await git(work, ['rev-list', '--count', 'HEAD', '..origin/ops/delivery-state']).catch(() => '0'), '0');
+  const remoteTip = (await git(work, ['ls-remote', 'origin', 'refs/heads/ops/delivery-state'])).split(/\s+/)[0];
+  assert.equal(remoteTip, commitSha, 'the exact claim commit is the remote tip');
   const resolved = await store.resolveUncertain({ proposedCommitSha: commitSha });
   assert.equal(resolved.confirmed, true);
   const unresolved = await store.resolveUncertain({ proposedCommitSha: '0'.repeat(40) });
@@ -423,7 +424,10 @@ test('hotfix success retains its reconciliation obligation; only nominated work 
   );
   // Transfer the hold to an app-only hotfix with verification receipts.
   const hotfix = makeAttempt('app-only-hotfix', prod);
-  const transferFull = makeReceipt({ serviceId: `fixture-receipt-${++sequence}`, attemptId: release.id, event: 'transfer-hotfix', payload: { fixture: 'synthetic' } });
+  // transfer-hotfix appends its lifecycle receipt to the incoming hotfix
+  // attempt (reserve), not to the reconciled release attempt, so the full
+  // receipt must bind the hotfix attempt.
+  const transferFull = makeReceipt({ serviceId: `fixture-receipt-${++sequence}`, attemptId: hotfix.id, event: 'transfer-hotfix', payload: { fixture: 'synthetic' } });
   claim = await store.applyTransition({
     event: { type: 'transfer-hotfix', actorId: OWNER, attemptId: release.id, attempt: hotfix, workersStopped: true, observedTuple: prod, receipt: { digest: transferFull.digest, serviceId: transferFull.serviceId } },
     receipt: transferFull,

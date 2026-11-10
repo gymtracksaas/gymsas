@@ -10,11 +10,19 @@
 //   bootstrap         Create the absent state branch (root commit) under an
 //                     explicit owner-authorized, writers-disabled procedure.
 //   apply-transition  Apply one lifecycle event (event + full receipt JSON
-//                     files); confirmed only by remote read-back.
+//                     files); confirmed only by remote read-back. Reconcile
+//                     and transfer-hotfix also require --verification-file
+//                     with workersStoppedEvidence and providerInspection
+//                     full receipt records.
 //   apply-history     Persist one complete GitLab observationUpdate (also
 //                     on collector denial). First use needs --initialize
 //                     with owner + initialization receipt + reason.
 //   resolve-uncertain Read-back only: is --proposed-commit the remote tip?
+//
+// Flags accept `--name value` or `--name=value`. Boolean flags
+// (--writers-disabled, --initialize) also accept an explicit true/false,
+// with or without `=`, so `--writers-disabled true` and `--initialize=true`
+// behave like the bare flag.
 //
 // Every command prints one JSON object and exits 0 on success, 1 on a
 // fail-closed denial/outage. Error messages never echo file contents,
@@ -23,19 +31,38 @@
 import { readFileSync } from 'node:fs';
 import { createGitCliTransport, createStateStore, STATE_BRANCH } from './state-store.mjs';
 
+// Boolean flags are normalized so a first-use invocation can use the
+// explicit `--flag true` / `--flag=true` forms as well as the bare flag.
+// Without this, `--initialize true` silently disables initialization and
+// `--writers-disabled true` denies bootstrap with a misleading message.
+const BOOLEAN_FLAGS = new Set(['writers-disabled', 'initialize']);
+
 function parseArgs(argv) {
   const [command, ...rest] = argv;
   const args = {};
   for (let i = 0; i < rest.length; i += 1) {
-    const key = rest[i];
-    if (!key.startsWith('--')) throw new Error('STATE_DENIED: CLI arguments must be --name value pairs.');
-    const name = key.slice(2);
-    if (rest[i + 1] === undefined || rest[i + 1].startsWith('--')) {
-      args[name] = true;
+    const token = rest[i];
+    if (!token.startsWith('--')) throw new Error('STATE_DENIED: CLI arguments must be --name value pairs.');
+    const eq = token.indexOf('=');
+    const name = eq === -1 ? token.slice(2) : token.slice(2, eq);
+    if (name.length === 0) throw new Error('STATE_DENIED: CLI arguments must be --name value pairs.');
+    let value;
+    if (eq !== -1) {
+      value = token.slice(eq + 1);
+    } else if (rest[i + 1] === undefined || rest[i + 1].startsWith('--')) {
+      value = true;
     } else {
-      args[name] = rest[i + 1];
+      value = rest[i + 1];
       i += 1;
     }
+    if (BOOLEAN_FLAGS.has(name)) {
+      if (value === 'true') value = true;
+      else if (value === 'false') value = false;
+      else if (value !== true) {
+        throw new Error(`STATE_DENIED: --${name} must be a boolean flag (true or false).`);
+      }
+    }
+    args[name] = value;
   }
   return { command, args };
 }
@@ -104,10 +131,15 @@ try {
     });
     output = summarize(claim);
   } else if (command === 'apply-transition') {
+    const event = readJsonFile(args['event-file'], 'Lifecycle event');
+    if (['reconcile', 'transfer-hotfix'].includes(event.type) && args['verification-file'] === undefined) {
+      throw new Error('STATE_DENIED: --verification-file <workersStoppedEvidence + providerInspection receipts> is required for reconcile and transfer-hotfix events.');
+    }
     const claim = await store.applyTransition({
-      event: readJsonFile(args['event-file'], 'Lifecycle event'),
+      event,
       receipt: readJsonFile(args['receipt-file'], 'Full receipt'),
       extraReceipts: args['extra-receipts-file'] ? readJsonFile(args['extra-receipts-file'], 'Extra receipts') : [],
+      reconciliationVerification: args['verification-file'] ? readJsonFile(args['verification-file'], 'Reconciliation verification') : null,
       committer: committerFrom(args),
       message: args.message,
     });

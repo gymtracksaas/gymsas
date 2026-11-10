@@ -19,16 +19,23 @@
 //   transition is never a reservation.
 //
 // What it does NOT do (explicit integration gaps, see docs/delivery-state.md):
-// - No live GitLab push authentication: the transport takes no token and
-//   cannot push to a credentialed remote by itself. MR05 must supply an
-//   isolated, owner-authorized execution environment; the git CLI transport
-//   here only works against remotes reachable without candidate-supplied
-//   credentials (e.g. disposable local remotes in tests).
+// - No live GitLab push authentication and no MR05 integration yet: the
+//   transport takes no token and cannot push to a credentialed remote by
+//   itself. MR05 as merged provides no `state` capability or credentialed
+//   state-push adapter, and this transport is not MR05-isolated (it inherits
+//   PATH/HOME and ambient git configuration, and it is absent from the
+//   policy-installation closure). The isolated, owner-authorized execution
+//   environment and the policy-closure inclusion remain unintegrated; the git
+//   CLI transport here only works against remotes reachable without
+//   candidate-supplied credentials (e.g. disposable local remotes in tests).
+//   Remote, branch and binary arguments are restricted so they cannot be
+//   parsed as git options, refspec globs, or the git ext:: transport helper.
 // - No worker-termination or provider-outstanding-request authentication.
 //   `workersStopped: true` in a lifecycle event is an assertion by the
 //   caller; before reconcile/transfer-hotfix this store additionally
 //   requires caller-supplied worker-verification and provider-inspection
-//   receipt records and persists them, but it cannot prove their truth.
+//   receipt records, binds each to the reconciled attempt, and persists
+//   them, but it cannot prove their truth.
 // - No external mutation (merge, SQL, deploy, config) is performed or
 //   authorized by a confirmed claim. Handoff objects carry
 //   `authority: 'state-only'`; #7/#9 must re-fetch and re-verify.
@@ -110,6 +117,44 @@ function assertHex(value, pattern, label) {
     denied(`${label} must be a lowercase hex string matching ${pattern}.`);
   }
   return value;
+}
+
+// Git transport argument/ref safeguards. The transport spawns git directly
+// (no shell), but a caller-supplied remote, branch or binary must still never
+// be parsed as a git option, refspec glob, or the git ext:: transport helper.
+// These are defense-in-depth restrictions for a trusted checkout; they do not
+// provide MR05 isolation (see module header).
+function assertSafeRemote(remote) {
+  assertNonEmptyString(remote, 'Transport remote');
+  if (remote.startsWith('-')) denied('Transport remote must not start with "-".');
+  if (/^ext::/i.test(remote)) denied('Transport remote must not use the git ext:: helper.');
+  if (/[\s\0]/.test(remote)) denied('Transport remote must not contain whitespace or control characters.');
+  return remote;
+}
+
+function assertSafeRefName(ref, label) {
+  assertNonEmptyString(ref, label);
+  if (ref.startsWith('-') || ref.startsWith('.') || ref.startsWith('/')) {
+    denied(`${label} must be a simple branch name, not an option, absolute path or dot-ref.`);
+  }
+  if (ref.endsWith('/') || ref.endsWith('.') || ref.endsWith('.lock')) {
+    denied(`${label} has a malformed trailing separator or suffix.`);
+  }
+  if (ref.includes('..') || ref.includes('@{') || ref.includes('//') || ref.includes('\\')) {
+    denied(`${label} must not contain ref-ambiguous sequences.`);
+  }
+  if (ref.startsWith('refs/')) denied(`${label} must be a short branch name; the transport adds refs/heads/.`);
+  if (!/^[A-Za-z0-9._/-]+$/.test(ref)) {
+    denied(`${label} contains characters that are not allowed in a branch name.`);
+  }
+  return ref;
+}
+
+function assertSafeGitBinary(gitBinary) {
+  assertNonEmptyString(gitBinary, 'Transport gitBinary');
+  if (gitBinary.startsWith('-')) denied('Transport gitBinary must not start with "-".');
+  if (/[\s\0]/.test(gitBinary)) denied('Transport gitBinary must be a plain executable name or path without arguments.');
+  return gitBinary;
 }
 
 function assertNoSecretKeys(value, label, seen = new Set()) {
@@ -318,10 +363,21 @@ export function validateStateBundle({ lifecycle, history, receipts }) {
   }
   validateHistoryFile(history);
   validateReceiptsFile(receipts);
-  const full = new Set(receipts.records.map((r) => `${r.serviceId}:${r.digest}`));
+  const full = new Map(receipts.records.map((r) => [`${r.serviceId}:${r.digest}`, r]));
   for (const receipt of lifecycle.receipts) {
-    if (!full.has(`${receipt.ref.serviceId}:${receipt.ref.digest}`)) {
-      denied(`Lifecycle receipt ${receipt.ref.serviceId}:${receipt.ref.digest} has no stored full receipt.`);
+    const key = `${receipt.ref.serviceId}:${receipt.ref.digest}`;
+    const fullReceipt = full.get(key);
+    if (!fullReceipt) {
+      denied(`Lifecycle receipt ${key} has no stored full receipt.`);
+    }
+    // The lifecycle receipt binds an attempt and event. The full receipt that
+    // backs it must agree, or the durable record would be auditable only by
+    // re-deriving which attempt/event the reference was supposed to cover.
+    if (fullReceipt.attemptId !== receipt.attemptId) {
+      denied(`Lifecycle receipt ${key} is backed by a full receipt for attempt ${fullReceipt.attemptId}, not ${receipt.attemptId}.`);
+    }
+    if (fullReceipt.event !== receipt.event) {
+      denied(`Lifecycle receipt ${key} is backed by a full receipt for event ${fullReceipt.event}, not ${receipt.event}.`);
     }
   }
   for (const record of history.records) {
@@ -380,9 +436,9 @@ function validateCommitter(committer) {
 
 export function createGitCliTransport({ repoDir, remote = 'origin', branch = STATE_BRANCH, gitBinary = 'git' } = {}) {
   assertNonEmptyString(repoDir, 'Transport repoDir');
-  assertNonEmptyString(remote, 'Transport remote');
-  assertNonEmptyString(branch, 'Transport branch');
-  assertNonEmptyString(gitBinary, 'Transport gitBinary');
+  assertSafeRemote(remote);
+  assertSafeRefName(branch, 'Transport branch');
+  assertSafeGitBinary(gitBinary);
 
   const baseEnv = () => ({
     PATH: process.env.PATH ?? '',
@@ -441,15 +497,24 @@ export function createGitCliTransport({ repoDir, remote = 'origin', branch = STA
 
   return {
     async fetchTip() {
-      const listed = await runGit(['ls-remote', remote, `refs/heads/${branch}`]);
-      const [line] = listed.trim().split('\n').filter(Boolean);
-      if (!line) return { tipSha: null };
-      const tipSha = line.split(/\s+/)[0];
-      if (!HEX_40.test(tipSha)) outage('Git transport returned a malformed remote tip.');
-      await runGit(['fetch', '--no-tags', '--quiet', remote, branch]);
-      const fetched = (await runGit(['rev-parse', '--verify', 'FETCH_HEAD'])).trim();
-      if (fetched !== tipSha) outage('Git transport fetched tip does not match the listed remote tip.');
-      return { tipSha };
+      // A concurrent exact-parent push can move the branch between the
+      // ls-remote listing and the fetch. Retry the read pair so a transient
+      // race is not misreported as a state outage; a genuinely unstable tip
+      // still fails after the bounded retries.
+      let lastError = null;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const listed = await runGit(['ls-remote', remote, `refs/heads/${branch}`]);
+        const [line] = listed.trim().split('\n').filter(Boolean);
+        if (!line) return { tipSha: null };
+        const tipSha = line.split(/\s+/)[0];
+        if (!HEX_40.test(tipSha)) outage('Git transport returned a malformed remote tip.');
+        await runGit(['fetch', '--no-tags', '--quiet', remote, branch]);
+        const fetched = (await runGit(['rev-parse', '--verify', 'FETCH_HEAD'])).trim();
+        if (fetched === tipSha) return { tipSha };
+        lastError = new Error('Git transport fetched tip does not match the listed remote tip.');
+        lastError.code = 'STATE_OUTAGE';
+      }
+      throw lastError;
     },
     async readFiles(tipSha) {
       if (!HEX_40.test(tipSha)) outage('Git transport requires a valid tip SHA to read state.');
@@ -494,6 +559,7 @@ export function createGitCliTransport({ repoDir, remote = 'origin', branch = STA
     async push({ commitSha, expectedParentSha, branch: pushBranch = branch }) {
       if (!HEX_40.test(commitSha)) denied('Push commit SHA is malformed.');
       if (expectedParentSha !== null && !HEX_40.test(expectedParentSha)) denied('Push expected parent SHA is malformed.');
+      assertSafeRefName(pushBranch, 'Push branch');
       // Ordinary fast-forward push only: no --force, no rebase, no merge.
       await runGit(['push', '--no-verify', remote, `${commitSha}:refs/heads/${pushBranch}`]);
       return { pushed: true };
@@ -650,23 +716,44 @@ export function createStateStore({ transport, branch = STATE_BRANCH } = {}) {
   async function applyTransition({ event, receipt, extraReceipts = [], reconciliationVerification = null, committer, message } = {}) {
     if (!event || typeof event !== 'object') denied('A lifecycle event is required.');
     validateReceiptRecord(receipt, 'Transition receipt');
-    for (const extra of extraReceipts) validateReceiptRecord(extra, 'Extra receipt');
+    if (receipt.event !== event.type) {
+      denied('The full receipt event does not match the lifecycle event type.');
+    }
     if (event.receipt?.digest !== receipt.digest || event.receipt?.serviceId !== receipt.serviceId) {
       denied('The full receipt does not match the lifecycle event receipt reference.');
     }
+    // The main receipt's attempt/event binding is enforced authoritatively by
+    // validateStateBundle against the lifecycle receipt the transition
+    // appends (transfer-hotfix and nominate bind it to a different attempt
+    // than event.attemptId). Extra receipts have no lifecycle ref, so they are
+    // bound to the event attempt here.
     const eventAttemptId = event.attemptId ?? event.attempt?.id ?? null;
-    if (eventAttemptId !== null && receipt.attemptId !== eventAttemptId) {
-      denied('The full receipt attemptId does not match the lifecycle event attempt.');
+    for (const extra of extraReceipts) {
+      validateReceiptRecord(extra, 'Extra receipt');
+      if (extra.event !== event.type) {
+        denied('An extra receipt event does not match the lifecycle event type.');
+      }
+      if (eventAttemptId !== null && extra.attemptId !== eventAttemptId) {
+        denied('An extra receipt attemptId does not match the lifecycle event attempt.');
+      }
+    }
+    if (reconciliationVerification !== null && !['reconcile', 'transfer-hotfix'].includes(event.type)) {
+      denied('reconciliationVerification is only valid for reconcile and transfer-hotfix events.');
     }
     if (['reconcile', 'transfer-hotfix'].includes(event.type)) {
       // The lifecycle boolean alone never releases a hold at this layer:
       // the caller must supply worker/provider verification receipts
-      // (whose truth the caller authenticates; see module header).
+      // (whose truth the caller authenticates; see module header). Each
+      // verification receipt is bound to the attempt being reconciled so
+      // the linkage is auditable and cannot be replayed from another attempt.
       if (!reconciliationVerification || typeof reconciliationVerification !== 'object') {
         denied('Reconciliation requires reconciliationVerification with worker and provider receipt records.');
       }
       for (const key of ['workersStoppedEvidence', 'providerInspection']) {
         validateReceiptRecord(reconciliationVerification[key], `Reconciliation ${key}`);
+        if (eventAttemptId === null || reconciliationVerification[key].attemptId !== eventAttemptId) {
+          denied(`Reconciliation ${key} must be bound to the lifecycle event attempt.`);
+        }
       }
     }
 
@@ -723,19 +810,24 @@ export function createStateStore({ transport, branch = STATE_BRANCH } = {}) {
     const additions = [];
     let record;
     if (existing) {
-      const priorIds = new Set([
-        ...existing.priorObserved.approvals.map((e) => e.noteId),
-        ...existing.priorObserved.revocations.map((e) => e.noteId),
-      ]);
-      const updateIds = new Set([
-        ...update.approvals.map((e) => e.noteId),
-        ...update.revocations.map((e) => e.noteId),
-      ]);
-      for (const id of priorIds) {
-        if (!updateIds.has(id)) {
-          denied(`History update for "${key}" drops prior observation ${id}; deletion/edit barriers must be preserved.`);
+      // Prior observations are barriers, not a set of IDs: each prior entry
+      // must survive byte-for-byte in the same bucket (approvals vs
+      // revocations). A changed contentHash is an edited note and a moved
+      // entry is a changed observation; both deny rather than overwrite the
+      // barrier.
+      const assertPreserved = (priorEntries, updatedEntries, bucket) => {
+        for (const priorEntry of priorEntries) {
+          const updated = updatedEntries.find((entry) => entry.noteId === priorEntry.noteId);
+          if (!updated) {
+            denied(`History update for "${key}" drops prior observation ${priorEntry.noteId} from the ${bucket} bucket; deletion/edit barriers must be preserved.`);
+          }
+          if (canonicalJson(updated) !== canonicalJson(priorEntry)) {
+            denied(`History update for "${key}" changes prior ${bucket} observation ${priorEntry.noteId}; prior bytes must be preserved exactly.`);
+          }
         }
-      }
+      };
+      assertPreserved(existing.priorObserved.approvals, update.approvals, 'approval');
+      assertPreserved(existing.priorObserved.revocations, update.revocations, 'revocation');
       record = {
         ...structuredClone(existing),
         priorObserved: update,

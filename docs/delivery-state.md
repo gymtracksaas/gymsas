@@ -41,7 +41,9 @@ secret-like keys (`token`, `secret`, `password`, `api_key`, `credential`,
 path. It:
 
 1. Validates the complete bundle (lifecycle + history + receipts, including
-   that every lifecycle receipt reference has a stored full receipt).
+   that every lifecycle receipt reference has a stored full receipt whose
+   `attemptId` and `event` match the lifecycle receipt, and that every
+   history-initialization receipt has a stored full record).
 2. Re-fetches the remote tip and requires it to equal `expectedParentSha`
    (`null` only for the bootstrap root commit).
 3. Creates a commit whose **sole parent** is that tip (git plumbing:
@@ -62,20 +64,30 @@ same parent race on the push, exactly one lands, and the loser observes
 
 `applyTransition({event, receipt, extraReceipts, reconciliationVerification,
 committer})` reads committed state, applies `transitionLifecycle`, merges the
-full receipt record for the event (which must match the event's receipt
-reference and attempt), and commits through `commitBundle`. Durable intent
-(the new state, including journaled `intendedOperations`) is therefore
-persisted **before** any caller could perform the external operation the
-intent describes. State outage, missing state, corrupt state, or an illegal
-transition denies the operation and performs no push.
+full receipt record for the event, and commits through `commitBundle`. The
+full receipt must match the event's receipt reference and event type; the
+authoritative attempt/event binding is enforced when the bundle is validated
+against the lifecycle receipt the transition appends. `extraReceipts` have no
+lifecycle reference, so each is bound to the event's attempt and event type
+before it is persisted. Durable intent (the new state, including journaled
+`intendedOperations`) is therefore persisted **before** any caller could
+perform the external operation the intent describes. State outage, missing
+state, corrupt state, or an illegal transition denies the operation and
+performs no push.
 
 For `reconcile` and `transfer-hotfix`, `reconciliationVerification`
 (`workersStoppedEvidence` and `providerInspection` full receipt records) is
-additionally required and persisted. These records make the caller's
-worker-termination and provider-inspection assertions auditable; this store
-cannot prove their truth (see integration gaps). Release or transfer of a
-hold on the basis of `workersStopped: true` alone is not possible through
-this API.
+additionally required, bound to the reconciled attempt (`event.attemptId`), and
+persisted. These records make the caller's worker-termination and
+provider-inspection assertions auditable; this store cannot prove their truth
+(see integration gaps). Release or transfer of a hold on the basis of
+`workersStopped: true` alone is not possible through this API. Passing
+`reconciliationVerification` for any other event type is denied; the CLI
+rejects `reconcile`/`transfer-hotfix` without `--verification-file` before it
+calls the store. Note that `transfer-hotfix` appends its lifecycle receipt to
+the incoming hotfix attempt (the `reserve` inside the transfer), so the full
+transfer receipt is bound to the hotfix attempt, while the verification
+receipts remain bound to the reconciled release attempt.
 
 ### Evidence history
 
@@ -84,8 +96,11 @@ observationUpdate, initialization, committer})` persists the GitLab
 collector's `observationUpdate` ([evidence-collection.md](evidence-collection.md))
 on **both accepted and denied** collector results. Records are keyed
 `gitlab:<projectId>:<mrId>:<kind>:<subject>`; each entry's subject/MR must
-match the record key, `complete` must be true, and an update may never drop
-a previously observed note ID (deletion/edit/revocation barriers survive).
+match the record key, `complete` must be true, and every previously observed
+entry must survive byte-for-byte in the same bucket (approvals vs
+revocations). A changed `contentHash`/`authorId`/subject/MR is an edited
+note, and moving an entry between buckets is a changed observation; both
+deny rather than overwrite a deletion/edit/revocation barrier.
 A subject change creates a **new** record and preserves prior subjects'
 records. First use of a record requires an audited initialization
 (`ownerId`, full receipt, reason); missing, unreadable, or incomplete
@@ -95,13 +110,21 @@ Every update increments the record's `revision`.
 ### Bootstrap and recovery commands
 
 `scripts/delivery/state-store-cli.mjs` exposes `read`, `bootstrap`,
-`apply-transition`, `apply-history`, and `resolve-uncertain`. Bootstrap
-creates the branch as a root commit only when the branch is absent, with
-`--owner-id`, an initialization receipt file, and `--writers-disabled`;
-normal operation treats an absent branch as a blocker. `resolve-uncertain`
-is read-back only: it reports whether `--proposed-commit` is the current
-remote tip and never pushes. The CLI prints one JSON object per invocation,
-exits non-zero on denial, and never echoes file contents or payloads.
+`apply-transition`, `apply-history`, and `resolve-uncertain`. Flags accept
+`--name value` or `--name=value`; the boolean flags `--writers-disabled` and
+`--initialize` also accept an explicit `true`/`false` (with or without `=`).
+Bootstrap creates the branch as a root commit only when the branch is absent,
+with `--owner-id`, an initialization receipt file, and `--writers-disabled`;
+normal operation treats an absent branch as a blocker. `apply-transition`
+requires `--event-file` and `--receipt-file`; `reconcile` and
+`transfer-hotfix` additionally require `--verification-file` containing
+`workersStoppedEvidence` and `providerInspection` full receipt records, and
+passing `--verification-file` for any other event type is denied.
+`apply-history` requires `--update-file`; first use requires `--initialize`
+with `--owner-id`, `--receipt-file`, and `--reason`. `resolve-uncertain` is
+read-back only: it reports whether `--proposed-commit` is the current remote
+tip and never pushes. The CLI prints one JSON object per invocation, exits
+non-zero on denial, and never echoes file contents or payloads.
 
 ### Handoff to #7 and #9
 
@@ -115,13 +138,23 @@ proof booleans never grant authority at this layer.
 
 ## Integration gaps (explicit, not activation-ready)
 
-- **Credentials and isolation (#5, not yet integrated).** The transport
-  interface (`fetchTip`, `readFiles`, `createCommit`, `push`) takes no
-  tokens. `createGitCliTransport` runs `git` in a trusted checkout and only
-  reaches remotes available without candidate-supplied credentials
-  (disposable local remotes in tests). Live GitLab push authentication,
-  protected-branch permissions, and candidate isolation must be supplied by
-  the MR05 trusted execution environment behind this same interface.
+- **MR05 isolation remains unintegrated.** The transport interface
+  (`fetchTip`, `readFiles`, `createCommit`, `push`) takes no tokens, and
+  `createGitCliTransport` reaches only remotes available without
+  candidate-supplied credentials (disposable local remotes in tests). MR05
+  as merged does **not** satisfy the remaining gap: it exposes no `state`
+  capability or credentialed state-push adapter, and this transport is not
+  MR05-isolated. It inherits `PATH`/`HOME` and ambient git configuration
+  (no forced `GIT_CONFIG_NOSYSTEM`/`GLOBAL`/`SYSTEM`, no `-c` overrides, no
+  approved absolute executable), performs no helper-snapshot verification or
+  private-output-root/cwd/drain semantics, and is absent from the
+  `policy-installation.manifest.json` / `ops/delivery-policy` closure. A live
+  GitLab push therefore requires a later owner-authorized integration: a
+  narrow `state` capability/askpass adapter (or a documented equivalent
+  owner-run route), `runPrivileged` wiring, and policy-closure inclusion.
+  Merging MR05 or this code does not provide it. Remote/branch/binary
+  argument restrictions (git option, refspec and `ext::` rejection) are
+  defense-in-depth only, not a substitute for that boundary.
 - **Worker/provider verification.** State ownership alone cannot stop a
   request already accepted by a provider. Before releasing or transferring
   a hold, the caller must authenticate actual worker termination and
@@ -129,12 +162,15 @@ proof booleans never grant authority at this layer.
   This store records the caller's verification receipts but does not
   authenticate them.
 - **No live rehearsal.** Tests
-  (`scripts/delivery/state-store.test.mjs`) run against a disposable bare
-  git remote with real child-process git operations and synthetic fixture
-  identities. They prove the storage protocol, not live GitLab permissions,
-  target state, or provider behavior. GitLab file-update APIs and SQL
-  advisory locks are not substitutes for this exact-parent reservation and
-  are not used here.
+  (`scripts/delivery/state-store.test.mjs`,
+  `scripts/delivery/state-store-cli.test.mjs`,
+  `scripts/delivery/state-store-review-regression.test.mjs`) run against a
+  disposable bare git remote with real child-process git operations and
+  synthetic fixture identities, including concurrent sibling pushes, separate
+  CLI processes, and a real `SIGKILL` after an accepted push. They prove the
+  storage protocol, not live GitLab permissions, target state, or provider
+  behavior. GitLab file-update APIs and SQL advisory locks are not substitutes
+  for this exact-parent reservation and are not used here.
 - **Merge and publishing adapters (#7, #9)** are separate packages that
   must consume confirmed claims as described above; they are not present
   in this package.
@@ -142,18 +178,23 @@ proof booleans never grant authority at this layer.
 ## Verification
 
 ```bash
-node --test scripts/delivery/state-store.test.mjs
+node --test scripts/delivery/state-store.test.mjs scripts/delivery/state-store-cli.test.mjs scripts/delivery/state-store-review-regression.test.mjs
 node --test scripts/delivery/lifecycle-contract.test.mjs scripts/delivery/evidence-contract.test.mjs scripts/delivery/evidence-collector.test.mjs
 ```
 
 Coverage: audited bootstrap and missing-state blockers; sibling claims
-where only the landed exact-parent push gains authority; delayed/stale
-workers and cross-environment claims denied with the tip unchanged; a lost
-accepted-push response confirmed by read-back; state outage with no push;
-unknown schema versions and corrupt/missing files; illegal transitions,
-receipt mismatches, and secret-like payloads denied without a commit;
-history first-use initialization, denial-update persistence and revocation
-barriers across restart, dropped/prior-observation and incomplete-history
-denials, wrong-subject binding, and subject-change preservation; the full
-hotfix → obligation → nominated-reconciliation path through persisted
-commits; and CLI read / resolve-uncertain behavior.
+(sequential and concurrent) where only the landed exact-parent push gains
+authority; delayed/stale workers and cross-environment claims denied with the
+tip unchanged; a lost accepted-push response confirmed by read-back; read,
+commit, and post-push read-back outages blocking the mutation (a post-push
+read-back outage is a `STATE_OUTAGE`, not an uncertain claim, and blocks the
+next mutation); unknown schema versions and corrupt/missing files; illegal
+transitions, receipt attempt/event binding, extra-receipt binding,
+reconciliation-verification attempt binding, and secret-like payloads denied
+without a commit; history first-use initialization, denial-update persistence
+and byte-for-byte approval/revocation barriers across restart,
+dropped/edited/moved-prior-observation and incomplete-history denials,
+wrong-subject binding, and subject-change preservation; the full hotfix →
+obligation → nominated-reconciliation path through persisted commits; and CLI
+read / resolve-uncertain, bootstrap/history flag forms, and reconciliation
+verification behavior.
