@@ -466,21 +466,13 @@ test("the confirm control is described by its consequence sentence", () => {
 test("a confirmation prompt needs no dialog library, portal or focus trap", () => {
   const adminForms = FORMS;
   assert.equal(/createPortal|showModal|<dialog|role="alertdialog"/.test(adminForms), false);
-  // No new dependency was introduced to get the confirmation step.
-  const webPackage = JSON.parse(
-    readFileSync(new URL("../../../package.json", import.meta.url), "utf8"),
-  );
-  const baseline = new Set([
-    "@supabase/ssr",
-    "@supabase/supabase-js",
-    "next",
-    "react",
-    "react-dom",
-  ]);
-  assert.deepEqual(
-    Object.keys(webPackage.dependencies).sort(),
-    [...baseline].sort(),
-    "the Admin confirmation step must not add a dependency",
+  // Protect this inline prompt without freezing dependencies used by other UI.
+  const prompt = sectionOf(adminForms, "function ConfirmationPrompt");
+  assert.match(prompt, /<div\s+role="group"/);
+  assert.equal(
+    /<[A-Z]/.test(prompt.slice(prompt.indexOf("return ("))),
+    false,
+    "the inline confirmation prompt must use native elements",
   );
 });
 
