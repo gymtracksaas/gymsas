@@ -153,9 +153,14 @@ cannot use `-S`/`--gpg-sign`; `merge`/`pull` also cannot use
 `--verify-signatures`; `tag` cannot use `-s`/`--sign`, `-u`/`--local-user` or
 `-v`/`--verify`; `push` cannot use `--signed`; `log`/`show`/`whatchanged`
 cannot use `--show-signature`; and `verify-commit`/`verify-tag` are rejected
-outright. Flag meanings stay subcommand-scoped, so non-signing spellings keep
-working: `commit -s` (sign-off), `status -s` (short), `merge -s <strategy>`,
-and a tag message or other option value that happens to start with `-s`.
+outright. Git accepts any unambiguous prefix of a long option, so those names
+are matched by prefix too: `tag --sig`, `tag --loc`, `commit --gpg-s`,
+`merge --verify-sig`, `push --sig` and `log --show-sig` are denied, not only
+the full spelling. Flag meanings stay subcommand-scoped, and attached short
+values stay values, so non-signing spellings keep working: `commit -s`
+(sign-off), `status -s` (short), `merge -s <strategy>`, `commit -mS` and
+`tag -m-s` (messages), and a tag message or other option value that happens to
+start with `-s`.
 Callers cannot re-enable the config vectors through arguments. `-c` is
 allowlisted to identity-only keys (`user.name`, `user.email`,
 `init.defaultBranch`); every other key is denied, including `commit.gpgsign`,
@@ -166,7 +171,10 @@ missed `includeIf` (it matches `include.` but not `includeIf.`) and let a
 caller include a file that restored `credential.helper` after the neutralized
 override. Both `git --config-env` spellings are denied, as are attached `-c`
 config and execution-redirection options (`--exec-path`, `--upload-pack`,
-`--receive-pack`, `--git-dir`, `--work-tree`). `GIT_ASKPASS` is explicit-only:
+`--receive-pack`, `--git-dir`, `--work-tree`). The subcommand options
+`--upload-pack`/`--receive-pack` are matched by prefix as well, because git
+accepts `--upload-p`/`--receive-p` and those spellings really start the named
+program. `GIT_ASKPASS` is explicit-only:
 a parent-supplied value naming a candidate-planted script is dropped, never
 executed; only a caller-supplied absolute path is used.
 
@@ -312,8 +320,10 @@ Tests use synthetic canaries only, set in the real parent environment (the
 child assertions cannot pass vacuously): a malicious `HOME` gitconfig
 credential helper, local-repo credential helper and fsmonitor, local-repo
 `commit.gpgsign`/`tag.gpgsign`/`tag.forceSignAnnotated`/`gpg.program`, explicit
-`tag -s`/`-u`/`-v` and `commit -S`/`--gpg-sign` denial with non-signing
-`commit -s`, `status -s` and tag-message values preserved, inherited
+`tag -s`/`-u`/`-v` and `commit -S`/`--gpg-sign` denial (including abbreviated
+`--sig`/`--loc`/`--gpg-s`/`--verify-sig`/`--show-sig` spellings) with
+non-signing `commit -s`, `status -s`, `commit -mS`, `tag -m-s` and
+tag-message values preserved, inherited
 `GIT_ASKPASS`, credential env vars per capability, cwd escapes from the private
 root, a privileged child writing output and the next invocation denying until
 it is drained, unmanifested candidate bytes, private output files and empty

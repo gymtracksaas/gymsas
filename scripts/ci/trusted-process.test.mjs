@@ -175,6 +175,10 @@ test('callers cannot re-enable neutralized git config vectors', () => {
   assert.throws(() => runTrustedProcess('git', ['-ccredential.helper=evil', 'status']), /attached -c config denied/);
   assert.throws(() => runTrustedProcess('git', ['--exec-path=/tmp/evil', 'status']), /execution redirection denied/);
   assert.throws(() => runTrustedProcess('git', ['--upload-pack=evil', 'fetch'], {}), /execution redirection denied/);
+  // Subcommand options parsed by parse-options accept abbreviations; `--upload-p`
+  // and `--receive-p` really start the named program, so prefixes are denied.
+  assert.throws(() => runTrustedProcess('git', ['fetch', '--upload-p=/tmp/evil', 'origin']), /execution redirection denied/);
+  assert.throws(() => runTrustedProcess('git', ['push', '--receive-p=/tmp/evil', 'origin']), /execution redirection denied/);
   // Only the non-executing identity keys remain available to callers.
   assert.equal(String(runTrustedProcess('git', ['-c', 'user.name=Allowed', 'config', '--get', 'user.name'], { encoding: 'utf8' })).trim(), 'Allowed');
   // Signing is execution: enabling it starts gpg.program with the capability
@@ -236,27 +240,68 @@ test('repository-local tag signing and explicit signing flags cannot execute gpg
   for (const args of [
     ['-C', repo, 'tag', '-s', 'explicit', '-m', 'msg'],
     ['-C', repo, 'tag', '--sign', 'explicit', '-m', 'msg'],
+    ['-C', repo, 'tag', '--sig', 'explicit', '-m', 'msg'],
     ['-C', repo, 'tag', '-u', 'SYNTHETIC-KEY', 'explicit', '-m', 'msg'],
     ['-C', repo, 'tag', '--local-user=SYNTHETIC-KEY', 'explicit', '-m', 'msg'],
+    ['-C', repo, 'tag', '--loc', 'SYNTHETIC-KEY', 'explicit', '-m', 'msg'],
     ['-C', repo, 'tag', '-v', 'guarded'],
+    ['-C', repo, 'tag', '--ver', 'guarded'],
+    ['-C', repo, 'tag', '-as', 'explicit', '-m', 'msg'],
     ['-C', repo, 'commit', '-S', '-m', 'signed'],
     ['-C', repo, 'commit', '--gpg-sign', '-m', 'signed'],
     ['-C', repo, 'commit', '--gpg-sign=SYNTHETIC-KEY', '-m', 'signed'],
+    ['-C', repo, 'commit', '--gpg-s', '-m', 'signed'],
+    ['-C', repo, 'commit', '-aS', '-m', 'signed'],
     ['-C', repo, 'commit-tree', '-S', 'HEAD^{tree}'],
     ['-C', repo, 'merge', '--verify-signatures', 'guarded'],
+    ['-C', repo, 'merge', '--verify-sig', 'guarded'],
     ['-C', repo, 'pull', '--verify-signatures', 'origin'],
+    ['-C', repo, 'pull', '--verify-s', 'origin'],
+    ['-C', repo, 'push', '--sig'],
+    ['-C', repo, 'log', '--show-signature', '-1'],
+    ['-C', repo, 'log', '--show-sig', '-1'],
+    ['-C', repo, 'show', '--show-sig', 'HEAD'],
+    ['-C', repo, 'whatchanged', '--show-sig'],
+    // A flag that happens to precede a dangerous one is not a value option;
+    // the generic value table must not hide `--show-signature` behind it.
+    ['-C', repo, 'log', '--source', '--show-signature', '-1'],
   ]) assert.throws(() => runTrustedProcess('git', args, { encoding: 'utf8' }), /signing|verification/);
   assert.equal(existsSync(sentinel), false, 'explicit signing/verification flags must not run gpg');
   // Non-signing -s meanings stay available: commit sign-off, short status,
-  // and a tag message that literally begins with -s.
+  // and a tag message that literally begins with -s. Attached short-option
+  // values such as -mS and -m-s are messages, not signing flags.
   writeFileSync(join(repo, 'file2.txt'), 'content');
   String(runTrustedProcess('git', ['-C', repo, 'add', 'file2.txt'], { encoding: 'utf8' }));
   String(runTrustedProcess('git', ['-C', repo, 'commit', '-s', '-m', 'sign-off is not signing'], { encoding: 'utf8' }));
   assert.match(String(runTrustedProcess('git', ['-C', repo, 'log', '-1', '--format=%B'], { encoding: 'utf8' })), /Signed-off-by:/);
+  writeFileSync(join(repo, 'file3.txt'), 'content');
+  String(runTrustedProcess('git', ['-C', repo, 'add', 'file3.txt'], { encoding: 'utf8' }));
+  String(runTrustedProcess('git', ['-C', repo, 'commit', '-mS'], { encoding: 'utf8' }));
+  assert.equal(String(runTrustedProcess('git', ['-C', repo, 'log', '-1', '--format=%s'], { encoding: 'utf8' })), 'S\n');
+  writeFileSync(join(repo, 'file4.txt'), 'content');
+  String(runTrustedProcess('git', ['-C', repo, 'add', 'file4.txt'], { encoding: 'utf8' }));
+  String(runTrustedProcess('git', ['-C', repo, 'commit', '-qmS'], { encoding: 'utf8' }));
+  assert.equal(String(runTrustedProcess('git', ['-C', repo, 'log', '-1', '--format=%s'], { encoding: 'utf8' })), 'S\n');
+  writeFileSync(join(repo, 'file5.txt'), 'content');
+  String(runTrustedProcess('git', ['-C', repo, 'add', 'file5.txt'], { encoding: 'utf8' }));
+  String(runTrustedProcess('git', ['-C', repo, 'commit', '--mess', '-S'], { encoding: 'utf8' }));
+  assert.equal(String(runTrustedProcess('git', ['-C', repo, 'log', '-1', '--format=%s'], { encoding: 'utf8' })), '-S\n');
+  writeFileSync(join(repo, 'file5b.txt'), 'content');
+  String(runTrustedProcess('git', ['-C', repo, 'add', 'file5b.txt'], { encoding: 'utf8' }));
+  String(runTrustedProcess('git', ['-C', repo, 'commit', '--message', '--gpg-sign'], { encoding: 'utf8' }));
+  assert.equal(String(runTrustedProcess('git', ['-C', repo, 'log', '-1', '--format=%s'], { encoding: 'utf8' })), '--gpg-sign\n');
+  assert.equal(String(runTrustedProcess('git', ['-C', repo, 'log', '--grep', '--show-signature', '-1'], { encoding: 'utf8' })), '');
+  // `-c` after the subcommand is commit's reedit-message option, not global
+  // config, so the config allowlist must not reject a legitimate invocation.
+  writeFileSync(join(repo, 'file6.txt'), 'content');
+  String(runTrustedProcess('git', ['-C', repo, 'add', 'file6.txt'], { encoding: 'utf8' }));
+  String(runTrustedProcess('git', ['-C', repo, 'commit', '-c', 'HEAD', '--no-edit'], { encoding: 'utf8' }));
   writeFileSync(join(repo, 'untracked.txt'), 'content');
   assert.match(String(runTrustedProcess('git', ['-C', repo, 'status', '-s'], { encoding: 'utf8' })), /\?\? untracked\.txt/);
   String(runTrustedProcess('git', ['-C', repo, 'tag', '-a', 'literal-message', '-m', '-s is message text'], { encoding: 'utf8' }));
-  assert.equal(existsSync(sentinel), false, 'non-signing -s meanings must not be mistaken for signing');
+  String(runTrustedProcess('git', ['-C', repo, 'tag', '-a', 'attached-message', '-m-s'], { encoding: 'utf8' }));
+  String(runTrustedProcess('git', ['-C', repo, 'tag', '-a', 'attached-message2', '-am-s'], { encoding: 'utf8' }));
+  assert.equal(existsSync(sentinel), false, 'non-signing -s meanings and attached values must not be mistaken for signing');
 });
 
 test('includeIf config injection cannot restore a credential helper', t => {
