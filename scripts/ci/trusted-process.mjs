@@ -186,12 +186,16 @@ const callerGitConfigAllowlist = new Set([
 // abbreviate them. `--upload-pack` and `--receive-pack` are subcommand options
 // parsed by parse-options, which accepts any unambiguous prefix, so they are
 // matched fail-closed by prefix (`--upload-p` really does start the program).
+// `--` is the option/pathspec separator, not an option (an empty name must not
+// prefix-match every denied spelling).
 const exactDeniedGitOptions = /^(--exec-path|--git-dir|--work-tree)(=|$)/;
 const abbreviatedDeniedGitOptions = ['--upload-pack', '--receive-pack'];
 function isDeniedGitOption(arg) {
+  if (arg === '--') return false;
   if (exactDeniedGitOptions.test(arg)) return true;
   if (!arg.startsWith('--')) return false;
   const name = arg.slice(2).split('=')[0];
+  if (!name) return false;
   return abbreviatedDeniedGitOptions.some(option => option.slice(2).startsWith(name));
 }
 
@@ -199,7 +203,7 @@ function isDeniedGitOption(arg) {
 // (sign-off), `status -s` (short) and `merge -s <strategy>` do not. Find the
 // subcommand after global options, skipping the values they consume. Git's
 // global parser matches these names exactly; leaving a value unconsumed would
-// make it look like the subcommand and skip the signing check.
+// make it look like the subcommand and skip the subcommand option checks.
 const gitGlobalValueOptions = new Set([
   '-C', '-c', '--namespace', '--git-dir', '--work-tree', '--super-prefix', '--attr-source',
 ]);
@@ -250,6 +254,28 @@ const signingShortOptions = Object.freeze({
 });
 const verificationSubcommands = new Set(['verify-commit', 'verify-tag']);
 
+// Subcommand options that select a program to run. They are independent of the
+// signing flags above: `push --exec` is an alias of `--receive-pack`, clone's
+// `-u` is an alias of `--upload-pack`, and `archive`/`rebase --exec` (or
+// `rebase -x`) also start a caller-named command. Names are matched by prefix
+// like git's parse-options, and short aliases are matched in option clusters.
+// `fetch-pack`/`send-pack` expose the same plumbing options directly.
+const executionLongOptions = Object.freeze({
+  clone: ['upload-pack'],
+  fetch: ['upload-pack'],
+  'fetch-pack': ['upload-pack'],
+  'ls-remote': ['upload-pack'],
+  pull: ['upload-pack'],
+  push: ['receive-pack', 'exec'],
+  'send-pack': ['receive-pack', 'exec'],
+  archive: ['exec'],
+  rebase: ['exec'],
+});
+const executionShortOptions = Object.freeze({
+  clone: new Set(['u']),
+  rebase: new Set(['x']),
+});
+
 // Options whose next argument is a value. Consuming it is what keeps
 // `commit -m -S` or `commit --message --gpg-sign` a message instead of a
 // signing request. These tables are per-subcommand because a spelling changes
@@ -266,16 +292,22 @@ const logValueOptions = Object.freeze([
   'glob', 'exclude', 'max-age', 'min-age',
 ]);
 const gitLongValueOptions = Object.freeze({
+  clone: ['branch', 'origin', 'upload-pack', 'jobs', 'config', 'template', 'reference', 'reference-if-able', 'separate-git-dir', 'depth', 'shallow-since', 'shallow-exclude', 'server-option', 'filter'],
+  fetch: ['upload-pack', 'jobs', 'depth', 'shallow-since', 'shallow-exclude', 'deepen', 'refmap', 'server-option', 'negotiation-tip', 'filter'],
+  'fetch-pack': ['upload-pack', 'depth'],
+  'ls-remote': ['upload-pack', 'sort', 'server-option'],
+  pull: ['strategy', 'strategy-option', 'upload-pack', 'depth', 'shallow-since', 'shallow-exclude', 'deepen', 'refmap', 'server-option', 'negotiation-tip', 'cleanup'],
   commit: ['message', 'file', 'reuse-message', 'reedit-message', 'template', 'author', 'date', 'trailer', 'fixup', 'squash', 'pathspec-from-file'],
   tag: ['message', 'file', 'local-user', 'format', 'sort', 'points-at', 'trailer'],
   'commit-tree': ['parent', 'message', 'file'],
   merge: ['message', 'file', 'strategy', 'strategy-option', 'into-name'],
-  pull: ['strategy', 'strategy-option'],
   rebase: ['strategy', 'strategy-option', 'onto', 'exec', 'whitespace', 'empty'],
   'cherry-pick': ['mainline', 'strategy', 'strategy-option'],
   revert: ['mainline', 'strategy', 'strategy-option'],
   am: ['patch-format', 'quoted-cr', 'whitespace', 'directory', 'exclude', 'include'],
   push: ['push-option', 'repo', 'receive-pack', 'exec'],
+  'send-pack': ['receive-pack', 'exec', 'remote', 'push-option'],
+  archive: ['format', 'prefix', 'add-file', 'output', 'remote', 'exec'],
   log: logValueOptions,
   show: logValueOptions,
   whatchanged: logValueOptions,
@@ -284,16 +316,20 @@ const gitLongValueOptions = Object.freeze({
 // argument (`-m S`). A cluster stops at the first such letter; the remainder
 // is its value, so `-mS` and `-m-s` are messages, not signing flags.
 const gitShortValueOptions = Object.freeze({
+  clone: new Set(['b', 'o', 'j', 'c', 'u']),
+  fetch: new Set(['j', 'o']),
+  'ls-remote': new Set(['o']),
+  pull: new Set(['s', 'X', 'j', 'o']),
   commit: new Set(['C', 'c', 'F', 'm', 't']),
   tag: new Set(['m', 'F']),
   'commit-tree': new Set(['p', 'm', 'F']),
   merge: new Set(['m', 'F', 's', 'X']),
-  pull: new Set(['s', 'X']),
   rebase: new Set(['s', 'X']),
   'cherry-pick': new Set(['m', 'X']),
   revert: new Set(['m', 'X']),
   am: new Set(['p']),
   push: new Set(['o']),
+  archive: new Set(['o']),
   log: new Set(['n', 'S', 'G', 'L']),
   show: new Set(['n', 'S', 'G', 'L']),
   whatchanged: new Set(['n', 'S', 'G', 'L']),
@@ -302,11 +338,13 @@ function resolvesToLongValue(values, name) {
   if (values.includes(name)) return true;
   return values.filter(option => option.startsWith(name)).length === 1;
 }
-function assertGitSigningSafe(subcommand, args) {
+function assertGitSubcommandOptionsSafe(subcommand, args) {
   if (!subcommand) return;
   if (verificationSubcommands.has(subcommand)) deny(`git ${subcommand} executes gpg and is denied.`);
   const dangerousLong = signingLongOptions[subcommand] ?? [];
   const dangerousShort = signingShortOptions[subcommand];
+  const executionLong = executionLongOptions[subcommand] ?? [];
+  const executionShort = executionShortOptions[subcommand];
   const valueLong = gitLongValueOptions[subcommand] ?? [];
   const valueShort = gitShortValueOptions[subcommand];
   for (let i = 0; i < args.length; i++) {
@@ -319,6 +357,9 @@ function assertGitSigningSafe(subcommand, args) {
       if (dangerousLong.some(option => option.startsWith(name))) {
         deny(`git ${subcommand} signing or verification denied.`);
       }
+      if (executionLong.some(option => option.startsWith(name))) {
+        deny(`git ${subcommand} execution redirection denied: --${name || '(empty)'}`);
+      }
       // A separate value is consumed only when there is no `=value`; an
       // ambiguous prefix is left unconsumed so the next token is still checked.
       if (separator === -1 && resolvesToLongValue(valueLong, name)) i++;
@@ -328,6 +369,9 @@ function assertGitSigningSafe(subcommand, args) {
       for (let position = 1; position < arg.length; position++) {
         const letter = arg[position];
         if (dangerousShort?.has(letter)) deny(`git ${subcommand} signing or verification denied.`);
+        if (executionShort?.has(letter)) {
+          deny(`git ${subcommand} execution redirection denied: -${letter}`);
+        }
         if (valueShort?.has(letter)) {
           if (position === arg.length - 1) i++;
           break;
@@ -337,17 +381,21 @@ function assertGitSigningSafe(subcommand, args) {
   }
 }
 function assertGitArgsSafe(args, subcommandIndex) {
-  for (let i = 0; i < args.length; i++) {
+  // Only the global option prefix is inspected here. Everything from the
+  // subcommand onwards is parsed by assertGitSubcommandOptionsSafe, which
+  // consumes option values; a value that happens to spell a denied option is
+  // data, not a second option.
+  const globalEnd = subcommandIndex === -1 ? args.length : subcommandIndex;
+  for (let i = 0; i < globalEnd; i++) {
     const arg = args[i];
+    // Everything after `--` is a path, not an option. In particular this keeps
+    // `git status -- <path>` and `git log -- <path>` usable.
+    if (arg === '--') break;
     // Both spellings: `--config-env <k>=<var>` and `--config-env=<k>=<var>`.
     // The attached form is what git actually accepts, so checking only the
     // bare option leaves the neutralized keys re-enablable.
     if (arg === '--config-env' || arg.startsWith('--config-env=')) deny('git --config-env denied.');
     if (isDeniedGitOption(arg)) deny(`git execution redirection denied: ${arg.split('=')[0]}`);
-    // `-c` is a global config option only before the subcommand. After it,
-    // `commit -c <commit>` and `commit -c<commit>` are the reedit-message
-    // option and must not be mistaken for config (or denied as config).
-    if (subcommandIndex !== -1 && i > subcommandIndex) continue;
     // Git only accepts `-c <k>=<v>`, but reject the attached spelling too so a
     // different git version cannot turn it into an unchecked config source.
     if (/^-c.+/.test(arg)) deny('git attached -c config denied.');
@@ -357,7 +405,11 @@ function assertGitArgsSafe(args, subcommandIndex) {
       const key = (separator === -1 ? assignment : assignment.slice(0, separator)).trim().toLowerCase();
       if (!callerGitConfigAllowlist.has(key)) deny(`git config override denied: ${key || '(empty)'}`);
       i++;
+      continue;
     }
+    // `-C <path>` and the other global value options consume their argument;
+    // that value cannot be a global option even when it looks like one.
+    if (gitGlobalValueOptions.has(arg)) i++;
   }
 }
 
@@ -373,7 +425,7 @@ export function runTrustedProcess(program, args, options = {}) {
   if (program === 'git') {
     const subcommand = gitSubcommand(args);
     assertGitArgsSafe(args, subcommand?.index ?? -1);
-    if (subcommand) assertGitSigningSafe(subcommand.name, args.slice(subcommand.index + 1));
+    if (subcommand) assertGitSubcommandOptionsSafe(subcommand.name, args.slice(subcommand.index + 1));
     return execFileSync(executable, [...gitConfigOverrides, ...args], { ...rest, shell: false, env });
   }
   return execFileSync(executable, args, { ...rest, shell: false, env });

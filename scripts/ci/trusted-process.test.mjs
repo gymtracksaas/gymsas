@@ -191,6 +191,114 @@ test('callers cannot re-enable neutralized git config vectors', () => {
   assert.throws(() => runTrustedProcess('git', ['-c', 'gpg.program=/tmp/evil', 'status']), /config override denied/);
 });
 
+test('program-selecting git options are denied with aliases, abbreviations and both value forms', t => {
+  const dir = tempDir(t);
+  const sentinel = join(dir, 'exec-ran.txt');
+  const evil = writeScript(t, dir, 'evil-program.sh', `#!/bin/sh\necho ran > '${sentinel}'\nexit 1\n`);
+  const repo = join(dir, 'repo');
+  const bare = join(dir, 'remote.git');
+  execFileSync('/usr/bin/git', ['init', '-q', repo]);
+  execFileSync('/usr/bin/git', ['init', '-q', '--bare', bare]);
+  execFileSync('/usr/bin/git', ['-C', repo, 'config', 'user.name', 'Fixture']);
+  execFileSync('/usr/bin/git', ['-C', repo, 'config', 'user.email', 'fixture@example.invalid']);
+  writeFileSync(join(repo, 'file.txt'), 'content');
+  execFileSync('/usr/bin/git', ['-C', repo, 'add', 'file.txt']);
+  execFileSync('/usr/bin/git', ['-C', repo, 'commit', '-qm', 'base']);
+
+  // Reproduction: unguarded git starts the caller-named program for push
+  // (`--exec` is an alias of `--receive-pack`), clone (`-u` is an alias of
+  // `--upload-pack`) and `archive --remote --exec`. The trusted boundary must
+  // deny the same calls before the program starts.
+  assert.throws(() => execFileSync('/usr/bin/git', ['-C', repo, 'push', `--exec=${evil}`, bare, 'HEAD:refs/heads/unguarded'], { stdio: 'pipe' }));
+  assert.equal(existsSync(sentinel), true, 'reproduction must show unguarded push --exec starts the program');
+  rmSync(sentinel);
+  assert.throws(() => execFileSync('/usr/bin/git', ['clone', '-q', `-u${evil}`, repo, join(dir, 'unguarded-clone')], { stdio: 'pipe' }));
+  assert.equal(existsSync(sentinel), true, 'reproduction must show unguarded clone -u starts the program');
+  rmSync(sentinel);
+  assert.throws(() => execFileSync('/usr/bin/git', ['archive', `--exec=${evil}`, `--remote=${repo}`, 'HEAD'], { stdio: 'pipe' }));
+  assert.equal(existsSync(sentinel), true, 'reproduction must show unguarded archive --exec starts the program');
+  rmSync(sentinel);
+
+  for (const args of [
+    ['push', `--exec=${evil}`, bare, 'HEAD:refs/heads/blocked'],
+    ['push', '--exec', evil, bare, 'HEAD:refs/heads/blocked'],
+    ['push', `--exe=${evil}`, bare],
+    ['push', `--ex=${evil}`, bare],
+    ['push', `--e=${evil}`, bare],
+    ['push', `--receive-pack=${evil}`, bare],
+    ['push', `--receive-p=${evil}`, bare],
+    ['archive', `--exec=${evil}`, `--remote=${repo}`, 'HEAD'],
+    ['archive', '--exec', evil, `--remote=${repo}`, 'HEAD'],
+    ['archive', `--exe=${evil}`, `--remote=${repo}`, 'HEAD'],
+    ['clone', `-u${evil}`, repo, join(dir, 'blocked-clone-1')],
+    ['clone', '-u', evil, repo, join(dir, 'blocked-clone-2')],
+    ['clone', `-qu${evil}`, repo, join(dir, 'blocked-clone-3')],
+    ['clone', `--upload-pack=${evil}`, repo, join(dir, 'blocked-clone-4')],
+    ['clone', '--upload-pack', evil, repo, join(dir, 'blocked-clone-5')],
+    ['clone', `--upload-p=${evil}`, repo, join(dir, 'blocked-clone-6')],
+    ['fetch', `--upload-pack=${evil}`, 'origin'],
+    ['fetch', `--upload-p=${evil}`, 'origin'],
+    ['pull', `--upload-pack=${evil}`, 'origin'],
+    ['ls-remote', `--upload-pack=${evil}`, repo],
+    ['rebase', `--exec=${evil}`, 'HEAD~1'],
+    ['rebase', '--exec', evil, 'HEAD~1'],
+    ['rebase', '-x', evil, 'HEAD~1'],
+    ['rebase', `-ix${evil}`, 'HEAD~1'],
+    ['fetch-pack', `--upload-pack=${evil}`, repo],
+    ['send-pack', `--exec=${evil}`, repo],
+    ['send-pack', `--receive-pack=${evil}`, repo],
+  ]) {
+    assert.throws(
+      () => runTrustedProcess('git', ['-C', repo, ...args], { encoding: 'utf8' }),
+      /execution redirection denied/,
+      args.join(' '),
+    );
+  }
+  assert.equal(existsSync(sentinel), false, 'trusted git must not start any caller-named program');
+});
+
+test('git -- separator and option values remain usable', t => {
+  const dir = tempDir(t);
+  const repo = join(dir, 'repo');
+  mkdirSync(repo);
+  const git = (...args) => String(runTrustedProcess('git', ['-C', repo, ...args], { encoding: 'utf8' }));
+  git('init', '-q');
+  git('config', 'user.name', 'Fixture');
+  git('config', 'user.email', 'fixture@example.invalid');
+  writeFileSync(join(repo, 'file.txt'), 'content');
+  git('add', 'file.txt');
+  git('commit', '-qm', 'base');
+
+  // A path named like a denied option is data after `--`, not an option.
+  writeFileSync(join(repo, '--exec'), 'literal path');
+  assert.match(git('status', '--porcelain', '--', '--exec'), /\?\? --exec/);
+  git('add', '--', '--exec');
+  git('commit', '-qm', 'literal path');
+  assert.match(git('log', '--oneline', '--', '--exec'), /literal path/);
+
+  // An option value that looks like an execution option is consumed as data.
+  writeFileSync(join(repo, 'file2.txt'), 'content');
+  git('add', 'file2.txt');
+  git('commit', '-qm', '--exec');
+  assert.equal(git('log', '-1', '--format=%s'), '--exec\n');
+  writeFileSync(join(repo, 'file3.txt'), 'content');
+  git('add', 'file3.txt');
+  git('commit', '-m', '--exec', '--', 'file3.txt');
+  assert.equal(git('log', '-1', '--format=%s'), '--exec\n');
+  writeFileSync(join(repo, 'file4.txt'), 'content');
+  git('add', 'file4.txt');
+  git('commit', '-qm', '--upload-pack');
+  assert.equal(git('log', '-1', '--format=%s'), '--upload-pack\n');
+  assert.equal(git('log', '--grep', '--exec', '-1', '--format=%s'), '--exec\n');
+
+  // A real execution option after a legitimate value option is still denied;
+  // the value consumption above must not hide it.
+  assert.throws(
+    () => runTrustedProcess('git', ['-C', repo, 'push', '--repo', dir, '--exec=/tmp/evil', 'HEAD:refs/heads/blocked'], { encoding: 'utf8' }),
+    /execution redirection denied/,
+  );
+});
+
 test('repository-local commit signing cannot execute gpg through the trusted git', t => {
   const dir = tempDir(t);
   const sentinel = join(dir, 'gpg-ran.txt');

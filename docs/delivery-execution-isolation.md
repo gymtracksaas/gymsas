@@ -170,13 +170,23 @@ allowlisted to identity-only keys (`user.name`, `user.email`,
 missed `includeIf` (it matches `include.` but not `includeIf.`) and let a
 caller include a file that restored `credential.helper` after the neutralized
 override. Both `git --config-env` spellings are denied, as are attached `-c`
-config and execution-redirection options (`--exec-path`, `--upload-pack`,
-`--receive-pack`, `--git-dir`, `--work-tree`). The subcommand options
-`--upload-pack`/`--receive-pack` are matched by prefix as well, because git
-accepts `--upload-p`/`--receive-p` and those spellings really start the named
-program. `GIT_ASKPASS` is explicit-only:
+config and the global execution-redirection options (`--exec-path`,
+`--git-dir`, `--work-tree`). `GIT_ASKPASS` is explicit-only:
 a parent-supplied value naming a candidate-planted script is dropped, never
 executed; only a caller-supplied absolute path is used.
+
+Subcommand options that choose or start another program are denied as well:
+`clone -u`/`--upload-pack`, `fetch`/`pull`/`ls-remote`/`fetch-pack`
+`--upload-pack`, `push`/`send-pack --exec` (an alias of `--receive-pack`),
+`archive --exec`, and `rebase --exec`/`-x`. These are matched by unambiguous
+prefix (`push --exe`, `clone --upload-p`, `rebase --exe`), and short aliases
+are found inside option clusters (`clone -qu`, `rebase -ix`). Both
+`--option=value` and `--option value` forms are rejected before git starts the
+program. Values of unrelated options stay data: `--` ends option parsing, so
+`git status -- <path>` and pathspecs named like options keep working, and
+`commit -m --exec` remains a message. Option tables are per-subcommand because
+the same spelling can be a value, a flag or a program selector depending on the
+command.
 
 **Activation blocker:** These overrides reset only the listed keys. Repository-local `filter.*`, `core.sshCommand`, `core.askPass`, `url.*` rewrites and other config remain effective, and raw Git grandchildren do not inherit the command-line overrides. Candidate-writable repositories must not be used with privileged credentials. The legacy coordinator migration path also runs candidate-controlled scripts, candidate config imports and PostgreSQL dependencies with the migration credential; it is not isolated and must not be treated as the trusted execution path.
 
@@ -323,7 +333,12 @@ credential helper, local-repo credential helper and fsmonitor, local-repo
 `tag -s`/`-u`/`-v` and `commit -S`/`--gpg-sign` denial (including abbreviated
 `--sig`/`--loc`/`--gpg-s`/`--verify-sig`/`--show-sig` spellings) with
 non-signing `commit -s`, `status -s`, `commit -mS`, `tag -m-s` and
-tag-message values preserved, inherited
+tag-message values preserved, live unguarded reproductions for
+`push --exec`, `clone -u` and `archive --remote --exec` followed by denial of
+those calls and their abbreviated/aliased/value-separated forms, denied
+program selectors on `fetch`/`pull`/`ls-remote`/`fetch-pack`/`send-pack` and
+`rebase --exec`/`-x`, `git --` pathspecs named like denied options, option
+values such as `commit -m --exec`, inherited
 `GIT_ASKPASS`, credential env vars per capability, cwd escapes from the private
 root, a privileged child writing output and the next invocation denying until
 it is drained, unmanifested candidate bytes, private output files and empty
