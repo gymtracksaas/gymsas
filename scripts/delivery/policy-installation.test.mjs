@@ -52,6 +52,10 @@ test('install-tools.sh installs the versions and checksums the manifest records'
 
 test('activation stays disabled and recorded capability gaps stay visible', () => {
   assert.equal(manifest.activation, 'disabled');
-  for (const gap of ['vercel', 'postgresClient']) assert.equal(manifest[gap].status, 'gap-recorded', `${gap} must be closed by review, not silently dropped`);
+  for (const gap of ['vercel', 'postgresClient', 'nodeBinary']) assert.equal(manifest[gap].status, 'gap-recorded', `${gap} must be closed by review, not silently dropped`);
+  // The privileged Node executable is this process's runtime, not an approved
+  // absolute path; the manifest must keep that provenance gap explicit.
+  assert.match(manifest.nodeBinary.runtimePath, /process\.execPath/);
+  assert.match(manifest.nodeBinary.gap, /approved absolute Node path/i);
   assert.ok(Array.isArray(manifest.ownerActionsPending) && manifest.ownerActionsPending.length >= 3);
 });

@@ -175,8 +175,36 @@ test('callers cannot re-enable neutralized git config vectors', () => {
   assert.throws(() => runTrustedProcess('git', ['-ccredential.helper=evil', 'status']), /attached -c config denied/);
   assert.throws(() => runTrustedProcess('git', ['--exec-path=/tmp/evil', 'status']), /execution redirection denied/);
   assert.throws(() => runTrustedProcess('git', ['--upload-pack=evil', 'fetch'], {}), /execution redirection denied/);
-  // Only the non-executing identity/commit keys remain available to callers.
+  // Only the non-executing identity keys remain available to callers.
   assert.equal(String(runTrustedProcess('git', ['-c', 'user.name=Allowed', 'config', '--get', 'user.name'], { encoding: 'utf8' })).trim(), 'Allowed');
+  // Signing is execution: enabling it starts gpg.program with the capability
+  // environment, so neither signing key is caller-settable.
+  assert.throws(() => runTrustedProcess('git', ['-c', 'commit.gpgsign=true', 'status']), /config override denied/);
+  assert.throws(() => runTrustedProcess('git', ['-c', 'tag.gpgsign=true', 'status']), /config override denied/);
+  assert.throws(() => runTrustedProcess('git', ['-c', 'gpg.program=/tmp/evil', 'status']), /config override denied/);
+});
+
+test('repository-local commit signing cannot execute gpg through the trusted git', t => {
+  const dir = tempDir(t);
+  const sentinel = join(dir, 'gpg-ran.txt');
+  const fakeGpg = writeScript(t, dir, 'fake-gpg.sh', `#!/bin/sh\necho ran > '${sentinel}'\nexit 1\n`);
+  const repo = join(dir, 'repo');
+  execFileSync('/usr/bin/git', ['init', '-q', repo]);
+  execFileSync('/usr/bin/git', ['-C', repo, 'config', 'user.name', 'Fixture']);
+  execFileSync('/usr/bin/git', ['-C', repo, 'config', 'user.email', 'fixture@example.invalid']);
+  execFileSync('/usr/bin/git', ['-C', repo, 'config', 'commit.gpgsign', 'true']);
+  execFileSync('/usr/bin/git', ['-C', repo, 'config', 'gpg.program', fakeGpg]);
+  writeFileSync(join(repo, 'file.txt'), 'content');
+  // Reproduction: unguarded git honours the local signing config and executes
+  // gpg.program (which fails here). The trusted boundary forces signing off,
+  // so the same commit succeeds and the program is never started.
+  execFileSync('/usr/bin/git', ['-C', repo, 'add', 'file.txt']);
+  assert.throws(() => execFileSync('/usr/bin/git', ['-C', repo, 'commit', '-qm', 'unguarded'], { stdio: 'pipe' }));
+  assert.equal(existsSync(sentinel), true, 'reproduction must show local signing config executes gpg.program');
+  rmSync(sentinel);
+  String(runTrustedProcess('git', ['-C', repo, 'commit', '-qm', 'guarded'], { encoding: 'utf8' }));
+  assert.match(String(runTrustedProcess('git', ['-C', repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' })), /^[a-f0-9]{40}\n$/);
+  assert.equal(existsSync(sentinel), false, 'trusted git must not execute a local gpg.program');
 });
 
 test('includeIf config injection cannot restore a credential helper', t => {
@@ -218,7 +246,7 @@ test('shell:false keeps argument metacharacters literal and legacy callers keep 
   // and a local clone (no credential or helper involved).
   const dir = tempDir(t);
   const repo = join(dir, 'repo');
-  const git = (...args) => String(runTrustedProcess('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' }));
+  const git = (...args) => String(runTrustedProcess('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', ...args], { encoding: 'utf8' }));
   git('init', '-q', repo);
   writeFileSync(join(repo, 'file.txt'), 'content');
   git('-C', repo, 'add', 'file.txt');

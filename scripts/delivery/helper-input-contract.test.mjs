@@ -93,3 +93,13 @@ test('private output must be empty even when its nonempty manifest is approved',
   s.files.privateOutputRoot.push({ path: 'output.txt', sha256: hash('unexpected') });
   assert.throws(() => verifyRootsOffline({ ...s, rootsHashes: s.rootsHashes() }), /start empty/);
 });
+test('private output rejects entries the manifest cannot see, including empty directories', t => {
+  const s = snapshot(t);
+  // An empty directory has no manifest entry, so a file-only check would let
+  // the root pass while it is not empty.
+  mkdirSync(join(s.roots.privateOutputRoot, 'pre-created'));
+  assert.throws(() => verifyRootsOffline({ ...s, rootsHashes: s.rootsHashes() }), /start empty/);
+  rmSync(join(s.roots.privateOutputRoot, 'pre-created'), { recursive: true });
+  mkdirSync(join(s.roots.privateOutputRoot, 'nested', 'deeper'), { recursive: true });
+  assert.throws(() => verifyRootsOffline({ ...s, rootsHashes: s.rootsHashes() }), /start empty/);
+});

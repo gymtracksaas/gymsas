@@ -13,11 +13,13 @@ Three roots plus private output are verified by
 [`helper-input-contract.mjs`](../scripts/delivery/helper-input-contract.mjs)
 `verifyHelperSnapshot` on every privileged call (read-only approved executable
 root, read-only candidate data root, approved tool/dependency root, private
-output directory). Candidate files are data only: `noRuntimeRewiring: true`,
-and imports/subprocesses listed in the inventory may resolve only through
-approved executable/tool roots. The snapshot is an offline check, not a
-race-proof sandbox; read-only mounting and account isolation below are
-required before any activation.
+output directory). Private output must contain no entries at verification time:
+its approved manifest must be empty and inspection rejects every file, symlink
+or directory, including empty directories the manifest cannot see. Candidate
+files are data only: `noRuntimeRewiring: true`, and imports/subprocesses listed
+in the inventory may resolve only through approved executable/tool roots. The
+snapshot is an offline check, not a race-proof sandbox; read-only mounting and
+account isolation below are required before any activation.
 
 Known residual gaps in this layer:
 
@@ -51,6 +53,13 @@ Known residual gaps in this layer:
   callback runs candidate `scripts/db/migrate.sh` with the `sql` capability.
   Only its `runTrustedProcess` children receive the narrow environment. It is
   disabled machinery, not an activation-ready trusted controller.
+- Node runtime provenance: `runTrustedProcess` uses `process.execPath` as the
+  `node` executable. It is absolute, but not an independently approved path:
+  nothing verifies which install produced it or that its bytes match the
+  pinned installer checksum, so a candidate-influenced starting PATH or a
+  replaced installation can change the code that runs as a privileged child.
+  The gap is recorded in the installation manifest (`nodeBinary`) and must be
+  closed with an approved absolute path and binary digest before activation.
 
 ## Environment and executable boundary
 
@@ -124,13 +133,16 @@ fallback for a missing `HOME` is inert because the global file is `/dev/null`).
 Local-repo config (`.git/config`, `include.path` chains) is not covered by
 the environment, so every `git` invocation additionally gets prepended
 `-c credential.helper= -c core.fsmonitor= -c core.hooksPath=/dev/null
--c core.pager=cat -c protocol.ext.allow=never`, which resets those vectors
-after all file configs are read while preserving the askpass credential
-flow. Callers cannot re-enable them through arguments. `-c` is allowlisted to
-non-executing identity/commit keys only (`user.name`, `user.email`,
-`commit.gpgsign`, `init.defaultBranch`); every other key is denied, including
-`credential.*`, `core.*`, `filter.*`, `http.*`, `protocol.*`, `alias.*`,
-`include.*` and `includeIf.*`. This replaced the earlier key denylist, which
+-c core.pager=cat -c protocol.ext.allow=never -c commit.gpgsign=false`, which
+resets those vectors after all file configs are read while preserving the
+askpass credential flow. Signing is program execution — `commit.gpgsign=true`
+starts `gpg.program` with the capability environment — so signing is forced off
+for every call rather than left to config. Callers cannot re-enable those
+vectors through arguments. `-c` is allowlisted to identity-only keys
+(`user.name`, `user.email`, `init.defaultBranch`); every other key is denied,
+including `commit.gpgsign`, `tag.gpgsign`, `gpg.program`, `credential.*`,
+`core.*`, `filter.*`, `http.*`, `protocol.*`, `alias.*`, `include.*` and
+`includeIf.*`. This replaced the earlier key denylist, which
 missed `includeIf` (it matches `include.` but not `includeIf.`) and let a
 caller include a file that restored `credential.helper` after the neutralized
 override. Both `git --config-env` spellings are denied, as are attached `-c`
@@ -152,16 +164,21 @@ coordinator clone does. Direct `git` in CI job scripts (outside
 [`privileged-entry.mjs`](../scripts/delivery/privileged-entry.mjs) is the
 fresh entry for later adapters. `runPrivileged({ input, files, program,
 args, capability, env, cwd })` verifies the snapshot before creating any
-subprocess, rejects loader env values, and requires `cwd` to be an existing
-path inside the private output root (candidate roots, traversal escapes and
-symlinked components are denied). After the snapshot it also enforces an
+subprocess, rejects loader env values, and requires `cwd` to be the private
+output root itself: the snapshot verifies that root empty, so no child
+directory can exist, and candidate roots, traversal escapes, subdirectories
+and symlinked paths are denied. After the snapshot it also enforces an
 approved execution identity for `node` and `bash`: a script argument must
 resolve below `approvedExecutableRoot` or `approvedToolDependencyRoot` and be
 listed by root-relative path in the validated `privilegedImports` or
 `subprocesses` inventory. Candidate data-root scripts, relative escapes,
 unlisted approved-root files, `bash -c`/stdin and node module-loading options
-(`--require`, `--import`, `--loader`, `--experimental-policy`, `--env-file`)
-are denied; inline `node -e`/`-p` code from the trusted caller remains allowed.
+(`--require`, `--import`, `--loader`, `--experimental-policy`, `--env-file`,
+`--test`, `--watch`) are denied. Node arguments are scanned in full, not up to
+the first script or `-e`: `node -e 0 --import <file>` executes the import, so
+every argument is checked. A `node` invocation must carry inline `-e`/`-p` code
+from the trusted caller or an inventory-approved script; stdin execution
+(`node`, `node -`, `node --`) and flag-only invocations are denied.
 The entry rejects all credential-bearing capabilities (`git-remote`, `sql`,
 `sops`, and `hosting`) until isolation is implemented and verified. This
 restriction does not change the legacy manual coordinator.
@@ -175,7 +192,9 @@ entry-configuration identity, not a controller or tool-closure digest. It does
 not cover the absolute `executables` paths, module bytes, the Node/pnpm/SOPS/
 Vercel closure, policy roots/SHAs, or CircleCI account restrictions; those are
 recorded separately as the policy SHA, lockfile digest and installation
-manifest. The code that computes the digest is not itself sealed by it.
+manifest. The Node executable is `process.execPath`, so its provenance is not
+independently pinned either; that gap is recorded separately in the manifest.
+The code that computes the digest is not itself sealed by it.
 
 The reviewed and tested platform is Linux: the absolute paths
 `/usr/bin/git`, `/usr/bin/bash`, `/usr/local/bin/sops`, `/dev/null`, POSIX
@@ -199,11 +218,13 @@ values inside the policy-installation context is still an owner action.
 `install-tools.sh` forces a trusted PATH, runs with `--ignore-scripts` so
 candidate hooks cannot execute during install, and must run only in the
 reviewed policy-installation context (as root for `/usr/local/bin`), never
-from a candidate checkout. Two gaps are recorded in the manifest, not papered
+from a candidate checkout. Three gaps are recorded in the manifest, not papered
 over: the vercel install resolves from the npm registry with no integrity
-hash, and no approved PostgreSQL client path is pinned yet. Both must be
-closed before activation; privileged PostgreSQL clients must resolve from
-the approved tool/dependency root, never candidate app dependencies.
+hash, no approved PostgreSQL client path is pinned yet, and the privileged
+Node executable is `process.execPath` rather than an approved absolute path
+with a recorded binary digest. All must be closed before activation;
+privileged PostgreSQL clients must resolve from the approved tool/dependency
+root, never candidate app dependencies.
 
 The reviewed `ops/delivery-policy` installation is separate from ordinary
 application merges and is not created in this package. Before activation,
@@ -236,18 +257,20 @@ pnpm test:delivery
 
 Tests use synthetic canaries only, set in the real parent environment (the
 child assertions cannot pass vacuously): a malicious `HOME` gitconfig
-credential helper, local-repo credential helper and fsmonitor, inherited
-`GIT_ASKPASS`, credential env vars per capability, cwd escapes from the
-private root, unmanifested candidate bytes, PATH/loader injection, unknown
+credential helper, local-repo credential helper and fsmonitor, local-repo
+`commit.gpgsign`/`gpg.program`, inherited `GIT_ASKPASS`, credential env vars per
+capability, cwd escapes from the private root, unmanifested candidate bytes,
+private output files and empty directories, PATH/loader injection, unknown
 programs/capabilities, denied `-c` keys (including a live `includeIf`
 credential-helper reproduction and `url.*.insteadOf`), both `--config-env`
 spellings, shell metacharacters, candidate and unlisted approved-root script
-arguments, node loader options, legacy git caller flows (init/add/commit/clone),
-and manifest digest/version drift. Snapshot-denial tests pass a valid private
-`cwd` and assert the `HELPER_INPUT_DENIED` code, so they cannot pass on the cwd
-check alone; execution-identity tests refresh the policy digests so only that
-check can deny. They cannot close the effective-permissions criterion; that
-remains a pending owner action.
+arguments, node loader options after inline code (`node -e 0 --import …`),
+node stdin and flag-only invocations, legacy git caller flows
+(init/add/commit/clone), and manifest digest/version drift. Snapshot-denial
+tests pass a valid private `cwd` and assert the `HELPER_INPUT_DENIED` code, so
+they cannot pass on the cwd check alone; execution-identity tests refresh the
+policy digests so only that check can deny. They cannot close the
+effective-permissions criterion; that remains a pending owner action.
 
 ## Handoff to #6 and #8
 

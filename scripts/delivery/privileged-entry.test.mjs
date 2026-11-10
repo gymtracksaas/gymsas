@@ -4,6 +4,7 @@ import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { rootManifestDigest, verifyHelperSnapshot, TRUSTED_ROOTS } from './helper-input-contract.mjs';
 import { runPrivileged, capabilityKeys, entryConfigDigest } from './privileged-entry.mjs';
 import { trustedPath } from '../ci/trusted-process.mjs';
@@ -113,7 +114,44 @@ test('cwd is confined to the private output root; candidate roots and escapes ar
   assert.throws(run(s.roots.approvedExecutableRoot), /PRIVILEGED_ENTRY_DENIED: cwd must be inside/);
   assert.throws(run('/tmp'), /PRIVILEGED_ENTRY_DENIED: cwd must be inside/);
   assert.throws(run(`${s.roots.privateOutputRoot}/../candidateDataRoot`), /PRIVILEGED_ENTRY_DENIED: cwd must be inside/);
+  // The private root is verified empty, so a child directory cannot exist and
+  // is denied instead of failing later with a raw ENOENT.
+  assert.throws(run(`${s.roots.privateOutputRoot}/run`), /PRIVILEGED_ENTRY_DENIED: private output is verified empty/);
   assert.equal(String(run(s.roots.privateOutputRoot)()), trustedPath);
+});
+
+test('node inline eval cannot smuggle loaders and stdin or flag-only execution is denied', t => {
+  const s = snapshot(t);
+  const sentinel = join(s.dir, 'loader-executed.txt');
+  const payload = `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(sentinel)}, 'executed');`;
+  addFile(s, 'candidateDataRoot', 'loader.mjs', payload);
+  // The snapshot passes: only the node argument rule under test can deny.
+  assert.equal(verifyHelperSnapshot(s.input, s.files).verifiedSnapshot, true);
+  const loader = join(s.roots.candidateDataRoot, 'loader.mjs');
+  const run = args => () => runPrivileged({
+    input: s.input, files: s.files, program: 'node', args, encoding: 'utf8', cwd: s.roots.privateOutputRoot,
+  });
+  // Reproduction: node executes a loader supplied after inline code, so a
+  // scan that stops at `-e` leaves this reachable (verified against node 24).
+  execFileSync(process.execPath, ['-e', '0', `--import=${loader}`], { stdio: 'pipe' });
+  assert.equal(existsSync(sentinel), true, 'reproduction must show the post-eval import executes');
+  rmSync(sentinel);
+  for (const args of [
+    ['-e', '0', `--import=${loader}`],
+    ['-e', '0', `--require=${loader}`],
+    ['-e', '0', '--loader', loader],
+    ['-e', '0', '-r', loader],
+    ['--eval=0', `--import=${loader}`],
+  ]) assert.throws(run(args), /module-loading option denied/);
+  assert.equal(existsSync(sentinel), false, 'post-eval module loaders must not execute');
+  // No script and no inline code means stdin (empty argv, `-`, or `--`).
+  assert.throws(run([]), /stdin execution denied/);
+  assert.throws(run(['-']), /stdin execution denied/);
+  assert.throws(run(['--']), /stdin execution denied/);
+  // Flag-only invocations are not an execution identity either.
+  assert.throws(run(['--version']), /requires inline code or an approved script/);
+  // Inline code from the trusted caller still runs.
+  assert.equal(String(run(['--input-type=module', '-e', printEnv('PATH')])()), trustedPath);
 });
 
 test('candidate data scripts and unlisted approved files cannot be executed', t => {

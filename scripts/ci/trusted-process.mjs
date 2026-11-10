@@ -4,6 +4,12 @@ import { isAbsolute } from 'node:path';
 const windows = process.platform === 'win32';
 const executables = {
   git: windows ? 'C:/Program Files/Git/cmd/git.exe' : '/usr/bin/git',
+  // Not an independently approved path: this is the runtime that started the
+  // coordinator. Nothing here re-verifies which install produced it or that
+  // its bytes match the pinned installer checksum, so a candidate-writable
+  // Node on the starting PATH would be trusted for privileged children. The
+  // provenance gap is recorded in policy-installation.manifest.json and must
+  // be closed (absolute approved path plus digest) before activation.
   node: process.execPath,
   sops: '/usr/local/bin/sops',
   bash: windows ? 'C:/Program Files/Git/bin/bash.exe' : '/usr/bin/bash',
@@ -149,6 +155,11 @@ export const gitConfigOverrides = Object.freeze([
   '-c', `core.hooksPath=${nullDevice}`,
   '-c', 'core.pager=cat',
   '-c', 'protocol.ext.allow=never',
+  // Signing is program execution: `commit.gpgsign=true` makes git start
+  // gpg.program with the capability environment. Callers cannot set the key
+  // (it is outside the allowlist) and repository-local config cannot turn it
+  // back on, because a command-line -c value outranks every file config.
+  '-c', 'commit.gpgsign=false',
 ]);
 // Only these keys may be supplied by callers through -c. Git config is an
 // execution surface, not just data: credential.helper, core.fsmonitor/
@@ -156,11 +167,12 @@ export const gitConfigOverrides = Object.freeze([
 // include/includeIf and url.*.insteadOf can run commands or redirect
 // credentials to another host. A denylist cannot enumerate those spellings or
 // future vectors (for example `includeIf` does not match `include.`), so
-// callers get a small allowlist of non-executing identity/commit settings.
+// callers get a small allowlist of identity-only settings. Signing keys
+// (`commit.gpgsign`, `tag.gpgsign`, `gpg.program`) are absent: enabling them
+// executes gpg, and the boundary already forces signing off.
 const callerGitConfigAllowlist = new Set([
   'user.name',
   'user.email',
-  'commit.gpgsign',
   'init.defaultbranch',
 ]);
 // Git options that choose or execute another program, independent of config.

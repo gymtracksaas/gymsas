@@ -45,7 +45,7 @@ before(() => {
   writeFileSync(join(repo, manifestPath), JSON.stringify(manifest, null, 2) + '\n');
   writeFileSync(join(repo, '.gitignore'), `${receiptFile}\n`);
   const git = (...args) => String(runTrustedProcess('git', ['-c', 'user.name=Gymtrack Cutover Fixture',
-    '-c', 'user.email=cutover-fixture@example.invalid', '-c', 'commit.gpgsign=false',
+    '-c', 'user.email=cutover-fixture@example.invalid',
     '-c', 'init.defaultBranch=cutover-fixture', ...args],
   { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })).trim();
   git('init');

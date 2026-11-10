@@ -4,7 +4,6 @@
 // trusted-process boundary, and is the only intended entry for MR06/MR08
 // privileged execution. Importing it performs no I/O.
 import { createHash } from 'node:crypto';
-import { lstatSync } from 'node:fs';
 import { isAbsolute, resolve, sep } from 'node:path';
 import { verifyHelperSnapshot } from './helper-input-contract.mjs';
 import { runTrustedProcess, capabilityAllowlist, availableCapabilities, trustedPath, forcedGitEnv, gitConfigOverrides } from '../ci/trusted-process.mjs';
@@ -45,6 +44,8 @@ export const entryConfigDigest = (() => {
 // The helper-input contract requires `noRuntimeRewiring: true`, so privileged
 // helpers cannot install loaders. The entry refuses any env that would do so
 // before the snapshot check, with a bounded message that never echoes values.
+// (Node's own executable is not independently pinned; the provenance gap is
+// recorded in policy-installation.manifest.json.)
 const deny = message => { throw new Error(`PRIVILEGED_ENTRY_DENIED: ${message}`); };
 const loaderPrefixes = ['NODE_', 'LD_', 'DYLD_'];
 function rejectLoaderEnv(env) {
@@ -78,24 +79,34 @@ function assertApprovedScript(snapshot, target, cwd) {
   deny('Execution target is not an approved executable identity.');
 }
 
-// Node options that load modules, policies or environment from a path. The
-// entry permits inline -e/-p code from its trusted caller but never an
-// unlisted file, so these loaders are denied rather than path-validated.
-const deniedNodeOptions = /^(--require|--import|--loader|--experimental-loader|--experimental-policy|--experimental-sea-config|--snapshot-blob|--run|--env-file|--env-file-if-exists)(=|$)|^-r/;
+// Node options that load modules, policies, environment or test discovery from
+// a path, plus process supervision that outlives the call. Scan every argument
+// (not just the first): `node -e 0 --import ./x.mjs` executes the import before
+// the eval code, so an early return at `-e` would leave the loader unchecked.
+const deniedNodeOptions = /^(--require|--import|--loader|--experimental-loader|--experimental-policy|--experimental-sea-config|--snapshot-blob|--run|--env-file|--env-file-if-exists|--test|--watch|--watch-path)(=|$)|^-r/;
+const evalNodeOptions = new Set(['-e', '--eval', '-p', '--print']);
 function assertNodeExecution(args, snapshot, cwd) {
+  let mode = null;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (deniedNodeOptions.test(arg)) deny(`node module-loading option denied: ${arg.split('=')[0]}`);
-    // Inline code is not a file identity; the trusted caller supplies it.
-    if (['-e', '--eval', '-p', '--print'].includes(arg)) return;
+    // `node` with no script and `node -` read the program from stdin; a
+    // privileged child must never execute bytes it did not identify first.
+    if (arg === '-') deny('node stdin execution denied.');
+    // Inline code is a trusted-caller identity, not a file identity. Attached
+    // `--eval=<code>` is node's accepted spelling; attached `-e<code>` is not.
+    if (evalNodeOptions.has(arg) || /^--(eval|print)=/.test(arg)) { mode ??= 'eval'; continue; }
     if (arg === '--') {
-      if (i + 1 < args.length) assertApprovedScript(snapshot, args[i + 1], cwd);
-      return;
+      if (i + 1 >= args.length) deny('node script required after --; stdin execution denied.');
+      if (!mode) { assertApprovedScript(snapshot, args[i + 1], cwd); mode = 'script'; }
+      continue;
     }
     if (arg.startsWith('-')) continue;
-    assertApprovedScript(snapshot, arg, cwd);
-    return;
+    // The first positional argument is the script; later ones are script
+    // arguments. Both are still scanned above for denied options (fail closed).
+    if (!mode) { assertApprovedScript(snapshot, arg, cwd); mode = 'script'; }
   }
+  if (!mode) deny('node requires inline code or an approved script; stdin execution denied.');
 }
 
 const deniedBashOptions = /^(--rcfile|--init-file)(=|$)/;
@@ -119,11 +130,13 @@ function assertBashExecution(args, snapshot, cwd) {
 }
 
 /**
- * The required cwd must stay inside the private output root (the only root
- * the privileged child may write). Any other root — notably the candidate data
- * root, where a relative script argument would resolve — is denied, as are
- * symlinked cwd components that escape the root. The entry never derives a
- * working directory from candidate data. Omitting cwd is rejected.
+ * The required cwd is the private output root itself. The snapshot verifies
+ * that root starts empty, so no subdirectory of it can exist yet; accepting a
+ * child path would either race a directory the caller created after
+ * verification or fail with a raw ENOENT. Any other root — notably the
+ * candidate data root, where a relative script argument would resolve — is
+ * denied, as are symlinked paths. The entry never derives a working directory
+ * from candidate data. Omitting cwd is rejected.
  */
 function assertPrivateCwd(cwd, privateOutputRoot) {
   if (typeof cwd !== 'string' || !cwd.startsWith('/')) deny('cwd must be an absolute path.');
@@ -132,11 +145,7 @@ function assertPrivateCwd(cwd, privateOutputRoot) {
   if (resolved !== root && !resolved.startsWith(`${root}${sep}`)) {
     deny('cwd must be inside the private output root.');
   }
-  let current = root;
-  for (const component of resolved.slice(root.length).split(sep).filter(Boolean)) {
-    current = `${current}${sep}${component}`;
-    if (lstatSync(current).isSymbolicLink()) deny('cwd contains a symlink.');
-  }
+  if (resolved !== root) deny('private output is verified empty; cwd must be the private output root.');
 }
 
 /**
