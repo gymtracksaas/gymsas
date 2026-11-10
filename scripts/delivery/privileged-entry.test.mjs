@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync, existsSync } from 'node:fs';
+import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync, existsSync, openSync, closeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -171,6 +171,55 @@ test('node inline eval cannot smuggle loaders and stdin or flag-only execution i
   assert.throws(run(['--version']), /requires inline code or an approved script/);
   // Inline code from the trusted caller still runs.
   assert.equal(String(run(['--input-type=module', '-e', printEnv('PATH')])()), trustedPath);
+});
+
+test('bash stdin in combined short options is denied even with an approved script argument', t => {
+  const s = snapshot(t);
+  const sentinel = join(s.dir, 'bash-stdin-executed.txt');
+  const scriptBody = "printf 'approved-script'";
+  addFile(s, 'approvedExecutableRoot', 'approved.sh', scriptBody);
+  // Register the script as an approved subprocess identity, so the snapshot
+  // and approved-script checks pass and only the option parsing under test can
+  // deny these calls.
+  s.input.privilegedInventory.subprocesses.push({
+    root: 'approvedExecutableRoot', path: 'approved.sh', sha256: hash(scriptBody),
+  });
+  assert.equal(verifyHelperSnapshot(s.input, s.files).verifiedSnapshot, true);
+  const script = join(s.roots.approvedExecutableRoot, 'approved.sh');
+  const payload = `printf executed > '${sentinel}'`;
+
+  // Reproduction: with `-s` present bash reads the program from stdin and the
+  // approved script argument becomes a positional parameter. A scan that only
+  // rejects a lone `-s` therefore leaves `-es` (and `-is`) executable.
+  execFileSync('/usr/bin/bash', ['-es', script], { input: payload, stdio: 'pipe' });
+  assert.equal(existsSync(sentinel), true, 'reproduction must show combined -es executes stdin');
+  rmSync(sentinel);
+
+  // The trusted entry receives stdio from the caller. Supplying a readable
+  // stdin must not let combined option spellings execute it.
+  const stdinPath = join(s.dir, 'stdin.sh');
+  writeFileSync(stdinPath, payload);
+  const fd = openSync(stdinPath, 'r');
+  t.after(() => closeSync(fd));
+  const run = args => () => runPrivileged({
+    input: s.input, files: s.files, program: 'bash', args,
+    stdio: [fd, 'pipe', 'pipe'], encoding: 'utf8', cwd: s.roots.privateOutputRoot,
+  });
+  for (const args of [
+    ['-s', script],
+    ['-es', script],
+    ['-is', script],
+    ['-so', 'errexit', script],
+    ['--stdin', script],
+  ]) assert.throws(run(args), /stdin execution denied/);
+  assert.equal(existsSync(sentinel), false, 'stdin must not execute');
+
+  // Legitimate approved usage is unchanged: the script file runs, not stdin,
+  // including option clusters and options that consume a separate value.
+  for (const args of [[script], ['-e', script], ['-o', 'errexit', script]]) {
+    assert.equal(String(run(args)()), 'approved-script');
+  }
+  assert.equal(existsSync(sentinel), false);
 });
 
 test('candidate data scripts and unlisted approved files cannot be executed', t => {

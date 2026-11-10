@@ -109,20 +109,52 @@ function assertNodeExecution(args, snapshot, cwd) {
   if (!mode) deny('node requires inline code or an approved script; stdin execution denied.');
 }
 
-const deniedBashOptions = /^(--rcfile|--init-file)(=|$)/;
+// Bash parses short options as clusters (`-es` means `-e -s`) and also accepts
+// GNU long options. `-s` selects stdin and `-c` selects a command string; in
+// either mode the program does not come from the script argument. Rejecting
+// only a lone `-s` left `-es` and `-is` able to pass an approved script as a
+// positional parameter while bash executed caller-supplied stdin. Parse the
+// real option grammar instead: known safe flags pass, stdin/command modes and
+// unknown spellings fail closed, and `-o`/`-O` consume their separate value so
+// a value that happens to look like a script is not treated as one. A bare `-`
+// is bash's stdin marker too.
+const bashStartupOptions = new Set(['--rcfile', '--init-file']);
+const bashLongFlags = new Set([
+  '--debug', '--debugger', '--dump-po-strings', '--dump-strings', '--help',
+  '--login', '--noediting', '--noprofile', '--norc', '--posix', '--pretty-print',
+  '--restricted', '--verbose', '--version',
+]);
+const bashShortFlags = new Set('abefhkmnptuvxBCEHPTilrD'.split(''));
+const bashShortValueOptions = new Set(['o', 'O']);
 function assertBashExecution(args, snapshot, cwd) {
+  let pendingValues = 0;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
-    if (deniedBashOptions.test(arg)) deny(`bash startup option denied: ${arg.split('=')[0]}`);
+    if (pendingValues > 0) { pendingValues--; continue; }
     if (arg === '--') {
       if (i + 1 >= args.length) deny('bash script required.');
       assertApprovedScript(snapshot, args[i + 1], cwd);
       return;
     }
-    if (arg === '-s' || arg === '--stdin') deny('bash stdin execution denied.');
-    // -c and combined short-option spellings such as -lc run a command string.
-    if (/^-[A-Za-z]*c[A-Za-z]*$/.test(arg)) deny('bash command string denied.');
-    if (arg.startsWith('-')) continue;
+    if (arg === '-' || arg === '--stdin') deny('bash stdin execution denied.');
+    if (arg.startsWith('--')) {
+      const separator = arg.indexOf('=');
+      const name = separator === -1 ? arg : arg.slice(0, separator);
+      if (bashStartupOptions.has(name)) deny(`bash startup option denied: ${name}`);
+      if (!bashLongFlags.has(name)) deny(`bash long option denied: ${name}`);
+      if (separator !== -1) deny(`bash option does not take a value: ${name}`);
+      continue;
+    }
+    if (arg.startsWith('-') && arg.length > 1) {
+      for (let position = 1; position < arg.length; position++) {
+        const letter = arg[position];
+        if (letter === 's') deny('bash stdin execution denied.');
+        if (letter === 'c') deny('bash command string denied.');
+        if (bashShortValueOptions.has(letter)) { pendingValues++; continue; }
+        if (!bashShortFlags.has(letter)) deny(`bash short option denied: -${letter}`);
+      }
+      continue;
+    }
     assertApprovedScript(snapshot, arg, cwd);
     return;
   }
