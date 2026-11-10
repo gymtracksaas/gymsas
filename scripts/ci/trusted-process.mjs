@@ -155,11 +155,17 @@ export const gitConfigOverrides = Object.freeze([
   '-c', `core.hooksPath=${nullDevice}`,
   '-c', 'core.pager=cat',
   '-c', 'protocol.ext.allow=never',
-  // Signing is program execution: `commit.gpgsign=true` makes git start
-  // gpg.program with the capability environment. Callers cannot set the key
-  // (it is outside the allowlist) and repository-local config cannot turn it
-  // back on, because a command-line -c value outranks every file config.
+  // Signing is program execution: commit/tag/push signing and signature
+  // verification all start gpg.program (or its configured replacement) with
+  // the capability environment. Callers cannot set those keys (they are
+  // outside the allowlist) and repository-local config cannot turn them back
+  // on, because a command-line -c value outranks every file config.
   '-c', 'commit.gpgsign=false',
+  '-c', 'tag.gpgsign=false',
+  '-c', 'tag.forceSignAnnotated=false',
+  '-c', 'push.gpgSign=false',
+  '-c', 'log.showSignature=false',
+  '-c', 'merge.verifySignatures=false',
 ]);
 // Only these keys may be supplied by callers through -c. Git config is an
 // execution surface, not just data: credential.helper, core.fsmonitor/
@@ -177,6 +183,57 @@ const callerGitConfigAllowlist = new Set([
 ]);
 // Git options that choose or execute another program, independent of config.
 const deniedGitOptions = /^(--exec-path|--upload-pack|--receive-pack|--git-dir|--work-tree)(=|$)/;
+
+// Flag meanings are subcommand-specific: `tag -s` signs, but `commit -s`
+// (sign-off), `status -s` (short) and `merge -s <strategy>` do not. Find the
+// subcommand after global options, skipping the values they consume.
+const gitGlobalValueOptions = new Set(['-C', '-c', '--namespace']);
+function gitSubcommand(args) {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (gitGlobalValueOptions.has(arg)) { i++; continue; }
+    if (arg === '--') return null;
+    if (arg.startsWith('-')) continue;
+    return arg;
+  }
+  return null;
+}
+// Options whose next argument is a value, so a message/strategy that looks
+// like a flag is never mistaken for one. Dangerous flags are checked first.
+const gitValueOptions = new Set([
+  '-m', '--message', '-F', '--file', '-C', '--reuse-message', '-t', '--template',
+  '--author', '--date', '--trailer', '--fixup', '--squash', '--strategy', '-X',
+  '--strategy-option', '--onto', '--into-name', '--source', '--start-point',
+]);
+function hasShortFlag(arg, letters) {
+  return arg.length > 1 && arg[0] === '-' && arg[1] !== '-' && [...letters].some(letter => arg.slice(1).includes(letter));
+}
+// Explicit signing/verification options execute gpg even after the forced
+// config is off, so they are denied instead of being silently ignored.
+const signingSubcommands = new Set(['commit-tree', 'merge', 'pull', 'rebase', 'cherry-pick', 'revert', 'am']);
+const verificationSubcommands = new Set(['verify-commit', 'verify-tag']);
+const signatureDisplaySubcommands = new Set(['log', 'show', 'whatchanged']);
+function assertGitSigningSafe(subcommand, args) {
+  if (!subcommand) return;
+  if (verificationSubcommands.has(subcommand)) deny(`git ${subcommand} executes gpg and is denied.`);
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--') break;
+    if (gitValueOptions.has(arg)) { i++; continue; }
+    if (subcommand === 'commit') {
+      if (hasShortFlag(arg, 'S') || /^--gpg-sign(=|$)/.test(arg)) deny('git commit signing denied.');
+    } else if (subcommand === 'tag') {
+      if (hasShortFlag(arg, 'suv') || /^--(sign|local-user|verify)(=|$)/.test(arg)) deny('git tag signing or verification denied.');
+    } else if (signingSubcommands.has(subcommand)) {
+      if (hasShortFlag(arg, 'S') || /^--gpg-sign(=|$)/.test(arg)) deny(`git ${subcommand} signing denied.`);
+      if ((subcommand === 'merge' || subcommand === 'pull') && /^--verify-signatures(=|$)/.test(arg)) deny(`git ${subcommand} signature verification denied.`);
+    } else if (subcommand === 'push') {
+      if (/^--signed(=|$)/.test(arg)) deny('git push signing denied.');
+    } else if (signatureDisplaySubcommands.has(subcommand)) {
+      if (/^--show-signature(=|$)/.test(arg)) deny('git signature verification denied.');
+    }
+  }
+}
 function assertGitArgsSafe(args) {
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
@@ -209,6 +266,7 @@ export function runTrustedProcess(program, args, options = {}) {
   const env = sanitizeTrustedEnv(capability, providedEnv, process.env);
   if (program === 'git') {
     assertGitArgsSafe(args);
+    assertGitSigningSafe(gitSubcommand(args), args);
     return execFileSync(executable, [...gitConfigOverrides, ...args], { ...rest, shell: false, env });
   }
   return execFileSync(executable, args, { ...rest, shell: false, env });

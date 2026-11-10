@@ -120,6 +120,25 @@ test('cwd is confined to the private output root; candidate roots and escapes ar
   assert.equal(String(run(s.roots.privateOutputRoot)()), trustedPath);
 });
 
+test('private output must be empty before every privileged invocation, not just the first', t => {
+  const s = snapshot(t);
+  const run = () => runPrivileged({
+    input: s.input, files: s.files, program: 'node',
+    args: ['--input-type=module', '-e', "import { writeFileSync } from 'node:fs'; writeFileSync('artifact.txt', 'output')"],
+    encoding: 'utf8', cwd: s.roots.privateOutputRoot,
+  });
+  // The first call starts from the verified-empty root and may write output.
+  String(run());
+  assert.equal(readFileSync(join(s.roots.privateOutputRoot, 'artifact.txt'), 'utf8'), 'output');
+  // The same snapshot and roots are re-verified on the next call. Output left
+  // in the private root is a blocker, not reusable state or input.
+  assert.throws(run, /HELPER_INPUT_DENIED: Private output must start empty/);
+  rmSync(join(s.roots.privateOutputRoot, 'artifact.txt'));
+  // Draining the root restores the per-invocation contract.
+  assert.doesNotThrow(run);
+  rmSync(join(s.roots.privateOutputRoot, 'artifact.txt'));
+});
+
 test('node inline eval cannot smuggle loaders and stdin or flag-only execution is denied', t => {
   const s = snapshot(t);
   const sentinel = join(s.dir, 'loader-executed.txt');

@@ -22,7 +22,7 @@ export const approvedExecutionRoots = Object.freeze(['approvedExecutableRoot', '
 // policy SHA, lockfile digest and installation manifest. The entry value is
 // derived from code, so changing these constants changes the digest.
 export const ENTRY_CONFIG = Object.freeze({
-  entryVersion: 4,
+  entryVersion: 5,
   enabledCapabilities: Object.freeze(['default', 'ci-context']),
   capabilities: capabilityAllowlist,
   trustedPath,

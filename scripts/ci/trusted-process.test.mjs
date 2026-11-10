@@ -181,6 +181,9 @@ test('callers cannot re-enable neutralized git config vectors', () => {
   // environment, so neither signing key is caller-settable.
   assert.throws(() => runTrustedProcess('git', ['-c', 'commit.gpgsign=true', 'status']), /config override denied/);
   assert.throws(() => runTrustedProcess('git', ['-c', 'tag.gpgsign=true', 'status']), /config override denied/);
+  assert.throws(() => runTrustedProcess('git', ['-c', 'tag.forceSignAnnotated=true', 'status']), /config override denied/);
+  assert.throws(() => runTrustedProcess('git', ['-c', 'push.gpgSign=true', 'status']), /config override denied/);
+  assert.throws(() => runTrustedProcess('git', ['-c', 'log.showSignature=true', 'status']), /config override denied/);
   assert.throws(() => runTrustedProcess('git', ['-c', 'gpg.program=/tmp/evil', 'status']), /config override denied/);
 });
 
@@ -205,6 +208,55 @@ test('repository-local commit signing cannot execute gpg through the trusted git
   String(runTrustedProcess('git', ['-C', repo, 'commit', '-qm', 'guarded'], { encoding: 'utf8' }));
   assert.match(String(runTrustedProcess('git', ['-C', repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' })), /^[a-f0-9]{40}\n$/);
   assert.equal(existsSync(sentinel), false, 'trusted git must not execute a local gpg.program');
+});
+
+test('repository-local tag signing and explicit signing flags cannot execute gpg', t => {
+  const dir = tempDir(t);
+  const sentinel = join(dir, 'tag-gpg-ran.txt');
+  const fakeGpg = writeScript(t, dir, 'fake-tag-gpg.sh', `#!/bin/sh\necho ran > '${sentinel}'\nexit 1\n`);
+  const repo = join(dir, 'repo');
+  execFileSync('/usr/bin/git', ['init', '-q', repo]);
+  execFileSync('/usr/bin/git', ['-C', repo, 'config', 'user.name', 'Fixture']);
+  execFileSync('/usr/bin/git', ['-C', repo, 'config', 'user.email', 'fixture@example.invalid']);
+  execFileSync('/usr/bin/git', ['-C', repo, 'config', 'gpg.program', fakeGpg]);
+  execFileSync('/usr/bin/git', ['-C', repo, 'config', 'tag.gpgsign', 'true']);
+  execFileSync('/usr/bin/git', ['-C', repo, 'config', 'tag.forceSignAnnotated', 'true']);
+  writeFileSync(join(repo, 'file.txt'), 'content');
+  execFileSync('/usr/bin/git', ['-C', repo, 'add', 'file.txt']);
+  execFileSync('/usr/bin/git', ['-C', repo, 'commit', '-qm', 'base']);
+  // Reproduction: unguarded annotated tagging honours the local config and
+  // starts gpg.program. The forced config must make the same tag succeed
+  // without executing it.
+  assert.throws(() => execFileSync('/usr/bin/git', ['-C', repo, 'tag', '-a', 'unguarded', '-m', 'msg'], { stdio: 'pipe' }));
+  assert.equal(existsSync(sentinel), true, 'reproduction must show local tag signing executes gpg.program');
+  rmSync(sentinel);
+  String(runTrustedProcess('git', ['-C', repo, 'tag', '-a', 'guarded', '-m', 'msg'], { encoding: 'utf8' }));
+  assert.equal(existsSync(sentinel), false, 'trusted git must not execute a local gpg.program for annotated tags');
+  // Explicit flags override the forced config, so they are denied instead.
+  for (const args of [
+    ['-C', repo, 'tag', '-s', 'explicit', '-m', 'msg'],
+    ['-C', repo, 'tag', '--sign', 'explicit', '-m', 'msg'],
+    ['-C', repo, 'tag', '-u', 'SYNTHETIC-KEY', 'explicit', '-m', 'msg'],
+    ['-C', repo, 'tag', '--local-user=SYNTHETIC-KEY', 'explicit', '-m', 'msg'],
+    ['-C', repo, 'tag', '-v', 'guarded'],
+    ['-C', repo, 'commit', '-S', '-m', 'signed'],
+    ['-C', repo, 'commit', '--gpg-sign', '-m', 'signed'],
+    ['-C', repo, 'commit', '--gpg-sign=SYNTHETIC-KEY', '-m', 'signed'],
+    ['-C', repo, 'commit-tree', '-S', 'HEAD^{tree}'],
+    ['-C', repo, 'merge', '--verify-signatures', 'guarded'],
+    ['-C', repo, 'pull', '--verify-signatures', 'origin'],
+  ]) assert.throws(() => runTrustedProcess('git', args, { encoding: 'utf8' }), /signing|verification/);
+  assert.equal(existsSync(sentinel), false, 'explicit signing/verification flags must not run gpg');
+  // Non-signing -s meanings stay available: commit sign-off, short status,
+  // and a tag message that literally begins with -s.
+  writeFileSync(join(repo, 'file2.txt'), 'content');
+  String(runTrustedProcess('git', ['-C', repo, 'add', 'file2.txt'], { encoding: 'utf8' }));
+  String(runTrustedProcess('git', ['-C', repo, 'commit', '-s', '-m', 'sign-off is not signing'], { encoding: 'utf8' }));
+  assert.match(String(runTrustedProcess('git', ['-C', repo, 'log', '-1', '--format=%B'], { encoding: 'utf8' })), /Signed-off-by:/);
+  writeFileSync(join(repo, 'untracked.txt'), 'content');
+  assert.match(String(runTrustedProcess('git', ['-C', repo, 'status', '-s'], { encoding: 'utf8' })), /\?\? untracked\.txt/);
+  String(runTrustedProcess('git', ['-C', repo, 'tag', '-a', 'literal-message', '-m', '-s is message text'], { encoding: 'utf8' }));
+  assert.equal(existsSync(sentinel), false, 'non-signing -s meanings must not be mistaken for signing');
 });
 
 test('includeIf config injection cannot restore a credential helper', t => {

@@ -59,6 +59,8 @@ test('actual CircleCI conditions select one full workflow per supported event', 
     ['merge_request', 'main', '', []],
     ['push', 'develop', '', ['protected-branch-validation']],
     ['push', 'main', '', ['protected-branch-validation']],
+    ['push', 'ops/delivery-policy', '', []],
+    ['push', 'ops/delivery-state', '', []],
     ['tag_push', 'develop', 'v1', []],
     ['push', 'develop', 'v1', []],
     ['push', 'feat/123-example', 'v1', []],
@@ -73,6 +75,21 @@ test('actual CircleCI conditions select one full workflow per supported event', 
     const selected = Object.entries(circle.workflows)
       .filter(([, workflow]) => evaluate(workflow.when, values)).map(([name]) => name);
     assert.deepEqual(selected, expected, `${event}: ${branch} ${tag}`);
+  }
+});
+
+test('reserved policy and state branches never select an app workflow', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../../scripts/delivery/policy-installation.manifest.json', import.meta.url), 'utf8'));
+  for (const branch of [manifest.policyBranch, manifest.stateBranch]) {
+    assert.ok(branch, 'manifest must name the reserved policy/state branch');
+    const values = {
+      'pipeline.trigger_parameters.gitlab.type': 'push',
+      'pipeline.git.branch': branch,
+      'pipeline.git.tag': '',
+    };
+    const selected = Object.entries(circle.workflows)
+      .filter(([, workflow]) => evaluate(workflow.when, values)).map(([name]) => name);
+    assert.deepEqual(selected, [], `${branch} must not run an ordinary app workflow`);
   }
 });
 

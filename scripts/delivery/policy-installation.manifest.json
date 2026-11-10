@@ -23,8 +23,8 @@
     "runtimePath": "process.execPath (trusted-process.mjs executables.node)",
     "gap": "The privileged Node executable is whatever runtime launched the coordinator, not an approved absolute Node path with a recorded binary digest. A candidate-influenced starting PATH or a replaced installation can therefore change the bytes that execute privileged children, and nothing in this package re-checks them against the installer checksum. Pin an approved absolute Node path and verify its digest before activation."
   },
-  "entryConfigDigest": "7d28fb536de2b893581c8fdf0bd11da2aa813dc1330afb32eec2b8a6e7dc4f4c",
-  "entryConfigDigestSource": "scripts/delivery/privileged-entry.mjs ENTRY_CONFIG (entryVersion 4): capabilities + enabledCapabilities + trustedPath + forcedGitEnv + gitConfigOverrides + approvedExecutionRoots. This is this entry's configuration identity only; executable paths (including the unpinned Node runtime), module bytes, tool/lockfile closure, policy SHAs and account restrictions are recorded separately. Recompute and compare at policy installation time.",
+  "entryConfigDigest": "1298414838324b2b7bacf1663c3cf006d72bcb191372ca2db8859cd54e409678",
+  "entryConfigDigestSource": "scripts/delivery/privileged-entry.mjs ENTRY_CONFIG (entryVersion 5): capabilities + enabledCapabilities + trustedPath + forcedGitEnv + gitConfigOverrides + approvedExecutionRoots. This is this entry's configuration identity only; executable paths (including the unpinned Node runtime), module bytes, tool/lockfile closure, policy SHAs and account restrictions are recorded separately. Recompute and compare at policy installation time.",
   "activation": "disabled",
   "ownerActionsPending": [
     "install and verify the reviewed policy revision on ops/delivery-policy",

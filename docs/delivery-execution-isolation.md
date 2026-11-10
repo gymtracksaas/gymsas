@@ -13,11 +13,15 @@ Three roots plus private output are verified by
 [`helper-input-contract.mjs`](../scripts/delivery/helper-input-contract.mjs)
 `verifyHelperSnapshot` on every privileged call (read-only approved executable
 root, read-only candidate data root, approved tool/dependency root, private
-output directory). Private output must contain no entries at verification time:
-its approved manifest must be empty and inspection rejects every file, symlink
-or directory, including empty directories the manifest cannot see. Candidate
-files are data only: `noRuntimeRewiring: true`, and imports/subprocesses listed
-in the inventory may resolve only through approved executable/tool roots. The
+output directory). Private output must contain no entries before **every**
+privileged invocation: its approved manifest must be empty and inspection
+rejects every file, symlink or directory, including empty directories the
+manifest cannot see. A child may write into that root, but the next
+`runPrivileged` call re-verifies it and denies until the prior output has been
+drained or moved. Leftover output is a blocker, never reusable input or state.
+Candidate files are data only: `noRuntimeRewiring: true`, and
+imports/subprocesses listed in the inventory may resolve only through approved
+executable/tool roots. The
 snapshot is an offline check, not a race-proof sandbox; read-only mounting and
 account isolation below are required before any activation.
 
@@ -133,16 +137,31 @@ fallback for a missing `HOME` is inert because the global file is `/dev/null`).
 Local-repo config (`.git/config`, `include.path` chains) is not covered by
 the environment, so every `git` invocation additionally gets prepended
 `-c credential.helper= -c core.fsmonitor= -c core.hooksPath=/dev/null
--c core.pager=cat -c protocol.ext.allow=never -c commit.gpgsign=false`, which
-resets those vectors after all file configs are read while preserving the
-askpass credential flow. Signing is program execution — `commit.gpgsign=true`
-starts `gpg.program` with the capability environment — so signing is forced off
-for every call rather than left to config. Callers cannot re-enable those
-vectors through arguments. `-c` is allowlisted to identity-only keys
-(`user.name`, `user.email`, `init.defaultBranch`); every other key is denied,
-including `commit.gpgsign`, `tag.gpgsign`, `gpg.program`, `credential.*`,
-`core.*`, `filter.*`, `http.*`, `protocol.*`, `alias.*`, `include.*` and
-`includeIf.*`. This replaced the earlier key denylist, which
+-c core.pager=cat -c protocol.ext.allow=never -c commit.gpgsign=false
+-c tag.gpgsign=false -c tag.forceSignAnnotated=false -c push.gpgSign=false
+-c log.showSignature=false -c merge.verifySignatures=false`, which resets
+those vectors after all file configs are read while preserving the askpass
+credential flow. Signing and signature verification are program execution:
+`commit.gpgsign`, `tag.gpgsign`, `tag.forceSignAnnotated` and `push.gpgSign`
+start `gpg.program` (or its configured replacement) with the capability
+environment, and `log.showSignature`/`merge.verifySignatures` start it to
+verify. All are forced off for every call rather than left to config.
+
+Explicit options bypass those config values, so they are denied by subcommand:
+`commit`/`commit-tree`/`merge`/`pull`/`rebase`/`cherry-pick`/`revert`/`am`
+cannot use `-S`/`--gpg-sign`; `merge`/`pull` also cannot use
+`--verify-signatures`; `tag` cannot use `-s`/`--sign`, `-u`/`--local-user` or
+`-v`/`--verify`; `push` cannot use `--signed`; `log`/`show`/`whatchanged`
+cannot use `--show-signature`; and `verify-commit`/`verify-tag` are rejected
+outright. Flag meanings stay subcommand-scoped, so non-signing spellings keep
+working: `commit -s` (sign-off), `status -s` (short), `merge -s <strategy>`,
+and a tag message or other option value that happens to start with `-s`.
+Callers cannot re-enable the config vectors through arguments. `-c` is
+allowlisted to identity-only keys (`user.name`, `user.email`,
+`init.defaultBranch`); every other key is denied, including `commit.gpgsign`,
+`tag.gpgsign`, `tag.forceSignAnnotated`, `push.gpgSign`, `gpg.program`,
+`credential.*`, `core.*`, `filter.*`, `http.*`, `protocol.*`, `alias.*`,
+`include.*` and `includeIf.*`. This replaced the earlier key denylist, which
 missed `includeIf` (it matches `include.` but not `includeIf.`) and let a
 caller include a file that restored `credential.helper` after the neutralized
 override. Both `git --config-env` spellings are denied, as are attached `-c`
@@ -185,7 +204,7 @@ restriction does not change the legacy manual coordinator.
 
 ### Entry identity and platform scope
 
-`entryConfigDigest` hashes only `ENTRY_CONFIG` (entryVersion 4): enabled
+`entryConfigDigest` hashes only `ENTRY_CONFIG` (entryVersion 5): enabled
 capabilities, the per-capability allowlists, trusted PATH, forced git
 environment, git `-c` overrides and `approvedExecutionRoots`. It is an
 entry-configuration identity, not a controller or tool-closure digest. It does
@@ -230,7 +249,41 @@ The reviewed `ops/delivery-policy` installation is separate from ordinary
 application merges and is not created in this package. Before activation,
 application install, build and test jobs must share no writable files,
 dependency directories, credentials or surviving processes with privileged
-jobs. Policy/state branches must be excluded from ordinary app workflows.
+jobs.
+
+### Policy and state branch workflow exclusion
+
+Both branches named in the installation manifest are reserved for controlled
+installation/state writes, not application validation:
+
+- `ops/delivery-policy` holds the reviewed controller, helper and pinned
+  tool/dependency installation.
+- `ops/delivery-state` holds serialized delivery state written by the future
+  trusted controller.
+
+Concrete requirements for the CircleCI account and repository settings:
+
+1. Exclude both exact branch names from ordinary app workflows. This
+   repository's `.circleci/config.yml` `pilot-validation` condition already
+   excludes them alongside `develop`/`main`, and `protected-branch-validation`
+   runs only for `develop`/`main`; `scripts/tests/ci-config.test.mjs` asserts a
+   push to either branch selects no workflow. Any new app workflow must add the
+   same exclusion before it can run.
+2. Keep GitLab's native pipeline disabled. `.gitlab-ci.yml` remains a
+   nonexecuting external-CI marker; do not add app jobs on these branches.
+3. Protect both branches and restrict direct pushes to the policy-installation
+   identity for `ops/delivery-policy` and the future controller's state writer
+   for `ops/delivery-state`. Ordinary application MRs target `develop`, never
+   these branches.
+4. Do not attach app install, build, test, cache, artifact or deployment
+   credentials to either branch. Policy installation runs in its reviewed
+   context; state writes use only the narrow state capability.
+5. Treat a pipeline queued for either branch as a configuration defect: stop
+   and inspect the filters before allowing the run to continue.
+
+Applying these account and branch-protection settings is an owner action. The
+repository filters and their test are enforcement evidence only for this
+configuration, not proof of live account restrictions.
 
 ## Account restrictions and owner-run fallback
 
@@ -258,9 +311,13 @@ pnpm test:delivery
 Tests use synthetic canaries only, set in the real parent environment (the
 child assertions cannot pass vacuously): a malicious `HOME` gitconfig
 credential helper, local-repo credential helper and fsmonitor, local-repo
-`commit.gpgsign`/`gpg.program`, inherited `GIT_ASKPASS`, credential env vars per
-capability, cwd escapes from the private root, unmanifested candidate bytes,
-private output files and empty directories, PATH/loader injection, unknown
+`commit.gpgsign`/`tag.gpgsign`/`tag.forceSignAnnotated`/`gpg.program`, explicit
+`tag -s`/`-u`/`-v` and `commit -S`/`--gpg-sign` denial with non-signing
+`commit -s`, `status -s` and tag-message values preserved, inherited
+`GIT_ASKPASS`, credential env vars per capability, cwd escapes from the private
+root, a privileged child writing output and the next invocation denying until
+it is drained, unmanifested candidate bytes, private output files and empty
+directories, PATH/loader injection, unknown
 programs/capabilities, denied `-c` keys (including a live `includeIf`
 credential-helper reproduction and `url.*.insteadOf`), both `--config-env`
 spellings, shell metacharacters, candidate and unlisted approved-root script
@@ -274,5 +331,13 @@ effective-permissions criterion; that remains a pending owner action.
 
 ## Handoff to #6 and #8
 
-- #6 must not use the entry for credentialed state pushes until isolation is proved. Its eventual implementation must verify the snapshot, use an explicit private-root `cwd`, and persist each transition before external writes.
-- #8 must implement and prove isolated SQL and decryption execution before enabling their capabilities, and pin the PostgreSQL client from the approved tool root rather than candidate app dependencies.
+`runPrivileged` re-verifies the snapshot before every call, so each handoff must
+treat one privileged invocation as a fresh unit: start with an empty private
+output root, move or delete that call's output before the next call, and treat
+leftover files, symlinks or empty directories as a blocker rather than reusable
+state or candidate data. A crash between calls leaves the next invocation
+denied until the caller inspects the root and the external state; do not delete
+the residue blindly and do not widen the snapshot to admit it.
+
+- #6 must not use the entry for credentialed state pushes until isolation is proved. Its eventual implementation must verify the snapshot on each call, use the private output root itself as `cwd`, persist each transition to the protected state branch before any external write, and drain the private output before the next invocation. Private output is never the durable state store: a leftover output file after a crash blocks the retry until the worker's termination and the committed state are inspected.
+- #8 must implement and prove isolated SQL and decryption execution before enabling their capabilities, pin the PostgreSQL client from the approved tool root rather than candidate app dependencies, and require an empty private output root for every SQL or decryption invocation. Decrypted values and generated SQL/config output must be consumed and removed between calls; a crash leaves both the root residue and the target state to inspect before any retry, and no output from a previous invocation may be treated as trusted input.
