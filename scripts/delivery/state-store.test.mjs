@@ -266,6 +266,12 @@ function fakeTransport({ tip = 'a'.repeat(40), files = null, failFetch = false }
   const state = { tip, files, pushes: 0 };
   return {
     state,
+    async readPending() { return state.pending ?? null; },
+    async recordPending(proposal) {
+      assert.equal(state.pending ?? null, null);
+      state.pending = structuredClone(proposal);
+    },
+    async clearPending() { state.pending = null; },
     async fetchTip() {
       if (failFetch) { const e = new Error('down'); e.code = 'STATE_OUTAGE'; throw e; }
       return { tipSha: state.tip };

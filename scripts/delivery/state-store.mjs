@@ -495,7 +495,29 @@ export function createGitCliTransport({ repoDir, remote = 'origin', branch = STA
     });
   }
 
+  // Local controller journal, shared by worktrees through Git's common refs.
+  // The proposed commit pins both the bytes and its sole expected parent.
+  const pendingRef = `refs/delivery-pending/${createHash('sha256').update(`${remote}\0${branch}`).digest('hex')}`;
+
   return {
+    async readPending() {
+      const sha = (await runGit(['for-each-ref', '--format=%(objectname)', pendingRef])).trim();
+      if (!sha) return null;
+      if (!HEX_40.test(sha)) outage('Pending state proposal is malformed.');
+      const parents = (await runGit(['rev-list', '--parents', '-n', '1', sha])).trim().split(/\s+/);
+      if (parents[0] !== sha || parents.length > 2) outage('Pending state proposal has invalid parents.');
+      return { proposedCommitSha: sha, expectedParentSha: parents[1] ?? null };
+    },
+    async recordPending({ proposedCommitSha }) {
+      assertHex(proposedCommitSha, HEX_40, 'Proposed commit SHA');
+      // Compare-and-swap: two workers sharing this controller cannot overwrite
+      // each other's unresolved proposal. The ref also protects it from GC.
+      await runGit(['update-ref', pendingRef, proposedCommitSha, '0'.repeat(40)]);
+    },
+    async clearPending({ proposedCommitSha }) {
+      assertHex(proposedCommitSha, HEX_40, 'Proposed commit SHA');
+      await runGit(['update-ref', '-d', pendingRef, proposedCommitSha]);
+    },
     async fetchTip() {
       // A concurrent exact-parent push can move the branch between the
       // ls-remote listing and the fetch. Retry the read pair so a transient
@@ -606,9 +628,17 @@ function confirmedClaim({ stateCommit, parentSha, bundle }) {
   };
 }
 
+function uncertain({ proposedCommitSha, expectedParentSha }, code = 'STATE_UNCERTAIN') {
+  const error = new Error(`State push ${proposedCommitSha} requires reconciliation before another mutation.`);
+  error.code = code;
+  error.proposedCommitSha = proposedCommitSha;
+  error.expectedParentSha = expectedParentSha;
+  throw error;
+}
+
 export function createStateStore({ transport, branch = STATE_BRANCH } = {}) {
   if (!transport || typeof transport !== 'object') denied('State store requires a transport object.');
-  for (const method of ['fetchTip', 'readFiles', 'createCommit', 'push']) {
+  for (const method of ['fetchTip', 'readFiles', 'createCommit', 'push', 'readPending', 'recordPending', 'clearPending']) {
     if (typeof transport[method] !== 'function') denied(`State store transport is missing ${method}().`);
   }
   assertNonEmptyString(branch, 'State store branch');
@@ -639,6 +669,8 @@ export function createStateStore({ transport, branch = STATE_BRANCH } = {}) {
   // retries a push: an ambiguous failure is reconciled by fetching the
   // exact committed state before any further operation.
   async function commitBundle({ expectedParentSha, bundle, message = 'Delivery state update', committer }) {
+    const pending = await transport.readPending();
+    if (pending) uncertain(pending);
     validateStateBundle(bundle);
     validateCommitter(committer);
     assertNonEmptyString(message, 'Commit message');
@@ -664,33 +696,34 @@ export function createStateStore({ transport, branch = STATE_BRANCH } = {}) {
       outage('State outage: the state commit could not be created.');
     }
 
-    let pushError = null;
+    const proposal = { proposedCommitSha: commitSha, expectedParentSha };
+    // Persist BEFORE attempting the remote write. A killed process leaves this
+    // record intact, so its replacement cannot issue another mutation.
+    await transport.recordPending(proposal);
+    let pushFailed = false;
     try {
       await transport.push({ commitSha, expectedParentSha, branch });
-    } catch (error) {
-      pushError = error;
+    } catch {
+      pushFailed = true;
+      // A failed response is not proof of rejection. Read back once, never
+      // retry, and retain the journal unless the exact proposal is confirmed.
     }
-
-    // Read back in every case (success, rejection, or lost response).
     let readBack;
     try {
       ({ tipSha: readBack } = await transport.fetchTip());
-    } catch (error) {
-      if (error.code === 'STATE_OUTAGE' || error.code === 'STATE_DENIED') throw error;
-      deny('STATE_UNCERTAIN', `Push outcome for ${commitSha} is unknown: state could not be read back. No further operation is allowed until it is reconciled.`);
+    } catch {
+      uncertain(proposal);
     }
-    if (readBack === commitSha) {
-      // Confirmed: includes the lost-accepted-push-response case, proven by
-      // the fetched exact commit, not by the (missing) push response.
-      return confirmedClaim({ stateCommit: commitSha, parentSha: expectedParentSha, bundle });
+    if (readBack !== commitSha) uncertain(proposal, pushFailed && readBack !== expectedParentSha ? 'STATE_CONFLICT' : 'STATE_UNCERTAIN');
+    // Validate the bytes at the observed commit before releasing the journal.
+    let confirmedBundle;
+    try {
+      confirmedBundle = parseBundle(await transport.readFiles(commitSha));
+      await transport.clearPending(proposal);
+    } catch {
+      uncertain(proposal);
     }
-    if (pushError) {
-      if (readBack !== expectedParentSha) {
-        deny('STATE_CONFLICT', `Push of ${commitSha} did not land and the state tip is ${readBack ?? 'absent'} (expected ${expectedParentSha ?? 'absent'}). Re-read and re-evaluate.`);
-      }
-      deny('STATE_CONFLICT', `Push of ${commitSha} was rejected; the state tip is unchanged. Re-read and re-evaluate.`);
-    }
-    deny('STATE_UNCERTAIN', `Push of ${commitSha} reported success but the observed tip is ${readBack ?? 'absent'}. State is uncertain; reconcile before any further operation.`);
+    return confirmedClaim({ stateCommit: commitSha, parentSha: expectedParentSha, bundle: confirmedBundle });
   }
 
   async function bootstrap({ ownerId, initializationReceipt, writersDisabled, committer, message = 'Initialize delivery state (audited bootstrap)' } = {}) {
@@ -881,15 +914,18 @@ export function createStateStore({ transport, branch = STATE_BRANCH } = {}) {
   // it only reports whether the exact proposed commit is the remote tip.
   async function resolveUncertain({ proposedCommitSha } = {}) {
     assertHex(proposedCommitSha, HEX_40, 'Proposed commit SHA');
+    const pending = await transport.readPending();
+    if (pending && pending.proposedCommitSha !== proposedCommitSha) uncertain(pending);
     const { tipSha } = await transport.fetchTip();
     if (tipSha === proposedCommitSha) {
-      const current = await readState();
-      const claim = confirmedClaim({ stateCommit: tipSha, parentSha: null, bundle: current.bundle });
-      // Parent of an already-landed commit is not re-derived here; callers
-      // that need it must read the commit from the remote themselves.
-      return { confirmed: true, stateCommit: tipSha, hold: claim.hold, attemptId: claim.attemptId, payloadDigest: claim.payloadDigest, phase: claim.phase, durableIntent: claim.durableIntent, evidenceHistoryRevision: claim.evidenceHistoryRevision, lifecycle: claim.lifecycle, authority: 'state-only' };
+      // Never re-fetch here: a second tip read could return a different commit
+      // and incorrectly attach its state to the original confirmation.
+      const bundle = parseBundle(await transport.readFiles(tipSha));
+      const claim = confirmedClaim({ stateCommit: tipSha, parentSha: pending?.expectedParentSha ?? null, bundle });
+      if (pending) await transport.clearPending(pending);
+      return { confirmed: true, ...claim };
     }
-    return { confirmed: false, proposedCommitSha, observedTipSha: tipSha };
+    return { confirmed: false, proposedCommitSha, expectedParentSha: pending?.expectedParentSha ?? null, observedTipSha: tipSha };
   }
 
   return { readState, commitBundle, bootstrap, applyTransition, applyHistoryUpdate, resolveUncertain };

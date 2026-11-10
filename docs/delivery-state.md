@@ -40,25 +40,43 @@ secret-like keys (`token`, `secret`, `password`, `api_key`, `credential`,
 `commitBundle({expectedParentSha, bundle, committer})` is the single commit
 path. It:
 
-1. Validates the complete bundle (lifecycle + history + receipts, including
+1. Requires no unresolved controller journal entry, then validates the complete
+   bundle (lifecycle + history + receipts, including
    that every lifecycle receipt reference has a stored full receipt whose
    `attemptId` and `event` match the lifecycle receipt, and that every
    history-initialization receipt has a stored full record).
 2. Re-fetches the remote tip and requires it to equal `expectedParentSha`
    (`null` only for the bootstrap root commit).
 3. Creates a commit whose **sole parent** is that tip (git plumbing:
-   blob/tree/commit-tree) and pushes ordinarily (`git push`, never
-   `--force`, no rebase, no merge).
+   blob/tree/commit-tree), persists a local pending ref before attempting the
+   push, and pushes ordinarily (`git push`, never `--force`, no rebase, no merge).
 4. **Reads the remote tip back in every case** — success, rejection, or a
    lost push response. The claim is confirmed only when the observed tip
    equals the proposed commit. A lost accepted-push response is therefore
-   proven by the fetched exact commit; a rejected push whose tip moved is a
-   conflict; any other mismatch is uncertain and blocks further operation.
+   proven by the fetched exact commit. Its files are read and validated at that
+   SHA before clearing the pending ref. A failed push with a changed tip is
+   reported as a conflict; any other mismatch or unavailable read-back is
+   uncertain. Both retain the pending ref and block another mutation.
    A push is never retried blindly.
 
 An in-memory transition is never a reservation: sibling claims built on the
 same parent race on the push, exactly one lands, and the loser observes
-`STATE_CONFLICT` and must re-read and re-evaluate against fresh state.
+`STATE_CONFLICT`. If a push was attempted, its journal must also be reconciled
+before another mutation. A pre-push stale-parent conflict needs only a fresh
+read and re-evaluation.
+
+The Git transport stores the pending commit under
+`refs/delivery-pending/<sha256(remote + NUL + branch)>` in the controller's
+Git repository. The commit pins its expected parent and survives process
+restart and Git garbage collection. Creation is compare-and-swap, so a second
+worker sharing the controller cannot replace an unresolved proposal. Do not
+delete or replace this repository, change the remote alias, or switch to a
+fresh clone to bypass the journal. Separate controllers still rely on the
+remote fast-forward race; owner-enforced controller identity/isolation remains
+an activation requirement. Custom transports must implement durable
+`readPending`, `recordPending` (exclusive creation), and `clearPending`
+(compare-and-swap) methods; the in-memory implementations in tests are fixtures
+only.
 
 ### Transitions
 
@@ -124,7 +142,16 @@ passing `--verification-file` for any other event type is denied.
 `apply-history` requires `--update-file`; first use requires `--initialize`
 with `--owner-id`, `--receipt-file`, and `--reason`. `resolve-uncertain` is
 read-back only: it reports whether `--proposed-commit` is the current remote
-tip and never pushes. The CLI prints one JSON object per invocation, exits
+tip and never pushes. It reads the bundle directly from that verified SHA,
+never from a second tip fetch. If a pending proposal exists, recovery must
+name that exact proposal. Successful validation clears its journal; a mismatch
+leaves it intact. An uncertain error includes `proposedCommitSha` and
+`expectedParentSha` in CLI JSON. `read` remains available for inspection.
+If the proposal never landed or the branch has advanced, automatic recovery
+cannot confirm it and writes remain blocked. There is deliberately no automatic
+abandon/retry command: an owner must stop writers, inspect any outstanding push
+and the remote history, preserve the proposal, and authorize journal recovery
+before further writes. The CLI prints one JSON object per invocation, exits
 non-zero on denial, and never echoes file contents or payloads.
 
 ### Handoff to #7 and #9
@@ -140,7 +167,8 @@ proof booleans never grant authority at this layer.
 ## Integration gaps (explicit, not activation-ready)
 
 - **MR05 isolation remains unintegrated.** The transport interface
-  (`fetchTip`, `readFiles`, `createCommit`, `push`) takes no tokens, and
+  (`fetchTip`, `readFiles`, `createCommit`, `push`, `readPending`,
+  `recordPending`, `clearPending`) takes no tokens, and
   `createGitCliTransport` reaches only remotes available without
   candidate-supplied credentials (disposable local remotes in tests). MR05
   as merged does **not** satisfy the remaining gap: it exposes no `state`
@@ -188,8 +216,9 @@ Coverage: audited bootstrap and missing-state blockers; sibling claims
 authority; delayed/stale workers and cross-environment claims denied with the
 tip unchanged; a lost accepted-push response confirmed by read-back; read,
 commit, and post-push read-back outages blocking the mutation (a post-push
-read-back outage is a `STATE_OUTAGE`, not an uncertain claim, and blocks the
-next mutation); unknown schema versions and corrupt/missing files; illegal
+read-back outage is `STATE_UNCERTAIN`, retains the proposed commit and parent,
+and blocks the next mutation across a fresh process until exact-SHA recovery);
+unknown schema versions and corrupt/missing files; illegal
 transitions, receipt attempt/event binding, extra-receipt binding,
 reconciliation-verification attempt binding, and secret-like payloads denied
 without a commit; history first-use initialization, denial-update persistence

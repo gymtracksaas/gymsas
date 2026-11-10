@@ -175,6 +175,12 @@ function fakeTransport({ tip = 'a'.repeat(40), files = null, failFetch = false, 
   const state = { tip, files, pushes: 0, fetches: 0 };
   return {
     state,
+    async readPending() { return state.pending ?? null; },
+    async recordPending(proposal) {
+      assert.equal(state.pending ?? null, null);
+      state.pending = structuredClone(proposal);
+    },
+    async clearPending() { state.pending = null; },
     async fetchTip() {
       state.fetches += 1;
       if (failFetch) {
@@ -701,7 +707,7 @@ test('delayed claim: a stale parent is a conflict and the loser cannot gain auth
   );
 });
 
-test('ambiguous push: a rejection leaves the tip unchanged; a success response with a foreign tip is uncertain', async (t) => {
+test('ambiguous push: a failed response retains the journal; a foreign tip cannot confirm it', async (t) => {
   const { store, transport } = await makeDisposableRemote(t);
   const boot = await bootstrapStore(store);
   const base = (await store.readState()).bundle.lifecycle;
@@ -718,9 +724,11 @@ test('ambiguous push: a rejection leaves the tip unchanged; a success response w
   const rejecting = createStateStore({ transport: { ...transport, push: async () => { throw new Error('rejected'); } } });
   await assert.rejects(
     () => rejecting.commitBundle({ expectedParentSha: boot.stateCommit, bundle: bundleA, committer: COMMITTER }),
-    (error) => error.code === 'STATE_CONFLICT',
+    (error) => error.code === 'STATE_UNCERTAIN' && error.expectedParentSha === boot.stateCommit,
   );
   assert.equal((await store.readState()).commitSha, boot.stateCommit, 'a rejected push must not move the tip');
+  // Fixture-only owner reset: this mock never called the real push at all.
+  await transport.clearPending(await transport.readPending());
 
   // Success response while a foreign commit lands: uncertain, reconcile first.
   const b = makeAttempt('config-only');
@@ -730,13 +738,19 @@ test('ambiguous push: a rejection leaves the tip unchanged; a success response w
     history: emptyHistory(),
     receipts: { schemaVersion: 1, records: [fullB] },
   };
-  const winnerStore = createStateStore({ transport });
+
   const liar = createStateStore({
     transport: {
       ...transport,
       push: async (args) => {
         // A foreign writer lands while this push response is "in flight".
-        await winnerStore.commitBundle({ expectedParentSha: args.expectedParentSha, bundle: bundleB, committer: COMMITTER });
+        const files = {
+          'state/v1/lifecycle.json': canonicalJson(bundleB.lifecycle),
+          'state/v1/evidence-history.json': canonicalJson(bundleB.history),
+          'state/v1/receipts.json': canonicalJson(bundleB.receipts),
+        };
+        const { commitSha } = await transport.createCommit({ parentSha: args.expectedParentSha, files, message: 'External writer', committer: COMMITTER });
+        await transport.push({ commitSha, expectedParentSha: args.expectedParentSha });
         return { pushed: true };
       },
     },
@@ -747,9 +761,12 @@ test('ambiguous push: a rejection leaves the tip unchanged; a success response w
   );
   const after = await store.readState();
   assert.equal(after.bundle.lifecycle.hold.attemptId, b.id);
-  const resolved = await store.resolveUncertain({ proposedCommitSha: after.commitSha });
-  assert.equal(resolved.confirmed, true);
-  assert.equal(resolved.hold.attemptId, b.id);
+  await assert.rejects(() => store.resolveUncertain({ proposedCommitSha: after.commitSha }),
+    (error) => error.code === 'STATE_UNCERTAIN');
+  const pending = await transport.readPending();
+  const resolved = await store.resolveUncertain({ proposedCommitSha: pending.proposedCommitSha });
+  assert.equal(resolved.confirmed, false);
+  assert.deepEqual(await transport.readPending(), pending);
 });
 
 test('state outage: read, commit and post-push read-back outages block the mutation', async (t) => {
@@ -806,7 +823,7 @@ test('state outage: read, commit and post-push read-back outages block the mutat
       bundle: { lifecycle, history: emptyHistory(), receipts: { schemaVersion: 1, records: [full] } },
       committer: COMMITTER,
     }),
-    (error) => error.code === 'STATE_OUTAGE',
+    (error) => error.code === 'STATE_UNCERTAIN' && error.proposedCommitSha === 'b'.repeat(40) && error.expectedParentSha === 'a'.repeat(40),
   );
   assert.equal(readBackTransport.state.pushes, 1, 'the push was attempted once; the read-back outage blocks the claim');
 });
@@ -938,6 +955,8 @@ await store.applyTransition({ event, receipt, committer });
   const { commitSha, bundle } = await restarted.readState();
   assert.notEqual(commitSha, boot.stateCommit);
   assert.equal(bundle.lifecycle.hold.attemptId, a.id);
+  await assert.rejects(() => restarted.commitBundle({ expectedParentSha: commitSha, bundle, committer: COMMITTER }),
+    (error) => error.code === 'STATE_UNCERTAIN' && error.proposedCommitSha === commitSha);
   const resolved = await restarted.resolveUncertain({ proposedCommitSha: commitSha });
   assert.equal(resolved.confirmed, true);
   assert.equal(resolved.hold.attemptId, a.id);
@@ -988,3 +1007,80 @@ test('real process restart: corrupted committed state is denied by the CLI reade
   assert.equal(JSON.parse(denied.stdout).code, 'STATE_CORRUPT');
   await assert.rejects(() => store.readState(), (error) => error.code === 'STATE_CORRUPT');
 });
+
+
+test('recovery pins the verified commit when the remote advances during the read', async (t) => {
+  const { store, transport } = await makeDisposableRemote(t);
+  const boot = await bootstrapStore(store);
+  const original = await store.readState();
+  const a = makeAttempt('dev-integration');
+  const receipt = makeReceipt({ serviceId: 'race-receipt', attemptId: a.id, event: 'reserve', payload: { fixture: 'synthetic' } });
+  let reads = 0;
+  const recovering = createStateStore({ transport: {
+    ...transport,
+    async fetchTip() {
+      reads += 1;
+      const observed = await transport.fetchTip();
+      if (reads === 1) {
+        await store.applyTransition({
+          event: { type: 'reserve', actorId: OWNER, attempt: a, receipt: { serviceId: receipt.serviceId, digest: receipt.digest } },
+          receipt, committer: COMMITTER,
+        });
+      }
+      return observed;
+    },
+  } });
+  const result = await recovering.resolveUncertain({ proposedCommitSha: boot.stateCommit });
+  assert.equal(result.stateCommit, boot.stateCommit);
+  assert.deepEqual(result.lifecycle, original.bundle.lifecycle);
+  assert.equal(reads, 1, 'recovery must not fetch a second, different tip');
+  assert.equal((await store.readState()).bundle.lifecycle.hold.attemptId, a.id);
+});
+
+for (const landed of [false, true]) {
+  test(`post-push outage survives a fresh process, landed=${landed}`, async (t) => {
+    const { store, transport, work } = await makeDisposableRemote(t);
+    const boot = await bootstrapStore(store);
+    const { bundle } = await store.readState();
+    let pushed = false;
+    const interrupted = createStateStore({ transport: {
+      ...transport,
+      async push(args) {
+        pushed = true;
+        if (landed) await transport.push(args);
+        return { pushed: true };
+      },
+      async fetchTip() {
+        if (pushed) { const error = new Error('synthetic read-back outage'); error.code = 'STATE_OUTAGE'; throw error; }
+        return transport.fetchTip();
+      },
+    } });
+    let failure;
+    await assert.rejects(() => interrupted.commitBundle({ expectedParentSha: boot.stateCommit, bundle, message: 'Uncertain proposal', committer: COMMITTER }),
+      (error) => { failure = error; return error.code === 'STATE_UNCERTAIN'; });
+    assert.equal(failure.expectedParentSha, boot.stateCommit);
+    assert.match(failure.proposedCommitSha, /^[a-f0-9]{40}$/);
+    const probe = `
+      import {createGitCliTransport, createStateStore} from ${JSON.stringify(STATE_STORE_URL)};
+      const store = createStateStore({transport:createGitCliTransport({repoDir:process.argv[1]})});
+      const current = await store.readState();
+      try { await store.commitBundle({expectedParentSha:current.commitSha,bundle:current.bundle,committer:${JSON.stringify(COMMITTER)}}); console.log(JSON.stringify({code:'UNEXPECTED_WRITE'})); }
+      catch(error) { console.log(JSON.stringify({code:error.code,proposedCommitSha:error.proposedCommitSha,expectedParentSha:error.expectedParentSha})); }
+    `;
+    const before = await transport.fetchTip();
+    const { stdout } = await execFileAsync(process.execPath, ['--input-type=module', '-e', probe, work]);
+    assert.deepEqual(JSON.parse(stdout), { code: 'STATE_UNCERTAIN', proposedCommitSha: failure.proposedCommitSha, expectedParentSha: boot.stateCommit });
+    assert.deepEqual(await transport.fetchTip(), before, 'restart must not push another proposal');
+    const restarted = createStateStore({ transport: createGitCliTransport({ repoDir: work }) });
+    const recovered = await restarted.resolveUncertain({ proposedCommitSha: failure.proposedCommitSha });
+    assert.equal(recovered.confirmed, landed);
+    if (landed) {
+      assert.equal(recovered.parentSha, boot.stateCommit);
+      assert.equal(await transport.readPending(), null);
+      await restarted.commitBundle({ expectedParentSha: recovered.stateCommit, bundle, message: 'After reconciliation', committer: COMMITTER });
+    } else {
+      assert.equal((await transport.readPending()).proposedCommitSha, failure.proposedCommitSha);
+      await assert.rejects(() => restarted.commitBundle({ expectedParentSha: boot.stateCommit, bundle, committer: COMMITTER }), (error) => error.code === 'STATE_UNCERTAIN');
+    }
+  });
+}

@@ -173,6 +173,6 @@ try {
   console.log(JSON.stringify(output));
 } catch (error) {
   const code = error.code ?? 'STATE_DENIED';
-  console.log(JSON.stringify({ accepted: false, code, message: error.message }));
+  console.log(JSON.stringify({ accepted: false, code, message: error.message, proposedCommitSha: error.proposedCommitSha, expectedParentSha: error.expectedParentSha }));
   process.exitCode = 1;
 }
