@@ -197,10 +197,9 @@ jobs:
             set -eu
             if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
               git fetch --no-tags --unshallow origin
-            else
-              git fetch --no-tags origin refs/heads/develop refs/heads/main
             fi
-            node scripts/db/check-history.mjs develop main
+            git fetch --no-tags origin +refs/heads/develop:refs/ci/history/develop +refs/heads/main:refs/ci/history/main
+            node scripts/db/check-history.mjs --prefetched develop main
 
   database-validation:
     parameters:
@@ -451,10 +450,14 @@ workflows:
         # is certified in the CircleCI account. Do not also run on MR events.
         - equal: [push, << pipeline.trigger_parameters.gitlab.type >>]
         - equal: ['', << pipeline.git.tag >>]
+        # Policy and state branches are reserved for controlled installation
+        # and controller writes; ordinary app validation must never run there.
         - not:
             or:
               - equal: [develop, << pipeline.git.branch >>]
               - equal: [main, << pipeline.git.branch >>]
+              - equal: [ops/delivery-policy, << pipeline.git.branch >>]
+              - equal: [ops/delivery-state, << pipeline.git.branch >>]
     jobs:
       - web-validation:
           cache_scope: untrusted

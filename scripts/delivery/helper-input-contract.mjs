@@ -95,6 +95,11 @@ export function verifyRootsOffline({ roots, rootsHashes, files }) {
   rootsSchema(roots); hashesSchema(rootsHashes); shape(files, TRUSTED_ROOTS);
   const inspectedData = [];
   for (const root of TRUSTED_ROOTS) {
+    // Private output is the one writable root. "Start empty" is the whole
+    // contract, so its approved manifest must be empty and inspection rejects
+    // every entry, including empty directories: an entry the manifest cannot
+    // see would otherwise pass verification while the root is not empty.
+    if (root === 'privateOutputRoot' && files[root].length) deny('Private output must start empty: approved manifest is not empty');
     if (rootManifestDigest(files[root]) !== rootsHashes[root]) deny('Root manifest digest mismatch');
     const expected = new Map(files[root].map(f => [f.path, f.sha256]));
     rejectLinkedAncestors(roots[root]);
@@ -102,6 +107,7 @@ export function verifyRootsOffline({ roots, rootsHashes, files }) {
       const directory = posix.join(roots[root], relative);
       for (const name of readdirSync(directory).sort()) {
         const path = relative ? `${relative}/${name}` : name; filePath(path);
+        if (root === 'privateOutputRoot') deny(`Private output must start empty: found ${path}`);
         const full = posix.join(roots[root], path); const stat = lstatSync(full);
         if (stat.isSymbolicLink()) deny('Symlink input denied');
         if (stat.isDirectory()) { walk(path); continue; }
@@ -116,7 +122,6 @@ export function verifyRootsOffline({ roots, rootsHashes, files }) {
       }
     }
     walk(''); if (expected.size) deny('Missing input file');
-    if (root === 'privateOutputRoot' && files[root].length) deny('Private output must start empty');
   }
   return deepFreeze({ verifiedSnapshot: true, inspectedData });
 }
@@ -130,5 +135,12 @@ export function verifyHelperSnapshot(input, files) {
       if (!files[entry.root].some(file => file.path === entry.path && file.sha256 === entry.sha256)) deny('Inventory file is not in the approved root manifest');
     }
   }
-  return verifyRootsOffline({ roots: validated.roots, rootsHashes: validated.rootsHashes, files });
+  const inspection = verifyRootsOffline({ roots: validated.roots, rootsHashes: validated.rootsHashes, files });
+  // Return the validated roots/inventory so an execution entry can enforce
+  // approved identities from the same checked copy, not the caller's object.
+  return deepFreeze({
+    ...inspection,
+    roots: validated.roots,
+    privilegedInventory: validated.privilegedInventory,
+  });
 }

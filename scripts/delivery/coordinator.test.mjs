@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { candidateDigest, assertAgreements, assertProductionOnlyConfig, checkedCommitSha, commitTree } from './coordinator.mjs';
+import { candidateDigest, assertAgreements, assertProductionOnlyConfig, checkedCommitSha, commitTree, trustedCapability } from './coordinator.mjs';
 import { assertWriteContext } from '../db/write-context.mjs';
 const candidate={appSha:'a'.repeat(40),configSha:'b'.repeat(40),migrations:{'20261001000000_fixture.sql':'c'.repeat(64)}};
 test('only an exact commit SHA from a delivery receipt can reach Git commands', () => {
@@ -68,4 +68,15 @@ test('PROD-only config can prepare a new candidate without deploying DEV',()=>{
   assert.notEqual(candidateDigest(candidate),candidateDigest({...candidate,configSha:'d'.repeat(40)}));
   for(const path of ['scripts/sync.mjs','secrets/dev/api.env.sops']) assert.throws(()=>assertProductionOnlyConfig(before,{...after,[path]:'changed'},oldShared,newShared));
   assert.throws(()=>assertProductionOnlyConfig(before,after,oldShared,{'variables.json':{dev:{names:['NEW']}}}));
+});
+
+test('only the actual git clone subcommand receives the credential capability',()=>{
+  assert.equal(trustedCapability('git',['clone','--no-checkout','https://example.invalid/repo.git','dir']),'git-remote');
+  // A data argument named "clone" must not elevate a local command.
+  assert.equal(trustedCapability('git',['-C','clone','status']),'default');
+  assert.equal(trustedCapability('git',['log','--grep','clone']),'default');
+  assert.equal(trustedCapability('git',['fetch','--no-tags','origin','refs/heads/develop']),'default');
+  assert.equal(trustedCapability('sops',['--decrypt','file']),'sops');
+  assert.equal(trustedCapability('bash',['scripts/db/migrate.sh','apply','dev']),'sql');
+  assert.equal(trustedCapability('node',['scripts/ci/assert-current-head.mjs']),'ci-context');
 });

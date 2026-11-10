@@ -25,7 +25,7 @@ before(() => {
   receiptPath = join(repo, receiptFile);
   tempSiblings = () => readdirSync(repo).filter(name => name.endsWith('.tmp'));
   const git = (...args) => String(runTrustedProcess('git', ['-c', 'user.name=Gymtrack Receipt Fixture',
-    '-c', 'user.email=receipt-fixture@example.invalid', '-c', 'commit.gpgsign=false',
+    '-c', 'user.email=receipt-fixture@example.invalid',
     '-c', 'init.defaultBranch=receipt-fixture', ...args],
   { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })).trim();
   mkdirSync(join(repo, dirname(manifestPath)), { recursive: true });

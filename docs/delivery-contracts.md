@@ -81,9 +81,11 @@ Module: [helper-input-contract.mjs](../scripts/delivery/helper-input-contract.mj
 - Attempt binds ID, owner and payload digest. Hold must match attempt/owner and environment kind.
 - Inventory has `privilegedImports`, `subprocesses`, `dataReads`, `noRuntimeRewiring: true`. Entries bind root, relative path and SHA-256. Candidate files are data-only. Imports/subprocesses may use only approved executable/tool roots. Private output cannot be read as input.
 - `rootManifestDigest(files)` hashes sorted `[path,sha256]` pairs. `verifyRootsOffline({roots,rootsHashes,files})` checks every declared file and actual byte digest, denies missing/unexpected files and symlinks, and requires initially empty output. It reads SQL/catalog bytes without importing them.
-- `verifyHelperSnapshot(input,files)` composes identity validation, inventory-to-manifest checks and actual filesystem inspection. Use this composition rather than independently accepting unchecked inventory entries.
+- `verifyHelperSnapshot(input,files)` composes identity validation, inventory-to-manifest checks and actual filesystem inspection. Its result also carries the validated roots and inventory so an execution entry can enforce approved identities from the checked copy. Use this composition rather than independently accepting unchecked inventory entries.
 
 Offline inspection is a snapshot, not a race-proof sandbox. MR05 must provide immutable read-only inputs, process/environment isolation and no candidate execution with credentials. MR08 must adapt privileged helpers without runtime rewiring. Filesystem errors reject; callers must sanitize error output before exposing private paths.
+
+MR05 isolation is implemented offline in [delivery-execution-isolation.md](delivery-execution-isolation.md): [`trusted-process.mjs`](../scripts/ci/trusted-process.mjs) per-capability env allowlists and a small caller-git-config allowlist, [`privileged-entry.mjs`](../scripts/delivery/privileged-entry.mjs) snapshot-gated entry with approved node/bash execution identities, [`policy-installation.manifest.json`](../scripts/delivery/policy-installation.manifest.json) pinned closure plus adversarial tests. Account-level CircleCI restrictions and the `ops/delivery-policy` installation remain pending owner actions; unattended execution stays disabled.
 
 ## Verification and remaining work
 

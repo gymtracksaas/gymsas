@@ -26,9 +26,19 @@ export function assertAgreements(notes,reviewers,digest) {
   }
   if (reviewers.some(id=>latest.get(id) !== `release-approve ${digest}`)) throw new Error('The three developers must record agreement on this exact candidate in the release MR.');
 }
+// Classify only the actual git subcommand: a data argument that happens to
+// equal "clone" (for example `git -C clone status`) must not receive the
+// credential capability. Remote git verbs other than clone keep the
+// credential-free default and fail closed rather than elevate.
+export const trustedCapability = (program, args) => {
+  if (program === 'sops') return 'sops';
+  if (program === 'bash') return 'sql';
+  if (program === 'node') return 'ci-context';
+  return args[0] === 'clone' ? 'git-remote' : 'default';
+};
 function command(program,args,options={}) {
   assertDeliveryArguments(program, args);
-  try { return runTrustedProcess(program,args,{encoding:'utf8',stdio:['ignore','pipe','pipe'],...options}); }
+  try { return runTrustedProcess(program,args,{capability:trustedCapability(program,args),encoding:'utf8',stdio:['ignore','pipe','pipe'],...options}); }
   catch { throw new Error(`${program} failed; subprocess output suppressed to protect credentials.`); }
 }
 export function commitTree(sha, execute=command) {
@@ -139,9 +149,14 @@ export async function coordinate(environment) {
     const configToken=env.GITLAB_CONFIG_READ_TOKEN;
     if(!configToken || !env.SOPS_AGE_KEY || !env.VERCEL_TOKEN) throw new Error('Protected config read, SOPS and Vercel credentials are required.');
     // Askpass avoids credential-bearing remote URLs and command arguments.
+    // Pass only the explicit askpass: spreading the whole parent env here
+    // would trip the trusted-process loader/config denials whenever the
+    // parent environment carries any such key, and defeats the narrow
+    // capability boundary. The clone token still arrives via the
+    // git-remote allowlist's parent fallback inside runTrustedProcess.
     const askpass=join(directory,'askpass.sh');
     writeFileSync(askpass,'#!/bin/sh\ncase "$1" in *Username*) printf "%s" oauth2 ;; *) printf "%s" "$GITLAB_CONFIG_READ_TOKEN" ;; esac\n',{mode:0o700});
-    command('git',['clone','--no-checkout','https://gitlab.com/trackgym101/gymsas-config.git',config],{env:{...env,GIT_ASKPASS:askpass,GIT_TERMINAL_PROMPT:'0'}});
+    command('git',['clone','--no-checkout','https://gitlab.com/trackgym101/gymsas-config.git',config],{env:{GIT_ASKPASS:askpass}});
     command('git',['checkout','--detach',candidate.configSha],{cwd:config});
     command('git',['merge-base','--is-ancestor',candidate.configSha,'origin/main'],{cwd:config});
     command('node',['scripts/validate-config.mjs'],{cwd:config});
@@ -152,7 +167,9 @@ export async function coordinate(environment) {
     const webText=decrypt('web');const apiText=decrypt('api');
     settings.validatePlain(environment,'web',webText);settings.validatePlain(environment,'api',apiText);
     command('node',['scripts/ci/assert-current-head.mjs']);
-    const migrate=async()=>command('bash',['scripts/db/migrate.sh','apply',environment],{env:{...env,GYMTRACK_TARGET_ENV:environment,GYMTRACK_RELEASE_AUTHORIZED:environment==='prod'?'true':'false'}});
+    // Narrow explicit env only (see clone above): the sql capability's
+    // parent fallback supplies CI identity and MIGRATION_DATABASE_URL.
+    const migrate=async()=>command('bash',['scripts/db/migrate.sh','apply',environment],{env:{GYMTRACK_TARGET_ENV:environment,GYMTRACK_RELEASE_AUTHORIZED:environment==='prod'?'true':'false'}});
     const receipt=await module.deliver({environment,appSha:candidate.appSha,appProjectId:env.CI_PROJECT_ID,configSha:candidate.configSha,webText,apiText,beforeMutation:migrate});
     writeFileSync('delivery.json',JSON.stringify({...candidate,...receipt,pipelineId:env.CI_PIPELINE_ID,jobId:env.CI_JOB_ID},null,2)+'\n');
     console.log(`Delivery complete. Release agreement text: release-approve ${candidate.releaseDigest}`);
