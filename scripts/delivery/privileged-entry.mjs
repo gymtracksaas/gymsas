@@ -84,7 +84,19 @@ function assertApprovedScript(snapshot, target, cwd) {
 // (not just the first): `node -e 0 --import ./x.mjs` executes the import before
 // the eval code, so an early return at `-e` would leave the loader unchecked.
 const deniedNodeOptions = /^(--require|--import|--loader|--experimental-loader|--experimental-policy|--experimental-sea-config|--snapshot-blob|--run|--env-file|--env-file-if-exists|--test|--watch|--watch-path)(=|$)|^-r/;
-const evalNodeOptions = new Set(['-e', '--eval', '-p', '--print']);
+// Node inline code is a trusted-caller identity, not a file identity, but a
+// print option without an expression is a stdin program selector: node 24.18
+// executes a readable stdin for `node -p`, `node --print`, `node --print=`
+// (and `node --print=<text>`, which ignores the attached text and takes the
+// same path), while `node -e`/`--eval` only error when the value is missing.
+// An empty separate value (`node -p ''`) also reads stdin. `-pe` is node's only
+// accepted cluster of these letters and needs the expression too. So eval and
+// print spellings require a non-empty separate expression, attached `--print=`
+// is never accepted, and the attached `--eval=<code>` spelling is honoured.
+// Scanning continues after a consumed expression so a later loader option is
+// still denied (`node -p 0 --import <file>`).
+const evalNodeOptions = new Set(['-e', '--eval']);
+const printNodeOptions = new Set(['-p', '--print', '-pe']);
 function assertNodeExecution(args, snapshot, cwd) {
   let mode = null;
   for (let i = 0; i < args.length; i++) {
@@ -93,9 +105,25 @@ function assertNodeExecution(args, snapshot, cwd) {
     // `node` with no script and `node -` read the program from stdin; a
     // privileged child must never execute bytes it did not identify first.
     if (arg === '-') deny('node stdin execution denied.');
-    // Inline code is a trusted-caller identity, not a file identity. Attached
-    // `--eval=<code>` is node's accepted spelling; attached `-e<code>` is not.
-    if (evalNodeOptions.has(arg) || /^--(eval|print)=/.test(arg)) { mode ??= 'eval'; continue; }
+    // The attached print spelling never evaluates its text; node falls back to
+    // stdin. Deny it before any value parsing.
+    if (/^--print=/.test(arg)) deny('node --print=<value> is not inline code; stdin execution denied.');
+    if (evalNodeOptions.has(arg) || printNodeOptions.has(arg)) {
+      const value = args[i + 1];
+      // Node does not consume an option-looking value here either, which is
+      // another way the program becomes stdin. Fail closed on all of them.
+      if (value === undefined || value === '' || value.startsWith('-')) {
+        deny(`node ${arg} requires an inline expression; stdin execution denied.`);
+      }
+      i++; // the expression is data, not a script argument
+      mode ??= 'eval';
+      continue;
+    }
+    if (/^--eval=/.test(arg)) {
+      if (arg === '--eval=') deny('node --eval= requires an inline expression; stdin execution denied.');
+      mode ??= 'eval';
+      continue;
+    }
     if (arg === '--') {
       if (i + 1 >= args.length) deny('node script required after --; stdin execution denied.');
       if (!mode) { assertApprovedScript(snapshot, args[i + 1], cwd); mode = 'script'; }
@@ -189,6 +217,10 @@ function assertPrivateCwd(cwd, privateOutputRoot) {
 export function runPrivileged({ input, files, program, args, capability = 'default', env = {}, cwd, ...options }) {
   if (typeof program !== 'string' || !program) deny('Program required.');
   if (!Array.isArray(args)) deny('Arguments must be an array.');
+  // The node/bash option parsers below inspect argument text, and
+  // runTrustedProcess rejects non-string arguments later; deny here so every
+  // malformed argument fails with the stable entry code before parsing.
+  if (args.some(arg => typeof arg !== 'string')) deny('Arguments must be strings.');
   rejectLoaderEnv(env);
   if (!ENTRY_CONFIG.enabledCapabilities.includes(capability)) deny('Capability disabled pending isolation proof.');
   // Snapshot first: identity, roots, inventory and actual bytes must pass

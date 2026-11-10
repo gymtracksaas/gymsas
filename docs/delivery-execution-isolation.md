@@ -216,9 +216,12 @@ unlisted approved-root files, `bash -c`/stdin and node module-loading options
 (`--require`, `--import`, `--loader`, `--experimental-policy`, `--env-file`,
 `--test`, `--watch`) are denied. Node arguments are scanned in full, not up to
 the first script or `-e`: `node -e 0 --import <file>` executes the import, so
-every argument is checked. A `node` invocation must carry inline `-e`/`-p` code
-from the trusted caller or an inventory-approved script; stdin execution
-(`node`, `node -`, `node --`) and flag-only invocations are denied.
+every argument is checked. A `node` invocation must carry inline code from the
+trusted caller or an inventory-approved script. Inline code needs a non-empty
+separate expression for `-e`/`--eval`/`-p`/`--print`/`-pe` (or the attached
+`--eval=<code>` spelling); anything else, including attached `--print=<text>`
+(which node ignores and satisfies from stdin), empty or missing expressions,
+`node`, `node -`, `node --` and flag-only invocations, is denied.
 The entry rejects all credential-bearing capabilities (`git-remote`, `sql`,
 `sops`, and `hosting`) until isolation is implemented and verified. This
 restriction does not change the legacy manual coordinator.
@@ -350,7 +353,8 @@ programs/capabilities, denied `-c` keys (including a live `includeIf`
 credential-helper reproduction and `url.*.insteadOf`), both `--config-env`
 spellings, shell metacharacters, candidate and unlisted approved-root script
 arguments, node loader options after inline code (`node -e 0 --import …`),
-node stdin and flag-only invocations, legacy git caller flows
+node stdin, missing/empty print/eval expressions and the attached `--print=`
+fallback, flag-only invocations, legacy git caller flows
 (init/add/commit/clone), and manifest digest/version drift. Snapshot-denial
 tests pass a valid private `cwd` and assert the `HELPER_INPUT_DENIED` code, so
 they cannot pass on the cwd check alone; execution-identity tests refresh the

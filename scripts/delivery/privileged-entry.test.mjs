@@ -173,6 +173,44 @@ test('node inline eval cannot smuggle loaders and stdin or flag-only execution i
   assert.equal(String(run(['--input-type=module', '-e', printEnv('PATH')])()), trustedPath);
 });
 
+test('node print options cannot fall back to stdin when the expression is missing', t => {
+  const s = snapshot(t);
+  const sentinel = join(s.dir, 'node-stdin-executed.txt');
+  // A CommonJS payload: node's print/eval stdin path evaluates stdin as the
+  // inline program, where `require` is available.
+  const payload = `require('node:fs').writeFileSync(${JSON.stringify(sentinel)}, 'stdin-executed');`;
+  // Reproduction: node 24.18 reads the program from stdin when a print option
+  // has no expression. A missing value, a bare `--`, and an empty separate
+  // value all take that path, and `--print=<text>` ignores its attached text
+  // instead of evaluating it.
+  for (const args of [['-p'], ['--print'], ['--print='], ['--print=1+1'], ['-p', ''], ['--print', '--']]) {
+    rmSync(sentinel, { force: true });
+    execFileSync(process.execPath, args, { input: payload, stdio: 'pipe' });
+    assert.equal(existsSync(sentinel), true, `reproduction must show ${args.join(' ')} executes stdin`);
+  }
+  rmSync(sentinel, { force: true });
+  // The trusted entry receives stdio from the caller. A readable stdin must not
+  // become the program because a print spelling omitted its expression.
+  const stdinPath = join(s.dir, 'node-stdin.mjs');
+  writeFileSync(stdinPath, payload);
+  const fd = openSync(stdinPath, 'r');
+  t.after(() => closeSync(fd));
+  const run = args => () => runPrivileged({
+    input: s.input, files: s.files, program: 'node', args,
+    stdio: [fd, 'pipe', 'pipe'], encoding: 'utf8', cwd: s.roots.privateOutputRoot,
+  });
+  for (const args of [
+    ['-p'], ['--print'], ['--print='], ['--print=1+1'], ['-p', ''], ['--print', ''], ['-p', '--'], ['-pe'],
+  ]) assert.throws(run(args), /inline expression|stdin execution denied/);
+  assert.equal(existsSync(sentinel), false, 'stdin must not execute');
+  // Legitimate inline code and approved scripts still run.
+  assert.equal(String(run(['-p', '2+2'])()).trim(), '4');
+  assert.equal(String(run(['--print', '1+1'])()).trim(), '2');
+  assert.equal(String(run(['--eval=process.stdout.write("eval-ok")'])()), 'eval-ok');
+  assert.equal(String(run([join(s.roots.approvedExecutableRoot, 'helper.mjs')])()), '');
+  assert.equal(existsSync(sentinel), false);
+});
+
 test('bash stdin in combined short options is denied even with an approved script argument', t => {
   const s = snapshot(t);
   const sentinel = join(s.dir, 'bash-stdin-executed.txt');
@@ -258,6 +296,9 @@ test('candidate data scripts and unlisted approved files cannot be executed', t 
 test('loader env, relative cwd and unknown capability fail closed with stable codes', t => {
   const s = snapshot(t);
   assert.throws(() => runPrivileged({ input: s.input, files: s.files, program: 'node', args: ['--version'], cwd: s.roots.privateOutputRoot, env: { LD_PRELOAD: '/evil.so' } }), /PRIVILEGED_ENTRY_DENIED/);
+  // Non-string arguments fail with the stable entry code before option parsing
+  // inspects their text.
+  assert.throws(() => runPrivileged({ input: s.input, files: s.files, program: 'node', args: ['-p', 0], cwd: s.roots.privateOutputRoot }), /PRIVILEGED_ENTRY_DENIED: Arguments must be strings/);
   assert.throws(() => runPrivileged({ input: s.input, files: s.files, program: 'node', args: ['--version'], cwd: 'relative/path' }), /PRIVILEGED_ENTRY_DENIED/);
   assert.throws(() => runPrivileged({ input: s.input, files: s.files, program: 'node', args: ['--version'], cwd: s.roots.privateOutputRoot, capability: 'everything' }), /PRIVILEGED_ENTRY_DENIED/);
 });
