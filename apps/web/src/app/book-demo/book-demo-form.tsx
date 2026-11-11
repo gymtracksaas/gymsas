@@ -3,6 +3,11 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import {
+  FORM_SUBMIT_CLASS,
+  SECONDARY_ACTION_CLASS,
+} from "@/components/actions";
+import { StatusPill } from "@/components/status";
+import {
   createIdempotencyKey,
   payloadFingerprint,
 } from "@/lib/demo-requests/idempotency.ts";
@@ -26,8 +31,6 @@ import {
   unknownFieldMessage,
 } from "@/lib/ui/demo-request.ts";
 
-import styles from "./book-demo.module.css";
-
 type FieldCode = "REQUIRED" | "INVALID" | "TOO_LONG";
 
 type FormState =
@@ -49,6 +52,13 @@ const EMPTY: DemoRequestValues = {
 };
 
 const FIELD_CODES: readonly FieldCode[] = ["REQUIRED", "INVALID", "TOO_LONG"];
+
+/** Route-local control styling: the same dark field the other forms use. */
+const INPUT_CLASS =
+  "mt-2 h-11 w-full rounded-lg border border-border bg-background px-3 text-base text-foreground placeholder:text-muted-foreground focus:border-emerald-300 focus:outline-none focus-visible:ring-3 focus-visible:ring-emerald-300/50 disabled:cursor-wait disabled:opacity-60 sm:text-sm";
+
+const INPUT_ERROR_CLASS =
+  "border-rose-500 focus:border-rose-400 focus-visible:ring-rose-400/40";
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -231,22 +241,26 @@ export default function BookDemoForm() {
     return (
       <section
         aria-labelledby="demo-success-title"
-        className={styles.success}
+        className="rounded-2xl border border-emerald-900 bg-emerald-950/30 p-5 sm:p-6"
         role="status"
       >
-        <p className={styles.successStatus}>{DEMO_REQUEST_SUCCESS_COPY.status}</p>
+        <StatusPill tone="positive" label={DEMO_REQUEST_SUCCESS_COPY.status} />
         <h2
-          className={styles.successTitle}
+          className="mt-4 text-xl font-semibold tracking-tight focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none sm:text-2xl"
           id="demo-success-title"
           ref={successHeading}
           tabIndex={-1}
         >
           {DEMO_REQUEST_SUCCESS_COPY.title}
         </h2>
-        <p className={styles.successText}>{DEMO_REQUEST_SUCCESS_COPY.description}</p>
-        <button className={styles.secondary} onClick={restart} type="button">
-          Envoyer une autre demande
-        </button>
+        <p className="mt-3 leading-relaxed text-muted-foreground">
+          {DEMO_REQUEST_SUCCESS_COPY.description}
+        </p>
+        <div className="mt-6">
+          <button className={SECONDARY_ACTION_CLASS} onClick={restart} type="button">
+            Envoyer une autre demande
+          </button>
+        </div>
       </section>
     );
   }
@@ -258,19 +272,25 @@ export default function BookDemoForm() {
   return (
     <form
       aria-busy={pending}
-      className={styles.form}
+      className="grid gap-5"
       noValidate
       onSubmit={handleSubmit}
     >
-      <p className={styles.requiredNote}>{DEMO_REQUEST_PAGE_COPY.requiredNote}</p>
+      <p className="text-sm text-muted-foreground">{DEMO_REQUEST_PAGE_COPY.requiredNote}</p>
 
       {formError ? (
-        <p className={styles.formError} role="alert">
+        <p
+          className="rounded-lg border border-rose-800 bg-rose-950/50 px-4 py-3 text-sm leading-relaxed text-rose-100"
+          role="alert"
+        >
           {formError}
         </p>
       ) : null}
       {problem ? (
-        <p className={styles.formError} role="alert">
+        <p
+          className="rounded-lg border border-rose-800 bg-rose-950/50 px-4 py-3 text-sm leading-relaxed text-rose-100"
+          role="alert"
+        >
           {problem}
         </p>
       ) : null}
@@ -281,15 +301,18 @@ export default function BookDemoForm() {
         const errorId = error ? `${spec.id}-error` : undefined;
         const describedBy = [hintId, errorId].filter(Boolean).join(" ") || undefined;
         return (
-          <div className={styles.field} key={spec.id}>
-            <label className={styles.label} htmlFor={spec.id}>
+          <div key={spec.id}>
+            <label
+              className="block text-sm font-medium text-foreground"
+              htmlFor={spec.id}
+            >
               {spec.label}
             </label>
             <input
               aria-describedby={describedBy}
               aria-invalid={error ? true : undefined}
               autoComplete={spec.autoComplete}
-              className={error ? `${styles.input} ${styles.inputError}` : styles.input}
+              className={error ? `${INPUT_CLASS} ${INPUT_ERROR_CLASS}` : INPUT_CLASS}
               disabled={pending}
               id={spec.id}
               inputMode={spec.inputMode}
@@ -301,12 +324,19 @@ export default function BookDemoForm() {
               value={values[spec.name]}
             />
             {spec.hint ? (
-              <p className={styles.hint} id={hintId}>
+              <p
+                className="mt-1.5 text-xs leading-relaxed text-muted-foreground"
+                id={hintId}
+              >
                 {spec.hint}
               </p>
             ) : null}
             {error ? (
-              <p className={styles.fieldError} id={errorId} role="alert">
+              <p
+                className="mt-1.5 text-sm font-medium text-rose-300"
+                id={errorId}
+                role="alert"
+              >
                 {error}
               </p>
             ) : null}
@@ -316,16 +346,16 @@ export default function BookDemoForm() {
 
       <button
         aria-busy={pending}
-        className={styles.submit}
+        className={FORM_SUBMIT_CLASS}
         disabled={pending}
         type="submit"
       >
         {submitButtonLabel(pending)}
       </button>
-      <p aria-live="polite" className={styles.srOnly} role="status">
+      <p aria-live="polite" className="sr-only" role="status">
         {pending ? submitButtonLabel(true) : ""}
       </p>
-      <p className={styles.privacyNote}>
+      <p className="text-center text-xs leading-relaxed text-muted-foreground">
         Ces informations servent uniquement à examiner votre demande. Elles ne
         créent ni compte ni accès à Gymtrack.
       </p>
