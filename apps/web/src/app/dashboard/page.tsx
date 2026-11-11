@@ -1,29 +1,35 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { ArrowUpRight, MapPin } from "lucide-react";
 
-import { ActionLink, LogoutForm, SECONDARY_ACTION_CLASS } from "@/components/actions";
 import { AppScreen } from "@/components/app-screen";
 import { StateCardView } from "@/components/state-card";
-import { SectionNote, StatusPill } from "@/components/status";
+import { StatusPill } from "@/components/status";
+import { Card } from "@/components/ui/card";
 import { getCredentialOnboarding } from "@/lib/api/credential-onboarding";
 import { getMeContext } from "@/lib/api/me-context";
-import { APP_EYEBROW, staffRoleLabel, serviceProblemState } from "@/lib/ui/presentation";
+import { APP_EYEBROW, serviceProblemState } from "@/lib/ui/presentation";
 import { DASHBOARD_EYEBROW, dashboardViewFor } from "@/lib/ui/staff-shell";
 import { resolveStaffOrganization } from "@/lib/ui/staff-workspace-routing";
+import {
+  DashboardNavIcon,
+  dashboardNavigation,
+  type DashboardNavItem,
+} from "./_components/dashboard-navigation";
+import { DashboardFrame } from "./_components/dashboard-frame";
 
 /**
- * Owner / manager application shell (Wave 1).
+ * Owner / manager dashboard landing screen.
  *
- * Server component; the `?organization=` query value is never trusted on
- * its own — it is validated against the request-scoped `/v1/me/context`
- * result on every request. Membership and plan tools live in their own routes.
+ * Server component; the `?organization=` query value is never trusted on its
+ * own — it is validated against the request-scoped `/v1/me/context` result on
+ * every request. Membership and plan tools live in their own routes.
  *
  * Presentation only: every failure mapping, redirect and site filter below is
- * unchanged from the certified GYM-31 shell. What this page now adds is a
- * hierarchy a staff member can act on — organization, role, lifecycle, and the
- * sites that role can actually reach — plus a discovery path to organization
- * switching when there is more than one organization.
+ * unchanged from the certified GYM-31 shell. The frame is rendered by this page
+ * rather than a `layout.tsx` so sibling routes under `/dashboard/*` keep their
+ * current chrome.
  */
 
 /** Certified outage headline. A service problem is never phrased as no access. */
@@ -86,170 +92,243 @@ export default async function DashboardPage({
   });
   const sites = view.sites;
 
+  const navigation = dashboardNavigation({
+    organizationId: organization.id,
+    role: organization.role,
+    organizationCount: view.organizationCount,
+    platformAdmin: view.platformAdmin,
+  });
+
+  const singleSite = sites.kind === "list" && sites.sites.length === 1 ? sites.sites[0] : null;
+
   return (
-    <main className="min-h-screen bg-slate-950 px-4 py-6 text-white sm:px-6 sm:py-10">
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-8">
-        <header className="flex flex-col gap-5 border-b border-slate-800 pb-6 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0">
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-400">
-              {DASHBOARD_EYEBROW}
-            </p>
-            <h1 className="mt-2 break-words text-2xl font-semibold tracking-tight sm:text-3xl">
-              {view.organizationName}
-            </h1>
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <StatusPill label={view.role.label} tone={view.role.tone} />
-              <StatusPill label={view.lifecycle.label} tone={view.lifecycle.tone} />
-            </div>
-            <SectionNote>{view.role.description}</SectionNote>
+    <div className="dark min-h-screen bg-background text-foreground">
+      <div className="lg:flex">
+        <DashboardFrame
+          navigation={navigation}
+          organizationName={view.organizationName}
+          roleLabel={view.role.label}
+          signedInEmail={view.signedInEmail}
+        />
+
+        <main className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-5 sm:px-6 lg:min-h-[72px] lg:border-b lg:border-border lg:px-8 lg:py-4">
+            <nav aria-label="Breadcrumb" className="min-w-0 text-[13px] text-muted-foreground">
+              <ol className="flex min-w-0 flex-wrap items-center gap-1.5">
+                <li>Gymtrack</li>
+                <li aria-hidden="true">/</li>
+                <li className="max-w-[14rem] truncate" title={view.organizationName}>
+                  {view.organizationName}
+                </li>
+                <li aria-hidden="true">/</li>
+                <li aria-current="page" className="font-medium text-foreground">
+                  Dashboard
+                </li>
+              </ol>
+            </nav>
+
+            {/* The context has no dashboard-level site selection, so this is a
+                factual label only: one operational site can be named, several
+                are reported as a count, and none renders nothing. */}
+            {singleSite ? (
+              <div className="inline-flex h-9 max-w-full items-center gap-2 rounded-lg border border-border bg-card px-3 text-sm">
+                <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-emerald-400" />
+                <span className="truncate font-medium">{singleSite.name}</span>
+                <span className="truncate text-muted-foreground">{singleSite.timezone}</span>
+              </div>
+            ) : sites.kind === "list" ? (
+              <div className="inline-flex h-9 max-w-full items-center rounded-lg border border-border bg-card px-3 text-sm font-medium">
+                {sites.summary}
+              </div>
+            ) : null}
           </div>
 
-          <nav
-            aria-label="Workspace actions"
-            className="flex flex-col gap-3 sm:max-w-[15rem] sm:items-stretch"
-          >
-            <Link
-              className={SECONDARY_ACTION_CLASS}
-              href={`/dashboard/members?organization=${encodeURIComponent(organization.id)}`}
-            >
-              Members
-            </Link>
-            <Link
-              className={SECONDARY_ACTION_CLASS}
-              href={`/dashboard/plans?organization=${encodeURIComponent(organization.id)}`}
-            >
-              Plans
-            </Link>
-            {/* Owner-only staff access management (GYM-85). The API also
-                rejects a non-Owner, so this is convenience, not the control. */}
-            {organization.role === "owner" ? (
-              <Link
-                className={SECONDARY_ACTION_CLASS}
-                href={`/dashboard/staff?organization=${encodeURIComponent(organization.id)}`}
-              >
-                Staff
-              </Link>
-            ) : null}
-            {/* Owner-only custom role management (GYM-82). Same truth as the
-                staff entry: the API refuses every non-Owner. */}
-            {organization.role === "owner" ? (
-              <Link
-                className={SECONDARY_ACTION_CLASS}
-                href={`/dashboard/roles?organization=${encodeURIComponent(organization.id)}`}
-              >
-                Roles
-              </Link>
-            ) : null}
-            {view.organizationCount > 1 ? (
-              <Link
-                className={SECONDARY_ACTION_CLASS}
-                href="/select-organization"
-              >
-                Switch organization ({view.organizationCount})
-              </Link>
-            ) : null}
-            <Link
-              className={SECONDARY_ACTION_CLASS}
-              href={`/dashboard/memberships?organization=${encodeURIComponent(organization.id)}`}
-            >
-              Memberships
-            </Link>
-            {view.platformAdmin ? (
-              <Link className={SECONDARY_ACTION_CLASS} href="/admin">
-                Platform administration
-              </Link>
-            ) : null}
-            {/* POST target provided by Agent 3 (feat/auth-wave1-web-supabase). */}
-            <LogoutForm />
-          </nav>
-        </header>
-
-        {view.workspace.mode !== "operational" ? (
-          <section
-            aria-labelledby="workspace-state-heading"
-            className="rounded-2xl border border-slate-700 bg-slate-900 px-4 py-4 sm:px-5"
-          >
-            <h2 className="text-lg font-semibold" id="workspace-state-heading">
-              {view.workspace.title}
-            </h2>
-            <p className="mt-2 leading-relaxed text-slate-300">
-              {view.workspace.description}
-            </p>
-          </section>
-        ) : null}
-
-        <section aria-labelledby="sites-heading">
-          <h2 className="text-lg font-semibold tracking-tight" id="sites-heading">
-            Sites
-          </h2>
-          {sites.kind === "empty" ? (
-            <>
-              <p className="mt-3 rounded-xl border border-slate-800 bg-slate-900 px-4 py-4 leading-relaxed text-white">
-                {sites.summary}
+          <div className="mx-auto flex w-full max-w-[1192px] flex-col gap-4 px-4 pt-6 pb-10 sm:px-6 lg:px-8">
+            <section aria-labelledby="dashboard-heading" className="flex flex-col gap-3">
+              <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">
+                {DASHBOARD_EYEBROW}
               </p>
-              <SectionNote>{sites.explanation}</SectionNote>
-            </>
-          ) : (
-            <>
-              <SectionNote>{sites.headline}</SectionNote>
-              <ul className="mt-4 grid gap-3 sm:grid-cols-2">
-                {sites.sites.map((site) => (
-                  <li
-                    key={site.id}
-                    className="rounded-xl border border-slate-800 bg-slate-900 px-4 py-3"
-                  >
-                    <span className="block break-words font-medium text-white">{site.name}</span>
-                    <span className="mt-1 block text-xs uppercase tracking-wide text-slate-400">
-                      {sites.siteCaption} · {site.timezone}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <SectionNote>{sites.explanation}</SectionNote>
-            </>
-          )}
-        </section>
+              <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
+                <h1
+                  className="max-w-full text-3xl font-semibold tracking-tight break-words sm:text-4xl"
+                  id="dashboard-heading"
+                >
+                  {view.organizationName}
+                </h1>
+                <StatusPill label={view.role.label} tone={view.role.tone} />
+                <StatusPill label={view.lifecycle.label} tone={view.lifecycle.tone} />
+              </div>
+              <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">
+                {view.role.description}
+              </p>
+            </section>
 
-        <section aria-labelledby="access-heading">
-          <h2 className="text-lg font-semibold tracking-tight" id="access-heading">
-            Organization and access
-          </h2>
-          <dl className="mt-4 divide-y divide-slate-800 rounded-2xl border border-slate-800 bg-slate-900 px-4 sm:px-5">
-            <Row label="Signed in as">
-              {view.signedInEmail ?? "This Gymtrack account"}
-            </Row>
-            <Row label="Role">
-              {staffRoleLabel(organization.role, organization.customRole?.name)} — {view.role.description}
-            </Row>
-            <Row label="Lifecycle">
-              {view.lifecycle.label} — {view.lifecycle.description}
-            </Row>
-            <Row label="Organizations">
-              {view.organizationCount === 1
-                ? "This is the only organization on your account."
-                : `Staff in ${view.organizationCount} organizations.`}
-            </Row>
-          </dl>
-          {view.organizationCount > 1 ? (
-            <div className="mt-4">
-              <ActionLink emphasis="secondary" href="/select-organization">
-                Choose another organization
-              </ActionLink>
+            <nav
+              aria-label="Quick access"
+              className={
+                navigation.shortcuts.length >= 5
+                  ? "grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
+                  : "grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
+              }
+            >
+              {navigation.shortcuts.map((item) => (
+                <ShortcutTile item={item} key={item.key} />
+              ))}
+            </nav>
+
+            {view.workspace.mode !== "operational" ? (
+              <section
+                aria-labelledby="workspace-state-heading"
+                className="rounded-2xl border border-border bg-card p-5"
+              >
+                <h2 className="text-base font-semibold" id="workspace-state-heading">
+                  {view.workspace.title}
+                </h2>
+                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                  {view.workspace.description}
+                </p>
+              </section>
+            ) : null}
+
+            <div className="grid gap-4 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:items-start">
+              <Card aria-labelledby="sites-heading" className="gap-4 rounded-2xl p-5">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-base font-semibold" id="sites-heading">
+                    Sites
+                  </h2>
+                  {sites.kind === "list" ? (
+                    <>
+                      <span aria-hidden="true" className="text-[13px] text-muted-foreground">
+                        {sites.sites.length}
+                      </span>
+                      <span className="sr-only">{sites.summary}</span>
+                    </>
+                  ) : null}
+                </div>
+
+                {sites.kind === "empty" ? (
+                  <>
+                    <p className="rounded-xl border border-border bg-background px-4 py-3 text-sm leading-relaxed">
+                      {sites.summary}
+                    </p>
+                    <p className="text-[13px] leading-relaxed text-muted-foreground">
+                      {sites.explanation}
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <ul className="flex flex-col gap-2">
+                      {sites.sites.map((site) => (
+                        <li
+                          className="flex items-center gap-3.5 rounded-xl border border-border bg-background px-3.5 py-3.5"
+                          key={site.id}
+                        >
+                          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-emerald-400">
+                            <MapPin aria-hidden="true" className="size-[18px]" />
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-sm font-semibold break-words">
+                              {site.name}
+                            </span>
+                            <span className="mt-1 block text-xs tracking-[0.04em] text-muted-foreground uppercase">
+                              {sites.siteCaption} · {site.timezone}
+                            </span>
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="text-[13px] leading-relaxed text-muted-foreground">
+                      {sites.explanation}
+                    </p>
+                  </>
+                )}
+              </Card>
+
+              <div className="flex flex-col gap-4">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Card aria-labelledby="role-heading" className="gap-2 rounded-2xl p-5">
+                    <h2
+                      className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase"
+                      id="role-heading"
+                    >
+                      Role
+                    </h2>
+                    <p className="text-2xl font-semibold tracking-tight break-words">
+                      {view.role.label}
+                    </p>
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      {view.role.description}
+                    </p>
+                  </Card>
+
+                  <Card aria-labelledby="lifecycle-heading" className="gap-2 rounded-2xl p-5">
+                    <h2
+                      className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase"
+                      id="lifecycle-heading"
+                    >
+                      Lifecycle
+                    </h2>
+                    <p className="text-2xl font-semibold tracking-tight break-words">
+                      {view.lifecycle.label}
+                    </p>
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      {view.lifecycle.description}
+                    </p>
+                  </Card>
+                </div>
+
+                <Card aria-labelledby="access-heading" className="gap-4 rounded-2xl p-5">
+                  <h2 className="text-base font-semibold" id="access-heading">
+                    Organization and access
+                  </h2>
+                  <dl className="flex flex-col divide-y divide-border">
+                    <Row label="Signed in as">
+                      {view.signedInEmail ?? "This Gymtrack account"}
+                    </Row>
+                    <Row label="Organizations">
+                      {view.organizationCount === 1
+                        ? "This is the only organization on your account."
+                        : `Staff in ${view.organizationCount} organizations.`}
+                    </Row>
+                  </dl>
+                  {view.organizationCount > 1 ? (
+                    <Link
+                      className="inline-flex min-h-11 w-fit items-center text-sm font-semibold text-emerald-300 transition-colors hover:text-emerald-200 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
+                      href="/select-organization"
+                    >
+                      Choose another organization
+                    </Link>
+                  ) : null}
+                </Card>
+              </div>
             </div>
-          ) : null}
-        </section>
+          </div>
+        </main>
       </div>
-    </main>
+    </div>
+  );
+}
+
+function ShortcutTile({ item }: { item: DashboardNavItem }) {
+  return (
+    <Link
+      className="group flex min-h-[60px] items-center gap-3 rounded-2xl border border-border bg-card px-3.5 py-3 transition-colors hover:border-foreground/20 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
+      href={item.href}
+    >
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-muted text-emerald-400">
+        <DashboardNavIcon navKey={item.key} />
+      </span>
+      <span className="min-w-0 flex-1 truncate text-sm font-semibold">{item.label}</span>
+      <ArrowUpRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+    </Link>
   );
 }
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-1 py-3 sm:flex-row sm:items-baseline sm:gap-4">
-      <dt className="text-xs font-semibold uppercase tracking-wide text-slate-400 sm:w-40 sm:shrink-0">
-        {label}
-      </dt>
-      <dd className="break-words text-sm leading-relaxed text-slate-200">{children}</dd>
+    <div className="flex flex-col gap-1 py-3.5 first:pt-0 last:pb-0 sm:flex-row sm:items-baseline sm:justify-between sm:gap-6">
+      <dt className="text-sm text-muted-foreground">{label}</dt>
+      <dd className="text-sm font-medium break-words sm:text-right">{children}</dd>
     </div>
   );
 }
