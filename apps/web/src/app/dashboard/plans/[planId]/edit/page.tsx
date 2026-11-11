@@ -2,16 +2,28 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { ActionLink } from "@/components/actions";
-import { AppScreen } from "@/components/app-screen";
+import { Card } from "@/components/ui/card";
 import { requestCustomerApi } from "@/lib/api/customer-api";
-import { APP_EYEBROW } from "@/lib/ui/presentation";
+import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
+import { WorkspaceShell } from "../../../_components/workspace-shell";
 import { updatePlanAction } from "../../actions";
 import { validateMembershipPlan, validPlanUuid } from "../../contracts";
 import { PlanForm } from "../../_components/plan-form";
-import { PlanFailure, PlanShell } from "../../_components/plan-state";
+import { PlanFailure } from "../../_components/plan-state";
 import { ensurePlanSelection, planWorkspace } from "../../workspace";
 
 export const dynamic = "force-dynamic";
+
+const WORKSPACE_LINK =
+  "inline-flex min-h-11 items-center text-sm font-semibold text-emerald-300 transition-colors hover:text-emerald-200 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
+
+function planTrail(organizationId: string, planId: string) {
+  return [
+    { label: "Plans", href: `/dashboard/plans?organization=${encodeURIComponent(organizationId)}` },
+    { label: "Plan details", href: `/dashboard/plans/${encodeURIComponent(planId)}?organization=${encodeURIComponent(organizationId)}` },
+    { label: "Edit plan" },
+  ];
+}
 
 export default async function EditPlanPage({ params, searchParams }: {
   params: Promise<{ planId: string }>;
@@ -30,9 +42,16 @@ export default async function EditPlanPage({ params, searchParams }: {
   const workspace = await planWorkspace(query.organization);
   if ("failure" in workspace) return <PlanFailure failure={workspace.failure} />;
   const organization = workspace.organization;
-  if (organization.role !== "owner") return <AppScreen eyebrow={APP_EYEBROW} title="Plan editing is unavailable" lead="Only an Owner can manage membership plans." width="wide">
-    <ActionLink emphasis="secondary" href={`/dashboard/plans/${encodeURIComponent(planId)}?organization=${encodeURIComponent(organization.id)}`}>Back to plan</ActionLink>
-  </AppScreen>;
+  if (organization.role !== "owner") return <WorkspaceShell activeKey="plans" organization={organization} trail={planTrail(organization.id, planId)}>
+    <section aria-labelledby="edit-plan-state-heading" className="flex flex-col gap-3">
+      <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">{DASHBOARD_EYEBROW}</p>
+      <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="edit-plan-state-heading">Plan editing is unavailable</h1>
+      <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Only an Owner can manage membership plans.</p>
+    </section>
+    <Card className="max-w-2xl gap-4 rounded-2xl p-5">
+      <ActionLink emphasis="secondary" href={`/dashboard/plans/${encodeURIComponent(planId)}?organization=${encodeURIComponent(organization.id)}`}>Back to plan</ActionLink>
+    </Card>
+  </WorkspaceShell>;
   if (organization.status !== "active") redirect(`/dashboard/plans/${encodeURIComponent(planId)}?organization=${encodeURIComponent(organization.id)}`);
 
   const result = await requestCustomerApi({
@@ -45,11 +64,15 @@ export default async function EditPlanPage({ params, searchParams }: {
     return <PlanFailure failure="contract-error" />;
   }
 
-  return <PlanShell organizationId={result.organizationId} title="Edit membership plan">
-    <div className="max-w-2xl rounded-2xl border border-slate-800 bg-slate-900 p-5 sm:p-7">
-      <p className="mb-6 text-sm text-slate-300">Changes apply to the plan record. Existing memberships keep their recorded dates.</p>
+  return <WorkspaceShell activeKey="plans" organization={result.organization} trail={planTrail(result.organizationId, planId)}>
+    <section aria-labelledby="edit-plan-heading" className="flex flex-col gap-3">
+      <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">{DASHBOARD_EYEBROW}</p>
+      <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="edit-plan-heading">Edit membership plan</h1>
+    </section>
+    <Card className="max-w-2xl gap-4 rounded-2xl p-5 sm:p-7">
+      <p className="text-sm leading-relaxed text-muted-foreground">Changes apply to the plan record. Existing memberships keep their recorded dates.</p>
       <PlanForm action={updatePlanAction} organizationId={result.organizationId} plan={result.data} />
-      <div className="mt-5"><Link className="text-sm text-emerald-300 underline" href={`/dashboard/plans/${encodeURIComponent(planId)}?organization=${encodeURIComponent(result.organizationId)}`}>Cancel</Link></div>
-    </div>
-  </PlanShell>;
+      <div><Link className={WORKSPACE_LINK} href={`/dashboard/plans/${encodeURIComponent(planId)}?organization=${encodeURIComponent(result.organizationId)}`}>Cancel</Link></div>
+    </Card>
+  </WorkspaceShell>;
 }
