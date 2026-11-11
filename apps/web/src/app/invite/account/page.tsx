@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
 
 import { ActionLink, ActionRow } from "@/components/actions";
-import { AppScreen } from "@/components/app-screen";
 import { getRequestAuth } from "@/lib/api/auth";
 import { crossNavigation, pageCopyFor } from "@/lib/ui/auth";
 import SignupForm from "../../signup/signup-form";
@@ -30,10 +30,10 @@ export default async function SignupPage() {
   const navigation = crossNavigation("signup");
 
   return (
-    <AppScreen eyebrow={copy.eyebrow} lead={copy.lead} note={copy.note} title={copy.title}>
+    <AccountFrame eyebrow={copy.eyebrow} lead={copy.lead} note={copy.note} title={copy.title}>
       <SignupForm authenticated={Boolean(user)} />
-      <nav aria-label="Already have an account" className="mt-8 border-t border-slate-800 pt-6">
-        <p className="text-sm leading-relaxed text-slate-400">{navigation.prompt}</p>
+      <nav aria-label="Already have an account" className="mt-8 border-t border-border pt-6">
+        <p className="text-sm leading-relaxed text-muted-foreground">{navigation.prompt}</p>
         <ActionRow>
           {navigation.actions.map((action) => (
             <ActionLink
@@ -46,6 +46,54 @@ export default async function SignupPage() {
           ))}
         </ActionRow>
       </nav>
-    </AppScreen>
+    </AccountFrame>
+  );
+}
+
+/**
+ * Centred identity frame, presentation only.
+ *
+ * Route-local so the invitation account screen can use the workspace's semantic
+ * dark surface (`bg-background` / `text-foreground` / `text-muted-foreground`,
+ * mirroring `/invite` and the recovery screens) without changing the shared
+ * non-dashboard shell other screens still use. It keeps the same contract: one
+ * `main`, one capped readable column, one `h1`, and no staff sidebar.
+ */
+function AccountFrame({
+  eyebrow,
+  title,
+  lead,
+  note,
+  children,
+}: {
+  eyebrow: string;
+  title: string;
+  lead?: string;
+  note?: string;
+  children: ReactNode;
+}) {
+  return (
+    <main className="dark flex min-h-screen flex-col justify-center bg-background px-4 py-10 text-foreground sm:px-6 sm:py-14">
+      <div className="mx-auto w-full max-w-md">
+        <div className="flex items-center gap-3">
+          <span aria-hidden="true" className="h-px w-8 shrink-0 bg-emerald-400" />
+          <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">
+            {eyebrow}
+          </p>
+        </div>
+        <h1 className="mt-4 text-2xl font-semibold tracking-tight text-balance sm:text-3xl">
+          {title}
+        </h1>
+        {lead ? (
+          <p className="mt-3 text-[15px] leading-relaxed text-muted-foreground sm:text-base">
+            {lead}
+          </p>
+        ) : null}
+        {note ? (
+          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{note}</p>
+        ) : null}
+        <div className="mt-8">{children}</div>
+      </div>
+    </main>
   );
 }
