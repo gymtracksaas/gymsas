@@ -15,6 +15,12 @@ export const metadata: Metadata = {
 };
 
 /**
+ * The page's primary action, matching the directory's empty-state action.
+ */
+const CREATE_ORGANIZATION_CLASS =
+  "inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg bg-emerald-500 px-4 py-2 font-semibold text-slate-950 transition-colors hover:bg-emerald-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400";
+
+/**
  * Organization list (GYM-32).
  *
  * The server render's whole job is to resolve the load through the canonical
@@ -30,20 +36,22 @@ export default async function OrganizationsPage() {
 
   return (
     <section>
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-sm font-semibold uppercase tracking-widest text-emerald-400">
-            Admin overview
-          </p>
-          <h1 className="mt-2 text-3xl font-semibold">Organizations</h1>
-          <p className="mt-2 text-slate-300">
+      <div className="flex flex-col gap-5 border-b border-slate-800 pb-6 sm:flex-row sm:items-end sm:justify-between sm:gap-8">
+        <div className="min-w-0">
+          <div className="flex items-center gap-3">
+            <span aria-hidden="true" className="h-px w-8 shrink-0 bg-emerald-400" />
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-400">
+              Admin overview
+            </p>
+          </div>
+          <h1 className="mt-3 text-balance text-3xl font-semibold tracking-tight">
+            Organizations
+          </h1>
+          <p className="mt-2 max-w-2xl text-pretty text-[15px] leading-relaxed text-slate-300">
             Review setup progress and continue onboarding from each organization.
           </p>
         </div>
-        <Link
-          className="rounded-lg bg-emerald-500 px-4 py-2 font-semibold text-slate-950 hover:bg-emerald-400"
-          href="/admin/organizations/new"
-        >
+        <Link className={CREATE_ORGANIZATION_CLASS} href="/admin/organizations/new">
           Create organization
         </Link>
       </div>
