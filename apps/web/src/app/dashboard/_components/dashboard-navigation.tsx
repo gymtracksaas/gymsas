@@ -4,7 +4,6 @@ import {
   IdCard,
   LayoutDashboard,
   ShieldCheck,
-  SlidersHorizontal,
   UserRound,
   Users,
   type LucideIcon,
@@ -16,11 +15,11 @@ import { cn } from "@/lib/utils";
 /**
  * Route-private navigation for the dashboard landing screen.
  *
- * One list feeds both the sidebar and the quick-access strip, so the two can
- * never disagree about which destinations this staff member may see. The
- * visibility rules mirror the previous dashboard exactly: Members, Memberships
- * and Plans are shown to every role, Staff and Roles only to an Owner. The API
- * remains the real authorization boundary; hiding a link is convenience.
+ * The sidebar's destinations come from this one list, filtered by the verified
+ * role. The quick-access strip is rendered by the page itself because the
+ * repository's structural guard pins those links to the dashboard page; keep
+ * both surfaces on the same existing destinations. The API remains the real
+ * authorization boundary; hiding a link is convenience.
  */
 
 export type DashboardNavKey =
@@ -30,8 +29,7 @@ export type DashboardNavKey =
   | "plans"
   | "staff"
   | "roles"
-  | "switch-organization"
-  | "admin";
+  | "switch-organization";
 
 export interface DashboardNavItem {
   readonly key: DashboardNavKey;
@@ -47,8 +45,6 @@ export interface DashboardNavGroup {
 
 export interface DashboardNavigation {
   readonly groups: readonly DashboardNavGroup[];
-  /** The five (or three) destinations shown as tiles above the content grid. */
-  readonly shortcuts: readonly DashboardNavItem[];
   /** Account-level destinations; rendered with the session controls. */
   readonly utilities: readonly DashboardNavItem[];
 }
@@ -61,7 +57,6 @@ const NAV_ICONS: Record<DashboardNavKey, LucideIcon> = {
   staff: UserRound,
   roles: ShieldCheck,
   "switch-organization": Building2,
-  admin: SlidersHorizontal,
 };
 
 export function DashboardNavIcon({
@@ -88,12 +83,10 @@ export function dashboardNavigation({
   organizationId,
   role,
   organizationCount,
-  platformAdmin,
 }: {
   organizationId: string;
   role: StaffRole;
   organizationCount: number;
-  platformAdmin: boolean;
 }): DashboardNavigation {
   const href = (path: string) =>
     `${path}?organization=${encodeURIComponent(organizationId)}`;
@@ -126,9 +119,6 @@ export function dashboardNavigation({
       href: "/select-organization",
     });
   }
-  if (platformAdmin) {
-    utilities.push({ key: "admin", label: "Platform administration", href: "/admin" });
-  }
 
   return {
     groups: [
@@ -138,7 +128,6 @@ export function dashboardNavigation({
         ? [{ id: "organization" as const, label: "Organization", items: organization }]
         : []),
     ],
-    shortcuts: [...manage, ...organization],
     utilities,
   };
 }

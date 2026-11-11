@@ -171,7 +171,7 @@ function SidebarPanel({
             <BuildingMark />
           </span>
           <span className="min-w-0">
-            <span className="block truncate text-sm font-semibold" title={organizationName}>
+            <span className="line-clamp-2 text-sm font-semibold break-words" title={organizationName}>
               {organizationName}
             </span>
             <span className="mt-0.5 block text-xs text-muted-foreground">Staff workspace</span>
@@ -304,7 +304,7 @@ function SidebarLink({
     <Link
       aria-current={active ? "page" : undefined}
       className={cn(
-        "flex min-h-11 items-center gap-3 rounded-[10px] px-3 text-sm font-medium transition-colors lg:min-h-10",
+        "relative flex min-h-11 items-center gap-3 rounded-[10px] px-3 text-sm font-medium transition-colors lg:min-h-10",
         FOCUS_RING,
         active
           ? "bg-muted text-foreground"
@@ -315,6 +315,12 @@ function SidebarLink({
       onClick={onNavigate}
       title={collapsed ? item.label : undefined}
     >
+      {active ? (
+        <span
+          aria-hidden="true"
+          className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-emerald-400"
+        />
+      ) : null}
       <DashboardNavIcon
         className={cn("shrink-0", active ? "text-emerald-400" : undefined)}
         navKey={item.key}
