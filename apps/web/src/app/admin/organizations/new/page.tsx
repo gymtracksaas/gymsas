@@ -25,28 +25,74 @@ export const metadata: Metadata = {
   description: "Create a Gymtrack organization and start onboarding a gym.",
 };
 
+/** One focus treatment for the controls this page owns. */
+const FOCUS =
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400";
+
+/**
+ * Presentation only.
+ *
+ * The form card and the side panel use the same surface as the rest of Admin:
+ * the fixed rules that shape a create are read next to the fields rather than
+ * above them, and on a narrow screen the panel simply follows the form. Nothing
+ * here decides a field, a status or a currency — the form and the Server Action
+ * still own all of that.
+ */
 export default function NewOrganizationPage() {
   return (
-    <section className="mx-auto max-w-2xl">
-      <Link className="text-sm text-slate-400 hover:text-white" href="/admin/organizations">
+    <section aria-labelledby="create-organization-heading">
+      <Link
+        className={`inline-flex rounded text-sm text-slate-400 transition hover:text-white ${FOCUS}`}
+        href="/admin/organizations"
+      >
         ← Organizations
       </Link>
-      <h1 className="mt-4 text-3xl font-semibold">Create organization</h1>
-      <p className="mt-2 text-slate-300">
-        This adds the organization itself — its name, its permanent slug and how
-        to reach the gym. Sites and the first Owner are added afterwards, from
-        the organization&apos;s own page.
-      </p>
-      <ul className="mt-4 list-inside list-disc space-y-1 text-sm text-slate-400">
-        <li>The slug becomes the organization&apos;s permanent identifier and cannot be changed later.</li>
-        <li>Gymtrack sets the currency; it is not chosen here.</li>
-        <li>
-          A new organization starts in <span className="text-slate-200">provisioning</span> and
-          becomes active once it has at least one site and exactly one active Owner.
-        </li>
-      </ul>
-      <div className="mt-6 rounded-2xl border border-slate-800 bg-slate-900 p-6">
-        <CreateOrganizationForm />
+
+      <div className="mt-4">
+        <p className="text-sm font-semibold uppercase tracking-widest text-emerald-400">
+          Organization onboarding
+        </p>
+        <h1
+          className="mt-2 text-3xl font-semibold"
+          id="create-organization-heading"
+        >
+          Create organization
+        </h1>
+        <p className="mt-2 max-w-3xl text-slate-300">
+          This adds the organization itself — its name, its permanent slug and how
+          to reach the gym. Sites and the first Owner are added afterwards, from
+          the organization&apos;s own page.
+        </p>
+      </div>
+
+      <div className="mt-6 grid max-w-5xl gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(300px,0.7fr)] xl:items-start">
+        <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+          <CreateOrganizationForm />
+        </div>
+
+        <aside
+          aria-labelledby="create-organization-notes-heading"
+          className="rounded-2xl border border-slate-800 bg-slate-950/60 p-6"
+        >
+          <h2
+            className="text-sm font-semibold uppercase tracking-widest text-slate-400"
+            id="create-organization-notes-heading"
+          >
+            Before you submit
+          </h2>
+          <ul className="mt-3 list-inside list-disc space-y-2 text-sm leading-relaxed text-slate-400">
+            <li>
+              The slug becomes the organization&apos;s permanent identifier and
+              cannot be changed later.
+            </li>
+            <li>Gymtrack sets the currency; it is not chosen here.</li>
+            <li>
+              A new organization starts in{" "}
+              <span className="text-slate-200">provisioning</span> and becomes
+              active once it has at least one site and exactly one active Owner.
+            </li>
+          </ul>
+        </aside>
       </div>
     </section>
   );
