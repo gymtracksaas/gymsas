@@ -20,6 +20,13 @@ const INITIAL_STATE: RetryProvisioningState = {
   conflict: null,
 };
 
+/** One focus treatment for the recovery command. */
+const FOCUS =
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400";
+
+/** A secondary recovery command: available, but never the default action. */
+const SECONDARY = `inline-flex items-center justify-center rounded-lg border border-slate-600 bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition-colors hover:border-slate-400 hover:bg-slate-800 disabled:cursor-wait disabled:opacity-60 ${FOCUS}`;
+
 /**
  * Resume a stalled provisioning operation (GYM-78).
  *
@@ -41,17 +48,13 @@ export function RetryProvisioningForm({ applicationId }: { applicationId: string
       {state.error ? (
         <p
           role="alert"
-          className="rounded-lg border border-rose-800 bg-rose-950/60 px-3 py-2 text-sm text-rose-200"
+          className="rounded-xl border border-rose-900 bg-rose-950/40 px-4 py-3 text-sm leading-relaxed text-rose-100"
         >
           {state.error}
         </p>
       ) : null}
 
-      <button
-        className="rounded-lg border border-slate-600 px-4 py-2 font-semibold text-white transition hover:border-slate-400 disabled:cursor-wait disabled:opacity-60"
-        disabled={pending}
-        type="submit"
-      >
+      <button className={SECONDARY} disabled={pending} type="submit">
         {pending ? "Retrying provisioning…" : "Retry provisioning"}
       </button>
     </form>
