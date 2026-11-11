@@ -72,24 +72,40 @@ export async function generateMetadata({
  * sticky chrome, so an in-page link never hides the thing it links to.
  */
 const sectionClass =
-  "scroll-mt-24 rounded-2xl border border-slate-800 bg-slate-900 p-4 sm:p-6";
+  "scroll-mt-24 rounded-2xl border border-slate-800 bg-slate-900 p-5 sm:p-6";
+
+/** One heading treatment, so the four sections read as one workspace. */
+const sectionHeadingClass = "text-xl font-semibold tracking-tight";
+
+/** One supporting sentence under a section heading. */
+const sectionLeadClass = "mt-2 text-sm leading-relaxed text-slate-400";
+
+/** One dividing rule between a section's contents and its trailing controls. */
+const dividerClass = "mt-5 border-t border-slate-800/80 pt-5";
+
+/** One micro-label for the controls nested inside a section. */
+const subheadingClass =
+  "text-xs font-semibold uppercase tracking-[0.18em] text-slate-400";
 
 function UnavailableState({ message }: { message: string }) {
   return (
     <section
       role="alert"
-      className="rounded-2xl border border-amber-900 bg-slate-900 p-6"
+      className="rounded-2xl border border-amber-900 bg-slate-900 p-6 sm:p-8"
     >
-      <h1 className="text-xl font-semibold">Organization data could not be loaded</h1>
-      <p className="mt-2 text-slate-300">
+      <h1 className="text-xl font-semibold tracking-tight">
+        Organization data could not be loaded
+      </h1>
+      <p className="mt-3 leading-relaxed text-slate-300">
         Gymtrack did not return the Admin organization data, so no result is
         being shown.
       </p>
-      <p className="mt-2 text-sm text-slate-400">{message}</p>
+      <p className="mt-3 text-sm text-slate-400">{message}</p>
       <Link
-        className="mt-5 inline-block text-emerald-300 hover:text-emerald-200"
+        className="mt-6 inline-flex items-center gap-2 rounded-lg border border-slate-700 px-4 py-2 text-sm font-semibold text-slate-200 transition-colors hover:border-slate-500 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400"
         href="/admin/organizations"
       >
+        <span aria-hidden="true">←</span>
         Return to organizations
       </Link>
     </section>
@@ -119,24 +135,36 @@ export default async function OrganizationDetailPage({
 
   return (
     <section>
-      <Link className="text-sm text-slate-400 hover:text-white" href="/admin/organizations">
+      <Link
+        className="inline-flex items-center gap-2 rounded-lg text-sm font-medium text-slate-400 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400"
+        href="/admin/organizations"
+      >
         ← Organizations
       </Link>
-      <div className="mt-4 flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <p className="text-sm font-semibold uppercase tracking-widest text-emerald-400">
-            Organization workspace
-          </p>
-          <h1 className="mt-2 text-3xl font-semibold">{organization.name}</h1>
+      <div className="mt-5 flex flex-wrap items-start justify-between gap-6">
+        <div className="min-w-0">
+          <div className="flex items-center gap-3">
+            <span
+              aria-hidden="true"
+              className="h-px w-8 shrink-0 bg-emerald-400"
+            />
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-400">
+              Organization workspace
+            </p>
+          </div>
+          <h1 className="mt-3 text-balance text-3xl font-semibold tracking-tight">
+            {organization.name}
+          </h1>
           <p className="mt-2 text-slate-300">
-            {organization.slug} · {describeAdminSiteState(sites.length)} · {ownerState.label}
+            <span className="font-mono">{organization.slug}</span>{" "}
+            · {describeAdminSiteState(sites.length)} · {ownerState.label}
           </p>
         </div>
         <div className="rounded-xl border border-slate-800 bg-slate-900 px-4 py-3">
-          <p className="text-xs uppercase tracking-wide text-slate-400">
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
             Lifecycle status
           </p>
-          <p className="mt-1 font-semibold">
+          <p className="mt-2">
             <LifecycleStatusBadge status={status} />
           </p>
         </div>
@@ -151,15 +179,15 @@ export default async function OrganizationDetailPage({
             className={sectionClass}
             id={overview.id}
           >
-            <h2 className="text-xl font-semibold" id={overview.headingId}>
+            <h2 className={sectionHeadingClass} id={overview.headingId}>
               Organization details
             </h2>
-            <p className="mt-1 text-sm text-slate-400">
+            <p className={sectionLeadClass}>
               Slug <span className="font-mono">{organization.slug}</span> is fixed
               after creation, and lifecycle status only changes through the
               commands in Setup readiness.
             </p>
-            <div className="mt-5">
+            <div className={dividerClass}>
               <UpdateOrganizationForm organization={organization} />
             </div>
           </section>
@@ -169,10 +197,10 @@ export default async function OrganizationDetailPage({
             className={sectionClass}
             id={sitesSection.id}
           >
-            <h2 className="text-xl font-semibold" id={sitesSection.headingId}>
+            <h2 className={sectionHeadingClass} id={sitesSection.headingId}>
               Sites
             </h2>
-            <p className="mt-1 text-sm text-slate-400">
+            <p className={sectionLeadClass}>
               {describeAdminSiteState(sites.length)} configured. At least one is
               required before activation.
             </p>
@@ -181,7 +209,7 @@ export default async function OrganizationDetailPage({
                 {sites.map((site) => (
                   <li
                     key={site.id}
-                    className="rounded-xl border border-slate-800 bg-slate-950/60 p-4"
+                    className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 transition-colors hover:border-slate-700"
                   >
                     <UpdateSiteForm
                       organizationId={organization.id}
@@ -191,17 +219,21 @@ export default async function OrganizationDetailPage({
                 ))}
               </ul>
             ) : (
-              <p className="mt-5 rounded-lg border border-dashed border-slate-700 px-4 py-5 text-sm text-slate-400">
+              <p className="mt-5 rounded-xl border border-dashed border-slate-700 bg-slate-950/30 px-4 py-6 text-sm text-slate-400">
                 No sites yet. Add at least one before activating.
               </p>
             )}
-            <div className="mt-5 border-t border-slate-800 pt-5">
-              <h3 className="mb-3 font-semibold">Add a site</h3>
-              {status === "provisioning" ? (
-                <p className="text-sm text-slate-400">The Owner must complete first-site onboarding.</p>
-              ) : (
-                <CreateSiteForm organizationId={organization.id} defaultTimezone={organization.timezone} />
-              )}
+            <div className={dividerClass}>
+              <h3 className={subheadingClass}>Add a site</h3>
+              <div className="mt-3">
+                {status === "provisioning" ? (
+                  <p className="rounded-lg border border-slate-800 bg-slate-950/40 px-4 py-3 text-sm text-slate-400">
+                    The Owner must complete first-site onboarding.
+                  </p>
+                ) : (
+                  <CreateSiteForm organizationId={organization.id} defaultTimezone={organization.timezone} />
+                )}
+              </div>
             </div>
           </section>
         </div>
@@ -213,24 +245,24 @@ export default async function OrganizationDetailPage({
             id={readinessSection.id}
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-xl font-semibold" id={readinessSection.headingId}>
+              <h2 className={sectionHeadingClass} id={readinessSection.headingId}>
                 Setup readiness
               </h2>
               <ReadinessBadge ready={setupState.ready} />
             </div>
-            <dl className="mt-5 space-y-3 text-sm">
-              <div className="flex justify-between gap-4">
+            <dl className="mt-5 divide-y divide-slate-800/80 text-sm">
+              <div className="flex items-baseline justify-between gap-4 py-2.5">
                 <dt className="text-slate-400">Sites</dt>
-                <dd>{readiness.siteCount}</dd>
+                <dd className="font-semibold tabular-nums">{readiness.siteCount}</dd>
               </div>
-              <div className="flex justify-between gap-4">
+              <div className="flex items-baseline justify-between gap-4 py-2.5">
                 <dt className="text-slate-400">Active Owners</dt>
-                <dd>{readiness.activeOwnerCount}</dd>
+                <dd className="font-semibold tabular-nums">{readiness.activeOwnerCount}</dd>
               </div>
             </dl>
             {setupState.requirements.length > 0 ? (
-              <div className="mt-5">
-                <h3 className="text-sm font-semibold">Required before activation</h3>
+              <div className="mt-5 rounded-xl border border-amber-900/60 bg-slate-950/40 p-4">
+                <h3 className="text-sm font-semibold text-amber-200">Required before activation</h3>
                 <ul className="mt-2 list-inside list-disc space-y-1 text-sm text-amber-200">
                   {setupState.requirements.map((requirement) => (
                     <li key={requirement}>{requirement}</li>
@@ -238,7 +270,7 @@ export default async function OrganizationDetailPage({
                 </ul>
               </div>
             ) : null}
-            <div className="mt-6 space-y-3 border-t border-slate-800 pt-5">
+            <div className={`${dividerClass} space-y-3`}>
               {commands.map((command) => (
                 <LifecycleCommandForm
                   key={command}
@@ -252,13 +284,13 @@ export default async function OrganizationDetailPage({
               ))}
               {commands.includes("activate") &&
               !canRequestAdminActivation(status, readiness) ? (
-                <p className="text-xs text-slate-400">
+                <p className="text-xs leading-relaxed text-slate-400">
                   Activation becomes available once every setup requirement is
                   met. Gymtrack re-checks them when you submit.
                 </p>
               ) : null}
               {commands.includes("suspend") ? (
-                <p className="text-xs text-slate-400">
+                <p className="text-xs leading-relaxed text-slate-400">
                   Suspending restricts operational access. Owners retain
                   limited read access, while Managers cannot use operational
                   sites. Gymtrack keeps the organization data and Owner
@@ -273,10 +305,10 @@ export default async function OrganizationDetailPage({
             className={sectionClass}
             id={ownerSection.id}
           >
-            <h2 className="text-xl font-semibold" id={ownerSection.headingId}>
+            <h2 className={sectionHeadingClass} id={ownerSection.headingId}>
               First Owner
             </h2>
-            <p className="mt-2 text-sm text-slate-300">
+            <p className="mt-2 text-sm leading-relaxed text-slate-300">
               {readiness.activeOwnerCount === 1
                 ? "One active Owner membership is set up."
                 : readiness.activeOwnerCount > 1
@@ -284,44 +316,44 @@ export default async function OrganizationDetailPage({
                   : "No active Owner membership is set up yet."}
             </p>
             {invitations.length > 0 ? (
-              <div className="mt-4 space-y-3">
-                <h3 className="text-sm font-semibold">Pending invitations</h3>
+              <div className="mt-5 space-y-3">
+                <h3 className={subheadingClass}>Pending invitations</h3>
                 {invitations.map((invitation) => (
                   <div
                     key={invitation.id}
-                    className="rounded-lg border border-slate-800 bg-slate-950/60 p-3"
+                    className="rounded-xl border border-slate-800 bg-slate-950/60 p-4"
                   >
                     <p className="break-all font-medium">{invitation.targetEmail}</p>
-                    <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-4">
+                    <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-4">
                       <div className="min-w-0">
                         <dt className="text-slate-400">Role</dt>
-                        <dd className="break-words text-slate-200">
+                        <dd className="mt-0.5 break-words font-medium text-slate-200">
                           {invitation.targetRole}
                         </dd>
                       </div>
                       <div className="min-w-0">
                         <dt className="text-slate-400">Status</dt>
-                        <dd className="text-slate-200">Pending</dd>
+                        <dd className="mt-0.5 font-medium text-slate-200">Pending</dd>
                       </div>
                       <div className="min-w-0">
                         <dt className="text-slate-400">Created</dt>
-                        <dd className="text-slate-200">
+                        <dd className="mt-0.5 font-medium text-slate-200">
                           {formatAdminTimestamp(invitation.createdAt)}
                         </dd>
                       </div>
                       <div className="min-w-0">
                         <dt className="text-slate-400">Expires</dt>
-                        <dd className="text-slate-200">
+                        <dd className="mt-0.5 font-medium text-slate-200">
                           {formatAdminTimestamp(invitation.expiresAt)}
                         </dd>
                       </div>
                     </dl>
-                    <p className="mt-2 text-xs text-slate-400">
+                    <p className="mt-3 text-xs leading-relaxed text-slate-400">
                       This list only contains invitations the API still reports as
                       pending; an accepted, revoked or expired invitation is not
                       shown here.
                     </p>
-                    <div className="mt-3">
+                    <div className="mt-4">
                       <RevokeOwnerInvitationForm
                         organizationId={organization.id}
                         invitationId={invitation.id}
@@ -331,8 +363,8 @@ export default async function OrganizationDetailPage({
                 ))}
               </div>
             ) : null}
-            <div className="mt-5 space-y-3 border-t border-slate-800 pt-5">
-              <p className="text-sm text-slate-400">
+            <div className="mt-5 rounded-xl border border-slate-800 bg-slate-950/40 p-4">
+              <p className="text-sm leading-relaxed text-slate-400">
                 New Owner invitations are retired. Use approved application provisioning.
                 Outstanding legacy invitations remain valid until their existing expiry.
               </p>
