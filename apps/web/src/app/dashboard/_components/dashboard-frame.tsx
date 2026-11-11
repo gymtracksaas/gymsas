@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { LogOut, Menu, PanelLeft, PanelLeftClose, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -296,6 +296,29 @@ function BuildingMark() {
   );
 }
 
+/**
+ * Inline pending cue for one sidebar destination.
+ *
+ * `useLinkStatus` only reports the Link it is rendered inside. The dot is
+ * decorative and absolutely positioned, so it cannot shift the label, change
+ * the accessible name or act as a control. The short CSS delay prevents a
+ * flash on fast/prefetched transitions; the effective pending state clears
+ * automatically when the navigation completes, fails or is superseded.
+ */
+function LinkPendingIndicator() {
+  const { pending } = useLinkStatus();
+  return (
+    <span
+      aria-hidden="true"
+      data-pending-indicator="true"
+      className={cn(
+        "pointer-events-none absolute top-1/2 right-2 size-1.5 -translate-y-1/2 rounded-full bg-emerald-400 transition-opacity duration-150 motion-reduce:transition-none",
+        pending ? "opacity-100 delay-100" : "opacity-0 delay-0",
+      )}
+    />
+  );
+}
+
 function SidebarLink({
   active,
   collapsed,
@@ -333,6 +356,7 @@ function SidebarLink({
         navKey={item.key}
       />
       <span className={cn("truncate", collapsed && "sr-only")}>{item.label}</span>
+      <LinkPendingIndicator />
     </Link>
   );
 }
