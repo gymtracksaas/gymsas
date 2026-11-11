@@ -16,7 +16,7 @@ import {
   DashboardNavIcon,
   type DashboardNavKey,
 } from "./_components/dashboard-navigation";
-import { WorkspaceScope } from "./_components/dashboard-shell";
+import { WorkspaceScope, WorkspaceScopeClear } from "./_components/dashboard-shell";
 
 /**
  * Owner / manager dashboard landing screen.
@@ -60,6 +60,7 @@ export default async function DashboardPage({
     if (result.reason === "forbidden") redirect("/no-access");
     return (
       <AppScreen eyebrow={APP_EYEBROW} width="wide">
+        <WorkspaceScopeClear />
         <StateCardView
           headingId="dashboard-state"
           headingLevel={1}

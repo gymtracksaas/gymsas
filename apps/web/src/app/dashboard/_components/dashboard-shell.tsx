@@ -46,6 +46,7 @@ export interface WorkspaceProjection {
 interface WorkspaceRegistration {
   register: (projection: WorkspaceProjection, token: symbol) => void;
   unregister: (token: symbol) => void;
+  clear: () => void;
 }
 
 const WorkspaceContext = createContext<WorkspaceRegistration | null>(null);
@@ -64,14 +65,21 @@ export function DashboardShellProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const unregister = useCallback((token: symbol) => {
-    if (currentToken.current !== token) return;
+    // Keep the last verified projection while a route fallback replaces the
+    // page: the same-tenant sidebar must survive the loading boundary. A new
+    // page registers its own projection, an organization mismatch fails
+    // closed, and failure views clear explicitly via WorkspaceScopeClear.
+    if (currentToken.current === token) currentToken.current = null;
+  }, []);
+
+  const clear = useCallback(() => {
     currentToken.current = null;
     setProjection(null);
   }, []);
 
   const contextValue = useMemo(
-    () => ({ register, unregister }),
-    [register, unregister],
+    () => ({ register, unregister, clear }),
+    [register, unregister, clear],
   );
 
   const selectedOrganization = searchParams.get("organization")?.toLowerCase() ?? null;
@@ -194,4 +202,13 @@ export function WorkspaceScope({
   ]);
 
   return <>{children}</>;
+}
+
+/** Clears a projection for a verified failure view with no success bridge. */
+export function WorkspaceScopeClear() {
+  const registration = useContext(WorkspaceContext);
+  useEffect(() => {
+    registration?.clear();
+  }, [registration]);
+  return null;
 }
