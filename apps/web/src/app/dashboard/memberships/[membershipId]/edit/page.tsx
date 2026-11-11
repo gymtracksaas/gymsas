@@ -1,6 +1,11 @@
 import Link from "next/link";
+
+import { ActionLink } from "@/components/actions";
+import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
-import { MembershipFailure, MembershipShell } from "../../_components/membership-state";
+import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
+import { WorkspaceShell } from "../../../_components/workspace-shell";
+import { MembershipFailure } from "../../_components/membership-state";
 import { MembershipForm } from "../../_components/membership-form";
 import { updateMembershipAction } from "../../actions";
 import { canChangeMembershipPlan, canUpdateMembershipAtSite, membershipPlanOptions, validatePlan, validatePlanPage, validUuid, type Page, type Plan } from "../../contracts";
@@ -29,12 +34,28 @@ export default async function EditMembershipPage({ params, searchParams }: { par
   }
   if (membershipResult.data.id.toLowerCase() !== membershipId.toLowerCase()) return <MembershipFailure failure="contract-error" />;
   const membership = membershipResult.data;
+  const membershipsHref = `/dashboard/memberships?organization=${encodeURIComponent(membershipResult.organizationId)}`;
+  const membershipHref = `/dashboard/memberships/${encodeURIComponent(membership.id)}?organization=${encodeURIComponent(membershipResult.organizationId)}`;
+  const trail = [
+    { label: "Memberships", href: membershipsHref },
+    { label: "Membership details", href: membershipHref },
+    { label: "Edit membership" },
+  ];
   // The write capability is checked before the dependent plan choices are
   // fetched: a permission revoked after the list loaded lands here with a
   // read-only screen instead of a plan request the API would deny anyway, and
   // the update Server Action re-checks the live context again before writing.
   if (!canUpdateMembershipAtSite(membershipResult.organization, membership.siteId)) {
-    return <MembershipShell organizationId={membershipResult.organizationId} title="Edit membership"><p className="rounded-lg border border-amber-800 bg-amber-950/40 p-4 text-sm text-amber-100">Memberships at this organization or site are read-only.</p></MembershipShell>;
+    return <WorkspaceShell activeKey="memberships" organization={membershipResult.organization} trail={trail}>
+      <section aria-labelledby="edit-membership-state-heading" className="flex flex-col gap-3">
+        <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">{DASHBOARD_EYEBROW}</p>
+        <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="edit-membership-state-heading">Edit membership</h1>
+        <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Memberships at this organization or site are read-only.</p>
+      </section>
+      <Card className="max-w-2xl gap-4 rounded-2xl p-5">
+        <ActionLink emphasis="secondary" href={membershipHref}>View membership</ActionLink>
+      </Card>
+    </WorkspaceShell>;
   }
   const plansQuery = new URLSearchParams({ limit: String(LIMIT), offset: "0", isActive: "true" });
   if (planQ) plansQuery.set("q", planQ);
@@ -69,19 +90,29 @@ export default async function EditMembershipPage({ params, searchParams }: { par
   }
   if (membership.organizationId.toLowerCase() !== membershipResult.organizationId || plans.some((plan) => plan.organizationId.toLowerCase() !== membershipResult.organizationId)) return <MembershipFailure failure="contract-error" />;
   plans = membershipPlanOptions(plans, membership.planId);
-  return <MembershipShell organizationId={membershipResult.organizationId} title="Edit membership">
-    <MembershipValidityView membership={membership} />
-    <p className="text-sm text-slate-300">Member, site, and organization are fixed. Dates remain exact calendar dates, and plan duration does not change them.</p>
-    {agreementLocked ? <p className="text-sm text-slate-300">This role can change the recorded status only. The plan and the dates of an existing membership are fixed for it, because the billing coverage behind them is not readable for this role.</p> : null}
-    <section className="rounded-2xl border border-slate-800 bg-slate-900 p-5 sm:p-7">
-      <MembershipForm action={updateMembershipAction} organizationId={membershipResult.organizationId} membership={membership} agreementLocked={agreementLocked} plans={plans.map((plan) => ({ id: plan.id, name: plan.name, price: plan.price, currency: plan.currency, isActive: plan.isActive }))} />
+  return <WorkspaceShell activeKey="memberships" organization={membershipResult.organization} trail={trail}>
+    <section aria-labelledby="edit-membership-heading" className="flex flex-col gap-3">
+      <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">{DASHBOARD_EYEBROW}</p>
+      <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="edit-membership-heading">Edit membership</h1>
+      <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Member, site, and organization are fixed. Dates remain exact calendar dates, and plan duration does not change them.</p>
+      {agreementLocked ? <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">This role can change the recorded status only. The plan and the dates of an existing membership are fixed for it, because the billing coverage behind them is not readable for this role.</p> : null}
     </section>
-    {agreementLocked ? null : <form className="grid gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-4 sm:grid-cols-[1fr_auto]" method="GET">
-      <input name="organization" type="hidden" value={membershipResult.organizationId} />
-      <label className="text-sm text-slate-200" htmlFor="planQ">Find another plan<input className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-white" defaultValue={planQ} id="planQ" maxLength={100} name="planQ" /></label>
-      <button className="rounded-lg bg-emerald-500 px-4 py-2.5 font-semibold text-slate-950" type="submit">Load plans</button>
-    </form>}
-    {morePlans ? <p className="text-sm text-slate-400">More than 100 plans match. Search to find additional plans.</p> : null}
-    <Link className="text-sm text-emerald-300 underline" href={`/dashboard/memberships/${encodeURIComponent(membership.id)}?organization=${encodeURIComponent(membershipResult.organizationId)}`}>Cancel</Link>
-  </MembershipShell>;
+    <Card className="max-w-2xl gap-4 rounded-2xl p-5">
+      <MembershipValidityView membership={membership} />
+    </Card>
+    <Card className="max-w-2xl gap-4 rounded-2xl p-5 sm:p-7">
+      <MembershipForm action={updateMembershipAction} organizationId={membershipResult.organizationId} membership={membership} agreementLocked={agreementLocked} plans={plans.map((plan) => ({ id: plan.id, name: plan.name, price: plan.price, currency: plan.currency, isActive: plan.isActive }))} />
+    </Card>
+    {agreementLocked ? null : <Card className="max-w-2xl rounded-2xl p-5">
+      <form className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end" method="GET">
+        <input name="organization" type="hidden" value={membershipResult.organizationId} />
+        <label className="text-sm font-medium text-slate-200" htmlFor="planQ">Find another plan<input className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-base text-white focus:border-emerald-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 sm:text-sm" defaultValue={planQ} id="planQ" maxLength={100} name="planQ" /></label>
+        <button className="inline-flex min-h-11 items-center justify-center rounded-lg bg-emerald-500 px-4 py-2.5 font-semibold text-slate-950 transition-colors hover:bg-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" type="submit">Load plans</button>
+      </form>
+    </Card>}
+    {morePlans ? <p className="text-sm text-muted-foreground">More than 100 plans match. Search to find additional plans.</p> : null}
+    <div>
+      <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-emerald-300 transition-colors hover:text-emerald-200 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={membershipHref}>Cancel</Link>
+    </div>
+  </WorkspaceShell>;
 }
