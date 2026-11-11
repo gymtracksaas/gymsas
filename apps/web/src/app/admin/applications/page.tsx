@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ArrowRight } from "lucide-react";
 
 import {
   APPLICATION_PAGE_SIZE,
@@ -9,6 +10,7 @@ import {
   resolveOffset,
   resolvePagination,
   resolveStatusFilter,
+  type ApplicationStatus,
   type ApplicationStatusFilter,
 } from "./_components/application-queue.ts";
 import { loadApplicationQueue } from "./_components/application-queue-load.ts";
@@ -23,7 +25,26 @@ export const dynamic = "force-dynamic";
  * submitted through the public Book a Demo form. Approving is GYM-78's
  * command and is not offered here, so the queue can never show an
  * "approved" application that has no provisioned Owner behind it.
+ *
+ * Presentation only: the filters, the page window, the load outcome and the
+ * Review link all come from the existing queue model and load. Restyling must
+ * never turn a service failure into an empty queue or a denial into "not found".
  */
+
+/** One focus treatment for every control on the queue. */
+const FOCUS =
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400";
+
+/** The dark card surface the whole Admin segment uses. */
+const PANEL = "rounded-2xl border border-slate-800 bg-slate-900";
+
+/** A status tone repeats the visible state word; it is never the only signal. */
+const STATUS_BADGE_CLASS: Readonly<Record<ApplicationStatus, string>> = {
+  pending: "border-amber-800 bg-amber-950 text-amber-200",
+  rejected: "border-rose-800 bg-rose-950 text-rose-200",
+  approved: "border-emerald-800 bg-emerald-950 text-emerald-200",
+};
+
 export default async function ApplicationsPage({
   searchParams,
 }: {
@@ -40,7 +61,7 @@ export default async function ApplicationsPage({
         <QueueHeading status={status} />
         <p
           role="alert"
-          className="mt-6 rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-rose-200"
+          className="mt-6 rounded-2xl border border-rose-900 bg-rose-950/40 px-4 py-3 text-sm leading-relaxed text-rose-100 sm:px-5 sm:py-4"
         >
           {load.message}
         </p>
@@ -54,7 +75,7 @@ export default async function ApplicationsPage({
         <QueueHeading status={status} />
         <p
           role="alert"
-          className="mt-6 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-amber-100"
+          className="mt-6 rounded-2xl border border-amber-900 bg-amber-950/30 px-4 py-3 text-sm leading-relaxed text-amber-100 sm:px-5 sm:py-4"
         >
           {load.message}
         </p>
@@ -68,15 +89,15 @@ export default async function ApplicationsPage({
     <section>
       <QueueHeading status={status} />
 
-      <nav aria-label="Application filters" className="mt-6 flex flex-wrap gap-2">
+      <nav aria-label="Application filters" className="mt-8 flex flex-wrap gap-2">
         {APPLICATION_STATUS_FILTERS.map((filter) => (
           <Link
             key={filter}
             aria-current={filter === status ? "page" : undefined}
             className={
               filter === status
-                ? "rounded-lg border border-emerald-400 bg-slate-900 px-3 py-1 text-sm font-semibold text-white"
-                : "rounded-lg border border-slate-700 px-3 py-1 text-sm text-slate-300 hover:border-slate-500"
+                ? `rounded-full border border-emerald-400/70 bg-emerald-500/10 px-4 py-1.5 text-sm font-semibold text-emerald-200 ${FOCUS}`
+                : `rounded-full border border-slate-700 px-4 py-1.5 text-sm text-slate-300 transition hover:border-slate-500 hover:bg-slate-900 hover:text-white ${FOCUS}`
             }
             href={applicationQueueHref(filter, 0)}
           >
@@ -86,41 +107,77 @@ export default async function ApplicationsPage({
       </nav>
 
       {load.rows.length === 0 ? (
-        <p className="mt-6 text-slate-300">
+        <p className={`${PANEL} mt-6 px-5 py-8 text-center text-sm text-slate-300 sm:px-6`}>
           {load.total === 0
             ? "No applications in this state."
             : "No applications on this page."}
         </p>
       ) : (
-        <div className="mt-6 overflow-x-auto">
-          <table className="min-w-full text-left text-sm">
-            <thead className="text-slate-300">
-              <tr>
-                <th className="px-3 py-2">Name</th>
-                <th className="px-3 py-2">Email</th>
-                <th className="px-3 py-2">Phone</th>
-                <th className="px-3 py-2">Gym</th>
-                <th className="px-3 py-2">Submitted</th>
-                <th className="px-3 py-2">State</th>
-                <th className="px-3 py-2"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {load.rows.map((application) => (
-                <tr key={application.id} className="border-t border-slate-800">
-                  <td className="px-3 py-2">{application.fullName}</td>
-                  <td className="px-3 py-2">{application.email}</td>
-                  <td className="px-3 py-2">{application.phone}</td>
-                  <td className="px-3 py-2">{application.gymName}</td>
-                  <td className="px-3 py-2">{application.submittedAt}</td>
-                  <td className="px-3 py-2">{describeApplicationStatus(application.status)}</td>
-                  <td className="px-3 py-2">
-                    <Link href={`/admin/applications/${application.id}`}>Review</Link>
-                  </td>
+        <div className={`${PANEL} mt-6 overflow-hidden`}>
+          {/* The table is wider than a narrow column; the named region says so
+              without adding a dead tab stop. Row links are the keyboard path. */}
+          <div aria-label="Applications" className="overflow-x-auto" role="region">
+            <table className="w-full min-w-[880px] text-left text-sm">
+              <thead className="border-b border-slate-800 bg-slate-950/60 text-xs uppercase tracking-wide text-slate-400">
+                <tr>
+                  <th className="px-5 py-3.5 font-semibold" scope="col">
+                    Name
+                  </th>
+                  <th className="px-5 py-3.5 font-semibold" scope="col">
+                    Email
+                  </th>
+                  <th className="px-5 py-3.5 font-semibold" scope="col">
+                    Phone
+                  </th>
+                  <th className="px-5 py-3.5 font-semibold" scope="col">
+                    Gym
+                  </th>
+                  <th className="px-5 py-3.5 font-semibold" scope="col">
+                    Submitted
+                  </th>
+                  <th className="px-5 py-3.5 font-semibold" scope="col">
+                    State
+                  </th>
+                  <th className="px-5 py-3.5" scope="col">
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-800">
+                {load.rows.map((application) => (
+                  <tr key={application.id} className="transition-colors hover:bg-slate-800/40">
+                    <td className="px-5 py-3.5 font-semibold text-white">
+                      {application.fullName}
+                    </td>
+                    <td className="px-5 py-3.5 text-slate-300">{application.email}</td>
+                    <td className="px-5 py-3.5 font-mono text-xs text-slate-400">
+                      {application.phone}
+                    </td>
+                    <td className="px-5 py-3.5 text-slate-300">{application.gymName}</td>
+                    <td className="whitespace-nowrap px-5 py-3.5 font-mono text-xs text-slate-400">
+                      {application.submittedAt}
+                    </td>
+                    <td className="px-5 py-3.5">
+                      <span
+                        className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold uppercase tracking-wide ${STATUS_BADGE_CLASS[application.status]}`}
+                      >
+                        {describeApplicationStatus(application.status)}
+                      </span>
+                    </td>
+                    <td className="px-5 py-3.5 text-right">
+                      <Link
+                        className={`inline-flex items-center gap-1 rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-semibold text-emerald-300 transition hover:border-emerald-400/60 hover:bg-emerald-500/10 hover:text-emerald-200 ${FOCUS}`}
+                        href={`/admin/applications/${application.id}`}
+                      >
+                        Review
+                        <ArrowRight aria-hidden="true" className="size-3.5 shrink-0" />
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -135,16 +192,22 @@ export default async function ApplicationsPage({
 function QueueHeading({ status }: { status: ApplicationStatusFilter }) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-4">
-      <div>
-        <p className="text-sm font-semibold uppercase tracking-widest text-emerald-400">
-          Admin review
-        </p>
-        <h1 className="mt-2 text-3xl font-semibold">Applications</h1>
-        <p className="mt-2 text-slate-300">
+      <div className="min-w-0">
+        <div className="flex items-center gap-3">
+          <span aria-hidden="true" className="h-px w-8 shrink-0 bg-emerald-400" />
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-400">
+            Admin review
+          </p>
+        </div>
+        <h1 className="mt-4 text-3xl font-semibold tracking-tight text-balance">Applications</h1>
+        <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-slate-300">
           Review Book a Demo requests. Approve is unavailable until provisioning is implemented.
         </p>
       </div>
-      <p className="text-sm text-slate-400">Filter: {status}</p>
+      <p className="inline-flex items-center gap-1.5 rounded-full border border-slate-800 bg-slate-900 px-3 py-1 text-xs text-slate-400">
+        Filter:
+        <span className="font-mono text-slate-200">{status}</span>
+      </p>
     </div>
   );
 }
@@ -158,30 +221,57 @@ function QueuePagination({
 }) {
   if (pagination.outOfRange) {
     return (
-      <p className="mt-6 text-sm text-slate-300">
+      <p
+        className={`${PANEL} mt-6 flex flex-wrap items-center gap-x-2 gap-y-1 px-5 py-4 text-sm text-slate-300`}
+      >
         This page is past the last application.{" "}
-        <Link href={applicationQueueHref(status, 0)}>Back to the first page</Link>
+        <Link
+          className={`font-semibold text-emerald-300 underline-offset-4 transition hover:text-emerald-200 hover:underline ${FOCUS}`}
+          href={applicationQueueHref(status, 0)}
+        >
+          Back to the first page
+        </Link>
       </p>
     );
   }
   if (pagination.pages <= 1) return null;
+
+  const pageControlClass = `inline-flex items-center rounded-lg border border-slate-700 px-3 py-1.5 font-semibold text-slate-200 transition hover:border-slate-500 hover:bg-slate-800 hover:text-white ${FOCUS}`;
+  const disabledControlClass =
+    "inline-flex items-center rounded-lg border border-slate-800 px-3 py-1.5 font-semibold text-slate-600";
+
   return (
-    <nav aria-label="Application pages" className="mt-6 flex items-center gap-4 text-sm">
+    <nav
+      aria-label="Application pages"
+      className={`${PANEL} mt-6 flex flex-wrap items-center justify-between gap-4 px-4 py-3 text-sm sm:px-5`}
+    >
       {pagination.hasPrevious ? (
-        <Link href={applicationQueueHref(status, pagination.offset - pagination.limit)}>
+        <Link
+          className={pageControlClass}
+          href={applicationQueueHref(status, pagination.offset - pagination.limit)}
+        >
           Previous
         </Link>
       ) : (
-        <span className="text-slate-600">Previous</span>
+        <span aria-disabled="true" className={disabledControlClass}>
+          Previous
+        </span>
       )}
       <span className="text-slate-300">
         Page {pagination.page} of {pagination.pages} ({pagination.from}–{pagination.to} of{" "}
         {pagination.total})
       </span>
       {pagination.hasNext ? (
-        <Link href={applicationQueueHref(status, pagination.offset + pagination.limit)}>Next</Link>
+        <Link
+          className={pageControlClass}
+          href={applicationQueueHref(status, pagination.offset + pagination.limit)}
+        >
+          Next
+        </Link>
       ) : (
-        <span className="text-slate-600">Next</span>
+        <span aria-disabled="true" className={disabledControlClass}>
+          Next
+        </span>
       )}
     </nav>
   );

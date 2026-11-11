@@ -1,16 +1,95 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ArrowLeft } from "lucide-react";
 
+import { AdminBadge } from "../../_components/admin-badge";
+import type { AdminBadgeTone } from "../../_components/admin-badge-tone";
 import { loadApplicationDetail } from "./_components/application-detail-load.ts";
 import { ApproveApplicationForm } from "./_components/approve-form";
 import { RejectApplicationForm } from "./_components/reject-form";
 import { RetryProvisioningForm } from "./_components/retry-provisioning-form";
 import { ReissueCredentialForm } from "./_components/reissue-credential-form";
-import { canRejectApplication, describeApplicationStatus } from "../_components/application-queue.ts";
-import { describeAdminProvisioningState } from "../_components/provisioning-state.ts";
+import {
+  canRejectApplication,
+  describeApplicationStatus,
+  type ApplicationStatus,
+} from "../_components/application-queue.ts";
+import {
+  describeAdminProvisioningState,
+  type AdminProvisioningPresentation,
+} from "../_components/provisioning-state.ts";
 
 export const metadata: Metadata = { title: "Application" };
 export const dynamic = "force-dynamic";
+
+/** One focus treatment for every control on the screen. */
+const FOCUS =
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400";
+
+/** The dark card surface the whole Admin segment uses. */
+const PANEL = "rounded-2xl border border-slate-800 bg-slate-900";
+
+/** One micro-label for a card's contents. */
+const CARD_LABEL =
+  "text-xs font-semibold uppercase tracking-[0.18em] text-slate-400";
+
+/** One field label and its value inside a definition list. */
+const FIELD_LABEL = "text-xs font-semibold uppercase tracking-wide text-slate-400";
+const FIELD_VALUE = "mt-1 text-sm text-slate-100";
+
+/** The tone repeats the visible state word; it is never the only signal. */
+const STATUS_TONE: Readonly<Record<ApplicationStatus, AdminBadgeTone>> = {
+  pending: "caution",
+  rejected: "critical",
+  approved: "positive",
+};
+
+type StartedProvisioning = Exclude<
+  AdminProvisioningPresentation,
+  { kind: "not_started" }
+>;
+
+/** The persisted provisioning state, in the same words the API already chose. */
+const PROVISIONING_LABEL: Readonly<Record<StartedProvisioning["kind"], string>> = {
+  in_progress: "In progress",
+  stalled: "Stalled",
+  failed: "Failed",
+  reconciliation_required: "Needs reconciliation",
+  held: "On hold",
+  complete: "Complete",
+};
+
+/** Tone per persisted state; `failed` is refined below by its retry flag. */
+const PROVISIONING_TONE: Readonly<
+  Record<Exclude<StartedProvisioning["kind"], "failed">, AdminBadgeTone>
+> = {
+  in_progress: "neutral",
+  stalled: "caution",
+  reconciliation_required: "critical",
+  held: "caution",
+  complete: "positive",
+};
+
+function provisioningTone(state: StartedProvisioning): AdminBadgeTone {
+  if (state.kind === "failed") {
+    return state.retryable ? "caution" : "critical";
+  }
+  return PROVISIONING_TONE[state.kind];
+}
+
+/** The way back to the queue, shared by every outcome of this route. */
+function BackToApplications() {
+  return (
+    <Link
+      className={`inline-flex items-center gap-2 rounded-lg text-sm font-medium text-slate-400 transition-colors hover:text-white ${FOCUS}`}
+      href="/admin/applications"
+    >
+      <ArrowLeft aria-hidden="true" className="size-4 shrink-0" />
+      Applications
+    </Link>
+  );
+}
 
 /**
  * One Book a Demo application (GYM-77, GYM-78).
@@ -23,6 +102,11 @@ export const dynamic = "force-dynamic";
  * provisioning state is rendered from the persisted operation: the page never
  * claims that the gym is active, that the Owner can sign in or that a
  * credential was sent.
+ *
+ * Presentation only: the three load outcomes still come from the existing
+ * loader, the decision branch still comes from `canRejectApplication`, and the
+ * provisioning banner and retry still come from the persisted operation. The
+ * forms remain the same guarded Server Action callers.
  */
 export default async function ApplicationDetailPage({
   params,
@@ -37,10 +121,11 @@ export default async function ApplicationDetailPage({
   if (load.kind === "denied") {
     return (
       <section>
-        <h1 className="text-3xl font-semibold">Application</h1>
+        <BackToApplications />
+        <h1 className="mt-5 text-3xl font-semibold tracking-tight">Application</h1>
         <p
           role="alert"
-          className="mt-6 rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-rose-200"
+          className="mt-6 rounded-2xl border border-rose-900 bg-rose-950/40 p-5 text-sm leading-relaxed text-rose-100 sm:p-6"
         >
           {load.message}
         </p>
@@ -51,10 +136,11 @@ export default async function ApplicationDetailPage({
   if (load.kind === "unavailable") {
     return (
       <section>
-        <h1 className="text-3xl font-semibold">Application</h1>
+        <BackToApplications />
+        <h1 className="mt-5 text-3xl font-semibold tracking-tight">Application</h1>
         <p
           role="alert"
-          className="mt-6 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-amber-100"
+          className="mt-6 rounded-2xl border border-amber-900 bg-amber-950/30 p-5 text-sm leading-relaxed text-amber-100 sm:p-6"
         >
           {load.message}
         </p>
@@ -72,68 +158,156 @@ export default async function ApplicationDetailPage({
 
   return (
     <section>
-      <h1 className="text-3xl font-semibold">Application</h1>
-      <dl className="mt-6 grid gap-3 text-sm">
-        <div>
-          <dt className="text-slate-400">Full name</dt>
-          <dd>{application.fullName}</dd>
+      <BackToApplications />
+
+      <div className="mt-5 flex flex-wrap items-start justify-between gap-6">
+        <div className="min-w-0">
+          <div className="flex items-center gap-3">
+            <span aria-hidden="true" className="h-px w-8 shrink-0 bg-emerald-400" />
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-400">
+              Application review
+            </p>
+          </div>
+          <h1 className="mt-3 text-balance text-3xl font-semibold tracking-tight">
+            Application
+          </h1>
+          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-400">
+            Book a Demo request from{" "}
+            <span className="font-medium text-slate-200">{application.fullName}</span>.
+          </p>
         </div>
-        <div>
-          <dt className="text-slate-400">Email</dt>
-          <dd>{application.email}</dd>
+        <div className="rounded-xl border border-slate-800 bg-slate-900 px-4 py-3">
+          <p className={CARD_LABEL}>State</p>
+          <p className="mt-2">
+            <AdminBadge tone={STATUS_TONE[application.status]}>
+              {describeApplicationStatus(application.status)}
+            </AdminBadge>
+          </p>
         </div>
-        <div>
-          <dt className="text-slate-400">Phone</dt>
-          <dd>{application.phone}</dd>
+      </div>
+
+      <section aria-labelledby="application-details-heading" className={`${PANEL} mt-6`}>
+        <div className="border-b border-slate-800 px-5 py-4 sm:px-6">
+          <h2 className={CARD_LABEL} id="application-details-heading">
+            Application details
+          </h2>
         </div>
-        <div>
-          <dt className="text-slate-400">Gym</dt>
-          <dd>{application.gymName}</dd>
-        </div>
-        <div>
-          <dt className="text-slate-400">State</dt>
-          <dd>{describeApplicationStatus(application.status)}</dd>
-        </div>
-        <div>
-          <dt className="text-slate-400">Submitted</dt>
-          <dd>{application.submittedAt}</dd>
-        </div>
-        <div>
-          <dt className="text-slate-400">Decision version</dt>
-          <dd>{application.decisionVersion}</dd>
-        </div>
-        <div>
-          <dt className="text-slate-400">Decided at</dt>
-          <dd>{application.decidedAt ?? "Not decided"}</dd>
-        </div>
-        <div>
-          <dt className="text-slate-400">Decided by</dt>
-          <dd>{application.decidedByAuthUserId ?? "Not decided"}</dd>
-        </div>
-      </dl>
+        <dl className="grid gap-x-8 gap-y-6 p-5 text-sm sm:grid-cols-2 sm:p-6 lg:grid-cols-3">
+          <div className="min-w-0">
+            <dt className={FIELD_LABEL}>Full name</dt>
+            <dd className={`${FIELD_VALUE} font-semibold text-white`}>
+              {application.fullName}
+            </dd>
+          </div>
+          <div className="min-w-0">
+            <dt className={FIELD_LABEL}>Email</dt>
+            <dd className={`${FIELD_VALUE} break-all`}>{application.email}</dd>
+          </div>
+          <div className="min-w-0">
+            <dt className={FIELD_LABEL}>Phone</dt>
+            <dd className={`${FIELD_VALUE} font-mono`}>{application.phone}</dd>
+          </div>
+          <div className="min-w-0">
+            <dt className={FIELD_LABEL}>Gym</dt>
+            <dd className={FIELD_VALUE}>{application.gymName}</dd>
+          </div>
+          <div className="min-w-0">
+            <dt className={FIELD_LABEL}>State</dt>
+            <dd className={FIELD_VALUE}>{describeApplicationStatus(application.status)}</dd>
+          </div>
+          <div className="min-w-0">
+            <dt className={FIELD_LABEL}>Submitted</dt>
+            <dd className={`${FIELD_VALUE} font-mono`}>{application.submittedAt}</dd>
+          </div>
+          <div className="min-w-0">
+            <dt className={FIELD_LABEL}>Decision version</dt>
+            <dd className={`${FIELD_VALUE} font-mono tabular-nums`}>
+              {application.decisionVersion}
+            </dd>
+          </div>
+          <div className="min-w-0">
+            <dt className={FIELD_LABEL}>Decided at</dt>
+            <dd className={`${FIELD_VALUE} font-mono`}>{application.decidedAt ?? "Not decided"}</dd>
+          </div>
+          <div className="min-w-0">
+            <dt className={FIELD_LABEL}>Decided by</dt>
+            <dd className={`${FIELD_VALUE} break-all font-mono`}>
+              {application.decidedByAuthUserId ?? "Not decided"}
+            </dd>
+          </div>
+        </dl>
+      </section>
 
       {provisioning.kind !== "not_started" ? (
-        <p className="mt-6 rounded-lg border border-slate-700 bg-slate-900/60 px-4 py-3 text-sm text-slate-200">
-          {provisioning.message}
-        </p>
-      ) : null}
-
-      {credentialDelivery ? (
-        <section aria-labelledby="credential-delivery-heading" className="mt-6 space-y-3 rounded-xl border border-slate-800 bg-slate-900/50 p-4">
-          <h2 className="font-semibold" id="credential-delivery-heading">Owner credential onboarding</h2>
-          <dl className="grid gap-2 text-sm sm:grid-cols-2">
-            <div><dt className="text-slate-400">Delivery state</dt><dd>{credentialDelivery.status}</dd></div>
-            <div><dt className="text-slate-400">Generation</dt><dd>{credentialDelivery.generation}</dd></div>
-            <div><dt className="text-slate-400">Expires</dt><dd>{new Date(credentialDelivery.expiresAt).toLocaleString()}</dd></div>
-            {credentialDelivery.failureCode ? <div><dt className="text-slate-400">Reason</dt><dd>{credentialDelivery.failureCode}</dd></div> : null}
-          </dl>
-          {credentialDelivery.canReissue ? <ReissueCredentialForm applicationId={application.id} /> : null}
+        <section
+          aria-labelledby="provisioning-heading"
+          className={`${PANEL} mt-6 p-5 sm:p-6`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-lg font-semibold tracking-tight" id="provisioning-heading">
+              Provisioning
+            </h2>
+            <AdminBadge tone={provisioningTone(provisioning)}>
+              {PROVISIONING_LABEL[provisioning.kind]}
+            </AdminBadge>
+          </div>
+          <p className="mt-3 text-sm leading-relaxed text-slate-200">
+            {provisioning.message}
+          </p>
+          {retryable ? (
+            <div className="mt-5 border-t border-slate-800/80 pt-5">
+              <RetryProvisioningForm applicationId={application.id} />
+            </div>
+          ) : null}
         </section>
       ) : null}
 
-      <div className="mt-6 flex flex-wrap items-start gap-3">
+      {credentialDelivery ? (
+        <section
+          aria-labelledby="credential-delivery-heading"
+          className={`${PANEL} mt-6 p-5 sm:p-6`}
+        >
+          <h2 className="text-lg font-semibold tracking-tight" id="credential-delivery-heading">
+            Owner credential onboarding
+          </h2>
+          <dl className="mt-5 grid gap-x-8 gap-y-5 text-sm sm:grid-cols-2">
+            <div className="min-w-0">
+              <dt className={FIELD_LABEL}>Delivery state</dt>
+              <dd className={FIELD_VALUE}>{credentialDelivery.status}</dd>
+            </div>
+            <div className="min-w-0">
+              <dt className={FIELD_LABEL}>Generation</dt>
+              <dd className={`${FIELD_VALUE} font-mono tabular-nums`}>
+                {credentialDelivery.generation}
+              </dd>
+            </div>
+            <div className="min-w-0">
+              <dt className={FIELD_LABEL}>Expires</dt>
+              <dd className={FIELD_VALUE}>
+                {new Date(credentialDelivery.expiresAt).toLocaleString()}
+              </dd>
+            </div>
+            {credentialDelivery.failureCode ? (
+              <div className="min-w-0">
+                <dt className={FIELD_LABEL}>Reason</dt>
+                <dd className={FIELD_VALUE}>{credentialDelivery.failureCode}</dd>
+              </div>
+            ) : null}
+          </dl>
+          {credentialDelivery.canReissue ? (
+            <div className="mt-5 border-t border-slate-800/80 pt-5">
+              <ReissueCredentialForm applicationId={application.id} />
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
+      <section aria-labelledby="decision-heading" className={`${PANEL} mt-6 p-5 sm:p-6`}>
+        <h2 className="text-lg font-semibold tracking-tight" id="decision-heading">
+          Decision
+        </h2>
         {decidable ? (
-          <>
+          <div className="mt-5 flex flex-wrap items-start gap-3">
             <ApproveApplicationForm
               applicationId={application.id}
               decisionVersion={application.decisionVersion}
@@ -142,14 +316,13 @@ export default async function ApplicationDetailPage({
               applicationId={application.id}
               decisionVersion={application.decisionVersion}
             />
-          </>
+          </div>
         ) : (
-          <p className="text-sm text-slate-400">
+          <p className="mt-3 text-sm leading-relaxed text-slate-400">
             This application is already decided. Its decision state and audit trail are final.
           </p>
         )}
-        {retryable ? <RetryProvisioningForm applicationId={application.id} /> : null}
-      </div>
+      </section>
     </section>
   );
 }

@@ -3,6 +3,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Building2, ChevronRight, ShieldCheck } from "lucide-react";
 
 import {
   readPendingInvitationSnapshot,
@@ -124,26 +125,47 @@ export default function StartRouter({ context }: { context: StartRoutingContext 
     const choices = workspaceChoices(context);
     return (
       <section aria-labelledby="workspace-chooser">
-        <h2 className="text-lg font-semibold tracking-tight" id="workspace-chooser">
+        <h2
+          className="text-lg font-semibold tracking-tight text-balance"
+          id="workspace-chooser"
+        >
           Choose a workspace
         </h2>
-        <p className="mt-3 leading-relaxed text-slate-300">{chooserIntro(context)}</p>
+        <p className="mt-3 text-[15px] leading-relaxed text-muted-foreground">
+          {chooserIntro(context)}
+        </p>
         <div className="mt-6 grid gap-4 sm:grid-cols-2">
-          {choices.map((choice) => (
-            <Link
-              key={choice.id}
-              className="flex flex-col rounded-2xl border border-slate-800 bg-slate-900 p-5 transition hover:border-emerald-700 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950"
-              href={choice.href}
-            >
-              <span className="text-lg font-semibold text-white">{choice.title}</span>
-              <span className="mt-2 text-sm leading-relaxed text-slate-300">
-                {choice.description}
-              </span>
-              <span className="mt-4 text-sm font-semibold text-emerald-300">
-                Open {choice.title.toLowerCase()}
-              </span>
-            </Link>
-          ))}
+          {choices.map((choice) => {
+            const ChoiceIcon = choice.id === "admin" ? ShieldCheck : Building2;
+            return (
+              <Link
+                key={choice.id}
+                className="group flex flex-col rounded-2xl border border-border bg-card p-5 transition-colors hover:border-foreground/20 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
+                href={choice.href}
+              >
+                <span className="flex items-start gap-3">
+                  <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-border bg-muted text-emerald-400">
+                    <ChoiceIcon aria-hidden="true" className="size-5" />
+                  </span>
+                  <span className="min-w-0 text-lg font-semibold tracking-tight text-foreground">
+                    {choice.title}
+                  </span>
+                </span>
+                <span className="mt-3 text-sm leading-relaxed text-muted-foreground">
+                  {choice.description}
+                </span>
+                <span className="mt-auto flex items-center justify-between gap-3 pt-5">
+                  <span className="text-sm font-semibold text-emerald-400">
+                    Open {choice.title.toLowerCase()}
+                  </span>
+                  <ChevronRight
+                    aria-hidden="true"
+                    className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-emerald-400"
+                  />
+                </span>
+              </Link>
+            );
+          })}
         </div>
       </section>
     );

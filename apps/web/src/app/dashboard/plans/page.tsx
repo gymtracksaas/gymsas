@@ -1,14 +1,31 @@
 import Link from "next/link";
 
-import { ActionLink } from "@/components/actions";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { requestCustomerApi } from "@/lib/api/customer-api";
+import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { planReadDeniedMessage, validateMembershipPlanPage, validPlanUuid, type MembershipPlanPage } from "./contracts";
-import { PlanFailure, PlanShell } from "./_components/plan-state";
+import { PlanFailure } from "./_components/plan-state";
 import { ensurePlanSelection, planWorkspace } from "./workspace";
+import { WorkspaceShell } from "../_components/workspace-shell";
 
 export const dynamic = "force-dynamic";
 const LIMIT = 25;
 const MAX_OFFSET = 100000;
+
+const LINK_CLASS =
+  "inline-flex min-h-11 items-center text-sm font-semibold text-emerald-300 transition-colors hover:text-emerald-200 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
+
+const PRIMARY_LINK_CLASS =
+  "inline-flex min-h-11 items-center rounded-lg bg-emerald-500 px-4 font-semibold text-slate-950 transition-colors hover:bg-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
+
+const PAGE_LINK_CLASS =
+  "inline-flex min-h-11 items-center rounded-lg border border-border px-4 text-sm font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
+
+const SELECT_CLASS =
+  "h-11 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground focus-visible:border-emerald-300 focus-visible:ring-3 focus-visible:ring-emerald-300/50 focus-visible:outline-none";
 
 interface SearchParams {
   organization?: string | string[];
@@ -63,56 +80,126 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
   const previous = offset > 0 ? planPageHref(result.organizationId, Math.max(0, offset - LIMIT), q, status) : null;
 
   return (
-    <PlanShell organizationId={result.organizationId} title="Membership plans">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <p className="max-w-2xl text-sm leading-relaxed text-slate-300">
-          {result.organization.status === "active"
-            ? result.organization.role === "custom"
-              ? "Your role can view the membership plans of this organization. Only an Owner can create or change them."
-              : "Plans describe the available membership terms. Managers can view plans; Owners can manage them."
-            : "This organization is read-only. You can view plans allowed by your current access."}
+    <WorkspaceShell activeKey="plans" organization={result.organization} trail={[{ label: "Plans" }]}>
+      <section aria-labelledby="plans-heading" className="flex flex-col gap-3">
+        <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">
+          {DASHBOARD_EYEBROW}
         </p>
-        {canWrite ? <ActionLink emphasis="primary" href={`/dashboard/plans/new?organization=${encodeURIComponent(result.organizationId)}`}>Add plan</ActionLink> : null}
-      </div>
-      <form className="grid gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-4 sm:grid-cols-[1fr_12rem_auto_auto] sm:items-end" method="GET">
-        <input name="organization" type="hidden" value={result.organizationId} />
-        <label className="text-sm text-slate-200" htmlFor="q">Search plans
-          <input className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-white" defaultValue={q} id="q" maxLength={100} name="q" />
-        </label>
-        <label className="text-sm text-slate-200" htmlFor="status">Status
-          <select className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-white" defaultValue={status} id="status" name="status">
-            <option value="">All plans</option><option value="active">Active</option><option value="inactive">Inactive</option>
-          </select>
-        </label>
-        <button className="rounded-lg bg-emerald-500 px-4 py-2.5 font-semibold text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300" type="submit">Apply filters</button>
-        <Link className="text-sm text-emerald-300 underline" href={`/dashboard/plans?organization=${encodeURIComponent(result.organizationId)}`}>Clear filters</Link>
-      </form>
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex min-w-0 flex-col gap-2">
+            <h1
+              className="text-3xl font-semibold tracking-tight break-words sm:text-4xl"
+              id="plans-heading"
+            >
+              Membership plans
+            </h1>
+            <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">
+              {result.organization.status === "active"
+                ? result.organization.role === "custom"
+                  ? "Your role can view the membership plans of this organization. Only an Owner can create or change them."
+                  : "Plans describe the available membership terms. Managers can view plans; Owners can manage them."
+                : "This organization is read-only. You can view plans allowed by your current access."}
+            </p>
+          </div>
+          {canWrite ? <Link className={PRIMARY_LINK_CLASS} href={`/dashboard/plans/new?organization=${encodeURIComponent(result.organizationId)}`}>Add plan</Link> : null}
+        </div>
+      </section>
+
+      <Card className="gap-4 rounded-2xl p-5">
+        <h2 className="sr-only" id="plan-filters-heading">
+          Filter plans
+        </h2>
+        <form
+          aria-labelledby="plan-filters-heading"
+          className="grid gap-4 sm:grid-cols-[1fr_12rem] sm:items-end"
+          method="GET"
+        >
+          <input name="organization" type="hidden" value={result.organizationId} />
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="q">Search plans</Label>
+            <Input
+              className="h-11 rounded-lg border-border bg-background px-3 dark:bg-background"
+              defaultValue={q}
+              id="q"
+              maxLength={100}
+              name="q"
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="status">Status</Label>
+            <select className={SELECT_CLASS} defaultValue={status} id="status" name="status">
+              <option value="">All plans</option>
+              <option value="active">Active</option>
+              <option value="inactive">Inactive</option>
+            </select>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 sm:col-span-2">
+            <Button
+              className="h-11 bg-emerald-500 px-4 text-slate-950 hover:bg-emerald-400 focus-visible:ring-emerald-300"
+              type="submit"
+            >
+              Apply filters
+            </Button>
+            <Link
+              className={LINK_CLASS}
+              href={`/dashboard/plans?organization=${encodeURIComponent(result.organizationId)}`}
+            >
+              Clear filters
+            </Link>
+          </div>
+        </form>
+      </Card>
+
       {result.data.items.length === 0 ? (
-        <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
-          <h2 className="text-lg font-semibold">{q || status ? "No matching plans" : "No plans yet"}</h2>
-          <p className="mt-2 text-sm text-slate-300">{q || status ? "Change or clear the filters to see other plans." : canWrite ? "Create a plan to get started." : "Plans will appear here when available."}</p>
-        </section>
+        <Card className="gap-2 rounded-2xl p-6">
+          <h2 className="text-lg font-semibold">
+            {q || status ? "No matching plans" : "No plans yet"}
+          </h2>
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            {q || status ? "Change or clear the filters to see other plans." : canWrite ? "Create a plan to get started." : "Plans will appear here when available."}
+          </p>
+        </Card>
       ) : (
-        <div className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">
-          <ul className="divide-y divide-slate-800">
+        <Card className="gap-0 overflow-hidden rounded-2xl p-0">
+          <ul className="divide-y divide-border">
             {result.data.items.map((plan) => (
-              <li className="flex flex-wrap items-center justify-between gap-3 p-4" key={plan.id}>
+              <li className="flex flex-wrap items-center justify-between gap-3 px-5 py-4" key={plan.id}>
                 <div className="min-w-0">
-                  <p className="font-medium">{plan.name}</p>
-                  <p className="mt-1 text-sm text-slate-400">{plan.price} {plan.currency} · {plan.durationMonths} {plan.durationMonths === 1 ? "month" : "months"} · {plan.isActive ? "Active" : "Inactive"}</p>
+                  <p className="font-medium break-words">{plan.name}</p>
+                  <p className="mt-1 text-sm break-words text-muted-foreground">
+                    {plan.price} {plan.currency} · {plan.durationMonths} {plan.durationMonths === 1 ? "month" : "months"} · {plan.isActive ? "Active" : "Inactive"}
+                  </p>
                 </div>
-                <Link className="text-sm font-semibold text-emerald-300 underline" href={`/dashboard/plans/${encodeURIComponent(plan.id)}?organization=${encodeURIComponent(result.organizationId)}`}>View plan</Link>
+                <Link
+                  className={LINK_CLASS}
+                  href={`/dashboard/plans/${encodeURIComponent(plan.id)}?organization=${encodeURIComponent(result.organizationId)}`}
+                >
+                  View plan
+                </Link>
               </li>
             ))}
           </ul>
-        </div>
+        </Card>
       )}
-      <nav aria-label="Plan pages" className="flex justify-between">
-        {previous ? <Link className="text-emerald-300 underline" href={previous}>Previous page</Link> : <span />}
-        <span className="text-sm text-slate-400">Showing {offset + (result.data.items.length ? 1 : 0)}–{offset + result.data.items.length}</span>
-        {next ? <Link className="text-emerald-300 underline" href={next}>Next page</Link> : null}
+
+      <nav aria-label="Plan pages" className="flex flex-wrap items-center justify-between gap-3">
+        {previous ? (
+          <Link className={PAGE_LINK_CLASS} href={previous}>
+            Previous page
+          </Link>
+        ) : (
+          <span />
+        )}
+        <span className="text-sm text-muted-foreground">
+          Showing {offset + (result.data.items.length ? 1 : 0)}–{offset + result.data.items.length}
+        </span>
+        {next ? (
+          <Link className={PAGE_LINK_CLASS} href={next}>
+            Next page
+          </Link>
+        ) : null}
       </nav>
-    </PlanShell>
+    </WorkspaceShell>
   );
 }
 

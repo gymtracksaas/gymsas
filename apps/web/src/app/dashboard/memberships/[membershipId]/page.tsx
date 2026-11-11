@@ -1,7 +1,12 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
+
 import { ActionLink } from "@/components/actions";
+import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
-import { MembershipFailure, MembershipShell } from "../_components/membership-state";
+import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
+import { WorkspaceShell } from "../../_components/workspace-shell";
+import { MembershipFailure } from "../_components/membership-state";
 import { canUpdateMembershipAtSite, membershipRelationLabel, membershipRelationsVerdict, validateMember, validatePlan, validUuid } from "../contracts";
 import { validateMembershipRead } from "../validity";
 import { MembershipValidityView } from "../_components/membership-validity";
@@ -49,22 +54,38 @@ export default async function MembershipDetailPage({ params, searchParams }: { p
   if (verdict.kind === "failed") return <MembershipFailure failure={verdict.failure} />;
   const site = membershipResult.organization.sites.find((item) => item.id.toLowerCase() === membership.siteId.toLowerCase());
   const canWrite = canUpdateMembershipAtSite(membershipResult.organization, membership.siteId);
-  return <MembershipShell organizationId={membershipResult.organizationId} title="Membership details">
+  const listHref = `/dashboard/memberships?organization=${encodeURIComponent(membershipResult.organizationId)}`;
+
+  return <WorkspaceShell
+    activeKey="memberships"
+    organization={membershipResult.organization}
+    trail={[{ label: "Memberships", href: listHref }, { label: "Membership details" }]}
+  >
+    <section aria-labelledby="membership-heading" className="flex flex-col gap-3">
+      <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">{DASHBOARD_EYEBROW}</p>
+      <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="membership-heading">Membership details</h1>
+      <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Dates, current validity and the linked member and plan.</p>
+    </section>
+
     {membershipResult.organization.status !== "active" ? <p className="rounded-lg border border-amber-800 bg-amber-950/40 p-4 text-sm text-amber-100">This organization is read-only. Historical memberships remain visible where your access permits.</p> : null}
-    <section className="rounded-2xl border border-slate-800 bg-slate-900 p-5 sm:p-7"><dl className="grid gap-5 sm:grid-cols-2">
-      <Detail label="Member">{memberResult.ok ? <Link className={MEMBERSHIP_LINK} href={workspaceHref(`/dashboard/members/${membership.memberId}`, membershipResult.organizationId)}>{memberResult.data.firstName} {memberResult.data.lastName}</Link> : <span className="text-slate-400">{membershipRelationLabel(memberResult.failure, "member")}</span>}</Detail>
-      <Detail label="Plan">{planResult.ok ? <><Link className={MEMBERSHIP_LINK} href={workspaceHref(`/dashboard/plans/${membership.planId}`, membershipResult.organizationId)}>{planResult.data.name}</Link> · {planResult.data.price} {planResult.data.currency}</> : <span className="text-slate-400">{membershipRelationLabel(planResult.failure, "plan")}</span>}</Detail>
-      <Detail label="Site">{site?.name ?? "Authorized site"}</Detail>
-      <Detail label="Current status"><MembershipValidityView membership={membership} /></Detail>
-      <Detail label="Start date">{membership.startDate}</Detail><Detail label="End date">{membership.endDate}</Detail>
-      <Detail label="Duration">{planResult.ok ? <>{planResult.data.durationMonths} {planResult.data.durationMonths === 1 ? "month" : "months"} (display only)</> : <span className="text-slate-400">{membershipRelationLabel(planResult.failure, "duration")}</span>}</Detail>
-    </dl><div className="mt-6 flex flex-wrap gap-3">
-      {canWrite ? <ActionLink emphasis="primary" href={`/dashboard/memberships/${encodeURIComponent(membership.id)}/edit?organization=${encodeURIComponent(membershipResult.organizationId)}`}>Edit membership</ActionLink> : null}
-      <Link className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm font-medium text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300" href={`/dashboard/memberships?organization=${encodeURIComponent(membershipResult.organizationId)}`}>Back to memberships</Link>
-    </div></section>
-  </MembershipShell>;
+
+    <Card className="max-w-3xl gap-5 rounded-2xl p-5 sm:p-7">
+      <dl className="grid gap-4 sm:grid-cols-2">
+        <Detail label="Member">{memberResult.ok ? <Link className={MEMBERSHIP_LINK} href={workspaceHref(`/dashboard/members/${membership.memberId}`, membershipResult.organizationId)}>{memberResult.data.firstName} {memberResult.data.lastName}</Link> : <span className="text-muted-foreground">{membershipRelationLabel(memberResult.failure, "member")}</span>}</Detail>
+        <Detail label="Plan">{planResult.ok ? <><Link className={MEMBERSHIP_LINK} href={workspaceHref(`/dashboard/plans/${membership.planId}`, membershipResult.organizationId)}>{planResult.data.name}</Link> · {planResult.data.price} {planResult.data.currency}</> : <span className="text-muted-foreground">{membershipRelationLabel(planResult.failure, "plan")}</span>}</Detail>
+        <Detail label="Site">{site?.name ?? "Authorized site"}</Detail>
+        <Detail label="Current status"><MembershipValidityView membership={membership} /></Detail>
+        <Detail label="Start date">{membership.startDate}</Detail><Detail label="End date">{membership.endDate}</Detail>
+        <Detail label="Duration">{planResult.ok ? <>{planResult.data.durationMonths} {planResult.data.durationMonths === 1 ? "month" : "months"} (display only)</> : <span className="text-muted-foreground">{membershipRelationLabel(planResult.failure, "duration")}</span>}</Detail>
+      </dl>
+      <div className="flex flex-wrap gap-3">
+        {canWrite ? <ActionLink emphasis="primary" href={`/dashboard/memberships/${encodeURIComponent(membership.id)}/edit?organization=${encodeURIComponent(membershipResult.organizationId)}`}>Edit membership</ActionLink> : null}
+        <Link className="inline-flex min-h-11 items-center rounded-lg border border-border px-4 font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={listHref}>Back to memberships</Link>
+      </div>
+    </Card>
+  </WorkspaceShell>;
 }
 
-function Detail({ label, children }: { label: string; children: React.ReactNode }) {
-  return <div><dt className="text-xs font-semibold uppercase tracking-wide text-slate-400">{label}</dt><dd className="mt-1 break-words text-sm leading-relaxed text-slate-100">{children}</dd></div>;
+function Detail({ label, children }: { label: string; children: ReactNode }) {
+  return <div><dt className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase">{label}</dt><dd className="mt-1 break-words text-sm leading-relaxed text-foreground">{children}</dd></div>;
 }

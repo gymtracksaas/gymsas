@@ -6,11 +6,14 @@ import { AppScreen } from "@/components/app-screen";
 import type { CustomerFailure } from "@/lib/api/customer-api";
 import { APP_EYEBROW } from "@/lib/ui/presentation";
 import { roleFailureMessage } from "../contracts";
+import { WorkspaceScopeClear } from "../../_components/dashboard-shell";
 
 export function RolesFailure({ failure }: { failure: CustomerFailure }) {
   const auth = failure === "unauthenticated";
   return (
-    <AppScreen
+    <>
+      <WorkspaceScopeClear />
+      <AppScreen
       eyebrow={APP_EYEBROW}
       title="Roles are unavailable"
       lead={roleFailureMessage(failure)}
@@ -25,6 +28,7 @@ export function RolesFailure({ failure }: { failure: CustomerFailure }) {
         </ActionLink>
       </div>
     </AppScreen>
+    </>
   );
 }
 

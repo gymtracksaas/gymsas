@@ -1,9 +1,13 @@
 import Link from "next/link";
 import { Suspense } from "react";
 
+import { Card } from "@/components/ui/card";
 import { requestCustomerApi } from "@/lib/api/customer-api";
+import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { canEditMemberSite, memberResponseValidator, memberEditHref, validUuid, type Member } from "../contracts";
-import { MemberFailure, MemberShell } from "../_components/member-state";
+import { MemberFailure } from "../_components/member-state";
+import { MembershipRowsSkeleton } from "@/app/dashboard/_components/loading-skeletons";
+import { MembersWorkspace } from "../_components/members-workspace";
 import { selectedOrganization } from "../workspace";
 import { MemberMemberships } from "../_components/member-memberships";
 import { workspaceHref } from "../../memberships/navigation";
@@ -40,40 +44,57 @@ export default async function MemberDetailPage({ params, searchParams }: {
   const canReadMembershipsForMember = canReadMemberships(organization);
   const site = organization.sites.find((entry) => entry.id.toLowerCase() === member.siteId.toLowerCase());
 
-  return <MemberShell organizationId={result.organizationId} title={`${member.firstName} ${member.lastName}`}>
-    <div className="max-w-3xl rounded-2xl border border-slate-800 bg-slate-900 p-5 sm:p-7">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-slate-300">Member details</p>
-        <span className="rounded-full border border-slate-700 px-3 py-1 text-sm">{member.status}</span>
+  const listHref = `/dashboard/members?organization=${encodeURIComponent(result.organizationId)}`;
+  const memberName = `${member.firstName} ${member.lastName}`;
+
+  return <MembersWorkspace organization={organization} trail={[{ label: "Members", href: listHref }, { label: memberName }]}>
+    <section aria-labelledby="member-heading" className="flex flex-col gap-3">
+      <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">
+        {DASHBOARD_EYEBROW}
+      </p>
+      <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
+        <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="member-heading">
+          {memberName}
+        </h1>
+        <span className="inline-flex items-center rounded-full border border-border bg-card px-2.5 py-1 text-xs font-semibold tracking-wide text-foreground uppercase">
+          {member.status}
+        </span>
       </div>
-      <dl className="mt-5 grid gap-4 sm:grid-cols-2">
+      <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">
+        Member details and linked memberships.
+      </p>
+    </section>
+
+    <Card className="max-w-3xl gap-5 rounded-2xl p-5 sm:p-7">
+      <dl className="grid gap-4 sm:grid-cols-2">
         <Detail label="First name" value={member.firstName} />
         <Detail label="Last name" value={member.lastName} />
         <Detail label="Phone" value={member.phone ?? "Not provided"} />
         <Detail label="Email" value={member.email ?? "Not provided"} />
         <Detail label="Site" value={site?.name ?? "Authorized historical site"} />
       </dl>
-      {organization.status !== "active" ? <p className="mt-6 rounded-lg border border-amber-800 bg-amber-950/40 p-4 text-sm text-amber-100">This organization is read-only. You can view this member but cannot change it.</p> : null}
-      <div className="mt-7 flex flex-wrap gap-3">
-        {canEdit ? <Link className="rounded-lg bg-emerald-500 px-4 py-2.5 font-semibold text-slate-950" href={memberEditHref(member.id, result.organizationId)}>Edit member</Link> : null}
-        <Link className="rounded-lg border border-slate-700 px-4 py-2.5" href={`/dashboard/members?organization=${encodeURIComponent(result.organizationId)}`}>Back to Members</Link>
+      {organization.status !== "active" ? <p className="rounded-lg border border-amber-800 bg-amber-950/40 p-4 text-sm text-amber-100">This organization is read-only. You can view this member but cannot change it.</p> : null}
+      <div className="flex flex-wrap gap-3">
+        {canEdit ? <Link className="inline-flex min-h-11 items-center rounded-lg bg-emerald-500 px-4 font-semibold text-slate-950 transition-colors hover:bg-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={memberEditHref(member.id, result.organizationId)}>Edit member</Link> : null}
+        <Link className="inline-flex min-h-11 items-center rounded-lg border border-border px-4 font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={listHref}>Back to Members</Link>
       </div>
-    </div>
-    <section aria-labelledby="member-memberships-title" className="space-y-4">
+    </Card>
+
+    <section aria-labelledby="member-memberships-title" className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <h2 className="text-xl font-semibold" id="member-memberships-title">Memberships</h2>
-        {canCreateMembershipForMember ? <Link className="rounded-lg bg-emerald-500 px-4 py-2.5 font-semibold text-slate-950"
+        <h2 className="text-base font-semibold" id="member-memberships-title">Memberships</h2>
+        {canCreateMembershipForMember ? <Link className="inline-flex min-h-11 items-center rounded-lg bg-emerald-500 px-4 font-semibold text-slate-950 transition-colors hover:bg-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
           href={workspaceHref("/dashboard/memberships/new", result.organizationId, { memberId: member.id })}>Create membership</Link> : null}
       </div>
-      <Suspense fallback={<p role="status">Loading memberships…</p>}>
+      <Suspense fallback={<MembershipRowsSkeleton />}>
         {canReadMembershipsForMember
           ? <MemberMemberships organizationId={result.organizationId} memberId={member.id} offsetValue={query.membershipOffset} />
-          : <p className="text-sm text-slate-300">Your role cannot read memberships in this organization.</p>}
+          : <p className="text-sm text-muted-foreground">Your role cannot read memberships in this organization.</p>}
       </Suspense>
     </section>
-  </MemberShell>;
+  </MembersWorkspace>;
 }
 
 function Detail({ label, value }: { label: string; value: string }) {
-  return <div><dt className="text-xs font-semibold uppercase tracking-wide text-slate-400">{label}</dt><dd className="mt-1 break-words text-sm text-slate-100">{value}</dd></div>;
+  return <div><dt className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase">{label}</dt><dd className="mt-1 break-words text-sm text-foreground">{value}</dd></div>;
 }

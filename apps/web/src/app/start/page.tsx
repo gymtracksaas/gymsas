@@ -1,6 +1,7 @@
+import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
-import { AppScreen } from "@/components/app-screen";
-import { LogoutForm } from "@/components/actions";
+
+import { ActionLink, ActionRow, LogoutForm } from "@/components/actions";
 import { getCredentialOnboarding } from "@/lib/api/credential-onboarding";
 import { getMeContext } from "@/lib/api/me-context";
 import { toStartRoutingContext } from "@/lib/auth/start-routing";
@@ -31,43 +32,62 @@ export default async function StartPage() {
       ? new Date(onboarding.status.expiresAt).toLocaleString("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })
       : null;
     return (
-      <AppScreen
+      <StartFrame
         eyebrow={APP_EYEBROW}
         lead="This account must complete credential onboarding before opening any Gymtrack workspace."
         title={state === "change_required" ? reconcile ? "Confirm your password change" : "Credential onboarding" : state === "expired" ? "Temporary password expired" : state === "superseded" ? "Credential replaced" : "Credential access revoked"}
-        width="wide"
       >
         {state === "change_required" && (onboarding.status.canChangePassword || reconcile) ? (
-          <div className="space-y-5">
-            <p className="text-sm leading-relaxed text-slate-300">
+          <div className="rounded-2xl border border-border bg-card p-5 sm:p-6">
+            <p className="text-[15px] leading-relaxed text-muted-foreground">
               {reconcile
                 ? "An earlier password update is awaiting confirmation. Confirming checks that update without setting another password. If you signed out, use your current credential to sign in; contact a Platform Admin if it is uncertain."
                 : `Change the password before ${expiredAt ?? "the 72-hour window ends"}.`}
 
             </p>
-            <PasswordChangeForm mode={reconcile ? "resume" : "change"} />
+            <div className="mt-6">
+              <PasswordChangeForm mode={reconcile ? "resume" : "change"} />
+            </div>
           </div>
         ) : (
-          <div className="space-y-4">
-            <p className="text-sm leading-relaxed text-slate-300">
+          <div
+            className={`rounded-2xl border bg-card p-5 sm:p-6 ${
+              state === "expired" ? "border-amber-900/70" : "border-rose-900/70"
+            }`}
+          >
+            <p className="text-[15px] leading-relaxed text-muted-foreground">
               {state === "expired"
                 ? `This credential expired${expiredAt ? ` on ${expiredAt} UTC` : ""}. Business access stays locked until a Platform Admin explicitly reissues it.`
                 : state === "superseded"
                   ? "This credential was replaced while a delivery or recovery was being reconciled. A Platform Admin must issue a current credential before access can continue."
                   : "A Platform Admin must review and reissue this credential before access can continue."}
             </p>
-            <LogoutForm label="Sign out" />
+            <div className="mt-6">
+              <LogoutForm label="Sign out" />
+            </div>
           </div>
         )}
-      </AppScreen>
+      </StartFrame>
     );
   }
   if (onboarding.kind === "unavailable") {
     return (
-      <AppScreen eyebrow={APP_EYEBROW} lead="Gymtrack could not verify credential status." title="Workspace unavailable" width="wide">
-        <p className="text-sm text-slate-300">Try again in a moment. No workspace decision was made.</p>
-        <a className="mt-4 inline-flex rounded-lg border border-slate-600 px-4 py-2 font-semibold text-white" href="/start">Try again</a>
-      </AppScreen>
+      <StartFrame
+        eyebrow={APP_EYEBROW}
+        lead="Gymtrack could not verify credential status."
+        title="Workspace unavailable"
+      >
+        <div className="rounded-2xl border border-amber-900/70 bg-card p-5 sm:p-6">
+          <p className="text-[15px] leading-relaxed text-muted-foreground">
+            Try again in a moment. No workspace decision was made.
+          </p>
+          <ActionRow>
+            <ActionLink emphasis="primary" href="/start">
+              Try again
+            </ActionLink>
+          </ActionRow>
+        </div>
+      </StartFrame>
     );
   }
   if (onboarding.kind === "loaded" && onboarding.status.nextStep === "create_first_site") {
@@ -75,13 +95,58 @@ export default async function StartPage() {
   }
   const context = toStartRoutingContext(await getMeContext());
   return (
-    <AppScreen
+    <StartFrame
       eyebrow={APP_EYEBROW}
       lead="Gymtrack decides which workspace to open from this account and this browser."
       title="Choosing your workspace"
-      width="wide"
     >
       <StartRouter context={context} />
-    </AppScreen>
+    </StartFrame>
+  );
+}
+
+/**
+ * Centred identity/recovery frame, presentation only.
+ *
+ * Route-local, mirroring `/no-access`, so this screen can use the workspace's
+ * semantic dark surface (`bg-background` / `text-foreground` /
+ * `text-muted-foreground`) without changing the shared non-dashboard shell other
+ * screens still use. It keeps the same contract: one `main`, one capped column
+ * and one page heading.
+ */
+function StartFrame({
+  eyebrow,
+  title,
+  lead,
+  children,
+}: {
+  eyebrow: string;
+  title: string;
+  lead?: string;
+  children: ReactNode;
+}) {
+  return (
+    <main className="dark flex min-h-screen flex-col justify-center bg-background px-4 py-10 text-foreground sm:px-6 sm:py-14">
+      <div className="mx-auto w-full max-w-2xl">
+        <div className="flex items-center gap-3">
+          <span
+            aria-hidden="true"
+            className="h-px w-8 shrink-0 bg-emerald-400"
+          />
+          <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">
+            {eyebrow}
+          </p>
+        </div>
+        <h1 className="mt-5 text-2xl font-semibold tracking-tight text-balance sm:text-3xl">
+          {title}
+        </h1>
+        {lead ? (
+          <p className="mt-3 text-[15px] leading-relaxed text-muted-foreground sm:text-base">
+            {lead}
+          </p>
+        ) : null}
+        <div className="mt-8">{children}</div>
+      </div>
+    </main>
   );
 }

@@ -1,7 +1,7 @@
+import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
 
 import { ActionLink } from "@/components/actions";
-import { AppScreen } from "@/components/app-screen";
 import { StateCardView } from "@/components/state-card";
 import { getMeContext } from "@/lib/api/me-context";
 import { APP_EYEBROW, serviceProblemState } from "@/lib/ui/presentation";
@@ -16,6 +16,10 @@ import {
  * A suspended Manager's empty operational list is NOT evidence that their
  * historical records, membership or assignments are missing.
  * Every direct visit resolves fresh authenticated organization context.
+ *
+ * The two branches stay strictly apart. A service problem says the site check
+ * failed and changes nothing; the recovery state below is about site scope only
+ * and never reads as an outage.
  */
 const NO_SITES_SERVICE_PROBLEM_TITLE = "Site check is temporarily unavailable";
 
@@ -36,13 +40,13 @@ export default async function NoSitesPage({
     if (result.reason === "unauthenticated") redirect("/login");
     if (result.reason === "forbidden") redirect("/no-access");
     return (
-      <AppScreen eyebrow={APP_EYEBROW} width="wide">
+      <RecoveryFrame eyebrow={APP_EYEBROW}>
         <StateCardView
           headingId="no-sites-state"
           headingLevel={1}
           state={serviceProblemState("sites", NO_SITES_SERVICE_PROBLEM_TITLE)}
         />
-      </AppScreen>
+      </RecoveryFrame>
     );
   }
 
@@ -64,13 +68,54 @@ export default async function NoSitesPage({
 
   const screen = noSitesState();
   return (
-    <AppScreen eyebrow={screen.eyebrow} lead={screen.lead} width="wide">
+    <RecoveryFrame eyebrow={screen.eyebrow} lead={screen.lead}>
       <StateCardView headingId="no-sites-recovery" headingLevel={1} state={screen.state} />
       <div className="mt-4">
         <ActionLink emphasis="primary" href={organizationHref(organization.id)}>
           Return to organization workspace
         </ActionLink>
       </div>
-    </AppScreen>
+    </RecoveryFrame>
+  );
+}
+
+/**
+ * Centred identity/recovery frame, presentation only.
+ *
+ * Route-local mirror of `/no-access`'s frame so this screen can use the
+ * workspace's semantic dark surface (`bg-background` / `text-foreground` /
+ * `text-muted-foreground`) without changing the shared non-dashboard shell
+ * other screens still use. It keeps the same contract: one `main`, one capped
+ * column and the state card's own `h1`.
+ */
+function RecoveryFrame({
+  eyebrow,
+  lead,
+  children,
+}: {
+  eyebrow: string;
+  lead?: string;
+  children: ReactNode;
+}) {
+  return (
+    <main className="dark flex min-h-screen flex-col justify-center bg-background px-4 py-10 text-foreground sm:px-6 sm:py-14">
+      <div className="mx-auto w-full max-w-2xl">
+        <div className="flex items-center gap-3">
+          <span
+            aria-hidden="true"
+            className="h-px w-8 shrink-0 bg-emerald-400"
+          />
+          <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">
+            {eyebrow}
+          </p>
+        </div>
+        {lead ? (
+          <p className="mt-4 text-[15px] leading-relaxed text-muted-foreground sm:text-base">
+            {lead}
+          </p>
+        ) : null}
+        <div className={lead ? "mt-6" : "mt-5"}>{children}</div>
+      </div>
+    </main>
   );
 }

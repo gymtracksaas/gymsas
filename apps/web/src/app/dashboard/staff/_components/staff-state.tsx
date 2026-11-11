@@ -6,16 +6,20 @@ import { AppScreen } from "@/components/app-screen";
 import type { CustomerFailure } from "@/lib/api/customer-api";
 import { APP_EYEBROW } from "@/lib/ui/presentation";
 import { staffFailureMessage } from "../contracts";
+import { WorkspaceScopeClear } from "../../_components/dashboard-shell";
 
 export function StaffFailure({ failure }: { failure: CustomerFailure }) {
   const auth = failure === "unauthenticated";
   return (
-    <AppScreen eyebrow={APP_EYEBROW} title="Staff are unavailable" lead={staffFailureMessage(failure)} width="wide">
+    <>
+      <WorkspaceScopeClear />
+      <AppScreen eyebrow={APP_EYEBROW} title="Staff are unavailable" lead={staffFailureMessage(failure)} width="wide">
       <div className="flex flex-col gap-3 sm:flex-row">
         <ActionLink emphasis="primary" href={auth ? "/login" : "/dashboard"}>{auth ? "Sign in" : "Back to dashboard"}</ActionLink>
         <ActionLink emphasis="secondary" href="/select-organization">Switch organization</ActionLink>
       </div>
     </AppScreen>
+    </>
   );
 }
 

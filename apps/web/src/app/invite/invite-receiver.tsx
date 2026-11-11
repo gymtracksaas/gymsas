@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { Check, Loader2, RotateCw } from "lucide-react";
 
 import { ActionLink, ActionRow, PRIMARY_ACTION_CLASS, SECONDARY_ACTION_CLASS } from "@/components/actions";
 import { StateCardView } from "@/components/state-card";
@@ -136,16 +137,16 @@ export default function InviteReceiver() {
 function InvitationDetails({ details }: { details: readonly InvitationDetail[] }) {
   if (!details.length) return null;
   return (
-    <dl className="mt-5 divide-y divide-slate-800 rounded-xl border border-slate-800 bg-slate-950/60 px-4">
+    <dl className="mt-5 divide-y divide-border overflow-hidden rounded-xl border border-border bg-secondary/40">
       {details.map((detail) => (
         <div
           key={detail.label}
-          className="flex flex-col gap-1 py-3 sm:flex-row sm:items-baseline sm:gap-4"
+          className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-baseline sm:gap-4"
         >
-          <dt className="text-xs font-semibold uppercase tracking-wide text-slate-400 sm:w-40 sm:shrink-0">
+          <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground sm:w-40 sm:shrink-0">
             {detail.label}
           </dt>
-          <dd className="break-words text-sm text-white">{detail.value}</dd>
+          <dd className="break-words text-sm font-medium text-foreground">{detail.value}</dd>
         </div>
       ))}
     </dl>
@@ -180,10 +181,11 @@ function InviteActions({
           return (
             <button
               key={`retry-${action.label}`}
-              className={SECONDARY_ACTION_CLASS}
+              className={`${SECONDARY_ACTION_CLASS} gap-2`}
               type="button"
               onClick={() => window.location.reload()}
             >
+              <RotateCw aria-hidden="true" className="size-4 shrink-0" />
               {action.label}
             </button>
           );
@@ -192,11 +194,19 @@ function InviteActions({
           <button
             key="accept"
             aria-busy={accepting}
-            className={PRIMARY_ACTION_CLASS}
+            className={`${PRIMARY_ACTION_CLASS} gap-2`}
             disabled={accepting}
             type="button"
             onClick={onAccept}
           >
+            {accepting ? (
+              <Loader2
+                aria-hidden="true"
+                className="size-4 shrink-0 animate-spin motion-reduce:animate-none"
+              />
+            ) : (
+              <Check aria-hidden="true" className="size-4 shrink-0" />
+            )}
             {accepting ? action.pendingLabel : action.label}
           </button>
         );

@@ -1,6 +1,6 @@
+import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
 
-import { AppScreen } from "@/components/app-screen";
 import { StateCardView } from "@/components/state-card";
 import { getMeContext } from "@/lib/api/me-context";
 import { APP_EYEBROW, serviceProblemState } from "@/lib/ui/presentation";
@@ -28,13 +28,13 @@ export default async function NoAccessPage() {
     if (result.reason === "unauthenticated") redirect("/login");
     if (result.reason === "unavailable") {
       return (
-        <AppScreen eyebrow={APP_EYEBROW} width="wide">
+        <RecoveryFrame eyebrow={APP_EYEBROW}>
           <StateCardView
             headingId="no-access-state"
             headingLevel={1}
             state={serviceProblemState("access", NO_ACCESS_SERVICE_PROBLEM_TITLE)}
           />
-        </AppScreen>
+        </RecoveryFrame>
       );
     }
     // "forbidden" agrees with this page: no usable staff access.
@@ -43,12 +43,52 @@ export default async function NoAccessPage() {
   const screen = noAccessState();
 
   return (
-    <AppScreen eyebrow={screen.eyebrow} lead={screen.lead} width="wide">
+    <RecoveryFrame eyebrow={screen.eyebrow} lead={screen.lead}>
       <StateCardView
         headingId="no-access-recovery"
         headingLevel={1}
         state={screen.state}
       />
-    </AppScreen>
+    </RecoveryFrame>
+  );
+}
+
+/**
+ * Centred identity/recovery frame, presentation only.
+ *
+ * Route-local so this screen can use the workspace's semantic dark surface
+ * (`bg-background` / `text-foreground` / `text-muted-foreground`) without
+ * changing the shared non-dashboard shell other screens still use. It keeps the
+ * same contract: one `main`, one capped column and the state card's own `h1`.
+ */
+function RecoveryFrame({
+  eyebrow,
+  lead,
+  children,
+}: {
+  eyebrow: string;
+  lead?: string;
+  children: ReactNode;
+}) {
+  return (
+    <main className="dark flex min-h-screen flex-col justify-center bg-background px-4 py-10 text-foreground sm:px-6 sm:py-14">
+      <div className="mx-auto w-full max-w-2xl">
+        <div className="flex items-center gap-3">
+          <span
+            aria-hidden="true"
+            className="h-px w-8 shrink-0 bg-emerald-400"
+          />
+          <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">
+            {eyebrow}
+          </p>
+        </div>
+        {lead ? (
+          <p className="mt-4 text-[15px] leading-relaxed text-muted-foreground sm:text-base">
+            {lead}
+          </p>
+        ) : null}
+        <div className={lead ? "mt-6" : "mt-5"}>{children}</div>
+      </div>
+    </main>
   );
 }
