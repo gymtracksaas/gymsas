@@ -42,8 +42,16 @@ export function WorkspaceLoading({
         {label}
       </p>
       <div className="lg:pl-[248px]">
-        <div className="mx-auto flex w-full max-w-[90rem] flex-col gap-4 px-4 py-6 sm:px-6 lg:px-8">
-          {children}
+        <div className="max-w-[90rem]">
+          <div
+            aria-hidden="true"
+            className="flex items-center px-4 pt-5 sm:px-6 lg:min-h-[72px] lg:border-b lg:border-border lg:px-8 lg:py-4"
+          >
+            <div className="h-3 w-56 max-w-full animate-pulse rounded bg-muted/60 motion-reduce:animate-none" />
+          </div>
+          <div className="flex flex-col gap-4 px-4 pt-6 pb-10 sm:px-6 lg:px-8">
+            {children}
+          </div>
         </div>
       </div>
     </main>
@@ -88,7 +96,7 @@ export function ListPageSkeleton({
         </div>
       ) : null}
 
-      {memberSearch ? <MemberSearchCardSkeleton /> : null}
+      {memberSearch ? <MemberSearchCardSkeleton announce={false} /> : null}
 
       <div className="divide-y divide-border rounded-2xl border border-border bg-card">
         {Array.from({ length: rows }, (_, index) => (
@@ -178,15 +186,17 @@ export function MembershipRowsSkeleton({ rows = 2 }: { rows?: number }) {
   );
 }
 
-export function MemberSearchCardSkeleton() {
+export function MemberSearchCardSkeleton({ announce = true }: { announce?: boolean }) {
   return (
     <div
       aria-busy="true"
       className="rounded-2xl border border-border bg-card p-5"
     >
-      <p className="sr-only" role="status">
-        Loading member search
-      </p>
+      {announce ? (
+        <p className="sr-only" role="status">
+          Loading member search
+        </p>
+      ) : null}
       <div aria-hidden="true" className="flex flex-col gap-3">
         <Skeleton className="h-3 w-28" />
         <Skeleton className="h-11 w-full rounded-lg" />
