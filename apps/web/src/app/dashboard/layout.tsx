@@ -1,0 +1,18 @@
+import type { ReactNode } from "react";
+
+import { DashboardShellProvider } from "./_components/dashboard-shell";
+
+/**
+ * Persistent dashboard shell boundary.
+ *
+ * This layout owns the real sidebar and its client state so route-level
+ * loading boundaries replace only the right-hand content. It performs no
+ * authorization or organization selection: each successful page registers its
+ * own verified projection, and the shell fails closed when that projection is
+ * absent or does not match the committed selection.
+ */
+export const dynamic = "force-dynamic";
+
+export default function DashboardLayout({ children }: { children: ReactNode }) {
+  return <DashboardShellProvider>{children}</DashboardShellProvider>;
+}

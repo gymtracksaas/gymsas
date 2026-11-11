@@ -14,10 +14,9 @@ import { DASHBOARD_EYEBROW, dashboardViewFor } from "@/lib/ui/staff-shell";
 import { resolveStaffOrganization } from "@/lib/ui/staff-workspace-routing";
 import {
   DashboardNavIcon,
-  dashboardNavigation,
   type DashboardNavKey,
 } from "./_components/dashboard-navigation";
-import { DashboardFrame } from "./_components/dashboard-frame";
+import { WorkspaceScope, WorkspaceScopeClear } from "./_components/dashboard-shell";
 
 /**
  * Owner / manager dashboard landing screen.
@@ -61,6 +60,7 @@ export default async function DashboardPage({
     if (result.reason === "forbidden") redirect("/no-access");
     return (
       <AppScreen eyebrow={APP_EYEBROW} width="wide">
+        <WorkspaceScopeClear />
         <StateCardView
           headingId="dashboard-state"
           headingLevel={1}
@@ -100,27 +100,21 @@ export default async function DashboardPage({
   });
   const sites = view.sites;
 
-  const navigation = dashboardNavigation({
-    organizationId: organization.id,
-    role: organization.role,
-    organizationCount: view.organizationCount,
-  });
-
   const singleSite = sites.kind === "list" && sites.sites.length === 1 ? sites.sites[0] : null;
   const isOwner = organization.role === "owner";
 
   return (
-    <div className="dark min-h-screen bg-background text-foreground">
-      <div className="lg:flex">
-        <DashboardFrame
-          navigation={navigation}
-          organizationName={view.organizationName}
-          roleLabel={view.role.label}
-          signedInEmail={view.signedInEmail}
-        />
-
-        <main className="min-w-0 flex-1">
-          <div className={DASHBOARD_CONTAINER}>
+    <WorkspaceScope
+      organizationId={organization.id}
+      organizationName={view.organizationName}
+      role={organization.role}
+      customRoleName={organization.customRole?.name}
+      signedInEmail={view.signedInEmail}
+      organizationCount={view.organizationCount}
+      showSwitchOrganization={view.organizationCount > 1}
+    >
+      <main className="min-w-0">
+        <div className={DASHBOARD_CONTAINER}>
             <div
               className={`flex flex-wrap items-center justify-between gap-3 pt-5 lg:min-h-[72px] lg:border-b lg:border-border lg:py-4 ${DASHBOARD_PADDING}`}
             >
@@ -346,10 +340,9 @@ export default async function DashboardPage({
                 </div>
               </div>
             </div>
-          </div>
-        </main>
-      </div>
-    </div>
+        </div>
+      </main>
+    </WorkspaceScope>
   );
 }
 

@@ -32,12 +32,15 @@ const MOBILE_DIALOG_TITLE_ID = "dashboard-navigation-dialog-title";
 export function DashboardFrame({
   activeKey = "dashboard",
   navigation,
+  neutral = false,
   organizationName,
   roleLabel,
   signedInEmail,
 }: {
   activeKey?: DashboardNavKey;
   navigation: DashboardNavigation;
+  /** No verified projection yet: keep the frame, show no identity or links. */
+  neutral?: boolean;
   organizationName: string;
   roleLabel: string;
   signedInEmail: string | null;
@@ -76,6 +79,7 @@ export function DashboardFrame({
           activeKey={activeKey}
           collapsed={collapsed}
           navigation={navigation}
+          neutral={neutral}
           onToggleCollapse={() => setCollapsed((value) => !value)}
           organizationName={organizationName}
           roleLabel={roleLabel}
@@ -97,6 +101,7 @@ export function DashboardFrame({
             activeKey={activeKey}
             collapsed={false}
             navigation={navigation}
+            neutral={neutral}
             onClose={closeDialog}
             onNavigate={closeDialog}
             organizationName={organizationName}
@@ -113,6 +118,7 @@ function SidebarPanel({
   activeKey,
   collapsed,
   navigation,
+  neutral,
   onClose,
   onNavigate,
   onToggleCollapse,
@@ -123,6 +129,7 @@ function SidebarPanel({
   activeKey: DashboardNavKey;
   collapsed: boolean;
   navigation: DashboardNavigation;
+  neutral: boolean;
   onClose?: () => void;
   onNavigate?: () => void;
   onToggleCollapse?: () => void;
@@ -167,7 +174,18 @@ function SidebarPanel({
         ) : null}
       </div>
 
-      {collapsed ? (
+      {neutral ? (
+        <div
+          aria-hidden="true"
+          className="flex min-h-14 items-center gap-2.5 rounded-xl border border-border bg-card px-3 py-2.5"
+        >
+          <div className="size-9 shrink-0 animate-pulse rounded-[10px] bg-muted motion-reduce:animate-none" />
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
+            <div className="h-3 w-28 max-w-full animate-pulse rounded bg-muted motion-reduce:animate-none" />
+            <div className="h-2.5 w-20 animate-pulse rounded bg-muted motion-reduce:animate-none" />
+          </div>
+        </div>
+      ) : collapsed ? (
         <div className="flex justify-center rounded-xl border border-border bg-card px-2 py-2.5">
           <BuildingMark />
           <span className="sr-only">{organizationName} — Staff workspace</span>
@@ -187,7 +205,15 @@ function SidebarPanel({
       )}
 
       <div className="flex flex-col gap-4">
-        {navigation.groups.map((group) => (
+        {neutral ? (
+          <div aria-hidden="true" className="flex flex-col gap-2 px-3">
+            <div className="h-2.5 w-16 animate-pulse rounded bg-muted motion-reduce:animate-none" />
+            <div className="h-10 w-full animate-pulse rounded-[10px] bg-muted motion-reduce:animate-none" />
+            <div className="h-10 w-full animate-pulse rounded-[10px] bg-muted motion-reduce:animate-none" />
+            <div className="h-10 w-full animate-pulse rounded-[10px] bg-muted motion-reduce:animate-none" />
+          </div>
+        ) : null}
+        {neutral ? null : navigation.groups.map((group) => (
           <div key={group.id}>
             <p
               className={cn(
@@ -213,28 +239,44 @@ function SidebarPanel({
       </div>
 
       <div className="mt-auto flex flex-col gap-2">
-        <div
-          className={cn(
-            "flex items-center gap-2.5 rounded-xl border border-border bg-card p-2.5",
-            collapsed && "justify-center p-1.5",
-          )}
-        >
-          <span
+        {neutral ? (
+          <div
             aria-hidden="true"
-            className="flex size-[34px] shrink-0 items-center justify-center rounded-full bg-emerald-950 text-xs font-bold text-emerald-300"
+            className={cn(
+              "flex items-center gap-2.5 rounded-xl border border-border bg-card p-2.5",
+              collapsed && "justify-center p-1.5",
+            )}
           >
-            {initials}
-          </span>
-          <span className={cn("min-w-0", collapsed && "sr-only")}>
+            <div className="size-[34px] shrink-0 animate-pulse rounded-full bg-muted motion-reduce:animate-none" />
+            <div className={cn("flex min-w-0 flex-1 flex-col gap-2", collapsed && "sr-only")}>
+              <div className="h-3 w-28 max-w-full animate-pulse rounded bg-muted motion-reduce:animate-none" />
+              <div className="h-2.5 w-16 animate-pulse rounded bg-muted motion-reduce:animate-none" />
+            </div>
+          </div>
+        ) : (
+          <div
+            className={cn(
+              "flex items-center gap-2.5 rounded-xl border border-border bg-card p-2.5",
+              collapsed && "justify-center p-1.5",
+            )}
+          >
             <span
-              className="block truncate text-[13px] font-semibold"
-              title={signedInEmail ?? undefined}
+              aria-hidden="true"
+              className="flex size-[34px] shrink-0 items-center justify-center rounded-full bg-emerald-950 text-xs font-bold text-emerald-300"
             >
-              {signedInEmail ?? "This Gymtrack account"}
+              {initials}
             </span>
-            <span className="block text-xs text-muted-foreground">{roleLabel}</span>
-          </span>
-        </div>
+            <span className={cn("min-w-0", collapsed && "sr-only")}>
+              <span
+                className="block truncate text-[13px] font-semibold"
+                title={signedInEmail ?? undefined}
+              >
+                {signedInEmail ?? "This Gymtrack account"}
+              </span>
+              <span className="block text-xs text-muted-foreground">{roleLabel}</span>
+            </span>
+          </div>
+        )}
 
         <nav aria-label="Account" className="flex flex-col gap-0.5">
           {navigation.utilities.map((item) => (
