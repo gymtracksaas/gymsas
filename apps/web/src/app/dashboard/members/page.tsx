@@ -1,12 +1,14 @@
 import Link from "next/link";
 
-import { ActionLink } from "@/components/actions";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { requestCustomerApi } from "@/lib/api/customer-api";
 import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
+import { createMemberAction } from "./actions";
+import { AddMemberDialog } from "./_components/add-member-dialog";
+import { MemberForm } from "./_components/member-form";
 import { MemberFailure } from "./_components/member-state";
 import { MembersWorkspace } from "./_components/members-workspace";
 import { canCreateMember, memberPageResponseValidator, validUuid, type MemberPage } from "./contracts";
@@ -90,12 +92,14 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
             </p>
           </div>
           {canCreate ? (
-            <ActionLink
-              emphasis="primary"
-              href={`/dashboard/members/new?organization=${encodeURIComponent(result.organizationId)}`}
-            >
-              Add member
-            </ActionLink>
+            <AddMemberDialog organizationName={organization.name}>
+              <MemberForm
+                action={createMemberAction}
+                appearance="workspace"
+                organizationId={result.organizationId}
+                sites={sites.map(({ id, name }) => ({ id, name }))}
+              />
+            </AddMemberDialog>
           ) : null}
         </div>
       </section>

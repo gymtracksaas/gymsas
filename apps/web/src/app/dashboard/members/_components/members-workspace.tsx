@@ -1,4 +1,7 @@
 import type { ReactNode } from "react";
+import { Fragment } from "react";
+import Link from "next/link";
+
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { staffRoleLabel } from "@/lib/ui/presentation";
 import { DashboardFrame } from "../../_components/dashboard-frame";
@@ -11,20 +14,24 @@ import {
  * Members-only workspace chrome.
  *
  * Reuses the approved dashboard sidebar/frame and filtered navigation without
- * adding a `dashboard/layout.tsx`; unconverted member routes keep `MemberShell`.
- * The selected organization comes from the page's already-verified customer
- * request context. The page has no email, organization count or platform-admin
- * flag, so the frame receives the same honest no-email fallback as the
- * dashboard and offers the existing organization chooser link without a
+ * adding a `dashboard/layout.tsx`; the unconverted member detail/edit routes
+ * keep `MemberShell`. The selected organization comes from the page's
+ * already-verified context. The page has no email, organization count or
+ * platform-admin flag, so the frame receives the same honest no-email fallback
+ * as the dashboard and offers the existing organization chooser link without a
  * fabricated count.
  */
 export function MembersWorkspace({
   organization,
+  trail,
   children,
 }: {
   organization: MeContextOrganization;
+  /** Breadcrumb tail after the organization. Defaults to the Members list. */
+  trail?: readonly { label: string; href?: string }[];
   children: ReactNode;
 }) {
+  const trailItems = trail ?? [{ label: "Members" }];
   const navigation: DashboardNavigation = {
     ...dashboardNavigation({
       organizationId: organization.id,
@@ -61,10 +68,30 @@ export function MembersWorkspace({
                   <li className="max-w-[14rem] truncate" title={organization.name}>
                     {organization.name}
                   </li>
-                  <li aria-hidden="true">/</li>
-                  <li aria-current="page" className="font-medium text-foreground">
-                    Members
-                  </li>
+                  {trailItems.map((item, index) => {
+                    const current = index === trailItems.length - 1;
+                    return (
+                      <Fragment key={`${item.label}-${index}`}>
+                        <li aria-hidden="true">/</li>
+                        <li
+                          aria-current={current ? "page" : undefined}
+                          className={
+                            current
+                              ? "max-w-[14rem] truncate font-medium text-foreground"
+                              : "max-w-[14rem] truncate"
+                          }
+                        >
+                          {item.href && !current ? (
+                            <Link className="hover:text-foreground" href={item.href}>
+                              {item.label}
+                            </Link>
+                          ) : (
+                            item.label
+                          )}
+                        </li>
+                      </Fragment>
+                    );
+                  })}
                 </ol>
               </nav>
             </div>
