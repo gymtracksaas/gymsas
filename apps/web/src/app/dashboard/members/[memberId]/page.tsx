@@ -6,6 +6,7 @@ import { requestCustomerApi } from "@/lib/api/customer-api";
 import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { canEditMemberSite, memberResponseValidator, memberEditHref, validUuid, type Member } from "../contracts";
 import { MemberFailure } from "../_components/member-state";
+import { MembershipRowsSkeleton } from "@/app/dashboard/_components/loading-skeletons";
 import { MembersWorkspace } from "../_components/members-workspace";
 import { selectedOrganization } from "../workspace";
 import { MemberMemberships } from "../_components/member-memberships";
@@ -85,7 +86,7 @@ export default async function MemberDetailPage({ params, searchParams }: {
         {canCreateMembershipForMember ? <Link className="inline-flex min-h-11 items-center rounded-lg bg-emerald-500 px-4 font-semibold text-slate-950 transition-colors hover:bg-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
           href={workspaceHref("/dashboard/memberships/new", result.organizationId, { memberId: member.id })}>Create membership</Link> : null}
       </div>
-      <Suspense fallback={<p className="text-sm text-muted-foreground" role="status">Loading memberships…</p>}>
+      <Suspense fallback={<MembershipRowsSkeleton />}>
         {canReadMembershipsForMember
           ? <MemberMemberships organizationId={result.organizationId} memberId={member.id} offsetValue={query.membershipOffset} />
           : <p className="text-sm text-muted-foreground">Your role cannot read memberships in this organization.</p>}

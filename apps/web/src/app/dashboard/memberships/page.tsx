@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
+import { MemberSearchCardSkeleton } from "@/app/dashboard/_components/loading-skeletons";
 import { WorkspaceShell } from "../_components/workspace-shell";
 import { MembershipFailure } from "./_components/membership-state";
 import { MembershipList, MembershipPagination } from "./_components/membership-list";
@@ -75,7 +76,7 @@ export default async function MembershipsPage({ searchParams }: { searchParams: 
       </div>
     </section>
     <ListFilters organization={organization} filters={filters} />
-    <Suspense fallback={<p role="status">Loading member search…</p>}>
+    <Suspense fallback={<MemberSearchCardSkeleton />}>
       {canFilterByMember ? <MemberFilter organizationId={organizationId} filters={filters} request={request} /> :
         <p className="rounded-2xl border border-border bg-card p-4 text-sm text-muted-foreground">{MEMBERSHIP_MEMBER_FILTER_UNAVAILABLE}</p>}
     </Suspense>
