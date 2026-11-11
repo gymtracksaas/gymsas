@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { ArrowRight } from "lucide-react";
 
 import { FORM_SUBMIT_CLASS } from "@/components/actions";
 import { StatusMessage } from "@/components/status";
@@ -84,6 +85,7 @@ export default function LoginForm() {
         type="submit"
       >
         {submitLabel("login", pending)}
+        <ArrowRight aria-hidden="true" className="ml-2 size-4 shrink-0" />
       </button>
       <p aria-live="polite" className="sr-only" role="status">
         {pending ? submitLabel("login", true) : ""}
