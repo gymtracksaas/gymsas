@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import {
   DashboardNavIcon,
   type DashboardNavItem,
+  type DashboardNavKey,
   type DashboardNavigation,
 } from "./dashboard-navigation";
 
@@ -29,11 +30,13 @@ const MOBILE_DIALOG_ID = "dashboard-navigation-dialog";
 const MOBILE_DIALOG_TITLE_ID = "dashboard-navigation-dialog-title";
 
 export function DashboardFrame({
+  activeKey = "dashboard",
   navigation,
   organizationName,
   roleLabel,
   signedInEmail,
 }: {
+  activeKey?: DashboardNavKey;
   navigation: DashboardNavigation;
   organizationName: string;
   roleLabel: string;
@@ -70,6 +73,7 @@ export function DashboardFrame({
         )}
       >
         <SidebarPanel
+          activeKey={activeKey}
           collapsed={collapsed}
           navigation={navigation}
           onToggleCollapse={() => setCollapsed((value) => !value)}
@@ -90,6 +94,7 @@ export function DashboardFrame({
             Navigation
           </h2>
           <SidebarPanel
+            activeKey={activeKey}
             collapsed={false}
             navigation={navigation}
             onClose={closeDialog}
@@ -105,6 +110,7 @@ export function DashboardFrame({
 }
 
 function SidebarPanel({
+  activeKey,
   collapsed,
   navigation,
   onClose,
@@ -114,6 +120,7 @@ function SidebarPanel({
   roleLabel,
   signedInEmail,
 }: {
+  activeKey: DashboardNavKey;
   collapsed: boolean;
   navigation: DashboardNavigation;
   onClose?: () => void;
@@ -193,7 +200,7 @@ function SidebarPanel({
             <nav aria-label={group.label} className="flex flex-col gap-0.5">
               {group.items.map((item) => (
                 <SidebarLink
-                  active={item.key === "dashboard"}
+                  active={item.key === activeKey}
                   collapsed={collapsed}
                   item={item}
                   key={item.key}

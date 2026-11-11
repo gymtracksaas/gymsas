@@ -1,12 +1,28 @@
 import Link from "next/link";
+
 import { ActionLink } from "@/components/actions";
-import { MemberFailure, MemberShell } from "./_components/member-state";
+import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { requestCustomerApi } from "@/lib/api/customer-api";
+import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
+import { MemberFailure } from "./_components/member-state";
+import { MembersWorkspace } from "./_components/members-workspace";
 import { canCreateMember, memberPageResponseValidator, validUuid, type MemberPage } from "./contracts";
 import { selectedOrganization } from "./workspace";
 
 export const dynamic = "force-dynamic";
 const LIMIT = 25;
+
+const LINK_CLASS =
+  "inline-flex min-h-11 items-center text-sm font-semibold text-emerald-300 transition-colors hover:text-emerald-200 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
+
+const PAGE_LINK_CLASS =
+  "inline-flex min-h-11 items-center rounded-lg border border-border px-4 text-sm font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
+
+const SELECT_CLASS =
+  "h-11 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground focus-visible:border-emerald-300 focus-visible:ring-3 focus-visible:ring-emerald-300/50 focus-visible:outline-none";
 
 interface SearchParams {
   organization?: string | string[];
@@ -54,55 +70,156 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   const previous = offset > 0 ? `/dashboard/members?organization=${encodeURIComponent(result.organizationId)}&offset=${Math.max(0, offset - LIMIT)}${q ? `&q=${encodeURIComponent(q)}` : ""}${siteId ? `&siteId=${encodeURIComponent(siteId)}` : ""}${status ? `&status=${status}` : ""}` : null;
 
   return (
-    <MemberShell organizationId={result.organizationId} title="Members">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <p className="max-w-2xl text-sm leading-relaxed text-slate-300">
-          {readOnly ? "This organization is read-only. You can still view members allowed by your current access." : "Find and manage gym members in the selected organization."}
+    <MembersWorkspace organization={organization}>
+      <section aria-labelledby="members-heading" className="flex flex-col gap-3">
+        <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">
+          {DASHBOARD_EYEBROW}
         </p>
-        {canCreate ? <ActionLink emphasis="primary" href={`/dashboard/members/new?organization=${encodeURIComponent(result.organizationId)}`}>Add member</ActionLink> : null}
-      </div>
-      {!readOnly && sites.length === 0 ? <p className="rounded-xl border border-slate-800 bg-slate-900 p-4 text-sm text-slate-300">No site access is available in the current context for member creation. Existing members can still be viewed when authorized.</p> : null}
-      <form className="grid gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-4 sm:grid-cols-4" method="GET">
-        <input name="organization" type="hidden" value={result.organizationId} />
-        <label className="text-sm text-slate-200 sm:col-span-2">Search members
-          <input className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-white" defaultValue={q} maxLength={100} name="q" />
-        </label>
-        <label className="text-sm text-slate-200">Site
-          <select className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-white" defaultValue={siteId} name="siteId">
-            <option value="">All authorized sites</option>
-            {sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}
-          </select>
-        </label>
-        <label className="text-sm text-slate-200">Status
-          <select className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-white" defaultValue={status} name="status">
-            <option value="">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option>
-          </select>
-        </label>
-        <div className="flex items-center gap-3 sm:col-span-4">
-          <button className="rounded-lg bg-emerald-500 px-4 py-2.5 font-semibold text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300" type="submit">Apply filters</button>
-          <Link className="text-sm text-emerald-300 underline" href={`/dashboard/members?organization=${encodeURIComponent(result.organizationId)}`}>Clear filters</Link>
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex min-w-0 flex-col gap-2">
+            <h1
+              className="text-3xl font-semibold tracking-tight break-words sm:text-4xl"
+              id="members-heading"
+            >
+              Members
+            </h1>
+            <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">
+              {readOnly
+                ? "This organization is read-only. You can still view members allowed by your current access."
+                : "Find and manage gym members in the selected organization."}
+            </p>
+          </div>
+          {canCreate ? (
+            <ActionLink
+              emphasis="primary"
+              href={`/dashboard/members/new?organization=${encodeURIComponent(result.organizationId)}`}
+            >
+              Add member
+            </ActionLink>
+          ) : null}
         </div>
-      </form>
+      </section>
+
+      {!readOnly && sites.length === 0 ? (
+        <p className="rounded-xl border border-border bg-card px-4 py-3 text-sm leading-relaxed text-muted-foreground">
+          No site access is available in the current context for member creation. Existing members can still be viewed when authorized.
+        </p>
+      ) : null}
+
+      <Card className="gap-4 rounded-2xl p-5">
+        <h2 className="sr-only" id="member-filters-heading">
+          Filter members
+        </h2>
+        <form
+          aria-labelledby="member-filters-heading"
+          className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+          method="GET"
+        >
+          <input name="organization" type="hidden" value={result.organizationId} />
+          <div className="flex flex-col gap-1.5 sm:col-span-2">
+            <Label htmlFor="member-search">Search members</Label>
+            <Input
+              className="h-11 rounded-lg border-border bg-background px-3 dark:bg-background"
+              defaultValue={q}
+              id="member-search"
+              maxLength={100}
+              name="q"
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="member-site">Site</Label>
+            <select className={SELECT_CLASS} defaultValue={siteId} id="member-site" name="siteId">
+              <option value="">All authorized sites</option>
+              {sites.map((site) => (
+                <option key={site.id} value={site.id}>
+                  {site.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="member-status">Status</Label>
+            <select className={SELECT_CLASS} defaultValue={status} id="member-status" name="status">
+              <option value="">All statuses</option>
+              <option value="active">Active</option>
+              <option value="inactive">Inactive</option>
+            </select>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 sm:col-span-2 lg:col-span-4">
+            <Button
+              className="h-11 bg-emerald-500 px-4 text-slate-950 hover:bg-emerald-400 focus-visible:ring-emerald-300"
+              type="submit"
+            >
+              Apply filters
+            </Button>
+            <Link
+              className={LINK_CLASS}
+              href={`/dashboard/members?organization=${encodeURIComponent(result.organizationId)}`}
+            >
+              Clear filters
+            </Link>
+          </div>
+        </form>
+      </Card>
+
       {result.data.items.length === 0 ? (
-        <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
-          <h2 className="text-lg font-semibold">{q || siteId || status ? "No matching members" : "No members yet"}</h2>
-          <p className="mt-2 text-sm text-slate-300">{q || siteId || status ? "Change or clear the filters to see other members." : canCreate ? "Create a member to get started." : "Authorized records will appear here when available."}</p>
-        </section>
+        <Card className="gap-2 rounded-2xl p-6">
+          <h2 className="text-lg font-semibold">
+            {q || siteId || status ? "No matching members" : "No members yet"}
+          </h2>
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            {q || siteId || status
+              ? "Change or clear the filters to see other members."
+              : canCreate
+                ? "Create a member to get started."
+                : "Authorized records will appear here when available."}
+          </p>
+        </Card>
       ) : (
-        <div className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">
-          <ul className="divide-y divide-slate-800">
-            {result.data.items.map((member) => <li className="flex flex-wrap items-center justify-between gap-3 p-4" key={member.id}>
-              <div><p className="font-medium">{member.firstName} {member.lastName}</p><p className="mt-1 text-sm text-slate-400">{member.email ?? member.phone ?? "No contact details"} · {member.status}</p></div>
-              <Link className="text-sm font-semibold text-emerald-300 underline" href={`/dashboard/members/${encodeURIComponent(member.id)}?organization=${encodeURIComponent(result.organizationId)}`}>View member</Link>
-            </li>)}
+        <Card className="gap-0 overflow-hidden rounded-2xl p-0">
+          <ul className="divide-y divide-border">
+            {result.data.items.map((member) => (
+              <li
+                className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"
+                key={member.id}
+              >
+                <div className="min-w-0">
+                  <p className="font-medium break-words">
+                    {member.firstName} {member.lastName}
+                  </p>
+                  <p className="mt-1 text-sm break-words text-muted-foreground">
+                    {member.email ?? member.phone ?? "No contact details"} · {member.status}
+                  </p>
+                </div>
+                <Link
+                  className={LINK_CLASS}
+                  href={`/dashboard/members/${encodeURIComponent(member.id)}?organization=${encodeURIComponent(result.organizationId)}`}
+                >
+                  View member
+                </Link>
+              </li>
+            ))}
           </ul>
-        </div>
+        </Card>
       )}
-      <nav aria-label="Member pages" className="flex justify-between">
-        {previous ? <Link className="text-emerald-300 underline" href={previous}>Previous page</Link> : <span />}
-        <span className="text-sm text-slate-400">Showing {offset + (result.data.items.length ? 1 : 0)}–{offset + result.data.items.length}</span>
-        {next ? <Link className="text-emerald-300 underline" href={next}>Next page</Link> : null}
+
+      <nav aria-label="Member pages" className="flex flex-wrap items-center justify-between gap-3">
+        {previous ? (
+          <Link className={PAGE_LINK_CLASS} href={previous}>
+            Previous page
+          </Link>
+        ) : (
+          <span />
+        )}
+        <span className="text-sm text-muted-foreground">
+          Showing {offset + (result.data.items.length ? 1 : 0)}–{offset + result.data.items.length}
+        </span>
+        {next ? (
+          <Link className={PAGE_LINK_CLASS} href={next}>
+            Next page
+          </Link>
+        ) : null}
       </nav>
-    </MemberShell>
+    </MembersWorkspace>
   );
 }
