@@ -5,6 +5,7 @@ import { APP_FILTER } from '@nestjs/core';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { observeImports } from './observe.js';
+import { validateRuntimeConfig } from './runtime-config.js';
 import { DatabaseModule } from './database/database.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { MeModule } from './me/me.module.js';
@@ -25,7 +26,7 @@ import { DemoRequestScopedExceptionFilter } from './demo-requests/demo-requests.
 @Module({
   imports: [
     ...observeImports,
-    ConfigModule.forRoot({ isGlobal: true }),
+    ConfigModule.forRoot({ isGlobal: true, validate: validateRuntimeConfig }),
     DatabaseModule,
     AuthModule,
     MeModule,
