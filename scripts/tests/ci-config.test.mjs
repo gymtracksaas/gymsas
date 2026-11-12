@@ -307,6 +307,44 @@ test('every build job preserves exact checkout, pins, frozen install and cache s
   );
 });
 
+// The CircleCI run step rejects unknown fields, so an unsupported key is a
+// configuration error rather than a working deadline. The permitted fields
+// come from the official schema published by CircleCI
+// (https://github.com/CircleCI-Public/circleci-yaml-language-server/blob/main/schema.json);
+// the run object sets additionalProperties to false.
+const permittedRunFields = new Set([
+  'command',
+  'name',
+  'shell',
+  'environment',
+  'background',
+  'working_directory',
+  'no_output_timeout',
+  'when',
+  'max_auto_reruns',
+  'auto_rerun_delay',
+  'teardown',
+  'pwd',
+  'path',
+]);
+
+test('every CircleCI run step declares only schema-permitted fields', () => {
+  for (const [name, job] of Object.entries(circle.jobs)) {
+    for (const step of job.steps ?? []) {
+      const run = step.run;
+      if (run === undefined || typeof run !== 'object') continue;
+      for (const field of Object.keys(run)) {
+        assert.ok(permittedRunFields.has(field),
+          `${name} declares the unsupported run field "${field}"`);
+      }
+      // A run-level timeout is the specific rejected form: it looks like a
+      // deadline but the schema refuses it, so it must never be required.
+      assert.equal(run.timeout, undefined,
+        `${name} must not declare a run-level timeout`);
+    }
+  }
+});
+
 // Configuration checks for the declared Member browser job. They prove the
 // declaration, its prerequisites and its failure propagation; they do not
 // claim that the browser journey is correct or that it has run in CircleCI.
@@ -333,7 +371,12 @@ test('member-browser-validation reuses the Member runner after the e2e checks', 
   const prereqStep = job.steps.find(step => step.run?.command.includes('playwright install --with-deps chromium'));
   assert.ok(prereqStep, 'the job has a prerequisite step');
   assert.equal(prereqStep.run.no_output_timeout, '20m');
-  assert.equal(prereqStep.run.timeout, '25m');
+  // The run schema has no total-duration field, so the deadline is a
+  // command-level GNU timeout with a bounded termination grace.
+  assert.equal(prereqStep.run.timeout, undefined,
+    'the CircleCI run schema rejects a run-level timeout field');
+  assert.match(prereqStep.run.command, /timeout --signal=TERM --kill-after=30s 25m env/,
+    'the prerequisite command carries a supported 25m deadline');
 
   // The dedicated e2e checks are declared, and the journey runs after them.
   const lint = commands.indexOf('pnpm lint:e2e');
@@ -350,7 +393,17 @@ test('member-browser-validation reuses the Member runner after the e2e checks', 
   assert.match(runnerStep.run.command, /set -eu/);
   assert.doesNotMatch(runnerStep.run.command, /\|\|\s*true/);
   assert.equal(runnerStep.run.no_output_timeout, '30m', 'the journey has a bounded no-output timeout');
-  assert.equal(runnerStep.run.timeout, '45m', 'the journey has a bounded total runtime');
+  assert.equal(runnerStep.run.timeout, undefined,
+    'the CircleCI run schema rejects a run-level timeout field');
+  assert.match(runnerStep.run.command,
+    /timeout --signal=TERM --kill-after=30s 45m \\\n\s+bash tests\/e2e\/member-permissions\/run\.sh/,
+    'the journey command carries a supported 45m deadline in front of the runner');
+  // The runner, its account and its inputs stay the declared ones.
+  assert.match(runnerStep.run.command, /runuser -u postgres -- env/);
+  assert.match(runnerStep.run.command, /HOME=\/tmp\/member-browser-home/);
+  assert.match(runnerStep.run.command, /PLAYWRIGHT_BROWSERS_PATH=\/tmp\/playwright-browsers/);
+  assert.match(runnerStep.run.command, /E2E_ARTIFACT_ROOT=\/tmp\/member-browser-artifacts/);
+  assert.match(runnerStep.run.command, /bash tests\/e2e\/member-permissions\/run\.sh/);
   assert.equal(runnerStep.run.when, undefined);
   assert.equal(job.docker[0].user, undefined);
   assert.doesNotMatch(JSON.stringify(job), /continue[-_]on[-_]error/,
