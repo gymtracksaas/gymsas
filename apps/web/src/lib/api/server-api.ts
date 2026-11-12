@@ -7,10 +7,13 @@
  * (me-context, the invitation bridge, and later the Admin endpoints) must go
  * through `requestGymtrackApi()` / `tryRequestGymtrackApi()`.
  *
- * Server-only by construction: `GYMTRACK_API_PROTECTION_BYPASS_SECRET` is a
- * non-`NEXT_PUBLIC_` variable, so it is stripped from every client bundle. The
- * transport must therefore never be imported from a `"use client"` module —
- * browser code must call a Route Handler / Server Action relay instead.
+ * Server-only by construction: this module carries the native `server-only`
+ * marker, so the Next compiler rejects every Client Component that reaches
+ * it — directly, through a relative path or through a wrapper module — while
+ * Server Components and Server Action references stay valid.
+ * `GYMTRACK_API_PROTECTION_BYPASS_SECRET` is a non-`NEXT_PUBLIC_` variable,
+ * so it is stripped from every client bundle. Browser code must call a Route
+ * Handler / Server Action relay instead.
  *
  * SECURITY INVARIANTS (asserted by server-api.test.mjs):
  * - never logs anything (no bearer token, no bypass secret, no request body,
@@ -21,6 +24,8 @@
  * - the API URL is never given query parameters by callers, so an invitation
  *   token can only travel in a request body.
  */
+
+import "server-only";
 
 import type { VerifiedAuth } from "./auth.ts";
 
