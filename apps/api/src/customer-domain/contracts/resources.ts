@@ -5,9 +5,21 @@ import type {
 } from '../../database/schema/index.js';
 
 type PublicTimestamps = { createdAt: string; updatedAt: string };
-export type Member = Omit<
+/**
+ * The published Member shape is a fixed key set, so a new `customers` column
+ * cannot widen the public response. The row type stays the source of truth for
+ * each field's type and nullability.
+ */
+export type Member = Pick<
   typeof customers.$inferSelect,
-  keyof PublicTimestamps
+  | 'id'
+  | 'organizationId'
+  | 'siteId'
+  | 'firstName'
+  | 'lastName'
+  | 'phone'
+  | 'email'
+  | 'status'
 > &
   PublicTimestamps;
 export type MembershipPlan = Omit<
@@ -55,7 +67,25 @@ function withPublicTimestamps<T extends { createdAt: Date; updatedAt: Date }>(
     updatedAt: updatedAt.toISOString(),
   };
 }
-export const toMember = withPublicTimestamps<typeof customers.$inferSelect>;
+/**
+ * Explicit allowlist projection: only the published Member keys are copied
+ * from the row, so an internal column or any other row property can never
+ * reach the API response.
+ */
+export function toMember(row: typeof customers.$inferSelect): Member {
+  return {
+    id: row.id,
+    organizationId: row.organizationId,
+    siteId: row.siteId,
+    firstName: row.firstName,
+    lastName: row.lastName,
+    phone: row.phone,
+    email: row.email,
+    status: row.status,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
 export function toMembershipPlan(
   row: typeof membershipPlans.$inferSelect,
 ): MembershipPlan {
