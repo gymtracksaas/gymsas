@@ -28,7 +28,7 @@ Each fixture is a JSON object:
 
 | File | Scenario |
 | --- | --- |
-| `accepted-pilot.json` | Complete `pilot-validation` execution: seven canonical jobs, one execution, no related runs. |
+| `accepted-pilot.json` | Complete `pilot-validation` execution: eight canonical jobs (including the bounded Member browser job), one execution, no related runs. |
 | `accepted-protected-superseded.json` | Complete `protected-branch-validation` execution plus an older failed run (superseded) and an older success run. |
 | `deny-wrong-sha.json` | Pipeline ran a different revision than the candidate SHA. |
 | `deny-setup-continuation.json` | Pipeline used setup workflows / dynamic continuation; executed-config provenance unsupported. |

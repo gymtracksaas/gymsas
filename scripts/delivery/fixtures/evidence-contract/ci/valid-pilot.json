@@ -1,7 +1,7 @@
 {
   "id": "ci/valid-pilot",
   "kind": "ci",
-  "description": "Complete pilot-validation execution: all seven canonical jobs successful and associated.",
+  "description": "Complete pilot-validation execution: all eight canonical jobs successful and associated.",
   "input": {
     "expected": {
       "appSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -58,6 +58,14 @@
         {
           "name": "database-validation",
           "serviceId": "svc-pilot-db",
+          "status": "success",
+          "pipelineId": "pipeline-1001",
+          "workflowInstanceId": "instance-1001",
+          "projectId": "project-fixture"
+        },
+        {
+          "name": "member-browser-validation",
+          "serviceId": "svc-pilot-browser",
           "status": "success",
           "pipelineId": "pipeline-1001",
           "workflowInstanceId": "instance-1001",

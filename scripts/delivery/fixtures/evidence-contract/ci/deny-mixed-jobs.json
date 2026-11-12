@@ -64,6 +64,14 @@
           "projectId": "project-fixture"
         },
         {
+          "name": "member-browser-validation",
+          "serviceId": "svc-prot-browser",
+          "status": "success",
+          "pipelineId": "pipeline-2002",
+          "workflowInstanceId": "instance-2002",
+          "projectId": "project-fixture"
+        },
+        {
           "name": "candidate-catalog",
           "serviceId": "svc-pilot-catalog",
           "status": "success",

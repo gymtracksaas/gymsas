@@ -177,7 +177,7 @@ test('fixture: accepted pilot through the canonical validator', async () => {
   });
   assert.equal(decision.accepted, true, decision.reason.message);
   assert.equal(decision.reason.code, fixture.decision.code);
-  assert.equal(decision.evidence.jobs.length, 7);
+  assert.equal(decision.evidence.jobs.length, requiredJobsForWorkflow('pilot-validation').length);
   assert.deepEqual(new Set(decision.evidence.jobs.map((j) => j.name)), new Set(requiredJobsForWorkflow('pilot-validation')));
   assert.equal(decision.evidence.configDigest, fixture.expected.configDigest);
   assert.equal(decision.evidence.supersededRuns, null);
@@ -194,7 +194,8 @@ test('fixture: accepted protected with superseded older runs', async () => {
     now: fixture.now,
   });
   assert.equal(decision.accepted, true, decision.reason.message);
-  assert.equal(decision.evidence.jobs.length, 6);
+  assert.equal(decision.evidence.jobs.length,
+    requiredJobsForWorkflow('protected-branch-validation').length);
   assert.equal(decision.evidence.supersededRuns.length, 2);
   const failed = decision.evidence.supersededRuns.find((run) => run.status === 'failed');
   assert.equal(failed.supersededBy, decision.evidence.workflowInstanceId);
@@ -321,7 +322,7 @@ test('accepts complete multi-page job pagination', async () => {
   api[`GET /workflow/${wid}/job?page-token=page-2`] = [{ status: 200, body: { items: jobs.slice(3), next_page_token: null } }];
   const decision = await collect({ wid, pid, api });
   assert.equal(decision.accepted, true, decision.reason.message);
-  assert.equal(decision.evidence.jobs.length, 7);
+  assert.equal(decision.evidence.jobs.length, requiredJobsForWorkflow('pilot-validation').length);
 });
 
 test('denies on rate limit, server errors, and timeouts without retry loops', async () => {

@@ -20,6 +20,7 @@ const pilotJobs = [
   'api-e2e-validation',
   'delivery-validation',
   'database-validation',
+  'member-browser-validation',
   'candidate-catalog',
   'validation-gate',
 ];
@@ -29,6 +30,7 @@ const protectedJobs = [
   'api-e2e-validation',
   'delivery-validation',
   'database-validation',
+  'member-browser-validation',
   'validation-gate',
 ];
 
@@ -122,6 +124,40 @@ test('every required split job is mandatory', () => {
   }
 });
 
+test('the Member browser job is required, and its evidence cannot be missing, skipped or failed', () => {
+  // This is a configuration/evidence check only: it proves the declaration and
+  // the contract, not that the browser journey itself is correct.
+  for (const [workflow, expected, evidence] of [
+    ['pilot-validation', pilotExpected, pilotEvidence],
+    ['protected-branch-validation', protectedExpected, protectedEvidence],
+  ]) {
+    const required = requiredJobsForWorkflow(workflow);
+    assert.ok(required.includes('member-browser-validation'),
+      `${workflow} must require the Member browser job`);
+    assert.doesNotThrow(() => assertCircleCiEvidence({ ...expected, evidence }));
+
+    assert.throws(() => assertCircleCiEvidence({
+      ...expected,
+      evidence: {
+        ...evidence,
+        jobs: evidence.jobs.filter((item) => item.name !== 'member-browser-validation'),
+      },
+    }), /missing the required job "member-browser-validation"/);
+
+    for (const status of ['skipped', 'failed']) {
+      assert.throws(() => assertCircleCiEvidence({
+        ...expected,
+        evidence: {
+          ...evidence,
+          jobs: evidence.jobs.map((item) => (item.name === 'member-browser-validation'
+            ? { ...item, status }
+            : item)),
+        },
+      }), /not successful and terminal/);
+    }
+  }
+});
+
 test('the candidate catalog is pilot-only', () => {
   // Missing from pilot evidence.
   assert.throws(() => assertCircleCiEvidence({
@@ -145,7 +181,7 @@ test('the candidate catalog is pilot-only', () => {
 test('failed, canceled, cancelled, skipped, pending and otherwise non-success jobs are rejected', () => {
   for (const status of ['failed', 'canceled', 'cancelled', 'skipped', 'pending', 'not_run', 'error']) {
     for (const name of ['web-validation', 'api-unit-validation', 'api-e2e-validation',
-      'delivery-validation', 'database-validation', 'validation-gate']) {
+      'delivery-validation', 'database-validation', 'member-browser-validation', 'validation-gate']) {
       assert.throws(() => assertCircleCiEvidence({
         ...pilotExpected,
         evidence: {

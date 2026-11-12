@@ -8,6 +8,7 @@ export const requiredJobsByWorkflow = Object.freeze({
     'api-e2e-validation',
     'delivery-validation',
     'database-validation',
+    'member-browser-validation',
     'candidate-catalog',
     'validation-gate',
   ]),
@@ -17,6 +18,7 @@ export const requiredJobsByWorkflow = Object.freeze({
     'api-e2e-validation',
     'delivery-validation',
     'database-validation',
+    'member-browser-validation',
     'validation-gate',
   ]),
 });

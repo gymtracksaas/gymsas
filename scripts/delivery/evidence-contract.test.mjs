@@ -164,6 +164,7 @@ test('canonical job sets come from circleci-evidence; fixtures match them exactl
     'api-e2e-validation',
     'delivery-validation',
     'database-validation',
+    'member-browser-validation',
     'candidate-catalog',
     'validation-gate',
   ]);
@@ -173,6 +174,7 @@ test('canonical job sets come from circleci-evidence; fixtures match them exactl
     'api-e2e-validation',
     'delivery-validation',
     'database-validation',
+    'member-browser-validation',
     'validation-gate',
   ]);
   // The CI fixtures reuse those sets rather than inventing job names, and
