@@ -30,6 +30,28 @@ export function membersUrl(organizationId: string): string {
   return `${LOCAL_WEB_URL}/dashboard/members?organization=${organizationId}`;
 }
 
+/**
+ * The current create control on the Members list.
+ *
+ * Creation opens a dialog in place; the trigger is a button, not the anchor the
+ * pre-dialog design used. The direct `/dashboard/members/new` route remains a
+ * separate fallback, so denial cases still check that route explicitly.
+ */
+export function addMemberControl(page: Page) {
+  return page.getByRole("button", { name: "Add member", exact: true });
+}
+
+/**
+ * Asserts that no create control is offered.
+ *
+ * The button is the shipped control; the anchor check keeps a future regression
+ * from reintroducing a link that the button assertion alone would miss.
+ */
+export async function expectNoAddMemberControl(page: Page): Promise<void> {
+  await expect(addMemberControl(page)).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Add member" })).toHaveCount(0);
+}
+
 /** One member's detail page. */
 export function memberUrl(memberId: string, organizationId: string): string {
   return `${LOCAL_WEB_URL}/dashboard/members/${memberId}?organization=${organizationId}`;

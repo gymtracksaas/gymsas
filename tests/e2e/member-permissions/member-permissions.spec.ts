@@ -17,7 +17,9 @@
 import { expect, test } from "@playwright/test";
 
 import {
+  addMemberControl,
   editMemberUrl,
+  expectNoAddMemberControl,
   memberUrl,
   membersUrl,
   newMemberUrl,
@@ -59,7 +61,7 @@ test.describe("GYM-90 Member controls follow the effective custom-role grants", 
     await page.goto(membersUrl(MEMBER_FIXTURES.readOnly.organizationId));
 
     await expect(page.getByRole("link", { name: "View member" }).first()).toBeVisible();
-    await expect(page.getByRole("link", { name: "Add member" })).toHaveCount(0);
+    await expectNoAddMemberControl(page);
 
     // Direct navigation to the creation surface is refused, not merely hidden.
     await page.goto(newMemberUrl(MEMBER_FIXTURES.readOnly.organizationId));
@@ -78,7 +80,7 @@ test.describe("GYM-90 Member controls follow the effective custom-role grants", 
   }) => {
     await signIn(page, MEMBER_FIXTURES.createAndRead);
     await page.goto(membersUrl(MEMBER_FIXTURES.createAndRead.organizationId));
-    await expect(page.getByRole("link", { name: "Add member" })).toBeVisible();
+    await expect(addMemberControl(page)).toBeVisible();
 
     // Update is not granted, so no edit control appears on the detail page.
     await page.goto(
@@ -89,18 +91,18 @@ test.describe("GYM-90 Member controls follow the effective custom-role grants", 
     );
     await expect(page.getByRole("link", { name: "Edit member" })).toHaveCount(0);
 
-    // Back on the list, the creation control is offered and works.
+    // Back on the list, the dialog creation control is offered and works.
     await page.goto(membersUrl(MEMBER_FIXTURES.createAndRead.organizationId));
-    await page.getByRole("link", { name: "Add member" }).click();
-    await expect(page).toHaveURL(/\/dashboard\/members\/new/);
+    await addMemberControl(page).click();
+    const dialog = page.getByRole("dialog", { name: "Add member" });
     const stamp = Date.now();
     // The creation form requires an explicit authorized site.
-    await page
+    await dialog
       .getByLabel("Site", { exact: true })
       .selectOption(MEMBER_FIXTURES.createAndRead.siteId);
-    await page.getByLabel("First name", { exact: true }).fill(`Created${stamp}`);
-    await page.getByLabel("Last name", { exact: true }).fill("Browser");
-    await page.getByRole("button", { name: "Create member" }).click();
+    await dialog.getByLabel("First name", { exact: true }).fill(`Created${stamp}`);
+    await dialog.getByLabel("Last name", { exact: true }).fill("Browser");
+    await dialog.getByRole("button", { name: "Create member" }).click();
 
     // A successful create redirects to the new member's detail page.
     await expect(page).toHaveURL(/\/dashboard\/members\/[0-9a-f-]{36}/, {
@@ -125,7 +127,7 @@ test.describe("GYM-90 Member controls follow the effective custom-role grants", 
 
     // Creation is not granted.
     await page.goto(membersUrl(MEMBER_FIXTURES.updateAndRead.organizationId));
-    await expect(page.getByRole("link", { name: "Add member" })).toHaveCount(0);
+    await expectNoAddMemberControl(page);
 
     // Back on the detail page, the edit control is offered and works.
     await page.goto(
@@ -151,7 +153,7 @@ test.describe("GYM-90 Member controls follow the effective custom-role grants", 
   test("a combined role is offered both creation and editing", async ({ page }) => {
     await signIn(page, MEMBER_FIXTURES.combined);
     await page.goto(membersUrl(MEMBER_FIXTURES.combined.organizationId));
-    await expect(page.getByRole("link", { name: "Add member" })).toBeVisible();
+    await expect(addMemberControl(page)).toBeVisible();
     await page.goto(
       memberUrl(
         MEMBER_FIXTURES.combined.memberId!,
@@ -166,7 +168,7 @@ test.describe("GYM-90 Member controls follow the effective custom-role grants", 
   }) => {
     await signIn(page, MEMBER_FIXTURES.writeOnly);
     await page.goto(membersUrl(MEMBER_FIXTURES.writeOnly.organizationId));
-    await expect(page.getByRole("link", { name: "Add member" })).toHaveCount(0);
+    await expectNoAddMemberControl(page);
 
     await page.goto(newMemberUrl(MEMBER_FIXTURES.writeOnly.organizationId));
     await expect(page.getByText("Member creation is unavailable")).toBeVisible();
@@ -176,7 +178,7 @@ test.describe("GYM-90 Member controls follow the effective custom-role grants", 
   test("a zero-site role sees no site-scoped control", async ({ page }) => {
     await signIn(page, MEMBER_FIXTURES.zeroSites);
     await page.goto(membersUrl(MEMBER_FIXTURES.zeroSites.organizationId));
-    await expect(page.getByRole("link", { name: "Add member" })).toHaveCount(0);
+    await expectNoAddMemberControl(page);
     await expect(page.getByText("No site access is available")).toBeVisible();
   });
 
@@ -254,7 +256,7 @@ test.describe("GYM-90 Member controls follow the effective custom-role grants", 
     await page.goto(membersUrl(MEMBER_FIXTURES.readOnly.organizationId));
     await expect(page.getByRole("link", { name: "View member" }).first()).toBeVisible();
     await page.reload();
-    await expect(page.getByRole("link", { name: "Add member" })).toHaveCount(0);
+    await expectNoAddMemberControl(page);
     await expect(page.getByRole("link", { name: "View member" }).first()).toBeVisible();
   });
 });

@@ -9,7 +9,12 @@
  */
 import { expect, test } from "@playwright/test";
 
-import { membersUrl, newMemberUrl, signIn } from "./browser-steps.ts";
+import {
+  expectNoAddMemberControl,
+  membersUrl,
+  newMemberUrl,
+  signIn,
+} from "./browser-steps.ts";
 import {
   LOCAL_API_URL,
   MEMBER_FIXTURES,
@@ -40,7 +45,7 @@ test("a stored write grant disabled by the rollout offers no control", async ({
   await page.goto(membersUrl(MEMBER_FIXTURES.createAndRead.organizationId));
 
   // The role stores members.create, but the deployment does not activate it.
-  await expect(page.getByRole("link", { name: "Add member" })).toHaveCount(0);
+  await expectNoAddMemberControl(page);
   await page.goto(newMemberUrl(MEMBER_FIXTURES.createAndRead.organizationId));
   await expect(page.getByText("Member creation is unavailable")).toBeVisible();
 
