@@ -155,6 +155,16 @@
               "started_at": "2026-11-09T09:00:00Z",
               "status": "success",
               "type": "build"
+            },
+            {
+              "dependencies": [],
+              "id": "00000000-0000-4000-8000-000000009007",
+              "job_number": 8,
+              "name": "member-browser-validation",
+              "project_slug": "circleci/11111111-2222-3333-4444-555555555555/gitlab-proj-1",
+              "started_at": "2026-11-09T09:00:00Z",
+              "status": "success",
+              "type": "build"
             }
           ],
           "next_page_token": null

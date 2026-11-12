@@ -263,6 +263,114 @@ jobs:
           destination: database-validation
           when: always
 
+  # The disposable Member browser acceptance journey. It reuses the existing
+  # synthetic runner, which builds both applications and starts its own
+  # loopback PostgreSQL cluster, auth server and web/API origins. The image
+  # supplies PostgreSQL 17.11 but no browser runtime, so the job installs the
+  # pinned Chromium build and its OS libraries explicitly instead of assuming
+  # them. It never reads a hosted credential or shared database.
+  #
+  # `initdb` refuses to run as root, so the journey runs as the image's
+  # unprivileged `postgres` account, which owns the checkout for that step.
+  # Nothing is made world-writable and both long steps are time-bounded; a
+  # failed prerequisite or a nonzero runner exit fails the job.
+  member-browser-validation:
+    parameters:
+      cache_scope:
+        type: enum
+        enum: [untrusted, protected]
+        default: untrusted
+    docker:
+      - image: postgres:17.11-bookworm
+    resource_class: small
+    working_directory: /workspace/gymtrack
+    steps:
+      - run:
+          name: Install checkout tools
+          command: |
+            set -eu
+            apt-get update -qq
+            apt-get install -y -qq git openssh-client ca-certificates curl xz-utils
+      - checkout
+      - run:
+          name: Verify checkout revision
+          command: |
+            set -eu
+            actual="$(git rev-parse HEAD)"
+            test -n "${CIRCLE_SHA1:-}"
+            test "$actual" = "$CIRCLE_SHA1"
+            printf 'CircleCI checkout verified: %s\n' "$actual"
+      - run:
+          name: Install pinned application toolchain
+          command: |
+            set -eu
+            bash scripts/ci/install-node.sh
+            corepack enable
+            corepack prepare pnpm@11.15.0 --activate
+            test "$(pnpm --version)" = "11.15.0"
+            pnpm config set store-dir /tmp/pnpm-store
+      - restore_cache:
+          name: Restore pnpm store
+          keys:
+            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+      - run:
+          name: Install frozen application dependencies
+          command: pnpm install --frozen-lockfile
+      - run:
+          name: Install browser and PostgreSQL prerequisites
+          command: |
+            set -eu
+            # The runner defaults to these binaries; missing prerequisites must
+            # fail here rather than surface as a confusing journey failure.
+            test -x /usr/lib/postgresql/17/bin/initdb
+            test -x /usr/lib/postgresql/17/bin/pg_ctl
+            test -x /usr/lib/postgresql/17/bin/psql
+            # The run step has no total-duration field, so the deadline is
+            # enforced by GNU timeout: TERM first, SIGKILL after a bounded
+            # grace. An expired deadline exits 124 and fails the step.
+            timeout --signal=TERM --kill-after=30s 25m env \
+              PLAYWRIGHT_BROWSERS_PATH=/tmp/playwright-browsers \
+              pnpm exec playwright install --with-deps chromium
+          no_output_timeout: 20m
+      - run:
+          name: Prepare browser acceptance directories
+          command: |
+            set -eu
+            install -d -o postgres -g postgres \
+              /tmp/member-browser-home /tmp/member-browser-artifacts
+      - run:
+          name: Lint and typecheck browser acceptance
+          command: |
+            set -eu
+            pnpm lint:e2e
+            pnpm typecheck:e2e
+      - run:
+          name: Member browser acceptance
+          command: |
+            set -eu
+            # The disposable cluster is initialised as the unprivileged
+            # account, so the checkout must belong to it for the build output.
+            # The path is never made world-writable.
+            chown -R postgres:postgres /workspace/gymtrack
+            # The deadline wraps the runner itself, so the termination signal
+            # reaches the journey process tree directly instead of stopping at
+            # the user switch. TERM first, SIGKILL after a bounded grace; an
+            # expired deadline exits 124 and fails the step.
+            runuser -u postgres -- env \
+              HOME=/tmp/member-browser-home \
+              PLAYWRIGHT_BROWSERS_PATH=/tmp/playwright-browsers \
+              E2E_ARTIFACT_ROOT=/tmp/member-browser-artifacts \
+              timeout --signal=TERM --kill-after=30s 45m \
+              bash tests/e2e/member-permissions/run.sh
+          no_output_timeout: 30m
+      # The report is stored ALWAYS so a failing journey stays diagnosable. The
+      # runner disables trace, screenshot and video, and uses synthetic fixture
+      # data only; this step never converts the runner's exit status.
+      - store_artifacts:
+          path: /tmp/member-browser-artifacts
+          destination: member-browser-validation
+          when: always
+
   # Candidate cumulative catalog generator.
   #
   # The catalogs under scripts/db/catalogs are GENERATED artifacts: they
@@ -469,6 +577,8 @@ workflows:
           cache_scope: untrusted
       - database-validation:
           cache_scope: untrusted
+      - member-browser-validation:
+          cache_scope: untrusted
       - candidate-catalog:
           cache_scope: untrusted
       - validation-gate:
@@ -478,6 +588,7 @@ workflows:
             - api-e2e-validation
             - delivery-validation
             - database-validation
+            - member-browser-validation
 
   protected-branch-validation:
     when:
@@ -498,6 +609,8 @@ workflows:
           cache_scope: protected
       - database-validation:
           cache_scope: protected
+      - member-browser-validation:
+          cache_scope: protected
       - validation-gate:
           requires:
             - web-validation
@@ -505,3 +618,4 @@ workflows:
             - api-e2e-validation
             - delivery-validation
             - database-validation
+            - member-browser-validation

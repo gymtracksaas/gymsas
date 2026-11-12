@@ -102,6 +102,7 @@ const validationJobs = [
   'api-e2e-validation',
   'delivery-validation',
   'database-validation',
+  'member-browser-validation',
 ];
 const expectedJobsByWorkflow = {
   'pilot-validation': [...validationJobs, 'candidate-catalog', 'validation-gate'],
@@ -137,7 +138,7 @@ test('the candidate catalog is pilot-only', () => {
     'a protected branch must not generate a candidate artifact');
 });
 
-test('validation-gate is a no-op job requiring exactly the five validation jobs', () => {
+test('validation-gate is a no-op job requiring exactly the six validation jobs', () => {
   const gate = circle.jobs['validation-gate'];
   assert.deepEqual(gate, { type: 'no-op' },
     'the gate must consume no compute: no steps, resource class or cache parameters');
@@ -221,6 +222,7 @@ test('the candidate generator runs as a non-root account that owns the checkout'
 // justifies a difference.
 const expectedResourceClasses = {
   'database-validation': 'small',
+  'member-browser-validation': 'small',
   'candidate-catalog': 'small',
   'web-validation': 'small',
   'api-unit-validation': 'small',
@@ -282,6 +284,10 @@ test('every build job preserves exact checkout, pins, frozen install and cache s
     assert.equal(circle.jobs[name].docker[0].image, 'node:24.18.0-bookworm');
   }
 
+  const browser = circle.jobs['member-browser-validation'];
+  assert.equal(browser.docker[0].image, 'postgres:17.11-bookworm',
+    'the browser journey reuses the PostgreSQL image that supplies the runner prerequisites');
+
   const db = circle.jobs['database-validation'];
   assert.equal(db.docker[0].image, 'postgres:17.11-bookworm');
   assert.ok(db.steps.some(step => step.run?.command.includes('./scripts/db/test-isolated.sh')));
@@ -299,6 +305,120 @@ test('every build job preserves exact checkout, pins, frozen install and cache s
     db.steps.find(step => step.run?.command.includes('test-isolated.sh')).run.command,
     /set -o pipefail/,
   );
+});
+
+// The CircleCI run step rejects unknown fields, so an unsupported key is a
+// configuration error rather than a working deadline. The permitted fields
+// come from the official schema published by CircleCI
+// (https://github.com/CircleCI-Public/circleci-yaml-language-server/blob/main/schema.json);
+// the run object sets additionalProperties to false.
+const permittedRunFields = new Set([
+  'command',
+  'name',
+  'shell',
+  'environment',
+  'background',
+  'working_directory',
+  'no_output_timeout',
+  'when',
+  'max_auto_reruns',
+  'auto_rerun_delay',
+  'teardown',
+  'pwd',
+  'path',
+]);
+
+test('every CircleCI run step declares only schema-permitted fields', () => {
+  for (const [name, job] of Object.entries(circle.jobs)) {
+    for (const step of job.steps ?? []) {
+      const run = step.run;
+      if (run === undefined || typeof run !== 'object') continue;
+      for (const field of Object.keys(run)) {
+        assert.ok(permittedRunFields.has(field),
+          `${name} declares the unsupported run field "${field}"`);
+      }
+      // A run-level timeout is the specific rejected form: it looks like a
+      // deadline but the schema refuses it, so it must never be required.
+      assert.equal(run.timeout, undefined,
+        `${name} must not declare a run-level timeout`);
+    }
+  }
+});
+
+// Configuration checks for the declared Member browser job. They prove the
+// declaration, its prerequisites and its failure propagation; they do not
+// claim that the browser journey is correct or that it has run in CircleCI.
+test('member-browser-validation reuses the Member runner after the e2e checks', () => {
+  const job = circle.jobs['member-browser-validation'];
+  assert.ok(job, 'the Member browser job exists');
+  const commands = commandsOf(job);
+
+  // Both validation workflows must declare it, and the gate must depend on it;
+  // the exact job-set contract above also fails if either list loses a job.
+  for (const name of ['pilot-validation', 'protected-branch-validation']) {
+    assert.ok(jobNamesOf(circle.workflows[name]).includes('member-browser-validation'),
+      `${name} must declare the Member browser job`);
+    assert.ok(parametersOf(circle.workflows[name], 'validation-gate').requires
+      .includes('member-browser-validation'), `${name} gate must require it`);
+  }
+
+  // Prerequisites are declared and checked, not assumed from the image.
+  assert.match(commands, /\/usr\/lib\/postgresql\/17\/bin\/initdb/);
+  assert.match(commands, /\/usr\/lib\/postgresql\/17\/bin\/pg_ctl/);
+  assert.match(commands, /pnpm exec playwright install --with-deps chromium/,
+    'the browser runtime is installed explicitly');
+
+  const prereqStep = job.steps.find(step => step.run?.command.includes('playwright install --with-deps chromium'));
+  assert.ok(prereqStep, 'the job has a prerequisite step');
+  assert.equal(prereqStep.run.no_output_timeout, '20m');
+  // The run schema has no total-duration field, so the deadline is a
+  // command-level GNU timeout with a bounded termination grace.
+  assert.equal(prereqStep.run.timeout, undefined,
+    'the CircleCI run schema rejects a run-level timeout field');
+  assert.match(prereqStep.run.command, /timeout --signal=TERM --kill-after=30s 25m env/,
+    'the prerequisite command carries a supported 25m deadline');
+
+  // The dedicated e2e checks are declared, and the journey runs after them.
+  const lint = commands.indexOf('pnpm lint:e2e');
+  const typecheck = commands.indexOf('pnpm typecheck:e2e');
+  const runner = commands.indexOf('bash tests/e2e/member-permissions/run.sh');
+  assert.ok(lint >= 0, 'the job declares pnpm lint:e2e');
+  assert.ok(typecheck >= 0, 'the job declares pnpm typecheck:e2e');
+  assert.ok(runner > lint && runner > typecheck,
+    'the browser journey runs after the dedicated e2e lint and typecheck');
+
+  // The runner is the existing one, and its failure cannot become success.
+  const runnerStep = job.steps.find(step => step.run?.command.includes('tests/e2e/member-permissions/run.sh'));
+  assert.ok(runnerStep, 'the job invokes the existing Member browser runner');
+  assert.match(runnerStep.run.command, /set -eu/);
+  assert.doesNotMatch(runnerStep.run.command, /\|\|\s*true/);
+  assert.equal(runnerStep.run.no_output_timeout, '30m', 'the journey has a bounded no-output timeout');
+  assert.equal(runnerStep.run.timeout, undefined,
+    'the CircleCI run schema rejects a run-level timeout field');
+  assert.match(runnerStep.run.command,
+    /timeout --signal=TERM --kill-after=30s 45m \\\n\s+bash tests\/e2e\/member-permissions\/run\.sh/,
+    'the journey command carries a supported 45m deadline in front of the runner');
+  // The runner, its account and its inputs stay the declared ones.
+  assert.match(runnerStep.run.command, /runuser -u postgres -- env/);
+  assert.match(runnerStep.run.command, /HOME=\/tmp\/member-browser-home/);
+  assert.match(runnerStep.run.command, /PLAYWRIGHT_BROWSERS_PATH=\/tmp\/playwright-browsers/);
+  assert.match(runnerStep.run.command, /E2E_ARTIFACT_ROOT=\/tmp\/member-browser-artifacts/);
+  assert.match(runnerStep.run.command, /bash tests\/e2e\/member-permissions\/run\.sh/);
+  assert.equal(runnerStep.run.when, undefined);
+  assert.equal(job.docker[0].user, undefined);
+  assert.doesNotMatch(JSON.stringify(job), /continue[-_]on[-_]error/,
+    'no success conversion for runner or prerequisite failure');
+
+  // Diagnostics are stored even when the journey fails.
+  const artifacts = job.steps.find(step => step.store_artifacts);
+  assert.ok(artifacts, 'the job stores its browser report');
+  assert.equal(artifacts.store_artifacts.when, 'always');
+  assert.equal(artifacts.store_artifacts.path, '/tmp/member-browser-artifacts');
+
+  // The journey runs as the unprivileged account because initdb rejects root.
+  assert.match(commands, /chown -R postgres:postgres \/workspace\/gymtrack/);
+  assert.doesNotMatch(commands, /chmod 777/);
+  assert.match(commands, /runuser -u postgres -- env/);
 });
 
 test('web-validation runs lint, typecheck, test and build for web only', () => {
