@@ -80,7 +80,7 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
   const previous = offset > 0 ? planPageHref(result.organizationId, Math.max(0, offset - LIMIT), q, status) : null;
 
   return (
-    <WorkspaceShell activeKey="plans" organization={result.organization} trail={[{ label: "Plans" }]}>
+    <WorkspaceShell organization={result.organization} trail={[{ label: "Plans" }]}>
       <section aria-labelledby="plans-heading" className="flex flex-col gap-3">
         <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">
           {DASHBOARD_EYEBROW}

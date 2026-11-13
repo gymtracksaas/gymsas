@@ -22,7 +22,6 @@ export async function PrefilledMembership(props: { organizationId: string; membe
   const { member, organization, plans } = result;
   const selectedMember = { id: member.id, name: memberChoiceLabel(member, organization.sites) };
   return <WorkspaceShell
-    activeKey="memberships"
     organization={organization}
     trail={[{ label: "Memberships", href: workspaceHref("/dashboard/memberships", props.organizationId) }, { label: "Create membership" }]}
   >

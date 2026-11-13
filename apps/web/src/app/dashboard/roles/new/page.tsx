@@ -41,7 +41,6 @@ export default async function NewRolePage({
         : "Only the gym Owner can create roles.";
     return (
       <WorkspaceShell
-        activeKey="roles"
         organization={selection.organization}
         trail={trail}
       >
@@ -78,7 +77,6 @@ export default async function NewRolePage({
 
   return (
     <WorkspaceShell
-      activeKey="roles"
       organization={selection.organization}
       trail={trail}
     >

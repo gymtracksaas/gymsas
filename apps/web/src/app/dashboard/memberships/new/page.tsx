@@ -53,7 +53,6 @@ function CreationWorkspace({ organization, organizationId, children }: {
   organization: MeContextOrganization; organizationId: string; children: ReactNode;
 }) {
   return <WorkspaceShell
-    activeKey="memberships"
     organization={organization}
     trail={[{ label: "Memberships", href: workspaceHref("/dashboard/memberships", organizationId) }, { label: "Create membership" }]}
   >

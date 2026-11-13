@@ -42,7 +42,7 @@ export default async function EditPlanPage({ params, searchParams }: {
   const workspace = await planWorkspace(query.organization);
   if ("failure" in workspace) return <PlanFailure failure={workspace.failure} />;
   const organization = workspace.organization;
-  if (organization.role !== "owner") return <WorkspaceShell activeKey="plans" organization={organization} trail={planTrail(organization.id, planId)}>
+  if (organization.role !== "owner") return <WorkspaceShell organization={organization} trail={planTrail(organization.id, planId)}>
     <section aria-labelledby="edit-plan-state-heading" className="flex flex-col gap-3">
       <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">{DASHBOARD_EYEBROW}</p>
       <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="edit-plan-state-heading">Plan editing is unavailable</h1>
@@ -64,7 +64,7 @@ export default async function EditPlanPage({ params, searchParams }: {
     return <PlanFailure failure="contract-error" />;
   }
 
-  return <WorkspaceShell activeKey="plans" organization={result.organization} trail={planTrail(result.organizationId, planId)}>
+  return <WorkspaceShell organization={result.organization} trail={planTrail(result.organizationId, planId)}>
     <section aria-labelledby="edit-plan-heading" className="flex flex-col gap-3">
       <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">{DASHBOARD_EYEBROW}</p>
       <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="edit-plan-heading">Edit membership plan</h1>

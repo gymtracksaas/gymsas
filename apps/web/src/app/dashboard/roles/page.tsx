@@ -82,7 +82,6 @@ export default async function RolesPage({
 
   return (
     <WorkspaceShell
-      activeKey="roles"
       organization={selection.organization}
       trail={[{ label: "Roles" }]}
     >
