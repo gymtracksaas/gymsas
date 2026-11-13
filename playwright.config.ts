@@ -57,12 +57,12 @@ export default defineConfig({
     {
       name: "chromium-member-permissions",
       testMatch:
-        /(?:member-(?:permissions|rollout|lifecycle)|plan-permissions|owner-journey|membership-journey|membership-permissions|session-scope|validation-layers|admin-onboarding|roles-staff)\.spec\.ts/,
+        /(?:member-(?:permissions|rollout|lifecycle)|plan-permissions|owner-journey|membership-journey|membership-permissions|session-scope|validation-layers|admin-onboarding|roles-staff|authenticated-interactions)\.spec\.ts/,
       use: { ...devices["Desktop Chrome"] },
     },
     {
       name: "chromium-journey-mobile",
-      testMatch: /owner-journey\.spec\.ts/,
+      testMatch: /(?:owner-journey|authenticated-interactions)\.spec\.ts/,
       use: { ...devices["Pixel 7"], defaultBrowserType: "chromium" },
     },
   ],
