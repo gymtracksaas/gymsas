@@ -4,6 +4,8 @@ import type { BrowserContext, Page } from "@playwright/test";
 import { expect, test } from "./journey-fixtures.ts";
 import { JOURNEY_FIXTURES, LOCAL_WEB_URL, type MemberAcceptanceHarness } from "./local-harness.ts";
 
+test.setTimeout(180_000);
+
 type Applicant = {
   fullName: string;
   email: string;

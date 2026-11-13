@@ -50,8 +50,9 @@ starting servers; building Nest deletes its output and must not overlap startup.
 
 Copy [the empty example](../../.env.qa.example) to ignored `.env.qa` or supply
 process variables. Existing app env files supply runtime configuration; no QA
-service-role/migration key is needed or accepted. The suite does not create users,
-organizations or sites and does not mutate shared business data.
+service-role/migration key is needed or accepted. The public and dedicated-account
+projects do not create users, organizations or sites or mutate shared business
+data. The disposable authenticated projects below arrange their own local data.
 
 `pnpm build:web` must run with `NEXT_PUBLIC_SUPABASE_URL`,
 `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` and `NEXT_PUBLIC_API_URL` set. Next.js
@@ -157,7 +158,7 @@ Configuration/reporting choices follow the official
 [CI](https://playwright.dev/docs/ci) references. The installed Playwright version,
 not an online example, owns available options.
 
-## Local Member and Plan permission acceptance (GYM-90 / GYM-91)
+## Disposable authenticated browser journeys
 
 Browser tests cover user journeys, rendered controls, session changes, navigation
 and recovery. Keep permission combinations, date boundaries and transport fault
@@ -177,9 +178,11 @@ Use `request.newContext()` for independent token-only API checks, and assert the
 response error code when a status has multiple meanings. Database preservation
 claims need an observed before/after value from the disposable database.
 
-`member-permissions/` is a self-contained browser suite for the custom-role
-Member and Plan permissions. It needs no hosted credential, no shared DEV database and
-no service-role key: it starts its own disposable PostgreSQL cluster, the
+`member-permissions/` is the canonical harness for new authenticated journeys:
+Owner plan/member/membership creation, membership edits, live session and scope
+changes, validation, application approval/onboarding, and role/staff lifecycle.
+It also retains the Member and Plan permission regressions. It needs no hosted
+credential, shared DEV database or service-role key: it starts its own disposable PostgreSQL cluster, the
 built API and the built web application on loopback, and drives the real
 browser against the real sign-in form.
 
@@ -194,15 +197,40 @@ bundle at build time, so the build and the harness must agree), then runs the
 `member-browser-validation`, which is required by `validation-gate` in both
 application-validation workflows. Hosted acceptance is separate.
 
+New specs import `test` and `expect` from `journey-fixtures.ts`. Its automatic
+worker fixture owns startup and teardown, including page-only tests. The
+`activatedActions` worker option selects rollout keys; its default is derived
+from the API's grantable catalog and implemented actions. Use `[]` to exercise
+legacy Owner behavior independently of custom-role rollout. Use
+`acceptance.harness.queryRows()` for database observations and the in-memory
+`acceptance.mail` sink for delivered temporary credentials. Keep credentials out
+of assertion messages and published reports.
+
+After execution is authorized, a focused repeat run uses the same desktop
+project; the optional mobile project runs only the Owner journey:
+
+```sh
+bash tests/e2e/member-permissions/run.sh owner-journey.spec.ts --repeat-each=3
+bash tests/e2e/member-permissions/run.sh --project=chromium-journey-mobile
+```
+
+Workers remain serial because the stack uses fixed loopback ports. Benchmark
+the selected desktop and repeat runs before claiming the expanded suite fits
+the existing CI time budget. The mobile project is opt-in and is not selected
+by the default CI runner.
+
 The same project runs `plan-permissions.spec.ts`: granted/denied reads, an
 inactive `plans.read` grant, zero-site organization-wide reads, Owner-only
 writes, direct navigation and a real API outage. The outage stops only the
 API process owned by that fixture; teardown still releases the whole stack.
 
-The auth server in `local-auth-server.ts` is a fixture, not a credential
-store. It serves the project's JWKS and password grant so the application's own
-verification code runs unchanged, and it signs tokens for the synthetic
-fixture identities only.
+The auth server in `local-auth-server.ts` is a local provider double. It serves
+per-run signing keys, password/refresh grants and the application's AuthAdmin
+operations. Seeded identities use the fixture password; provider-created users
+must use their assigned and then changed password. Provider creation also
+inserts the synthetic user into the disposable `auth.users` table. The mail
+double captures application credential delivery in memory. These doubles do
+not establish hosted provider or inbox behavior.
 
 The existing `scripts/qa/acceptance-stack.mjs` remains the resource owner for
 `qa:admin-journey`: it records children/provider/cluster before subsequent startup,

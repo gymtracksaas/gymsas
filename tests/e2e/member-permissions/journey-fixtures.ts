@@ -12,8 +12,8 @@ export type JourneyWorkerFixtures = {
   activatedActions: readonly string[];
 };
 
-export const test = baseTest.extend<{ baseURL: string }, JourneyWorkerFixtures>({
-  baseURL: [LOCAL_WEB_URL, { option: true }],
+export const test = baseTest.extend<{}, JourneyWorkerFixtures>({
+  baseURL: LOCAL_WEB_URL,
   activatedActions: [DEFAULT_ACTIVATED_ACTIONS, { option: true, scope: "worker" }],
   acceptance: [
     async ({ activatedActions }, use) => {
@@ -24,7 +24,7 @@ export const test = baseTest.extend<{ baseURL: string }, JourneyWorkerFixtures>(
         await acceptance.stop();
       }
     },
-    { scope: "worker" },
+    { scope: "worker", auto: true, timeout: 300_000 },
   ],
 });
 

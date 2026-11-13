@@ -17,7 +17,11 @@ pnpm build:api
 pnpm build:web
 
 printf '%s\n' 'Running the local browser acceptance...'
-if [ "$#" -eq 0 ]; then
-  set -- --project=chromium-member-permissions
-fi
-pnpm exec playwright test --config "$root/playwright.config.ts" "$@"
+project_args=(--project=chromium-member-permissions)
+for argument in "$@"; do
+  if [[ "$argument" == --project || "$argument" == --project=* ]]; then
+    project_args=()
+    break
+  fi
+done
+pnpm exec playwright test --config "$root/playwright.config.ts" "${project_args[@]}" "$@"

@@ -55,8 +55,11 @@ function jsonResponse(response: ServerResponse, status: number, body: unknown): 
 
 async function readJson(request: IncomingMessage): Promise<{ ok: true; body: unknown } | { ok: false }> {
   const chunks: Buffer[] = [];
-  for await (const chunk of request) chunks.push(chunk as Buffer);
   try {
+    for await (const chunk of request) {
+      if (!Buffer.isBuffer(chunk)) return { ok: false };
+      chunks.push(chunk);
+    }
     return { ok: true, body: JSON.parse(Buffer.concat(chunks).toString('utf8')) };
   } catch {
     return { ok: false };
@@ -65,9 +68,10 @@ async function readJson(request: IncomingMessage): Promise<{ ok: true; body: unk
 
 export async function startLocalAuthServer(
   identities: ReadonlyMap<string, string>,
+  onCreateUser?: (identity: FixtureIdentity) => void,
 ): Promise<LocalAuthServer> {
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
-  const jwk = publicKey.export({ format: 'jwk' }) as Record<string, unknown>;
+  const jwk = publicKey.export({ format: 'jwk' });
   const jwks = { keys: [{ ...jwk, kid: KEY_ID, alg: 'RS256', use: 'sig' }] };
 
   const users = new Map<string, StoredUser>();
@@ -147,7 +151,7 @@ export async function startLocalAuthServer(
     if (!isRecord(payload)) return null;
     if (payload['aud'] !== 'authenticated' || payload['role'] !== 'authenticated') return null;
     if (payload['iss'] !== `${LOCAL_AUTH_URL}/auth/v1`) return null;
-    if (typeof payload['exp'] === 'number' && payload['exp'] * 1000 <= Date.now()) return null;
+    if (typeof payload['exp'] !== 'number' || payload['exp'] * 1000 <= Date.now()) return null;
     if (typeof payload['sub'] !== 'string') return null;
     return users.get(payload['sub']) ?? null;
   };
@@ -274,7 +278,8 @@ export async function startLocalAuthServer(
         }
         const id = typeof parsed.body['id'] === 'string' ? parsed.body['id'] : randomUUID();
         const email = parsed.body['email'];
-        if (typeof email !== 'string' || email.length === 0) {
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ||
+          typeof email !== 'string' || email.length === 0) {
           jsonResponse(response, 400, { error: 'invalid_request' });
           return;
         }
@@ -296,6 +301,12 @@ export async function startLocalAuthServer(
           appMetadata: metadata,
           sessionEpoch: 0,
         };
+        try {
+          onCreateUser?.({ userId: id, email });
+        } catch {
+          jsonResponse(response, 500, { error: 'fixture_identity_write_failed' });
+          return;
+        }
         users.set(id, created);
         byEmail.set(email.toLowerCase(), id);
         jsonResponse(response, 200, recordFor(created));

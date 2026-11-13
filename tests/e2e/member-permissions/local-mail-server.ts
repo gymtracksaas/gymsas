@@ -40,9 +40,12 @@ export async function startLocalMailServer(): Promise<LocalMailServer> {
       }
       void (async () => {
         const chunks: Buffer[] = [];
-        for await (const chunk of request) chunks.push(chunk as Buffer);
         let body: unknown;
         try {
+          for await (const chunk of request) {
+            if (!Buffer.isBuffer(chunk)) throw new Error('Invalid mail request body.');
+            chunks.push(chunk);
+          }
           body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
         } catch {
           response.writeHead(400, { 'content-type': 'application/json; charset=utf-8' });
@@ -62,10 +65,10 @@ export async function startLocalMailServer(): Promise<LocalMailServer> {
           return;
         }
         stored.push({
-          to: [...body['to']] as string[],
-          subject: body['subject'] as string,
-          text: body['text'] as string,
-          html: body['html'] as string,
+          to: [...body['to']],
+          subject: body['subject'],
+          text: body['text'],
+          html: body['html'],
         });
         response.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
         response.end(JSON.stringify({ id: `local-mail-${stored.length}` }));
@@ -81,15 +84,14 @@ export async function startLocalMailServer(): Promise<LocalMailServer> {
     server.listen(0, '127.0.0.1', resolve);
   });
   const address = server.address();
-  const port = typeof address === 'object' && address ? address.port : 0;
+  if (!address || typeof address === 'string') throw new Error('The local mail sink has no TCP address.');
 
   let closed = false;
   return {
-    url: `http://127.0.0.1:${port}`,
+    url: `http://127.0.0.1:${address.port}`,
     messages: () => [...stored],
     credentialFor: (email) => {
-      for (let index = stored.length - 1; index >= 0; index -= 1) {
-        const message = stored[index]!;
+      for (const message of [...stored].reverse()) {
         if (!message.to.includes(email)) continue;
         const match = /Temporary password: ([^\s<]+)/.exec(message.text);
         if (match?.[1]) return match[1];

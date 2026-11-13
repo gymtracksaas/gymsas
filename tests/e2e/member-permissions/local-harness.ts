@@ -323,7 +323,6 @@ export const JOURNEY_FIXTURES = {
 
 export type JourneyFixtureName = keyof typeof JOURNEY_FIXTURES;
 
-/** The email -> synthetic user id directory the local auth server resolves. */
 export const FIXTURE_IDENTITIES: ReadonlyMap<string, string> = new Map([
   ...Object.values(MEMBER_FIXTURES).map(
     (fixture): [string, string] => [fixture.email, fixture.userId],
@@ -338,9 +337,7 @@ export type LocalHarness = {
   adminDatabaseUrl: string;
   /** Run a statement as the database superuser (fixture administration only). */
   adminSql: (statement: string) => void;
-  /** Read SELECT output from the disposable database as validated row objects. */
   queryRows: (statement: string) => Array<Record<string, unknown>>;
-  /** The local Resend-compatible mail sink the API delivers credentials to. */
   mail: LocalMailServer;
   stopApi: () => Promise<void>;
   stop: () => Promise<void>;
@@ -351,7 +348,6 @@ export type MemberAcceptanceHarness = {
   auth: LocalAuthServer;
   /** The disposable database, API and web server. */
   harness: LocalHarness;
-  /** The local mail sink the API delivers credentials to. */
   mail: LocalMailServer;
   stop: () => Promise<void>;
 };
@@ -387,21 +383,17 @@ export type HarnessOptions = {
   stopCluster?: (directory: string) => void;
 };
 
-/**
- * Start everything a Member acceptance spec needs: the local auth server, the
- * disposable database with its fixtures, the API and the web application.
- *
- * The specs share this so the lifecycle is described once. If any step fails,
- * everything already acquired is released before the original error is
- * reported.
- */
 export async function startMemberAcceptanceHarness(
   activatedActions: readonly string[],
   options: HarnessOptions = {},
 ): Promise<MemberAcceptanceHarness> {
   let acquired: LocalAuthServer | undefined;
+  let identityDatabase: LocalHarness | undefined;
   try {
-    acquired = await startLocalAuthServer(FIXTURE_IDENTITIES);
+    acquired = await startLocalAuthServer(FIXTURE_IDENTITIES, ({ userId }) => {
+      if (!identityDatabase) throw new Error('The disposable identity database is not ready.');
+      identityDatabase.adminSql(`INSERT INTO auth.users(id) VALUES ('${userId}') ON CONFLICT (id) DO NOTHING`);
+    });
     const auth = acquired;
     options.onStage?.('auth-started', {});
     const harness = await startLocalMemberHarness(activatedActions, {
@@ -409,6 +401,7 @@ export async function startMemberAcceptanceHarness(
       ...(options.onStage ? { onStage: options.onStage } : {}),
       ...(options.stopCluster ? { stopCluster: options.stopCluster } : {}),
     });
+    identityDatabase = harness;
     let stopped = false;
     return {
       auth,
@@ -434,7 +427,6 @@ export async function startMemberAcceptanceHarness(
       },
     };
   } catch (error) {
-    // The auth server is the first resource taken, so it is released last.
     const failures: CleanupFailure[] = [];
     if (acquired) {
       try {
@@ -815,6 +807,13 @@ function seedFixtures(adminDatabaseUrl: string): void {
   }
 
   statements.push(`
+    INSERT INTO app.staff_roles(id, organization_id, name, catalog_version) VALUES
+      ('${JOURNEY_FIXTURES.scopedStaff.customRoleId}', '${JOURNEY_ORGANIZATIONS.primary.id}',
+       'Journey Front Desk', 1);
+    INSERT INTO app.staff_role_permissions(staff_role_id, permission_key) VALUES
+      ('${JOURNEY_FIXTURES.scopedStaff.customRoleId}', 'members.read'),
+      ('${JOURNEY_FIXTURES.scopedStaff.customRoleId}', 'memberships.read'),
+      ('${JOURNEY_FIXTURES.scopedStaff.customRoleId}', 'plans.read');
     INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role, custom_role_id) VALUES
       ('${JOURNEY_FIXTURES.owner.staffMembershipId}', '${JOURNEY_ORGANIZATIONS.primary.id}',
        '${JOURNEY_FIXTURES.owner.userId}', 'owner', NULL),
@@ -830,13 +829,6 @@ function seedFixtures(adminDatabaseUrl: string): void {
        '${JOURNEY_FIXTURES.zeroSiteManager.userId}', 'manager', NULL),
       ('${JOURNEY_FIXTURES.suspendedOwner.staffMembershipId}', '${JOURNEY_ORGANIZATIONS.suspended.id}',
        '${JOURNEY_FIXTURES.suspendedOwner.userId}', 'owner', NULL);
-    INSERT INTO app.staff_roles(id, organization_id, name, catalog_version) VALUES
-      ('${JOURNEY_FIXTURES.scopedStaff.customRoleId}', '${JOURNEY_ORGANIZATIONS.primary.id}',
-       'Journey Front Desk', 1);
-    INSERT INTO app.staff_role_permissions(staff_role_id, permission_key) VALUES
-      ('${JOURNEY_FIXTURES.scopedStaff.customRoleId}', 'members.read'),
-      ('${JOURNEY_FIXTURES.scopedStaff.customRoleId}', 'memberships.read'),
-      ('${JOURNEY_FIXTURES.scopedStaff.customRoleId}', 'plans.read');
     INSERT INTO app.site_assignments(id, organization_id, staff_membership_id, site_id) VALUES
       ('00000000-0000-4000-8000-000000000520', '${JOURNEY_ORGANIZATIONS.primary.id}',
        '${JOURNEY_FIXTURES.owner.staffMembershipId}', '${JOURNEY_SITES.primary.id}'),
@@ -876,13 +868,13 @@ function runSql(adminDatabaseUrl: string, statement: string): void {
   ], { stdio: 'pipe' });
 }
 
-/** Read SELECT output from the disposable database as validated row objects. */
 function selectRows(adminDatabaseUrl: string, statement: string): Array<Record<string, unknown>> {
   const trimmed = statement.replace(/;\s*$/, '');
   let stdout: string;
   try {
     stdout = execFileSync(join(PG_BIN, 'psql'), [
       adminDatabaseUrl,
+      '-X',
       '-v',
       'ON_ERROR_STOP=1',
       '-t',
@@ -899,22 +891,16 @@ function selectRows(adminDatabaseUrl: string, statement: string): Array<Record<s
   } catch {
     throw new Error('The journey SELECT helper received an unreadable database response.');
   }
-  if (typeof parsed === 'string') {
-    try {
-      parsed = JSON.parse(parsed);
-    } catch {
-      throw new Error('The journey SELECT helper received an unreadable database response.');
-    }
-  }
-  if (!Array.isArray(parsed)) {
+  if (!isQueryRows(parsed)) {
     throw new Error('The journey SELECT helper received an unreadable database response.');
   }
-  for (const row of parsed) {
-    if (!row || typeof row !== 'object' || Array.isArray(row)) {
-      throw new Error('The journey SELECT helper received an unreadable database response.');
-    }
-  }
-  return parsed as Array<Record<string, unknown>>;
+  return parsed;
+}
+
+function isQueryRows(value: unknown): value is Array<Record<string, unknown>> {
+  return Array.isArray(value) && value.every(
+    (row: unknown) => typeof row === 'object' && row !== null && !Array.isArray(row),
+  );
 }
 
 /**

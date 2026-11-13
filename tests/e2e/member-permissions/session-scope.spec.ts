@@ -16,6 +16,8 @@ import {
   signIn,
 } from "./browser-steps.ts";
 
+test.setTimeout(120_000);
+
 function requiredText(row: Record<string, unknown>, key: string): string {
   const value = row[key];
   if (typeof value !== "string" || value.length === 0) {

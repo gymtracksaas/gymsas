@@ -3,6 +3,8 @@ import { test, expect } from './journey-fixtures.ts';
 import { signIn } from './browser-steps.ts';
 import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_WEB_URL } from './local-harness.ts';
 
+test.setTimeout(120_000);
+
 function dayOffset(days: number): string {
   const base = new Date();
   const day = new Date(base.getFullYear(), base.getMonth(), base.getDate() + days);
