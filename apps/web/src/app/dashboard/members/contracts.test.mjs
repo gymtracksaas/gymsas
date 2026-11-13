@@ -8,6 +8,7 @@ import {
   canEditMemberSite,
   customGrantedPermissions,
   memberDetailHref,
+  memberFailureMessage,
   memberPageResponseValidator,
   memberResponseValidator,
   validateMember,
@@ -152,4 +153,12 @@ test("write-only roles receive no edit surface", () => {
   assert.match(detail, /canEditMemberSite/);
   const edit = readFileSync(new URL("./[memberId]/edit/page.tsx", import.meta.url), "utf8");
   assert.match(edit, /canEditMemberSite/);
+});
+
+test("member failure messages include a safe fallback", () => {
+  assert.match(memberFailureMessage("unauthenticated"), /Sign in/);
+  assert.match(memberFailureMessage("forbidden"), /access/);
+  assert.match(memberFailureMessage("validation"), /details/);
+  assert.equal(memberFailureMessage("unavailable"), "Members are temporarily unavailable. Try again shortly.");
+  assert.equal(memberFailureMessage("private unexpected detail"), memberFailureMessage("unavailable"));
 });
