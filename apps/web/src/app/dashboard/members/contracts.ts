@@ -107,7 +107,7 @@ export function memberFailureMessage(failure: CustomerFailure): string {
     case "conflict": return "This change conflicts with the current member record.";
     case "uncertain-mutation": return "We could not confirm whether the change was saved. Reload the member before trying again.";
     case "contract-error": return "The service returned an unexpected member response.";
-    case "unavailable": return "Members are temporarily unavailable. Try again shortly.";
+    default: return "Members are temporarily unavailable. Try again shortly.";
   }
 }
 

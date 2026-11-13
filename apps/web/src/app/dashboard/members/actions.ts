@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { requestCustomerApi } from "@/lib/api/customer-api";
-import { canCreateMemberAtSite, canEditMemberSite, memberDetailHref, memberResponseValidator, type Member } from "./contracts";
+import { canCreateMemberAtSite, canEditMemberSite, memberDetailHref, memberFailureMessage, memberResponseValidator, type Member } from "./contracts";
 
 export interface MemberFormState {
   message: string | null;
@@ -39,27 +39,6 @@ const value = (data: FormData, key: string): string => {
   return typeof entry === "string" ? entry.trim() : "";
 };
 
-/**
- * Wording for a definite refusal.
- *
- * An uncertain write never reaches this mapping: it carries its own guidance
- * and is reported as unresolved. The case stays so a failure that arrives
- * here another way still gets truthful wording instead of a default.
- */
-function failureMessage(failure: string): string {
-  switch (failure) {
-    case "unauthenticated": return "Your session has ended. Sign in again.";
-    case "forbidden": return "You do not have access to this organization or site.";
-    case "validation": return "Check the member details and try again.";
-    case "not-found": return "This member is unavailable in the selected organization.";
-    case "organization-inactive": return "This organization is read-only while it is inactive.";
-    case "conflict": return "This change conflicts with the current member record.";
-    case "uncertain-mutation": return "We could not confirm whether the change was saved. Reload the member before trying again.";
-    case "contract-error": return "The service returned an unexpected member response.";
-    default: return "Members are temporarily unavailable. Try again shortly.";
-  }
-}
-
 function fields(data: FormData): { firstName: string; lastName: string; phone: string | null; email: string | null; status: "active" | "inactive" } | null {
   const firstName = value(data, "firstName");
   const lastName = value(data, "lastName");
@@ -90,7 +69,7 @@ export async function createMemberAction(state: MemberFormState, data: FormData)
     // Fresh-context pre-check only: the API enforces the live members.create
     // grant, site assignment and lifecycle on dispatch. A 403 after this check
     // (e.g. a permission revoked after the context snapshot) surfaces through
-    // failureMessage below and recovers on reload, never as a silent success.
+    // memberFailureMessage below and recovers on reload, never as a silent success.
     authorizeOrganization: (organization) => canCreateMemberAtSite(organization, siteId),
   });
   if (!result.ok) {
@@ -100,7 +79,7 @@ export async function createMemberAction(state: MemberFormState, data: FormData)
     if (result.failure === "uncertain-mutation") {
       return { message: CREATE_UNCERTAIN_MESSAGE, outcomeUnknown: true };
     }
-    return { ...EMPTY_STATE, message: failureMessage(result.failure) };
+    return { ...EMPTY_STATE, message: memberFailureMessage(result.failure) };
   }
 
   revalidatePath("/dashboard");
@@ -124,7 +103,7 @@ export async function updateMemberAction(state: MemberFormState, data: FormData)
   });
   // The read-back is not a write: its failure is a definite refusal, never an
   // unresolved mutation, and no PATCH has been dispatched at this point.
-  if (!current.ok) return { ...EMPTY_STATE, message: failureMessage(current.failure) };
+  if (!current.ok) return { ...EMPTY_STATE, message: memberFailureMessage(current.failure) };
   // Re-read before writing so a permission revoked after the form loaded is
   // caught here with a truthful message instead of a stale optimistic update.
   if (!canEditMemberSite(current.organization, current.data.siteId)) {
@@ -146,7 +125,7 @@ export async function updateMemberAction(state: MemberFormState, data: FormData)
     if (updated.failure === "uncertain-mutation") {
       return { message: UPDATE_UNCERTAIN_MESSAGE, outcomeUnknown: true };
     }
-    return { ...EMPTY_STATE, message: failureMessage(updated.failure) };
+    return { ...EMPTY_STATE, message: memberFailureMessage(updated.failure) };
   }
 
   revalidatePath("/dashboard");
