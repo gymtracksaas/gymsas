@@ -1,5 +1,7 @@
 # Existing-behavior browser regression
 
+The [November 13 full-surface audit](../../docs/qa/PLAYWRIGHT_E2E_AUDIT_2026-11-13.md) records implemented browser coverage, CI limits and prioritized missing journeys. Passing these suites does not establish full product E2E certification.
+
 This suite exercises existing application behavior. Preparation for
 [GYM-95](https://linear.app/egawilldoit/issue/GYM-95) does not run browser or
 provider acceptance; future acceptance remains GYM-88 / its operational issues.

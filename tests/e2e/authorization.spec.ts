@@ -15,6 +15,23 @@ const endpoints = [
   ["POST", `/v1/admin/organizations/${syntheticOrganization}/suspend`],
   ["POST", `/v1/admin/organizations/${syntheticOrganization}/sites`],
   ["POST", "/v1/staff-invitations/accept"],
+  ["GET", "/staff"],
+  ["GET", `/staff/${syntheticOrganization}`],
+  ["GET", "/staff-roles"],
+  ["GET", "/staff-roles/permissions"],
+  ["GET", `/staff-roles/${syntheticOrganization}`],
+  ["GET", `/members/${syntheticOrganization}`],
+  ["GET", `/membership-plans/${syntheticOrganization}`],
+  ["GET", `/memberships/${syntheticOrganization}`],
+  ["GET", `/membership-periods/${syntheticOrganization}`],
+  ["GET", `/payments/${syntheticOrganization}`],
+  ["GET", `/v1/admin/organizations/${syntheticOrganization}/owner-invitations`],
+  ["POST", "/staff"],
+  ["POST", "/staff-roles"],
+  ["POST", "/members"],
+  ["POST", "/membership-plans"],
+  ["POST", "/memberships"],
+  ["POST", "/membership-periods"],
 ] as const;
 
 for (const [method, path] of endpoints) {
