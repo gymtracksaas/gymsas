@@ -1,7 +1,8 @@
+import { randomUUID } from "node:crypto";
 import type { BrowserContext, Page } from "@playwright/test";
 
 import { expect, test } from "./journey-fixtures.ts";
-import { JOURNEY_FIXTURES, type MemberAcceptanceHarness } from "./local-harness.ts";
+import { JOURNEY_FIXTURES, LOCAL_WEB_URL, type MemberAcceptanceHarness } from "./local-harness.ts";
 
 type Applicant = {
   fullName: string;
@@ -10,11 +11,8 @@ type Applicant = {
   gymName: string;
 };
 
-let applicantSequence = 0;
-
 function uniqueApplicant(stem: string): Applicant {
-  applicantSequence += 1;
-  const tag = `${Date.now()}-${applicantSequence}`;
+  const tag = randomUUID();
   return {
     fullName: `Salma ${stem} ${tag}`,
     email: `onboarding.${stem}.${tag}@example.invalid`,
@@ -49,12 +47,15 @@ async function signIn(page: Page, email: string, password: string): Promise<void
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page, "sign-in reaches a post-authentication route").toHaveURL(
-    /\/(start|dashboard|admin|select-organization)(?:\?|$)/,
+    /\/(start|dashboard|admin|select-organization|onboarding\/first-site)(?:\?|$)/,
     { timeout: 30_000 },
   );
 }
 
-async function submitDemoRequest(page: Page, applicant: Applicant): Promise<void> {
+async function submitDemoRequest(page: Page, applicant: Applicant, acceptance: MemberAcceptanceHarness): Promise<void> {
+  await test.step("reset the disposable relay quota for this independent submission", async () => {
+    acceptance.harness.adminSql("DELETE FROM private.demo_request_rate_limits");
+  });
   await page.goto("/book-demo");
   await page.getByLabel("Nom complet").fill(applicant.fullName);
   await page.getByLabel("Adresse e-mail").fill(applicant.email);
@@ -78,7 +79,7 @@ async function openApplication(page: Page, email: string): Promise<void> {
 }
 
 function detailsSection(page: Page) {
-  return page.locator("section", { has: page.getByRole("heading", { name: "Application details" }) });
+  return page.getByRole("region", { name: "Application details", exact: true });
 }
 
 async function deliveredCount(
@@ -129,13 +130,6 @@ async function siteCountFor(
   return asInt(rowField(rows[0], "count"), "count");
 }
 
-let approvedOwner: { applicant: Applicant; organizationId: string } | undefined;
-
-function requireApprovedOwner(): { applicant: Applicant; organizationId: string } {
-  if (!approvedOwner) throw new Error("the approval scenario must run before the owner scenario");
-  return approvedOwner;
-}
-
 test.describe("admin onboarding from public demo request to owner workspace", () => {
   test("a public demo submission reaches the admin queue as pending", async ({
     acceptance,
@@ -144,14 +138,14 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
     const applicant = uniqueApplicant("queue");
 
     await test.step("submit the public form without interception", async () => {
-      await submitDemoRequest(page, applicant);
+      await submitDemoRequest(page, applicant, acceptance);
     });
 
     await test.step("review the pending request as platform admin", async () => {
       await signIn(page, JOURNEY_FIXTURES.platformAdmin.email, FIXTURE_PASSWORD);
       await openApplication(page, applicant.email);
-      await expect(page.getByText(applicant.fullName)).toBeVisible();
-      await expect(page.getByText(applicant.gymName)).toBeVisible();
+      await expect(detailsSection(page).getByText(applicant.fullName, { exact: true }), "the detail identifies the applicant").toBeVisible();
+      await expect(detailsSection(page).getByText(applicant.gymName, { exact: true }), "the detail identifies the gym").toBeVisible();
       await expect(detailsSection(page).getByText("Pending review", { exact: true })).toBeVisible();
     });
 
@@ -159,28 +153,28 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
       const rows = acceptance.harness.queryRows(
         `SELECT status, decision_version AS "decisionVersion" FROM private.demo_requests WHERE email = '${applicant.email}'`,
       );
-      if (asString(rowField(rows[0], "status"), "status") !== "pending") {
-        throw new Error("expected the demo request to stay pending");
-      }
-      if (asInt(rowField(rows[0], "decisionVersion"), "decisionVersion") !== 0) {
-        throw new Error("expected the undecided request to keep version 0");
-      }
+      expect(asString(rowField(rows[0], "status"), "status"), "expected the demo request to stay pending").toBe("pending");
+      expect(asInt(rowField(rows[0], "decisionVersion"), "decisionVersion"), "expected the undecided request to keep version 0").toBe(0);
     });
   });
 
-  test("pending approval previews without deciding, then confirm provisions one organization and owner", async ({
+  test("approval previews then provisions an Owner who changes password and opens the first site", async ({
     acceptance,
     page,
+    browser,
   }) => {
     const applicant = uniqueApplicant("approve");
 
     await test.step("submit and open the pending application", async () => {
-      await submitDemoRequest(page, applicant);
+      await submitDemoRequest(page, applicant, acceptance);
       await signIn(page, JOURNEY_FIXTURES.platformAdmin.email, FIXTURE_PASSWORD);
       await openApplication(page, applicant.email);
     });
 
     await test.step("preview the approval without deciding", async () => {
+      const decisionQuery = `SELECT status, decision_version FROM private.demo_requests WHERE email = '${applicant.email}'`;
+      const before = acceptance.harness.queryRows(decisionQuery);
+      expect(before, "the pending application exists before preview").toHaveLength(1);
       await page.getByRole("button", { name: "Approve application" }).click();
       const confirmation = page.getByRole("group", { name: "Confirm approval" });
       await expect(confirmation, "approval needs a deliberate confirmation").toBeVisible();
@@ -202,22 +196,18 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
         page.getByRole("button", { name: "Approve application" }),
         "cancel restores focus to the approval trigger",
       ).toBeFocused();
-      const rows = acceptance.harness.queryRows(
-        `SELECT status FROM private.demo_requests WHERE email = '${applicant.email}'`,
-      );
-      if (asString(rowField(rows[0], "status"), "status") !== "pending") {
-        throw new Error("cancel must not decide the application");
-      }
+      const rows = acceptance.harness.queryRows(decisionQuery);
+      expect(rows, "cancel preserves the observed decision state").toEqual(before);
+      expect(asString(rowField(rows[0], "status"), "status"), "cancel must not decide the application").toBe("pending");
     });
 
-    await test.step("confirm the approval and verify the provisioned records", async () => {
+    const organizationId = await test.step("confirm the approval and verify the provisioned records", async () => {
       await page.getByRole("button", { name: "Approve application" }).click();
       await page.getByRole("button", { name: "Confirm approval" }).click();
       await expect(
         detailsSection(page).getByText("Approved", { exact: true }),
         "the stored decision is approved",
-        { timeout: 30_000 },
-      ).toBeVisible();
+      ).toBeVisible({ timeout: 30_000 });
       await expect(
         page.getByText(
           "Provisioning complete. The gym and its protected Owner exist, and the gym has no site yet.",
@@ -237,196 +227,28 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
       const organizations = acceptance.harness.queryRows(
         `SELECT name, status FROM app.organizations WHERE id = '${organizationId}'`,
       );
-      if (asString(rowField(organizations[0], "name"), "name") !== applicant.gymName) {
-        throw new Error("expected the organization to carry the requested gym name");
-      }
-      if (asString(rowField(organizations[0], "status"), "status") !== "provisioning") {
-        throw new Error("expected the new organization to stay in provisioning");
-      }
+      expect(organizations, "approval provisions one organization").toHaveLength(1);
+      expect(rowField(organizations[0], "name"), "the organization carries the requested gym name").toBe(applicant.gymName);
+      expect(asString(rowField(organizations[0], "status"), "status"), "expected the new organization to stay in provisioning").toBe("provisioning");
       const memberships = acceptance.harness.queryRows(
         `SELECT auth_user_id AS "authUserId", role, revoked_at AS "revokedAt" FROM app.staff_memberships WHERE organization_id = '${organizationId}'`,
       );
-      if (memberships.length !== 1) throw new Error("expected exactly one protected owner");
-      if (asString(rowField(memberships[0], "role"), "role") !== "owner") {
-        throw new Error("expected the provisioned membership to be the owner");
-      }
-      if (rowField(memberships[0], "revokedAt") !== null) {
-        throw new Error("expected the provisioned owner to stay active");
-      }
-      if ((await siteCountFor(acceptance, organizationId)) !== 0) {
-        throw new Error("expected approval to provision zero sites");
-      }
+      expect(memberships, "approval provisions exactly one protected Owner").toHaveLength(1);
+      expect(asString(rowField(memberships[0], "role"), "role"), "expected the provisioned membership to be the owner").toBe("owner");
+      expect(rowField(memberships[0], "revokedAt"), "the provisioned Owner is active").toBeNull();
+      expect(await siteCountFor(acceptance, organizationId), "approval provisions zero sites").toBe(0);
       const decisions = acceptance.harness.queryRows(
         `SELECT decided_by_auth_user_id AS "decidedBy" FROM private.demo_requests WHERE id = '${applicationId}'`,
       );
-      if (
-        asString(rowField(decisions[0], "decidedBy"), "decidedBy") !==
-        JOURNEY_FIXTURES.platformAdmin.userId
-      ) {
-        throw new Error("expected the deciding admin to be recorded");
-      }
-      approvedOwner = { applicant, organizationId };
+      expect(asString(rowField(decisions[0], "decidedBy"), "decidedBy"), "the decision records its Admin").toBe(JOURNEY_FIXTURES.platformAdmin.userId);
+      return organizationId;
     });
-  });
-
-  test("a confirmed rejection persists and removes both decision controls", async ({
-    acceptance,
-    page,
-  }) => {
-    const applicant = uniqueApplicant("reject");
-
-    await test.step("submit and open the pending application", async () => {
-      await submitDemoRequest(page, applicant);
-      await signIn(page, JOURNEY_FIXTURES.platformAdmin.email, FIXTURE_PASSWORD);
-      await openApplication(page, applicant.email);
-    });
-
-    await test.step("confirm the rejection", async () => {
-      await page.getByRole("button", { name: "Reject application" }).click();
-      await expect(page.getByRole("group", { name: "Confirm rejection" })).toBeVisible();
-      await page.getByRole("button", { name: "Confirm rejection" }).click();
-      await expect(
-        detailsSection(page).getByText("Rejected", { exact: true }),
-        "the stored decision is rejected",
-        { timeout: 30_000 },
-      ).toBeVisible();
-      await expect(page.getByRole("button", { name: "Reject application" })).toHaveCount(0);
-      await expect(page.getByRole("button", { name: "Approve application" })).toHaveCount(0);
-      await expect(
-        page.getByText(
-          "This application is already decided. Its decision state and audit trail are final.",
-        ),
-      ).toBeVisible();
-    });
-
-    await test.step("confirm the stored rejected state", async () => {
-      const rows = acceptance.harness.queryRows(
-        `SELECT status FROM private.demo_requests WHERE email = '${applicant.email}'`,
-      );
-      if (asString(rowField(rows[0], "status"), "status") !== "rejected") {
-        throw new Error("expected the demo request to stay rejected");
-      }
-    });
-  });
-
-  test("a stale rejection decision conflicts and recovers to the stored rejection", async ({
-    browser,
-  }) => {
-    const applicant = uniqueApplicant("stale");
-    const first: BrowserContext = await browser.newContext();
-    const second: BrowserContext = await browser.newContext();
-    const firstPage = await first.newPage();
-    const secondPage = await second.newPage();
-    try {
-      await test.step("hold the pending decision open in the first session", async () => {
-        await submitDemoRequest(firstPage, applicant);
-        await signIn(firstPage, JOURNEY_FIXTURES.platformAdmin.email, FIXTURE_PASSWORD);
-        await openApplication(firstPage, applicant.email);
-      });
-
-      await test.step("decide the same application in the second session", async () => {
-        await signIn(secondPage, JOURNEY_FIXTURES.platformAdmin.email, FIXTURE_PASSWORD);
-        await openApplication(secondPage, applicant.email);
-        await secondPage.getByRole("button", { name: "Reject application" }).click();
-        await secondPage.getByRole("button", { name: "Confirm rejection" }).click();
-        await expect(
-          secondPage.getByRole("group", { name: "Confirm rejection" }),
-          "the decided application closes its confirmation",
-          { timeout: 30_000 },
-        ).toHaveCount(0);
-      });
-
-      await test.step("confirm the stale decision and read the stored state", async () => {
-        await firstPage.getByRole("button", { name: "Reject application" }).click();
-        await firstPage.getByRole("button", { name: "Confirm rejection" }).click();
-        await expect(
-          firstPage.getByText(/already decided/),
-          "a stale decision reports the stored decision",
-          { timeout: 30_000 },
-        ).toBeVisible();
-        await expect(
-          detailsSection(firstPage).getByText("Rejected", { exact: true }),
-          "the stored rejection is re-read",
-        ).toBeVisible();
-        await expect(firstPage.getByRole("button", { name: "Reject application" })).toHaveCount(0);
-        await expect(firstPage.getByRole("button", { name: "Approve application" })).toHaveCount(0);
-      });
-    } finally {
-      await first.close();
-      await second.close();
-    }
-  });
-
-  test("an explicit credential reissue supersedes the first temporary credential", async ({
-    acceptance,
-    browser,
-  }) => {
-    const applicant = uniqueApplicant("reissue");
-    const adminContext: BrowserContext = await browser.newContext();
-    const adminPage = await adminContext.newPage();
-    try {
-      await test.step("approve the application", async () => {
-        await submitDemoRequest(adminPage, applicant);
-        await signIn(adminPage, JOURNEY_FIXTURES.platformAdmin.email, FIXTURE_PASSWORD);
-        await openApplication(adminPage, applicant.email);
-        await adminPage.getByRole("button", { name: "Approve application" }).click();
-        await adminPage.getByRole("button", { name: "Confirm approval" }).click();
-        await expect(
-          detailsSection(adminPage).getByText("Approved", { exact: true }),
-          { timeout: 30_000 },
-        ).toBeVisible();
-      });
-
-      await test.step("reissue the owner credential", async () => {
-        await waitForCredentialMail(acceptance, applicant.email, 1);
-        const delivery = adminPage.locator("section", {
-          has: adminPage.getByRole("heading", { name: "Owner credential onboarding" }),
-        });
-        await adminPage.getByRole("button", { name: "Issue a new temporary credential" }).click();
-        await expect(
-          adminPage.getByText("A new credential attempt was recorded."),
-          { timeout: 30_000 },
-        ).toBeVisible();
-        await expect(delivery.getByText("2", { exact: true })).toBeVisible();
-        await waitForCredentialMail(acceptance, applicant.email, 2);
-        const gates = acceptance.harness.queryRows(
-          `SELECT generation, state FROM private.credential_gates WHERE auth_user_id = (SELECT auth_user_id FROM app.staff_memberships WHERE organization_id = (SELECT organization_id FROM private.provisioning_operations WHERE application_id = (SELECT id FROM private.demo_requests WHERE email = '${applicant.email}')))`,
-        );
-        if (asInt(rowField(gates[0], "generation"), "generation") !== 2) {
-          throw new Error("expected the reissue to advance the credential generation");
-        }
-      });
-
-      await test.step("sign in with the current credential only", async () => {
-        const currentPassword = acceptance.mail.credentialFor(applicant.email);
-        const ownerContext: BrowserContext = await browser.newContext();
-        const ownerPage = await ownerContext.newPage();
-        try {
-          await signIn(ownerPage, applicant.email, currentPassword);
-          await expect(
-            ownerPage.getByRole("heading", { name: "Credential onboarding" }),
-            { timeout: 30_000 },
-          ).toBeVisible();
-        } finally {
-          await ownerContext.close();
-        }
-      });
-    } finally {
-      await adminContext.close();
-    }
-  });
-
-  test("the approved owner completes the password change, first site and dashboard unlock", async ({
-    acceptance,
-    browser,
-  }) => {
-    const { applicant, organizationId } = requireApprovedOwner();
 
     await test.step("receive the provisioned temporary credential", async () => {
       await waitForCredentialMail(acceptance, applicant.email, 1);
     });
 
-    const ownerContext: BrowserContext = await browser.newContext();
+    const ownerContext: BrowserContext = await browser.newContext({ baseURL: LOCAL_WEB_URL });
     const ownerPage = await ownerContext.newPage();
     try {
       const temporaryPassword = acceptance.mail.credentialFor(applicant.email);
@@ -436,8 +258,7 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
         await signIn(ownerPage, applicant.email, temporaryPassword);
         await expect(
           ownerPage.getByRole("heading", { name: "Credential onboarding" }),
-          { timeout: 30_000 },
-        ).toBeVisible();
+        ).toBeVisible({ timeout: 30_000 });
       });
 
       await test.step("change the temporary password", async () => {
@@ -447,8 +268,10 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
         await ownerPage.getByRole("button", { name: "Change password" }).click();
         await expect(
           ownerPage.getByText("Password changed. Sign in again with your new password."),
-          { timeout: 30_000 },
-        ).toBeVisible();
+        ).toBeVisible({ timeout: 30_000 });
+        const gates = acceptance.harness.queryRows(`SELECT state FROM private.credential_gates WHERE organization_id = '${organizationId}'`);
+        expect(gates, "the Owner has one credential gate").toHaveLength(1);
+        expect(rowField(gates[0], "state"), "password change completes the credential gate").toBe("completed");
       });
 
       await test.step("re-sign in with the replacement password", async () => {
@@ -466,46 +289,182 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
         ).toBeVisible();
         await ownerPage.getByLabel("Site name").fill(`Atlas Casa ${Date.now()}`);
         await ownerPage.getByRole("button", { name: "Create first site" }).click();
-        await expect(ownerPage, "first site unlocks the dashboard", {
-          timeout: 30_000,
-        }).toHaveURL(/\/dashboard/);
+        await expect(ownerPage, "first site unlocks the dashboard").toHaveURL(/\/dashboard/, { timeout: 30_000 });
         const organizations = acceptance.harness.queryRows(
           `SELECT status FROM app.organizations WHERE id = '${organizationId}'`,
         );
-        if (asString(rowField(organizations[0], "status"), "status") !== "active") {
-          throw new Error("expected first-site setup to activate the organization");
-        }
-        if ((await siteCountFor(acceptance, organizationId)) !== 1) {
-          throw new Error("expected exactly one first site");
-        }
+        expect(asString(rowField(organizations[0], "status"), "status"), "expected first-site setup to activate the organization").toBe("active");
+        expect(await siteCountFor(acceptance, organizationId), "first-site setup creates exactly one site").toBe(1);
       });
 
       await test.step("reload without recreating the organization or site", async () => {
         const receipts = acceptance.harness.queryRows(
           `SELECT count(*) AS "count" FROM private.owner_first_sites WHERE organization_id = '${organizationId}'`,
         );
-        if (asInt(rowField(receipts[0], "count"), "count") !== 1) {
-          throw new Error("expected exactly one first-site receipt");
-        }
+        expect(asInt(rowField(receipts[0], "count"), "count"), "expected exactly one first-site receipt").toBe(1);
         await ownerPage.reload();
-        await expect(ownerPage, "the workspace survives a reload", {
-          timeout: 30_000,
-        }).toHaveURL(/\/dashboard/);
+        await expect(ownerPage, "the workspace survives a reload").toHaveURL(/\/dashboard/, { timeout: 30_000 });
         await ownerPage.goto("/onboarding/first-site");
-        await expect(ownerPage, "completed setup leaves first-site", {
-          timeout: 30_000,
-        }).toHaveURL(/\/dashboard/);
-        if ((await siteCountFor(acceptance, organizationId)) !== 1) {
-          throw new Error("expected the reload to create no additional site");
-        }
+        await expect(ownerPage, "completed setup leaves first-site").toHaveURL(/\/dashboard/, { timeout: 30_000 });
+        expect(await siteCountFor(acceptance, organizationId), "reload creates no additional site").toBe(1);
       });
     } finally {
       await ownerContext.close();
     }
   });
 
+  test("a confirmed rejection persists and removes both decision controls", async ({
+    acceptance,
+    page,
+  }) => {
+    const applicant = uniqueApplicant("reject");
+
+    await test.step("submit and open the pending application", async () => {
+      await submitDemoRequest(page, applicant, acceptance);
+      await signIn(page, JOURNEY_FIXTURES.platformAdmin.email, FIXTURE_PASSWORD);
+      await openApplication(page, applicant.email);
+    });
+
+    await test.step("confirm the rejection", async () => {
+      await page.getByRole("button", { name: "Reject application" }).click();
+      await expect(page.getByRole("group", { name: "Confirm rejection" })).toBeVisible();
+      await page.getByRole("button", { name: "Confirm rejection" }).click();
+      await expect(
+        detailsSection(page).getByText("Rejected", { exact: true }),
+        "the stored decision is rejected",
+      ).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole("button", { name: "Reject application" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Approve application" })).toHaveCount(0);
+      await expect(
+        page.getByText(
+          "This application is already decided. Its decision state and audit trail are final.",
+        ),
+      ).toBeVisible();
+    });
+
+    await test.step("confirm the stored rejected state", async () => {
+      const rows = acceptance.harness.queryRows(
+        `SELECT status FROM private.demo_requests WHERE email = '${applicant.email}'`,
+      );
+      expect(asString(rowField(rows[0], "status"), "status"), "expected the demo request to stay rejected").toBe("rejected");
+    });
+  });
+
+  test("a stale rejection decision conflicts and recovers to the stored rejection", async ({
+    acceptance,
+    browser,
+  }) => {
+    const applicant = uniqueApplicant("stale");
+    const first: BrowserContext = await browser.newContext({ baseURL: LOCAL_WEB_URL });
+    const second: BrowserContext = await browser.newContext({ baseURL: LOCAL_WEB_URL });
+    const firstPage = await first.newPage();
+    const secondPage = await second.newPage();
+    try {
+      await test.step("hold the pending decision open in the first session", async () => {
+        await submitDemoRequest(firstPage, applicant, acceptance);
+        await signIn(firstPage, JOURNEY_FIXTURES.platformAdmin.email, FIXTURE_PASSWORD);
+        await openApplication(firstPage, applicant.email);
+      });
+
+      await test.step("decide the same application in the second session", async () => {
+        await signIn(secondPage, JOURNEY_FIXTURES.platformAdmin.email, FIXTURE_PASSWORD);
+        await openApplication(secondPage, applicant.email);
+        await secondPage.getByRole("button", { name: "Reject application" }).click();
+        await secondPage.getByRole("button", { name: "Confirm rejection" }).click();
+        await expect(
+          secondPage.getByRole("group", { name: "Confirm rejection" }),
+          "the decided application closes its confirmation",
+        ).toHaveCount(0, { timeout: 30_000 });
+      });
+
+      await test.step("confirm the stale decision and read the stored state", async () => {
+        await firstPage.getByRole("button", { name: "Reject application" }).click();
+        await firstPage.getByRole("button", { name: "Confirm rejection" }).click();
+        await expect(
+          firstPage.getByText("This application is already decided. Its decision state and audit trail are final.", { exact: true }),
+          "a stale decision reports the stored decision",
+        ).toBeVisible({ timeout: 30_000 });
+        await expect(
+          detailsSection(firstPage).getByText("Rejected", { exact: true }),
+          "the stored rejection is re-read",
+        ).toBeVisible();
+        await expect(firstPage.getByRole("button", { name: "Reject application" })).toHaveCount(0);
+        await expect(firstPage.getByRole("button", { name: "Approve application" })).toHaveCount(0);
+        const rows = acceptance.harness.queryRows(`SELECT status, decision_version FROM private.demo_requests WHERE email = '${applicant.email}'`);
+        expect(rows, "the stale decision leaves exactly one request").toHaveLength(1);
+        expect(rowField(rows[0], "status"), "the stale submission preserves the rejection").toBe("rejected");
+        expect(asInt(rowField(rows[0], "decision_version"), "decision_version"), "the stale submission does not decide twice").toBe(1);
+      });
+    } finally {
+      await first.close();
+      await second.close();
+    }
+  });
+
+  test("an explicit credential reissue supersedes the first temporary credential", async ({
+    acceptance,
+    browser,
+  }) => {
+    const applicant = uniqueApplicant("reissue");
+    const adminContext: BrowserContext = await browser.newContext({ baseURL: LOCAL_WEB_URL });
+    const adminPage = await adminContext.newPage();
+    try {
+      const firstPassword = await test.step("approve the application", async () => {
+        await submitDemoRequest(adminPage, applicant, acceptance);
+        await signIn(adminPage, JOURNEY_FIXTURES.platformAdmin.email, FIXTURE_PASSWORD);
+        await openApplication(adminPage, applicant.email);
+        await adminPage.getByRole("button", { name: "Approve application" }).click();
+        await adminPage.getByRole("button", { name: "Confirm approval" }).click();
+        await expect(
+          detailsSection(adminPage).getByText("Approved", { exact: true }),
+        ).toBeVisible({ timeout: 30_000 });
+        await waitForCredentialMail(acceptance, applicant.email, 1);
+        return acceptance.mail.credentialFor(applicant.email);
+      });
+
+      await test.step("reissue the owner credential", async () => {
+        await waitForCredentialMail(acceptance, applicant.email, 1);
+        const delivery = adminPage.getByRole("region", { name: "Owner credential onboarding", exact: true });
+        await adminPage.getByRole("button", { name: "Issue a new temporary credential" }).click();
+        await expect(
+          adminPage.getByText("A new credential attempt was recorded."),
+        ).toBeVisible({ timeout: 30_000 });
+        await expect(delivery.getByText("2", { exact: true })).toBeVisible();
+        await waitForCredentialMail(acceptance, applicant.email, 2);
+        const gates = acceptance.harness.queryRows(
+          `SELECT generation, state FROM private.credential_gates WHERE auth_user_id = (SELECT auth_user_id FROM app.staff_memberships WHERE organization_id = (SELECT organization_id FROM private.provisioning_operations WHERE application_id = (SELECT id FROM private.demo_requests WHERE email = '${applicant.email}')))`,
+        );
+        expect(gates, "reissue preserves one credential gate").toHaveLength(1);
+        expect(asInt(rowField(gates[0], "generation"), "generation"), "expected the reissue to advance the credential generation").toBe(2);
+        expect(rowField(gates[0], "state"), "reissue requires another password change").toBe("change_required");
+      });
+
+      await test.step("sign in with the current credential only", async () => {
+        const currentPassword = acceptance.mail.credentialFor(applicant.email);
+        const ownerContext: BrowserContext = await browser.newContext({ baseURL: LOCAL_WEB_URL });
+        const ownerPage = await ownerContext.newPage();
+        try {
+          await ownerPage.goto("/login");
+          await ownerPage.getByLabel("Email", { exact: true }).fill(applicant.email);
+          await ownerPage.getByLabel("Password", { exact: true }).fill(firstPassword);
+          await ownerPage.getByRole("button", { name: "Sign in", exact: true }).click();
+          await expect(ownerPage.getByText("Invalid email or password.", { exact: true }), "the previous credential cannot sign in").toBeVisible();
+          await expect(ownerPage, "the replaced credential leaves the caller signed out").toHaveURL(/\/login(?:\?|$)/);
+          await signIn(ownerPage, applicant.email, currentPassword);
+          await expect(
+            ownerPage.getByRole("heading", { name: "Credential onboarding" }),
+          ).toBeVisible({ timeout: 30_000 });
+        } finally {
+          await ownerContext.close();
+        }
+      });
+    } finally {
+      await adminContext.close();
+    }
+  });
+
   test("a platform admin without membership cannot open customer data", async ({ page }) => {
-    const { organizationId } = requireApprovedOwner();
+    const organizationId = JOURNEY_FIXTURES.owner.organizationId;
     await test.step("deny the customer workspace", async () => {
       await signIn(page, JOURNEY_FIXTURES.platformAdmin.email, FIXTURE_PASSWORD);
       await page.goto(`/dashboard/members?organization=${organizationId}`);

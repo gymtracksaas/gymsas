@@ -178,7 +178,7 @@ test.describe("the Platform Admin application review", () => {
     await second.close();
   });
 
-  test("approval is offered through the accessible ApproveApplicationForm", async ({ page }) => {
+  test("approval preview can be cancelled without deciding", async ({ page }) => {
     const email = await submitApplication();
     await signIn(page, ADMIN_EMAIL);
     await openApplication(page, email);
@@ -187,7 +187,7 @@ test.describe("the Platform Admin application review", () => {
     await expect(page.getByRole("button", { name: "Confirm approval" })).toBeFocused();
     await page.getByRole("button", { name: "Cancel" }).click();
     await expect(page.getByRole("group", { name: "Confirm approval" })).toHaveCount(0);
-    await expect(page.getByText("Pending review", { exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Application details", exact: true }).getByText("Pending review", { exact: true }), "cancelling approval keeps the request pending").toBeVisible();
     await expect(page.getByRole("button", { name: "Approve application" })).toBeFocused();
   });
 
