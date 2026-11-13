@@ -13,6 +13,14 @@ Choose checks for the changed boundary. Run the repository's actual scripts, rec
 
 `pnpm check` covers web/API/delivery checks; `pnpm test:database` is separate. Mocks can check routing and response mapping but cannot establish database policy safety. CI's PostgreSQL instance is isolated, not hosted DEV/PROD proof. Use synthetic fixtures; never weaken an assertion or security grant to make a gate green. Keep a pre-existing failure distinct from a regression introduced by your diff. Add tests for a concrete bug, not a prose change that mirrors its own wording.
 
+## Choose tests that prove behavior
+
+- Before adding a test, name the failure it detects and inspect existing coverage. Extend the nearest behavior test when it already owns the scenario. Pure deletion of unused code or a documentation correction does not require a new test that repeats the diff.
+- For a defect, reproduce it through the real changed function, action, service or HTTP boundary. Run the regression before the fix when practical and report the observed failure; if that was not done, say so. A test of a duplicate implementation or a literal object built inside the test does not prove the production mapper/validator.
+- Assert observable results and side effects: exact public response keys when exposure is the concern, no write after denied/read-back failure, no repeated dispatch for unresolved action state and no success redirect/revalidation after an uncertain write. Keep authorization fresh and retain tenant/site negative cases.
+- Use the existing runner and fixtures. Stub only external/framework edges needed by the selected test; mocks cannot prove RLS, transaction safety or rendered recovery. Use real isolated PostgreSQL and browser acceptance where those boundaries changed. Browser assertions must target the current accessible control and actual user journey; an absence assertion against a removed control is insufficient.
+- Source/configuration checks may enforce an explicit architectural or delivery contract, but do not substitute them for service behavior, compiler rejection or a running browser. Do not add sleeps, weaken assertions or broadly suppress failures to obtain a pass. Record meaningful skips and missing evidence.
+
 ## Focused checks
 
 Run these from the repository root while iterating; replace the example file with an existing file in the changed feature. Use the declared toolchain. These commands select existing runners/configs; they do not install a new test framework.
@@ -21,11 +29,13 @@ Focused local testing is the default both during editing and before handoff. Do 
 
 | Boundary | Example |
 |---|---|
-| Web transport unit behavior | `node --experimental-strip-types --test apps/web/src/lib/api/server-api.test.mjs` |
+| Web transport unit behavior | `node --experimental-strip-types --import ./apps/web/test-support/server-only-hook.mjs --test apps/web/src/lib/api/server-api.test.mjs` |
 | API JWT unit behavior | `pnpm --filter api exec vitest run src/auth/supabase-jwt.spec.ts` |
 | API in-process HTTP | `pnpm --filter api exec vitest run --config vitest.config.e2e.ts test/app.e2e-spec.ts` |
 
 Check the actual filename before running a targeted command; an empty test selection is not a pass. The web runner is Node `--test`, API units/HTTP use Vitest, and isolated database tests use a third Vitest config behind the guarded `pnpm test:database` harness. Do not run an integration-test file against shared DEV or use mocks as its replacement.
+
+Focused web tests that reach the server transport need the same `server-only-hook.mjs` preload as the web package's test command. Keep this exact-specifier test hook out of production resolution. When changing the server/client boundary, run `node --experimental-strip-types --test apps/web/test-support/server-boundary.test.mjs` under the applicable heavy-command policy. It drives the installed Next compiler and is explicit-only: the normal `src/**/*.test.mjs` selection does not include it. Do not report it as executed by ordinary web CI.
 
 Focused commands select the files you name; they do not discover every caller of a shared helper. Include relevant caller tests when shared behavior changes. Run affected typechecking/linting additionally when needed. New and untracked files are included by the filesystem globs; a rename requires updating the command path as well as imports. Configuration changes can invalidate cached results. A missing Git baseline does not block focused tests, but it does block migration-history and delivery checks. Do not assume Vitest `--changed` or related-file selection covers filesystem, external-service, generated-output or other dependencies outside its import graph; select those files explicitly.
 

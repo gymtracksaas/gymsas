@@ -20,8 +20,10 @@ Read [root guidance](../../AGENTS.md), relevant [domain context](../../CONTEXT.m
 
 - Treat body/query/path/header values as unknown. Reuse feature validators (`src/customer-domain/validation`, `src/payments/validation.ts`), reject unintended writable fields, bound pagination and make coercion explicit. TypeScript annotations alone do not validate requests. New validation libraries/global pipes require an intentional change, not tutorial copying.
 - Preserve the feature's error contract. Customer routes use `CustomerDomainHttp` and their domain exception filter; do not make that filter global across unrelated admin/context routes. Translate known conflicts and return deliberate response shapes. Never expose raw SQL/provider errors, credentials or false write success.
+- Public resource types and response mappers use a fixed field allowlist. Follow `src/customer-domain/contracts/resources.ts`'s `Member` and `toMember`: adding a table column must not widen the public contract. Test the real mapper with an extra internal property and preserve null/date semantics. Reuse existing HTTP key assertions where they already cover the operation.
 - Keep exact decimal and bigint money semantics, site-local dates and UTC timestamps. Use existing calendar/validity functions and captured agreement terms; do not derive period amounts from a mutable plan or use JS Number for bigint money.
 - Change HTTP contracts, validators, response mapping and callers together. `pnpm check:contract` validates only the customer-domain YAML. Other contracts need YAML/reference review and relevant HTTP/response tests; disclose missing automated coverage.
+- Keep essential startup validation in `src/runtime-config.ts`, wired through `ConfigModule`. Validate only values required by the operation/process; preserve optional integration behavior and supported local fixtures. Errors name invalid variables without echoing their values. URL syntax validation does not prove database/Auth connectivity.
 
 ## Local work and verification
 
