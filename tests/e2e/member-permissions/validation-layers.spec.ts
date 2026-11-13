@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { expect, test } from "./journey-fixtures.ts";
 
 import {
@@ -19,8 +20,11 @@ test.describe("form validation layers", () => {
     acceptance,
     page,
   }) => {
-    const stamp = Date.now();
+    const stamp = randomUUID();
     const lastName = `Native${stamp}`;
+    expect(acceptance.harness.queryRows(
+      `SELECT id FROM app.customers WHERE organization_id = '${JOURNEY_ORGANIZATIONS.primary.id}' AND last_name = '${lastName}'`,
+    ), "the native-validation member does not exist before submission").toHaveLength(0);
     await signIn(page, JOURNEY_FIXTURES.owner);
     await page.goto(membersUrl(JOURNEY_ORGANIZATIONS.primary.id));
     await addMemberControl(page).click();
@@ -61,8 +65,11 @@ test.describe("form validation layers", () => {
     acceptance,
     page,
   }) => {
-    const stamp = Date.now();
+    const stamp = randomUUID();
     const planName = `NativePlan${stamp}`;
+    expect(acceptance.harness.queryRows(
+      `SELECT id FROM app.membership_plans WHERE organization_id = '${JOURNEY_ORGANIZATIONS.primary.id}' AND name = '${planName}'`,
+    ), "the native-validation plan does not exist before submission").toHaveLength(0);
     await signIn(page, JOURNEY_FIXTURES.owner);
     await page.goto(newPlanUrl(JOURNEY_ORGANIZATIONS.primary.id));
     await page.getByLabel("Plan name").fill(planName);
@@ -101,15 +108,20 @@ test.describe("form validation layers", () => {
     acceptance,
     page,
   }) => {
-    const stamp = Date.now();
+    const stamp = randomUUID();
     const planName = `ServerPlan${stamp}`;
     const primary = JOURNEY_ORGANIZATIONS.primary;
+    expect(acceptance.harness.queryRows(
+      `SELECT id FROM app.membership_plans WHERE organization_id = '${primary.id}' AND name = '${planName}'`,
+    ), "the server-validation plan does not exist before submission").toHaveLength(0);
     try {
       await signIn(page, JOURNEY_FIXTURES.owner);
       await page.goto(newPlanUrl(primary.id));
-      const forms = page.locator("form");
-      await expect(forms, "the plan page owns its single target form").toHaveCount(1);
-      await forms.first().evaluate((form) => form.setAttribute("noValidate", ""));
+      const form = page.locator("form").filter({
+        has: page.getByRole("button", { name: "Create plan", exact: true }),
+      });
+      await expect(form, "the plan submit identifies one target form").toHaveCount(1);
+      await form.evaluate((element) => element.setAttribute("noValidate", ""));
       await page.getByLabel("Plan name").fill(planName);
       await page.getByLabel("Duration (months)").fill("6");
       await page.getByLabel("Price").fill("12.5");

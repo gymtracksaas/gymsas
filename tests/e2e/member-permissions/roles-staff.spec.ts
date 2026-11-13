@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "./journey-fixtures.ts";
-import type { BrowserContext, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import {
   JOURNEY_FIXTURES,
   JOURNEY_ORGANIZATIONS,
   JOURNEY_SITES,
   LOCAL_API_URL,
+  LOCAL_WEB_URL,
 } from "./local-harness.ts";
 import {
   addMemberControl,
@@ -67,7 +68,8 @@ function textColumn(
   return rows.map((row, index) => {
     const value = row[column];
     expect(typeof value, `${message} [row ${index}]`).toBe("string");
-    return value as string;
+    if (typeof value !== "string") throw new Error(message);
+    return value;
   });
 }
 
@@ -82,7 +84,8 @@ function nullableTextColumn(
       value === null || typeof value === "string",
       `${message} [row ${index}]`,
     ).toBe(true);
-    return value as string | null;
+    if (value !== null && typeof value !== "string") throw new Error(message);
+    return value;
   });
 }
 
@@ -107,10 +110,10 @@ type StaffRowState = {
   status: string;
 };
 
-async function readStaffRow(
+function readStaffRow(
   queryRows: (statement: string) => Array<Record<string, unknown>>,
   staffMembershipId: string,
-): Promise<StaffRowState> {
+): StaffRowState {
   const rows = queryRows(
     `SELECT custom_role_id, assignment_revision, status FROM app.staff_memberships WHERE id = '${staffMembershipId}'`,
   );
@@ -127,654 +130,619 @@ async function readStaffRow(
   const siteRows = queryRows(
     `SELECT site_id FROM app.site_assignments WHERE staff_membership_id = '${staffMembershipId}' AND revoked_at IS NULL ORDER BY site_id`,
   );
+  if (customRoleId !== null && typeof customRoleId !== "string") throw new Error("Invalid custom role id");
+  if (typeof revision !== "number" || typeof status !== "string") throw new Error("Invalid staff state");
   return {
-    customRoleId: customRoleId as string | null,
-    revision: revision as number,
+    customRoleId,
+    revision,
     sites: textColumn(siteRows, "site_id", "assigned site stays a uuid"),
-    status: status as string,
+    status,
   };
 }
 
-test.describe.serial("Owner role and staff journeys govern member access", () => {
-  let roleOneId = "";
-  let roleOneName = "";
-  let roleTwoId = "";
-  let roleTwoName = "";
-  let staffId = "";
-  let staffEmail = "";
-  let staffAuthUserId = "";
-  let staffContext: BrowserContext | undefined;
-  let staffPage: Page | undefined;
-  const createdMemberLastNames: string[] = [];
-
-  test.afterAll(async ({ acceptance }) => {
-    if (createdMemberLastNames.length > 0) {
-      const values = createdMemberLastNames.map((name) => `'${name}'`).join(", ");
-      acceptance.harness.adminSql(
-        `DELETE FROM app.customers WHERE organization_id = '${organizationId}' AND last_name IN (${values})`,
-      );
-    }
-    if (staffContext !== undefined) {
-      await staffContext.close();
-      staffContext = undefined;
-      staffPage = undefined;
-    }
-  });
-
-  test("Owner creates two custom roles with distinct member grants", async ({ page }) => {
-    const stamp = Date.now().toString(36);
-    roleOneName = `Browser role ${stamp} reader-creator`;
-    roleTwoName = `Browser role ${stamp} reader-editor`;
-    await test.step("Owner opens role creation", async () => {
-      await signInWithPassword(page, JOURNEY_FIXTURES.owner.email, FIXTURE_PASSWORD);
-      await page.goto(rolesUrl());
-      await expect(
-        page.getByRole("heading", { name: "Roles", exact: true }),
-        "roles directory heading renders",
-      ).toBeVisible();
-      await page.getByRole("link", { name: "Create role" }).click();
-      await expect(
-        page.getByRole("heading", { name: "Create a role", exact: true }),
-        "role creation heading renders",
-      ).toBeVisible();
-    });
-
-    await test.step("member keys are offered and owner-only keys stay disabled", async () => {
-      for (const key of KNOWN_MEMBER_KEYS) {
-        await expect(
-          page.locator(`input[name="permissions"][value="${key}"]`),
-          `member permission ${key} is offered as a checkbox`,
-        ).toHaveCount(1);
-      }
-      for (const key of OWNER_ONLY_KEYS) {
-        await expect(
-          page.locator(`input[name="permissions"][value="${key}"]`),
-          `owner-only permission ${key} is never selectable`,
-        ).toBeDisabled();
-      }
-    });
-
-    await test.step("Owner creates the read and create role", async () => {
-      await page.getByLabel("Role name").fill(roleOneName);
-      await page.locator('input[name="permissions"][value="members.read"]').check();
-      await page.locator('input[name="permissions"][value="members.create"]').check();
-      await page.getByRole("button", { name: "Create role", exact: true }).click();
-      await expect(
-        page.getByRole("heading", { name: roleOneName, exact: true }),
-        "creation redirects to the new role detail",
-      ).toBeVisible({ timeout: 30_000 });
-      roleOneId = idFromDetailUrl(page.url());
-      const storedSection = page.locator("section", {
-        has: page.getByRole("heading", { name: "Stored permissions" }),
-      });
-      await expect(
-        storedSection.getByText("members.read"),
-        "stored read grant is listed on the new role",
-      ).toBeVisible();
-      await expect(
-        storedSection.getByText("members.create"),
-        "stored create grant is listed on the new role",
-      ).toBeVisible();
-    });
-
-    await test.step("Owner creates the read and update role", async () => {
-      await page.goto(rolesUrl());
-      await page.getByRole("link", { name: "Create role" }).click();
-      await page.getByLabel("Role name").fill(roleTwoName);
-      await page.locator('input[name="permissions"][value="members.read"]').check();
-      await page.locator('input[name="permissions"][value="members.update"]').check();
-      await page.getByRole("button", { name: "Create role", exact: true }).click();
-      await expect(
-        page.getByRole("heading", { name: roleTwoName, exact: true }),
-        "second creation redirects to its role detail",
-      ).toBeVisible({ timeout: 30_000 });
-      roleTwoId = idFromDetailUrl(page.url());
-    });
-  });
-
-  test("Owner creates a staff account and the credential stays in memory", async ({
+test.describe("Owner role and staff journeys govern member access", () => {
+  test("Owner manages role changes, staff reassignment and live revocation", async ({
     page,
     browser,
     acceptance,
-  }) => {
-    const stamp = Date.now().toString(36);
-    const displayName = `Browser Staff ${stamp}`;
-    staffEmail = `browser-staff-${stamp}@example.test`;
-    await test.step("Owner submits the staff creation form", async () => {
-      await signInWithPassword(page, JOURNEY_FIXTURES.owner.email, FIXTURE_PASSWORD);
-      await page.goto(staffUrl());
-      await expect(
-        page.getByRole("heading", { name: "Create staff account", exact: true }),
-        "staff creation section renders for the Owner",
-      ).toBeVisible();
-      await expect(
-        page.getByRole("checkbox", { name: primarySite.name, exact: true }),
-        "primary site is offered with its visible label",
-      ).toBeVisible();
-      await expect(
-        page.getByRole("checkbox", { name: secondarySite.name, exact: true }),
-        "secondary site is offered with its visible label",
-      ).toBeVisible();
-      await page.getByLabel("Name", { exact: true }).fill(displayName);
-      await page.getByLabel("Email", { exact: true }).fill(staffEmail);
-      await page.getByLabel("Custom role").selectOption(roleOneId);
-      await page
-        .getByRole("checkbox", { name: primarySite.name, exact: true })
-        .check();
-      await page.getByRole("button", { name: "Create staff account" }).click();
-      await expect(
-        page.getByText(
-          "Staff account created. The staff member must set a new password at first sign-in. No password is displayed here.",
-        ),
-        "creation confirms without ever displaying the credential",
-      ).toBeVisible({ timeout: 30_000 });
-      await expect(
-        page.getByText("A temporary credential is sent through the approved delivery flow"),
-        "delivery note stays visible instead of the credential",
-      ).toBeVisible();
-    });
-
-    await test.step("credential is captured only in memory", async () => {
-      await expect
-        .poll(
-          async () =>
-            acceptance.mail
-              .messages()
-              .filter((message) => message.to.includes(staffEmail)).length,
-          "temporary credential mail reaches the in-memory sink",
-        )
-        .toBe(1);
-      const delivered = acceptance.mail.messages().find((message) =>
-        message.to.includes(staffEmail),
-      );
-      expect(delivered, "delivery exists for the new address").toBeDefined();
-      if (delivered === undefined) throw new Error("delivery is missing for the new address");
-      expect(delivered.subject.length, "delivery carries a subject").toBeGreaterThan(0);
-      const temporaryPassword = acceptance.mail.credentialFor(staffEmail);
-      expect(temporaryPassword.length, "delivered credential is non-empty").toBeGreaterThan(0);
-
-      const created = acceptance.harness.queryRows(
-        `SELECT m.id, m.auth_user_id FROM app.staff_memberships m JOIN app.staff_roles r ON r.id = m.custom_role_id WHERE r.name = '${roleOneName}' AND m.organization_id = '${organizationId}'`,
-      );
-      staffId = singleText(
-        textColumn(created, "id", "staff membership id stays a uuid"),
-        "created membership is found by its unique role",
-      );
-      staffAuthUserId = singleText(
-        textColumn(created, "auth_user_id", "staff auth user stays a uuid"),
-        "created auth user is found by its unique role",
-      );
-      const state = await readStaffRow(acceptance.harness.queryRows, staffId);
-      expect(state.customRoleId, "staff starts on the reader-creator role").toBe(roleOneId);
-      expect(state.sites, "staff starts with primary site access only").toEqual([
-        primarySite.id,
-      ]);
-      expect(state.status, "staff starts active").toBe("active");
-
-      staffContext = await browser.newContext();
-      const freshPage = await staffContext.newPage();
-      staffPage = freshPage;
-      await signInWithPassword(freshPage, staffEmail, temporaryPassword);
-      await freshPage.goto("/start");
-      await expect(
-        freshPage.getByRole("heading", { name: "Credential onboarding", exact: true }),
-        "first sign-in requires the password change",
-      ).toBeVisible({ timeout: 30_000 });
-      const changedPassword = `Changed-${Date.now().toString(36)}-pass!`;
-      await freshPage.getByLabel("Current temporary password").fill(temporaryPassword);
-      await freshPage.getByLabel("New password", { exact: true }).fill(changedPassword);
-      await freshPage.getByLabel("Confirm new password").fill(changedPassword);
-      await freshPage.getByRole("button", { name: "Change password" }).click();
-      await expect(
-        freshPage.getByText("Password changed. Sign in again with your new password."),
-        "password change confirms",
-      ).toBeVisible({ timeout: 30_000 });
-      await freshPage.getByRole("link", { name: "Go to sign in" }).click();
-      await signInWithPassword(freshPage, staffEmail, changedPassword);
-    });
-
-    const activeStaffPage = staffPage;
-    if (activeStaffPage === undefined) throw new Error("staff session was not established");
-    await test.step("staff sees the read and create controls of the co-grant", async () => {
-      await activeStaffPage.goto(membersUrl(organizationId));
-      await expect(
-        addMemberControl(activeStaffPage),
-        "read plus create co-grant offers the Add member control",
-      ).toBeVisible();
-    });
-  });
-
-  test("staff creates a member while the Owner seeds a distinct second-site record", async ({
-    page,
-  }) => {
-    const activeStaffPage = staffPage;
-    if (activeStaffPage === undefined) throw new Error("staff session was not established");
-    const stamp = Date.now().toString(36);
-    const staffFirst = `StaffMade${stamp}`;
-    const ownerFirst = `OwnerMade${stamp}`;
-    createdMemberLastNames.push(stamp);
-    await test.step("staff creates a member at the granted site", async () => {
-      await addMemberControl(activeStaffPage).click();
-      const dialog = activeStaffPage.getByRole("dialog", { name: "Add member" });
-      await dialog.getByLabel("Site", { exact: true }).selectOption(primarySite.id);
-      await dialog.getByLabel("First name", { exact: true }).fill(staffFirst);
-      await dialog.getByLabel("Last name", { exact: true }).fill(stamp);
-      await dialog.getByRole("button", { name: "Create member" }).click();
-      await expect(activeStaffPage, "creation redirects to the new member detail").toHaveURL(
-        /\/dashboard\/members\/[0-9a-f-]{36}/,
-        { timeout: 30_000 },
-      );
-      await expect(
-        activeStaffPage.getByRole("definition").filter({ hasText: staffFirst }),
-        "created member detail shows the staff-made record",
-      ).toBeVisible();
-    });
-
-    await test.step("staff without the update grant is offered no edit control", async () => {
-      await expect(
-        activeStaffPage.getByRole("link", { name: "Edit member" }),
-        "update grant missing so no edit control appears",
-      ).toHaveCount(0);
-    });
-
-    await test.step("Owner creates a distinct member at the secondary site", async () => {
-      await signInWithPassword(page, JOURNEY_FIXTURES.owner.email, FIXTURE_PASSWORD);
-      await page.goto(membersUrl(organizationId));
-      await addMemberControl(page).click();
-      const dialog = page.getByRole("dialog", { name: "Add member" });
-      await dialog.getByLabel("Site", { exact: true }).selectOption(secondarySite.id);
-      await dialog.getByLabel("First name", { exact: true }).fill(ownerFirst);
-      await dialog.getByLabel("Last name", { exact: true }).fill(stamp);
-      await dialog.getByRole("button", { name: "Create member" }).click();
-      await expect(page, "owner creation redirects to its member detail").toHaveURL(
-        /\/dashboard\/members\/[0-9a-f-]{36}/,
-        { timeout: 30_000 },
-      );
-    });
-  });
-
-  test("Owner previews, cancels and confirms a role permission change", async ({
-    page,
-    acceptance,
-  }) => {
-    const queryRows = acceptance.harness.queryRows;
-    const storedKeys = (): string[] =>
-      textColumn(
-        queryRows(
-          `SELECT permission_key FROM app.staff_role_permissions WHERE staff_role_id = '${roleOneId}' ORDER BY permission_key`,
-        ),
-        "permission_key",
-        "stored permission stays text",
-      );
-    await test.step("Owner opens the role edit surface", async () => {
-      await signInWithPassword(page, JOURNEY_FIXTURES.owner.email, FIXTURE_PASSWORD);
-      await page.goto(roleDetailUrl(roleOneId));
-      await expect(
-        page.getByRole("heading", { name: "Edit permissions", exact: true }),
-        "edit surface renders on the role detail",
-      ).toBeVisible();
-      expect(storedKeys(), "role starts with read and create only").toEqual([
-        "members.create",
-        "members.read",
-      ]);
-    });
-
-    await test.step("preview shows the added grant and the affected staff count", async () => {
-      const membersGroup = page.getByRole("group", { name: "Members", exact: true });
-      await membersGroup.getByRole("checkbox", { name: "Edit members" }).check();
-      await page.getByRole("button", { name: "Preview change" }).click();
-      await expect(
-        page.getByRole("heading", { name: "Preview · 1 affected employees" }),
-        "preview reports the single affected employee",
-      ).toBeVisible({ timeout: 30_000 });
-      await expect(
-        page.getByRole("heading", { name: "Added permissions" }),
-        "added section renders",
-      ).toBeVisible();
-      await expect(
-        page.getByText("members.update"),
-        "added update grant is named in the preview",
-      ).toBeVisible();
-      await expect(
-        page.getByRole("heading", { name: "Removed permissions" }),
-        "removed section renders",
-      ).toBeVisible();
-      await expect(
-        page.getByText(`Staff membership ${staffId}`),
-        "preview names the affected staff membership",
-      ).toBeVisible();
-    });
-
-    await test.step("changing the selection clears the stale preview", async () => {
-      const membersGroup = page.getByRole("group", { name: "Members", exact: true });
-      await membersGroup.getByRole("checkbox", { name: "Edit members" }).uncheck();
-      await expect(
-        page.getByRole("button", { name: "Confirm permission change" }),
-        "stale preview is discarded when the selection changes",
-      ).toHaveCount(0);
-    });
-
-    await test.step("cancel leaves the stored definition untouched", async () => {
-      const membersGroup = page.getByRole("group", { name: "Members", exact: true });
-      await membersGroup.getByRole("checkbox", { name: "Edit members" }).check();
-      await page.getByRole("button", { name: "Preview change" }).click();
-      await expect(
-        page.getByRole("heading", { name: "Preview · 1 affected employees" }),
-        "second preview renders before cancel",
-      ).toBeVisible({ timeout: 30_000 });
-      await page.getByRole("button", { name: "Cancel", exact: true }).click();
-      await expect(
-        page.getByRole("button", { name: "Confirm permission change" }),
-        "cancel discards the preview",
-      ).toHaveCount(0);
-      expect(storedKeys(), "cancel mutates no stored permission").toEqual([
-        "members.create",
-        "members.read",
-      ]);
-    });
-
-    await test.step("confirm persists the added grant", async () => {
-      const membersGroup = page.getByRole("group", { name: "Members", exact: true });
-      await membersGroup.getByRole("checkbox", { name: "Edit members" }).check();
-      await page.getByRole("button", { name: "Preview change" }).click();
-      await expect(
-        page.getByRole("heading", { name: "Preview · 1 affected employees" }),
-        "third preview renders before confirm",
-      ).toBeVisible({ timeout: 30_000 });
-      await page.getByRole("button", { name: "Confirm permission change" }).click();
-      await expect(
-        page.getByText("Permissions updated."),
-        "confirmation acknowledges the persisted change",
-      ).toBeVisible({ timeout: 30_000 });
-      expect(storedKeys(), "confirmed grant is stored").toEqual([
-        "members.create",
-        "members.read",
-        "members.update",
-      ]);
-      const storedSection = page.locator("section", {
-        has: page.getByRole("heading", { name: "Stored permissions" }),
-      });
-      await expect(
-        storedSection.getByText("members.update"),
-        "stored section lists the confirmed grant",
-      ).toBeVisible();
-    });
-  });
-
-  test("Owner previews, cancels and confirms a staff reassignment", async ({
-    page,
-    acceptance,
-  }) => {
-    const queryRows = acceptance.harness.queryRows;
-    await test.step("Owner opens the staff assignment surface", async () => {
-      await signInWithPassword(page, JOURNEY_FIXTURES.owner.email, FIXTURE_PASSWORD);
-      await page.goto(staffDetailUrl(staffId));
-      await expect(
-        page.getByRole("heading", { name: "Change role and site access" }),
-        "reassignment surface renders for active custom staff",
-      ).toBeVisible();
-    });
-
-    const before = await readStaffRow(queryRows, staffId);
-    expect(before.customRoleId, "reassignment starts from the first role").toBe(roleOneId);
-
-    await test.step("preview summarizes the exact role and site change", async () => {
-      await page.getByLabel("Replacement custom role").selectOption(roleTwoId);
-      await page.getByRole("checkbox", { name: primarySite.name, exact: true }).uncheck();
-      await page.getByRole("checkbox", { name: secondarySite.name, exact: true }).check();
-      await page.getByRole("button", { name: "Preview exact change" }).click();
-      await expect(
-        page.getByText("Review before confirming"),
-        "preview acknowledgement renders",
-      ).toBeVisible({ timeout: 30_000 });
-      await expect(
-        page.getByText(
-          new RegExp(
-            `Role:.*${escapeRegExp(roleOneName)}.*${escapeRegExp(roleTwoName)}`,
-          ),
-        ),
-        "preview names the current and proposed roles",
-      ).toBeVisible();
-      await expect(
-        page.getByText(`Sites added: ${secondarySite.name}`, { exact: true }),
-        "preview names the added site",
-      ).toBeVisible();
-      await expect(
-        page.getByText(`Sites removed: ${primarySite.name}`, { exact: true }),
-        "preview names the removed site",
-      ).toBeVisible();
-      await expect(
-        page.getByText("Effective access added: members.update", { exact: true }),
-        "preview names the effective added grant",
-      ).toBeVisible();
-      await expect(
-        page.getByText("Effective access removed: members.create", { exact: true }),
-        "preview names the effective removed grant",
-      ).toBeVisible();
-    });
-
-    await test.step("cancel leaves role, sites and revision untouched", async () => {
-      await page.getByRole("button", { name: "Cancel", exact: true }).click();
-      await expect(
-        page.getByRole("button", { name: "Confirm reassignment" }),
-        "cancel discards the assignment preview",
-      ).toHaveCount(0);
-      const cancelled = await readStaffRow(queryRows, staffId);
-      expect(cancelled, "cancel mutates no assignment field").toEqual(before);
-    });
-
-    await test.step("confirm applies role, sites and revision atomically", async () => {
-      await page.getByRole("button", { name: "Preview exact change" }).click();
-      await expect(
-        page.getByText("Review before confirming"),
-        "second preview renders before confirm",
-      ).toBeVisible({ timeout: 30_000 });
-      await page.getByRole("button", { name: "Confirm reassignment" }).click();
-      await expect(
-        page.getByText("Role and site access updated. New requests use the new grants immediately."),
-        "confirmation acknowledges the applied change",
-      ).toBeVisible({ timeout: 30_000 });
-      const after = await readStaffRow(queryRows, staffId);
-      expect(after.customRoleId, "confirmed role is stored").toBe(roleTwoId);
-      expect(after.sites, "confirmed sites replace the full set").toEqual([secondarySite.id]);
-      expect(after.revision, "revision advances exactly once").toBe(before.revision + 1);
-    });
-  });
-
-  test("revoked site reads and writes stay denied in the live session", async ({
-    acceptance,
     request,
   }) => {
-    const activeStaffPage = staffPage;
-    if (activeStaffPage === undefined) throw new Error("staff session was not established");
-    const staffToken = acceptance.auth.tokenFor({
-      userId: staffAuthUserId,
-      email: staffEmail,
-    });
-    const headers = {
-      "x-organization-id": organizationId,
-      authorization: `Bearer ${staffToken}`,
-    };
-    await test.step("staff list shows only the still-granted site record", async () => {
-      await activeStaffPage.goto(membersUrl(organizationId));
-      const secondaryRows = activeStaffPage
-        .getByRole("listitem")
-        .filter({ hasText: "OwnerMade" });
-      await expect(secondaryRows, "secondary-site record stays readable").toHaveCount(1);
-      const primaryRows = activeStaffPage.getByRole("listitem").filter({ hasText: "StaffMade" });
-      await expect(primaryRows, "revoked-site record is no longer listed").toHaveCount(0);
-      await expectNoAddMemberControl(activeStaffPage);
-    });
+    test.setTimeout(240_000);
+    let roleOneId = "";
+    let roleOneName = "";
+    let roleTwoId = "";
+    let roleTwoName = "";
+    let staffId = "";
+    let staffEmail = "";
+    let staffAuthUserId = "";
+    let staffMemberId = "";
+    const createdMemberLastNames: string[] = [];
+    const staffContext = await browser.newContext({ baseURL: LOCAL_WEB_URL });
+    const staffPage = await staffContext.newPage();
+    try {
+      await test.step("Owner creates two custom roles with distinct member grants", async () => {
+        const stamp = randomUUID().slice(0, 12);
+        roleOneName = `Browser role ${stamp} reader-creator`;
+        roleTwoName = `Browser role ${stamp} reader-editor`;
+        await test.step("Owner opens role creation", async () => {
+          await signInWithPassword(page, JOURNEY_FIXTURES.owner.email, FIXTURE_PASSWORD);
+          await page.goto(rolesUrl());
+          await expect(
+            page.getByRole("heading", { name: "Roles", exact: true }),
+            "roles directory heading renders",
+          ).toBeVisible();
+          await page.getByRole("link", { name: "Create role" }).click();
+          await expect(
+            page.getByRole("heading", { name: "Create a role", exact: true }),
+            "role creation heading renders",
+          ).toBeVisible();
+        });
 
-    await test.step("creation surface reports the missing grant", async () => {
-      await activeStaffPage.goto(newMemberUrl(organizationId));
-      await expect(
-        activeStaffPage.getByText("Member creation is unavailable"),
-        "direct creation navigation is refused without the create grant",
-      ).toBeVisible();
-      await expect(
-        activeStaffPage.getByRole("button", { name: "Create member" }),
-        "no creation submit is offered",
-      ).toHaveCount(0);
-    });
+        await test.step("member keys are offered and owner-only keys stay disabled", async () => {
+          for (const key of KNOWN_MEMBER_KEYS) {
+            await expect(
+              page.locator(`input[name="permissions"][value="${key}"]`),
+              `member permission ${key} is offered as a checkbox`,
+            ).toHaveCount(1);
+          }
+          for (const key of OWNER_ONLY_KEYS) {
+            await expect(
+              page.locator(`input[name="permissions"][value="${key}"]`),
+              `owner-only permission ${key} is never selectable`,
+            ).toBeDisabled();
+          }
+        });
 
-    await test.step("update grant still applies at the granted site", async () => {
-      await activeStaffPage.goto(membersUrl(organizationId));
-      const detailLinks = activeStaffPage
-        .getByRole("listitem")
-        .filter({ hasText: "OwnerMade" })
-        .getByRole("link", { name: "View member" });
-      await expect(detailLinks, "granted record opens").toHaveCount(1);
-      await detailLinks.click();
-      await expect(
-        activeStaffPage.getByRole("link", { name: "Edit member" }),
-        "update grant offers the edit control at the granted site",
-      ).toBeVisible();
-    });
+        await test.step("Owner creates the read and create role", async () => {
+          await page.getByLabel("Role name").fill(roleOneName);
+          await page.locator('input[name="permissions"][value="members.read"]').check();
+          await page.locator('input[name="permissions"][value="members.create"]').check();
+          await page.getByRole("button", { name: "Create role", exact: true }).click();
+          await expect(
+            page.getByRole("heading", { name: roleOneName, exact: true }),
+            "creation redirects to the new role detail",
+          ).toBeVisible({ timeout: 30_000 });
+          roleOneId = idFromDetailUrl(page.url());
+          const storedSection = page.getByRole("region", { name: "Stored permissions", exact: true });
+          await expect(
+            storedSection.getByText("members.read"),
+            "stored read grant is listed on the new role",
+          ).toBeVisible();
+          await expect(
+            storedSection.getByText("members.create"),
+            "stored create grant is listed on the new role",
+          ).toBeVisible();
+        });
 
-    await test.step("independent API proof denies the revoked-site write", async () => {
-      const deniedId = randomUUID();
-      const beforeMembers = acceptance.harness.queryRows(
-        `SELECT id FROM app.customers WHERE organization_id = '${organizationId}' AND site_id = '${primarySite.id}'`,
-      );
-      const response = await request.post(`${LOCAL_API_URL}/members`, {
-        headers,
-        data: { siteId: primarySite.id, firstName: "Denied", lastName: deniedId },
+        await test.step("Owner creates the read and update role", async () => {
+          await page.goto(rolesUrl());
+          await page.getByRole("link", { name: "Create role" }).click();
+          await page.getByLabel("Role name").fill(roleTwoName);
+          await page.locator('input[name="permissions"][value="members.read"]').check();
+          await page.locator('input[name="permissions"][value="members.update"]').check();
+          await page.getByRole("button", { name: "Create role", exact: true }).click();
+          await expect(
+            page.getByRole("heading", { name: roleTwoName, exact: true }),
+            "second creation redirects to its role detail",
+          ).toBeVisible({ timeout: 30_000 });
+          roleTwoId = idFromDetailUrl(page.url());
+        });
       });
-      expect(response.status(), "revoked-site create is denied").toBe(403);
-      const body: unknown = await response.json();
-      expect(
-        typeof body === "object" &&
-          body !== null &&
-          "statusCode" in body &&
-          (body as { statusCode: unknown }).statusCode === 403,
-        "denial carries the status code",
-      ).toBe(true);
-      expect(
-        typeof body === "object" &&
-          body !== null &&
-          "code" in body &&
-          typeof (body as { code: unknown }).code === "string",
-        "denial carries the machine-readable code",
-      ).toBe(true);
-      const afterMembers = acceptance.harness.queryRows(
-        `SELECT id FROM app.customers WHERE organization_id = '${organizationId}' AND site_id = '${primarySite.id}'`,
-      );
-      expect(
-        afterMembers.length,
-        "denied write stores no member at the revoked site",
-      ).toBe(beforeMembers.length);
-      const membership = await readStaffRow(acceptance.harness.queryRows, staffId);
-      expect(membership.customRoleId, "denied write changes no role").toBe(roleTwoId);
-      expect(membership.sites, "denied write changes no site").toEqual([secondarySite.id]);
-    });
-  });
 
-  test("Owner deactivates the staff account through the real confirmation", async ({
-    page,
-    acceptance,
-    request,
-  }) => {
-    const activeStaffPage = staffPage;
-    if (activeStaffPage === undefined) throw new Error("staff session was not established");
-    const queryRows = acceptance.harness.queryRows;
-    await test.step("Owner opens the deactivation surface", async () => {
-      await signInWithPassword(page, JOURNEY_FIXTURES.owner.email, FIXTURE_PASSWORD);
-      await page.goto(staffDetailUrl(staffId));
-      await expect(
-        page.getByRole("heading", { name: "Deactivate staff access" }),
-        "deactivation surface renders for active staff",
-      ).toBeVisible();
-      await page.getByRole("button", { name: "Deactivate staff" }).click();
-      await expect(
-        page.getByText("Deactivating revokes this account's access to this gym"),
-        "confirmation explains the immediate revocation",
-      ).toBeVisible();
-    });
+      await test.step("Owner creates a staff account and the credential stays in memory", async () => {
+        const stamp = randomUUID().slice(0, 12);
+        const displayName = `Browser Staff ${stamp}`;
+        staffEmail = `browser-staff-${stamp}@example.test`;
+        await test.step("Owner submits the staff creation form", async () => {
+          await signInWithPassword(page, JOURNEY_FIXTURES.owner.email, FIXTURE_PASSWORD);
+          await page.goto(staffUrl());
+          await expect(
+            page.getByRole("heading", { name: "Create staff account", exact: true }),
+            "staff creation section renders for the Owner",
+          ).toBeVisible();
+          await expect(
+            page.getByRole("checkbox", { name: primarySite.name, exact: true }),
+            "primary site is offered with its visible label",
+          ).toBeVisible();
+          await expect(
+            page.getByRole("checkbox", { name: secondarySite.name, exact: true }),
+            "secondary site is offered with its visible label",
+          ).toBeVisible();
+          await page.getByLabel("Name", { exact: true }).fill(displayName);
+          await page.getByLabel("Email", { exact: true }).fill(staffEmail);
+          await page.getByLabel("Custom role").selectOption(roleOneId);
+          await page
+            .getByRole("checkbox", { name: primarySite.name, exact: true })
+            .check();
+          await page.getByRole("button", { name: "Create staff account" }).click();
+          await expect(
+            page.getByText(
+              "Staff account created. The staff member must set a new password at first sign-in. No password is displayed here.",
+            ),
+            "creation confirms without ever displaying the credential",
+          ).toBeVisible({ timeout: 30_000 });
+          await expect(
+            page.getByText("A temporary credential is sent through the approved delivery flow"),
+            "delivery note stays visible instead of the credential",
+          ).toBeVisible();
+        });
 
-    await test.step("cancel keeps the account active", async () => {
-      await page.getByRole("button", { name: "Cancel", exact: true }).click();
-      await expect(
-        page.getByRole("button", { name: "Confirm deactivation" }),
-        "cancel leaves the confirmation state",
-      ).toHaveCount(0);
-      const rows = queryRows(
-        `SELECT status FROM app.staff_memberships WHERE id = '${staffId}'`,
-      );
-      expect(
-        singleText(textColumn(rows, "status", "status stays text"), "cancel keeps one row"),
-        "cancel keeps the account active",
-      ).toBe("active");
-    });
+        await test.step("credential is captured only in memory", async () => {
+          await expect
+            .poll(
+              async () =>
+                acceptance.mail
+                  .messages()
+                  .filter((message) => message.to.includes(staffEmail)).length,
+              { message: "temporary credential mail reaches the in-memory sink" },
+            )
+            .toBe(1);
+          const delivered = acceptance.mail.messages().find((message) =>
+            message.to.includes(staffEmail),
+          );
+          expect(delivered, "delivery exists for the new address").toBeDefined();
+          if (delivered === undefined) throw new Error("delivery is missing for the new address");
+          expect(delivered.subject.length, "delivery carries a subject").toBeGreaterThan(0);
+          const temporaryPassword = acceptance.mail.credentialFor(staffEmail);
+          expect(temporaryPassword.length, "delivered credential is non-empty").toBeGreaterThan(0);
 
-    await test.step("confirm revokes the account", async () => {
-      await page.getByRole("button", { name: "Deactivate staff" }).click();
-      await page.getByRole("button", { name: "Confirm deactivation" }).click();
-      await expect(
-        page.getByText(
-          "Access to this gym is revoked. The account keeps its sign-in and any other gym memberships.",
-        ),
-        "deactivation confirms the revocation",
-      ).toBeVisible({ timeout: 30_000 });
-      const rows = queryRows(
-        `SELECT status, revoked_at FROM app.staff_memberships WHERE id = '${staffId}'`,
-      );
-      expect(
-        singleText(textColumn(rows, "status", "status stays text"), "confirm keeps one row"),
-        "account is stored deactivated",
-      ).toBe("deactivated");
-      expect(
-        nullableTextColumn(rows, "revoked_at", "revocation time stays a timestamp")[0],
-        "deactivation records revoked_at",
-      ).not.toBeNull();
-      await expect(
-        page.getByText("Deactivated", { exact: true }),
-        "detail shows the terminal state",
-      ).toBeVisible();
-      await expect(
-        page.getByRole("button", { name: "Deactivate staff" }),
-        "terminal state offers no second deactivation",
-      ).toHaveCount(0);
-    });
+          const created = acceptance.harness.queryRows(
+            `SELECT m.id, m.auth_user_id FROM app.staff_memberships m JOIN app.staff_roles r ON r.id = m.custom_role_id WHERE r.name = '${roleOneName}' AND m.organization_id = '${organizationId}'`,
+          );
+          staffId = singleText(
+            textColumn(created, "id", "staff membership id stays a uuid"),
+            "created membership is found by its unique role",
+          );
+          staffAuthUserId = singleText(
+            textColumn(created, "auth_user_id", "staff auth user stays a uuid"),
+            "created auth user is found by its unique role",
+          );
+          const state = readStaffRow(acceptance.harness.queryRows, staffId);
+          expect(state.customRoleId, "staff starts on the reader-creator role").toBe(roleOneId);
+          expect(state.sites, "staff starts with primary site access only").toEqual([
+            primarySite.id,
+          ]);
+          expect(state.status, "staff starts active").toBe("active");
 
-    await test.step("existing staff session loses member access", async () => {
-      await activeStaffPage.goto(membersUrl(organizationId));
-      await expect(
-        activeStaffPage.getByRole("link", { name: "View member" }),
-        "deactivated session is offered no member record",
-      ).toHaveCount(0);
-      const staffToken = acceptance.auth.tokenFor({
-        userId: staffAuthUserId,
-        email: staffEmail,
+          const freshPage = staffPage;
+          await signInWithPassword(freshPage, staffEmail, temporaryPassword);
+          await freshPage.goto("/start");
+          await expect(
+            freshPage.getByRole("heading", { name: "Credential onboarding", exact: true }),
+            "first sign-in requires the password change",
+          ).toBeVisible({ timeout: 30_000 });
+          const changedPassword = `Changed-${randomUUID().slice(0, 12)}-pass!`;
+          await freshPage.getByLabel("Current temporary password").fill(temporaryPassword);
+          await freshPage.getByLabel("New password", { exact: true }).fill(changedPassword);
+          await freshPage.getByLabel("Confirm new password").fill(changedPassword);
+          await freshPage.getByRole("button", { name: "Change password" }).click();
+          await expect(
+            freshPage.getByText("Password changed. Sign in again with your new password."),
+            "password change confirms",
+          ).toBeVisible({ timeout: 30_000 });
+          await freshPage.getByRole("link", { name: "Go to sign in" }).click();
+          await signInWithPassword(freshPage, staffEmail, changedPassword);
+        });
+
+        const activeStaffPage = staffPage;
+        await test.step("staff sees the read and create controls of the co-grant", async () => {
+          await activeStaffPage.goto(membersUrl(organizationId));
+          await expect(
+            addMemberControl(activeStaffPage),
+            "read plus create co-grant offers the Add member control",
+          ).toBeVisible();
+        });
       });
-      const denied = await request.get(`${LOCAL_API_URL}/members`, {
-        headers: {
+
+      await test.step("staff creates a member while the Owner seeds a distinct second-site record", async () => {
+        const activeStaffPage = staffPage;
+        const stamp = randomUUID().slice(0, 12);
+        const staffFirst = `StaffMade${stamp}`;
+        const ownerFirst = `OwnerMade${stamp}`;
+        createdMemberLastNames.push(stamp);
+        await test.step("staff creates a member at the granted site", async () => {
+          await addMemberControl(activeStaffPage).click();
+          const dialog = activeStaffPage.getByRole("dialog", { name: "Add member" });
+          await dialog.getByLabel("Site", { exact: true }).selectOption(primarySite.id);
+          await dialog.getByLabel("First name", { exact: true }).fill(staffFirst);
+          await dialog.getByLabel("Last name", { exact: true }).fill(stamp);
+          await dialog.getByRole("button", { name: "Create member" }).click();
+          await expect(activeStaffPage, "creation redirects to the new member detail").toHaveURL(
+            /\/dashboard\/members\/[0-9a-f-]{36}/,
+            { timeout: 30_000 },
+          );
+          staffMemberId = idFromDetailUrl(activeStaffPage.url());
+          await expect(
+            activeStaffPage.getByRole("definition").filter({ hasText: staffFirst }),
+            "created member detail shows the staff-made record",
+          ).toBeVisible();
+        });
+
+        await test.step("staff without the update grant is offered no edit control", async () => {
+          await expect(
+            activeStaffPage.getByRole("link", { name: "Edit member" }),
+            "update grant missing so no edit control appears",
+          ).toHaveCount(0);
+        });
+
+        await test.step("Owner creates a distinct member at the secondary site", async () => {
+          await signInWithPassword(page, JOURNEY_FIXTURES.owner.email, FIXTURE_PASSWORD);
+          await page.goto(membersUrl(organizationId));
+          await addMemberControl(page).click();
+          const dialog = page.getByRole("dialog", { name: "Add member" });
+          await dialog.getByLabel("Site", { exact: true }).selectOption(secondarySite.id);
+          await dialog.getByLabel("First name", { exact: true }).fill(ownerFirst);
+          await dialog.getByLabel("Last name", { exact: true }).fill(stamp);
+          await dialog.getByRole("button", { name: "Create member" }).click();
+          await expect(page, "owner creation redirects to its member detail").toHaveURL(
+            /\/dashboard\/members\/[0-9a-f-]{36}/,
+            { timeout: 30_000 },
+          );
+        });
+      });
+
+      await test.step("Owner previews, cancels and confirms a role permission change", async () => {
+        const queryRows = acceptance.harness.queryRows;
+        const storedKeys = (): string[] =>
+          textColumn(
+            queryRows(
+              `SELECT permission_key FROM app.staff_role_permissions WHERE staff_role_id = '${roleOneId}' ORDER BY permission_key`,
+            ),
+            "permission_key",
+            "stored permission stays text",
+          );
+        await test.step("Owner opens the role edit surface", async () => {
+          await signInWithPassword(page, JOURNEY_FIXTURES.owner.email, FIXTURE_PASSWORD);
+          await page.goto(roleDetailUrl(roleOneId));
+          await expect(
+            page.getByRole("heading", { name: "Edit permissions", exact: true }),
+            "edit surface renders on the role detail",
+          ).toBeVisible();
+          expect(storedKeys(), "role starts with read and create only").toEqual([
+            "members.create",
+            "members.read",
+          ]);
+        });
+
+        await test.step("preview shows the added grant and the affected staff count", async () => {
+          const membersGroup = page.getByRole("group", { name: "Members", exact: true });
+          await membersGroup.getByRole("checkbox", { name: "Edit members" }).check();
+          await page.getByRole("button", { name: "Preview change" }).click();
+          await expect(
+            page.getByRole("heading", { name: "Preview · 1 affected employees" }),
+            "preview reports the single affected employee",
+          ).toBeVisible({ timeout: 30_000 });
+          await expect(
+            page.getByRole("heading", { name: "Added permissions" }),
+            "added section renders",
+          ).toBeVisible();
+          await expect(
+            page.getByText("members.update"),
+            "added update grant is named in the preview",
+          ).toBeVisible();
+          await expect(
+            page.getByRole("heading", { name: "Removed permissions" }),
+            "removed section renders",
+          ).toBeVisible();
+          await expect(
+            page.getByText(`Staff membership ${staffId}`, { exact: false }),
+            "preview names the affected staff membership",
+          ).toBeVisible();
+        });
+
+        await test.step("changing the selection clears the stale preview", async () => {
+          const membersGroup = page.getByRole("group", { name: "Members", exact: true });
+          await membersGroup.getByRole("checkbox", { name: "Edit members" }).uncheck();
+          await expect(
+            page.getByRole("button", { name: "Confirm permission change" }),
+            "stale preview is discarded when the selection changes",
+          ).toHaveCount(0);
+        });
+
+        await test.step("cancel leaves the stored definition untouched", async () => {
+          const membersGroup = page.getByRole("group", { name: "Members", exact: true });
+          await membersGroup.getByRole("checkbox", { name: "Edit members" }).check();
+          await page.getByRole("button", { name: "Preview change" }).click();
+          await expect(
+            page.getByRole("heading", { name: "Preview · 1 affected employees" }),
+            "second preview renders before cancel",
+          ).toBeVisible({ timeout: 30_000 });
+          await page.getByRole("button", { name: "Cancel", exact: true }).click();
+          await expect(
+            page.getByRole("button", { name: "Confirm permission change" }),
+            "cancel discards the preview",
+          ).toHaveCount(0);
+          expect(storedKeys(), "cancel mutates no stored permission").toEqual([
+            "members.create",
+            "members.read",
+          ]);
+        });
+
+        await test.step("confirm persists the added grant", async () => {
+          const membersGroup = page.getByRole("group", { name: "Members", exact: true });
+          await membersGroup.getByRole("checkbox", { name: "Edit members" }).check();
+          await page.getByRole("button", { name: "Preview change" }).click();
+          await expect(
+            page.getByRole("heading", { name: "Preview · 1 affected employees" }),
+            "third preview renders before confirm",
+          ).toBeVisible({ timeout: 30_000 });
+          await page.getByRole("button", { name: "Confirm permission change" }).click();
+          await expect(
+            page.getByText("Permissions updated."),
+            "confirmation acknowledges the persisted change",
+          ).toBeVisible({ timeout: 30_000 });
+          expect(storedKeys(), "confirmed grant is stored").toEqual([
+            "members.create",
+            "members.read",
+            "members.update",
+          ]);
+          const storedSection = page.getByRole("region", { name: "Stored permissions", exact: true });
+          await expect(
+            storedSection.getByText("members.update"),
+            "stored section lists the confirmed grant",
+          ).toBeVisible();
+          await staffPage.reload();
+          await expect(
+            staffPage.getByRole("link", { name: "Edit member" }),
+            "the existing staff session receives the new update grant on its next read",
+          ).toBeVisible();
+        });
+      });
+
+      await test.step("Owner previews, cancels and confirms a staff reassignment", async () => {
+        const queryRows = acceptance.harness.queryRows;
+        await test.step("Owner opens the staff assignment surface", async () => {
+          await signInWithPassword(page, JOURNEY_FIXTURES.owner.email, FIXTURE_PASSWORD);
+          await page.goto(staffDetailUrl(staffId));
+          await expect(
+            page.getByRole("heading", { name: "Change role and site access" }),
+            "reassignment surface renders for active custom staff",
+          ).toBeVisible();
+        });
+
+        const before = readStaffRow(queryRows, staffId);
+        expect(before.customRoleId, "reassignment starts from the first role").toBe(roleOneId);
+
+        await test.step("preview summarizes the exact role and site change", async () => {
+          await page.getByLabel("Replacement custom role").selectOption(roleTwoId);
+          await page.getByRole("checkbox", { name: primarySite.name, exact: true }).uncheck();
+          await page.getByRole("checkbox", { name: secondarySite.name, exact: true }).check();
+          await page.getByRole("button", { name: "Preview exact change" }).click();
+          await expect(
+            page.getByText("Review before confirming"),
+            "preview acknowledgement renders",
+          ).toBeVisible({ timeout: 30_000 });
+          await expect(
+            page.getByText(
+              new RegExp(
+                `Role:.*${escapeRegExp(roleOneName)}.*${escapeRegExp(roleTwoName)}`,
+              ),
+            ),
+            "preview names the current and proposed roles",
+          ).toBeVisible();
+          await expect(
+            page.getByText(`Sites added: ${secondarySite.name}`, { exact: true }),
+            "preview names the added site",
+          ).toBeVisible();
+          await expect(
+            page.getByText(`Sites removed: ${primarySite.name}`, { exact: true }),
+            "preview names the removed site",
+          ).toBeVisible();
+          await expect(
+            page.getByText("Effective access added: none", { exact: true }),
+            "the earlier role edit already grants update, so no additional grant is added",
+          ).toBeVisible();
+          await expect(
+            page.getByText("Effective access removed: members.create", { exact: true }),
+            "preview names the effective removed grant",
+          ).toBeVisible();
+        });
+
+        await test.step("cancel leaves role, sites and revision untouched", async () => {
+          await page.getByRole("button", { name: "Cancel", exact: true }).click();
+          await expect(
+            page.getByRole("button", { name: "Confirm reassignment" }),
+            "cancel discards the assignment preview",
+          ).toHaveCount(0);
+          const cancelled = readStaffRow(queryRows, staffId);
+          expect(cancelled, "cancel mutates no assignment field").toEqual(before);
+        });
+
+        await test.step("confirm applies role, sites and revision atomically", async () => {
+          await page.getByRole("button", { name: "Preview exact change" }).click();
+          await expect(
+            page.getByText("Review before confirming"),
+            "second preview renders before confirm",
+          ).toBeVisible({ timeout: 30_000 });
+          await page.getByRole("button", { name: "Confirm reassignment" }).click();
+          await expect(
+            page.getByText("Role and site access updated. New requests use the new grants immediately."),
+            "confirmation acknowledges the applied change",
+          ).toBeVisible({ timeout: 30_000 });
+          const after = readStaffRow(queryRows, staffId);
+          expect(after.customRoleId, "confirmed role is stored").toBe(roleTwoId);
+          expect(after.sites, "confirmed sites replace the full set").toEqual([secondarySite.id]);
+          expect(after.revision, "revision advances exactly once").toBe(before.revision + 1);
+        });
+      });
+
+      await test.step("revoked site reads and writes stay denied in the live session", async () => {
+        const activeStaffPage = staffPage;
+        const staffToken = acceptance.auth.tokenFor({
+          userId: staffAuthUserId,
+          email: staffEmail,
+        });
+        const headers = {
           "x-organization-id": organizationId,
           authorization: `Bearer ${staffToken}`,
-        },
+        };
+        await test.step("staff list shows only the still-granted site record", async () => {
+          await activeStaffPage.goto(membersUrl(organizationId));
+          const secondaryRows = activeStaffPage
+            .getByRole("listitem")
+            .filter({ hasText: "OwnerMade" });
+          await expect(secondaryRows, "secondary-site record stays readable").toHaveCount(1);
+          const primaryRows = activeStaffPage.getByRole("listitem").filter({ hasText: "StaffMade" });
+          await expect(primaryRows, "revoked-site record is no longer listed").toHaveCount(0);
+          await expectNoAddMemberControl(activeStaffPage);
+        });
+
+        await test.step("creation surface reports the missing grant", async () => {
+          await activeStaffPage.goto(newMemberUrl(organizationId));
+          await expect(
+            activeStaffPage.getByText("Member creation is unavailable"),
+            "direct creation navigation is refused without the create grant",
+          ).toBeVisible();
+          await expect(
+            activeStaffPage.getByRole("button", { name: "Create member" }),
+            "no creation submit is offered",
+          ).toHaveCount(0);
+        });
+
+        await test.step("update grant still applies at the granted site", async () => {
+          await activeStaffPage.goto(membersUrl(organizationId));
+          const detailLinks = activeStaffPage
+            .getByRole("listitem")
+            .filter({ hasText: "OwnerMade" })
+            .getByRole("link", { name: "View member" });
+          await expect(detailLinks, "granted record opens").toHaveCount(1);
+          await detailLinks.click();
+          await expect(
+            activeStaffPage.getByRole("link", { name: "Edit member" }),
+            "update grant offers the edit control at the granted site",
+          ).toBeVisible();
+        });
+
+        await test.step("independent API proof denies the revoked-site write", async () => {
+          const deniedId = randomUUID();
+          const beforeMembers = acceptance.harness.queryRows(
+            `SELECT id, first_name, last_name, updated_at FROM app.customers WHERE id = '${staffMemberId}' AND organization_id = '${organizationId}'`,
+          );
+          expect(beforeMembers, "the revoked-site row exists before the denied write").toHaveLength(1);
+          const response = await request.patch(`${LOCAL_API_URL}/members/${staffMemberId}`, {
+            headers,
+            data: { firstName: `Denied${deniedId}` },
+          });
+          expect(response.status(), "the update grant cannot reach a member at the revoked site").toBe(404);
+          const body: unknown = await response.json();
+          expect(body, "the revoked-site write is hidden by the member scope boundary").toMatchObject({
+            statusCode: 404,
+            code: "NOT_FOUND",
+          });
+          const afterMembers = acceptance.harness.queryRows(
+            `SELECT id, first_name, last_name, updated_at FROM app.customers WHERE id = '${staffMemberId}' AND organization_id = '${organizationId}'`,
+          );
+          expect(
+            afterMembers,
+            "denied write preserves the member at the revoked site",
+          ).toEqual(beforeMembers);
+          const membership = readStaffRow(acceptance.harness.queryRows, staffId);
+          expect(membership.customRoleId, "denied write changes no role").toBe(roleTwoId);
+          expect(membership.sites, "denied write changes no site").toEqual([secondarySite.id]);
+        });
       });
-      expect(denied.status(), "deactivated identity is denied").toBe(403);
-      const body: unknown = await denied.json();
-      expect(
-        typeof body === "object" &&
-          body !== null &&
-          "statusCode" in body &&
-          (body as { statusCode: unknown }).statusCode === 403,
-        "deactivation denial carries the status code",
-      ).toBe(true);
-      expect(
-        typeof body === "object" &&
-          body !== null &&
-          "code" in body &&
-          typeof (body as { code: unknown }).code === "string",
-        "deactivation denial carries the machine-readable code",
-      ).toBe(true);
-    });
+
+      await test.step("Owner deactivates the staff account through the real confirmation", async () => {
+        const activeStaffPage = staffPage;
+        const queryRows = acceptance.harness.queryRows;
+        await test.step("Owner opens the deactivation surface", async () => {
+          await signInWithPassword(page, JOURNEY_FIXTURES.owner.email, FIXTURE_PASSWORD);
+          await page.goto(staffDetailUrl(staffId));
+          await expect(
+            page.getByRole("heading", { name: "Deactivate staff access" }),
+            "deactivation surface renders for active staff",
+          ).toBeVisible();
+          const before = readStaffRow(queryRows, staffId);
+          expect(before.status, "staff access is active before deactivation is offered").toBe("active");
+          await page.getByRole("button", { name: "Deactivate staff" }).click();
+          await expect(
+            page.getByText("Deactivating revokes this account's access to this gym"),
+            "confirmation explains the immediate revocation",
+          ).toBeVisible();
+        });
+
+        await test.step("cancel keeps the account active", async () => {
+          await page.getByRole("button", { name: "Cancel", exact: true }).click();
+          await expect(
+            page.getByRole("button", { name: "Confirm deactivation" }),
+            "cancel leaves the confirmation state",
+          ).toHaveCount(0);
+          const rows = queryRows(
+            `SELECT status FROM app.staff_memberships WHERE id = '${staffId}'`,
+          );
+          expect(
+            singleText(textColumn(rows, "status", "status stays text"), "cancel keeps one row"),
+            "cancel keeps the account active",
+          ).toBe("active");
+        });
+
+        await test.step("confirm revokes the account", async () => {
+          await page.getByRole("button", { name: "Deactivate staff" }).click();
+          await page.getByRole("button", { name: "Confirm deactivation" }).click();
+          await expect(
+            page.getByText(
+              "Access to this gym is revoked. The account keeps its sign-in and any other gym memberships.",
+            ),
+            "deactivation confirms the revocation",
+          ).toBeVisible({ timeout: 30_000 });
+          const rows = queryRows(
+            `SELECT status, revoked_at FROM app.staff_memberships WHERE id = '${staffId}'`,
+          );
+          expect(
+            singleText(textColumn(rows, "status", "status stays text"), "confirm keeps one row"),
+            "account is stored deactivated",
+          ).toBe("deactivated");
+          expect(
+            nullableTextColumn(rows, "revoked_at", "revocation time stays a timestamp")[0],
+            "deactivation records revoked_at",
+          ).not.toBeNull();
+          await expect(
+            page.getByRole("definition").filter({ hasText: /^Revoked$/ }),
+            "detail shows the terminal state",
+          ).toBeVisible();
+          await expect(
+            page.getByRole("button", { name: "Deactivate staff" }),
+            "terminal state offers no second deactivation",
+          ).toHaveCount(0);
+        });
+
+        await test.step("existing staff session loses member access", async () => {
+          await activeStaffPage.goto(membersUrl(organizationId));
+          await expect(
+            activeStaffPage.getByRole("link", { name: "View member" }),
+            "deactivated session is offered no member record",
+          ).toHaveCount(0);
+          const staffToken = acceptance.auth.tokenFor({
+            userId: staffAuthUserId,
+            email: staffEmail,
+          });
+          const denied = await request.get(`${LOCAL_API_URL}/members`, {
+            headers: {
+              "x-organization-id": organizationId,
+              authorization: `Bearer ${staffToken}`,
+            },
+          });
+          expect(denied.status(), "deactivated identity is denied").toBe(403);
+          const body: unknown = await denied.json();
+          expect(body, "deactivation denies the live identity with the expected error code").toMatchObject({
+            statusCode: 403,
+            code: "FORBIDDEN",
+          });
+        });
+      });
+    } finally {
+      await staffContext.close();
+      if (createdMemberLastNames.length > 0) {
+        const values = createdMemberLastNames.map((name) => `'${name}'`).join(", ");
+        acceptance.harness.adminSql(
+          `DELETE FROM app.customers WHERE organization_id = '${organizationId}' AND last_name IN (${values})`,
+        );
+      }
+    }
   });
 
-  test("protected Owner offers no deactivation and the second org stays readable", async ({
+  test("protected Owner offers no deactivation", async ({
     page,
-    browser,
     acceptance,
   }) => {
     await test.step("Owner detail never offers deactivation", async () => {
@@ -801,29 +769,6 @@ test.describe.serial("Owner role and staff journeys govern member access", () =>
       ).toHaveCount(0);
     });
 
-    await test.step("multi-org identity still reads the allowed second org", async () => {
-      const otherContext = await browser.newContext();
-      try {
-        const otherPage = await otherContext.newPage();
-        await signInWithPassword(
-          otherPage,
-          JOURNEY_FIXTURES.multiOrganization.email,
-          FIXTURE_PASSWORD,
-        );
-        await otherPage.goto(
-          `/dashboard/members?organization=${encodeURIComponent(JOURNEY_ORGANIZATIONS.secondary.id)}`,
-        );
-        await expect(
-          otherPage.getByRole("heading", { name: "Members", exact: true }),
-          "allowed second organization still opens its member workspace",
-        ).toBeVisible({ timeout: 30_000 });
-        await expect(
-          otherPage.getByRole("heading", { name: "Members are unavailable" }),
-          "no unavailable failure replaces the allowed workspace",
-        ).toHaveCount(0);
-      } finally {
-        await otherContext.close();
-      }
-    });
+
   });
 });

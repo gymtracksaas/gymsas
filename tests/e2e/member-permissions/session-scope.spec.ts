@@ -1,4 +1,6 @@
-import { expect, type Page, test } from "./journey-fixtures.ts";
+import { randomUUID } from "node:crypto";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./journey-fixtures.ts";
 
 import {
   JOURNEY_FIXTURES,
@@ -62,7 +64,7 @@ test.describe("session scope isolation", () => {
     acceptance,
     page,
   }) => {
-    const stamp = Date.now();
+    const stamp = randomUUID();
     const primaryFirst = `ScopePri${stamp}`;
     const secondaryFirst = `ScopeSec${stamp}`;
     const multi = JOURNEY_FIXTURES.multiOrganization;
@@ -105,7 +107,7 @@ test.describe("session scope isolation", () => {
           "the secondary record never leaks into the primary list",
         ).toHaveCount(0);
         await expect(
-          page.getByRole("link", { name: "View member" }).first(),
+          memberRecord(page, primaryFirst).getByRole("link", { name: "View member" }),
           "list links stay scoped to the selected organization",
         ).toHaveAttribute("href", new RegExp(`organization=${primary.id}`));
       });
@@ -183,7 +185,7 @@ test.describe("session scope isolation", () => {
     acceptance,
     page,
   }) => {
-    const stamp = Date.now();
+    const stamp = randomUUID();
     const primaryFirst = `FilterPri${stamp}`;
     const secondaryFirst = `FilterSec${stamp}`;
     const primary = JOURNEY_ORGANIZATIONS.primary;
@@ -366,12 +368,14 @@ test.describe("session scope isolation", () => {
     acceptance,
     page,
   }) => {
-    const stamp = Date.now();
+    const stamp = randomUUID();
     const firstName = `Stale${stamp}`;
     const changedName = `Revoked${stamp}`;
     const manager = JOURNEY_FIXTURES.manager;
+    let memberId = "";
+    let before: Array<Record<string, unknown>> = [];
     const rows = acceptance.harness.queryRows(
-      `SELECT id, organization_id, site_id FROM app.site_assignments WHERE staff_membership_id = '${manager.staffMembershipId}'`,
+      `SELECT id, organization_id, site_id FROM app.site_assignments WHERE staff_membership_id = '${manager.staffMembershipId}' AND revoked_at IS NULL`,
     );
     expect(rows.length, "the manager starts with a site assignment").toBeGreaterThanOrEqual(1);
     const firstRow = rows[0];
@@ -390,7 +394,11 @@ test.describe("session scope isolation", () => {
       await signIn(page, manager);
       await test.step("open the edit form with an unsaved change", async () => {
         await createMemberAtSite(page, organizationId, siteId, firstName);
-        const memberId = memberIdFromDetailUrl(page.url());
+        memberId = memberIdFromDetailUrl(page.url());
+        before = acceptance.harness.queryRows(
+          `SELECT * FROM app.customers WHERE id = '${memberId}' AND organization_id = '${organizationId}'`,
+        );
+        expect(before, "the editable row exists before site revocation").toHaveLength(1);
         await page.goto(editMemberUrl(memberId, organizationId));
         await expect(
           page.getByRole("button", { name: "Save member" }),
@@ -399,7 +407,7 @@ test.describe("session scope isolation", () => {
         await page.getByLabel("First name", { exact: true }).fill(changedName);
       });
       acceptance.harness.adminSql(
-        `DELETE FROM app.site_assignments WHERE staff_membership_id = '${manager.staffMembershipId}';`,
+        `DELETE FROM app.site_assignments WHERE staff_membership_id = '${manager.staffMembershipId}' AND revoked_at IS NULL;`,
       );
       await test.step("the next dispatched write is denied live", async () => {
         await page.getByRole("button", { name: "Save member" }).click();
@@ -419,21 +427,13 @@ test.describe("session scope isolation", () => {
           "the reload repeats the denial instead of the form",
         ).toBeVisible();
         const stored = acceptance.harness.queryRows(
-          `SELECT first_name FROM app.customers WHERE organization_id = '${organizationId}' AND first_name IN ('${firstName}', '${changedName}')`,
+          `SELECT * FROM app.customers WHERE id = '${memberId}' AND organization_id = '${organizationId}'`,
         );
-        expect(stored.length, "the denied write stored no extra row").toBe(1);
-        const onlyRow = stored[0];
-        if (onlyRow === undefined) {
-          throw new Error("Expected the single stored member row");
-        }
-        expect(
-          requiredText(onlyRow, "first_name"),
-          "the stored member keeps its pre-revocation name",
-        ).toBe(firstName);
+        expect(stored, "the denied write preserves every stored member field").toEqual(before);
       });
     } finally {
       acceptance.harness.adminSql(
-        `INSERT INTO app.site_assignments(id, organization_id, staff_membership_id, site_id) VALUES ${restoreValues};`,
+        `INSERT INTO app.site_assignments(id, organization_id, staff_membership_id, site_id) VALUES ${restoreValues} ON CONFLICT (id) DO NOTHING;`,
       );
       acceptance.harness.adminSql(
         `DELETE FROM app.customers WHERE organization_id = '${organizationId}' AND first_name IN ('${firstName}', '${changedName}');`,

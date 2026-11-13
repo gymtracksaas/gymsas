@@ -25,7 +25,6 @@ import {
   signIn,
 } from "./browser-steps.ts";
 import {
-  LOCAL_API_URL,
   MEMBER_FIXTURES,
   startMemberAcceptanceHarness,
   type MemberAcceptanceHarness,
@@ -230,29 +229,10 @@ test.describe("GYM-90 Member controls follow the effective custom-role grants", 
       await dialog.getByLabel("Last name", { exact: true }).fill("Browser");
     });
 
-    const createdCount = async (): Promise<number> => {
-      const response = await page.request.get(
-        `${LOCAL_API_URL}/members?q=${encodeURIComponent(firstName)}`,
-        {
-          headers: {
-            "x-organization-id": MEMBER_FIXTURES.createAndRead.organizationId,
-            authorization: `Bearer ${acceptance.auth.tokenFor(MEMBER_FIXTURES.createAndRead)}`,
-          },
-        },
-      );
-      expect(response.status(), "the members read stays reachable").toBe(200);
-      const payload: unknown = await response.json();
-      if (
-        typeof payload !== "object" ||
-        payload === null ||
-        !("items" in payload) ||
-        !Array.isArray(payload.items)
-      ) {
-        throw new Error("Expected a member page with an items array");
-      }
-      return payload.items.length;
-    };
-    await expect(await createdCount(), "no member exists before the revoked submit").toBe(0);
+    const createdCount = (): number => acceptance.harness.queryRows(
+      `SELECT id FROM app.customers WHERE organization_id = '${MEMBER_FIXTURES.createAndRead.organizationId}' AND first_name = '${firstName}' AND last_name = 'Browser'`,
+    ).length;
+    expect(createdCount(), "no member exists before the revoked submit").toBe(0);
 
     acceptance.harness.adminSql(`
       DELETE FROM app.staff_role_permissions
@@ -260,6 +240,7 @@ test.describe("GYM-90 Member controls follow the effective custom-role grants", 
       AND staff_role_id = (
         SELECT m.custom_role_id FROM app.staff_memberships m
         WHERE m.auth_user_id = '${MEMBER_FIXTURES.createAndRead.userId}'
+        AND m.organization_id = '${MEMBER_FIXTURES.createAndRead.organizationId}'
       );
     `);
     try {
@@ -277,12 +258,13 @@ test.describe("GYM-90 Member controls follow the effective custom-role grants", 
           "the denied form stays open for recovery",
         ).toBeVisible();
       });
-      await expect(await createdCount(), "the denied create wrote no member row").toBe(0);
+      expect(createdCount(), "the denied create wrote no member row").toBe(0);
     } finally {
       acceptance.harness.adminSql(`
         INSERT INTO app.staff_role_permissions(staff_role_id, permission_key)
         SELECT m.custom_role_id, 'members.create' FROM app.staff_memberships m
         WHERE m.auth_user_id = '${MEMBER_FIXTURES.createAndRead.userId}'
+        AND m.organization_id = '${MEMBER_FIXTURES.createAndRead.organizationId}'
         ON CONFLICT DO NOTHING;
       `);
     }
