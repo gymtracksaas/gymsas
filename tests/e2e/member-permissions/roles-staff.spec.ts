@@ -711,7 +711,7 @@ test.describe("Owner role and staff journeys govern member access", () => {
           await expect(
             activeStaffPage,
             "deactivated session remains on the selected members route",
-          ).toHaveURL(`${LOCAL_WEB_URL}${membersUrl(organizationId)}`);
+          ).toHaveURL(membersUrl(organizationId));
           await expect(
             activeStaffPage.getByRole("heading", {
               name: "Members are unavailable",

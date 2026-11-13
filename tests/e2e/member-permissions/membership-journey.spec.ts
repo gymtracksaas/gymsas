@@ -69,7 +69,7 @@ test('standard creation filters member choices by site and saves only the chosen
   });
 
   await test.step('create the membership for the chosen member and plan', async () => {
-    await page.getByLabel('Active member', { exact: true }).selectOption({ label: `${memberName} · ${primarySite.name}` });
+    await page.getByLabel('Active member', { exact: true }).selectOption({ label: memberName });
     await page.getByLabel('Plan', { exact: true }).selectOption({ label: `${planName} · 120.00 MAD` });
     await page.getByLabel('Start date', { exact: true }).fill(startDate);
     await page.getByLabel('End date', { exact: true }).fill(endDate);
@@ -210,7 +210,7 @@ test('cancelling an edit and leaving creation preserves the existing membership 
     await page.getByLabel('Site', { exact: true }).selectOption({ label: site.name });
     await page.getByRole('button', { name: 'Load choices', exact: true }).click();
     await expect(page.getByLabel('Active member', { exact: true }).locator('option', { hasText: memberName }), 'member choice loads before leaving').toHaveCount(1);
-    await page.getByLabel('Active member', { exact: true }).selectOption({ label: `${memberName} · ${site.name}` });
+    await page.getByLabel('Active member', { exact: true }).selectOption({ label: memberName });
     await page.getByLabel('Plan', { exact: true }).selectOption({ label: `${planName} · 200.00 MAD` });
     await page.getByLabel('Start date', { exact: true }).fill(startDate);
     await page.getByLabel('End date', { exact: true }).fill(endDate);
