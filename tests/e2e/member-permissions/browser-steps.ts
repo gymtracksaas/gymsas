@@ -1,26 +1,18 @@
-/**
- * Shared browser steps for the GYM-90 Member permission acceptance runs.
- *
- * The sign-in flow and the Member URLs are identical in every case, so they
- * live here once instead of being repeated in each spec file.
- */
 import { expect, type Page } from "@playwright/test";
 
+import { FIXTURE_PASSWORD } from "./local-auth-server.ts";
 import { LOCAL_WEB_URL, type MemberFixture } from "./local-harness.ts";
 
-/** The password the local auth fixture accepts for every synthetic identity. */
-const FIXTURE_PASSWORD = "local-fixture-password";
-
-/** Sign a persona in through the real login form. */
 export async function signIn(
   page: Page,
   fixture: Pick<MemberFixture, "email">,
+  password: string = FIXTURE_PASSWORD,
 ): Promise<void> {
   await page.goto(`${LOCAL_WEB_URL}/login`);
   await page.getByLabel("Email", { exact: true }).fill(fixture.email);
-  await page.getByLabel("Password", { exact: true }).fill(FIXTURE_PASSWORD);
+  await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(/\/(start|dashboard|select-organization)/, {
+  await expect(page).toHaveURL(/\/(start|dashboard|select-organization|admin)/, {
     timeout: 30_000,
   });
 }

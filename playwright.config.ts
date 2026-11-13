@@ -55,12 +55,15 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"] },
     },
     {
-      // GYM-90 local browser acceptance. This project starts its own
-      // disposable database, API and web server, so it never uses the shared
-      // QA servers.
       name: "chromium-member-permissions",
-      testMatch: /(?:member-(?:permissions|rollout|lifecycle)|plan-permissions)\.spec\.ts/,
+      testMatch:
+        /(?:member-(?:permissions|rollout|lifecycle)|plan-permissions|owner-journey|membership-journey|session-scope|validation-layers|admin-onboarding|roles-staff)\.spec\.ts/,
       use: { ...devices["Desktop Chrome"] },
+    },
+    {
+      name: "chromium-journey-mobile",
+      testMatch: /owner-journey\.spec\.ts/,
+      use: { ...devices["Pixel 7"], defaultBrowserType: "chromium" },
     },
   ],
   webServer: startServers

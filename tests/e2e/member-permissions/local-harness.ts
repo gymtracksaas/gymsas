@@ -20,7 +20,11 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { LOCAL_AUTH_URL, LOCAL_PUBLISHABLE_KEY, startLocalAuthServer, type LocalAuthServer } from './local-auth-server.ts';
+import { LOCAL_ADMIN_KEY, LOCAL_AUTH_URL, LOCAL_PUBLISHABLE_KEY, startLocalAuthServer, type LocalAuthServer } from './local-auth-server.ts';
+import { LOCAL_MAIL_KEY, startLocalMailServer, type LocalMailServer } from './local-mail-server.ts';
+
+import { grantablePermissionKeys } from '../../../apps/api/src/authorization/permission-catalog.ts';
+import { implementedActions } from '../../../apps/api/src/authorization/implemented-actions.ts';
 
 export const LOCAL_API_PORT = 5601;
 export const LOCAL_API_URL = `http://127.0.0.1:${LOCAL_API_PORT}`;
@@ -190,16 +194,154 @@ export const MEMBER_FIXTURES = {
 
 export type MemberFixtureName = keyof typeof MEMBER_FIXTURES;
 
-/** The email -> synthetic user id directory the local auth server resolves. */
-export const FIXTURE_IDENTITIES: ReadonlyMap<string, string> = new Map(
-  Object.values(MEMBER_FIXTURES).map((fixture) => [fixture.email, fixture.userId]),
+export const DEFAULT_ACTIVATED_ACTIONS: readonly string[] = Object.freeze(
+  grantablePermissionKeys.filter((key) => implementedActions.includes(key)),
 );
+
+export type JourneyOrganization = {
+  id: string;
+  name: string;
+};
+
+export type JourneySite = {
+  id: string;
+  name: string;
+  organizationId: string;
+};
+
+export const JOURNEY_ORGANIZATIONS = {
+  primary: { id: '00000000-0000-4000-8000-000000000011', name: 'Journey Atlas Primary' },
+  secondary: { id: '00000000-0000-4000-8000-000000000012', name: 'Journey Atlas Secondary' },
+  suspended: { id: '00000000-0000-4000-8000-000000000013', name: 'Journey Atlas Suspended' },
+} as const satisfies Record<string, JourneyOrganization>;
+
+export const JOURNEY_SITES = {
+  primary: {
+    id: '00000000-0000-4000-8000-000000000031',
+    name: 'Journey Primary One',
+    organizationId: JOURNEY_ORGANIZATIONS.primary.id,
+  },
+  secondary: {
+    id: '00000000-0000-4000-8000-000000000032',
+    name: 'Journey Primary Two',
+    organizationId: JOURNEY_ORGANIZATIONS.primary.id,
+  },
+  foreign: {
+    id: '00000000-0000-4000-8000-000000000033',
+    name: 'Journey Foreign One',
+    organizationId: JOURNEY_ORGANIZATIONS.secondary.id,
+  },
+  suspended: {
+    id: '00000000-0000-4000-8000-000000000034',
+    name: 'Journey Suspended One',
+    organizationId: JOURNEY_ORGANIZATIONS.suspended.id,
+  },
+} as const satisfies Record<string, JourneySite>;
+
+export type JourneyFixture = {
+  userId: string;
+  email: string;
+  organizationId?: string;
+  organizationName?: string;
+  siteId?: string;
+  siteName?: string;
+  staffMembershipId?: string;
+  customRoleId?: string;
+  memberId?: string;
+  secondaryOrganizationId?: string;
+  secondaryOrganizationName?: string;
+  secondarySiteId?: string;
+  secondarySiteName?: string;
+  secondaryStaffMembershipId?: string;
+};
+
+export const JOURNEY_FIXTURES = {
+  owner: {
+    userId: '00000000-0000-4000-8000-000000000210',
+    email: 'journey-owner@example.test',
+    organizationId: JOURNEY_ORGANIZATIONS.primary.id,
+    organizationName: JOURNEY_ORGANIZATIONS.primary.name,
+    siteId: JOURNEY_SITES.primary.id,
+    siteName: JOURNEY_SITES.primary.name,
+    staffMembershipId: '00000000-0000-4000-8000-000000000420',
+  },
+  manager: {
+    userId: '00000000-0000-4000-8000-000000000211',
+    email: 'journey-manager@example.test',
+    organizationId: JOURNEY_ORGANIZATIONS.primary.id,
+    organizationName: JOURNEY_ORGANIZATIONS.primary.name,
+    siteId: JOURNEY_SITES.primary.id,
+    siteName: JOURNEY_SITES.primary.name,
+    staffMembershipId: '00000000-0000-4000-8000-000000000421',
+  },
+  platformAdmin: {
+    userId: '00000000-0000-4000-8000-000000000212',
+    email: 'journey-admin@example.test',
+  },
+  multiOrganization: {
+    userId: '00000000-0000-4000-8000-000000000213',
+    email: 'journey-multi@example.test',
+    organizationId: JOURNEY_ORGANIZATIONS.primary.id,
+    organizationName: JOURNEY_ORGANIZATIONS.primary.name,
+    siteId: JOURNEY_SITES.primary.id,
+    siteName: JOURNEY_SITES.primary.name,
+    staffMembershipId: '00000000-0000-4000-8000-000000000422',
+    secondaryOrganizationId: JOURNEY_ORGANIZATIONS.secondary.id,
+    secondaryOrganizationName: JOURNEY_ORGANIZATIONS.secondary.name,
+    secondarySiteId: JOURNEY_SITES.foreign.id,
+    secondarySiteName: JOURNEY_SITES.foreign.name,
+    secondaryStaffMembershipId: '00000000-0000-4000-8000-000000000423',
+  },
+  scopedStaff: {
+    userId: '00000000-0000-4000-8000-000000000214',
+    email: 'journey-frontdesk@example.test',
+    organizationId: JOURNEY_ORGANIZATIONS.primary.id,
+    organizationName: JOURNEY_ORGANIZATIONS.primary.name,
+    siteId: JOURNEY_SITES.primary.id,
+    siteName: JOURNEY_SITES.primary.name,
+    staffMembershipId: '00000000-0000-4000-8000-000000000424',
+    customRoleId: '00000000-0000-4000-8000-000000000320',
+    memberId: '00000000-0000-4000-8000-000000000060',
+  },
+  zeroSiteManager: {
+    userId: '00000000-0000-4000-8000-000000000215',
+    email: 'journey-zerosite@example.test',
+    organizationId: JOURNEY_ORGANIZATIONS.primary.id,
+    organizationName: JOURNEY_ORGANIZATIONS.primary.name,
+    staffMembershipId: '00000000-0000-4000-8000-000000000425',
+  },
+  suspendedOwner: {
+    userId: '00000000-0000-4000-8000-000000000216',
+    email: 'journey-suspended-owner@example.test',
+    organizationId: JOURNEY_ORGANIZATIONS.suspended.id,
+    organizationName: JOURNEY_ORGANIZATIONS.suspended.name,
+    siteId: JOURNEY_SITES.suspended.id,
+    siteName: JOURNEY_SITES.suspended.name,
+    staffMembershipId: '00000000-0000-4000-8000-000000000426',
+  },
+} as const satisfies Record<string, JourneyFixture>;
+
+export type JourneyFixtureName = keyof typeof JOURNEY_FIXTURES;
+
+/** The email -> synthetic user id directory the local auth server resolves. */
+export const FIXTURE_IDENTITIES: ReadonlyMap<string, string> = new Map([
+  ...Object.values(MEMBER_FIXTURES).map(
+    (fixture): [string, string] => [fixture.email, fixture.userId],
+  ),
+  ...Object.values(JOURNEY_FIXTURES).map(
+    (fixture): [string, string] => [fixture.email, fixture.userId],
+  ),
+]);
 
 export type LocalHarness = {
   /** The disposable database, as a superuser connection string. */
   adminDatabaseUrl: string;
   /** Run a statement as the database superuser (fixture administration only). */
   adminSql: (statement: string) => void;
+  /** Read SELECT output from the disposable database as validated row objects. */
+  queryRows: (statement: string) => Array<Record<string, unknown>>;
+  /** The local Resend-compatible mail sink the API delivers credentials to. */
+  mail: LocalMailServer;
   stopApi: () => Promise<void>;
   stop: () => Promise<void>;
 };
@@ -209,6 +351,8 @@ export type MemberAcceptanceHarness = {
   auth: LocalAuthServer;
   /** The disposable database, API and web server. */
   harness: LocalHarness;
+  /** The local mail sink the API delivers credentials to. */
+  mail: LocalMailServer;
   stop: () => Promise<void>;
 };
 
@@ -221,6 +365,7 @@ export type MemberAcceptanceHarness = {
 export type HarnessStage =
   | 'auth-started'
   | 'cluster-started'
+  | 'mail-started'
   | 'before-migrations'
   | 'after-migrations'
   | 'api-started'
@@ -268,6 +413,7 @@ export async function startMemberAcceptanceHarness(
     return {
       auth,
       harness,
+      mail: harness.mail,
       stop: async () => {
         if (stopped) return;
         stopped = true;
@@ -315,6 +461,15 @@ export async function startLocalMemberHarness(
     const adminSql = (statement: string): void => {
       runSql(adminDatabaseUrl, statement);
     };
+    const queryRows = (statement: string): Array<Record<string, unknown>> =>
+      selectRows(adminDatabaseUrl, statement);
+
+    const mail = await startLocalMailServer();
+    owned.own('mail server', () => mail.close());
+    options.onStage?.('mail-started', {
+      clusterPort: cluster.port,
+      clusterDirectory: cluster.directory,
+    });
 
     options.onStage?.('before-migrations', {
       clusterPort: cluster.port,
@@ -327,7 +482,7 @@ export async function startLocalMemberHarness(
     });
     seedFixtures(adminDatabaseUrl);
 
-    const api = startApiProcess(cluster.port, activatedActions);
+    const api = startApiProcess(cluster.port, activatedActions, mail.url);
     owned.own('API process', () => stopOwnedChild(api));
     options.onStage?.('api-started', {
       clusterPort: cluster.port,
@@ -349,6 +504,8 @@ export async function startLocalMemberHarness(
     return {
       adminDatabaseUrl,
       adminSql,
+      queryRows,
+      mail,
       stopApi: () => stopOwnedChild(api),
       stop: async () => {
         if (stopped) return;
@@ -641,6 +798,70 @@ function seedFixtures(adminDatabaseUrl: string): void {
        '00000000-0000-4000-8000-000000000023', 'Suspended', 'Member', NULL, 'inactive');
   `);
 
+  statements.push(`
+    INSERT INTO app.organizations(id, name, slug, status) VALUES
+      ('${JOURNEY_ORGANIZATIONS.primary.id}', 'Journey Atlas Primary', 'journey-atlas-primary', 'active'),
+      ('${JOURNEY_ORGANIZATIONS.secondary.id}', 'Journey Atlas Secondary', 'journey-atlas-secondary', 'active'),
+      ('${JOURNEY_ORGANIZATIONS.suspended.id}', 'Journey Atlas Suspended', 'journey-atlas-suspended', 'suspended');
+    INSERT INTO app.sites(id, organization_id, name) VALUES
+      ('${JOURNEY_SITES.primary.id}', '${JOURNEY_SITES.primary.organizationId}', 'Journey Primary One'),
+      ('${JOURNEY_SITES.secondary.id}', '${JOURNEY_SITES.secondary.organizationId}', 'Journey Primary Two'),
+      ('${JOURNEY_SITES.foreign.id}', '${JOURNEY_SITES.foreign.organizationId}', 'Journey Foreign One'),
+      ('${JOURNEY_SITES.suspended.id}', '${JOURNEY_SITES.suspended.organizationId}', 'Journey Suspended One');
+  `);
+
+  for (const fixture of Object.values(JOURNEY_FIXTURES)) {
+    statements.push(`INSERT INTO auth.users(id) VALUES ('${fixture.userId}');`);
+  }
+
+  statements.push(`
+    INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role, custom_role_id) VALUES
+      ('${JOURNEY_FIXTURES.owner.staffMembershipId}', '${JOURNEY_ORGANIZATIONS.primary.id}',
+       '${JOURNEY_FIXTURES.owner.userId}', 'owner', NULL),
+      ('${JOURNEY_FIXTURES.manager.staffMembershipId}', '${JOURNEY_ORGANIZATIONS.primary.id}',
+       '${JOURNEY_FIXTURES.manager.userId}', 'manager', NULL),
+      ('${JOURNEY_FIXTURES.multiOrganization.staffMembershipId}', '${JOURNEY_ORGANIZATIONS.primary.id}',
+       '${JOURNEY_FIXTURES.multiOrganization.userId}', 'manager', NULL),
+      ('${JOURNEY_FIXTURES.multiOrganization.secondaryStaffMembershipId}', '${JOURNEY_ORGANIZATIONS.secondary.id}',
+       '${JOURNEY_FIXTURES.multiOrganization.userId}', 'manager', NULL),
+      ('${JOURNEY_FIXTURES.scopedStaff.staffMembershipId}', '${JOURNEY_ORGANIZATIONS.primary.id}',
+       '${JOURNEY_FIXTURES.scopedStaff.userId}', NULL, '${JOURNEY_FIXTURES.scopedStaff.customRoleId}'),
+      ('${JOURNEY_FIXTURES.zeroSiteManager.staffMembershipId}', '${JOURNEY_ORGANIZATIONS.primary.id}',
+       '${JOURNEY_FIXTURES.zeroSiteManager.userId}', 'manager', NULL),
+      ('${JOURNEY_FIXTURES.suspendedOwner.staffMembershipId}', '${JOURNEY_ORGANIZATIONS.suspended.id}',
+       '${JOURNEY_FIXTURES.suspendedOwner.userId}', 'owner', NULL);
+    INSERT INTO app.staff_roles(id, organization_id, name, catalog_version) VALUES
+      ('${JOURNEY_FIXTURES.scopedStaff.customRoleId}', '${JOURNEY_ORGANIZATIONS.primary.id}',
+       'Journey Front Desk', 1);
+    INSERT INTO app.staff_role_permissions(staff_role_id, permission_key) VALUES
+      ('${JOURNEY_FIXTURES.scopedStaff.customRoleId}', 'members.read'),
+      ('${JOURNEY_FIXTURES.scopedStaff.customRoleId}', 'memberships.read'),
+      ('${JOURNEY_FIXTURES.scopedStaff.customRoleId}', 'plans.read');
+    INSERT INTO app.site_assignments(id, organization_id, staff_membership_id, site_id) VALUES
+      ('00000000-0000-4000-8000-000000000520', '${JOURNEY_ORGANIZATIONS.primary.id}',
+       '${JOURNEY_FIXTURES.owner.staffMembershipId}', '${JOURNEY_SITES.primary.id}'),
+      ('00000000-0000-4000-8000-000000000521', '${JOURNEY_ORGANIZATIONS.primary.id}',
+       '${JOURNEY_FIXTURES.manager.staffMembershipId}', '${JOURNEY_SITES.primary.id}'),
+      ('00000000-0000-4000-8000-000000000522', '${JOURNEY_ORGANIZATIONS.primary.id}',
+       '${JOURNEY_FIXTURES.multiOrganization.staffMembershipId}', '${JOURNEY_SITES.primary.id}'),
+      ('00000000-0000-4000-8000-000000000523', '${JOURNEY_ORGANIZATIONS.primary.id}',
+       '${JOURNEY_FIXTURES.multiOrganization.staffMembershipId}', '${JOURNEY_SITES.secondary.id}'),
+      ('00000000-0000-4000-8000-000000000524', '${JOURNEY_ORGANIZATIONS.secondary.id}',
+       '${JOURNEY_FIXTURES.multiOrganization.secondaryStaffMembershipId}', '${JOURNEY_SITES.foreign.id}'),
+      ('00000000-0000-4000-8000-000000000525', '${JOURNEY_ORGANIZATIONS.primary.id}',
+       '${JOURNEY_FIXTURES.scopedStaff.staffMembershipId}', '${JOURNEY_SITES.primary.id}'),
+      ('00000000-0000-4000-8000-000000000526', '${JOURNEY_ORGANIZATIONS.suspended.id}',
+       '${JOURNEY_FIXTURES.suspendedOwner.staffMembershipId}', '${JOURNEY_SITES.suspended.id}');
+    INSERT INTO private.platform_admins(auth_user_id) VALUES ('${JOURNEY_FIXTURES.platformAdmin.userId}');
+    INSERT INTO app.customers(id, organization_id, site_id, first_name, last_name, phone, status) VALUES
+      ('${JOURNEY_FIXTURES.scopedStaff.memberId}', '${JOURNEY_ORGANIZATIONS.primary.id}',
+       '${JOURNEY_SITES.primary.id}', 'Journey', 'Reader', '+212600000060', 'active'),
+      ('00000000-0000-4000-8000-000000000061', '${JOURNEY_ORGANIZATIONS.primary.id}',
+       '${JOURNEY_SITES.secondary.id}', 'Journey', 'Second', '+212600000061', 'active'),
+      ('00000000-0000-4000-8000-000000000062', '${JOURNEY_ORGANIZATIONS.suspended.id}',
+       '${JOURNEY_SITES.suspended.id}', 'Journey', 'Suspended', NULL, 'inactive');
+  `);
+
   for (const statement of statements) runSql(adminDatabaseUrl, statement);
 }
 
@@ -653,6 +874,47 @@ function runSql(adminDatabaseUrl: string, statement: string): void {
     '-c',
     statement,
   ], { stdio: 'pipe' });
+}
+
+/** Read SELECT output from the disposable database as validated row objects. */
+function selectRows(adminDatabaseUrl: string, statement: string): Array<Record<string, unknown>> {
+  const trimmed = statement.replace(/;\s*$/, '');
+  let stdout: string;
+  try {
+    stdout = execFileSync(join(PG_BIN, 'psql'), [
+      adminDatabaseUrl,
+      '-v',
+      'ON_ERROR_STOP=1',
+      '-t',
+      '-A',
+      '-c',
+      `SELECT coalesce(json_agg(row_to_json(rows)), '[]') FROM (${trimmed}) rows`,
+    ], { stdio: ['ignore', 'pipe', 'pipe'] }).toString('utf8');
+  } catch {
+    throw new Error('The journey SELECT helper could not read the disposable database.');
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    throw new Error('The journey SELECT helper received an unreadable database response.');
+  }
+  if (typeof parsed === 'string') {
+    try {
+      parsed = JSON.parse(parsed);
+    } catch {
+      throw new Error('The journey SELECT helper received an unreadable database response.');
+    }
+  }
+  if (!Array.isArray(parsed)) {
+    throw new Error('The journey SELECT helper received an unreadable database response.');
+  }
+  for (const row of parsed) {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) {
+      throw new Error('The journey SELECT helper received an unreadable database response.');
+    }
+  }
+  return parsed as Array<Record<string, unknown>>;
 }
 
 /**
@@ -780,6 +1042,7 @@ export async function stopOwnedChild(
 function startApiProcess(
   databasePort: number,
   activatedActions: readonly string[],
+  mailUrl: string,
 ): OwnedChild {
   const entry = join(process.cwd(), 'apps/api/dist/main.js');
   if (!existsSync(entry)) {
@@ -795,6 +1058,11 @@ function startApiProcess(
       DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${databasePort}/postgres?max=1`,
       SUPABASE_URL: LOCAL_AUTH_URL,
       SUPABASE_PUBLISHABLE_KEY: LOCAL_PUBLISHABLE_KEY,
+      SUPABASE_SECRET_KEY: LOCAL_ADMIN_KEY,
+      RESEND_API_URL: mailUrl,
+      RESEND_API_KEY: LOCAL_MAIL_KEY,
+      MAIL_FROM: 'Gymtrack <journey@example.test>',
+      MAIL_LOGIN_URL: `${LOCAL_WEB_URL}/login`,
       CORS_ALLOWED_ORIGINS: LOCAL_WEB_URL,
       RBAC_CUSTOM_ROLE_ACTIONS: activatedActions.join(','),
       DEMO_REQUEST_TRUSTED_PROXY_HOPS: '0',
