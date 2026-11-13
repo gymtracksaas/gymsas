@@ -159,6 +159,24 @@ not an online example, owns available options.
 
 ## Local Member and Plan permission acceptance (GYM-90 / GYM-91)
 
+Browser tests cover user journeys, rendered controls, session changes, navigation
+and recovery. Keep permission combinations, date boundaries and transport fault
+matrices in the existing API integration and web action suites.
+
+Use worker-scoped Playwright fixtures for owned stacks and independent browser
+contexts for identities. Give each test unique mutable data and restore fixture
+changes in `finally` blocks. Fixed loopback ports require serial workers. Keep an
+API outage in a separately owned stack so later tests do not depend on ordering.
+
+Use `test.step()` and custom assertion messages so failures are readable with
+media disabled. Prefer accessible names and record-scoped locators. Wait for
+observable readiness; do not add sleeps, forced clicks, skipped cases or
+conditional assertions. Exercise native form validation separately from server
+validation. Browser routes cannot intercept outbound Next.js-to-API requests.
+Use `request.newContext()` for independent token-only API checks, and assert the
+response error code when a status has multiple meanings. Database preservation
+claims need an observed before/after value from the disposable database.
+
 `member-permissions/` is a self-contained browser suite for the custom-role
 Member and Plan permissions. It needs no hosted credential, no shared DEV database and
 no service-role key: it starts its own disposable PostgreSQL cluster, the
@@ -172,9 +190,9 @@ bash tests/e2e/member-permissions/run.sh
 The runner builds the API and the web application against the local origins
 the harness serves (`NEXT_PUBLIC_*` values are inlined into the browser
 bundle at build time, so the build and the harness must agree), then runs the
-`chromium-member-permissions` Playwright project. It is a developer-facing
-acceptance tool, not a CI gate: CircleCI's application and database validation
-remain the required gate, and hosted acceptance is still separate.
+`chromium-member-permissions` Playwright project. CircleCI runs this project in
+`member-browser-validation`, which is required by `validation-gate` in both
+application-validation workflows. Hosted acceptance is separate.
 
 The same project runs `plan-permissions.spec.ts`: granted/denied reads, an
 inactive `plans.read` grant, zero-site organization-wide reads, Owner-only
@@ -202,5 +220,5 @@ Use the existing `check-artifacts.ts` publication gate described above after an
 actual successful acceptance run; do not create synthetic passing reports during
 preparation. Missing accounts, skipped scenarios, a preflight pass and a successful
 build must each remain explicitly distinct from QA acceptance. Independent
-non-author review of the final SHA, both mandatory CircleCI jobs, normal develop
+non-author review of the final SHA, all required CircleCI jobs, normal develop
 merge and protected postmerge validation remain parent-owned delivery gates.
