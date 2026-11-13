@@ -1,0 +1,113 @@
+import { test, expect } from './journey-fixtures.ts';
+import { addMemberControl, signIn } from './browser-steps.ts';
+import { JOURNEY_FIXTURES, LOCAL_WEB_URL } from './local-harness.ts';
+
+test.use({ activatedActions: [] });
+
+function dayOffset(days: number): string {
+  const base = new Date();
+  const day = new Date(base.getFullYear(), base.getMonth(), base.getDate() + days);
+  const month = String(day.getMonth() + 1).padStart(2, '0');
+  const date = String(day.getDate()).padStart(2, '0');
+  return `${day.getFullYear()}-${month}-${date}`;
+}
+
+function organizationOf(url: string): string | null {
+  return new URL(url).searchParams.get('organization');
+}
+
+function recordId(pageUrl: string): string {
+  const segment = new URL(pageUrl).pathname.split('/').pop() ?? '';
+  expect(segment, 'detail URL carries the created record id').toMatch(/^[0-9a-f-]{36}$/i);
+  return segment;
+}
+
+test('legacy Owner completes plan, member and membership creation with rollout disabled (regression: Owner writes gated behind custom-role flags)', async ({ page }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  const organizationId = owner.organizationId;
+  const siteName = owner.siteName;
+  const stamp = Date.now().toString(36);
+  const planName = `Owner Journey Plan ${stamp}`;
+  const memberFirstName = `Owner${stamp}`;
+  const memberLastName = 'Journey';
+  const memberName = `${memberFirstName} ${memberLastName}`;
+  const startDate = dayOffset(-30);
+  const endDate = dayOffset(300);
+
+  await test.step('sign in as the seeded active Owner', async () => {
+    await signIn(page, owner);
+  });
+
+  await test.step('create a plan priced at 300.00', async () => {
+    await page.goto(`${LOCAL_WEB_URL}/dashboard/plans/new?organization=${encodeURIComponent(organizationId)}`);
+    await page.getByLabel('Plan name', { exact: true }).fill(planName);
+    await page.getByLabel('Price', { exact: true }).fill('300.00');
+    await page.getByRole('button', { name: 'Create plan', exact: true }).click();
+    await expect(page, 'plan creation lands on the new plan detail page').toHaveURL(/\/dashboard\/plans\/[0-9a-f-]{36}/, { timeout: 30_000 });
+  });
+
+  let planId = '';
+  await test.step('confirm the saved plan detail and its organization scope', async () => {
+    expect(organizationOf(page.url()), 'plan detail stays scoped to the Owner organization').toBe(organizationId);
+    planId = recordId(page.url());
+    await expect(page.getByRole('heading', { name: planName, exact: true }), 'detail heading shows the created plan name').toBeVisible();
+    await expect(page.getByText('300.00 MAD'), 'detail shows the saved price and currency').toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('heading', { name: planName, exact: true }), 'plan name persists across reload').toBeVisible();
+    await expect(page.getByText('300.00 MAD'), 'plan price persists across reload').toBeVisible();
+  });
+
+  let memberId = '';
+  await test.step('add a member through the Add member dialog', async () => {
+    await page.goto(`${LOCAL_WEB_URL}/dashboard/members?organization=${encodeURIComponent(organizationId)}`);
+    await addMemberControl(page).click();
+    const dialog = page.getByRole('dialog', { name: 'Add member' });
+    await dialog.getByLabel('Site', { exact: true }).selectOption({ label: siteName });
+    await dialog.getByLabel('First name', { exact: true }).fill(memberFirstName);
+    await dialog.getByLabel('Last name', { exact: true }).fill(memberLastName);
+    await dialog.getByRole('button', { name: 'Create member', exact: true }).click();
+    await expect(page, 'member creation lands on the new member detail page').toHaveURL(/\/dashboard\/members\/[0-9a-f-]{36}/, { timeout: 30_000 });
+    expect(organizationOf(page.url()), 'member detail stays scoped to the Owner organization').toBe(organizationId);
+    memberId = recordId(page.url());
+    await expect(page.getByRole('heading', { name: memberName, exact: true }), 'detail heading shows the created member').toBeVisible();
+  });
+
+  let membershipId = '';
+  await test.step('create a membership from the saved member with the new plan', async () => {
+    await page.getByRole('link', { name: 'Create membership', exact: true }).click();
+    await expect(page, 'member action opens prefilled membership creation').toHaveURL(new RegExp(`/dashboard/memberships/new\\?.*memberId=${memberId}`));
+    expect(organizationOf(page.url()), 'prefilled creation stays scoped to the Owner organization').toBe(organizationId);
+    await expect(page.getByText(`Create a membership for ${memberName}.`), 'prefilled creation names the saved member').toBeVisible();
+    await page.getByLabel('Plan', { exact: true }).selectOption({ label: `${planName} · 300.00 MAD` });
+    await page.getByLabel('Start date', { exact: true }).fill(startDate);
+    await page.getByLabel('End date', { exact: true }).fill(endDate);
+    await page.getByLabel('Recorded status', { exact: true }).selectOption('active');
+    await page.getByRole('button', { name: 'Create membership', exact: true }).click();
+    await expect(page, 'membership creation lands on the membership detail page').toHaveURL(/\/dashboard\/memberships\/[0-9a-f-]{36}/, { timeout: 30_000 });
+    membershipId = recordId(page.url());
+  });
+
+  await test.step('confirm Membership details links, scope, dates and validity', async () => {
+    expect(organizationOf(page.url()), 'membership detail stays scoped to the Owner organization').toBe(organizationId);
+    await expect(page.getByRole('heading', { name: 'Membership details', exact: true }), 'membership detail heading is shown').toBeVisible();
+    const memberLink = page.getByRole('link', { name: memberName, exact: true });
+    await expect(memberLink, 'detail links the saved member').toHaveAttribute('href', `/dashboard/members/${memberId}?organization=${organizationId}`);
+    const planLink = page.getByRole('link', { name: planName, exact: true });
+    await expect(planLink, 'detail links the new plan').toHaveAttribute('href', `/dashboard/plans/${planId}?organization=${organizationId}`);
+    await expect(page.getByText(siteName, { exact: true }), 'detail shows the member site').toBeVisible();
+    await expect(page.getByText(startDate, { exact: true }), 'detail shows the chosen start date').toBeVisible();
+    await expect(page.getByText(endDate, { exact: true }), 'detail shows the chosen end date').toBeVisible();
+    await expect(page.getByText('Recorded status: Active.', { exact: true }), 'detail shows the recorded status').toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Membership details', exact: true }), 'membership detail persists across reload').toBeVisible();
+    await expect(page.getByText('Recorded status: Active.', { exact: true }), 'recorded status persists across reload').toBeVisible();
+  });
+
+  await test.step('confirm the member history shows the same membership', async () => {
+    await page.goto(`${LOCAL_WEB_URL}/dashboard/members/${memberId}?organization=${encodeURIComponent(organizationId)}`);
+    await expect(page.getByRole('heading', { name: memberName, exact: true }), 'member detail still shows the saved member').toBeVisible();
+    const historyLink = page.getByRole('link', { name: `View membership: ${planName}, ${startDate}`, exact: true });
+    await expect(historyLink, 'member history links the created membership').toBeVisible();
+    await expect(historyLink, 'member history link targets the created membership in scope').toHaveAttribute('href', `/dashboard/memberships/${membershipId}?organization=${organizationId}`);
+  });
+});
