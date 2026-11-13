@@ -8,16 +8,44 @@ import { canCreateMemberAtSite, canEditMemberSite, memberDetailHref, memberRespo
 
 export interface MemberFormState {
   message: string | null;
+  /**
+   * True when a dispatched write could not be confirmed by the API.
+   *
+   * It is a form-recovery control, not an authorization boundary: it stops
+   * THIS form from dispatching the same unresolved write again, and it does
+   * not deduplicate a write across a reload, another tab or another client.
+   * The API authorizes and persists every dispatched write on its own.
+   */
+  outcomeUnknown?: boolean;
 }
 
 export type MemberFormAction = (state: MemberFormState, data: FormData) => Promise<MemberFormState>;
 
 const EMPTY_STATE: MemberFormState = { message: null };
+
+/**
+ * Guidance for a write the API could not confirm.
+ *
+ * A creation has no known member id, so it points at the authorized list;
+ * an update names the record the operator was already editing.
+ */
+const CREATE_UNCERTAIN_MESSAGE =
+  "We could not confirm whether the member was created. Check the member list for this organization before creating another member.";
+const UPDATE_UNCERTAIN_MESSAGE =
+  "We could not confirm whether the member was saved. Open the member record before trying again.";
+
 const value = (data: FormData, key: string): string => {
   const entry = data.get(key);
   return typeof entry === "string" ? entry.trim() : "";
 };
 
+/**
+ * Wording for a definite refusal.
+ *
+ * An uncertain write never reaches this mapping: it carries its own guidance
+ * and is reported as unresolved. The case stays so a failure that arrives
+ * here another way still gets truthful wording instead of a default.
+ */
 function failureMessage(failure: string): string {
   switch (failure) {
     case "unauthenticated": return "Your session has ended. Sign in again.";
@@ -42,7 +70,12 @@ function fields(data: FormData): { firstName: string; lastName: string; phone: s
   return { firstName, lastName, phone: phoneValue || null, email: emailValue || null, status };
 }
 
-export async function createMemberAction(_state: MemberFormState, data: FormData): Promise<MemberFormState> {
+export async function createMemberAction(state: MemberFormState, data: FormData): Promise<MemberFormState> {
+  // Recovery guard, not an authorization boundary: an unresolved write is not
+  // dispatched again from the same form state. A reload, another tab or a
+  // forged state is outside this guard - the API still authorizes and
+  // persists every write it receives.
+  if (state?.outcomeUnknown) return state;
   const organizationId = value(data, "organizationId");
   const siteId = value(data, "siteId");
   const payload = fields(data);
@@ -60,14 +93,25 @@ export async function createMemberAction(_state: MemberFormState, data: FormData
     // failureMessage below and recovers on reload, never as a silent success.
     authorizeOrganization: (organization) => canCreateMemberAtSite(organization, siteId),
   });
-  if (!result.ok) return { ...EMPTY_STATE, message: failureMessage(result.failure) };
+  if (!result.ok) {
+    // A dispatched write the API could not confirm is not a rejection: the
+    // member may already exist. The form stops here and asks the operator to
+    // look at the authorized list instead of dispatching a second creation.
+    if (result.failure === "uncertain-mutation") {
+      return { message: CREATE_UNCERTAIN_MESSAGE, outcomeUnknown: true };
+    }
+    return { ...EMPTY_STATE, message: failureMessage(result.failure) };
+  }
 
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/members");
   redirect(memberDetailHref(result.data.id, result.organizationId));
 }
 
-export async function updateMemberAction(_state: MemberFormState, data: FormData): Promise<MemberFormState> {
+export async function updateMemberAction(state: MemberFormState, data: FormData): Promise<MemberFormState> {
+  // Recovery guard, not an authorization boundary: an unresolved write is not
+  // dispatched again from the same form state.
+  if (state?.outcomeUnknown) return state;
   const organizationId = value(data, "organizationId");
   const memberId = value(data, "memberId");
   const payload = fields(data);
@@ -78,6 +122,8 @@ export async function updateMemberAction(_state: MemberFormState, data: FormData
     organizationId,
     validateResponse: memberResponseValidator(organizationId, memberId),
   });
+  // The read-back is not a write: its failure is a definite refusal, never an
+  // unresolved mutation, and no PATCH has been dispatched at this point.
   if (!current.ok) return { ...EMPTY_STATE, message: failureMessage(current.failure) };
   // Re-read before writing so a permission revoked after the form loaded is
   // caught here with a truthful message instead of a stale optimistic update.
@@ -93,7 +139,15 @@ export async function updateMemberAction(_state: MemberFormState, data: FormData
     validateResponse: memberResponseValidator(current.organizationId, memberId),
     authorizeOrganization: (organization) => canEditMemberSite(organization, current.data.siteId),
   });
-  if (!updated.ok) return { ...EMPTY_STATE, message: failureMessage(updated.failure) };
+  if (!updated.ok) {
+    // The PATCH left the browser and the API could not confirm it. The record
+    // may already hold the new values, so the form stops and points at the
+    // known member instead of dispatching the same PATCH again.
+    if (updated.failure === "uncertain-mutation") {
+      return { message: UPDATE_UNCERTAIN_MESSAGE, outcomeUnknown: true };
+    }
+    return { ...EMPTY_STATE, message: failureMessage(updated.failure) };
+  }
 
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/members");
