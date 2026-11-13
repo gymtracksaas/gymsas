@@ -1,0 +1,67 @@
+import { randomUUID } from 'node:crypto';
+import { test, expect } from './journey-fixtures.ts';
+import { signIn } from './browser-steps.ts';
+import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_WEB_URL } from './local-harness.ts';
+
+test.use({ activatedActions: [] });
+test.setTimeout(120_000);
+
+for (const scenario of [
+  { label: 'Upcoming', startDays: 30, endDays: 90 },
+  { label: 'Expired', startDays: -90, endDays: -30 },
+]) {
+  test(`${scenario.label} validity is rendered independently of recorded Active status on details and history`, async ({ page, acceptance }) => {
+    const owner = JOURNEY_FIXTURES.owner;
+    const site = JOURNEY_SITES.primary;
+    const memberId = randomUUID();
+    const planId = randomUUID();
+    const membershipId = randomUUID();
+    const stamp = randomUUID();
+    const memberName = `Validity${stamp} Member`;
+    const planName = `Validity ${stamp}`;
+    const now = Date.now();
+    const startDate = new Date(now + scenario.startDays * 86_400_000).toISOString().slice(0, 10);
+    const endDate = new Date(now + scenario.endDays * 86_400_000).toISOString().slice(0, 10);
+    try {
+      await test.step('arrange an Active recorded membership away from date boundaries', async () => {
+        acceptance.harness.adminSql(`
+          INSERT INTO app.customers(id, organization_id, site_id, first_name, last_name, status)
+            VALUES ('${memberId}', '${owner.organizationId}', '${site.id}', 'Validity${stamp}', 'Member', 'active');
+          INSERT INTO app.membership_plans(id, organization_id, name, duration_months, price)
+            VALUES ('${planId}', '${owner.organizationId}', '${planName}', 1, 300.00);
+          INSERT INTO app.memberships(id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status)
+            VALUES ('${membershipId}', '${owner.organizationId}', '${site.id}', '${memberId}', '${planId}', '${startDate}', '${endDate}', 'active');
+        `);
+        await signIn(page, owner);
+      });
+      await test.step('read computed validity with identity, dates and timezone on details', async () => {
+        await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships/${membershipId}?organization=${owner.organizationId}`);
+        await expect(page.getByRole('heading', { name: 'Membership details', exact: true }), 'the arranged membership is readable').toBeVisible();
+        await expect(page.getByRole('link', { name: memberName, exact: true }), 'detail identifies the arranged member').toHaveAttribute('href', `/dashboard/members/${memberId}?organization=${owner.organizationId}`);
+        await expect(page.getByRole('link', { name: planName, exact: true }), 'detail identifies the arranged plan').toHaveAttribute('href', `/dashboard/plans/${planId}?organization=${owner.organizationId}`);
+        await expect(page.getByText(scenario.label, { exact: true }), 'computed validity reflects the date interval').toBeVisible();
+        await expect(page.getByText('Recorded status: Active.', { exact: true }), 'the recorded status remains separately explained').toBeVisible();
+        await expect(page.getByText(/As of .*Africa\/Casablanca\. The end date is included\./), 'the display explains its local-date basis').toBeVisible();
+        await expect(page.getByText(startDate, { exact: true }), 'start date is visible').toBeVisible();
+        await expect(page.getByText(endDate, { exact: true }), 'end date is visible').toBeVisible();
+        await page.reload();
+        await expect(page.getByText(scenario.label, { exact: true }), 'computed validity survives reload').toBeVisible();
+      });
+      await test.step('show the same computed validity in member history without changing stored status', async () => {
+        await page.getByRole('link', { name: memberName, exact: true }).click();
+        const historyLink = page.getByRole('link', { name: `View membership: ${planName}, ${startDate}`, exact: true });
+        await expect(historyLink, 'history identifies the same membership').toHaveAttribute('href', `/dashboard/memberships/${membershipId}?organization=${owner.organizationId}`);
+        const row = page.getByRole('listitem').filter({ has: historyLink });
+        await expect(row, 'history agrees with detail dates and computed validity').toContainText(`${startDate} – ${endDate} · ${scenario.label}`);
+        expect(acceptance.harness.queryRows(`SELECT status, start_date::text, end_date::text FROM app.memberships WHERE id = '${membershipId}'`),
+          'reading computed validity never rewrites the recorded status').toEqual([{ status: 'active', start_date: startDate, end_date: endDate }]);
+      });
+    } finally {
+      acceptance.harness.adminSql(`
+        DELETE FROM app.memberships WHERE customer_id = '${memberId}';
+        DELETE FROM app.customers WHERE id = '${memberId}';
+        DELETE FROM app.membership_plans WHERE id = '${planId}';
+      `);
+    }
+  });
+}

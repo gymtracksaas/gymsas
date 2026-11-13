@@ -181,6 +181,9 @@ claims need an observed before/after value from the disposable database.
 `member-permissions/` is the canonical harness for new authenticated journeys:
 Owner plan/member/membership creation, membership edits, live session and scope
 changes, validation, application approval/onboarding, and role/staff lifecycle.
+It also covers logout/history/re-entry, narrow-dialog keyboard interaction,
+member search/filter pagination, Owner plan edits and deactivation, computed
+upcoming/expired membership presentation, and recovery from a stale plan choice.
 It also retains the Member and Plan permission regressions. It needs no hosted
 credential, shared DEV database or service-role key: it starts its own disposable PostgreSQL cluster, the
 built API and the built web application on loopback, and drives the real
@@ -207,7 +210,8 @@ legacy Owner behavior independently of custom-role rollout. Use
 of assertion messages and published reports.
 
 After execution is authorized, a focused repeat run uses the same desktop
-project; the optional mobile project runs only the Owner journey:
+project; the optional mobile project runs the Owner journey and authenticated
+logout/keyboard interactions:
 
 ```sh
 bash tests/e2e/member-permissions/run.sh owner-journey.spec.ts --repeat-each=3
