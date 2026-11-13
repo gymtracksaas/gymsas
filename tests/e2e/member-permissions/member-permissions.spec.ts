@@ -18,7 +18,6 @@ import { expect, test } from "@playwright/test";
 
 import {
   addMemberControl,
-  editMemberUrl,
   expectNoAddMemberControl,
   memberUrl,
   membersUrl,
@@ -26,6 +25,7 @@ import {
   signIn,
 } from "./browser-steps.ts";
 import {
+  LOCAL_API_URL,
   MEMBER_FIXTURES,
   startMemberAcceptanceHarness,
   type MemberAcceptanceHarness,
@@ -213,42 +213,79 @@ test.describe("GYM-90 Member controls follow the effective custom-role grants", 
     ).toHaveCount(0);
   });
 
-  test("a permission revoked after the form loaded fails truthfully", async ({
+  test("a create grant revoked after the dialog opened is denied live with no row written", async ({
     page,
   }) => {
-    await signIn(page, MEMBER_FIXTURES.updateAndRead);
-    const memberId = MEMBER_FIXTURES.updateAndRead.memberId!;
-    await page.goto(
-      editMemberUrl(memberId, MEMBER_FIXTURES.updateAndRead.organizationId),
-    );
-    await expect(page.getByRole("button", { name: "Save member" })).toBeVisible();
+    const firstName = `Revoked${Date.now()}`;
+    await signIn(page, MEMBER_FIXTURES.createAndRead);
+    await test.step("open the create dialog with valid values", async () => {
+      await page.goto(membersUrl(MEMBER_FIXTURES.createAndRead.organizationId));
+      await addMemberControl(page).click();
+      const dialog = page.getByRole("dialog", { name: "Add member" });
+      await expect(dialog, "the open create dialog stays usable").toBeVisible();
+      await dialog
+        .getByLabel("Site", { exact: true })
+        .selectOption(MEMBER_FIXTURES.createAndRead.siteId);
+      await dialog.getByLabel("First name", { exact: true }).fill(firstName);
+      await dialog.getByLabel("Last name", { exact: true }).fill("Browser");
+    });
 
-    // Revoke the update grant while the form is open, then submit it.
+    const createdCount = async (): Promise<number> => {
+      const response = await page.request.get(
+        `${LOCAL_API_URL}/members?q=${encodeURIComponent(firstName)}`,
+        {
+          headers: {
+            "x-organization-id": MEMBER_FIXTURES.createAndRead.organizationId,
+            authorization: `Bearer ${acceptance.auth.tokenFor(MEMBER_FIXTURES.createAndRead)}`,
+          },
+        },
+      );
+      expect(response.status(), "the members read stays reachable").toBe(200);
+      const payload: unknown = await response.json();
+      if (
+        typeof payload !== "object" ||
+        payload === null ||
+        !("items" in payload) ||
+        !Array.isArray(payload.items)
+      ) {
+        throw new Error("Expected a member page with an items array");
+      }
+      return payload.items.length;
+    };
+    await expect(await createdCount(), "no member exists before the revoked submit").toBe(0);
+
     acceptance.harness.adminSql(`
       DELETE FROM app.staff_role_permissions
-      WHERE permission_key = 'members.update'
+      WHERE permission_key = 'members.create'
       AND staff_role_id = (
         SELECT m.custom_role_id FROM app.staff_memberships m
-        WHERE m.auth_user_id = '${MEMBER_FIXTURES.updateAndRead.userId}'
+        WHERE m.auth_user_id = '${MEMBER_FIXTURES.createAndRead.userId}'
       );
     `);
-    await page.getByLabel("First name", { exact: true }).fill("RevokedAttempt");
-    await page.getByRole("button", { name: "Save member" }).click();
-
-    // The refusal is reported, never a false success, and the form is not
-    // resubmitted automatically.
-    await expect(page.getByText("You cannot edit members at this site.")).toBeVisible({
-      timeout: 30_000,
-    });
-    await expect(page.getByRole("button", { name: "Save member" })).toBeVisible();
-
-    // The stored member is unchanged.
-    await page.goto(
-      memberUrl(memberId, MEMBER_FIXTURES.updateAndRead.organizationId),
-    );
-    await expect(
-      page.getByRole("definition").filter({ hasText: "RevokedAttempt" }),
-    ).toHaveCount(0);
+    try {
+      await test.step("submit the unchanged open form in the same session", async () => {
+        const dialog = page.getByRole("dialog", { name: "Add member" });
+        await dialog.getByRole("button", { name: "Create member" }).click();
+        await expect(
+          dialog.getByRole("alert"),
+          "the live grant check denies the dispatched create",
+        ).toHaveText("You do not have access to this organization or site.", {
+          timeout: 30_000,
+        });
+        await expect(
+          dialog.getByRole("button", { name: "Create member" }),
+          "the denied form stays open for recovery",
+        ).toBeVisible();
+      });
+      await expect(await createdCount(), "the denied create wrote no member row").toBe(0);
+    } finally {
+      acceptance.harness.adminSql(`
+        INSERT INTO app.staff_role_permissions(staff_role_id, permission_key)
+        SELECT m.custom_role_id, 'members.create' FROM app.staff_memberships m
+        WHERE m.auth_user_id = '${MEMBER_FIXTURES.createAndRead.userId}'
+        ON CONFLICT DO NOTHING;
+      `);
+    }
   });
 
   test("a direct URL refresh keeps the same truthful state", async ({ page }) => {
