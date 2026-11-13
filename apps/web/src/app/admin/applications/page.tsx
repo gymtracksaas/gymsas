@@ -201,7 +201,7 @@ function QueueHeading({ status }: { status: ApplicationStatusFilter }) {
         </div>
         <h1 className="mt-4 text-3xl font-semibold tracking-tight text-balance">Applications</h1>
         <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-slate-300">
-          Review Book a Demo requests. Approve is unavailable until provisioning is implemented.
+          Review Book a Demo requests. Approve a pending application to provision its gym and protected Owner.
         </p>
       </div>
       <p className="inline-flex items-center gap-1.5 rounded-full border border-slate-800 bg-slate-900 px-3 py-1 text-xs text-slate-400">
