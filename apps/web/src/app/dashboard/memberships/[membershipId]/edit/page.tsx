@@ -46,7 +46,7 @@ export default async function EditMembershipPage({ params, searchParams }: { par
   // read-only screen instead of a plan request the API would deny anyway, and
   // the update Server Action re-checks the live context again before writing.
   if (!canUpdateMembershipAtSite(membershipResult.organization, membership.siteId)) {
-    return <WorkspaceShell activeKey="memberships" organization={membershipResult.organization} trail={trail}>
+    return <WorkspaceShell organization={membershipResult.organization} trail={trail}>
       <section aria-labelledby="edit-membership-state-heading" className="flex flex-col gap-3">
         <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">{DASHBOARD_EYEBROW}</p>
         <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="edit-membership-state-heading">Edit membership</h1>
@@ -90,7 +90,7 @@ export default async function EditMembershipPage({ params, searchParams }: { par
   }
   if (membership.organizationId.toLowerCase() !== membershipResult.organizationId || plans.some((plan) => plan.organizationId.toLowerCase() !== membershipResult.organizationId)) return <MembershipFailure failure="contract-error" />;
   plans = membershipPlanOptions(plans, membership.planId);
-  return <WorkspaceShell activeKey="memberships" organization={membershipResult.organization} trail={trail}>
+  return <WorkspaceShell organization={membershipResult.organization} trail={trail}>
     <section aria-labelledby="edit-membership-heading" className="flex flex-col gap-3">
       <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">{DASHBOARD_EYEBROW}</p>
       <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="edit-membership-heading">Edit membership</h1>

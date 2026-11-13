@@ -15,7 +15,6 @@ export function MembersWorkspace({
 }) {
   return (
     <WorkspaceShell
-      activeKey="members"
       organization={organization}
       trail={trail ?? [{ label: "Members" }]}
     >

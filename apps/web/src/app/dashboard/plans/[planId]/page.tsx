@@ -47,7 +47,6 @@ export default async function PlanDetailPage({ params, searchParams }: {
   const plansHref = `/dashboard/plans?organization=${encodeURIComponent(result.organizationId)}`;
 
   return <WorkspaceShell
-    activeKey="plans"
     organization={result.organization}
     trail={[{ label: "Plans", href: plansHref }, { label: "Plan details" }]}
   >

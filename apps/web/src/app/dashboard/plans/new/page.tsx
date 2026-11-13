@@ -27,7 +27,7 @@ export default async function NewPlanPage({ searchParams }: { searchParams: Prom
   // before any form is rendered, and the create Server Action re-checks the
   // live Owner role before writing.
   if (organization.role !== "owner" || organization.status !== "active") {
-    return <WorkspaceShell activeKey="plans" organization={organization} trail={trail}>
+    return <WorkspaceShell organization={organization} trail={trail}>
       <section aria-labelledby="plan-creation-state-heading" className="flex flex-col gap-3">
         <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">{DASHBOARD_EYEBROW}</p>
         <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="plan-creation-state-heading">Plan creation is unavailable</h1>
@@ -38,7 +38,7 @@ export default async function NewPlanPage({ searchParams }: { searchParams: Prom
       </Card>
     </WorkspaceShell>;
   }
-  return <WorkspaceShell activeKey="plans" organization={organization} trail={trail}>
+  return <WorkspaceShell organization={organization} trail={trail}>
     <section aria-labelledby="add-plan-heading" className="flex flex-col gap-3">
       <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">{DASHBOARD_EYEBROW}</p>
       <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="add-plan-heading">Add plan</h1>

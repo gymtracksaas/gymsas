@@ -57,7 +57,6 @@ export default async function MembershipDetailPage({ params, searchParams }: { p
   const listHref = `/dashboard/memberships?organization=${encodeURIComponent(membershipResult.organizationId)}`;
 
   return <WorkspaceShell
-    activeKey="memberships"
     organization={membershipResult.organization}
     trail={[{ label: "Memberships", href: listHref }, { label: "Membership details" }]}
   >

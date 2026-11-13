@@ -65,7 +65,7 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
     : null;
 
   return (
-    <WorkspaceShell activeKey="staff" organization={result.organization} trail={[{ label: "Staff" }]}>
+    <WorkspaceShell organization={result.organization} trail={[{ label: "Staff" }]}>
       <section aria-labelledby="staff-heading" className="flex flex-col gap-3">
         <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">
           {DASHBOARD_EYEBROW}

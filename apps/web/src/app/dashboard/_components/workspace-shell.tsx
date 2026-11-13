@@ -4,7 +4,6 @@ import Link from "next/link";
 
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { WorkspaceScope } from "./dashboard-shell";
-import type { DashboardNavKey } from "./dashboard-navigation";
 
 /**
  * Content wrapper for converted staff screens.
@@ -19,8 +18,6 @@ export function WorkspaceShell({
   trail,
   children,
 }: {
-  /** Kept for call-site compatibility; the layout derives the active item. */
-  activeKey?: DashboardNavKey;
   organization: MeContextOrganization;
   trail: readonly { label: string; href?: string }[];
   children: ReactNode;

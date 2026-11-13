@@ -62,7 +62,7 @@ export default async function MembershipsPage({ searchParams }: { searchParams: 
   // control is offered only with the live create capability.
   const canWrite = canCreateMembership(organization);
   const canFilterByMember = canFilterMembershipsByMember(organization);
-  return <WorkspaceShell activeKey="memberships" organization={organization} trail={[{ label: "Memberships" }]}>
+  return <WorkspaceShell organization={organization} trail={[{ label: "Memberships" }]}>
     <section aria-labelledby="memberships-heading" className="flex flex-col gap-3">
       <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">
         {DASHBOARD_EYEBROW}

@@ -49,7 +49,6 @@ export default async function StaffDetailPage({ params, searchParams }: {
 
   return (
     <WorkspaceShell
-      activeKey="staff"
       organization={organization}
       trail={[{ label: "Staff", href: listHref }, { label: "Staff member" }]}
     >
