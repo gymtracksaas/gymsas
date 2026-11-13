@@ -96,7 +96,6 @@ export default async function NewMemberPage({ searchParams }: { searchParams: Pr
       <Card className="max-w-2xl gap-4 rounded-2xl p-5 sm:p-7">
         <MemberForm
           action={createMemberAction}
-          appearance="workspace"
           organizationId={organization.id}
           sites={sites.map(({ id, name }) => ({ id, name }))}
         />

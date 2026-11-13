@@ -11,9 +11,6 @@ function SubmitButton({ label, pending, blocked }: { label: string; pending: boo
   return <button className={FORM_SUBMIT_CLASS} disabled={pending || blocked} type="submit">{pending ? "Saving…" : label}</button>;
 }
 
-const LEGACY_INPUT_CLASS =
-  "mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-base text-white focus:border-emerald-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 disabled:opacity-60 sm:text-sm";
-
 const WORKSPACE_INPUT_CLASS =
   "mt-1.5 h-11 w-full rounded-lg border border-border bg-background px-3 text-base text-foreground focus:border-emerald-300 focus:outline-none focus-visible:ring-3 focus-visible:ring-emerald-300/50 disabled:opacity-60 sm:text-sm";
 
@@ -22,17 +19,13 @@ export function MemberForm({
   organizationId,
   sites,
   member,
-  appearance = "legacy",
 }: {
   action: MemberFormAction;
   organizationId: string;
   sites: Array<{ id: string; name: string }>;
   member?: Member;
-  /** Route-local presentation variant; the fields and action are identical. */
-  appearance?: "legacy" | "workspace";
 }) {
   const [state, formAction, pending] = useActionState(action, { message: null });
-  const workspace = appearance === "workspace";
   // A write the API could not confirm is not a success and not a rejection:
   // the record may already hold the new values. The form stops here and sends
   // the operator to the record instead of dispatching the same write again.
@@ -47,15 +40,13 @@ export function MemberForm({
   });
   const update = (key: keyof typeof draft) => (event: { target: { value: string } }) =>
     setDraft((current) => ({ ...current, [key]: event.target.value }));
-  // The fields are rendered from the draft in every appearance: React resets
+  // The fields are rendered from the draft: React resets
   // an uncontrolled input when a Server Action completes, and the values an
   // operator entered must survive that reset - above all when the write is
   // unresolved and the operator has to compare them with the record.
   const controlled = (key: keyof typeof draft) => ({ value: draft[key], onChange: update(key) });
-  const inputClass = workspace ? WORKSPACE_INPUT_CLASS : LEGACY_INPUT_CLASS;
-  const labelClass = workspace
-    ? "block text-sm font-medium text-foreground"
-    : "block text-sm font-medium text-slate-200";
+  const inputClass = WORKSPACE_INPUT_CLASS;
+  const labelClass = "block text-sm font-medium text-foreground";
   // The recovery destination is organization-scoped and never names a member
   // that is not known: a creation has no id yet, so it points at the list the
   // operator is authorized to read.
@@ -72,7 +63,7 @@ export function MemberForm({
       ) : null}
       <fieldset className="space-y-5 disabled:opacity-70" disabled={pending || unresolved}>
       {member ? (
-        <p className={workspace ? "rounded-lg border border-border bg-background px-4 py-3 text-sm text-muted-foreground" : "rounded-lg border border-slate-800 bg-slate-900 px-4 py-3 text-sm text-slate-300"}>
+        <p className="rounded-lg border border-border bg-background px-4 py-3 text-sm text-muted-foreground">
           Site: {sites.find((site) => site.id === member.siteId)?.name ?? "Assigned site"}. Member site and organization cannot be changed here.
         </p>
       ) : (

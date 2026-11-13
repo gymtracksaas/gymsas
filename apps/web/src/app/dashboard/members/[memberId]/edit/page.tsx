@@ -58,7 +58,7 @@ export default async function EditMemberPage({ params, searchParams }: {
       <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">The organization and site stay unchanged. Empty contact fields clear their saved values.</p>
     </section>
     <Card className="max-w-2xl gap-4 rounded-2xl p-5 sm:p-7">
-      <MemberForm action={updateMemberAction} appearance="workspace" organizationId={current.organizationId} sites={sites.map(({ id, name }) => ({ id, name }))} member={member} />
+      <MemberForm action={updateMemberAction} organizationId={current.organizationId} sites={sites.map(({ id, name }) => ({ id, name }))} member={member} />
       <div>
         <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-emerald-300 transition-colors hover:text-emerald-200 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={memberHref}>Cancel</Link>
       </div>
