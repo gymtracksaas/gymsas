@@ -30,7 +30,20 @@ Imports follow these responsibilities: the API never imports web code, and brows
 | Explicit contracts | Validate untrusted input and map intentional output; preserve omitted versus null PATCH semantics | Passing database models or arbitrary request objects directly across trust boundaries |
 | Incremental change | Refactor a tested seam or deliver a small complete slice with compatible callers | Mixing a feature, framework upgrade and repository reorganization in one diff |
 
-A useful comment explains a non-obvious invariant, external quirk or tradeoff. Put a local reason near its code, cross-module reasoning in the owning guide, and task history/evidence in the issue/MR. Do not document every method, repeat types or turn comments into a second implementation.
+## Extend a feature without adding another path
+
+1. Find the existing entry points, callers, public contract, implementation and tests before editing. Name the owner of the behavior. A web action relays a domain operation; the API service and restricted transaction enforce it.
+2. Extend the feature's existing validators, response mappers, services and UI components. Keep request validation, persistence fields and public response keys explicit at their own boundaries. A new database column must not become a new writable or response field automatically. Keep unknown-label error fallbacks safe.
+3. Update affected callers, contracts and behavior tests together. When replacing an internal prop, helper or presentation path, migrate its actual consumers and remove the superseded implementation in the same bounded change. Search imports, re-exports, dynamic references and tests before calling code unused. Preserve external API compatibility; add a compatibility path only for a real supported caller.
+4. Keep types honest: parse untrusted values at entry boundaries, narrow them before use and model required states explicitly. Do not use `any`, unchecked assertions or suppression directives to hide a contract mismatch. Use descriptive domain names and cohesive functions; there is no arbitrary file-size or abstraction quota.
+5. Verify the affected success, denial and failure/recovery paths with the [testing guide](testing-debugging.md#choose-tests-that-prove-behavior). Remove obsolete branches and arguments within the accepted scope, update the owning guide when its rule changes and report verification gaps. Keep unrelated cleanup out of the diff.
+
+## Code without explanatory comments
+
+- Do not add explanatory inline/block comments, JSDoc, commented-out code, TODO/FIXME notes or ticket-history headers to handwritten application, test or script code. Express behavior through domain names, types, explicit control flow and focused functions. Test names state the scenario and expected result.
+- Keep durable constraints and external quirks in the owning Markdown guide, linked to the relevant path/symbol. Keep task history, temporary workarounds and verification evidence in the issue/MR. Preserve a necessary reason before removing its existing comment; do not discard a security or compatibility constraint just to remove prose.
+- Remove explanatory comments from code being changed within the task's scope. A repository-wide removal is a separate bounded change; do not strip unrelated files during feature work or mechanically delete comment-like text inside strings, URLs or regular expressions.
+- Preserve machine-required syntax and notices, including shebangs, compiler/linter/coverage/bundler directives and license notices. Preserve generated/framework-managed content and applied SQL migration history. These exceptions do not authorize new suppressions, test exclusions or security bypasses; any such change needs its own evidence and review.
 
 ## Patterns we already have, and when to add more
 

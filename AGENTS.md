@@ -62,7 +62,11 @@ Use [focused local checks](docs/agents/testing-debugging.md#focused-checks) duri
 
 ## Keep changes and instructions reviewable
 
-Use YAGNI, KISS and DRY with the [project-specific design rules](docs/agents/architecture-and-design.md#principles-applied-to-real-changes): solve accepted needs, keep flows explicit, and share stable business meaning rather than similar-looking fields. Use clear domain names, typed boundaries and focused diffs. Explain new dependencies/architecture; do not introduce a framework, generic abstraction or broad cleanup for an unrelated feature. Match local import/format conventions rather than imposing another repository's style. Comments explain non-obvious constraints, not the code's steps.
+Use YAGNI, KISS and DRY with the [project-specific design rules](docs/agents/architecture-and-design.md#principles-applied-to-real-changes): solve accepted needs, keep flows explicit, and share stable business meaning rather than similar-looking fields. Use clear domain names, typed boundaries and focused diffs. Explain new dependencies/architecture; do not introduce a framework, generic abstraction or broad cleanup for an unrelated feature. Match local import/format conventions rather than imposing another repository's style.
+
+For additions and updates, follow the [feature-extension rules](docs/agents/architecture-and-design.md#extend-a-feature-without-adding-another-path): trace callers and ownership, reuse existing boundaries, update contracts together and remove superseded code within the task's scope. Test observable behavior using the [test-selection rules](docs/agents/testing-debugging.md#choose-tests-that-prove-behavior).
+
+Do not add explanatory code comments, including JSDoc or task-history headers. Use names, types and focused functions to explain behavior; keep rationale in the owning Markdown guide or issue/MR. Remove explanatory comments in code being changed after preserving any necessary constraint in code/tests or its owning guide. Follow the [comment policy](docs/agents/architecture-and-design.md#code-without-explanatory-comments) for machine directives, licenses, generated files and applied SQL history.
 
 Branch convention: `<type>/<ticket_number>-<description_with_underscores>`; example `docs/24-refresh_agent_guidance` for GYM-24. Link the real issue when one exists; never invent a ticket number. Config changes use their own repository/target.
 
