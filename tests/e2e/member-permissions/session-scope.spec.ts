@@ -256,46 +256,85 @@ test.describe("session scope isolation", () => {
   });
 
   test("a manager with zero assigned sites keeps plan reads without member controls", async ({
+    acceptance,
     page,
   }) => {
     const zeroSite = JOURNEY_FIXTURES.zeroSiteManager;
-    await signIn(page, zeroSite);
-    await test.step("member data shows the genuine no-site state", async () => {
-      await page.goto(membersUrl(JOURNEY_ORGANIZATIONS.primary.id));
-      await expect(
-        page.getByRole("heading", { name: "Members" }),
-        "the members workspace still renders",
-      ).toBeVisible();
-      await expect(
-        page.getByText(
-          "No site access is available in the current context for member creation. Existing members can still be viewed when authorized.",
-        ),
-        "zero sites explain the missing creation control",
-      ).toBeVisible();
-      await expect(
-        page.getByRole("button", { name: "Add member", exact: true }),
-        "no create button is offered without a site",
-      ).toHaveCount(0);
-      await expect(
-        page.getByRole("link", { name: "Add member" }),
-        "no create link is offered without a site",
-      ).toHaveCount(0);
-      await expect(
-        page.getByText("Members are unavailable"),
-        "the no-site state is not a workspace denial",
-      ).toHaveCount(0);
-    });
-    await test.step("plan reads stay organization-wide", async () => {
-      await page.goto(plansUrl(JOURNEY_ORGANIZATIONS.primary.id));
-      await expect(
-        page.getByRole("heading", { name: "Membership plans" }),
-        "the plans workspace still renders",
-      ).toBeVisible();
-      await expect(
-        page.getByText("Your role does not include permission to view membership plans."),
-        "plan reads are not denied for zero sites",
-      ).toHaveCount(0);
-    });
+    const organization = JOURNEY_ORGANIZATIONS.primary;
+    const planId = randomUUID();
+    const planName = `ZeroSitePlan${planId}`;
+    try {
+      acceptance.harness.adminSql(
+        `INSERT INTO app.membership_plans (id, organization_id, name, duration_months, price) VALUES ('${planId}', '${organization.id}', '${planName}', 3, 137.25);`,
+      );
+      await signIn(page, zeroSite);
+      await test.step("member data shows the genuine no-site state", async () => {
+        await page.goto(membersUrl(organization.id));
+        await expect(
+          page.getByRole("heading", { name: "Members" }),
+          "the members workspace still renders",
+        ).toBeVisible();
+        await expect(
+          page.getByText(
+            "No site access is available in the current context for member creation. Existing members can still be viewed when authorized.",
+          ),
+          "zero sites explain the missing creation control",
+        ).toBeVisible();
+        await expect(
+          page.getByRole("button", { name: "Add member", exact: true }),
+          "no create button is offered without a site",
+        ).toHaveCount(0);
+        await expect(
+          page.getByRole("link", { name: "Add member" }),
+          "no create link is offered without a site",
+        ).toHaveCount(0);
+        await expect(
+          page.getByText("Members are unavailable"),
+          "the no-site state is not a workspace denial",
+        ).toHaveCount(0);
+      });
+      await test.step("plan list and detail reads stay organization-wide", async () => {
+        await page.goto(plansUrl(organization.id));
+        await expect(
+          page.getByRole("heading", { name: "Membership plans" }),
+          "the plans workspace still renders",
+        ).toBeVisible();
+        await expect(
+          page.getByText("Your role does not include permission to view membership plans."),
+          "plan reads are not denied for zero sites",
+        ).toHaveCount(0);
+        const planRow = page.getByRole("listitem").filter({ hasText: planName });
+        const viewPlan = planRow.getByRole("link", { name: "View plan" });
+        await expect(
+          viewPlan,
+          "the distinct organization plan appears with a readable detail link",
+        ).toHaveAttribute(
+          "href",
+          `/dashboard/plans/${planId}?organization=${organization.id}`,
+        );
+        await expect(
+          page.getByRole("link", { name: "Add plan" }),
+          "a manager receives no Owner plan creation control",
+        ).toHaveCount(0);
+        await viewPlan.click();
+        await expect(
+          page.getByRole("heading", { name: planName, exact: true }),
+          "the selected plan detail loads",
+        ).toBeVisible();
+        await expect(page.getByText("137.25 MAD", { exact: true }), "the plan price is readable").toBeVisible();
+        await expect(page.getByText("3 months", { exact: true }), "the plan duration is readable").toBeVisible();
+        await expect(page.getByText("Active", { exact: true }), "the plan status is readable").toBeVisible();
+        await expect(page.getByText("No description", { exact: true }), "the plan description state is readable").toBeVisible();
+        await expect(
+          page.getByRole("link", { name: "Edit plan" }),
+          "a manager receives no Owner plan edit control",
+        ).toHaveCount(0);
+      });
+    } finally {
+      acceptance.harness.adminSql(
+        `DELETE FROM app.membership_plans WHERE id = '${planId}' AND organization_id = '${organization.id}';`,
+      );
+    }
   });
 
   test("a suspended owner reads history without write controls", async ({

@@ -57,7 +57,7 @@ export default defineConfig({
     {
       name: "chromium-member-permissions",
       testMatch:
-        /(?:member-(?:permissions|rollout|lifecycle)|plan-permissions|owner-journey|membership-journey|session-scope|validation-layers|admin-onboarding|roles-staff)\.spec\.ts/,
+        /(?:member-(?:permissions|rollout|lifecycle)|plan-permissions|owner-journey|membership-journey|membership-permissions|session-scope|validation-layers|admin-onboarding|roles-staff)\.spec\.ts/,
       use: { ...devices["Desktop Chrome"] },
     },
     {

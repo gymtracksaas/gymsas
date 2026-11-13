@@ -709,9 +709,28 @@ test.describe("Owner role and staff journeys govern member access", () => {
         await test.step("existing staff session loses member access", async () => {
           await activeStaffPage.goto(membersUrl(organizationId));
           await expect(
+            activeStaffPage,
+            "deactivated session remains on the selected members route",
+          ).toHaveURL(`${LOCAL_WEB_URL}${membersUrl(organizationId)}`);
+          await expect(
+            activeStaffPage.getByRole("heading", {
+              name: "Members are unavailable",
+              level: 1,
+            }),
+            "revoked staff sees the members access failure state",
+          ).toBeVisible();
+          await expect(
+            activeStaffPage.getByText(
+              "You do not have access to this organization or site.",
+              { exact: true },
+            ),
+            "the page identifies the missing organization access",
+          ).toBeVisible();
+          await expect(
             activeStaffPage.getByRole("link", { name: "View member" }),
-            "deactivated session is offered no member record",
+            "access failure offers no member record",
           ).toHaveCount(0);
+          await expectNoAddMemberControl(activeStaffPage);
           const staffToken = acceptance.auth.tokenFor({
             userId: staffAuthUserId,
             email: staffEmail,
