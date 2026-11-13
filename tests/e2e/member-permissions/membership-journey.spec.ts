@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { test, expect } from './journey-fixtures.ts';
 import { signIn } from './browser-steps.ts';
 import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_WEB_URL } from './local-harness.ts';
@@ -25,11 +26,11 @@ test('standard creation filters member choices by site and saves only the chosen
   const organizationId = owner.organizationId;
   const primarySite = JOURNEY_SITES.primary;
   const otherSite = JOURNEY_SITES.secondary;
-  const stamp = Date.now().toString(36);
-  const memberId = '00000000-0000-4000-8000-00000000b101';
-  const otherMemberId = '00000000-0000-4000-8000-00000000b102';
-  const planId = '00000000-0000-4000-8000-00000000b111';
-  const otherPlanId = '00000000-0000-4000-8000-00000000b112';
+  const stamp = randomUUID();
+  const memberId = randomUUID();
+  const otherMemberId = randomUUID();
+  const planId = randomUUID();
+  const otherPlanId = randomUUID();
   const memberName = `Choice${stamp} Primary`;
   const otherMemberName = `Choice${stamp} Secondary`;
   const planName = `Choice Plan ${stamp} A`;
@@ -66,7 +67,7 @@ test('standard creation filters member choices by site and saves only the chosen
   });
 
   await test.step('create the membership for the chosen member and plan', async () => {
-    await page.getByLabel('Active member', { exact: true }).selectOption({ label: memberName });
+    await page.getByLabel('Active member', { exact: true }).selectOption({ label: `${memberName} · ${primarySite.name}` });
     await page.getByLabel('Plan', { exact: true }).selectOption({ label: `${planName} · 120.00 MAD` });
     await page.getByLabel('Start date', { exact: true }).fill(startDate);
     await page.getByLabel('End date', { exact: true }).fill(endDate);
@@ -101,10 +102,10 @@ test('editing recorded status and dates persists on details and history after re
   const owner = JOURNEY_FIXTURES.owner;
   const organizationId = owner.organizationId;
   const site = JOURNEY_SITES.primary;
-  const stamp = Date.now().toString(36);
-  const memberId = '00000000-0000-4000-8000-00000000b201';
-  const planId = '00000000-0000-4000-8000-00000000b211';
-  const membershipId = '00000000-0000-4000-8000-00000000b221';
+  const stamp = randomUUID();
+  const memberId = randomUUID();
+  const planId = randomUUID();
+  const membershipId = randomUUID();
   const memberName = `Edit${stamp} Persist`;
   const planName = `Edit Plan ${stamp}`;
   const startDate = dayOffset(-30);
@@ -158,16 +159,17 @@ test('cancelling an edit and leaving creation preserves the existing membership 
   const owner = JOURNEY_FIXTURES.owner;
   const organizationId = owner.organizationId;
   const site = JOURNEY_SITES.primary;
-  const stamp = Date.now().toString(36);
-  const memberId = '00000000-0000-4000-8000-00000000b301';
-  const planId = '00000000-0000-4000-8000-00000000b311';
-  const membershipId = '00000000-0000-4000-8000-00000000b321';
+  const stamp = randomUUID();
+  const memberId = randomUUID();
+  const planId = randomUUID();
+  const membershipId = randomUUID();
   const memberName = `Cancel${stamp} Keep`;
   const planName = `Cancel Plan ${stamp}`;
   const startDate = dayOffset(-30);
   const endDate = dayOffset(300);
+  const membershipQuery = `SELECT id::text AS id, status::text AS status, start_date::text AS start_date, end_date::text AS end_date, customer_id::text AS customer_id, membership_plan_id::text AS membership_plan_id FROM app.memberships WHERE organization_id = '${organizationId}' AND customer_id = '${memberId}' ORDER BY id`;
 
-  await test.step('arrange a membership and sign in', async () => {
+  const before = await test.step('arrange a membership and observe it before editing', async () => {
     acceptance.harness.adminSql(`
       INSERT INTO app.customers(id, organization_id, site_id, first_name, last_name, status)
         VALUES ('${memberId}', '${organizationId}', '${site.id}', 'Cancel${stamp}', 'Keep', 'active');
@@ -177,6 +179,9 @@ test('cancelling an edit and leaving creation preserves the existing membership 
         VALUES ('${membershipId}', '${organizationId}', '${site.id}', '${memberId}', '${planId}', '${startDate}', '${endDate}', 'active');
     `);
     await signIn(page, owner);
+    const rows = acceptance.harness.queryRows(membershipQuery);
+    expect(rows, 'the arranged membership exists before editing').toHaveLength(1);
+    return rows;
   });
 
   await test.step('discard an edit through Cancel without saving', async () => {
@@ -190,7 +195,8 @@ test('cancelling an edit and leaving creation preserves the existing membership 
   await test.step('confirm the existing membership is unchanged', async () => {
     await expect(page.getByText('Recorded status: Active.', { exact: true }), 'cancelled edit leaves the recorded status').toBeVisible();
     await expect(page.getByText(endDate, { exact: true }), 'cancelled edit leaves the end date').toBeVisible();
-    const rows = acceptance.harness.queryRows(`SELECT status::text AS status, start_date::text AS start_date, end_date::text AS end_date FROM app.memberships WHERE organization_id = '${organizationId}' AND customer_id = '${memberId}'`);
+    const rows = acceptance.harness.queryRows(membershipQuery);
+    expect(rows, 'cancelled edit preserves the observed membership').toEqual(before);
     expect(rows, 'cancelled edit stores no additional row').toHaveLength(1);
     expect(columnText(rows[0], 'status'), 'cancelled edit preserves the recorded status').toBe('active');
     expect(columnText(rows[0], 'start_date'), 'cancelled edit preserves the start date').toBe(startDate);
@@ -202,7 +208,7 @@ test('cancelling an edit and leaving creation preserves the existing membership 
     await page.getByLabel('Site', { exact: true }).selectOption({ label: site.name });
     await page.getByRole('button', { name: 'Load choices', exact: true }).click();
     await expect(page.getByLabel('Active member', { exact: true }).locator('option', { hasText: memberName }), 'member choice loads before leaving').toHaveCount(1);
-    await page.getByLabel('Active member', { exact: true }).selectOption({ label: memberName });
+    await page.getByLabel('Active member', { exact: true }).selectOption({ label: `${memberName} · ${site.name}` });
     await page.getByLabel('Plan', { exact: true }).selectOption({ label: `${planName} · 200.00 MAD` });
     await page.getByLabel('Start date', { exact: true }).fill(startDate);
     await page.getByLabel('End date', { exact: true }).fill(endDate);
@@ -211,7 +217,8 @@ test('cancelling an edit and leaving creation preserves the existing membership 
   });
 
   await test.step('confirm no additional membership was written', async () => {
-    const rows = acceptance.harness.queryRows(`SELECT id::text AS id FROM app.memberships WHERE organization_id = '${organizationId}' AND customer_id = '${memberId}'`);
+    const rows = acceptance.harness.queryRows(membershipQuery);
+    expect(rows, 'abandoned creation preserves the observed membership').toEqual(before);
     expect(rows, 'abandoned creation stores no additional row').toHaveLength(1);
     expect(columnText(rows[0], 'id'), 'the only row is the arranged membership').toBe(membershipId);
   });
