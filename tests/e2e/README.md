@@ -174,9 +174,11 @@ bash tests/e2e/member-permissions/run.sh
 The runner builds the API and the web application against the local origins
 the harness serves (`NEXT_PUBLIC_*` values are inlined into the browser
 bundle at build time, so the build and the harness must agree), then runs the
-`chromium-member-permissions` Playwright project. It is a developer-facing
-acceptance tool, not a CI gate: CircleCI's application and database validation
-remain the required gate, and hosted acceptance is still separate.
+`chromium-member-permissions` Playwright project. The same runner is invoked by
+CircleCI's `member-browser-validation` job in pilot and protected workflows.
+Its candidate browser gate is separate from hosted acceptance; successful
+execution still requires current-SHA CI evidence. Anonymous smoke and dedicated
+real-account suites are not included in that CircleCI browser job.
 
 The same project runs `plan-permissions.spec.ts`: granted/denied reads, an
 inactive `plans.read` grant, zero-site organization-wide reads, Owner-only
