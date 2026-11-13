@@ -95,7 +95,6 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
             <AddMemberDialog organizationName={organization.name}>
               <MemberForm
                 action={createMemberAction}
-                appearance="workspace"
                 organizationId={result.organizationId}
                 sites={sites.map(({ id, name }) => ({ id, name }))}
               />
