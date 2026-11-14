@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { BrowserContext } from "@playwright/test";
 import { test, expect } from "./journey-fixtures.ts";
 import { addMemberControl, membersUrl, signIn, signOut } from "./browser-steps.ts";
-import { JOURNEY_FIXTURES, JOURNEY_SITES } from "./local-harness.ts";
+import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_WEB_URL } from "./local-harness.ts";
+import { FIXTURE_PASSWORD } from "./local-auth-server.ts";
 
 async function replaceAccessToken(context: BrowserContext, accessToken: string) {
   const cookies = (await context.cookies()).filter(cookie => /^sb-.+-auth-token(?:\.\d+)?$/.test(cookie.name));
@@ -21,6 +22,38 @@ async function replaceAccessToken(context: BrowserContext, accessToken: string) 
 }
 
 test.use({ activatedActions: [] });
+
+test("login waits for hydration before accepting credentials", async ({ page }) => {
+  let releaseScripts!: () => void;
+  const scripts = new Promise<void>(resolve => { releaseScripts = resolve; });
+  const pattern = /\/_next\/static\/.*\.js(?:\?|$)/;
+  await page.route(pattern, async route => {
+    await scripts;
+    await route.continue();
+  });
+  try {
+    await page.goto(`${LOCAL_WEB_URL}/login`, { waitUntil: "commit" });
+    const email = page.getByLabel("Email", { exact: true });
+    const password = page.getByLabel("Password", { exact: true });
+    const submit = page.getByRole("button", { name: "Sign in", exact: true });
+    await test.step("login controls wait for client hydration", async () => {
+      await expect(email, "email waits for hydration").toBeDisabled();
+      await expect(password).toBeDisabled();
+      await expect(submit).toBeDisabled();
+    });
+    releaseScripts();
+    await expect(email).toBeEnabled();
+    await expect(password).toBeEnabled();
+    await expect(submit).toBeEnabled();
+    await email.fill(JOURNEY_FIXTURES.owner.email);
+    await password.fill(FIXTURE_PASSWORD);
+    await submit.click();
+    await expect(page).toHaveURL(/\/dashboard(?:\/|\?|$)/);
+  } finally {
+    releaseScripts();
+    await page.unrouteAll({ behavior: "wait" });
+  }
+});
 
 test("an expired access token refreshes across tabs and revoked refresh cannot submit an open form", async ({ page, context, acceptance }) => {
   const owner = JOURNEY_FIXTURES.owner;

@@ -219,6 +219,12 @@ every platform. This bounds process fan-out on small CI containers whose host
 CPU count can exceed their allocated resources. A build termination is setup
 failure, never evidence that a browser journey passed.
 
+Login controls remain disabled until client hydration completes so credentials
+entered during JavaScript loading cannot be cleared by React initialization.
+The authenticated interaction regression holds real application scripts,
+asserts disabled controls, then releases them and signs into the real application
+using the local Auth fixture.
+
 The canonical cross-platform entrypoint builds both production apps with the
 synthetic origins, sets isolated mode, checks tool versions and writes evidence:
 
