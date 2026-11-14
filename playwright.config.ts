@@ -74,6 +74,11 @@ export default defineConfig({
       testMatch: /(?:owner-journey|authenticated-interactions)\.spec\.ts/,
       use: { ...devices["Pixel 7"], defaultBrowserType: "chromium", ...journeyEvidence },
     },
+    ...(["Firefox", "Safari"] as const).map((device) => ({
+      name: `${device === "Firefox" ? "firefox" : "webkit"}-journey-smoke`,
+      testMatch: /(?:owner-journey|authenticated-interactions)\.spec\.ts/,
+      use: { ...devices[`Desktop ${device}`], ...journeyEvidence },
+    })),
   ],
   webServer: startServers
     ? [

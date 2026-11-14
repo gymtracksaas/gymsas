@@ -360,3 +360,10 @@ The pending-submit case holds a real Server Action request, checks disabled inpu
 then releases it to the real API/database and verifies exactly one stored member.
 This proves the mounted form's pending guard, not durable idempotency across tabs.
 These interactions also run in the optional Chromium mobile-emulation project.
+
+The optional `firefox-journey-smoke` and `webkit-journey-smoke` projects run the
+Owner and authenticated interaction journeys through the same disposable stack.
+Install their pinned binaries with `pnpm exec playwright install firefox webkit`,
+then select each with `pnpm qa:journeys --project=<project>`. They do not expand
+the required CircleCI Chromium selection. WebKit on Windows is browser-engine
+coverage, not validation on macOS Safari or a real iPhone.
