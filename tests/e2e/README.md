@@ -351,6 +351,11 @@ CI publishes only `receipt.json`: the exact source SHA, a fixed outcome and nume
 
 The CircleCI browser-download cache is scoped by trust class, branch, Debian image, architecture and installed Playwright version. Dependency installation and a real Chromium launch remain mandatory on every run; cached test outcomes are never used. Cache performance is unmeasured until cold/warm Linux CI runs complete. Evidence-processing errors fail the journey command even after a successful Playwright exit.
 
+Browser dependency installation uses `DEBIAN_FRONTEND=noninteractive` and closed
+standard input so package configuration cannot wait for an operator. The existing
+25-minute installation deadline remains in force. A prerequisite timeout is an
+environment failure with no browser assertions executed, not a failed journey.
+
 The disposable authentication interactions cover refresh of an expired signed
 access token, rejection after refresh revocation across two tabs, no member write
 from an already-open form, and fresh sign-in recovery. The fixture controls token

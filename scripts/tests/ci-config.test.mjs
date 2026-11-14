@@ -377,6 +377,8 @@ test('member-browser-validation reuses the Member runner after the e2e checks', 
     'the CircleCI run schema rejects a run-level timeout field');
   assert.match(prereqStep.run.command, /timeout --signal=TERM --kill-after=30s 25m env/,
     'the prerequisite command carries a supported 25m deadline');
+  assert.match(prereqStep.run.command, /DEBIAN_FRONTEND=noninteractive/);
+  assert.match(prereqStep.run.command, /playwright install --with-deps chromium <\/dev\/null/);
 
   // The dedicated e2e checks are declared, and the journey runs after them.
   const lint = commands.indexOf('pnpm lint:e2e');

@@ -298,6 +298,8 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
         const staleContext = await browser.newContext(identityContextOptions());
         try {
           await staleContext.addCookies(temporarySessionCookies);
+          const recovery = await staleContext.request.get("/onboarding/first-site", { maxRedirects: 0 });
+          expect(recovery.status(), "invalidated onboarding returns a recovery page").toBe(200);
           const stalePage = await staleContext.newPage();
           await stalePage.goto("/onboarding/first-site");
           await expect(stalePage.getByRole("heading", { name: "Sign in again", exact: true })).toBeVisible();
