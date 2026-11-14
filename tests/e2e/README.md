@@ -200,6 +200,40 @@ bundle at build time, so the build and the harness must agree), then runs the
 `member-browser-validation`, which is required by `validation-gate` in both
 application-validation workflows. Hosted acceptance is separate.
 
+### Running the disposable suite on a Windows machine
+
+Use a Linux checkout inside WSL for this harness: its PostgreSQL startup uses a
+Unix socket directory. Native Windows execution of this harness is unverified;
+Git Bash alone does not provide that PostgreSQL behavior. Keep the WSL checkout
+and its `node_modules` separate from native Windows installations.
+
+In WSL, use Node 24.18.x, pnpm 11.15.0 and PostgreSQL 17 tools (`initdb`,
+`pg_ctl` and `psql`). The harness defaults to `/usr/lib/postgresql/17/bin`;
+set `GYMTRACK_TEST_PG_BIN` if those tools are installed elsewhere. Run as a
+regular user because PostgreSQL refuses `initdb` as root. Ports 5599, 5600 and
+5601 must be free; do not stop an unknown listener to make room.
+
+From the repository root in WSL, install dependencies/browser prerequisites
+only when missing, then start with the Owner smoke before the full project:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm exec playwright install --with-deps chromium
+pnpm typecheck:e2e
+pnpm lint:e2e
+export E2E_ENVIRONMENT=isolated
+export E2E_START_SERVERS=0
+export E2E_WEB_BASE_URL=http://127.0.0.1:5600
+export E2E_API_BASE_URL=http://127.0.0.1:5601
+bash tests/e2e/member-permissions/run.sh owner-journey.spec.ts
+bash tests/e2e/member-permissions/run.sh
+```
+
+Stop on a nonzero result and inspect it before continuing to the next command.
+The runner builds both apps with synthetic local public configuration; no
+shared DEV credentials or separately started servers are needed. Keep
+`E2E_START_SERVERS=0` even if `.env.qa` selects managed servers for other projects.
+
 New specs import `test` and `expect` from `journey-fixtures.ts`. Its automatic
 worker fixture owns startup and teardown, including page-only tests. The
 `activatedActions` worker option selects rollout keys; its default is derived
