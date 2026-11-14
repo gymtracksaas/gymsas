@@ -288,6 +288,8 @@ skips, cleanup errors and startup failures do not prove the regression. Exit cod
 0 proven (base assertion fails/head passes), 1 not proven, 2 setup failed, 3 scenario
 stopped outside the target assertion. Inspect `proof.json`/`proof.md` and both side
 manifests; do not equate the classifier's unit tests with a real base/head proof.
+Failed polling attempts are accepted only beneath a completed successful expectation,
+using recorded step identities. Earlier terminal failures still reject the proof.
 Proof worktrees are retained under `.cache/journey-proof/` for inspection; remove
 only those exact owned worktrees with Git when finished. Never reset the active
 checkout or reuse another developer's worktree.

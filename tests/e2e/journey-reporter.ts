@@ -4,6 +4,11 @@ import type { FullConfig, Reporter, Suite, TestCase, TestResult, TestStep } from
 
 export default class JourneyReporter implements Reporter {
   private steps: unknown[] = [];
+  private ids = new Map<TestStep, number>();
+  private id(step: TestStep): number {
+    if (!this.ids.has(step)) this.ids.set(step, this.ids.size);
+    return this.ids.get(step)!;
+  }
   onBegin(_config: FullConfig, suite: Suite) {
     const root = resolve(process.env.E2E_ARTIFACT_ROOT || '.');
     mkdirSync(root, { recursive: true });
@@ -12,7 +17,7 @@ export default class JourneyReporter implements Reporter {
   onStepEnd(test: TestCase, result: TestResult, step: TestStep) {
     const parents: string[] = [];
     for (let parent = step.parent; parent; parent = parent.parent) parents.push(parent.title);
-    this.steps.push({ test: test.titlePath(), retry: result.retry, title: step.title, category: step.category, parents, error: step.error, duration: step.duration });
+    this.steps.push({ id: this.id(step), parentId: step.parent ? this.id(step.parent) : undefined, test: test.titlePath(), retry: result.retry, title: step.title, category: step.category, parents, error: step.error, duration: step.duration });
   }
   onEnd() {
     const root = resolve(process.env.E2E_ARTIFACT_ROOT || '.');

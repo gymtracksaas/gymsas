@@ -32,7 +32,17 @@ export function classifyProof(side, target, expectedError) {
   const errors = test.results[0].errors ?? [];
   const primaryError = test.results[0].error ?? errors[0];
   const firstAssertion = side.steps.findIndex(step => assertions.includes(step));
-  if (firstAssertion >= 0 && side.steps.slice(0, firstAssertion).some(step => step.error)) return 'scenario';
+  const byId = new Map(side.steps.filter(step => step.id !== undefined).map(step => [step.id, step]));
+  function recoveredPollingAttempt(step) {
+    if (step.category !== 'expect') return false;
+    const seen = new Set();
+    for (let parent = byId.get(step.parentId); parent && !seen.has(parent.id); parent = byId.get(parent.parentId)) {
+      seen.add(parent.id);
+      if (parent.category === 'expect' && !parent.error && side.steps.indexOf(parent) < firstAssertion) return true;
+    }
+    return false;
+  }
+  if (firstAssertion >= 0 && side.steps.slice(0, firstAssertion).some(step => step.error && !recoveredPollingAttempt(step))) return 'scenario';
   if (test.results[0].status === 'failed' && test.status === 'unexpected' && side.exitCode !== 0 && assertions.some(step =>
     step.error?.message && (!expectedError || step.error.message.includes(expectedError)) && errors.length === 1 && primaryError?.message === step.error.message)) return 'assertion';
   return 'scenario';

@@ -62,3 +62,21 @@ test('acceptance rejects missing inventory, skips, expected failures and report 
   assert.equal(completeJourney({ ...good, skipped: 1 }, 1), false);
   assert.equal(completeJourney({ ...good, errors: [{}] }, 1), false);
 });
+
+test('proof accepts recovered polling attempts only under a completed successful expectation', () => {
+  const recorded = side();
+  const earlier = { id: 1, parentId: 2, category: 'expect', parents: ['poll until ready'], error: { message: 'not ready yet' } };
+  const polling = { id: 2, category: 'expect', parents: [] };
+  recorded.steps.unshift(earlier, polling);
+  assert.equal(classifyProof(recorded, 'clear filters'), 'assertion');
+  polling.error = { message: 'polling timed out' };
+  assert.equal(classifyProof(recorded, 'clear filters'), 'scenario');
+  delete polling.error;
+  polling.category = 'test.step';
+  assert.equal(classifyProof(recorded, 'clear filters'), 'scenario');
+  polling.category = 'expect';
+  earlier.parentId = 99;
+  assert.equal(classifyProof(recorded, 'clear filters'), 'scenario');
+  earlier.parentId = 1;
+  assert.equal(classifyProof(recorded, 'clear filters'), 'scenario');
+});
