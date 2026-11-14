@@ -214,6 +214,11 @@ credentials and a shared DEV workaround are not needed. Ports
 with `pnpm install --frozen-lockfile` and Chromium with
 `pnpm exec playwright install chromium` before running.
 
+Next.js page-data collection and static generation use two build workers on
+every platform. This bounds process fan-out on small CI containers whose host
+CPU count can exceed their allocated resources. A build termination is setup
+failure, never evidence that a browser journey passed.
+
 The canonical cross-platform entrypoint builds both production apps with the
 synthetic origins, sets isolated mode, checks tool versions and writes evidence:
 
