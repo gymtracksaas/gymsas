@@ -271,7 +271,7 @@ test.describe("session scope isolation", () => {
       await test.step("member data shows the genuine no-site state", async () => {
         await page.goto(membersUrl(organization.id));
         await expect(
-          page.getByRole("heading", { name: "Members" }),
+          page.getByRole("heading", { name: "Members", exact: true }),
           "the members workspace still renders",
         ).toBeVisible();
         await expect(
@@ -453,7 +453,7 @@ test.describe("session scope isolation", () => {
       await test.step("the next dispatched write is denied live", async () => {
         await page.getByRole("button", { name: "Save member" }).click();
         await expect(
-          page.getByRole("alert"),
+          page.getByRole("main").getByRole("alert"),
           "the live site check denies the dispatched write",
         ).toHaveText("This member is unavailable in the selected organization.", { timeout: 30_000 });
         await expect(

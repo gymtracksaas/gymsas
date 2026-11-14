@@ -413,7 +413,9 @@ test('member-browser-validation reuses the Member runner after the e2e checks', 
   const artifacts = job.steps.find(step => step.store_artifacts);
   assert.ok(artifacts, 'the job stores its browser report');
   assert.equal(artifacts.store_artifacts.when, 'always');
-  assert.equal(artifacts.store_artifacts.path, '/tmp/member-browser-artifacts');
+  assert.equal(artifacts.store_artifacts.path, '/tmp/member-browser-public');
+  assert.match(commands, /scripts\/qa\/public-receipt.mjs/);
+  assert.ok(!job.steps.some(step => step.store_artifacts?.path === '/tmp/member-browser-artifacts'));
 
   // The journey runs as the unprivileged account because initdb rejects root.
   assert.match(commands, /chown -R postgres:postgres \/workspace\/gymtrack/);
@@ -460,11 +462,11 @@ test('delivery-validation runs the contract, delivery suite and migration histor
   assert.doesNotMatch(commands, /--filter (web|api)/);
 });
 
-test('exactly one save_cache exists: web-validation, after install, storing the pnpm store', () => {
+test('cache writers store only the pnpm store and versioned browser downloads', () => {
   const saves = Object.entries(circle.jobs)
     .flatMap(([name, job]) => (job.steps ?? []).filter(step => step.save_cache).map(step => ({ name, step })));
-  assert.equal(saves.length, 1, 'a single cache writer keeps the store authoritative');
-  const [{ name, step }] = saves;
+  assert.equal(saves.length, 2);
+  const { name, step } = saves.find(value => value.name === 'web-validation');
   assert.equal(name, 'web-validation');
 
   const web = circle.jobs['web-validation'];
@@ -475,12 +477,21 @@ test('exactly one save_cache exists: web-validation, after install, storing the 
 
   const restoreKeys = web.steps.find(item => item.restore_cache).restore_cache.keys;
   assert.equal(step.save_cache.key, restoreKeys[0], 'the writer uses the restored key, not a new one');
-  // Writer-only retention: the store is a convenience for repeat pushes, so it
-  // is discarded after a week instead of consuming the 2 GB storage allowance.
   assert.deepEqual(circle.jobs['web-validation'].retention, { caches: '7d' },
-    'the single writer declares job-level cache retention');
+    'the store writer declares job-level cache retention');
+  const browser = circle.jobs['member-browser-validation'];
+  const browserSave = saves.find(value => value.name === 'member-browser-validation').step.save_cache;
+  const browserRestore = browser.steps.find(item => item.restore_cache?.keys[0].startsWith('chromium-v1')).restore_cache;
+  assert.deepEqual(browserSave.paths, ['/tmp/playwright-browsers']);
+  assert.deepEqual(browserRestore.keys, [browserSave.key]);
+  assert.match(browserSave.key, /cache_scope.*\.Branch.*postgres17\.11-bookworm.*arch.*checksum "\/tmp\/member-playwright-version"/);
+  assert.match(commandsOf(browser), /require\('@playwright\/test\/package.json'\).version/);
+  assert.match(commandsOf(browser), /await chromium.launch\(\)/);
+  const readiness = browser.steps.findIndex(item => item.run?.command.includes('await chromium.launch()'));
+  assert.ok(browser.steps.findIndex(item => item.save_cache) > readiness);
+  assert.deepEqual(browser.retention, { caches: '7d' });
   for (const name of Object.keys(circle.jobs)) {
-    if (name === 'web-validation') continue;
+    if (['web-validation', 'member-browser-validation'].includes(name)) continue;
     assert.equal(circle.jobs[name].retention, undefined,
       `${name} does not write the cache, so it declares no retention`);
   }

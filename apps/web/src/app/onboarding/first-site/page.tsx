@@ -18,7 +18,14 @@ export const dynamic = "force-dynamic";
 
 export default async function FirstSitePage() {
   const result = await getFirstSite();
-  if (result.kind === "unauthenticated") redirect("/login");
+  if (result.kind === "unauthenticated") {
+    return (
+      <OnboardingFrame eyebrow="Gymtrack" title="Sign in again" lead="Your session can no longer open setup.">
+        <p className="text-muted-foreground">Sign out, then sign in with your current password to continue.</p>
+        <div className="mt-5"><LogoutForm label="Sign out" /></div>
+      </OnboardingFrame>
+    );
+  }
   if (result.kind === "loaded" && result.status.state === "completed")
     redirect("/dashboard");
   return (

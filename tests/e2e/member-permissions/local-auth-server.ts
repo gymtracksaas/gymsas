@@ -8,7 +8,8 @@ export type FixtureIdentity = {
 
 export type LocalAuthServer = {
   url: string;
-  tokenFor: (identity: FixtureIdentity) => string;
+  tokenFor: (identity: FixtureIdentity, expiresIn?: number) => string;
+  revokeSessions: (identity: FixtureIdentity) => void;
   close: () => Promise<void>;
 };
 
@@ -101,7 +102,7 @@ export async function startLocalAuthServer(
     updated_at: new Date().toISOString(),
   });
 
-  const sign = (user: StoredUser): string => {
+  const sign = (user: StoredUser, expiresIn = 3600): string => {
     const header = base64Url(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: KEY_ID }));
     const body = base64Url(
       JSON.stringify({
@@ -111,7 +112,7 @@ export async function startLocalAuthServer(
         aud: 'authenticated',
         iss: `${LOCAL_AUTH_URL}/auth/v1`,
         iat: Math.floor(Date.now() / 1000),
-        exp: Math.floor(Date.now() / 1000) + 3600,
+        exp: Math.floor(Date.now() / 1000) + expiresIn,
         session_id: 'local-fixture-session',
         app_metadata: { ...user.appMetadata },
       }),
@@ -225,7 +226,11 @@ export async function startLocalAuthServer(
         if (grant === 'refresh_token') {
           const user = refreshUser(parsed.body['refresh_token']);
           if (!user) {
-            invalidGrant(response);
+            jsonResponse(response, 400, {
+              error: 'invalid_grant',
+              error_code: 'refresh_token_not_found',
+              error_description: 'Invalid Refresh Token: Refresh Token Not Found',
+            });
             return;
           }
           jsonResponse(response, 200, sessionFor(user));
@@ -368,9 +373,14 @@ export async function startLocalAuthServer(
 
   return {
     url: LOCAL_AUTH_URL,
-    tokenFor: (identity) => {
+    revokeSessions: (identity) => {
+      const user = users.get(identity.userId);
+      if (!user) throw new Error('Unknown fixture identity');
+      user.sessionEpoch += 1;
+    },
+    tokenFor: (identity, expiresIn) => {
       const known = identity.userId ? users.get(identity.userId) : undefined;
-      if (known) return sign(known);
+      if (known) return sign(known, expiresIn);
       return sign({
         userId: identity.userId,
         email: identity.email,
@@ -378,7 +388,7 @@ export async function startLocalAuthServer(
         confirmed: true,
         appMetadata: {},
         sessionEpoch: 0,
-      });
+      }, expiresIn);
     },
     close: () =>
       new Promise<void>((resolve) => {

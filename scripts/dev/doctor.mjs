@@ -3,6 +3,7 @@ import { accessSync, constants, readFileSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { bashPath } from '../db/bash-path.mjs';
 
 export const STATUS = Object.freeze({
   READY: 'READY',
@@ -560,25 +561,48 @@ function probeDirectory(path) {
   return { path, present, writable };
 }
 
-function findOnPath(name, env) {
-  for (const directory of (env.PATH ?? '').split(delimiter).filter(Boolean)) {
-    const candidate = join(directory, name);
-    if (isExecutable(candidate)) return candidate;
+export function findOnPath(name, env, platform = process.platform) {
+  const pathKey = Object.keys(env).find(key => key.toUpperCase() === 'PATH');
+  const extensions = platform === 'win32' ? ['', '.exe', '.com'] : [''];
+  for (const directory of (env[pathKey] ?? '').split(delimiter).filter(Boolean)) {
+    for (const extension of extensions) {
+      const candidate = join(directory, `${name}${extension}`);
+      if (isExecutable(candidate)) return candidate;
+    }
   }
   return null;
 }
 
 function probeCommand(name, versionArgs, env) {
+  if (name === 'pnpm') {
+    const pathKey = Object.keys(env).find(key => key.toUpperCase() === 'PATH');
+    const candidates = [env.npm_execpath, ...(env[pathKey] ?? '').split(delimiter).filter(Boolean).map(directory => join(directory, 'node_modules/pnpm/bin/pnpm.cjs'))];
+    const path = candidates.find(candidate => /pnpm\.(?:c?js)$/.test(candidate ?? '') && isFile(candidate));
+    if (path) {
+      const result = spawnSync(process.execPath, [path, ...versionArgs], { encoding: 'utf8', timeout: 15000, env });
+      return { present: result.status === 0, version: extractVersion(firstLine(result.stdout ?? '')), path };
+    }
+  }
+  if (name === 'bash' && process.platform === 'win32') {
+    try {
+      const path = bashPath(process.platform, env);
+      const result = spawnSync(path, versionArgs, { encoding: 'utf8', timeout: 15000, env });
+      return { present: result.status === 0, version: extractVersion(firstLine(result.stdout ?? '')), path };
+    } catch {
+      return { present: false, version: null, path: null };
+    }
+  }
   const path = findOnPath(name, env);
   if (!path) return { present: false, version: null, path: null };
-  const result = spawnSync(name, versionArgs, { encoding: 'utf8', timeout: 15000, env });
+  const result = spawnSync(path, versionArgs, { encoding: 'utf8', timeout: 15000, env });
   const output = firstLine(`${result.stdout ?? ''}${result.stderr ?? ''}`);
-  return { present: true, version: extractVersion(output), path };
+  return { present: result.status === 0, version: extractVersion(output), path };
 }
 
 function probePyYaml(env) {
-  if (!findOnPath('python3', env)) return { present: false, version: null };
-  const result = spawnSync('python3', ['-c', 'import yaml; print(yaml.__version__)'], { encoding: 'utf8', timeout: 15000, env });
+  const path = findOnPath('python3', env);
+  if (!path) return { present: false, version: null };
+  const result = spawnSync(path, ['-c', 'import yaml; print(yaml.__version__)'], { encoding: 'utf8', timeout: 15000, env });
   const printed = (result.stdout ?? '').trim();
   if (result.status !== 0) return { present: false, version: null };
   return { present: true, version: /^\d/.test(printed) ? printed : null };
@@ -609,15 +633,18 @@ function gitOutput(repoRoot, args, env) {
 
 function probePostgres(env) {
   const override = typeof env.GYMTRACK_TEST_PG_BIN === 'string' && env.GYMTRACK_TEST_PG_BIN.trim() !== '';
-  const binDirectory = override ? env.GYMTRACK_TEST_PG_BIN.trim() : '/usr/lib/postgresql/17/bin';
+  const binDirectory = override ? env.GYMTRACK_TEST_PG_BIN.trim() : process.platform === 'win32'
+    ? join(env.ProgramFiles ?? 'C:\\Program Files', 'PostgreSQL', '17', 'bin')
+    : '/usr/lib/postgresql/17/bin';
+  const extension = process.platform === 'win32' ? '.exe' : '';
   return {
     binDir: binDirectory,
     override,
     exists: isDirectory(binDirectory),
     binaries: {
-      initdb: isExecutable(join(binDirectory, 'initdb')),
-      pg_ctl: isExecutable(join(binDirectory, 'pg_ctl')),
-      psql: isExecutable(join(binDirectory, 'psql')),
+      initdb: isExecutable(join(binDirectory, `initdb${extension}`)),
+      pg_ctl: isExecutable(join(binDirectory, `pg_ctl${extension}`)),
+      psql: isExecutable(join(binDirectory, `psql${extension}`)),
     },
   };
 }

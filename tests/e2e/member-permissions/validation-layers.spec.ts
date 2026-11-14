@@ -87,7 +87,7 @@ test.describe("form validation layers", () => {
         "the creation control stays available",
       ).toBeVisible();
       await expect(
-        page.getByRole("alert"),
+        page.getByRole("main").getByRole("alert"),
         "no server message appears when the browser blocks the submit",
       ).toHaveCount(0);
       const patternMismatch = await page.getByLabel("Price").evaluate((element) => {
@@ -129,7 +129,7 @@ test.describe("form validation layers", () => {
       await test.step("submit the invalid price past native validation", async () => {
         await page.getByRole("button", { name: "Create plan" }).click();
         await expect(
-          page.getByRole("alert"),
+          form.getByRole("alert"),
           "the server parse names the invalid plan details",
         ).toHaveText("Enter a valid name, duration, price, currency, and status.", {
           timeout: 30_000,

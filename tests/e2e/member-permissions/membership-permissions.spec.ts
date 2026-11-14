@@ -93,7 +93,7 @@ test("custom role with all membership co-grants creates a membership", async ({ 
         await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships?organization=${encodeURIComponent(organizationId)}`);
         await page.getByRole("link", { name: "Add membership", exact: true }).click();
         await expect(page, "membership list opens creation for the fully granted role").toHaveURL(/\/dashboard\/memberships\/new/);
-        await page.getByLabel("Site", { exact: true }).selectOption({ label: site.name });
+        await page.getByRole("combobox", { name: "Site", exact: true }).selectOption({ label: site.name });
         await page.getByRole("button", { name: "Load choices", exact: true }).click();
         await page.getByLabel("Active member", { exact: true }).selectOption({ label: memberName });
         await page.getByLabel("Plan", { exact: true }).selectOption({ label: `${planName} · 120.00 MAD` });

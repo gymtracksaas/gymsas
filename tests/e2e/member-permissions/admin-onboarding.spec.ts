@@ -1,8 +1,9 @@
+import { identityContextOptions } from "./evidence.ts";
 import { randomUUID } from "node:crypto";
 import type { BrowserContext, Page } from "@playwright/test";
 
 import { expect, test } from "./journey-fixtures.ts";
-import { JOURNEY_FIXTURES, LOCAL_WEB_URL, type MemberAcceptanceHarness } from "./local-harness.ts";
+import { JOURNEY_FIXTURES, type MemberAcceptanceHarness } from "./local-harness.ts";
 
 test.setTimeout(180_000);
 
@@ -250,7 +251,7 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
       await waitForCredentialMail(acceptance, applicant.email, 1);
     });
 
-    const ownerContext: BrowserContext = await browser.newContext({ baseURL: LOCAL_WEB_URL });
+    const ownerContext: BrowserContext = await browser.newContext(identityContextOptions());
     const ownerPage = await ownerContext.newPage();
     try {
       const temporaryPassword = acceptance.mail.credentialFor(applicant.email);
@@ -262,6 +263,7 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
           ownerPage.getByRole("heading", { name: "Credential onboarding" }),
         ).toBeVisible({ timeout: 30_000 });
       });
+      const temporarySessionCookies = await ownerContext.cookies();
 
       await test.step("change the temporary password", async () => {
         await ownerPage.getByLabel("Current temporary password").fill(temporaryPassword);
@@ -277,12 +279,35 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
       });
 
       await test.step("re-sign in with the replacement password", async () => {
+        // JWT iat has second precision. The gate deliberately rejects the
+        // entire password-change second, including a very fast new sign-in.
+        const gates = acceptance.harness.queryRows(`SELECT floor(extract(epoch FROM invalid_before)) AS cutoff FROM private.credential_gates WHERE organization_id = '${organizationId}'`);
+        const cutoff = asInt(rowField(gates[0], "cutoff"), "cutoff");
+        await expect.poll(() => Math.floor(Date.now() / 1000), {
+          message: "a new sign-in must be issued after the credential cutoff",
+        }).toBeGreaterThan(cutoff);
         await ownerPage.getByRole("link", { name: "Go to sign in" }).click();
         await signIn(ownerPage, applicant.email, replacementPassword);
         await expect(ownerPage, "onboarding continues at first-site setup").toHaveURL(
           /\/onboarding\/first-site/,
           { timeout: 30_000 },
         );
+      });
+
+      await test.step("an invalidated session offers recovery without a redirect loop", async () => {
+        const staleContext = await browser.newContext(identityContextOptions());
+        try {
+          await staleContext.addCookies(temporarySessionCookies);
+          const stalePage = await staleContext.newPage();
+          await stalePage.goto("/onboarding/first-site");
+          await expect(stalePage.getByRole("heading", { name: "Sign in again", exact: true })).toBeVisible();
+          await expect(stalePage.getByRole("button", { name: "Create first site" })).toHaveCount(0);
+          await stalePage.getByRole("button", { name: "Sign out", exact: true }).click();
+          await stalePage.goto("/login");
+          await expect(stalePage.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+        } finally {
+          await staleContext.close();
+        }
       });
 
       await test.step("create the first site and open the workspace", async () => {
@@ -357,8 +382,8 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
     browser,
   }) => {
     const applicant = uniqueApplicant("stale");
-    const first: BrowserContext = await browser.newContext({ baseURL: LOCAL_WEB_URL });
-    const second: BrowserContext = await browser.newContext({ baseURL: LOCAL_WEB_URL });
+    const first: BrowserContext = await browser.newContext(identityContextOptions());
+    const second: BrowserContext = await browser.newContext(identityContextOptions());
     const firstPage = await first.newPage();
     const secondPage = await second.newPage();
     try {
@@ -408,7 +433,7 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
     browser,
   }) => {
     const applicant = uniqueApplicant("reissue");
-    const adminContext: BrowserContext = await browser.newContext({ baseURL: LOCAL_WEB_URL });
+    const adminContext: BrowserContext = await browser.newContext(identityContextOptions());
     const adminPage = await adminContext.newPage();
     try {
       const firstPassword = await test.step("approve the application", async () => {
@@ -443,14 +468,14 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
 
       await test.step("sign in with the current credential only", async () => {
         const currentPassword = acceptance.mail.credentialFor(applicant.email);
-        const ownerContext: BrowserContext = await browser.newContext({ baseURL: LOCAL_WEB_URL });
+        const ownerContext: BrowserContext = await browser.newContext(identityContextOptions());
         const ownerPage = await ownerContext.newPage();
         try {
           await ownerPage.goto("/login");
           await ownerPage.getByLabel("Email", { exact: true }).fill(applicant.email);
           await ownerPage.getByLabel("Password", { exact: true }).fill(firstPassword);
           await ownerPage.getByRole("button", { name: "Sign in", exact: true }).click();
-          await expect(ownerPage.getByText("Invalid email or password.", { exact: true }), "the previous credential cannot sign in").toBeVisible();
+          await expect(ownerPage.getByRole("main").getByRole("alert"), "the previous credential cannot sign in").toHaveText("Sign-in failed: Invalid email or password.");
           await expect(ownerPage, "the replaced credential leaves the caller signed out").toHaveURL(/\/login(?:\?|$)/);
           await signIn(ownerPage, applicant.email, currentPassword);
           await expect(

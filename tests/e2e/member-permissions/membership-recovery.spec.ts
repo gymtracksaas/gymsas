@@ -31,7 +31,7 @@ test('a stale plan selection shows a recoverable conflict and refreshed choices 
       `);
       await signIn(page, owner);
       await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships/new?organization=${owner.organizationId}`);
-      await page.getByLabel('Site', { exact: true }).selectOption({ label: site.name });
+      await page.getByRole('combobox', { name: 'Site', exact: true }).selectOption({ label: site.name });
       await page.getByLabel('Find member', { exact: true }).fill(`Recovery${stamp}`);
       await page.getByLabel('Find plan', { exact: true }).fill(stamp);
       await page.getByRole('button', { name: 'Load choices', exact: true }).click();
@@ -46,7 +46,7 @@ test('a stale plan selection shows a recoverable conflict and refreshed choices 
     await test.step('deactivate the selected plan while the filled form remains open', async () => {
       acceptance.harness.adminSql(`UPDATE app.membership_plans SET is_active = false WHERE id = '${stalePlanId}';`);
       await page.getByRole('button', { name: 'Create membership', exact: true }).click();
-      await expect(page.getByRole('alert'), 'the server rejection has actionable conflict feedback').toHaveText('This change conflicts with the current member, plan, or membership.');
+      await expect(page.getByRole('main').getByRole('alert'), 'the server rejection has actionable conflict feedback').toHaveText('This change conflicts with the current member, plan, or membership.');
       await expect(page, 'a rejected save keeps the user on creation').toHaveURL((url) => url.pathname === '/dashboard/memberships/new' && url.searchParams.get('organization') === owner.organizationId);
       await expect(page.getByRole('button', { name: 'Create membership', exact: true }), 'the form recovers from pending state').toBeEnabled();
       expect(rows(), 'the rejected stale selection writes no membership').toEqual([]);

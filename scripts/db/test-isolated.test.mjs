@@ -5,6 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { bashPath } from './bash-path.mjs';
 
 const scriptPath = fileURLToPath(new URL('./test-isolated.sh', import.meta.url));
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
@@ -196,7 +197,7 @@ function runRunner(fixture, identity, overrides = {}) {
     FIXTURE_SIMULATED_UID: identity.uid,
     ...overrides,
   };
-  const result = spawnSync('bash', [scriptPath], {
+  const result = spawnSync(bashPath(), [scriptPath], {
     cwd: repoRoot,
     env,
     encoding: 'utf8',

@@ -17,6 +17,12 @@ export async function signIn(
   });
 }
 
+export async function signOut(page: Page): Promise<void> {
+  const navigation = page.getByRole("button", { name: "Open navigation", exact: true });
+  if (await navigation.isVisible()) await navigation.click();
+  await page.getByRole("button", { name: "Log out", exact: true }).click();
+}
+
 /** The Members list for an organization. */
 export function membersUrl(organizationId: string): string {
   return `${LOCAL_WEB_URL}/dashboard/members?organization=${organizationId}`;

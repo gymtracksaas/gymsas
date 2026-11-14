@@ -1,8 +1,131 @@
+import { randomUUID } from "node:crypto";
+import type { BrowserContext } from "@playwright/test";
 import { test, expect } from "./journey-fixtures.ts";
-import { addMemberControl, membersUrl, signIn } from "./browser-steps.ts";
-import { JOURNEY_FIXTURES } from "./local-harness.ts";
+import { addMemberControl, membersUrl, signIn, signOut } from "./browser-steps.ts";
+import { JOURNEY_FIXTURES, JOURNEY_SITES } from "./local-harness.ts";
+
+async function replaceAccessToken(context: BrowserContext, accessToken: string) {
+  const cookies = (await context.cookies()).filter(cookie => /^sb-.+-auth-token(?:\.\d+)?$/.test(cookie.name));
+  expect(cookies.length, "the browser has an authenticated session cookie").toBeGreaterThan(0);
+  cookies.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  const encoded = cookies.map(cookie => cookie.value).join("");
+  expect(encoded.startsWith("base64-"), "the fixture uses the SSR session encoding").toBe(true);
+  const session = JSON.parse(Buffer.from(encoded.slice(7), "base64url").toString("utf8"));
+  session.access_token = accessToken;
+  session.expires_at = Math.floor(Date.now() / 1000) - 60;
+  const value = `base64-${Buffer.from(JSON.stringify(session)).toString("base64url")}`;
+  const first = cookies[0]!;
+  const name = first.name.replace(/\.\d+$/, "");
+  for (const cookie of cookies) await context.clearCookies({ name: cookie.name });
+  await context.addCookies([{ ...first, name, value }]);
+}
 
 test.use({ activatedActions: [] });
+
+test("an expired access token refreshes across tabs and revoked refresh cannot submit an open form", async ({ page, context, acceptance }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  const firstName = `Expired${randomUUID()}`;
+  await signIn(page, owner);
+  const second = await context.newPage();
+  try {
+    await test.step("refresh an expired signed token through a protected request", async () => {
+      await replaceAccessToken(context, acceptance.auth.tokenFor(owner, -60));
+      await second.goto(membersUrl(owner.organizationId));
+      await expect(second.getByRole("heading", { name: "Members", exact: true })).toBeVisible();
+      await page.goto(membersUrl(owner.organizationId));
+      await expect(page.getByRole("heading", { name: "Members", exact: true })).toBeVisible();
+    });
+    await addMemberControl(page).click();
+    const dialog = page.getByRole("dialog", { name: "Add member" });
+    await dialog.getByLabel("Site", { exact: true }).selectOption(JOURNEY_SITES.primary.id);
+    await dialog.getByLabel("First name", { exact: true }).fill(firstName);
+    await dialog.getByLabel("Last name", { exact: true }).fill("Expired");
+    await test.step("reject expired access after refresh revocation without a member write", async () => {
+      acceptance.auth.revokeSessions(owner);
+      await replaceAccessToken(context, acceptance.auth.tokenFor(owner, -60));
+      await dialog.getByRole("button", { name: "Create member", exact: true }).click();
+      await expect(page).toHaveURL(/\/login(?:\?|$)/);
+      await second.reload();
+      await expect(second).toHaveURL(/\/login(?:\?|$)/);
+      expect(acceptance.harness.queryRows(`SELECT id FROM app.customers WHERE organization_id = '${owner.organizationId}' AND first_name = '${firstName}'`), "a revoked session writes no member").toHaveLength(0);
+    });
+    await signIn(second, owner);
+    await second.goto(membersUrl(owner.organizationId));
+    await expect(second.getByRole("heading", { name: "Members", exact: true })).toBeVisible();
+  } finally {
+    await second.close();
+    acceptance.harness.adminSql(`DELETE FROM app.customers WHERE organization_id = '${owner.organizationId}' AND first_name = '${firstName}'`);
+  }
+});
+
+test("a pending member submission disables repeated input and stores exactly one member", async ({ page, acceptance }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  const firstName = `Pending${randomUUID()}`;
+  await signIn(page, owner);
+  await page.goto(membersUrl(owner.organizationId));
+  await addMemberControl(page).click();
+  const dialog = page.getByRole("dialog", { name: "Add member" });
+  await dialog.getByLabel("Site", { exact: true }).selectOption(JOURNEY_SITES.primary.id);
+  await dialog.getByLabel("First name", { exact: true }).fill(firstName);
+  await dialog.getByLabel("Last name", { exact: true }).fill("Pending");
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let actions = 0;
+  const routePattern = "**/dashboard/members?*";
+  await page.route(routePattern, async route => {
+    if (route.request().method() === "POST" && route.request().headers()["next-action"]) {
+      actions += 1;
+      await held;
+    }
+    await route.continue();
+  });
+  try {
+    await test.step("hold the real action in transit and inspect the pending state", async () => {
+      await dialog.getByRole("button", { name: "Create member", exact: true }).click();
+      await expect.poll(() => actions).toBe(1);
+      await expect(dialog.getByRole("button", { name: "Saving…", exact: true })).toBeDisabled();
+      await expect(dialog.getByLabel("First name", { exact: true })).toBeDisabled();
+      await page.keyboard.press("Enter");
+      expect(acceptance.harness.queryRows(`SELECT id FROM app.customers WHERE organization_id = '${owner.organizationId}' AND first_name = '${firstName}'`), "the held action has not written yet").toHaveLength(0);
+    });
+    await test.step("release the real backend write and verify exactly one persisted member", async () => {
+      release();
+      await expect(page).toHaveURL(/\/dashboard\/members\/[0-9a-f-]{36}/);
+      await page.reload();
+      await expect(page.getByRole("heading", { name: `${firstName} Pending`, exact: true })).toBeVisible();
+      expect(actions, "only one Server Action was dispatched").toBe(1);
+      expect(acceptance.harness.queryRows(`SELECT id FROM app.customers WHERE organization_id = '${owner.organizationId}' AND first_name = '${firstName}'`), "the real backend persisted exactly one member").toHaveLength(1);
+    });
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: "wait" });
+    acceptance.harness.adminSql(`DELETE FROM app.customers WHERE organization_id = '${owner.organizationId}' AND first_name = '${firstName}'`);
+  }
+});
+
+test("Owner logout invalidates a second tab on its next protected request", async ({ page, context }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  await signIn(page, owner);
+  await page.goto(membersUrl(owner.organizationId));
+  const second = await context.newPage();
+  try {
+    await second.goto(membersUrl(owner.organizationId));
+    await expect(second.getByRole("heading", { name: "Members", exact: true })).toBeVisible();
+    await signOut(page);
+    await expect(page).toHaveURL(/\/$/);
+    await test.step("the second tab cannot regain protected data after logout", async () => {
+      await second.reload();
+      await expect(second).toHaveURL(/\/login(?:\?|$)/);
+      await expect(second.getByRole("heading", { name: "Members", exact: true })).toHaveCount(0);
+      await expect(second.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+    });
+    await signIn(second, owner);
+    await second.goto(membersUrl(owner.organizationId));
+    await expect(second.getByRole("heading", { name: "Members", exact: true })).toBeVisible();
+  } finally {
+    await second.close();
+  }
+});
 
 test("Owner logout, protected history and re-entry keep organization scope", async ({ page }) => {
   const owner = JOURNEY_FIXTURES.owner;
@@ -13,7 +136,7 @@ test("Owner logout, protected history and re-entry keep organization scope", asy
     await expect(page.getByRole("heading", { name: "Members", exact: true }), "the signed-in Owner sees the scoped member list").toBeVisible();
   });
   await test.step("log out and use Back against a protected page", async () => {
-    await page.getByRole("button", { name: "Log out", exact: true }).click();
+    await signOut(page);
     await expect(page).toHaveURL(/\/$/);
     await page.goBack();
     await expect(page, "history navigation must return to the login boundary").toHaveURL(/\/login(?:\?|$)/);

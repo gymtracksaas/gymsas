@@ -84,7 +84,14 @@ async function resolveVerifiedAuth(): Promise<VerifiedAuth | null> {
   } = await supabase.auth.getClaims();
 
   if (claimsError) {
-    if (claimsError.name === "AuthInvalidJwtError" || claimsError.code === "bad_jwt") {
+    if (
+      claimsError.name === "AuthInvalidJwtError" ||
+      claimsError.name === "AuthSessionMissingError" ||
+      claimsError.code === "bad_jwt" ||
+      claimsError.code === "refresh_token_not_found" ||
+      claimsError.code === "refresh_token_already_used" ||
+      claimsError.code === "session_expired"
+    ) {
       return null;
     }
     throw claimsError;
@@ -102,7 +109,15 @@ async function resolveVerifiedAuth(): Promise<VerifiedAuth | null> {
   }
 
   const { data, error: sessionError } = await supabase.auth.getSession();
-  if (sessionError) throw sessionError;
+  if (sessionError) {
+    if (
+      sessionError.name === "AuthSessionMissingError" ||
+      sessionError.code === "refresh_token_not_found" ||
+      sessionError.code === "refresh_token_already_used" ||
+      sessionError.code === "session_expired"
+    ) return null;
+    throw sessionError;
+  }
   const { session } = data;
 
   if (!session?.access_token) {

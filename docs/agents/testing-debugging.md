@@ -1,12 +1,14 @@
 # Validation and debugging
 
+For disposable authenticated browser work, use the [native journey quickstart](../../tests/e2e/README.md#native-windows-and-agent-quickstart). Run Owner smoke, then the changed journey; shared harness changes require desktop acceptance and UI/input changes require mobile emulation. Use `pnpm qa:journeys --record` for requested videos. Inspect assertions, server logs, stored rows and cleanup before classifying a failure. Current shared DEV/PROD identities remain blocked; no shared DEV workaround is authorized.
+
 Choose checks for the changed boundary. Run the repository's actual scripts, record command and outcome, and separate local proof from hosted acceptance. Follow [agent execution](agent-execution.md) for per-machine heavy-job coordination, dependency ownership, completion handling and Windows/Linux validation evidence; these rules apply to explicitly requested subagents too.
 
 | Change | Minimum useful validation |
 |---|---|
 | Docs or low-impact config description | Link/command/reference review; relevant script checks if executable contracts changed |
 | Pure domain logic | Unit tests for behavior and edge cases |
-| Web session/routing | Focused web tests and relevant lint/types plus local web/API journey against shared DEV for changed auth/access path |
+| Web session/routing | Focused web tests and relevant lint/types plus a disposable local web/API/PostgreSQL journey for the changed auth/access path |
 | API HTTP contract | Focused API unit/HTTP tests and relevant lint/types, including positive/negative behavior; business-table access also requires isolated real PostgreSQL acceptance, even when no SQL migration changes |
 | Database/auth/RLS/migration | Isolated PostgreSQL and negative tenant/site tests; migration/catalog verification |
 | Delivery script or CI | Script tests, current-head pipeline and protected-mode evidence before claiming delivery |
@@ -50,7 +52,7 @@ Keep relevant local browser/HTTP journeys against local web/API and shared DEV f
 
 Root scripts in `package.json` are the command source of truth. There is no root `test`, `build` or `lint` script: choose the web/API script or workspace filter, not a guessed command. `pnpm test:delivery` tests scripts and safety contracts; it does not deploy anything. `pnpm check:contract` structurally checks only the customer-domain OpenAPI file. `pnpm db:plan` lists pending SQL under the migration procedure; it does not execute or prove that SQL. `pnpm db:apply:dev` is a separately authorized hosted write, never a test or setup shortcut.
 
-When changing a script, update its owning command reference and CI callers together, use the existing pinned toolchain, and document prerequisites/target. Follow the [OS/shell rules](agent-execution.md#match-the-os-and-shell) on Windows, Linux or WSL; report a platform-specific capability gap without weakening required acceptance. Do not add a convenience alias unless it removes a repeated real workflow problem; avoid a second orchestration layer around existing scripts.
+When changing a script, update its owning command reference and CI callers together, use the existing pinned toolchain, and document prerequisites/target. Follow the [OS/shell rules](agent-execution.md#match-the-os-and-shell) on native Windows or Linux; report a platform-specific capability gap without weakening required acceptance. Do not add a convenience alias unless it removes a repeated real workflow problem; avoid a second orchestration layer around existing scripts.
 
 ## Command matrix
 
@@ -73,7 +75,9 @@ For Sonar review, run `pnpm sonar:pr <iid>` locally, inspect MR issues and addre
 
 Reproduce with the exact branch/commit, selected environment, request ID, relevant role and minimal safe inputs. Form one hypothesis, inspect the nearest boundary, change the root cause, rerun the smallest relevant check, then broaden only if evidence requires it. Report what remains unverified.
 
-## Manual branch testing on shared DEV
+## Manual branch testing on shared DEV (currently blocked)
+
+The following procedure is inactive while Gymtrack DEV identity and credentials remain unverified. Use the disposable journey runner for current local acceptance; do not infer permission to use a hosted project from this historical procedure.
 
 - Run the branch API and web with the approved DEV runtime env files. Agents may use the approved DEV env file without repeating credential requests; load it as data and never print or commit secrets.
 - Use `gymtrack_runtime` through `DATABASE_URL`; never `MIGRATION_DATABASE_URL`.

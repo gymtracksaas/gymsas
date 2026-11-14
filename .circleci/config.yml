@@ -275,6 +275,8 @@ jobs:
   # Nothing is made world-writable and both long steps are time-bounded; a
   # failed prerequisite or a nonzero runner exit fails the job.
   member-browser-validation:
+    retention:
+      caches: 7d
     parameters:
       cache_scope:
         type: enum
@@ -317,6 +319,12 @@ jobs:
           name: Install frozen application dependencies
           command: pnpm install --frozen-lockfile
       - run:
+          name: Identify browser cache version
+          command: node -p "require('@playwright/test/package.json').version" > /tmp/member-playwright-version
+      - restore_cache:
+          keys:
+            - chromium-v1-<< parameters.cache_scope >>-{{ .Branch }}-postgres17.11-bookworm-{{ arch }}-{{ checksum "/tmp/member-playwright-version" }}
+      - run:
           name: Install browser and PostgreSQL prerequisites
           command: |
             set -eu
@@ -331,7 +339,12 @@ jobs:
             timeout --signal=TERM --kill-after=30s 25m env \
               PLAYWRIGHT_BROWSERS_PATH=/tmp/playwright-browsers \
               pnpm exec playwright install --with-deps chromium
+            PLAYWRIGHT_BROWSERS_PATH=/tmp/playwright-browsers node -e "const {chromium}=require('@playwright/test'); (async()=>{const browser=await chromium.launch(); await browser.close();})().catch(error=>{console.error(error);process.exitCode=1;});"
           no_output_timeout: 20m
+      - save_cache:
+          key: chromium-v1-<< parameters.cache_scope >>-{{ .Branch }}-postgres17.11-bookworm-{{ arch }}-{{ checksum "/tmp/member-playwright-version" }}
+          paths:
+            - /tmp/playwright-browsers
       - run:
           name: Prepare browser acceptance directories
           command: |
@@ -363,11 +376,12 @@ jobs:
               timeout --signal=TERM --kill-after=30s 45m \
               bash tests/e2e/member-permissions/run.sh
           no_output_timeout: 30m
-      # The report is stored ALWAYS so a failing journey stays diagnosable. The
-      # runner disables trace, screenshot and video, and uses synthetic fixture
-      # data only; this step never converts the runner's exit status.
+      - run:
+          name: Prepare privacy-safe browser receipt
+          when: always
+          command: node scripts/qa/public-receipt.mjs /tmp/member-browser-artifacts /tmp/member-browser-public
       - store_artifacts:
-          path: /tmp/member-browser-artifacts
+          path: /tmp/member-browser-public
           destination: member-browser-validation
           when: always
 

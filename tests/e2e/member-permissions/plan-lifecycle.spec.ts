@@ -75,7 +75,7 @@ test('Owner plan edits persist and deactivation preserves history while removing
 
     await test.step('offer active plans and exclude the inactive plan for new memberships', async () => {
       await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships/new?organization=${owner.organizationId}`);
-      await page.getByLabel('Site', { exact: true }).selectOption({ label: site.name });
+      await page.getByRole('combobox', { name: 'Site', exact: true }).selectOption({ label: site.name });
       await page.getByLabel('Find member', { exact: true }).fill(`Lifecycle${stamp}`);
       await page.getByLabel('Find plan', { exact: true }).fill(stamp);
       await page.getByRole('button', { name: 'Load choices', exact: true }).click();

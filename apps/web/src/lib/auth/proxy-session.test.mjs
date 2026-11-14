@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import module, { createRequire } from "node:module";
-import test from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
 
 // Next normally installs this Node runtime global before loading server modules.
@@ -38,8 +38,27 @@ const hooks = module.registerHooks({
   },
 });
 const { default: proxy, config } = await import("../../proxy.ts");
-const { NextRequest } = require("next/server");
+const { buildSessionRedirect } = await import("./proxy-response.ts");
+const { NextRequest, NextResponse } = require("next/server");
 const { unstable_doesMiddlewareMatch } = require("next/dist/experimental/testing/server/middleware-testing-utils.js");
+after(() => hooks.deregister());
+
+test("signed-out action submissions navigate without reposting to login and retain cleared cookies", () => {
+  for (const action of [false, true]) {
+    const request = new NextRequest("https://gymtrack.example/dashboard/members?organization=old", {
+      method: "POST", headers: action ? { "next-action": "fixture-action" } : {},
+    });
+    const session = NextResponse.next();
+    session.cookies.set("sb-session", "", { maxAge: 0, httpOnly: true, path: "/" });
+    session.headers.set("cache-control", "private, no-store");
+    const response = buildSessionRedirect(request, session, "/login");
+    assert.equal(response.status, 303);
+    assert.equal(response.headers.get("location"), action ? null : "https://gymtrack.example/login");
+    assert.equal(response.headers.get("x-action-redirect"), action ? "https://gymtrack.example/login;replace" : null);
+    assert.equal(response.cookies.get("sb-session").maxAge, 0);
+    assert.equal(response.headers.get("cache-control"), "private, no-store");
+  }
+});
 
 test("first-site and invitation account URLs run the proxy and retain refreshed cookies for rendering and the browser", async () => {
   const previousUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -66,6 +85,5 @@ test("first-site and invitation account URLs run the proxy and retain refreshed 
     else process.env.NEXT_PUBLIC_SUPABASE_URL = previousUrl;
     if (previousKey === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
     else process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = previousKey;
-    hooks.deregister();
   }
 });

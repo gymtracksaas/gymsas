@@ -7,6 +7,15 @@ const startServers = process.env.E2E_START_SERVERS === "1";
 const web = new URL(environment.web);
 const api = new URL(environment.api);
 const artifacts = process.env.E2E_ARTIFACT_ROOT || ".";
+const record = process.env.GYMTRACK_E2E_EVIDENCE === "record";
+const journeyEvidence = {
+  trace: record ? "retain-on-failure" as const : "off" as const,
+  screenshot: record ? "only-on-failure" as const : "off" as const,
+  video: record ? "on" as const : "off" as const,
+};
+if (record && (environment.name !== "isolated" || startServers)) {
+  throw new Error("Recording requires the disposable isolated harness");
+}
 if (startServers) assertManagedOrigins();
 
 export default defineConfig({
@@ -26,12 +35,12 @@ export default defineConfig({
     ],
     ["junit", { outputFile: join(artifacts, "test-results/junit.xml") }],
     ["json", { outputFile: join(artifacts, "test-results/results.json") }],
+    ...(environment.name === "isolated" ? [["./tests/e2e/journey-reporter.ts"] as [string]] : []),
   ],
   use: {
     baseURL: environment.web,
     actionTimeout: 10000,
     navigationTimeout: environment.timeout,
-    // Auth traffic and DOM can contain credentials/PII. No automatic artifacts.
     trace: "off",
     screenshot: "off",
     video: "off",
@@ -58,12 +67,12 @@ export default defineConfig({
       name: "chromium-member-permissions",
       testMatch:
         /(?:member-(?:permissions|rollout|lifecycle|list)|plan-(?:permissions|lifecycle)|owner-journey|membership-(?:journey|permissions|validity|recovery)|session-scope|validation-layers|admin-onboarding|roles-staff|authenticated-interactions)\.spec\.ts/,
-      use: { ...devices["Desktop Chrome"] },
+      use: { ...devices["Desktop Chrome"], ...journeyEvidence },
     },
     {
       name: "chromium-journey-mobile",
       testMatch: /(?:owner-journey|authenticated-interactions)\.spec\.ts/,
-      use: { ...devices["Pixel 7"], defaultBrowserType: "chromium" },
+      use: { ...devices["Pixel 7"], defaultBrowserType: "chromium", ...journeyEvidence },
     },
   ],
   webServer: startServers

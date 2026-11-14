@@ -1,3 +1,4 @@
+import { identityContextOptions } from "./evidence.ts";
 import { randomUUID } from "node:crypto";
 import { expect, test } from "./journey-fixtures.ts";
 import type { Page } from "@playwright/test";
@@ -6,7 +7,6 @@ import {
   JOURNEY_ORGANIZATIONS,
   JOURNEY_SITES,
   LOCAL_API_URL,
-  LOCAL_WEB_URL,
 } from "./local-harness.ts";
 import {
   addMemberControl,
@@ -42,6 +42,8 @@ function staffDetailUrl(staffMembershipId: string): string {
 }
 
 async function signInWithPassword(page: Page, email: string, password: string): Promise<void> {
+  // This journey signs in repeatedly; /login redirects an existing session.
+  await page.goto("/logout");
   await page.goto("/login");
   await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
@@ -115,7 +117,9 @@ function readStaffRow(
   staffMembershipId: string,
 ): StaffRowState {
   const rows = queryRows(
-    `SELECT custom_role_id, assignment_revision, status FROM app.staff_memberships WHERE id = '${staffMembershipId}'`,
+    `SELECT custom_role_id, assignment_revision,
+       CASE WHEN revoked_at IS NULL THEN 'active' ELSE 'deactivated' END AS status
+     FROM app.staff_memberships WHERE id = '${staffMembershipId}'`,
   );
   expect(rows, "staff membership row is present").toHaveLength(1);
   const customRoleId = rows[0]?.["custom_role_id"];
@@ -157,7 +161,7 @@ test.describe("Owner role and staff journeys govern member access", () => {
     let staffAuthUserId = "";
     let staffMemberId = "";
     const createdMemberLastNames: string[] = [];
-    const staffContext = await browser.newContext({ baseURL: LOCAL_WEB_URL });
+    const staffContext = await browser.newContext(identityContextOptions());
     const staffPage = await staffContext.newPage();
     try {
       await test.step("Owner creates two custom roles with distinct member grants", async () => {
@@ -205,7 +209,7 @@ test.describe("Owner role and staff journeys govern member access", () => {
           roleOneId = idFromDetailUrl(page.url());
           const storedSection = page.getByRole("region", { name: "Stored permissions", exact: true });
           await expect(
-            storedSection.getByText("members.read"),
+            storedSection.getByText("members.read", { exact: true }),
             "stored read grant is listed on the new role",
           ).toBeVisible();
           await expect(
@@ -320,6 +324,13 @@ test.describe("Owner role and staff journeys govern member access", () => {
             freshPage.getByText("Password changed. Sign in again with your new password."),
             "password change confirms",
           ).toBeVisible({ timeout: 30_000 });
+          const gates = acceptance.harness.queryRows(`SELECT floor(extract(epoch FROM invalid_before)) AS cutoff FROM private.credential_gates WHERE auth_user_id = '${staffAuthUserId}'`);
+          expect(gates, "the staff identity has one credential cutoff").toHaveLength(1);
+          const cutoff = Number(gates[0]?.cutoff);
+          expect(Number.isFinite(cutoff), "the stored cutoff is a timestamp").toBe(true);
+          await expect.poll(() => Math.floor(Date.now() / 1000), {
+            message: "the replacement session is issued after the password-change second",
+          }).toBeGreaterThan(cutoff);
           await freshPage.getByRole("link", { name: "Go to sign in" }).click();
           await signInWithPassword(freshPage, staffEmail, changedPassword);
         });
@@ -668,7 +679,8 @@ test.describe("Owner role and staff journeys govern member access", () => {
             "cancel leaves the confirmation state",
           ).toHaveCount(0);
           const rows = queryRows(
-            `SELECT status FROM app.staff_memberships WHERE id = '${staffId}'`,
+            `SELECT CASE WHEN revoked_at IS NULL THEN 'active' ELSE 'deactivated' END AS status
+             FROM app.staff_memberships WHERE id = '${staffId}'`,
           );
           expect(
             singleText(textColumn(rows, "status", "status stays text"), "cancel keeps one row"),
@@ -680,13 +692,12 @@ test.describe("Owner role and staff journeys govern member access", () => {
           await page.getByRole("button", { name: "Deactivate staff" }).click();
           await page.getByRole("button", { name: "Confirm deactivation" }).click();
           await expect(
-            page.getByText(
-              "Access to this gym is revoked. The account keeps its sign-in and any other gym memberships.",
-            ),
+            page.getByRole("main").getByRole("status").filter({ hasText: "This staff account is deactivated." }),
             "deactivation confirms the revocation",
-          ).toBeVisible({ timeout: 30_000 });
+          ).toHaveText("This staff account is deactivated. Its access to this gym is revoked immediately, including with an access token that is still valid. Its sign-in and any other gym membership are unchanged. Reactivation is not available in this release.", { timeout: 30_000 });
           const rows = queryRows(
-            `SELECT status, revoked_at FROM app.staff_memberships WHERE id = '${staffId}'`,
+            `SELECT CASE WHEN revoked_at IS NULL THEN 'active' ELSE 'deactivated' END AS status, revoked_at
+             FROM app.staff_memberships WHERE id = '${staffId}'`,
           );
           expect(
             singleText(textColumn(rows, "status", "status stays text"), "confirm keeps one row"),

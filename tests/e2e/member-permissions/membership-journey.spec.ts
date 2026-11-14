@@ -60,7 +60,7 @@ test('standard creation filters member choices by site and saves only the chosen
   });
 
   await test.step('load choices for one site and confirm only its members are offered', async () => {
-    await page.getByLabel('Site', { exact: true }).selectOption({ label: primarySite.name });
+    await page.getByRole('combobox', { name: 'Site', exact: true }).selectOption({ label: primarySite.name });
     await page.getByRole('button', { name: 'Load choices', exact: true }).click();
     await expect(page, 'choice loading keeps the selected site').toHaveURL(new RegExp(`siteId=${primarySite.id}`));
     const memberSelect = page.getByLabel('Active member', { exact: true });
@@ -207,7 +207,7 @@ test('cancelling an edit and leaving creation preserves the existing membership 
 
   await test.step('leave creation through Back to memberships without submitting', async () => {
     await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships/new?organization=${encodeURIComponent(organizationId)}`);
-    await page.getByLabel('Site', { exact: true }).selectOption({ label: site.name });
+    await page.getByRole('combobox', { name: 'Site', exact: true }).selectOption({ label: site.name });
     await page.getByRole('button', { name: 'Load choices', exact: true }).click();
     await expect(page.getByLabel('Active member', { exact: true }).locator('option', { hasText: memberName }), 'member choice loads before leaving').toHaveCount(1);
     await page.getByLabel('Active member', { exact: true }).selectOption({ label: memberName });

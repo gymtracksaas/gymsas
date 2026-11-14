@@ -1,6 +1,9 @@
 # Existing-behavior browser regression
 
-This suite exercises existing application behavior. Preparation for
+This suite exercises existing application behavior. For disposable full-stack
+execution and recordings, start with the [native journey quickstart](#native-windows-and-agent-quickstart).
+The service-free preparation below describes the earlier preparation-only scope.
+Preparation for
 [GYM-95](https://linear.app/egawilldoit/issue/GYM-95) does not run browser or
 provider acceptance; future acceptance remains GYM-88 / its operational issues.
 
@@ -200,39 +203,94 @@ bundle at build time, so the build and the harness must agree), then runs the
 `member-browser-validation`, which is required by `validation-gate` in both
 application-validation workflows. Hosted acceptance is separate.
 
-### Running the disposable suite on a Windows machine
+### Native Windows and agent quickstart
 
-Use a Linux checkout inside WSL for this harness: its PostgreSQL startup uses a
-Unix socket directory. Native Windows execution of this harness is unverified;
-Git Bash alone does not provide that PostgreSQL behavior. Keep the WSL checkout
-and its `node_modules` separate from native Windows installations.
+Use native PowerShell with Node **24.18.0**, pnpm **11.15.0** and PostgreSQL 17
+(`initdb.exe`, `pg_ctl.exe`, `psql.exe`). Set `GYMTRACK_TEST_PG_BIN` for a portable
+installation; the Windows default is `C:\Program Files\PostgreSQL\17\bin`.
+WSL is not a supported execution route and must not be invoked. Docker, hosted
+credentials and a shared DEV workaround are not needed. Ports
+5599/5600/5601 must be free; never stop an unknown listener. Install dependencies
+with `pnpm install --frozen-lockfile` and Chromium with
+`pnpm exec playwright install chromium` before running.
 
-In WSL, use Node 24.18.x, pnpm 11.15.0 and PostgreSQL 17 tools (`initdb`,
-`pg_ctl` and `psql`). The harness defaults to `/usr/lib/postgresql/17/bin`;
-set `GYMTRACK_TEST_PG_BIN` if those tools are installed elsewhere. Run as a
-regular user because PostgreSQL refuses `initdb` as root. Ports 5599, 5600 and
-5601 must be free; do not stop an unknown listener to make room.
+The canonical cross-platform entrypoint builds both production apps with the
+synthetic origins, sets isolated mode, checks tool versions and writes evidence:
 
-From the repository root in WSL, install dependencies/browser prerequisites
-only when missing, then start with the Owner smoke before the full project:
-
-```sh
-pnpm install --frozen-lockfile
-pnpm exec playwright install --with-deps chromium
-pnpm typecheck:e2e
-pnpm lint:e2e
-export E2E_ENVIRONMENT=isolated
-export E2E_START_SERVERS=0
-export E2E_WEB_BASE_URL=http://127.0.0.1:5600
-export E2E_API_BASE_URL=http://127.0.0.1:5601
-bash tests/e2e/member-permissions/run.sh owner-journey.spec.ts
-bash tests/e2e/member-permissions/run.sh
+```powershell
+pnpm qa:journeys --record owner-journey.spec.ts
+pnpm qa:journeys --reuse-build --record authenticated-interactions.spec.ts
+pnpm qa:journeys --reuse-build --record
+pnpm qa:journeys --reuse-build --record --project=chromium-journey-mobile
 ```
 
-Stop on a nonzero result and inspect it before continuing to the next command.
-The runner builds both apps with synthetic local public configuration; no
-shared DEV credentials or separately started servers are needed. Keep
-`E2E_START_SERVERS=0` even if `.env.qa` selects managed servers for other projects.
+Check `$LASTEXITCODE` after each PowerShell command; stop and diagnose failures.
+Run Owner first, then the changed journey. Shared harness/config changes require
+the full desktop selection. UI/input changes also require the existing mobile
+selection (Chromium emulation, not native mobile or Safari). Each invocation gets
+a unique `.cache/journeys/<timestamp>` directory; `--output <new-directory>`
+selects another. `--reuse-build` fails if tracked source, public configuration,
+Node version or the build stamp differs. Application/schema additions must be
+tracked so the provenance digest includes them. The Bash CI entrypoint delegates
+to this same Node runner. Keep one suite at a time while fixed ports are used.
+
+The native journey command does not invoke Bash or WSL. The wider `pnpm check`
+also runs legacy delivery/database shell-fixture tests and GNU `timeout` checks.
+Those are not a verified native Windows path: do not let the Windows Bash alias
+launch WSL. Report that delivery-check gap separately from
+the web/API checks and native browser results; do not count it as a pass.
+
+### Recordings and diagnosis
+
+`--record` is opt-in for disposable synthetic journeys. Default pages and separate
+identity contexts record **per-page WebM videos**, including passing tests. Failed
+managed contexts retain trace and screenshot evidence. Separate identity contexts
+record video; their manual contexts do not automatically collect Playwright traces.
+No uninterrupted suite movie is produced. Open `recordings.md` in the run directory
+for video paths, or the Playwright HTML report for managed-context attachments.
+Retain raw local evidence for seven days after triage. For an unresolved failure,
+retain the exact run until resolution, then apply the seven-day window. Removal
+is manual and limited to that owned run directory after confirming its processes
+have stopped. Never remove another task's runs. This is a retention rule, not an
+automatic purge or a promise of durable storage. Keep durable sanitized numeric
+receipts and acceptance gaps in the MR. Raw video sharing requires explicit review
+of every shared recording for synthetic credentials, mail content and session data;
+media remains excluded from CI publication even after local review.
+Use `pnpm exec playwright show-trace <trace.zip>` to inspect an action/network trace.
+Raw recordings/traces/logs stay local and must not bypass `check-artifacts.ts`,
+which intentionally rejects media for publication. Default shared-account projects
+keep automatic media off. These recordings exercise real Next/Nest/SQL behavior;
+Auth and mail remain external-provider doubles.
+
+Inspect `manifest.json` for source SHA plus dirty-patch digest, build identity,
+command, toolchain and counts. `steps.json` records assertions; `server-logs/`
+retains a bounded tail per owned process; `lifecycle.jsonl` records cleanup attempts.
+Failures start as **unclassified**: inspect the assertion, server output and stored
+rows before calling it an app bug, test bug or environment failure. Cleanup is a
+separate outcome; a passing assertion never establishes cleanup success. Logs and
+traces can contain synthetic credentials; do not publish them without review.
+
+### Prove an application regression
+
+Use the same current corrected scenario/harness on both application revisions:
+
+```powershell
+pnpm qa:prove --base <buggy-sha> --head working-tree --assertion-step "exact test.step title" --expected-error "specific expected assertion text" --repeat 2 member-list.spec.ts --grep "one exact test title"
+```
+
+Base must be an immutable commit; head can be a commit or the current dirty tree.
+Each side installs with the frozen lockfile and builds its own application. Current
+fixtures run migrations from the selected application revision. Choose a compatible
+schema/fixture revision; incompatibility is a setup failure. Exactly one test and
+one attempt must execute. Only an expectation error inside the named step that
+matches the test's sole error can count as reproduction. Missing controls, timeouts,
+skips, cleanup errors and startup failures do not prove the regression. Exit codes:
+0 proven (base assertion fails/head passes), 1 not proven, 2 setup failed, 3 scenario
+stopped outside the target assertion. Inspect `proof.json`/`proof.md` and both side
+manifests; do not equate the classifier's unit tests with a real base/head proof.
+Proof worktrees are retained under `.cache/journey-proof/` for inspection; remove
+only those exact owned worktrees with Git when finished. Never reset the active
+checkout or reuse another developer's worktree.
 
 New specs import `test` and `expect` from `journey-fixtures.ts`. Its automatic
 worker fixture owns startup and teardown, including page-only tests. The
@@ -286,5 +344,19 @@ Use the existing `check-artifacts.ts` publication gate described above after an
 actual successful acceptance run; do not create synthetic passing reports during
 preparation. Missing accounts, skipped scenarios, a preflight pass and a successful
 build must each remain explicitly distinct from QA acceptance. Independent
-non-author review of the final SHA, all required CircleCI jobs, normal develop
+non-author review of the final SHA, all required CircleCI jobs, normal main
 merge and protected postmerge validation remain parent-owned delivery gates.
+
+CI publishes only `receipt.json`: the exact source SHA, a fixed outcome and numeric counts. Raw HTML, XML, JSON test bodies, logs and media are excluded on both success and failure. The receipt does not replace local diagnostic evidence. Proof requires a literal assertion matcher and at least two attempts per side; the successful head must reach the named step. Journey children inherit only native tool and temporary-directory prerequisites, not ambient service credentials or Node injection options.
+
+The CircleCI browser-download cache is scoped by trust class, branch, Debian image, architecture and installed Playwright version. Dependency installation and a real Chromium launch remain mandatory on every run; cached test outcomes are never used. Cache performance is unmeasured until cold/warm Linux CI runs complete. Evidence-processing errors fail the journey command even after a successful Playwright exit.
+
+The disposable authentication interactions cover refresh of an expired signed
+access token, rejection after refresh revocation across two tabs, no member write
+from an already-open form, and fresh sign-in recovery. The fixture controls token
+expiry and refresh revocation; the real application handles cookies and requests.
+An existing unexpired access token is not promised to be immediately revoked.
+The pending-submit case holds a real Server Action request, checks disabled input,
+then releases it to the real API/database and verifies exactly one stored member.
+This proves the mounted form's pending guard, not durable idempotency across tabs.
+These interactions also run in the optional Chromium mobile-emulation project.

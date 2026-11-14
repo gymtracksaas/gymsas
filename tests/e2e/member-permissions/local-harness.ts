@@ -15,10 +15,10 @@
  * involved.
  */
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { LOCAL_ADMIN_KEY, LOCAL_AUTH_URL, LOCAL_PUBLISHABLE_KEY, startLocalAuthServer, type LocalAuthServer } from './local-auth-server.ts';
 import { LOCAL_MAIL_KEY, startLocalMailServer, type LocalMailServer } from './local-mail-server.ts';
@@ -30,8 +30,26 @@ export const LOCAL_API_PORT = 5601;
 export const LOCAL_API_URL = `http://127.0.0.1:${LOCAL_API_PORT}`;
 export const LOCAL_WEB_PORT = 5600;
 export const LOCAL_WEB_URL = `http://127.0.0.1:${LOCAL_WEB_PORT}`;
+const APP_ROOT = process.env.GYMTRACK_E2E_APP_ROOT || process.cwd();
 
-const PG_BIN = process.env.GYMTRACK_TEST_PG_BIN ?? '/usr/lib/postgresql/17/bin';
+function lifecycle(event: Record<string, unknown>): void {
+  if (!process.env.E2E_ARTIFACT_ROOT) return;
+  try {
+    const root = resolve(process.env.E2E_ARTIFACT_ROOT);
+    mkdirSync(root, { recursive: true });
+    appendFileSync(join(root, 'lifecycle.jsonl'), JSON.stringify({ at: new Date().toISOString(), worker: process.pid, ...event }) + '\n');
+  } catch {
+    process.stderr.write('Could not save lifecycle evidence; cleanup still continues.\n');
+  }
+}
+
+const PG_BIN = process.env.GYMTRACK_TEST_PG_BIN ?? (process.platform === 'win32'
+  ? join(process.env.ProgramFiles ?? 'C:\\Program Files', 'PostgreSQL', '17', 'bin')
+  : '/usr/lib/postgresql/17/bin');
+
+function pgProgram(name: string): string {
+  return join(PG_BIN, process.platform === 'win32' ? `${name}.exe` : name);
+}
 
 /** A cleanup step that could not complete. */
 export type CleanupFailure = { label: string; error: unknown };
@@ -63,8 +81,10 @@ export class OwnedResources {
     for (const step of [...this.steps].reverse()) {
       try {
         await step.run();
+        lifecycle({ event: 'cleanup', resource: step.label, status: 'passed' });
       } catch (error) {
         failures.push({ label: step.label, error });
+        lifecycle({ event: 'cleanup', resource: step.label, status: 'failed' });
       }
     }
     return failures;
@@ -418,8 +438,10 @@ export async function startMemberAcceptanceHarness(
         }
         try {
           await auth.close();
+          lifecycle({ event: 'cleanup', resource: 'auth server', status: 'passed' });
         } catch (error) {
           failures.push({ label: 'auth server', error });
+          lifecycle({ event: 'cleanup', resource: 'auth server', status: 'failed' });
         }
         if (failures.length > 0) {
           throw cleanupError('member acceptance harness', failures);
@@ -431,8 +453,10 @@ export async function startMemberAcceptanceHarness(
     if (acquired) {
       try {
         await acquired.close();
+        lifecycle({ event: 'cleanup', resource: 'auth server', status: 'passed' });
       } catch (cleanupError) {
         failures.push({ label: 'auth server', error: cleanupError });
+        lifecycle({ event: 'cleanup', resource: 'auth server', status: 'failed' });
       }
     }
     throw attachCleanupFailures(
@@ -480,7 +504,7 @@ export async function startLocalMemberHarness(
       clusterPort: cluster.port,
       clusterDirectory: cluster.directory,
     });
-    await waitForServer(`${LOCAL_API_URL}/health`, 'API', 60_000, api);
+    await waitForServer(`${LOCAL_API_URL}/health/database`, 'API database readiness', 60_000, api);
 
     if (options.withWeb) {
       const web = startWebProcess();
@@ -527,8 +551,8 @@ async function startDisposableCluster(
   owned: OwnedResources,
   options: HarnessOptions = {},
 ): Promise<DisposableCluster> {
-  for (const program of ['initdb', 'pg_ctl']) {
-    if (!existsSync(join(PG_BIN, program))) {
+  for (const program of ['initdb', 'pg_ctl', 'psql']) {
+    if (!existsSync(pgProgram(program))) {
       throw new Error(
         `PostgreSQL binaries are unavailable at ${PG_BIN}; the browser acceptance run needs a disposable cluster.`,
       );
@@ -539,7 +563,7 @@ async function startDisposableCluster(
     (options.stopCluster ?? stopDisposableCluster)(directory),
   );
   const port = await freePort();
-  execFileSync(join(PG_BIN, 'initdb'), [
+  execFileSync(pgProgram('initdb'), [
     '-D',
     join(directory, 'data'),
     '-U',
@@ -550,13 +574,13 @@ async function startDisposableCluster(
     '-E',
     'UTF8',
   ], { stdio: 'ignore' });
-  execFileSync(join(PG_BIN, 'pg_ctl'), [
+  execFileSync(pgProgram('pg_ctl'), [
     '-D',
     join(directory, 'data'),
     '-l',
     join(directory, 'server.log'),
     '-o',
-    `-h 127.0.0.1 -p ${port} -k ${directory}`,
+    `-h 127.0.0.1 -p ${port}${process.platform === 'win32' ? '' : ` -k "${directory}"`}`,
     '-w',
     'start',
   ], { stdio: 'ignore' });
@@ -588,7 +612,7 @@ const PG_CTL_NO_DATA_DIRECTORY = 4;
 /** Run `pg_ctl` and report how it ended, without throwing. */
 function runPgCtl(args: readonly string[]): PgCtlOutcome {
   try {
-    execFileSync(join(PG_BIN, 'pg_ctl'), args, { stdio: 'ignore' });
+    execFileSync(pgProgram('pg_ctl'), args, { stdio: 'ignore' });
     return { kind: 'exited', status: 0 };
   } catch (error) {
     const failure = error as {
@@ -704,7 +728,7 @@ async function freePort(): Promise<number> {
 
 /** Apply every registered migration, in order, to the disposable cluster. */
 function applyMigrations(adminDatabaseUrl: string): void {
-  const directory = join(process.cwd(), 'supabase', 'migrations');
+  const directory = join(APP_ROOT, 'supabase', 'migrations');
   const files = readdirSync(directory)
     .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
     .sort();
@@ -721,7 +745,7 @@ function applyMigrations(adminDatabaseUrl: string): void {
   for (const name of files) {
     // The migrations manage their own transaction, so each file is applied as
     // a single script.
-    execFileSync(join(PG_BIN, 'psql'), [
+    execFileSync(pgProgram('psql'), [
       adminDatabaseUrl,
       '-v',
       'ON_ERROR_STOP=1',
@@ -859,7 +883,7 @@ function seedFixtures(adminDatabaseUrl: string): void {
 
 /** Run one statement as the database superuser. */
 function runSql(adminDatabaseUrl: string, statement: string): void {
-  execFileSync(join(PG_BIN, 'psql'), [
+  execFileSync(pgProgram('psql'), [
     adminDatabaseUrl,
     '-v',
     'ON_ERROR_STOP=1',
@@ -872,7 +896,7 @@ function selectRows(adminDatabaseUrl: string, statement: string): Array<Record<s
   const trimmed = statement.replace(/;\s*$/, '');
   let stdout: string;
   try {
-    stdout = execFileSync(join(PG_BIN, 'psql'), [
+    stdout = execFileSync(pgProgram('psql'), [
       adminDatabaseUrl,
       '-X',
       '-v',
@@ -959,6 +983,7 @@ function startLocalServer(
   label: string,
 ): OwnedChild {
   const child = spawn(process.execPath, [entry, ...args], {
+    cwd: APP_ROOT,
     env: { ...process.env, NODE_ENV: 'production', ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -990,8 +1015,24 @@ function startLocalServer(
     owned.spawnError = error;
     settle(null, null);
   });
-  child.stdout?.on('data', () => undefined);
-  child.stderr?.on('data', () => undefined);
+  lifecycle({ event: 'process-start', resource: label, pid: child.pid });
+  let output = '';
+  const collect = (data: Buffer): void => {
+    output = (output + data.toString()).slice(-256 * 1024);
+    if (!process.env.E2E_ARTIFACT_ROOT) return;
+    try {
+      const directory = resolve(process.env.E2E_ARTIFACT_ROOT, 'server-logs');
+      mkdirSync(directory, { recursive: true });
+      const redacted = output
+        .replace(/postgres(?:ql)?:\/\/[^\s"']+/g, '[database URL redacted]')
+        .replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g, '[JWT redacted]');
+      writeFileSync(join(directory, `${process.pid}-${child.pid}-${label.replaceAll(' ', '-')}.log`), redacted);
+    } catch {
+      process.stderr.write('Could not save server evidence; process ownership is unchanged.\n');
+    }
+  };
+  child.stdout?.on('data', collect);
+  child.stderr?.on('data', collect);
   return owned;
 }
 
@@ -1030,7 +1071,7 @@ function startApiProcess(
   activatedActions: readonly string[],
   mailUrl: string,
 ): OwnedChild {
-  const entry = join(process.cwd(), 'apps/api/dist/main.js');
+  const entry = join(APP_ROOT, 'apps/api/dist/main.js');
   if (!existsSync(entry)) {
     throw new Error(
       'The API build is missing. Run `pnpm build:api` before the browser acceptance run.',
@@ -1108,7 +1149,7 @@ const READY_SETTLE_MS = 500;
  */
 function startWebProcess(): OwnedChild {
   const entry = join(
-    process.cwd(),
+    APP_ROOT,
     'apps/web/node_modules/next/dist/bin/next',
   );
   if (!existsSync(entry)) {
