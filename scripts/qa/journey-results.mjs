@@ -28,9 +28,10 @@ export function classifyProof(side, target, expectedError) {
   if (test.results.length !== 1 || (test.expectedStatus && test.expectedStatus !== 'passed')) return 'setup';
   const reached = side.steps.some(step => step.title === target && step.category === 'test.step' && !step.error);
   if (test.results[0].status === 'passed' && test.status === 'expected' && side.exitCode === 0) return reached ? 'passed' : 'scenario';
-  const assertions = side.steps.filter(step => step.category === 'expect' && step.error && step.parents.includes(target));
   const errors = test.results[0].errors ?? [];
   const primaryError = test.results[0].error ?? errors[0];
+  const assertions = side.steps.filter(step => step.category === 'expect' && step.error?.message && step.parents.includes(target) &&
+    (!expectedError || step.error.message.includes(expectedError)) && primaryError?.message === step.error.message);
   const firstAssertion = side.steps.findIndex(step => assertions.includes(step));
   const byId = new Map(side.steps.filter(step => step.id !== undefined).map(step => [step.id, step]));
   function recoveredPollingAttempt(step) {

@@ -80,3 +80,9 @@ test('proof accepts recovered polling attempts only under a completed successful
   earlier.parentId = 1;
   assert.equal(classifyProof(recorded, 'clear filters'), 'scenario');
 });
+
+test('an earlier caught assertion inside the target cannot hide behind the final matching error', () => {
+  const recorded = side();
+  recorded.steps.splice(1, 0, { category: 'expect', parents: ['clear filters'], error: { message: 'earlier wrong state' } });
+  assert.equal(classifyProof(recorded, 'clear filters', 'received inactive'), 'scenario');
+});
