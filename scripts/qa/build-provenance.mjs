@@ -24,7 +24,7 @@ function treeDigest(root, excluded = []) {
 export function buildOutputs(root) {
   return {
     api: treeDigest(join(root, 'apps/api/dist')),
-    web: treeDigest(join(root, 'apps/web/.next'), ['cache', 'trace', 'trace-build', 'diagnostics']),
+    web: treeDigest(join(root, 'apps/web/.next'), ['cache', 'trace', 'trace-build', 'diagnostics', 'server/route-cache']),
     dependencies: createHash('sha256').update(JSON.stringify(['pnpm-lock.yaml', 'node_modules/.modules.yaml', 'node_modules/.package-map.json', 'node_modules/.pnpm-workspace-state-v1.json'].map(path => [path, existsSync(join(root, path)) ? readFileSync(join(root, path), 'utf8') : null]))).digest('hex'),
   };
 }

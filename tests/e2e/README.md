@@ -242,7 +242,8 @@ selection (Chromium emulation, not native mobile or Safari). Each invocation get
 a unique `.cache/journeys/<timestamp>` directory; `--output <new-directory>`
 selects another. `--reuse-build` fails if tracked source, public configuration,
 Node version, compiled API/web output, pnpm installation metadata or the build stamp differs.
-Runtime web cache/trace/diagnostic files are excluded from output fingerprints.
+Runtime web caches (`cache` and `server/route-cache`), trace and diagnostic files
+are excluded from output fingerprints.
 Dependencies must come from the frozen install. After manually modifying installed
 package files, reinstall with the frozen lockfile and run without `--reuse-build`;
 the guard fingerprints pnpm's installation records rather than every package file.

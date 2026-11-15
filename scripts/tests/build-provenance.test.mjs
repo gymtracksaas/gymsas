@@ -16,6 +16,8 @@ test('reuse rejects changed compiled trees and dependency installation records',
     assert.throws(() => assertBuildOutputs(root, undefined), /changed/);
     mkdirSync(join(root, 'apps/web/.next/cache'), { recursive: true });
     writeFileSync(join(root, 'apps/web/.next/cache/runtime'), 'mutable runtime cache');
+    mkdirSync(join(root, 'apps/web/.next/server/route-cache'), { recursive: true });
+    writeFileSync(join(root, 'apps/web/.next/server/route-cache/login.html'), 'runtime page cache');
     assert.doesNotThrow(() => assertBuildOutputs(root, stamp));
     for (const file of ['apps/api/dist/nested/module.js', 'apps/web/.next/server/chunks/chunk.js', 'node_modules/.modules.yaml']) {
       writeFileSync(join(root, file), 'changed');
