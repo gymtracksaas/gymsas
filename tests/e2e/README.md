@@ -241,8 +241,11 @@ the full desktop selection. UI/input changes also require the existing mobile
 selection (Chromium emulation, not native mobile or Safari). Each invocation gets
 a unique `.cache/journeys/<timestamp>` directory; `--output <new-directory>`
 selects another. `--reuse-build` fails if tracked source, public configuration,
-Node version, compiled API/web output, installed dependencies or the build stamp differs.
+Node version, compiled API/web output, pnpm installation metadata or the build stamp differs.
 Runtime web cache/trace/diagnostic files are excluded from output fingerprints.
+Dependencies must come from the frozen install. After manually modifying installed
+package files, reinstall with the frozen lockfile and run without `--reuse-build`;
+the guard fingerprints pnpm's installation records rather than every package file.
 Application/schema additions must be
 tracked so the provenance digest includes them. The Bash CI entrypoint delegates
 to this same Node runner. Keep one suite at a time while fixed ports are used.

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { assertBuildOutputs, buildOutputs } from '../qa/build-provenance.mjs';
 
-test('reuse rejects changed compiled trees and installed dependencies', () => {
+test('reuse rejects changed compiled trees and dependency installation records', () => {
   const root = mkdtempSync(join(tmpdir(), 'journey-provenance-'));
   try {
     for (const dir of ['apps/api/dist/nested', 'apps/web/.next/server/chunks', 'node_modules', 'apps/api/node_modules', 'apps/web/node_modules']) mkdirSync(join(root, dir), { recursive: true });
@@ -27,22 +27,20 @@ test('reuse rejects changed compiled trees and installed dependencies', () => {
     assert.throws(() => assertBuildOutputs(root, stamp), /changed/);
     writeFileSync(join(root, 'apps/api/dist/nested/module.js'), 'original');
     assert.doesNotThrow(() => assertBuildOutputs(root, stamp));
-    writeFileSync(join(root, 'apps/api/node_modules/dependency.js'), 'modified installed dependency');
+    writeFileSync(join(root, 'node_modules/.package-map.json'), 'changed dependency graph');
     assert.throws(() => assertBuildOutputs(root, stamp), /changed/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('dependency links include target content and terminate cycles', () => {
+test('reuse rejects linked compiled output', () => {
   const root = mkdtempSync(join(tmpdir(), 'journey-dependency-links-'));
   try {
     for (const dir of ['apps/api/dist', 'apps/web/.next', 'node_modules', 'apps/api/node_modules', 'apps/web/node_modules', 'dependency']) mkdirSync(join(root, dir), { recursive: true });
     writeFileSync(join(root, 'pnpm-lock.yaml'), 'lock');
     writeFileSync(join(root, 'dependency/index.js'), 'original');
-    symlinkSync(join(root, 'dependency'), join(root, 'node_modules/dependency'), 'junction');
-    symlinkSync(join(root, 'dependency'), join(root, 'dependency/self'), 'junction');
     const stamp = buildOutputs(root);
     assert.doesNotThrow(() => assertBuildOutputs(root, stamp));
-    writeFileSync(join(root, 'dependency/index.js'), 'changed');
-    assert.throws(() => assertBuildOutputs(root, stamp), /changed/);
+    symlinkSync(join(root, 'dependency'), join(root, 'apps/api/dist/linked'), 'junction');
+    assert.throws(() => assertBuildOutputs(root, stamp), /Unexpected symlink/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
