@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./smoke-fixtures";
 
 test("AUTH-04 anonymous dashboard request returns to login without arbitrary redirect", async ({
   page,
@@ -10,11 +10,37 @@ test("AUTH-04 anonymous dashboard request returns to login without arbitrary red
   ).toBeVisible();
 });
 
+const protectedBrowserRoutes = [
+  "/start",
+  "/select-organization",
+  "/no-access",
+  "/no-sites",
+  "/onboarding/first-site",
+  "/admin/applications",
+  "/admin/organizations/new",
+  "/dashboard/members/new",
+  "/dashboard/plans/new",
+  "/dashboard/memberships/new",
+  "/dashboard/roles/new",
+  "/dashboard/staff",
+] as const;
+
+for (const path of protectedBrowserRoutes) {
+  test(`AUTH-04 anonymous navigation to ${path} goes to sign-in`, async ({
+    page,
+  }) => {
+    await page.goto(`${path}?next=https://untrusted.invalid`);
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(
+      page.getByRole("heading", { name: "Sign in", exact: true }),
+    ).toBeVisible();
+  });
+}
+
 for (const status of [400, 429]) {
   test(`${status === 429 ? "AUTH-11" : "AUTH-02/AUTH-10"} provider ${status} is a safe recoverable error @simulated-error`, async ({
     page,
   }) => {
-    // Only error-path tests simulate Auth. These are not real-login acceptance.
     let intercepted = 0;
     await page.route("**/auth/v1/token?**", async (route) => {
       intercepted += 1;
