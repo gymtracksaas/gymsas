@@ -1,5 +1,22 @@
 # Existing-behavior browser regression
 
+Run the anonymous routing/authentication and API guard specs on the owned
+disposable stack with the existing runner:
+
+```sh
+pnpm qa:journeys --project=chromium-desktop --project=chromium-mobile --project=api authentication.spec.ts authorization.spec.ts
+```
+
+In isolated mode these two specs reuse the journey worker fixture for startup
+and cleanup. Other modes keep their existing managed-server setup. This command
+selects both complete spec files: 16 desktop cases, 16 mobile-emulation cases and
+31 API cases, including the 12 added routes on each browser project and 17 added
+API checks. It does not select the other general-smoke or authenticated journey
+specs. The required CircleCI Member project remains a separate selection and
+does not execute these anonymous cases. Recording stays off for this command;
+raw diagnostics remain local. Only external provider error responses are
+simulated in the two recovery tests; the application routes and API are real.
+
 This suite exercises existing application behavior. For disposable full-stack
 execution and recordings, start with the [native journey quickstart](#native-windows-and-agent-quickstart).
 The [November 2026 audit](../../docs/qa/PLAYWRIGHT_E2E_AUDIT_2026-11-13.md) is a historical source snapshot; the journey guidance below supersedes its inventory where coverage has since been added. The general smoke projects are separate from the authenticated journey selection and are not executed by the required Member browser CI job.

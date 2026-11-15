@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./smoke-fixtures";
 import { environment } from "./environment";
 
 const syntheticOrganization = "00000000-0000-4000-8000-000000000001";
@@ -38,7 +38,6 @@ for (const [method, path] of endpoints) {
   test(`SEC-01/ORG-08/REG-11 ${method} ${path} requires a real authenticated identity`, async ({
     request,
   }) => {
-    // No authenticated write is sent; the guard must reject before any DB work.
     const response = await request.fetch(`${environment.api}${path}`, {
       method,
       headers: { "x-organization-id": syntheticOrganization },
