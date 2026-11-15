@@ -1,6 +1,9 @@
 # Existing-behavior browser regression
 
-This suite exercises existing application behavior. Preparation for
+This suite exercises existing application behavior. For disposable full-stack
+execution and recordings, start with the [native journey quickstart](#native-windows-and-agent-quickstart).
+The service-free preparation below describes the earlier preparation-only scope.
+Preparation for
 [GYM-95](https://linear.app/egawilldoit/issue/GYM-95) does not run browser or
 provider acceptance; future acceptance remains GYM-88 / its operational issues.
 
@@ -50,8 +53,9 @@ starting servers; building Nest deletes its output and must not overlap startup.
 
 Copy [the empty example](../../.env.qa.example) to ignored `.env.qa` or supply
 process variables. Existing app env files supply runtime configuration; no QA
-service-role/migration key is needed or accepted. The suite does not create users,
-organizations or sites and does not mutate shared business data.
+service-role/migration key is needed or accepted. The public and dedicated-account
+projects do not create users, organizations or sites or mutate shared business
+data. The disposable authenticated projects below arrange their own local data.
 
 `pnpm build:web` must run with `NEXT_PUBLIC_SUPABASE_URL`,
 `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` and `NEXT_PUBLIC_API_URL` set. Next.js
@@ -157,11 +161,34 @@ Configuration/reporting choices follow the official
 [CI](https://playwright.dev/docs/ci) references. The installed Playwright version,
 not an online example, owns available options.
 
-## Local Member and Plan permission acceptance (GYM-90 / GYM-91)
+## Disposable authenticated browser journeys
 
-`member-permissions/` is a self-contained browser suite for the custom-role
-Member and Plan permissions. It needs no hosted credential, no shared DEV database and
-no service-role key: it starts its own disposable PostgreSQL cluster, the
+Browser tests cover user journeys, rendered controls, session changes, navigation
+and recovery. Keep permission combinations, date boundaries and transport fault
+matrices in the existing API integration and web action suites.
+
+Use worker-scoped Playwright fixtures for owned stacks and independent browser
+contexts for identities. Give each test unique mutable data and restore fixture
+changes in `finally` blocks. Fixed loopback ports require serial workers. Keep an
+API outage in a separately owned stack so later tests do not depend on ordering.
+
+Use `test.step()` and custom assertion messages so failures are readable with
+media disabled. Prefer accessible names and record-scoped locators. Wait for
+observable readiness; do not add sleeps, forced clicks, skipped cases or
+conditional assertions. Exercise native form validation separately from server
+validation. Browser routes cannot intercept outbound Next.js-to-API requests.
+Use `request.newContext()` for independent token-only API checks, and assert the
+response error code when a status has multiple meanings. Database preservation
+claims need an observed before/after value from the disposable database.
+
+`member-permissions/` is the canonical harness for new authenticated journeys:
+Owner plan/member/membership creation, membership edits, live session and scope
+changes, validation, application approval/onboarding, and role/staff lifecycle.
+It also covers logout/history/re-entry, narrow-dialog keyboard interaction,
+member search/filter pagination, Owner plan edits and deactivation, computed
+upcoming/expired membership presentation, and recovery from a stale plan choice.
+It also retains the Member and Plan permission regressions. It needs no hosted
+credential, shared DEV database or service-role key: it starts its own disposable PostgreSQL cluster, the
 built API and the built web application on loopback, and drives the real
 browser against the real sign-in form.
 
@@ -172,19 +199,153 @@ bash tests/e2e/member-permissions/run.sh
 The runner builds the API and the web application against the local origins
 the harness serves (`NEXT_PUBLIC_*` values are inlined into the browser
 bundle at build time, so the build and the harness must agree), then runs the
-`chromium-member-permissions` Playwright project. It is a developer-facing
-acceptance tool, not a CI gate: CircleCI's application and database validation
-remain the required gate, and hosted acceptance is still separate.
+`chromium-member-permissions` Playwright project. CircleCI runs this project in
+`member-browser-validation`, which is required by `validation-gate` in both
+application-validation workflows. Hosted acceptance is separate.
+
+### Native Windows and agent quickstart
+
+Use native PowerShell with Node **24.18.0**, pnpm **11.15.0** and PostgreSQL 17
+(`initdb.exe`, `pg_ctl.exe`, `psql.exe`). Set `GYMTRACK_TEST_PG_BIN` for a portable
+installation; the Windows default is `C:\Program Files\PostgreSQL\17\bin`.
+WSL is not a supported execution route and must not be invoked. Docker, hosted
+credentials and a shared DEV workaround are not needed. Ports
+5599/5600/5601 must be free; never stop an unknown listener. Install dependencies
+with `pnpm install --frozen-lockfile` and Chromium with
+`pnpm exec playwright install chromium` before running.
+
+Next.js page-data collection and static generation use two build workers on
+every platform. This bounds process fan-out on small CI containers whose host
+CPU count can exceed their allocated resources. A build termination is setup
+failure, never evidence that a browser journey passed.
+
+Login controls remain disabled until client hydration completes so credentials
+entered during JavaScript loading cannot be cleared by React initialization.
+The authenticated interaction regression holds real application scripts,
+asserts disabled controls, then releases them and signs into the real application
+using the local Auth fixture.
+
+The canonical cross-platform entrypoint builds both production apps with the
+synthetic origins, sets isolated mode, checks tool versions and writes evidence:
+
+```powershell
+pnpm qa:journeys --record owner-journey.spec.ts
+pnpm qa:journeys --reuse-build --record authenticated-interactions.spec.ts
+pnpm qa:journeys --reuse-build --record
+pnpm qa:journeys --reuse-build --record --project=chromium-journey-mobile
+```
+
+Check `$LASTEXITCODE` after each PowerShell command; stop and diagnose failures.
+Run Owner first, then the changed journey. Shared harness/config changes require
+the full desktop selection. UI/input changes also require the existing mobile
+selection (Chromium emulation, not native mobile or Safari). Each invocation gets
+a unique `.cache/journeys/<timestamp>` directory; `--output <new-directory>`
+selects another. `--reuse-build` fails if tracked source, public configuration,
+Node version, compiled API/web output, pnpm installation metadata or the build stamp differs.
+Runtime web caches (`cache` and `server/route-cache`), trace and diagnostic files
+are excluded from output fingerprints.
+Dependencies must come from the frozen install. After manually modifying installed
+package files, reinstall with the frozen lockfile and run without `--reuse-build`;
+the guard fingerprints pnpm's installation records rather than every package file.
+Application/schema additions must be
+tracked so the provenance digest includes them. The Bash CI entrypoint delegates
+to this same Node runner. Keep one suite at a time while fixed ports are used.
+
+The native journey command does not invoke Bash or WSL. The wider `pnpm check`
+also runs legacy delivery/database shell-fixture tests and GNU `timeout` checks.
+Those are not a verified native Windows path: do not let the Windows Bash alias
+launch WSL. Report that delivery-check gap separately from
+the web/API checks and native browser results; do not count it as a pass.
+
+### Recordings and diagnosis
+
+`--record` is opt-in for disposable synthetic journeys. Default pages and separate
+identity contexts record **per-page WebM videos**, including passing tests. Failed
+managed contexts retain trace and screenshot evidence. Separate identity contexts
+record video; their manual contexts do not automatically collect Playwright traces.
+No uninterrupted suite movie is produced. Open `recordings.md` in the run directory
+for video paths, or the Playwright HTML report for managed-context attachments.
+Retain raw local evidence for seven days after triage. For an unresolved failure,
+retain the exact run until resolution, then apply the seven-day window. Removal
+is manual and limited to that owned run directory after confirming its processes
+have stopped. Never remove another task's runs. This is a retention rule, not an
+automatic purge or a promise of durable storage. Keep durable sanitized numeric
+receipts and acceptance gaps in the MR. Raw video sharing requires explicit review
+of every shared recording for synthetic credentials, mail content and session data;
+media remains excluded from CI publication even after local review.
+Use `pnpm exec playwright show-trace <trace.zip>` to inspect an action/network trace.
+Raw recordings/traces/logs stay local and must not bypass `check-artifacts.ts`,
+which intentionally rejects media for publication. Default shared-account projects
+keep automatic media off. These recordings exercise real Next/Nest/SQL behavior;
+Auth and mail remain external-provider doubles.
+
+Inspect `manifest.json` for source SHA plus dirty-patch digest, build identity,
+command, toolchain and counts. `steps.json` records assertions; `server-logs/`
+retains a bounded tail per owned process; `lifecycle.jsonl` records cleanup attempts.
+Failures start as **unclassified**: inspect the assertion, server output and stored
+rows before calling it an app bug, test bug or environment failure. Cleanup is a
+separate outcome; a passing assertion never establishes cleanup success. Logs and
+traces can contain synthetic credentials; do not publish them without review.
+
+### Prove an application regression
+
+Use the same current corrected scenario/harness on both application revisions:
+
+```powershell
+pnpm qa:prove --base <buggy-sha> --head working-tree --assertion-step "exact test.step title" --expected-error "specific expected assertion text" --repeat 2 member-list.spec.ts --grep "one exact test title"
+```
+
+Base must be an immutable commit; head can be a commit or the current dirty tree.
+Each side installs with the frozen lockfile and builds its own application. Current
+fixtures run migrations from the selected application revision. Choose a compatible
+schema/fixture revision; incompatibility is a setup failure. Exactly one test and
+one attempt must execute. Only an expectation error inside the named step that
+matches the test's sole error can count as reproduction. Missing controls, timeouts,
+skips, cleanup errors and startup failures do not prove the regression. Exit codes:
+0 proven (base assertion fails/head passes), 1 not proven, 2 setup failed, 3 scenario
+stopped outside the target assertion. Inspect `proof.json`/`proof.md` and both side
+manifests; do not equate the classifier's unit tests with a real base/head proof.
+Failed polling attempts are accepted only beneath a completed successful expectation,
+using recorded step identities. Earlier terminal failures still reject the proof.
+Proof worktrees are retained under `.cache/journey-proof/` for inspection; remove
+only those exact owned worktrees with Git when finished. Never reset the active
+checkout or reuse another developer's worktree.
+
+New specs import `test` and `expect` from `journey-fixtures.ts`. Its automatic
+worker fixture owns startup and teardown, including page-only tests. The
+`activatedActions` worker option selects rollout keys; its default is derived
+from the API's grantable catalog and implemented actions. Use `[]` to exercise
+legacy Owner behavior independently of custom-role rollout. Use
+`acceptance.harness.queryRows()` for database observations and the in-memory
+`acceptance.mail` sink for delivered temporary credentials. Keep credentials out
+of assertion messages and published reports.
+
+After execution is authorized, a focused repeat run uses the same desktop
+project; the optional mobile project runs the Owner journey and authenticated
+logout/keyboard interactions:
+
+```sh
+bash tests/e2e/member-permissions/run.sh owner-journey.spec.ts --repeat-each=3
+bash tests/e2e/member-permissions/run.sh --project=chromium-journey-mobile
+```
+
+Workers remain serial because the stack uses fixed loopback ports. Benchmark
+the selected desktop and repeat runs before claiming the expanded suite fits
+the existing CI time budget. The mobile project is opt-in and is not selected
+by the default CI runner.
 
 The same project runs `plan-permissions.spec.ts`: granted/denied reads, an
 inactive `plans.read` grant, zero-site organization-wide reads, Owner-only
 writes, direct navigation and a real API outage. The outage stops only the
 API process owned by that fixture; teardown still releases the whole stack.
 
-The auth server in `local-auth-server.ts` is a fixture, not a credential
-store. It serves the project's JWKS and password grant so the application's own
-verification code runs unchanged, and it signs tokens for the synthetic
-fixture identities only.
+The auth server in `local-auth-server.ts` is a local provider double. It serves
+per-run signing keys, password/refresh grants and the application's AuthAdmin
+operations. Seeded identities use the fixture password; provider-created users
+must use their assigned and then changed password. Provider creation also
+inserts the synthetic user into the disposable `auth.users` table. The mail
+double captures application credential delivery in memory. These doubles do
+not establish hosted provider or inbox behavior.
 
 The existing `scripts/qa/acceptance-stack.mjs` remains the resource owner for
 `qa:admin-journey`: it records children/provider/cluster before subsequent startup,
@@ -202,5 +363,31 @@ Use the existing `check-artifacts.ts` publication gate described above after an
 actual successful acceptance run; do not create synthetic passing reports during
 preparation. Missing accounts, skipped scenarios, a preflight pass and a successful
 build must each remain explicitly distinct from QA acceptance. Independent
-non-author review of the final SHA, both mandatory CircleCI jobs, normal develop
+non-author review of the final SHA, all required CircleCI jobs, normal main
 merge and protected postmerge validation remain parent-owned delivery gates.
+
+CI publishes only `receipt.json`: the exact source SHA, a fixed outcome and numeric counts. Raw HTML, XML, JSON test bodies, logs and media are excluded on both success and failure. The receipt does not replace local diagnostic evidence. Proof requires a literal assertion matcher and at least two attempts per side; the successful head must reach the named step. Journey children inherit only native tool and temporary-directory prerequisites, not ambient service credentials or Node injection options.
+
+The CircleCI browser-download cache is scoped by trust class, branch, Debian image, architecture and installed Playwright version. Dependency installation and a real Chromium launch remain mandatory on every run; cached test outcomes are never used. Cache performance is unmeasured until cold/warm Linux CI runs complete. Evidence-processing errors fail the journey command even after a successful Playwright exit.
+
+Browser dependency installation uses `DEBIAN_FRONTEND=noninteractive` and closed
+standard input so package configuration cannot wait for an operator. The existing
+25-minute installation deadline remains in force. A prerequisite timeout is an
+environment failure with no browser assertions executed, not a failed journey.
+
+The disposable authentication interactions cover refresh of an expired signed
+access token, rejection after refresh revocation across two tabs, no member write
+from an already-open form, and fresh sign-in recovery. The fixture controls token
+expiry and refresh revocation; the real application handles cookies and requests.
+An existing unexpired access token is not promised to be immediately revoked.
+The pending-submit case holds a real Server Action request, checks disabled input,
+then releases it to the real API/database and verifies exactly one stored member.
+This proves the mounted form's pending guard, not durable idempotency across tabs.
+These interactions also run in the optional Chromium mobile-emulation project.
+
+The optional `firefox-journey-smoke` and `webkit-journey-smoke` projects run the
+Owner and authenticated interaction journeys through the same disposable stack.
+Install their pinned binaries with `pnpm exec playwright install firefox webkit`,
+then select each with `pnpm qa:journeys --project=<project>`. They do not expand
+the required CircleCI Chromium selection. WebKit on Windows is browser-engine
+coverage, not validation on macOS Safari or a real iPhone.

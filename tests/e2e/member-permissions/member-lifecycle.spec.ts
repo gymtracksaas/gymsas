@@ -12,7 +12,7 @@
  */
 import { expect, test } from "@playwright/test";
 import { createConnection, createServer, type Server, type Socket } from "node:net";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -62,7 +62,7 @@ async function portAccepts(port: number): Promise<boolean> {
 async function listenOn(server: Server, port: number): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
-    server.listen({ port, host: '127.0.0.1', reuseAddr: true }, resolve);
+    server.listen({ port }, resolve);
   });
 }
 
@@ -209,6 +209,24 @@ test.describe("GYM-90 harness lifecycle", () => {
     expect(failures[0]?.label).toBe('second');
     // A second clean is a no-op.
     expect(await owned.clean()).toEqual([]);
+  });
+
+  test('unwritable evidence cannot interrupt owned-resource cleanup', async () => {
+    const previous = process.env.E2E_ARTIFACT_ROOT;
+    const path = test.info().outputPath('not-a-directory');
+    writeFileSync(path, 'occupied');
+    process.env.E2E_ARTIFACT_ROOT = path;
+    const owned = new OwnedResources();
+    const released: string[] = [];
+    owned.own('first resource', () => { released.push('first'); });
+    owned.own('second resource', () => { released.push('second'); });
+    try {
+      expect(await owned.clean()).toEqual([]);
+      expect(released).toEqual(['second', 'first']);
+    } finally {
+      if (previous === undefined) delete process.env.E2E_ARTIFACT_ROOT;
+      else process.env.E2E_ARTIFACT_ROOT = previous;
+    }
   });
 
   test('a port occupied by another process fails safely and leaves that process running', async () => {

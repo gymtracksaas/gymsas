@@ -114,6 +114,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
           Filter members
         </h2>
         <form
+          key={JSON.stringify([result.organizationId, q, siteId, status])}
           aria-labelledby="member-filters-heading"
           className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
           method="GET"

@@ -1,0 +1,64 @@
+export function summarize(report) {
+  const tests = [];
+  function visit(suite) {
+    for (const spec of suite.specs ?? []) {
+      for (const test of spec.tests ?? []) tests.push({ ...test, title: spec.title, file: spec.file });
+    }
+    for (const child of suite.suites ?? []) visit(child);
+  }
+  for (const suite of report?.suites ?? []) visit(suite);
+  return {
+    selected: tests.length,
+    passed: tests.filter(test => test.status === 'expected' && test.results?.some(result => result.status === 'passed')).length,
+    skipped: tests.filter(test => test.results?.every(result => result.status === 'skipped')).length,
+    failed: tests.filter(test => test.status === 'unexpected').length,
+    harness: tests.filter(test => /member-lifecycle\.spec\.ts$/.test(test.file)).length,
+    behavior: tests.filter(test => !/member-lifecycle\.spec\.ts$/.test(test.file)).length,
+    durationMs: report?.stats?.duration,
+    testDurationMs: tests.flatMap(test => test.results ?? []).reduce((sum, result) => sum + (result.duration ?? 0), 0),
+    workerProcesses: new Set(tests.flatMap(test => test.results ?? []).map(result => result.workerIndex).filter(index => index !== undefined)).size,
+    tests,
+    errors: report?.errors ?? [],
+  };
+}
+
+export function classifyProof(side, target, expectedError) {
+  if (!side || side.summary.selected !== 1 || side.summary.errors.length || side.summary.skipped) return 'setup';
+  const test = side.summary.tests[0];
+  if (test.results.length !== 1 || (test.expectedStatus && test.expectedStatus !== 'passed')) return 'setup';
+  const reached = side.steps.some(step => step.title === target && step.category === 'test.step' && !step.error);
+  if (test.results[0].status === 'passed' && test.status === 'expected' && side.exitCode === 0) return reached ? 'passed' : 'scenario';
+  const errors = test.results[0].errors ?? [];
+  const primaryError = test.results[0].error ?? errors[0];
+  const assertions = side.steps.filter(step => step.category === 'expect' && step.error?.message && step.parents.includes(target) &&
+    (!expectedError || step.error.message.includes(expectedError)) && primaryError?.message === step.error.message);
+  const firstAssertion = side.steps.findIndex(step => assertions.includes(step));
+  const byId = new Map(side.steps.filter(step => step.id !== undefined).map(step => [step.id, step]));
+  function recoveredPollingAttempt(step) {
+    if (step.category !== 'expect') return false;
+    const seen = new Set();
+    for (let parent = byId.get(step.parentId); parent && !seen.has(parent.id); parent = byId.get(parent.parentId)) {
+      seen.add(parent.id);
+      if (parent.category === 'expect' && !parent.error && side.steps.indexOf(parent) < firstAssertion) return true;
+    }
+    return false;
+  }
+  if (firstAssertion >= 0 && side.steps.slice(0, firstAssertion).some(step => step.error && !recoveredPollingAttempt(step))) return 'scenario';
+  if (test.results[0].status === 'failed' && test.status === 'unexpected' && side.exitCode !== 0 && assertions.some(step =>
+    step.error?.message && (!expectedError || step.error.message.includes(expectedError)) && errors.length === 1 && primaryError?.message === step.error.message)) return 'assertion';
+  return 'scenario';
+}
+
+export function proofExit(base, head) {
+  if ([base, head].includes('setup')) return 2;
+  if ([base, head].includes('scenario')) return 3;
+  return base === 'assertion' && head === 'passed' ? 0 : 1;
+}
+
+export function completeJourney(summary, discovered) {
+  return Boolean(summary && discovered > 0 && summary.selected === discovered && summary.passed === discovered && summary.failed === 0 && summary.skipped === 0 && summary.errors.length === 0);
+}
+
+export function failedJourneyExit(code) {
+  return Number.isInteger(code) && code > 0 ? code : 1;
+}

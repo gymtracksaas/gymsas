@@ -384,6 +384,18 @@ test("verified claims without a usable subject resolve to null", async () => {
   assert.equal(probe.counts.session, 0, "identity requires claims.sub");
 });
 
+for (const code of ["refresh_token_not_found", "refresh_token_already_used", "session_expired"]) {
+  test(`${code} resolves to signed out at either authentication stage`, async () => {
+    const error = Object.assign(new Error("session rejected"), { code });
+    probe.claims = () => ({ data: null, error });
+    assert.equal(await getVerifiedAuth(), null);
+    assert.equal(probe.counts.session, 0);
+    probe.claims = () => claimsOk();
+    probe.session = () => ({ data: { session: null }, error });
+    assert.equal(await getVerifiedAuth(), null);
+  });
+}
+
 test("verified claims without a session access token resolve to null", async () => {
   probe.claims = () => claimsOk();
   probe.session = () => ({ data: { session: null }, error: null });

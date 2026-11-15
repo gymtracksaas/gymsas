@@ -178,13 +178,17 @@ test.describe("the Platform Admin application review", () => {
     await second.close();
   });
 
-  test("Approve stays unavailable", async ({ page }) => {
+  test("approval preview can be cancelled without deciding", async ({ page }) => {
     const email = await submitApplication();
     await signIn(page, ADMIN_EMAIL);
     await openApplication(page, email);
-    const approve = page.getByRole("button", { name: "Approve (unavailable)" });
-    await expect(approve).toBeDisabled();
-    await expect(page.getByRole("button", { name: /^Approve/ })).toHaveCount(1);
+    await page.getByRole("button", { name: "Approve application" }).click();
+    await expect(page.getByRole("group", { name: "Confirm approval" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Confirm approval" })).toBeFocused();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByRole("group", { name: "Confirm approval" })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Application details", exact: true }).getByText("Pending review", { exact: true }), "cancelling approval keeps the request pending").toBeVisible();
+    await expect(page.getByRole("button", { name: "Approve application" })).toBeFocused();
   });
 
   test("a caller without Platform Admin access is denied, not shown a queue", async ({ page }) => {

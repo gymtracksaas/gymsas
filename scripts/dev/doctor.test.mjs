@@ -1,7 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { CAPABILITIES, STATUS, buildReport, formatJson, formatText, localEnvironmentFilePresence, parseArguments, run, versionSatisfies } from './doctor.mjs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { CAPABILITIES, STATUS, buildReport, findOnPath, formatJson, formatText, localEnvironmentFilePresence, parseArguments, run, versionSatisfies } from './doctor.mjs';
+
+test('Windows command discovery handles Path casing and native executable extensions', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'gymtrack-doctor-'));
+  try {
+    const executable = join(directory, 'git.exe');
+    writeFileSync(executable, '', { mode: 0o755 });
+    assert.equal(findOnPath('git', { Path: directory }, 'win32'), executable);
+    assert.equal(findOnPath('missing', { Path: directory }, 'win32'), null);
+    assert.equal(findOnPath('git', { PATH: directory }, 'linux'), null);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
 
 const full = { present: true, version: '1.0.0', path: '/usr/bin/tool' };
 
