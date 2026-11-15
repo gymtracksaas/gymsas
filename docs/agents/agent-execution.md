@@ -1,6 +1,6 @@
 # Agent execution on Windows and Linux
 
-These rules apply to solo agents and explicitly requested subagents on developer workstations and shared hosts, including Windows, Linux and WSL. Start with one heavy job at a time per resource-constrained machine across participating tasks, repositories and worktrees; increase concurrency only after a representative CPU/memory benchmark. Independent developers' machines do not share a heavy-job slot. Shared DEV fixtures and migration ownership still need coordination across the team. CircleCI's separate executors retain their existing parallel jobs.
+These rules apply to solo agents and explicitly requested subagents on native Windows and Linux workstations and shared hosts. WSL is not a supported execution route: do not invoke it directly or through a Windows Bash launcher. Start with one heavy job at a time per resource-constrained machine across participating tasks, repositories and worktrees; increase concurrency only after a representative CPU/memory benchmark. Independent developers' machines do not share a heavy-job slot. Shared DEV fixtures and migration ownership still need coordination across the team. CircleCI's separate executors retain their existing parallel jobs.
 
 ## Subagents are opt-in
 
@@ -45,18 +45,18 @@ remaining blockers and any owned processes or fixtures still active.
 - Use the host's established shared execution mechanism when available. All participating tasks on that machine must use the same slot across worktrees and repositories; a per-worktree lock does not solve host contention. Never acquire the same slot again from an already guarded child command.
 - If no shared mechanism exists, record that enforcement is unavailable. The task owner sequences its commands and any authorized workers, and coordinates with other active task owners on that machine before heavy execution. Do not claim machine-wide enforcement, silently bypass a busy slot, or create competing lock paths. A busy slot is waiting, not a failed test.
 - Bound workers inside each job too. Benchmark one versus two workers on an otherwise idle host before changing runner settings; more workers can increase memory use and slow a constrained VM. Preserve test isolation, selection and assertions.
-- This guide does not install a host wrapper or change global agent configuration. A future wrapper must prove mutual exclusion across worktrees, bounded acquisition, child exit propagation, cancellation/owned-child cleanup and slot release after success, failure and timeout on each supported OS before rollout. Locking coordinates participating commands only; it does not stop commands that bypass it. Native Windows and WSL tasks can compete for the same physical resources; do not assume their different lock mechanisms coordinate without proof.
+- This guide does not install a host wrapper or change global agent configuration. A future wrapper must prove mutual exclusion across worktrees, bounded acquisition, child exit propagation, cancellation/owned-child cleanup and slot release after success, failure and timeout on each supported OS before rollout. Locking coordinates participating commands only; it does not stop commands that bypass it.
 
 ## Match the OS and shell
 
-Record the actual OS, shell/version and working directory before adapting a command. Prefer existing `pnpm`/Node entrypoints. A Linux VM is one environment, not a prerequisite for every contributor; do not require WSL or install host tools merely to work around a missing optional capability.
+Record the actual OS, shell/version and working directory before adapting a command. Prefer existing `pnpm`/Node entrypoints. Windows execution stays native; missing Unix capabilities are reported as gaps or validated in the Linux CI lane. Do not install a Linux compatibility environment to bypass a missing capability.
 
 | Environment | Execution rule |
 |---|---|
 | PowerShell on Windows | Capture a native command's `$LASTEXITCODE` immediately and propagate non-zero status from wrappers, including when logging with `Tee-Object`. `$ErrorActionPreference` alone is not a portable native-command failure gate. `&&` and the OR pipeline-chain operator require PowerShell 7; do not paste those shell chains into Windows PowerShell 5.1. Existing package scripts still use pnpm's configured script shell. |
 | Windows process tracking | Prefer provider-owned sessions or a tracked process object/PID. `Wait-Process -Timeout` limits waiting but does not terminate the command. Windows `timeout.exe` pauses execution; it is not GNU `timeout`. Deadlines need separately verified owned-process cleanup. |
 | Git Bash on Windows | Use it for the repository's existing Bash wrappers after checking their prerequisites. Git Bash does not establish Linux filesystem, PostgreSQL, `flock`, GNU-timeout or process-group parity. Report unavailable isolated acceptance; never point it at shared DEV as a workaround. |
-| Linux / WSL | Verify Bash/GNU utilities before using their flags. Keep a WSL checkout's dependency installation separate from native Windows; do not share or symlink installed `node_modules` across OS environments. |
+| Linux | Verify Bash/GNU utilities before using their flags. Keep Linux dependency installations separate from native Windows; do not share or symlink installed `node_modules` across OS environments. |
 
 Use platform-appropriate paths and quoting, including paths containing spaces. Do not fix local shell issues by weakening execution policy or changing machine-wide settings. On every platform, stop only tracked processes owned by the task; verify child cleanup rather than assuming a parent exit killed its descendants. Include OS/shell and unverified platform behavior in the handoff. See [official shell references](official-documentation.md#windows-and-process-handling).
 

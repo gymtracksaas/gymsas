@@ -1,5 +1,7 @@
 # Gymtrack Playwright E2E audit and delivery gaps — 2026-11-13
 
+> Historical snapshot: MR !150 added substantial journey coverage after this audit. See the [current E2E guide](../../tests/e2e/README.md) for the current runner and inventory. Recommendations and missing coverage below describe the audited revision, not the current backlog.
+
 ## Audit baseline and scope
 
 Repository: `trackgym101/gymsas`, application branch `develop`, audited commit `0d984912261b010aa94bd1c0067bb215ae0dbdb1`. This is a source inspection, not evidence of a live browser run. This document describes implementation coverage and remaining acceptance; it does not certify a deployed version.

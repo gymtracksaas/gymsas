@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import type { FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight } from "lucide-react";
@@ -12,18 +12,13 @@ import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { AUTH_ENTRY_PATH } from "@/lib/auth/auth-flow";
 import { errorMessageFor, fieldsFor, submitLabel } from "@/lib/ui/auth";
 
-/**
- * Sign-in form.
- *
- * The authentication behaviour stays intentionally small:
- * authenticate with Supabase, then converge on `/start`, which owns the
- * post-login workspace decision.
- *
- * Navigation itself already causes `/start` to render with the new session,
- * so an additional router.refresh() would duplicate that server work.
- */
+function subscribeToHydration() {
+  return () => undefined;
+}
+
 export default function LoginForm() {
   const router = useRouter();
+  const hydrated = useSyncExternalStore(subscribeToHydration, () => true, () => false);
   const fields = fieldsFor("login");
   const [values, setValues] = useState<Record<string, string>>({ email: "", password: "" });
   const [error, setError] = useState<string | null>(null);
@@ -64,7 +59,7 @@ export default function LoginForm() {
           key={field.id}
           autoComplete={field.autoComplete}
           describedBy={error ? "login-error" : undefined}
-          disabled={pending}
+          disabled={pending || !hydrated}
           hint={field.hint}
           id={field.id}
           inputMode={field.inputMode}
@@ -81,7 +76,7 @@ export default function LoginForm() {
       <button
         aria-busy={pending}
         className={FORM_SUBMIT_CLASS}
-        disabled={pending}
+        disabled={pending || !hydrated}
         type="submit"
       >
         {submitLabel("login", pending)}
