@@ -8,6 +8,7 @@ import { chromium } from '@playwright/test';
 import { completeJourney, failedJourneyExit, summarize } from './journey-results.mjs';
 import { pnpmPath } from './pnpm-path.mjs';
 import { journeyEnvironment } from './journey-environment.mjs';
+import { assertBuildOutputs, buildOutputs } from './build-provenance.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const args = process.argv.slice(2);
@@ -86,13 +87,14 @@ try {
     const stamp = existsSync(stampPath) ? JSON.parse(readFileSync(stampPath, 'utf8')) : undefined;
     const buildIdPath = join(appRoot, 'apps/web/.next/BUILD_ID');
     if (stamp?.identity !== identity || !existsSync(buildIdPath) || stamp.buildId !== readFileSync(buildIdPath, 'utf8').trim() || !existsSync(join(appRoot, 'apps/api/dist/main.js'))) throw new Error('Build provenance changed or missing; rerun without --reuse-build.');
+    assertBuildOutputs(appRoot, stamp.outputs);
   } else {
     for (const target of ['api', 'web']) {
       const code = await run([`build:${target}`], appRoot, `build-${target}.log`);
       if (code !== 0) { manifest.exitCode = code; throw new Error(`${target} build failed (${code})`); }
     }
     mkdirSync(dirname(stampPath), { recursive: true });
-    writeFileSync(stampPath, JSON.stringify({ identity, buildId: readFileSync(join(appRoot, 'apps/web/.next/BUILD_ID'), 'utf8').trim() }));
+    writeFileSync(stampPath, JSON.stringify({ identity, buildId: readFileSync(join(appRoot, 'apps/web/.next/BUILD_ID'), 'utf8').trim(), outputs: buildOutputs(appRoot) }));
   }
   manifest.buildId = readFileSync(join(appRoot, 'apps/web/.next/BUILD_ID'), 'utf8').trim();
   const project = args.some(arg => arg === '--project' || arg.startsWith('--project=')) ? [] : ['--project=chromium-member-permissions'];
