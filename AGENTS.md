@@ -4,10 +4,16 @@ Gymtrack helps Moroccan gym operators manage organizations, sites, members, plan
 
 ## Start here
 
-1. Inspect git status and the current branch/head; read the task's acceptance criteria, dependencies and blockers. Preserve unrelated edits. Resume the authorized branch or start new application work from updated `develop`.
+1. Inspect git status and the current branch/head; read the task's acceptance criteria, dependencies and blockers. For issue work, check readiness against the [unified issue-writing standard](docs/agents/gitlab-tasks.md#unified-issue-writing-standard); resolve blocking requirements without repeating authorization already given. Preserve unrelated edits. Resume the authorized branch or start new application work from updated `develop`.
 2. Read the relevant app's `AGENTS.md` before editing. Use the task map below to load further guidance only when needed.
 3. Trace the existing caller, contract, implementation and tests. Reuse the nearest established helper; when an example conflicts with a security boundary or explicit rule, report the conflict instead of copying it.
 4. Follow the [task workflow](docs/agents/task-workflow.md) through verification and handoff; use [REVIEW.md](REVIEW.md) for independent exact-revision review, [Git/CI shipping](docs/agents/git-ci-shipping.md) as the canonical merge gate and the [agent delivery runbook](docs/agent-delivery-runbook.md) to coordinate SQL, merge and owner delivery. For local execution, shell differences or long-running checks, follow [agent execution](docs/agents/agent-execution.md). Complete authorized work without repeated confirmation; stop for a missing product decision or authority that affects correctness. Merge readiness alone does not authorize a merge or release.
+
+## Factory task reports
+
+Use the local Factory skill for project work. Whenever a task finishes or becomes blocked, save a short Markdown report in `.factory/reports/` named `YYYY-MM-DD-<short-slug>.md`. Include outcome (complete or blocked), scope, changed files, focused checks and results, and any concrete blocker or remaining risk. For a no-change task, say so. Keep reports concise and free of credentials or environment values. These are local task records; do not commit or publish them unless specifically requested.
+
+## Delegation
 
 Work alone by default. Use subagents only when the human request or task prompt explicitly asks for delegation. Before starting any subagent, ask which model to use and wait for the answer unless the user has already specified the model for that delegation. Do not silently inherit or choose a model, or substitute another model if the requested one is unavailable. A review requirement does not authorize spawning agents. When requested, follow the [delegation boundaries](docs/agents/agent-execution.md#subagents-are-opt-in).
 
@@ -40,7 +46,7 @@ Use [focused local checks](docs/agents/testing-debugging.md#focused-checks) duri
 | Supervised delivery, recovery or #7–#12 | [Agent delivery runbook](docs/agent-delivery-runbook.md) |
 | CI, review or release | [Git/CI shipping](docs/agents/git-ci-shipping.md), [delivery](docs/simple-delivery.md) |
 | Review (defect-focused, exact revision) | [REVIEW.md](REVIEW.md) |
-| GitLab task conventions | [GitLab tasks](docs/agents/gitlab-tasks.md) |
+| Issue writing, readiness, MR linking and task conventions | [GitLab tasks](docs/agents/gitlab-tasks.md) |
 | Architecture, patterns or performance | [Design and optimization rules](docs/agents/architecture-and-design.md) |
 | Dependency/API behavior | [Stack ownership](docs/agents/dependencies-stack.md), [official references](docs/agents/official-documentation.md) |
 | Environment values | [Active GitHub config repo](https://github.com/trackgym101/-gymsas-config), target `main`; its [workflow](https://github.com/trackgym101/-gymsas-config/blob/main/docs/WORKFLOW.md) owns config delivery |
@@ -68,6 +74,8 @@ For additions and updates, follow the [feature-extension rules](docs/agents/arch
 
 Do not add explanatory code comments, including JSDoc or task-history headers. Use names, types and focused functions to explain behavior; keep rationale in the owning Markdown guide or issue/MR. Remove explanatory comments in code being changed after preserving any necessary constraint in code/tests or its owning guide. Follow the [comment policy](docs/agents/architecture-and-design.md#code-without-explanatory-comments) for machine directives, licenses, generated files and applied SQL history.
 
-Branch convention: `<type>/<ticket_number>-<description_with_underscores>`; example `docs/24-refresh_agent_guidance` for GYM-24. Link the real issue when one exists; never invent a ticket number. Config changes use their own repository/target.
+Branch convention: `<type>/<iid>-<description_with_underscores>`, using the real GitLab project issue number; example `docs/24-refresh_agent_guidance` for GitLab issue `#24`. Preserve legacy GYM IDs as context, not as GitLab issue identity. Never invent an issue number. Config changes use their own repository/target.
+
+Use the [GitLab issue templates and authoring guide](docs/agents/gitlab-tasks.md) when drafting tasks. Every MR implementing an issue must include `Refs #<iid>` or the full cross-project issue URL, and the agent must add the MR URL to the issue. Record actual acceptance evidence and outstanding gaps there. Use `Closes` only when merge satisfies the full completion boundary; do not assume automatic closure for MRs targeting `develop`.
 
 README owns setup, CONTEXT owns domain meaning, AGENTS routes engineering work, REVIEW owns defect reporting, and the delivery runbook coordinates operational guides. Keep rules in their owning guide and dated evidence in the issue/MR. Update stale guidance instead of copying it. Identify conflicting instructions before the affected action. `CLAUDE.md` files import adjacent AGENTS files; do not duplicate policy. Preserve Next.js-managed markers. Markdown guides behavior; executable checks and service protections enforce gates.

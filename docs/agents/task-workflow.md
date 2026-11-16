@@ -18,6 +18,8 @@ Use the [standing authorization](../../AGENTS.md#standing-authorization-for-proj
 | Local acceptance | Local web/API against shared Supabase DEV with restricted runtime credentials | Record local results as local; they do not establish a hosted deployment or hosted acceptance |
 | Provider/hosted acceptance | Owner verifies provider deployment, environment and hosted smoke | Agents do not manage provider projects or use hosted acceptance endpoints |
 
+Before implementation, apply the [unified issue-writing standard and Ready checklist](gitlab-tasks.md#unified-issue-writing-standard). Confirm scope, testable acceptance, dependencies, permissions and the completion boundary. Resolve blocking product decisions without repeating authorization already given.
+
 ## 2. Implement a small complete slice
 
 Work alone unless the human request or user-supplied task prompt explicitly requests delegation; do not spawn agents just because a task has independent parts. Before starting a requested subagent, ask which model to use and wait for the answer unless the user already specified it for that delegation. Follow the [subagent handoff and execution rules](agent-execution.md#subagents-are-opt-in), including bounded count/roles, model selection and file ownership. The task owner integrates and validates the final candidate. Coordinate heavy commands across participating tasks on the same machine and follow the [Windows/Linux shell rules](agent-execution.md#match-the-os-and-shell).
@@ -47,7 +49,7 @@ When blocked, stop only the dependent action. Continue implementation, focused c
 
 ## 4. Review and decide merge readiness
 
-Self-review the diff for acceptance criteria, unauthorized fields, tenant/site denial, secrets, compatibility, unrelated changes and stale docs. Open/update the MR description with outcome, scope, test evidence and remaining blockers. Use the repository MR template when available. Use [Git/CI shipping](git-ci-shipping.md) as the canonical merge gate:
+Self-review the diff for acceptance criteria, unauthorized fields, tenant/site denial, secrets, compatibility, unrelated changes and stale docs. Open/update the MR description with outcome, scope, test evidence and remaining blockers. Use the repository MR template when available. Every issue implementation MR must include `Refs #<iid>` or the full cross-project issue URL; add the MR URL to the issue and maintain acceptance evidence there. Use `Closes` only when merge meets the entire issue completion boundary, and do not assume automatic closure into `develop`. Use [Git/CI shipping](git-ci-shipping.md) as the canonical merge gate:
 
 - All applicable required checks in the candidate's CI configuration succeed, including the complete applicable CircleCI workflow's canonical job set for the final source SHA, as defined in [Git/CI shipping](git-ci-shipping.md) and checked by the existing `scripts/ci/circleci-evidence.mjs` validator when invoked, with correct workflow/config and MR pipeline/ref association. A gate-only green is insufficient. Vercel-only success is insufficient.
 - An independent reviewer reviews that exact final SHA per [REVIEW.md](../../REVIEW.md); every later push needs fresh CI and review. Self-review is not independent approval.
