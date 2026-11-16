@@ -11,6 +11,64 @@ production candidates. The existing GitHub
 `main`, remains the config source. Moving task tracking does not move config
 hosting or enable delivery.
 
+## Unified issue-writing standard
+
+This is the canonical issue authoring guide for this repository. Use
+[Agent Task](../../.gitlab/issue_templates/Agent%20Task.md) for features,
+improvements, refactoring, documentation and chores. Use
+[Bug](../../.gitlab/issue_templates/Bug.md) for defects. Both use the same core
+sections; Bug adds reproduction and regression proof. They replace the former
+Feature and Workflow templates. Keep language/framework conventions in repository
+instructions rather than creating more issue formats.
+
+### Author and approve the task
+
+1. Start with the rough request and inspect relevant source, contracts, tests and
+   existing issues. Check for duplicates and dependencies. Do not invent paths,
+   commands, issue numbers or observed behavior.
+2. Write a title using action + component + observable outcome. Fill goal,
+   context/evidence, scope, acceptance criteria, ownership/dependencies, risks,
+   verification plan and delivery/permissions. Label hypotheses and unknowns.
+3. For bugs, record environment, preconditions, numbered reproduction, actual
+   versus expected behavior, frequency and redacted evidence. An unverified
+   suspected cause is not a requirement to implement that solution.
+4. Write observable acceptance criteria, including relevant tenant/role denial,
+   failure and regression cases. Use Not applicable with a reason where needed.
+   Map each criterion to a focused verification scenario. Separate future checks
+   from actual completion evidence.
+5. Apply the Ready checklist. Resolve decisions that change correctness before
+   implementation; scope discovery explicitly if investigation is the task.
+   Split larger work into reviewable issues with explicit dependencies.
+6. Have the owner approve scope and the authorized finish boundary before handing
+   it to a coding agent. Existing explicit task authorization counts; do not ask
+   again. Drafting an issue alone does not authorize publication or implementation.
+
+Use GitLab for active project tasks; do not create a competing Linear backlog.
+The migration-slot exception below remains in force until its verified handoff.
+Use existing live labels rather than treating the proposed labels below as
+installed. Markdown templates guide authors; they do not enforce required fields
+or automatically assign labels, owners or readiness.
+
+### Implement, link and complete
+
+Before editing, the agent checks the issue's readiness, dependencies and current
+evidence under [task workflow](task-workflow.md). Report blocking ambiguity and
+continue independent authorized work. Repository instructions own how the agent
+works; the issue owns the requested behavior and task-specific constraints.
+
+Every MR implementing an issue must include `Refs #<iid>` in its description.
+For another project, use its full issue URL. Add the MR URL to the issue when
+opening the MR, and keep the acceptance evidence there current. If one MR covers
+several explicitly scoped issues, link each. Never invent an issue number; if no
+issue exists, record that gap and obtain a real issue before claiming linkage.
+
+Record the exact candidate SHA, actual checks, independent review and any pending
+hosted acceptance. Follow the canonical merge gate, standing DEV migration
+authorization and owner delivery boundaries; these templates expand none of them.
+Use `Closes` only under the completion rules below. Ready, reviewed, merged,
+deployed and accepted are distinct states. Leave the issue open while its
+required acceptance remains outstanding.
+
 ## Current tracking and proposed conventions
 
 Read-only GitLab inspection on 2026-11-09 found default branch `main`, existing
@@ -78,9 +136,8 @@ after merge. Do not change the default branch or promote unrelated work into
 Before merge, in this MR's checkout:
 
 ```bash
-cat .gitlab/issue_templates/Feature.md
+cat ".gitlab/issue_templates/Agent Task.md"
 cat .gitlab/issue_templates/Bug.md
-cat .gitlab/issue_templates/Workflow.md
 cat .gitlab/merge_request_templates/Default.md
 ```
 
@@ -89,9 +146,8 @@ branch may be stale:
 
 ```bash
 git fetch origin refs/heads/develop:refs/remotes/origin/develop
-git show origin/develop:.gitlab/issue_templates/Feature.md
+git show "origin/develop:.gitlab/issue_templates/Agent Task.md"
 git show origin/develop:.gitlab/issue_templates/Bug.md
-git show origin/develop:.gitlab/issue_templates/Workflow.md
 git show origin/develop:.gitlab/merge_request_templates/Default.md
 ```
 
