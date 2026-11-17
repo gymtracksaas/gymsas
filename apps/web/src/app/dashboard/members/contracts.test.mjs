@@ -162,3 +162,11 @@ test("member failure messages include a safe fallback", () => {
   assert.equal(memberFailureMessage("unavailable"), "Members are temporarily unavailable. Try again shortly.");
   assert.equal(memberFailureMessage("private unexpected detail"), memberFailureMessage("unavailable"));
 });
+
+
+test("member contact failures give safe correction guidance only for validation", () => {
+  assert.match(memberFailureMessage("validation", "INVALID_MEMBER_PHONE"), /Moroccan phone/);
+  assert.match(memberFailureMessage("validation", "INVALID_MEMBER_EMAIL"), /valid email/);
+  assert.equal(memberFailureMessage("validation", "UNRECOGNIZED"), memberFailureMessage("validation"));
+  assert.equal(memberFailureMessage("forbidden", "INVALID_MEMBER_PHONE"), memberFailureMessage("forbidden"));
+});

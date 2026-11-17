@@ -322,8 +322,6 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
       { siteId: id(20) },
       { siteId: 'bad', firstName: 'Bad', lastName: 'UUID' },
       { siteId: id(20), firstName: ' ', lastName: 'Name' },
-      { siteId: id(20), firstName: 'Name', lastName: 'Person', phone: '123' },
-      { siteId: id(20), firstName: 'Name', lastName: 'Person', email: 'not-an-email' },
       { siteId: id(20), firstName: 'Name', lastName: 'Person', status: 'pending' },
       { siteId: id(20), firstName: 'Name', lastName: 'Person', notes: 'private' },
       { siteId: id(20), firstName: 'Name', lastName: 'Person', authUserId: id(11) },
@@ -338,6 +336,22 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
       .send({ siteId: id(24), firstName: 'Denied', lastName: 'Site' })
       .expect(403);
     expect(unassigned.body).toEqual(forbiddenBody);
+  });
+
+  it.each([
+    ['phone', '123', 'INVALID_MEMBER_PHONE', 'Invalid member phone'],
+    ['email', 'not-an-email', 'INVALID_MEMBER_EMAIL', 'Invalid member email'],
+  ])('returns safe %s correction codes without creating or changing a member', async (field, value, code, message) => {
+    const before = await admin`SELECT id, phone, email FROM app.customers ORDER BY id`;
+    const expected = { statusCode: 400, error: 'Bad Request', code, message };
+    const created = await api().post('/members').send({
+      siteId: id(20), firstName: 'Invalid Contact', lastName: 'Synthetic', [field]: value,
+    }).expect(400).expect('Cache-Control', 'private, no-store');
+    expect(created.body).toEqual(expected);
+    const patched = await api().patch('/members/' + id(50)).send({ [field]: value })
+      .expect(400).expect('Cache-Control', 'private, no-store');
+    expect(patched.body).toEqual(expected);
+    expect(await admin`SELECT id, phone, email FROM app.customers ORDER BY id`).toEqual(before);
   });
 
   it('patches allowed fields, keeps tenant/site immutable, and conceals inaccessible targets', async () => {

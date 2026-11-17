@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { CustomerDomainError } from '../errors/customer-domain.error.js';
 import * as scalar from './scalars.js';
 import { rawCustomerQuery } from './query.js';
 import {
@@ -419,5 +420,28 @@ describe('membership list query allowlist', () => {
       }).planId,
     ).toBe(id);
     expect(patchMembership({ planId: id })).toEqual({ planId: id });
+  });
+});
+
+describe('member contact rejection codes', () => {
+  it.each([
+    ['phone', '06123', 'INVALID_MEMBER_PHONE'],
+    ['email', 'private@localserver', 'INVALID_MEMBER_EMAIL'],
+  ])('rejects invalid %s without echoing the submitted value', (field, value, code) => {
+    for (const validate of [
+      () => createMember({ siteId: id, firstName: 'Synthetic', lastName: 'Member', [field]: value }),
+      () => patchMember({ [field]: value }),
+    ]) {
+      try {
+        validate();
+        expect.fail('Expected invalid contact rejection');
+      } catch (error) {
+        expect(error).toBeInstanceOf(CustomerDomainError);
+        if (!(error instanceof CustomerDomainError)) throw error;
+        expect(error.getStatus()).toBe(400);
+        expect(error.getResponse()).toMatchObject({ code });
+        expect(JSON.stringify(error.getResponse())).not.toContain(value);
+      }
+    }
   });
 });
