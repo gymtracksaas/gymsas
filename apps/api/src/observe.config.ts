@@ -8,13 +8,26 @@ export const observeHealthIgnore = /^\/health(?:\/database)?\/?(?:\?.*)?$/;
 
 export type ObserveSettings =
   | { enabled: false }
-  | { enabled: true; appKey: string; appSecret: string; serviceVersion: string };
+  | {
+      enabled: true;
+      appKey: string;
+      appSecret: string;
+      serviceVersion: string;
+    };
 
-/** Parse the GymTrack rollout switch strictly; never infer enablement from a truthy string. */
 export function readObserveSettings(env: ObserveEnvironment): ObserveSettings {
-  // A telemetry switch must never prevent the live API from starting.
-  // Production rollout requires a separately approved GYM-50 code change.
-  if (env.VERCEL_ENV === 'production') return { enabled: false };
+  if (env.VERCEL_ENV === 'production' || env.CI === 'true' || env.CI === '1') {
+    return { enabled: false };
+  }
+  const hosted = env.VERCEL_ENV === 'preview';
+  if (hosted && env.VERCEL_GIT_COMMIT_REF !== 'develop')
+    return { enabled: false };
+  if (
+    !hosted &&
+    (env.VERCEL === '1' || (env.VERCEL_ENV && env.VERCEL_ENV !== 'development'))
+  ) {
+    return { enabled: false };
+  }
 
   const setting = env.OBSERVE_ENABLED ?? 'false';
   if (setting === 'false' || setting === '') return { enabled: false };
@@ -22,16 +35,20 @@ export function readObserveSettings(env: ObserveEnvironment): ObserveSettings {
     throw new Error('OBSERVE_ENABLED must be true or false');
   }
 
-  const appKey = env.OBSERVE_APP_KEY?.trim();
-  const appSecret = env.OBSERVE_APP_SECRET?.trim();
+  const keyName = hosted ? 'OBSERVE_APP_KEY' : 'OBSERVE_LOCAL_APP_KEY';
+  const secretName = hosted ? 'OBSERVE_APP_SECRET' : 'OBSERVE_LOCAL_APP_SECRET';
+  const appKey = env[keyName]?.trim();
+  const appSecret = env[secretName]?.trim();
   if (!appKey || !appSecret) {
-    throw new Error('OBSERVE_ENABLED requires OBSERVE_APP_KEY and OBSERVE_APP_SECRET');
+    throw new Error(`OBSERVE_ENABLED requires ${keyName} and ${secretName}`);
   }
 
   return {
     enabled: true,
     appKey,
     appSecret,
-    serviceVersion: env.VERCEL_GIT_COMMIT_SHA?.trim() || 'local-dev',
+    serviceVersion: hosted
+      ? env.VERCEL_GIT_COMMIT_SHA?.trim() || 'unknown-revision'
+      : 'local-dev',
   };
 }
