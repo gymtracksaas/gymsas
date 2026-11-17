@@ -400,3 +400,32 @@ test("a confirmed update keeps the scoped redirect and revalidation", async () =
 after(() => {
   globalThis.fetch = realFetch;
 });
+
+for (const [code, guidance] of [
+  ["INVALID_MEMBER_PHONE", /Moroccan phone/],
+  ["INVALID_MEMBER_EMAIL", /valid email/],
+]) {
+  for (const [method, action, form] of [
+    ["POST", createMemberAction, createForm],
+    ["PATCH", updateMemberAction, updateForm],
+  ]) {
+    test(`${method} preserves safe ${code} guidance and permits correction`, async () => {
+      let rejected = false;
+      respond = ({ method: requestMethod, url }) => {
+        if (url.endsWith("/v1/me/context")) return contextResponse();
+        if (requestMethod === method && !rejected) {
+          rejected = true;
+          return Response.json({ code, message: "private submitted contact must not reach UI" }, { status: 400 });
+        }
+        return Response.json(member);
+      };
+      const state = await action({ message: null }, form());
+      assert.match(state.message, guidance);
+      assert.doesNotMatch(state.message, /private submitted contact/);
+      assert.equal(state.outcomeUnknown, undefined);
+      assert.equal(writes(method).length, 1);
+      await captureRedirect(() => action(state, form({ phone: "0612345678", email: "synthetic@example.test" })));
+      assert.equal(writes(method).length, 2);
+    });
+  }
+}

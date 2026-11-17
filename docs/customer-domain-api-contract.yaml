@@ -407,7 +407,7 @@ components:
       schema: { $ref: "#/components/schemas/SearchTerm" }
   responses:
     Validation:
-      description: 400 VALIDATION_ERROR
+      description: 400 VALIDATION_ERROR, INVALID_MEMBER_PHONE or INVALID_MEMBER_EMAIL
       headers: *cache
       content: &errorContent
         application/json:
@@ -482,6 +482,7 @@ components:
         0[5-7] plus eight digits becomes +212 plus the final nine digits.
         Otherwise require + followed by 8-15 digits, first nonzero. Reject blank,
         letters, extensions and unprefixed international numbers. Output normalized.
+        Invalid non-null input returns 400 INVALID_MEMBER_PHONE.
     Email:
       type: [string, "null"]
       maxLength: 255
@@ -489,7 +490,8 @@ components:
         Trim, ASCII only, one @, nonempty dot-atom local part (max 64), no leading,
         trailing or repeated dots. Domain has at least two labels, each 1-63
         alphanumeric/hyphen characters without edge hyphens. Lowercase domain only.
-        Preserve local-part case. Blank is invalid.
+        Preserve local-part case. Invalid non-null input, including blank, returns
+        400 INVALID_MEMBER_EMAIL.
     Description:
       type: [string, "null"]
       maxLength: 2000
@@ -766,6 +768,8 @@ components:
             enum:
               [
                 VALIDATION_ERROR,
+                INVALID_MEMBER_PHONE,
+                INVALID_MEMBER_EMAIL,
                 UNAUTHENTICATED,
                 FORBIDDEN,
                 NOT_FOUND,

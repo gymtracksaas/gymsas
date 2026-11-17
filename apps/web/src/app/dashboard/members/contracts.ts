@@ -97,11 +97,14 @@ export function validUuid(value: string | undefined): value is string {
   return value !== undefined && UUID.test(value);
 }
 
-export function memberFailureMessage(failure: CustomerFailure): string {
+export function memberFailureMessage(failure: CustomerFailure, code?: string): string {
   switch (failure) {
     case "unauthenticated": return "Your session has ended. Sign in again.";
     case "forbidden": return "You do not have access to this organization or site.";
-    case "validation": return "Check the member details and try again.";
+    case "validation":
+      if (code === "INVALID_MEMBER_PHONE") return "Enter a 10-digit Moroccan phone starting with 05, 06 or 07, or an international number starting with +. You can also leave Phone blank.";
+      if (code === "INVALID_MEMBER_EMAIL") return "Enter a valid email address such as name@example.com, or leave Email blank.";
+      return "Check the member details and try again.";
     case "not-found": return "This member is unavailable in the selected organization.";
     case "organization-inactive": return "This organization is read-only while it is inactive.";
     case "conflict": return "This change conflicts with the current member record.";
