@@ -62,6 +62,8 @@ Use platform-appropriate paths and quoting, including paths containing spaces. D
 
 ## Install and validate only when needed
 
+Use the [changed-test runner](testing-debugging.md#changed-test-runner) for routine agent testing. Run added/modified tests or explicit cases locally; full suites stay in CI. Preview with the direct Node entrypoint before installing anything. The pnpm dependency gate reports stale dependencies instead of initiating an automatic installation.
+
 - Inspect the checkout's dependency state first. Use the pinned toolchain and `pnpm install --frozen-lockfile` when dependencies are absent, incompatible or changed; do not install before every validation. A new worktree may still need its own installation even when the download store is warm.
 - Do not install into, delete or mutate another agent's dependency tree. In particular, an install through a shared `node_modules` symlink can disrupt other worktrees; coordinate dependency ownership rather than treating cache presence as proof the tree is valid.
 - Check prerequisites before expensive work using `pnpm doctor` and the relevant command's documented requirements. The doctor reports capabilities; missing optional capabilities do not block unrelated checks. Diagnose missing environment names without printing values. Never add dummy credentials, use migration credentials in runtime, or change build initialization solely to hide an environment failure.

@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+
 export function summarize(report) {
   const tests = [];
   function visit(suite) {
@@ -61,4 +63,10 @@ export function completeJourney(summary, discovered) {
 
 export function failedJourneyExit(code) {
   return Number.isInteger(code) && code > 0 ? code : 1;
+}
+
+export function assertJourneySelection(report, files) {
+  const passed = new Set(summarize(report).tests.filter(test => test.status === 'expected' && test.results?.some(result => result.status === 'passed')).map(test => resolve(report.config.rootDir, test.file)));
+  const missing = files.filter(file => !passed.has(resolve(file)));
+  if (missing.length) throw new Error(`No test cases passed in selected file(s): ${missing.join(', ')}`);
 }

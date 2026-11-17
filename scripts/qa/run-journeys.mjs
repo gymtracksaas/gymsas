@@ -5,10 +5,10 @@ import { dirname, join, resolve } from 'node:path';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
-import { completeJourney, failedJourneyExit, summarize } from './journey-results.mjs';
+import { assertJourneySelection, completeJourney, failedJourneyExit, summarize } from './journey-results.mjs';
 import { pnpmPath } from './pnpm-path.mjs';
 import { journeyEnvironment } from './journey-environment.mjs';
-import { assertBuildOutputs, buildOutputs } from './build-provenance.mjs';
+import { prepareBuild } from './build-provenance.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const args = process.argv.slice(2);
@@ -28,6 +28,10 @@ const appRoot = resolve(option('--app-root', root));
 const output = resolve(option('--output', process.env.E2E_ARTIFACT_ROOT || join(root, '.cache/journeys', new Date().toISOString().replaceAll(':', '-'))));
 const record = flag('--record');
 const reuse = flag('--reuse-build');
+const rebuild = flag('--rebuild');
+if (reuse && rebuild) throw new Error('--reuse-build and --rebuild are mutually exclusive');
+const selectedFiles = [];
+while (args.includes('--selected-file')) selectedFiles.push(resolve(root, option('--selected-file')));
 const pnpm = pnpmPath();
 if (process.version !== 'v24.18.0') throw new Error('Use Node 24.18.0.');
 const pgBin = process.env.GYMTRACK_TEST_PG_BIN || (process.platform === 'win32' ? join(process.env.ProgramFiles || 'C:\\Program Files', 'PostgreSQL/17/bin') : '/usr/lib/postgresql/17/bin');
@@ -48,13 +52,12 @@ const source = { sha: git('rev-parse', 'HEAD').trim(), diffHash: createHash('sha
 source.untrackedHash = createHash('sha256').update(Buffer.concat(source.untracked.flatMap(path => [Buffer.from(path), readFileSync(join(appRoot, path))]))).digest('hex');
 if (source.untracked.some(path => /^(apps\/|supabase\/|packages\/)/.test(path))) throw new Error('Track application/schema additions before building so source identity includes them.');
 const publicConfig = { NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:5599', NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'local-fixture-publishable-key', NEXT_PUBLIC_API_URL: 'http://127.0.0.1:5601' };
-const buildDiff = git('diff', 'HEAD', '--binary', '--', 'apps', 'packages', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.json');
-const identity = createHash('sha256').update(JSON.stringify({ sha: source.sha, buildDiff, publicConfig, node: process.version })).digest('hex');
-const stampPath = join(appRoot, '.cache/journeys-build.json');
+const buildEnv = { ...journeyEnvironment(process.env), ...publicConfig };
+for (const name of Object.keys(buildEnv)) if (name.toLowerCase() === 'circle_sha1') delete buildEnv[name];
 const env = { ...journeyEnvironment(process.env), ...publicConfig, E2E_ENVIRONMENT: 'isolated', E2E_START_SERVERS: '0', E2E_WEB_BASE_URL: 'http://127.0.0.1:5600', E2E_API_BASE_URL: 'http://127.0.0.1:5601', E2E_ARTIFACT_ROOT: output, GYMTRACK_E2E_APP_ROOT: appRoot, GYMTRACK_E2E_EVIDENCE: record ? 'record' : 'off' };
 mkdirSync(output, { recursive: true });
 if (existsSync(join(output, 'manifest.json'))) throw new Error('Use a new output directory for each run.');
-const manifest = { startedAt: new Date().toISOString(), source, identity, appRoot, testRoot: root, node: process.version, pnpm: '11.15.0', platform: process.platform, args, record, exitCode: null, summary: null, phases: [], cleanup: 'unverified; inspect lifecycle.jsonl', failureCause: 'unclassified; inspect report and server logs' };
+const manifest = { startedAt: new Date().toISOString(), source, appRoot, testRoot: root, node: process.version, pnpm: '11.15.0', platform: process.platform, args, record, exitCode: null, summary: null, phases: [], cleanup: 'unverified; inspect lifecycle.jsonl', failureCause: 'unclassified; inspect report and server logs' };
 manifest.testSource = {
   sha: execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
   diffHash: createHash('sha256').update(execFileSync('git', ['-C', root, 'diff', 'HEAD', '--binary'], { maxBuffer: 32 * 1024 * 1024 })).digest('hex'),
@@ -62,10 +65,10 @@ manifest.testSource = {
 };
 const save = () => writeFileSync(join(output, 'manifest.json'), JSON.stringify(manifest, null, 2));
 save();
-async function run(values, cwd, logName) {
+async function run(values, cwd, logName, commandEnv = env) {
   return new Promise((done, reject) => {
     const started = performance.now();
-    const child = spawn(process.execPath, [pnpm, ...values], { cwd, env, stdio: ['inherit', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [pnpm, ...values], { cwd, env: commandEnv, stdio: ['inherit', 'pipe', 'pipe'] });
     let log = '';
     const receive = (data, stream) => {
       stream.write(data);
@@ -83,24 +86,24 @@ async function run(values, cwd, logName) {
   });
 }
 try {
-  if (reuse) {
-    const stamp = existsSync(stampPath) ? JSON.parse(readFileSync(stampPath, 'utf8')) : undefined;
-    const buildIdPath = join(appRoot, 'apps/web/.next/BUILD_ID');
-    if (stamp?.identity !== identity || !existsSync(buildIdPath) || stamp.buildId !== readFileSync(buildIdPath, 'utf8').trim() || !existsSync(join(appRoot, 'apps/api/dist/main.js'))) throw new Error('Build provenance changed or missing; rerun without --reuse-build.');
-    assertBuildOutputs(appRoot, stamp.outputs);
-  } else {
+  const preparation = await prepareBuild(appRoot, buildEnv, reuse ? 'reuse' : rebuild ? 'rebuild' : 'auto', async () => {
     for (const target of ['api', 'web']) {
-      const code = await run([`build:${target}`], appRoot, `build-${target}.log`);
+      const code = await run([`build:${target}`], appRoot, `build-${target}.log`, buildEnv);
       if (code !== 0) { manifest.exitCode = code; throw new Error(`${target} build failed (${code})`); }
     }
-    mkdirSync(dirname(stampPath), { recursive: true });
-    writeFileSync(stampPath, JSON.stringify({ identity, buildId: readFileSync(join(appRoot, 'apps/web/.next/BUILD_ID'), 'utf8').trim(), outputs: buildOutputs(appRoot) }));
-  }
+  });
+  manifest.identity = preparation.identity;
+  manifest.build = preparation;
+  console.log(`${preparation.action === 'reuse' ? 'SKIP builds' : 'RUN builds'}: ${preparation.reason}`);
   manifest.buildId = readFileSync(join(appRoot, 'apps/web/.next/BUILD_ID'), 'utf8').trim();
   const project = args.some(arg => arg === '--project' || arg.startsWith('--project=')) ? [] : ['--project=chromium-member-permissions'];
   manifest.exitCode = await run(['exec', 'playwright', 'test', '--config', join(root, 'playwright.config.ts'), ...project, ...args], root, 'runner.log');
   const reportPath = join(output, 'test-results/results.json');
-  if (existsSync(reportPath)) manifest.summary = summarize(JSON.parse(readFileSync(reportPath, 'utf8')));
+  if (existsSync(reportPath)) {
+    const report = JSON.parse(readFileSync(reportPath, 'utf8'));
+    manifest.summary = summarize(report);
+    assertJourneySelection(report, selectedFiles);
+  }
   const inventoryPath = join(output, 'inventory.json');
   manifest.discovered = existsSync(inventoryPath) ? JSON.parse(readFileSync(inventoryPath, 'utf8')).length : 0;
   if (!completeJourney(manifest.summary, manifest.discovered) && manifest.exitCode === 0) manifest.exitCode = 1;

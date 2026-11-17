@@ -24,13 +24,17 @@ Run from the root with the Node/pnpm versions declared in `package.json`:
 | Purpose | Command |
 |---|---|
 | Install | `pnpm install --frozen-lockfile` |
+| Run added/modified tests only | `pnpm checks:changed` |
+| Preview selected commands without dependencies | `node scripts/dev/checks-changed.mjs --plan` |
 | Diagnose prerequisites, without connecting to services | `pnpm doctor` |
 | Local API / web | `pnpm dev:api` / `pnpm dev:web` |
 | Full app pipelines (CI or justified local diagnosis) | `pnpm check:api` / `pnpm check:web` |
 | Full cross-app and delivery pipeline (CI or justified local diagnosis) | `pnpm check` |
 | Disposable PostgreSQL acceptance | `pnpm test:database` |
 
-Use [focused local checks](docs/agents/testing-debugging.md#focused-checks) during edits and before handoff. Do not run full app/repository test suites or `check:web`/`check:api`/`check` locally by default; broaden only for an explicit request or a documented diagnostic/change-impact reason. Relevant lint/types, builds needed to verify the change, browser/DEV acceptance and security/database proof still apply. `pnpm check` does not include real PostgreSQL acceptance. Full required CI and independent review must pass for the exact final candidate before merge; focused local passes do not waive either.
+For routine local testing, run only tests added or modified for the task using the [changed-test runner](docs/agents/testing-debugging.md#changed-test-runner). Use `--test` and `--name` to select an existing regression or one new case inside a larger file. Full suites run in CI; do not expand the local selection automatically.
+
+Inspect `node scripts/dev/checks-changed.mjs --plan` before expensive local commands; follow RUN/SKIP/REVIEW reasons in the [changed-test guide](docs/agents/testing-debugging.md#changed-test-runner). Use [focused local checks](docs/agents/testing-debugging.md#focused-checks) during edits and before handoff. Do not run full app/repository test suites or `check:web`/`check:api`/`check` locally by default; broaden only for an explicit request or a documented diagnostic/change-impact reason. Relevant lint/types, builds needed to verify the change, browser/DEV acceptance and security/database proof still apply. `pnpm check` does not include real PostgreSQL acceptance. Full required CI and independent review must pass for the exact final candidate before merge; focused local passes do not waive either.
 
 ## Task map
 

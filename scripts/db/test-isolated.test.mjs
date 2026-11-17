@@ -184,8 +184,7 @@ function resetFixtureLogs(fixture) {
   for (const name of fixtureLogFiles) rmSync(join(fixture.state, name), { force: true });
 }
 
-/** Run the real runner with the fixture executables on PATH. */
-function runRunner(fixture, identity, overrides = {}) {
+function runRunner(fixture, identity, overrides = {}, args = []) {
   resetFixtureLogs(fixture);
   const env = {
     ...process.env,
@@ -197,7 +196,7 @@ function runRunner(fixture, identity, overrides = {}) {
     FIXTURE_SIMULATED_UID: identity.uid,
     ...overrides,
   };
-  const result = spawnSync(bashPath(), [scriptPath], {
+  const result = spawnSync(bashPath(), [scriptPath, ...args], {
     cwd: repoRoot,
     env,
     encoding: 'utf8',
@@ -437,4 +436,16 @@ test('a failure before the fixture initdb exposes the runner diagnostic', t => {
       );
     });
   }
+});
+
+test('an explicit database test selection is forwarded without the extra customer suite', () => {
+  withFixture(fixture => {
+    const result = runRunner(fixture, { uid: '1000' }, {}, ['test/member-api.integration.test.ts', 'test/plan-api.integration.test.ts', '--no-file-parallelism', '-t', 'new case']);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(readFileSync(join(fixture.state, 'pnpm.log'), 'utf8'), /exec node ..\/..\/scripts\/dev\/run-vitest-files.mjs run --config vitest.config.database.ts test\/member-api.integration.test.ts test\/plan-api.integration.test.ts --no-file-parallelism -t new case/);
+    assert.equal(existsSync(join(fixture.state, 'node.log')), false);
+    const full = runRunner(fixture, { uid: '1000' });
+    assert.equal(full.status, 0, full.stderr);
+    assert.match(readFileSync(join(fixture.state, 'node.log'), 'utf8'), /customer-database.test.mjs/);
+  });
 });

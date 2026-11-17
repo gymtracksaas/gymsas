@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyProof, completeJourney, failedJourneyExit, proofExit, summarize } from '../qa/journey-results.mjs';
+import { resolve } from 'node:path';
+import { assertJourneySelection, classifyProof, completeJourney, failedJourneyExit, proofExit, summarize } from '../qa/journey-results.mjs';
 
 function side(status = 'failed', overrides = {}) {
   const error = { message: 'expect received inactive' };
@@ -85,4 +86,15 @@ test('an earlier caught assertion inside the target cannot hide behind the final
   const recorded = side();
   recorded.steps.splice(1, 0, { category: 'expect', parents: ['clear filters'], error: { message: 'earlier wrong state' } });
   assert.equal(classifyProof(recorded, 'clear filters', 'received inactive'), 'scenario');
+});
+
+test('grouped journey proof requires a passing case from every explicitly selected file', () => {
+  const rootDir = resolve('fixture/tests/e2e');
+  const files = ['member-permissions/a.spec.ts', 'member-permissions/b.spec.ts'];
+  const report = { config: { rootDir }, suites: [{ specs: files.map(file => ({ file, title: 'new case', tests: [{ status: 'expected', results: [{ status: 'passed' }] }] })) }] };
+  assert.doesNotThrow(() => assertJourneySelection(report, files.map(file => resolve(rootDir, file))));
+  report.suites[0].specs[1].tests[0].results[0].status = 'skipped';
+  assert.throws(() => assertJourneySelection(report, files.map(file => resolve(rootDir, file))), /b.spec/);
+  report.suites[0].specs.pop();
+  assert.throws(() => assertJourneySelection(report, files.map(file => resolve(rootDir, file))), /b.spec/);
 });
