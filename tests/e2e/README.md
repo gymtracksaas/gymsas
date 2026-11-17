@@ -247,9 +247,9 @@ synthetic origins, sets isolated mode, checks tool versions and writes evidence:
 
 ```powershell
 pnpm qa:journeys --record owner-journey.spec.ts
-pnpm qa:journeys --reuse-build --record authenticated-interactions.spec.ts
-pnpm qa:journeys --reuse-build --record
-pnpm qa:journeys --reuse-build --record --project=chromium-journey-mobile
+pnpm qa:journeys --record authenticated-interactions.spec.ts
+pnpm qa:journeys --record
+pnpm qa:journeys --record --project=chromium-journey-mobile
 ```
 
 Check `$LASTEXITCODE` after each PowerShell command; stop and diagnose failures.
@@ -257,12 +257,18 @@ Run Owner first, then the changed journey. Shared harness/config changes require
 the full desktop selection. UI/input changes also require the existing mobile
 selection (Chromium emulation, not native mobile or Safari). Each invocation gets
 a unique `.cache/journeys/<timestamp>` directory; `--output <new-directory>`
-selects another. `--reuse-build` fails if tracked source, public configuration,
-Node version, compiled API/web output, pnpm installation metadata or the build stamp differs.
+selects another. Compatible explicitly selected files can share one invocation.
+Build preparation automatically reuses verified outputs or rebuilds stale/missing
+ones. Its identity includes application/configuration inputs, ignored environment
+files, build environment, checkout, Node/pnpm version, platform and architecture.
+Unrelated documentation commits do not force a rebuild. `--reuse-build` requires
+valid reuse and fails if anything differs; `--rebuild` forces both app builds.
+These flags are mutually exclusive. Compiled API/web output and pnpm installation
+metadata must match the receipt, and inputs must stay unchanged during preparation.
 Runtime web caches (`cache` and `server/route-cache`), trace and diagnostic files
 are excluded from output fingerprints.
 Dependencies must come from the frozen install. After manually modifying installed
-package files, reinstall with the frozen lockfile and run without `--reuse-build`;
+package files, reinstall with the frozen lockfile and run with `--rebuild`;
 the guard fingerprints pnpm's installation records rather than every package file.
 Application/schema additions must be
 tracked so the provenance digest includes them. The Bash CI entrypoint delegates

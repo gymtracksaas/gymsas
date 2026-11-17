@@ -1,0 +1,234 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { assertVitestSelection, changedPaths, explicitPath, makePlan, runCommand, testKind } from './checks-changed.mjs';
+
+function fixture(t) {
+  const root = mkdtempSync(join(tmpdir(), 'gymtrack focused checks '));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+  const put = (file, text = 'fixture') => { mkdirSync(dirname(join(root, file)), { recursive: true }); writeFileSync(join(root, file), text); };
+  git('init', '--quiet');
+  put('README.md');
+  git('add', '.');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'base');
+  return { root, git, put, base: git('rev-parse', 'HEAD') };
+}
+
+const options = base => ({ base, test: [] });
+
+test('Git collection includes branch commits, index, working tree, untracked files and deletions', t => {
+  const f = fixture(t);
+  f.put('scripts/dev/committed.test.mjs');
+  f.git('add', '.');
+  f.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'test');
+  f.put('scripts/dev/staged.test.mjs');
+  f.git('add', '.');
+  f.put('README.md', 'dirty');
+  f.put('scripts/dev/untracked space.test.mjs');
+  f.git('rm', '--quiet', 'scripts/dev/committed.test.mjs');
+  assert.deepEqual(changedPaths(f.root, f.base).paths, ['README.md', 'scripts/dev/committed.test.mjs', 'scripts/dev/staged.test.mjs', 'scripts/dev/untracked space.test.mjs']);
+  const plan = makePlan(f.root, options(f.base));
+  assert.deepEqual(plan.files, ['scripts/dev/staged.test.mjs', 'scripts/dev/untracked space.test.mjs']);
+  assert.match(plan.warnings.join(' '), /Deleted test/);
+});
+
+test('renamed tests run the destination only, while missing baselines fail', t => {
+  const f = fixture(t);
+  f.put('scripts/dev/old.test.mjs');
+  f.git('add', '.');
+  f.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'test');
+  const base = f.git('rev-parse', 'HEAD');
+  f.git('mv', 'scripts/dev/old.test.mjs', 'scripts/dev/new.test.mjs');
+  assert.deepEqual(makePlan(f.root, options(base)).files, ['scripts/dev/new.test.mjs']);
+  assert.throws(() => changedPaths(f.root, 'refs/heads/missing'));
+});
+
+test('staged changes remain visible when unstaged edits restore HEAD contents', t => {
+  const f = fixture(t);
+  const file = 'scripts/dev/staged.test.mjs';
+  f.put(file, 'original');
+  f.git('add', '.');
+  f.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'test');
+  const base = f.git('rev-parse', 'HEAD');
+  f.put(file, 'staged regression');
+  f.git('add', file);
+  f.put(file, 'original');
+  assert.deepEqual(changedPaths(f.root, base).paths, [file]);
+  assert.deepEqual(makePlan(f.root, options(base)).files, [file]);
+});
+
+test('real Vitest execution selects literal files without substring or glob collisions', async t => {
+  const f = fixture(t);
+  f.put('vitest.config.mjs', "export default { test: { globals: true, include: ['**/*.spec.ts'] } };\n");
+  const selected = ['src/selected.spec.ts', 'src/literal [case].spec.ts'];
+  for (const file of selected) f.put(file, "it('selected regression', () => {});\n");
+  for (const file of ['nested/src/selected.spec.ts', 'src/literal c.spec.ts']) f.put(file, "throw new Error('unselected file executed');\n");
+  const report = join(f.root, 'result.json');
+  const code = await runCommand(process.execPath, [resolve('scripts/dev/run-vitest-files.mjs'), 'run', '--config', 'vitest.config.mjs', '--no-file-parallelism', ...selected, '-t', 'selected regression', '--reporter=json', `--outputFile=${report}`], { cwd: f.root, timeout: 30000 });
+  assert.equal(code, 0);
+  const result = JSON.parse(readFileSync(report, 'utf8'));
+  assert.equal(result.numPassedTests, 2);
+  assert.deepEqual(result.testResults.map(test => test.name).sort(), selected.map(file => resolve(f.root, file)).sort());
+  assertVitestSelection(result, selected, f.root);
+});
+
+test('source-only and documentation changes do not expand into local suites', t => {
+  const f = fixture(t);
+  f.put('apps/api/src/service.ts');
+  f.put('docs/customer-domain-api-contract.yaml');
+  const plan = makePlan(f.root, options(f.base));
+  assert.deepEqual(plan.jobs, []);
+  assert.match(plan.warnings.join(' '), /not a validation pass/);
+  assert.match(plan.warnings.join(' '), /Non-test inputs/);
+});
+
+test('all existing runners receive explicit files and optional case filters', t => {
+  const f = fixture(t);
+  const files = ['scripts/dev/new.test.mjs', 'apps/web/src/lib/new.test.mjs', 'apps/api/src/auth/new.spec.ts', 'apps/api/test/new.e2e-spec.ts', 'apps/api/test/new.integration.test.ts', 'tests/e2e/member-permissions/owner-journey.spec.ts'];
+  for (const file of files) f.put(file);
+  const plan = makePlan(f.root, { ...options(f.base), name: '^new case$', project: 'chromium-member-permissions', 'reuse-build': true });
+  assert.equal(plan.jobs.length, files.length);
+  assert.deepEqual(new Set(plan.jobs.map(job => job.kind)), new Set(['node', 'web', 'api', 'http', 'database', 'playwright']));
+  for (const job of plan.jobs) assert.ok(job.args.includes('^new case$'));
+  assert.ok(plan.jobs.find(job => job.kind === 'web').args.includes('./apps/web/test-support/server-only-hook.mjs'));
+  assert.ok(plan.jobs.find(job => job.kind === 'http').args.includes('vitest.config.e2e.ts'));
+  const browserArgs = plan.jobs.find(job => job.kind === 'playwright').args;
+  assert.ok(browserArgs.includes('--reuse-build'));
+  const browserFilter = new RegExp(browserArgs.find(arg => arg.endsWith('$') && arg.includes('owner-journey')));
+  assert.ok(browserFilter.test('C:\\repo\\tests\\e2e\\member-permissions\\owner-journey.spec.ts'));
+  assert.ok(browserFilter.test('/repo/tests/e2e/member-permissions/owner-journey.spec.ts'));
+  assert.equal(browserFilter.test('/repo/tests/e2e/member-permissions/owner-journeyXspec.ts'), false);
+  assert.equal(plan.automaticInstall, false);
+});
+
+test('explicit files replace discovery, preserve spaces/metacharacters and reject escapes', t => {
+  const f = fixture(t);
+  f.put('scripts/dev/other.test.mjs');
+  const file = 'scripts/dev/a [literal] & b.test.mjs';
+  f.put(file);
+  const plan = makePlan(f.root, { ...options(f.base), test: [file, file] });
+  assert.deepEqual(plan.files, [file]);
+  assert.equal(plan.jobs[0].args.at(-1), 'scripts/dev/a [[]literal[]] & b.test.mjs');
+  assert.equal(explicitPath(f.root, resolve(f.root, file)), file);
+  assert.throws(() => explicitPath(f.root, '../outside.test.mjs'), /inside/);
+  assert.throws(() => makePlan(f.root, { ...options(f.base), test: ['README.md'] }), /Unsupported/);
+  assert.throws(() => explicitPath(f.root, 'scripts/missing.test.mjs'), /missing/);
+});
+
+test('fixtures and Playwright support files cannot accidentally become test entries', () => {
+  for (const path of ['tests/e2e/member-permissions/journey-fixtures.ts', 'apps/api/vitest.config.ts', 'apps/api/test/support/helper.ts', 'docs/sample.sql']) assert.equal(testKind(path), null);
+});
+
+test('real Node test execution preserves arguments and propagates assertion failure', async t => {
+  const f = fixture(t);
+  const file = 'scripts/dev/a [literal] & b.test.mjs';
+  f.put(file, "import test from 'node:test'; import assert from 'node:assert/strict'; test('added case', () => assert.equal(1, 2));");
+  const job = makePlan(f.root, { ...options(f.base), test: [file] }).jobs[0];
+  assert.equal(await runCommand(process.execPath, job.args, { cwd: f.root, timeout: 10000 }), 1);
+  f.put(file, "import test from 'node:test'; import {writeFileSync} from 'node:fs'; test('added case', () => writeFileSync('ran', 'yes'));");
+  assert.equal(await runCommand(process.execPath, job.args, { cwd: f.root, timeout: 10000 }), 0);
+  assert.equal(readFileSync(join(f.root, 'ran'), 'utf8'), 'yes');
+  const filtered = makePlan(f.root, { ...options(f.base), test: [file], name: 'does not exist' }).jobs[0];
+  assert.equal(await runCommand(process.execPath, filtered.args, { cwd: f.root, timeout: 10000 }), 1);
+});
+
+test('executor returns nonzero exits, spawn errors and bounded timeouts', async () => {
+  assert.equal(await runCommand(process.execPath, ['-e', 'process.exit(7)']), 7);
+  await assert.rejects(runCommand('gymtrack-nonexistent-command', []), /ENOENT/);
+  assert.equal(await runCommand(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { timeout: 100 }), 124);
+});
+
+test('timeout terminates an owned descendant on Linux', { skip: process.platform === 'win32' }, async t => {
+  const f = fixture(t);
+  const marker = join(f.root, 'pid');
+  const source = `const {spawn}=require('node:child_process'); const {writeFileSync}=require('node:fs'); const child=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'}); writeFileSync(process.argv[1],String(child.pid)); setInterval(()=>{},1000);`;
+  assert.equal(await runCommand(process.execPath, ['-e', source, marker], { timeout: 500 }), 124);
+  assert.ok(existsSync(marker));
+  const pid = Number(readFileSync(marker, 'utf8'));
+  const proc = `/proc/${pid}/stat`;
+  const deadline = Date.now() + 2000;
+  while (existsSync(proc) && !/\) Z /.test(readFileSync(proc, 'utf8')) && Date.now() < deadline) await new Promise(done => setTimeout(done, 20));
+  if (existsSync(proc)) assert.match(readFileSync(proc, 'utf8'), /\) Z /);
+});
+
+test('dependency preflight blocks missing dependencies even inside a pnpm script', async t => {
+  const f = fixture(t);
+  for (const file of ['dev/checks-changed.mjs', 'qa/pnpm-path.mjs', 'db/bash-path.mjs']) {
+    f.put(`scripts/${file}`, readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
+  }
+  f.put('package.json', JSON.stringify({ name: 'focused-preflight-fixture', private: true, dependencies: { 'gymtrack-dependency-that-does-not-exist': '0.0.0' } }));
+  f.put('pnpm-workspace.yaml', 'verifyDepsBeforeRun: error\n');
+  f.put('apps/api/src/missing.spec.ts', "throw new Error('Selected test must not execute');\n");
+  const log = join(f.root, 'runner.log');
+  const code = await runCommand(process.execPath, [join(f.root, 'scripts/dev/checks-changed.mjs'), '--base', f.base, '--test', 'apps/api/src/missing.spec.ts', '--timeout-ms', '15000'], { cwd: f.root, timeout: 20000, env: { ...process.env, pnpm_config_verify_deps_before_run: 'false' }, log });
+  assert.notEqual(code, 0);
+  assert.match(readFileSync(log, 'utf8'), /Dependency preflight failed/);
+  assert.doesNotMatch(readFileSync(log, 'utf8'), /Selected test must not execute|Starting api/);
+  assert.equal(existsSync(join(f.root, 'node_modules')), false);
+  assert.equal(existsSync(join(f.root, 'pnpm-lock.yaml')), false);
+});
+
+test('compatible files share a sequential runner while separate configs stay separate', t => {
+  const f = fixture(t);
+  const files = ['scripts/dev/a.test.mjs', 'scripts/dev/b.test.mjs', 'apps/api/src/a.spec.ts', 'apps/api/src/b.spec.ts', 'apps/api/test/a.e2e-spec.ts', 'tests/e2e/a.spec.ts', 'tests/e2e/b.spec.ts'];
+  for (const file of files) f.put(file);
+  const plan = makePlan(f.root, { ...options(f.base), name: '^new$' });
+  assert.equal(plan.jobs.length, 4);
+  const browser = plan.jobs.find(job => job.kind === 'playwright');
+  assert.equal(browser.files.length, 2);
+  assert.equal(browser.args.filter(arg => arg === 'scripts/qa/run-journeys.mjs').length, 1);
+  assert.equal(browser.args.includes('--reuse-build'), false);
+  assert.equal(browser.args.includes('--rebuild'), false);
+  assert.ok(plan.jobs.find(job => job.kind === 'api').args.includes('--no-file-parallelism'));
+  assert.ok(plan.jobs.find(job => job.kind === 'node').args.includes('--test-concurrency=1'));
+});
+
+test('decisions skip docs application work, retain code lint/types and review unknown inputs', t => {
+  const f = fixture(t);
+  f.put('docs/notes.md');
+  let plan = makePlan(f.root, options(f.base));
+  assert.ok(plan.decisions.every(item => item.status === 'SKIP'));
+  f.put('apps/api/src/service.ts');
+  plan = makePlan(f.root, options(f.base));
+  assert.equal(plan.decisions.find(item => item.scope === 'api lint/types').status, 'RUN');
+  assert.equal(plan.decisions.find(item => item.scope === 'web lint/types').status, 'SKIP');
+  assert.equal(plan.decisions.find(item => item.scope === 'tests').status, 'REVIEW');
+  f.put('unknown-input.xyz');
+  assert.equal(makePlan(f.root, options(f.base)).decisions.find(item => item.scope === 'web lint/types').status, 'REVIEW');
+  f.put('package.json', '{}');
+  assert.equal(makePlan(f.root, options(f.base)).decisions.find(item => item.scope === 'dependencies').status, 'REVIEW');
+  f.put('apps/api/src/auth/access.ts');
+  assert.equal(makePlan(f.root, options(f.base)).decisions.find(item => item.scope === 'security/database acceptance').status, 'REVIEW');
+});
+
+test('grouped Node selection cannot hide an unmatched or empty second file', async t => {
+  const f = fixture(t);
+  const files = ['scripts/dev/a.test.mjs', 'scripts/dev/b.test.mjs'];
+  f.put(files[0], "import test from 'node:test'; test('wanted', () => {});");
+  f.put(files[1], "import test from 'node:test'; test('other', () => {});");
+  const job = makePlan(f.root, { ...options(f.base), name: '^wanted$' }).jobs[0];
+  const selectedFiles = files.map(file => resolve(f.root, file));
+  assert.equal(await runCommand(process.execPath, job.args, { cwd: f.root, selectedFiles, timeout: 10000 }), 1);
+  f.put(files[1], "import test from 'node:test'; test('wanted', () => {});");
+  assert.equal(await runCommand(process.execPath, job.args, { cwd: f.root, selectedFiles, timeout: 10000 }), 0);
+  f.put(files[1], '');
+  assert.equal(await runCommand(process.execPath, job.args, { cwd: f.root, selectedFiles, timeout: 10000 }), 1);
+});
+
+test('Vitest evidence requires a passing case in every selected file', () => {
+  const cwd = resolve('fixture');
+  const files = ['a.spec.ts', 'b.spec.ts'];
+  const report = { testResults: [{ name: resolve(cwd, files[0]), assertionResults: [{ status: 'passed' }] }, { name: resolve(cwd, files[1]), assertionResults: [{ status: 'pending' }] }] };
+  assert.throws(() => assertVitestSelection(report, files, cwd), /b.spec/);
+  report.testResults[1].assertionResults[0].status = 'passed';
+  assert.doesNotThrow(() => assertVitestSelection(report, files, cwd));
+  report.testResults.push({ name: resolve(cwd, 'unexpected.spec.ts'), assertionResults: [{ status: 'passed' }] });
+  assert.throws(() => assertVitestSelection(report, files, cwd), /Unrequested test files/);
+  report.testResults.pop();
+  report.testResults.pop();
+  assert.throws(() => assertVitestSelection(report, files, cwd), /b.spec/);
+});
