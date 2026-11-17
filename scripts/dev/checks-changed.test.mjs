@@ -155,14 +155,19 @@ test('timeout terminates an owned descendant on Linux', { skip: process.platform
   if (existsSync(proc)) assert.match(readFileSync(proc, 'utf8'), /\) Z /);
 });
 
-test('pinned pnpm blocks missing dependencies without installing or executing the command', async t => {
+test('dependency preflight blocks missing dependencies even inside a pnpm script', async t => {
   const f = fixture(t);
-  const { pnpmPath } = await import('../qa/pnpm-path.mjs');
+  for (const file of ['dev/checks-changed.mjs', 'qa/pnpm-path.mjs', 'db/bash-path.mjs']) {
+    f.put(`scripts/${file}`, readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
+  }
   f.put('package.json', JSON.stringify({ name: 'focused-preflight-fixture', private: true, dependencies: { 'gymtrack-dependency-that-does-not-exist': '0.0.0' } }));
   f.put('pnpm-workspace.yaml', 'verifyDepsBeforeRun: error\n');
-  const code = await runCommand(process.execPath, [pnpmPath(), '--config.verifyDepsBeforeRun=error', 'exec', 'node', '-e', "require('node:fs').writeFileSync('command-ran', 'unexpected')"], { cwd: f.root, timeout: 15000 });
+  f.put('apps/api/src/missing.spec.ts', "throw new Error('Selected test must not execute');\n");
+  const log = join(f.root, 'runner.log');
+  const code = await runCommand(process.execPath, [join(f.root, 'scripts/dev/checks-changed.mjs'), '--base', f.base, '--test', 'apps/api/src/missing.spec.ts', '--timeout-ms', '15000'], { cwd: f.root, timeout: 20000, env: { ...process.env, pnpm_config_verify_deps_before_run: 'false' }, log });
   assert.notEqual(code, 0);
-  assert.equal(existsSync(join(f.root, 'command-ran')), false);
+  assert.match(readFileSync(log, 'utf8'), /Dependency preflight failed/);
+  assert.doesNotMatch(readFileSync(log, 'utf8'), /Selected test must not execute|Starting api/);
   assert.equal(existsSync(join(f.root, 'node_modules')), false);
   assert.equal(existsSync(join(f.root, 'pnpm-lock.yaml')), false);
 });

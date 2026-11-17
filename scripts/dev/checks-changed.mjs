@@ -200,7 +200,7 @@ export async function main(argv) {
   let pnpm;
   if (plan.jobs.some(job => job.kind !== 'node')) {
     pnpm = pnpmPath();
-    const code = await runCommand(process.execPath, [pnpm, '--config.verifyDepsBeforeRun=error', 'exec', 'node', '-e', ''], { cwd: root, timeout, log: resolve(output, 'dependencies.log') });
+    const code = await runCommand(process.execPath, [pnpm, '--config.verifyDepsBeforeRun=error', 'exec', 'node', '-e', ''], { cwd: root, timeout, env: { ...process.env, pnpm_config_verify_deps_before_run: 'error' }, log: resolve(output, 'dependencies.log') });
     if (code) {
       console.error(`Dependency preflight failed (${code}). Diagnose first; install explicitly with pnpm install --frozen-lockfile only if required.`);
       return code;
