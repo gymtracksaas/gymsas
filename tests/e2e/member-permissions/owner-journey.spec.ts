@@ -24,7 +24,7 @@ function recordId(pageUrl: string): string {
   return segment;
 }
 
-test('legacy Owner completes plan, member and membership creation with rollout disabled (regression: Owner writes gated behind custom-role flags)', async ({ page }) => {
+test('legacy Owner completes plan, member and membership creation with rollout disabled (regression: Owner writes gated behind custom-role flags)', async ({ page, acceptance }) => {
   const owner = JOURNEY_FIXTURES.owner;
   const organizationId = owner.organizationId;
   const siteName = owner.siteName;
@@ -32,6 +32,8 @@ test('legacy Owner completes plan, member and membership creation with rollout d
   const planName = `Owner Journey Plan ${stamp}`;
   const memberFirstName = `Owner${stamp}`;
   const memberLastName = 'Journey';
+  const phone = '+212612345678';
+  const email = `owner-${stamp}@example.test`;
   const memberName = `${memberFirstName} ${memberLastName}`;
   const startDate = dayOffset(-30);
   const endDate = dayOffset(300);
@@ -67,11 +69,35 @@ test('legacy Owner completes plan, member and membership creation with rollout d
     await dialog.getByLabel('Site', { exact: true }).selectOption({ label: siteName });
     await dialog.getByLabel('First name', { exact: true }).fill(memberFirstName);
     await dialog.getByLabel('Last name', { exact: true }).fill(memberLastName);
-    await dialog.getByRole('button', { name: 'Create member', exact: true }).click();
+    const phoneInput = dialog.getByLabel('Phone', { exact: true });
+    const emailInput = dialog.getByLabel('Email', { exact: true });
+    const submit = dialog.getByRole('button', { name: 'Create member', exact: true });
+    await phoneInput.fill('06123');
+    await emailInput.fill(`owner-${stamp}@EXAMPLE.TEST`);
+    await submit.click();
+    const error = dialog.getByRole('alert');
+    await expect(error).toContainText('Moroccan phone');
+    await expect(error).toBeFocused();
+    await expect(phoneInput).toHaveValue('06123');
+    expect(acceptance.harness.queryRows(`SELECT id FROM app.customers WHERE first_name = '${memberFirstName}'`)).toEqual([]);
+    await phoneInput.fill('06 12 34 56 78');
+    await emailInput.fill('synthetic@localserver');
+    await submit.click();
+    await expect(error).toContainText('valid email');
+    await expect(error).toBeFocused();
+    await expect(phoneInput).toHaveValue('06 12 34 56 78');
+    await expect(emailInput).toHaveValue('synthetic@localserver');
+    expect(acceptance.harness.queryRows(`SELECT id FROM app.customers WHERE first_name = '${memberFirstName}'`)).toEqual([]);
+    await emailInput.fill(`owner-${stamp}@EXAMPLE.TEST`);
+    await submit.click();
     await expect(page, 'member creation lands on the new member detail page').toHaveURL(/\/dashboard\/members\/[0-9a-f-]{36}/, { timeout: 30_000 });
     expect(organizationOf(page.url()), 'member detail stays scoped to the Owner organization').toBe(organizationId);
     memberId = recordId(page.url());
     await expect(page.getByRole('heading', { name: memberName, exact: true }), 'detail heading shows the created member').toBeVisible();
+    await page.reload();
+    await expect(page.getByText(phone, { exact: true })).toBeVisible();
+    await expect(page.getByText(email, { exact: true })).toBeVisible();
+    expect(acceptance.harness.queryRows(`SELECT id::text, phone, email FROM app.customers WHERE organization_id = '${organizationId}' AND first_name = '${memberFirstName}'`)).toEqual([{ id: memberId, phone, email }]);
   });
 
   let membershipId = '';
@@ -87,6 +113,7 @@ test('legacy Owner completes plan, member and membership creation with rollout d
     await page.getByRole('button', { name: 'Create membership', exact: true }).click();
     await expect(page, 'membership creation lands on the membership detail page').toHaveURL(/\/dashboard\/memberships\/[0-9a-f-]{36}/, { timeout: 30_000 });
     membershipId = recordId(page.url());
+    expect(acceptance.harness.queryRows(`SELECT id::text, customer_id::text, membership_plan_id::text FROM app.memberships WHERE organization_id = '${organizationId}' AND customer_id = '${memberId}'`)).toEqual([{ id: membershipId, customer_id: memberId, membership_plan_id: planId }]);
   });
 
   await test.step('confirm Membership details links, scope, dates and validity', async () => {

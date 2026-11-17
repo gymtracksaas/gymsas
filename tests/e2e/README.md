@@ -414,3 +414,15 @@ Install their pinned binaries with `pnpm exec playwright install firefox webkit`
 then select each with `pnpm qa:journeys --project=<project>`. They do not expand
 the required CircleCI Chromium selection. WebKit on Windows is browser-engine
 coverage, not validation on macOS Safari or a real iPhone.
+
+
+### Member contact correction
+
+The existing `owner-journey.spec.ts` covers invalid phone/email rejection, draft retention, keyboard focus on the error summary, corrected contact normalization after reload, and member/membership persistence. It uses synthetic data on the disposable stack and exports no Observe telemetry. Run the same case on desktop and mobile:
+
+```bash
+pnpm qa:journeys --record owner-journey.spec.ts
+pnpm qa:journeys --record --project=chromium-journey-mobile owner-journey.spec.ts
+```
+
+Hosted telemetry privacy, revision attribution, serverless delivery and event usage require the separate [DEV trial checklist](../../docs/observe-dev-trial.md).
