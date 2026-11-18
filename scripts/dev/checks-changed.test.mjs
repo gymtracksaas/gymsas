@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { createRequire } from 'node:module';
 import { assertVitestSelection, changedPaths, explicitPath, makePlan, runCommand, testKind } from './checks-changed.mjs';
 
 function fixture(t) {
@@ -19,6 +20,26 @@ function fixture(t) {
 }
 
 const options = base => ({ base, test: [] });
+
+test('real Playwright CLI keeps grouped file filters separate from variadic project names', t => {
+  const f = fixture(t);
+  const require = createRequire(import.meta.url);
+  const files = ['tests/e2e/member-permissions/owner-journey.spec.ts', 'tests/e2e/member-permissions/plan-lifecycle.spec.ts'];
+  const testModule = require.resolve('@playwright/test');
+  for (const file of [...files, 'tests/e2e/member-permissions/unselected.spec.ts']) {
+    f.put(file, `import { test } from ${JSON.stringify(testModule)}; test('selected case', () => {});\n`);
+  }
+  f.put('playwright.config.mjs', "export default { testDir: './tests/e2e', projects: [{ name: 'focused' }] };\n");
+  for (const name of [undefined, 'selected case']) {
+    const job = makePlan(f.root, { ...options(f.base), test: files, project: 'focused', name }).jobs[0];
+    const args = job.args.slice(1);
+    while (args.includes('--selected-file')) args.splice(args.indexOf('--selected-file'), 2);
+    const output = execFileSync(process.execPath, [require.resolve('@playwright/test/cli'), 'test', '--list', '--config', join(f.root, 'playwright.config.mjs'), ...args], { cwd: f.root, encoding: 'utf8', timeout: 15000 });
+    assert.match(output, /Total: 2 tests in 2 files/);
+    assert.doesNotMatch(output, /unselected\.spec/);
+    for (const file of files) assert.ok(output.includes(file.split('/').at(-1)));
+  }
+});
 
 test('Git collection includes branch commits, index, working tree, untracked files and deletions', t => {
   const f = fixture(t);
