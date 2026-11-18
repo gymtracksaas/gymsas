@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
+import { SESSION_REVISION_COOKIE } from "@/lib/auth/session-revision";
 import { LogoutForm } from "@/components/actions";
 import { getFirstSite } from "@/lib/api/first-site";
 import { FirstSiteForm } from "./first-site-form";
@@ -35,7 +37,7 @@ export default async function FirstSitePage() {
       lead="Complete your organization setup."
     >
       {result.kind === "loaded" && result.status.state === "ready" ? (
-        <FirstSiteForm timezone={result.status.timezone} />
+        <FirstSiteForm timezone={result.status.timezone} sessionRevision={(await cookies()).get(SESSION_REVISION_COOKIE)?.value ?? null} />
       ) : (
         <div className="rounded-2xl border border-border bg-card p-5 sm:p-6">
           <p

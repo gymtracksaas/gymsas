@@ -16,6 +16,8 @@ vi.mock('@nestjs/observe', () => ({
 
 describe('NestJS Observe module bootstrap', () => {
   beforeEach(() => {
+    vi.stubEnv('CI', '');
+    vi.stubEnv('VERCEL_GIT_COMMIT_REF', 'develop');
     vi.resetModules();
     sdk.createObserveModule.mockClear();
     sdk.forRoot.mockClear();
@@ -82,6 +84,46 @@ describe('NestJS Observe module bootstrap', () => {
       }),
     );
     expect(observe.observeImports).toHaveLength(1);
-    expect(observe.observeFactoryOptions.instrument).toBe(sdk.ObserveInstrument);
+    expect(observe.observeFactoryOptions.instrument).toBe(
+      sdk.ObserveInstrument,
+    );
+  });
+  it('constructs the local application with its own credentials and version', async () => {
+    vi.stubEnv('VERCEL', '');
+    vi.stubEnv('VERCEL_ENV', 'development');
+    vi.stubEnv('OBSERVE_ENABLED', 'true');
+    vi.stubEnv('OBSERVE_LOCAL_APP_KEY', 'local-key');
+    vi.stubEnv('OBSERVE_LOCAL_APP_SECRET', 'local-secret');
+    vi.stubEnv('OBSERVE_APP_KEY', 'hosted-key');
+    vi.stubEnv('OBSERVE_APP_SECRET', 'hosted-secret');
+    await import('./observe.js');
+    expect(sdk.forRoot).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        appKey: 'local-key',
+        appSecret: 'local-secret',
+        serviceVersion: 'local-dev',
+      }),
+    );
+  });
+
+  it.each(['feature/example', ''])(
+    'does not construct the SDK for preview branch %s',
+    async (branch) => {
+      vi.stubEnv('OBSERVE_ENABLED', 'true');
+      vi.stubEnv('VERCEL_ENV', 'preview');
+      vi.stubEnv('VERCEL_GIT_COMMIT_REF', branch);
+      const observe = await import('./observe.js');
+      expect(sdk.createObserveModule).not.toHaveBeenCalled();
+      expect(observe.observeImports).toEqual([]);
+    },
+  );
+
+  it('does not construct the SDK in CI on develop', async () => {
+    vi.stubEnv('OBSERVE_ENABLED', 'true');
+    vi.stubEnv('VERCEL_ENV', 'preview');
+    vi.stubEnv('CI', 'true');
+    const observe = await import('./observe.js');
+    expect(sdk.createObserveModule).not.toHaveBeenCalled();
+    expect(observe.observeImports).toEqual([]);
   });
 });

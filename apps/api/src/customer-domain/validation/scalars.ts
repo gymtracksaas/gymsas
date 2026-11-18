@@ -1,4 +1,4 @@
-import { invalidRequest } from '../errors/customer-domain.error.js';
+import { CustomerDomainError, invalidRequest } from '../errors/customer-domain.error.js';
 
 // Canonical hyphenated UUID with a version nibble of 1-8 and an RFC 4122
 // variant nibble of 8/9/a/b. Case-insensitive input, lowercase normalized
@@ -59,15 +59,15 @@ export function nullable<T>(
   return (value) => (value === null ? null : validator(value));
 }
 export function phone(value: unknown): string {
-  if (typeof value !== 'string') invalidRequest();
+  if (typeof value !== 'string') throw new CustomerDomainError('INVALID_MEMBER_PHONE');
   const result = value.trim().replace(/[ ()-]/g, '');
   if (/^0[5-7][0-9]{8}$/.test(result)) return `+212${result.slice(1)}`;
-  if (!/^\+[1-9][0-9]{7,14}$/.test(result)) invalidRequest();
+  if (!/^\+[1-9][0-9]{7,14}$/.test(result)) throw new CustomerDomainError('INVALID_MEMBER_PHONE');
   return result;
 }
 
 export function email(value: unknown): string {
-  if (typeof value !== 'string') invalidRequest();
+  if (typeof value !== 'string') throw new CustomerDomainError('INVALID_MEMBER_EMAIL');
   const result = value.trim();
   const parts = result.split('@');
   const [local = '', domain = ''] = parts;
@@ -76,7 +76,7 @@ export function email(value: unknown): string {
     !/^[\x21-\x7e]+$/.test(result) ||
     parts.length !== 2
   )
-    invalidRequest();
+    throw new CustomerDomainError('INVALID_MEMBER_EMAIL');
   if (
     local.length > 64 ||
     !/^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+$/.test(local) ||
@@ -84,10 +84,10 @@ export function email(value: unknown): string {
     local.endsWith('.') ||
     local.includes('..')
   )
-    invalidRequest();
+    throw new CustomerDomainError('INVALID_MEMBER_EMAIL');
   const labels = domain.split('.');
   if (labels.length < 2 || labels.some((label) => !validDomainLabel(label)))
-    invalidRequest();
+    throw new CustomerDomainError('INVALID_MEMBER_EMAIL');
   return `${local}@${domain.toLowerCase()}`;
 }
 function validDomainLabel(label: string): boolean {

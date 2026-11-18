@@ -2,6 +2,8 @@ import { HttpException } from '@nestjs/common';
 
 export const customerErrorDefinitions = {
   VALIDATION_ERROR: [400, 'Bad Request', 'Invalid request'],
+  INVALID_MEMBER_PHONE: [400, 'Bad Request', 'Invalid member phone'],
+  INVALID_MEMBER_EMAIL: [400, 'Bad Request', 'Invalid member email'],
   UNAUTHENTICATED: [401, 'Unauthorized', 'Not authenticated'],
   FORBIDDEN: [403, 'Forbidden', 'Access denied'],
   NOT_FOUND: [404, 'Not Found', 'Resource not found'],

@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 
 import { FORM_SUBMIT_CLASS } from "@/components/actions";
@@ -26,9 +26,12 @@ export function MemberForm({
   member?: Member;
 }) {
   const [state, formAction, pending] = useActionState(action, { message: null });
-  // A write the API could not confirm is not a success and not a rejection:
-  // the record may already hold the new values. The form stops here and sends
-  // the operator to the record instead of dispatching the same write again.
+
+  const errorSummary = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (state.message && !pending) errorSummary.current?.focus();
+  }, [state, pending]);
+
   const unresolved = Boolean(state.outcomeUnknown);
   const [draft, setDraft] = useState({
     siteId: "",
@@ -40,16 +43,11 @@ export function MemberForm({
   });
   const update = (key: keyof typeof draft) => (event: { target: { value: string } }) =>
     setDraft((current) => ({ ...current, [key]: event.target.value }));
-  // The fields are rendered from the draft: React resets
-  // an uncontrolled input when a Server Action completes, and the values an
-  // operator entered must survive that reset - above all when the write is
-  // unresolved and the operator has to compare them with the record.
+
   const controlled = (key: keyof typeof draft) => ({ value: draft[key], onChange: update(key) });
   const inputClass = WORKSPACE_INPUT_CLASS;
   const labelClass = "block text-sm font-medium text-foreground";
-  // The recovery destination is organization-scoped and never names a member
-  // that is not known: a creation has no id yet, so it points at the list the
-  // operator is authorized to read.
+
   const recoveryHref = member
     ? memberDetailHref(member.id, organizationId)
     : memberListHref(organizationId);
@@ -85,11 +83,13 @@ export function MemberForm({
       </div>
       <div>
         <label className={labelClass} htmlFor="phone">Phone</label>
-        <input autoComplete="tel" className={inputClass} id="phone" name="phone" type="tel" {...controlled("phone")} />
+        <p className="mt-1 text-sm text-muted-foreground" id="phone-hint">Optional. Use 10 digits starting with 05, 06 or 07, or an international number starting with +.</p>
+        <input aria-describedby="phone-hint" autoComplete="tel" className={inputClass} id="phone" name="phone" type="tel" {...controlled("phone")} />
       </div>
       <div>
         <label className={labelClass} htmlFor="email">Email</label>
-        <input autoComplete="email" className={inputClass} id="email" name="email" type="email" {...controlled("email")} />
+        <p className="mt-1 text-sm text-muted-foreground" id="email-hint">Optional. For example, name@example.com.</p>
+        <input aria-describedby="email-hint" maxLength={255} autoComplete="email" className={inputClass} id="email" name="email" type="email" {...controlled("email")} />
       </div>
       <div>
         <label className={labelClass} htmlFor="status">Status</label>
@@ -98,7 +98,7 @@ export function MemberForm({
           <option value="inactive">Inactive</option>
         </select>
       </div>
-      {state.message && !unresolved ? <p aria-live="polite" className="rounded-lg border border-rose-800 bg-rose-950/50 px-4 py-3 text-sm text-rose-100" role="alert">{state.message}</p> : null}
+      {state.message && !unresolved ? <p ref={errorSummary} tabIndex={-1} aria-live="polite" className="rounded-lg border border-rose-800 bg-rose-950/50 px-4 py-3 text-sm text-rose-100" role="alert">{state.message}</p> : null}
       <SubmitButton blocked={unresolved} label={member ? "Save member" : "Create member"} pending={pending} />
       </fieldset>
       {unresolved ? (

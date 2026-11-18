@@ -4,6 +4,7 @@ packages:
 verifyDepsBeforeRun: error
 
 allowBuilds:
+  core-js: false
   esbuild: false
   sharp: false
   unrs-resolver: false
