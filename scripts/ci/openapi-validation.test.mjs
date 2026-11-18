@@ -1,0 +1,67 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+import assert from "node:assert/strict";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const validator = join(root, "scripts/ci/validate-customer-openapi.py");
+const specs = [
+  "docs/customer-domain-api-contract.yaml",
+  "docs/payment-periods-api.yaml",
+  "docs/demo-requests-api.yaml",
+];
+
+function run(files) {
+  return spawnSync("python3", [validator, ...files], {
+    cwd: root,
+    encoding: "utf8",
+  });
+}
+
+test("check:contract base validation covers all three tracked specs", () => {
+  const result = run(specs);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  for (const spec of specs) assert.match(result.stdout, new RegExp(spec.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  assert.match(result.stdout, /OpenAPI validation PASSED/);
+});
+
+test("base validation rejects an unresolved $ref in a non-customer spec", () => {
+  const directory = mkdtempSync(join(tmpdir(), "gymtrack-openapi-"));
+  try {
+    const original = readFileSync(join(root, specs[1]), "utf8");
+    const broken = original.replace(
+      "#/components/schemas/State",
+      "#/components/schemas/NoSuchState",
+    );
+    assert.notEqual(broken, original, "fixture must change a real ref");
+    const file = join(directory, "payment-periods-api.yaml");
+    writeFileSync(file, broken);
+    const result = run([file]);
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, /unresolved \$ref: #\/components\/schemas\/NoSuchState/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("frozen customer-domain assertions still run after the base checks", () => {
+  const directory = mkdtempSync(join(tmpdir(), "gymtrack-openapi-"));
+  try {
+    const original = readFileSync(join(root, specs[0]), "utf8");
+    const changed = original.replace(
+      "SearchTerm:\n      type: string\n      maxLength: 100",
+      "SearchTerm:\n      type: string\n      maxLength: 50",
+    );
+    assert.notEqual(changed, original, "fixture must change a real assertion target");
+    const file = join(directory, "customer-domain-api-contract.yaml");
+    writeFileSync(file, changed);
+    const result = run([file]);
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, /search term maxLength must be 100/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

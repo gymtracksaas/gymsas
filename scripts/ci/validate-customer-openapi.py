@@ -1,25 +1,178 @@
 #!/usr/bin/env python3
-"""Independent structural validation of the frozen customer-domain OpenAPI doc.
+"""Structural/conformance validation of the tracked OpenAPI contracts.
 
-Not a full OpenAPI conformance scanner: it checks YAML parseability, $ref
-resolution, the exact path set, absence of a /v1 prefix, query allowlists,
-defaults, response status coverage, cache headers and envelope shape.
+Every tracked spec receives the same base check: YAML parseability, OpenAPI 3.1
+identity, info, path and operation shape, resolvable internal and tracked-sibling
+$refs, declared security schemes and typed response content. The frozen
+customer-domain spec additionally keeps its exact contract assertions. This is
+not a full OpenAPI conformance scanner.
 """
 import re
 import sys
+from pathlib import Path
 
 import yaml
 
-PATH = sys.argv[1] if len(sys.argv) > 1 else "docs/customer-domain-api-contract.yaml"
-raw = open(PATH, encoding="utf-8").read()
-doc = yaml.safe_load(raw)
+DEFAULT_SPEC = "docs/customer-domain-api-contract.yaml"
+SPECS = sys.argv[1:] or [DEFAULT_SPEC]
+ROOT = Path(__file__).resolve().parents[2]
+TRACKED = {
+    "customer-domain-api-contract.yaml",
+    "payment-periods-api.yaml",
+    "demo-requests-api.yaml",
+}
+HTTP_METHODS = {"get", "post", "patch", "put", "delete", "head", "options", "trace"}
+REF_PATTERN = re.compile(r"\$ref:\s*[\"']([^\"']+)[\"']")
 
 failures = []
+documents = {}
 
 
 def check(condition, message):
     if not condition:
         failures.append(message)
+
+
+def load_document(path):
+    key = str(path)
+    if key not in documents:
+        documents[key] = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    return documents[key]
+
+
+def pointer(document, ref):
+    node = document
+    for part in ref[2:].split("/"):
+        part = part.replace("~1", "/").replace("~0", "~")
+        if not isinstance(node, dict) or part not in node:
+            return None
+        node = node[part]
+    return node
+
+
+def resolve_ref(ref, document):
+    if ref.startswith("#/"):
+        return pointer(document, ref)
+    if ref.startswith("./"):
+        name, separator, fragment = ref[2:].partition("#")
+        if name not in TRACKED or separator != "#" or not fragment.startswith("/"):
+            return None
+        sibling = ROOT / "docs" / name
+        if not sibling.is_file():
+            return None
+        return pointer(load_document(sibling), "#" + fragment)
+    return None
+
+
+def deref(node, document):
+    seen = 0
+    while isinstance(node, dict) and "$ref" in node and seen < 20:
+        node = resolve_ref(node["$ref"], document)
+        seen += 1
+    return node
+
+
+def base_operations(document):
+    for path, item in document.get("paths", {}).items():
+        if not isinstance(item, dict):
+            continue
+        for method, operation in item.items():
+            if method in HTTP_METHODS and isinstance(operation, dict):
+                yield path, method, operation
+
+
+def validate_base(document, raw, label):
+    check(isinstance(document, dict), f"{label}: root is not a mapping")
+    if not isinstance(document, dict):
+        return 0, 0, 0
+    check(
+        isinstance(document.get("openapi"), str)
+        and document["openapi"].startswith("3.1."),
+        f"{label}: openapi must be 3.1.x",
+    )
+    info = document.get("info")
+    check(
+        isinstance(info, dict)
+        and isinstance(info.get("title"), str)
+        and bool(info["title"].strip())
+        and isinstance(info.get("version"), str)
+        and bool(info["version"].strip()),
+        f"{label}: info needs a title and version",
+    )
+    paths = document.get("paths")
+    check(isinstance(paths, dict) and bool(paths), f"{label}: paths is empty")
+    if not isinstance(paths, dict):
+        return 0, 0, 0
+    for path, item in paths.items():
+        check(isinstance(path, str) and path.startswith("/"), f"{label}: invalid path {path!r}")
+        check(not (isinstance(path, str) and path.startswith("/v1")), f"{label}: /v1 prefix on {path}")
+
+    operations = list(base_operations(document))
+    check(bool(operations), f"{label}: no operations found")
+    operation_ids = set()
+    for path, method, operation in operations:
+        tag = f"{label} {method.upper()} {path}"
+        responses = operation.get("responses")
+        check(isinstance(responses, dict) and bool(responses), f"{tag}: missing responses")
+        if isinstance(responses, dict):
+            for code, response in responses.items():
+                check(isinstance(code, str), f"{tag}: non-string response code {code!r}")
+                resolved = deref(response, document)
+                if not isinstance(resolved, dict):
+                    check(False, f"{tag} {code}: response is not a mapping")
+                    continue
+                check(
+                    isinstance(resolved.get("description"), str)
+                    and bool(resolved["description"].strip()),
+                    f"{tag} {code}: missing description",
+                )
+                if "content" in resolved:
+                    content = resolved["content"]
+                    check(isinstance(content, dict) and bool(content), f"{tag} {code}: empty content")
+                    if isinstance(content, dict):
+                        for media_type, media in content.items():
+                            check(
+                                isinstance(media, dict) and "schema" in media,
+                                f"{tag} {code} {media_type}: missing schema",
+                            )
+        for parameter in operation.get("parameters", []) or []:
+            resolved = deref(parameter, document)
+            check(
+                isinstance(resolved, dict)
+                and isinstance(resolved.get("name"), str)
+                and isinstance(resolved.get("in"), str),
+                f"{tag}: incomplete parameter",
+            )
+        if "requestBody" in operation:
+            body = operation["requestBody"]
+            check(isinstance(body, dict) and isinstance(body.get("content"), dict), f"{tag}: malformed requestBody")
+        identifier = operation.get("operationId")
+        if identifier is not None:
+            check(isinstance(identifier, str) and identifier not in operation_ids, f"{tag}: duplicate or invalid operationId")
+            if isinstance(identifier, str):
+                operation_ids.add(identifier)
+
+    schemes = document.get("components", {}).get("securitySchemes", {}) if isinstance(document.get("components"), dict) else {}
+    for requirement in document.get("security", []) or []:
+        if not isinstance(requirement, dict):
+            check(False, f"{label}: malformed security requirement")
+            continue
+        for name in requirement:
+            check(name in schemes, f"{label}: undeclared security scheme {name}")
+
+    refs = REF_PATTERN.findall(raw)
+    check(bool(refs), f"{label}: no $ref found - validator is not exercising the document")
+    for ref in refs:
+        check(resolve_ref(ref, document) is not None, f"{label}: unresolved $ref: {ref}")
+    return len(operations), len(refs), len(paths)
+
+
+# --- the frozen customer-domain assertions --------------------------------------
+# This block is intentionally customer-specific. The generic checks above cover
+# every tracked spec; these exact assertions keep the GYM-39 contract frozen.
+doc = None
+raw = ""
+PATH = DEFAULT_SPEC
 
 
 def resolve(node):
@@ -31,146 +184,150 @@ def resolve(node):
     return node
 
 
-# --- parse + resolve every $ref -------------------------------------------------
-refs = re.findall(r"\$ref:\s*\"([^\"]+)\"", raw) + re.findall(r"\$ref:\s*'([^']+)'", raw)
-for ref in refs:
-    if not ref.startswith("#/"):
-        failures.append(f"external ref not allowed: {ref}")
+def validate_customer():
+    global ops, refs, paths
+    # --- exact path set, no /v1 -------------------------------------------------
+    paths = sorted(doc["paths"])
+    expected = sorted([
+        "/members", "/members/{memberId}",
+        "/membership-plans", "/membership-plans/{planId}",
+        "/memberships", "/memberships/{membershipId}",
+    ])
+    check(paths == expected, f"path set mismatch: {paths}")
+    check(not any(p.startswith("/v1") for p in paths), "/v1 prefix found")
+
+    # --- every operation: header, cache headers, error coverage -----------------
+    ops = 0
+    for path, item in doc["paths"].items():
+        for method, op in item.items():
+            if method == "parameters":
+                continue
+            ops += 1
+            label = f"{method.upper()} {path}"
+            headers = {resolve(p)["name"] for p in item.get("parameters", [])}
+            check("X-Organization-Id" in headers, f"{label}: missing X-Organization-Id")
+            responses = op["responses"]
+            for code, response in responses.items():
+                cache = (resolve(response).get("headers") or {}).get("Cache-Control")
+                check(
+                    cache == {"schema": {"type": "string", "const": "private, no-store"}},
+                    f"{label} {code}: missing private, no-store header",
+                )
+                check("$ref" in response or "content" in response,
+                      f"{label} {code}: no content schema")
+            for required in ("400", "401", "403", "500", "503"):
+                check(required in responses, f"{label}: missing {required}")
+            if method == "post":
+                check("201" in responses, f"{label}: missing 201")
+            if method == "patch" or (method == "get" and "{" in path):
+                check("404" in responses, f"{label}: missing 404")
+            if method in ("post", "patch"):
+                check("409" in responses, f"{label}: missing 409")
+                check(op["requestBody"]["required"] is True,
+                      f"{label}: requestBody not required")
+    check(ops == 12, f"expected 12 operations, found {ops}")
+
+    # --- query allowlists --------------------------------------------------------
+    def params(path, method):
+        return sorted(resolve(p)["name"] for p in doc["paths"][path][method].get("parameters", []))
+
+    check(params("/members", "get") == ["limit", "offset", "q", "siteId", "status"],
+          f"member list query keys: {params('/members', 'get')}")
+    check(params("/membership-plans", "get") == ["isActive", "limit", "offset", "q"],
+          f"plan list query keys: {params('/membership-plans', 'get')}")
+    check(params("/memberships", "get") == ["effectiveStatus", "include", "limit", "memberId", "offset", "siteId", "status"],
+          f"membership list query keys: {params('/memberships', 'get')}")
+    membership_params = doc["paths"]["/memberships"]["get"]["parameters"]
+    include = next(resolve(item) for item in membership_params if resolve(item)["name"] == "include")
+    check(include["schema"] == {"type": "string", "enum": ["relations"]},
+          "membership include must be an explicit relations opt-in")
+    relations = doc["components"]["schemas"]["MembershipWithRelations"]
+    check("member" in relations["required"] and "plan" in relations["required"],
+          "expanded memberships require both relation summaries")
+    check("member" not in doc["components"]["schemas"]["Membership"]["properties"],
+          "default membership contract must remain unchanged")
+    schemas = doc["components"]["schemas"]
+    check("validity" in schemas["MembershipRead"]["required"], "membership reads require validity")
+    check("validity" in schemas["MembershipWithRelations"]["required"], "expanded membership reads require validity")
+    check(schemas["EffectiveMembershipStatus"]["enum"] == ["scheduled", "active", "expired", "cancelled", "suspended"],
+          "effective statuses must distinguish upcoming from stored status and exclude payment states")
+    check("validity" not in schemas["Membership"]["properties"], "mutation response must retain stored status only")
+    for mutation in ("CreateMembership", "PatchMembership"):
+        check("validity" not in schemas[mutation]["properties"], f"{mutation} cannot accept derived validity")
+
+    # --- defaults and bounds ----------------------------------------------------
+    p = doc["components"]["parameters"]
+    check(p["Limit"]["schema"] == {"type": "integer", "minimum": 1, "maximum": 100, "default": 25},
+          "limit default/bounds")
+    check(p["Offset"]["schema"] == {"type": "integer", "minimum": 0, "maximum": 100000, "default": 0},
+          "offset default/bounds")
+    check(p["Organization"]["required"] is True, "organization header not required")
+    check(p["MemberSearch"]["name"] == "q" and p["PlanSearch"]["name"] == "q",
+          "search parameters must be named q")
+    check(doc["components"]["schemas"]["SearchTerm"]["maxLength"] == 100,
+          "search term maxLength must be 100")
+    check(doc["security"] == [{"SupabaseBearer": []}], "security scheme")
+
+    # --- envelope: hasMore, never total -----------------------------------------
+    for name, item in doc["components"]["schemas"].items():
+        if name.endswith("Page"):
+            check(item.get("required") == ["items", "limit", "offset", "hasMore"],
+                  f"{name} required = {item.get('required')}")
+            check("hasMore" in item["properties"], f"{name} missing hasMore")
+            check("total" not in item["properties"], f"{name} still has total")
+            check(item.get("additionalProperties") is False, f"{name} allows extra keys")
+    check(doc["components"]["schemas"]["HasMore"].get("type") == "boolean",
+          "HasMore must be a boolean")
+
+    # --- UUID schema matches runtime --------------------------------------------
+    compiled = re.compile(doc["components"]["schemas"]["Uuid"]["pattern"])
+    samples = {
+        "aaaaaaaa-aaaa-1aaa-8aaa-aaaaaaaaaaaa": True,
+        "aaaaaaaa-aaaa-8aaa-baaa-aaaaaaaaaaaa": True,
+        "3F2504E0-4F89-41D3-9A0C-0305E82C3301": True,
+        "aaaaaaaa-aaaa-0aaa-8aaa-aaaaaaaaaaaa": False,
+        "aaaaaaaa-aaaa-9aaa-8aaa-aaaaaaaaaaaa": False,
+        "aaaaaaaa-aaaa-4aaa-7aaa-aaaaaaaaaaaa": False,
+        "aaaaaaaa-aaaa-4aaa-caaa-aaaaaaaaaaaa": False,
+        "00000000000040008000000000000000": False,
+        " aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa": False,
+    }
+    for value, want in samples.items():
+        check((compiled.fullmatch(value) is not None) == want,
+              f"UUID pattern disagrees with expectation on {value!r}")
+
+    # --- planId survives where it is valid --------------------------------------
+    for name in ("Membership", "CreateMembership", "PatchMembership"):
+        check("planId" in doc["components"]["schemas"][name]["properties"],
+              f"{name} lost planId")
+
+    # --- error envelope ----------------------------------------------------------
+    err = doc["components"]["schemas"]["Error"]
+    check(err["required"] == ["statusCode", "error", "code", "message"], "error envelope shape")
+    check(err["properties"]["statusCode"]["enum"] == [400, 401, 403, 404, 409, 500, 503],
+          "error status codes")
+    return ops
+
+
+for spec in SPECS:
+    path = Path(spec)
+    if path.name not in TRACKED:
+        failures.append(f"untracked spec: {spec}")
         continue
-    node = doc
-    for part in ref[2:].split("/"):
-        if not isinstance(node, dict) or part not in node:
-            failures.append(f"unresolved $ref: {ref}")
-            break
-        node = node[part]
-check(len(refs) > 0, "no $ref found - validator is not exercising the document")
+    document = load_document(path)
+    raw = path.read_text(encoding="utf-8")
+    label = path.name
+    ops, refs, paths = validate_base(document, raw, label)
+    if path.name == "customer-domain-api-contract.yaml":
+        doc = document
+        customer_ops = validate_customer()
+        print(f"parsed {spec}: {customer_ops} operations, {refs} internal refs, {paths} paths")
+    else:
+        print(f"base-validated {spec}: {ops} operations, {refs} refs, {paths} paths")
 
-# --- exact path set, no /v1 -----------------------------------------------------
-paths = sorted(doc["paths"])
-expected = sorted([
-    "/members", "/members/{memberId}",
-    "/membership-plans", "/membership-plans/{planId}",
-    "/memberships", "/memberships/{membershipId}",
-])
-check(paths == expected, f"path set mismatch: {paths}")
-check(not any(p.startswith("/v1") for p in paths), "/v1 prefix found")
-
-# --- every operation: header, cache headers, error coverage ---------------------
-ops = 0
-for path, item in doc["paths"].items():
-    for method, op in item.items():
-        if method == "parameters":
-            continue
-        ops += 1
-        label = f"{method.upper()} {path}"
-        headers = {resolve(p)["name"] for p in item.get("parameters", [])}
-        check("X-Organization-Id" in headers, f"{label}: missing X-Organization-Id")
-        responses = op["responses"]
-        for code, response in responses.items():
-            cache = (resolve(response).get("headers") or {}).get("Cache-Control")
-            check(
-                cache == {"schema": {"type": "string", "const": "private, no-store"}},
-                f"{label} {code}: missing private, no-store header",
-            )
-            check("$ref" in response or "content" in response,
-                  f"{label} {code}: no content schema")
-        for required in ("400", "401", "403", "500", "503"):
-            check(required in responses, f"{label}: missing {required}")
-        if method == "post":
-            check("201" in responses, f"{label}: missing 201")
-        if method == "patch" or (method == "get" and "{" in path):
-            check("404" in responses, f"{label}: missing 404")
-        if method in ("post", "patch"):
-            check("409" in responses, f"{label}: missing 409")
-            check(op["requestBody"]["required"] is True,
-                  f"{label}: requestBody not required")
-check(ops == 12, f"expected 12 operations, found {ops}")
-
-# --- query allowlists -----------------------------------------------------------
-def params(path, method):
-    return sorted(resolve(p)["name"] for p in doc["paths"][path][method].get("parameters", []))
-
-
-check(params("/members", "get") == ["limit", "offset", "q", "siteId", "status"],
-      f"member list query keys: {params('/members', 'get')}")
-check(params("/membership-plans", "get") == ["isActive", "limit", "offset", "q"],
-      f"plan list query keys: {params('/membership-plans', 'get')}")
-check(params("/memberships", "get") == ["effectiveStatus", "include", "limit", "memberId", "offset", "siteId", "status"],
-      f"membership list query keys: {params('/memberships', 'get')}")
-membership_params = doc["paths"]["/memberships"]["get"]["parameters"]
-include = next(resolve(item) for item in membership_params if resolve(item)["name"] == "include")
-check(include["schema"] == {"type": "string", "enum": ["relations"]},
-      "membership include must be an explicit relations opt-in")
-relations = doc["components"]["schemas"]["MembershipWithRelations"]
-check("member" in relations["required"] and "plan" in relations["required"],
-      "expanded memberships require both relation summaries")
-check("member" not in doc["components"]["schemas"]["Membership"]["properties"],
-      "default membership contract must remain unchanged")
-schemas = doc["components"]["schemas"]
-check("validity" in schemas["MembershipRead"]["required"], "membership reads require validity")
-check("validity" in schemas["MembershipWithRelations"]["required"], "expanded membership reads require validity")
-check(schemas["EffectiveMembershipStatus"]["enum"] == ["scheduled", "active", "expired", "cancelled", "suspended"],
-      "effective statuses must distinguish upcoming from stored status and exclude payment states")
-check("validity" not in schemas["Membership"]["properties"], "mutation response must retain stored status only")
-for mutation in ("CreateMembership", "PatchMembership"):
-    check("validity" not in schemas[mutation]["properties"], f"{mutation} cannot accept derived validity")
-
-# --- defaults and bounds --------------------------------------------------------
-p = doc["components"]["parameters"]
-check(p["Limit"]["schema"] == {"type": "integer", "minimum": 1, "maximum": 100, "default": 25},
-      "limit default/bounds")
-check(p["Offset"]["schema"] == {"type": "integer", "minimum": 0, "maximum": 100000, "default": 0},
-      "offset default/bounds")
-check(p["Organization"]["required"] is True, "organization header not required")
-check(p["MemberSearch"]["name"] == "q" and p["PlanSearch"]["name"] == "q",
-      "search parameters must be named q")
-check(doc["components"]["schemas"]["SearchTerm"]["maxLength"] == 100,
-      "search term maxLength must be 100")
-check(doc["security"] == [{"SupabaseBearer": []}], "security scheme")
-
-# --- envelope: hasMore, never total ---------------------------------------------
-for name, item in doc["components"]["schemas"].items():
-    if name.endswith("Page"):
-        check(item.get("required") == ["items", "limit", "offset", "hasMore"],
-              f"{name} required = {item.get('required')}")
-        check("hasMore" in item["properties"], f"{name} missing hasMore")
-        check("total" not in item["properties"], f"{name} still has total")
-        check(item.get("additionalProperties") is False, f"{name} allows extra keys")
-check(doc["components"]["schemas"]["HasMore"].get("type") == "boolean",
-      "HasMore must be a boolean")
-
-# --- UUID schema matches runtime ------------------------------------------------
-compiled = re.compile(doc["components"]["schemas"]["Uuid"]["pattern"])
-samples = {
-    "aaaaaaaa-aaaa-1aaa-8aaa-aaaaaaaaaaaa": True,
-    "aaaaaaaa-aaaa-8aaa-baaa-aaaaaaaaaaaa": True,
-    "3F2504E0-4F89-41D3-9A0C-0305E82C3301": True,
-    "aaaaaaaa-aaaa-0aaa-8aaa-aaaaaaaaaaaa": False,
-    "aaaaaaaa-aaaa-9aaa-8aaa-aaaaaaaaaaaa": False,
-    "aaaaaaaa-aaaa-4aaa-7aaa-aaaaaaaaaaaa": False,
-    "aaaaaaaa-aaaa-4aaa-caaa-aaaaaaaaaaaa": False,
-    "00000000000040008000000000000000": False,
-    " aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa": False,
-}
-for value, want in samples.items():
-    check((compiled.fullmatch(value) is not None) == want,
-          f"UUID pattern disagrees with expectation on {value!r}")
-
-# --- planId survives where it is valid ------------------------------------------
-for name in ("Membership", "CreateMembership", "PatchMembership"):
-    check("planId" in doc["components"]["schemas"][name]["properties"],
-          f"{name} lost planId")
-
-# --- error envelope --------------------------------------------------------------
-err = doc["components"]["schemas"]["Error"]
-check(err["required"] == ["statusCode", "error", "code", "message"], "error envelope shape")
-check(err["properties"]["statusCode"]["enum"] == [400, 401, 403, 404, 409, 500, 503],
-      "error status codes")
-
-print(f"parsed {PATH}: {ops} operations, {len(refs)} internal refs, {len(paths)} paths")
 if failures:
     print(f"\n{len(failures)} FAILURES:")
-    for f in failures:
-        print(f"  - {f}")
+    for failure in failures:
+        print(f"  - {failure}")
     sys.exit(1)
-print("OpenAPI structural validation PASSED")
+print("OpenAPI validation PASSED")

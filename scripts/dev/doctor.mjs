@@ -341,7 +341,7 @@ function pnpmCheck(deps) {
 
 function pythonCheck(deps) {
   const python = deps.tools.python3;
-  if (!python.present) return check('python', 'python3 + PyYAML', STATUS.MISSING, 'python3 is absent; scripts/ci/validate-customer-openapi.py needs it with PyYAML');
+  if (!python.present) return check('python', 'python3 + PyYAML', STATUS.MISSING, 'python3 is absent; scripts/ci/validate-customer-openapi.py needs it with PyYAML to validate all three tracked OpenAPI specs');
   const yaml = deps.pythonYaml;
   if (!yaml.present) return check('python', 'python3 + PyYAML', STATUS.MISSING, `python3 ${python.version ?? 'unknown'} without an importable yaml module; install the python3-yaml package`);
   if (!yaml.version) return check('python', 'python3 + PyYAML', STATUS.UNVERIFIED, `python3 ${python.version ?? 'unknown'} imports yaml but its version is unreadable`);

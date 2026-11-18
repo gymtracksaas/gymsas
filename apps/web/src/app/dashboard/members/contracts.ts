@@ -214,3 +214,15 @@ export function canEditMemberSite(
     organization.role !== "custom" || customRoleAllows(organization, "members.update")
   );
 }
+
+/**
+ * Whether the current context exposes any site choice for a list filter.
+ *
+ * Context sites are operational choices for active staff and read context for
+ * a suspended Owner. An active staff member with no assignment and a suspended
+ * non-Owner have no choices to offer; the domain APIs still decide which
+ * historical records are readable, so hiding the control narrows no access.
+ */
+export function canFilterBySite(organization: MeContextOrganization): boolean {
+  return organization.sites.length > 0;
+}

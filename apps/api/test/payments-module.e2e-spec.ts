@@ -31,6 +31,8 @@ const siteId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 const memberId = '11111111-1111-4111-8111-111111111111';
 const membershipId = '22222222-2222-4222-8222-222222222222';
 const periodId = '33333333-3333-4333-8333-333333333333';
+const paymentId = '44444444-4444-4444-8444-444444444444';
+const reversalId = '55555555-5555-4555-8555-555555555555';
 
 const idempotencyKey = 'financial-period-key-0001';
 
@@ -342,6 +344,75 @@ describe('financial route contract over HTTP (GYM-93)', () => {
         .set('X-Organization-Id', organizationId)
         .expect(400)
         .expect(validationBody);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('returns the contracted receipt body for a single stored payment', async () => {
+    const fixture = legacyFixture('owner');
+    fixture.payments = [
+      {
+        payment: {
+          id: paymentId,
+          organizationId,
+          membershipPeriodId: periodId,
+          amountMinor: 12750n,
+          currency: 'MAD',
+          method: 'cash',
+          receivedAt: new Date('2026-01-03T10:00:00.000Z'),
+          recordedAt: new Date('2026-01-03T11:30:00.000Z'),
+          recordedByAuthUserId: authUserId,
+          collectedSiteId: siteId,
+          backdateReason: null,
+        },
+        siteId,
+        memberId,
+        membershipId,
+        state: 'paid',
+        reversal: {
+          id: reversalId,
+          organizationId,
+          paymentId,
+          reversedByAuthUserId: authUserId,
+          reason: 'Duplicate entry',
+          reversedAt: new Date('2026-01-04T09:00:00.000Z'),
+        },
+      },
+    ];
+    const { app } = await financialApp({ fixture });
+    try {
+      await request(app.getHttpServer())
+        .get(`/payments/${paymentId}`)
+        .set('Authorization', 'Bearer synthetic')
+        .set('X-Organization-Id', organizationId)
+        .expect(200)
+        .expect({
+          id: paymentId,
+          organizationId,
+          membershipPeriodId: periodId,
+          // Money stays an exact base-10 minor-unit string, never a JS number.
+          amountMinor: '12750',
+          currency: 'MAD',
+          method: 'cash',
+          receivedAt: '2026-01-03T10:00:00.000Z',
+          recordedAt: '2026-01-03T11:30:00.000Z',
+          recordedByAuthUserId: authUserId,
+          collectedSiteId: siteId,
+          backdateReason: null,
+          siteId,
+          memberId,
+          membershipId,
+          periodState: 'paid',
+          reversal: {
+            id: reversalId,
+            organizationId,
+            paymentId,
+            reversedByAuthUserId: authUserId,
+            reason: 'Duplicate entry',
+            reversedAt: '2026-01-04T09:00:00.000Z',
+          },
+        });
     } finally {
       await app.close();
     }
