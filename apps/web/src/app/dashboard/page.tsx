@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { cookies } from "next/headers";
+import { SESSION_REVISION_COOKIE } from "@/lib/auth/session-revision";
 import { redirect } from "next/navigation";
 import { ChevronRight, MapPin } from "lucide-react";
 
@@ -105,6 +107,7 @@ export default async function DashboardPage({
 
   return (
     <WorkspaceScope
+      sessionRevision={(await cookies()).get(SESSION_REVISION_COOKIE)?.value ?? null}
       organizationId={organization.id}
       organizationName={view.organizationName}
       role={organization.role}

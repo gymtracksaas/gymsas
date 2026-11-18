@@ -71,7 +71,7 @@ export function makePlan(cwd, options) {
       args = ['--experimental-strip-types', ...(kind === 'web' ? ['--import', './apps/web/test-support/server-only-hook.mjs'] : []), '--test', '--test-concurrency=1', '--test-reporter', resolve(root, 'scripts/dev/focused-test-reporter.mjs'), ...(options.name ? ['--test-name-pattern', options.name] : []), ...selected.map(file => file.replace(/[\[\]*?{}]/g, character => `[${character}]`))];
     } else if (kind === 'playwright') {
       program = 'node';
-      args = ['scripts/qa/run-journeys.mjs', ...(options['reuse-build'] ? ['--reuse-build'] : options.rebuild ? ['--rebuild'] : []), ...(options.project ? ['--project', options.project] : []), ...selected.flatMap(file => ['--selected-file', file]), ...selected.map(file => file.split('/').map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[/\\\\]') + '$'), ...(options.name ? ['--grep', options.name] : [])];
+      args = ['scripts/qa/run-journeys.mjs', ...(options['reuse-build'] ? ['--reuse-build'] : options.rebuild ? ['--rebuild'] : []), ...selected.flatMap(file => ['--selected-file', file]), ...selected.map(file => file.split('/').map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[/\\\\]') + '$'), ...(options.project ? ['--project', options.project] : []), ...(options.name ? ['--grep', options.name] : [])];
     } else if (kind === 'database') {
       program = 'bash';
       args = ['scripts/db/test-isolated.sh', ...selected.map(file => file.slice('apps/api/'.length)), '--no-file-parallelism', ...(options.name ? ['-t', options.name] : [])];

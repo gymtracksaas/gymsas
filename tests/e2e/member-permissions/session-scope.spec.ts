@@ -337,6 +337,59 @@ test.describe("session scope isolation", () => {
     }
   });
 
+  test("a suspended manager sees assigned history without site filters or writes", async ({
+    acceptance,
+    page,
+  }) => {
+    const { id: organizationId } = JOURNEY_ORGANIZATIONS.primary;
+    const assignedSite = JOURNEY_SITES.primary.id;
+    const otherSite = JOURNEY_SITES.secondary.id;
+    const assignedMember = randomUUID();
+    const otherMember = randomUUID();
+    const plan = randomUUID();
+    try {
+      acceptance.harness.adminSql(`
+        BEGIN;
+        INSERT INTO app.customers (id, organization_id, site_id, first_name, last_name, status)
+          VALUES ('${assignedMember}', '${organizationId}', '${assignedSite}', 'Assigned', 'History', 'active'),
+                 ('${otherMember}', '${organizationId}', '${otherSite}', 'Unassigned', 'History', 'active');
+        INSERT INTO app.membership_plans (id, organization_id, name, duration_months, price)
+          VALUES ('${plan}', '${organizationId}', 'Historical Plan', 1, 200.00);
+        INSERT INTO app.memberships
+          (organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status)
+          VALUES ('${organizationId}', '${assignedSite}', '${assignedMember}', '${plan}', '2025-01-01', '2025-02-01', 'active'),
+                 ('${organizationId}', '${otherSite}', '${otherMember}', '${plan}', '2025-01-01', '2025-02-01', 'active');
+        UPDATE app.organizations SET status = 'suspended' WHERE id = '${organizationId}';
+        COMMIT;
+      `);
+      await signIn(page, JOURNEY_FIXTURES.manager);
+
+      await page.goto(membersUrl(organizationId));
+      await expect(page.getByText("Assigned History", { exact: true })).toBeVisible();
+      await expect(page.getByText("Unassigned History", { exact: true })).toHaveCount(0);
+      await expect(page.locator("select[name=siteId]")).toHaveCount(0);
+      await expect(addMemberControl(page)).toHaveCount(0);
+
+      await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships?organization=${organizationId}`);
+      await expect(page.getByText("Assigned History", { exact: true })).toBeVisible();
+      await expect(page.getByText("Unassigned History", { exact: true })).toHaveCount(0);
+      await expect(page.locator("select[name=siteId]")).toHaveCount(0);
+      await expect(page.getByRole("link", { name: "Add membership", exact: true })).toHaveCount(0);
+
+      await page.goto(editMemberUrl(assignedMember, organizationId));
+      await expect(page.getByText("Member is read-only")).toBeVisible();
+    } finally {
+      acceptance.harness.adminSql(`
+        BEGIN;
+        UPDATE app.organizations SET status = 'active' WHERE id = '${organizationId}';
+        DELETE FROM app.memberships WHERE membership_plan_id = '${plan}';
+        DELETE FROM app.membership_plans WHERE id = '${plan}';
+        DELETE FROM app.customers WHERE id IN ('${assignedMember}', '${otherMember}');
+        COMMIT;
+      `);
+    }
+  });
+
   test("a suspended owner reads history without write controls", async ({
     acceptance,
     page,

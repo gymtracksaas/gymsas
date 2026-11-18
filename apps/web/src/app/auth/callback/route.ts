@@ -11,6 +11,7 @@ import {
   type CallbackOutcome,
 } from "@/lib/auth/callback-flow";
 import { AUTH_ENTRY_PATH } from "@/lib/auth/auth-flow";
+import { SESSION_REVISION_COOKIE } from "@/lib/auth/session-revision";
 import {
   createServerSupabaseClient,
   type SupabaseCookieWrite,
@@ -85,6 +86,10 @@ export async function GET(request: NextRequest) {
     const destination = new URL(AUTH_ENTRY_PATH, request.url);
     const response = NextResponse.redirect(destination);
     applyCookies(response, [...captured, ...outcome.cookieWrites]);
+    response.cookies.set(SESSION_REVISION_COOKIE, crypto.randomUUID(), {
+      path: "/", sameSite: "lax", secure: request.nextUrl.protocol === "https:",
+      httpOnly: false,
+    });
     return response;
   }
 
