@@ -14,7 +14,7 @@ Use the [standing authorization](../../AGENTS.md#standing-authorization-for-proj
 | Local implementation | Local Next.js and NestJS against shared DEV for real journeys | No local DB setup prerequisite, but DEV writes affect others |
 | Isolated validation | Unit/HTTP checks and disposable PostgreSQL acceptance | Repeatable permission/constraint testing without changing hosted data |
 | Shared DEV schema | Authorized agent or owner applies versioned SQL under the migration procedure and records receipt before integration | DEV may temporarily be ahead of `develop`; compatibility is required |
-| MR/integration | Current-source CI plus independent review; protected validation after merge | Source checks do not prove the eventual merged revision |
+| MR/integration | Current-source CI and [review evidence](git-ci-shipping.md#record-review-or-an-owner-exception), then protected validation after merge | Source checks do not prove the eventual merged revision |
 | Local acceptance | Local web/API against shared Supabase DEV with restricted runtime credentials | Record local results as local; they do not establish a hosted deployment or hosted acceptance |
 | Provider/hosted acceptance | Owner verifies provider deployment, environment and hosted smoke | Agents do not manage provider projects or use hosted acceptance endpoints |
 
@@ -52,7 +52,7 @@ When blocked, stop only the dependent action. Continue implementation, focused c
 Self-review the diff for acceptance criteria, unauthorized fields, tenant/site denial, secrets, compatibility, unrelated changes and stale docs. Open/update the MR description with outcome, scope, test evidence and remaining blockers. Use the repository MR template when available. Every issue implementation MR must include `Refs #<iid>` or the full cross-project issue URL; add the MR URL to the issue and maintain acceptance evidence there. Use `Closes` only when merge meets the entire issue completion boundary, and do not assume automatic closure into `develop`. Use [Git/CI shipping](git-ci-shipping.md) as the canonical merge gate:
 
 - All applicable required checks in the candidate's CI configuration succeed, including the complete applicable CircleCI workflow's canonical job set for the final source SHA, as defined in [Git/CI shipping](git-ci-shipping.md) and checked by the existing `scripts/ci/circleci-evidence.mjs` validator when invoked, with correct workflow/config and MR pipeline/ref association. A gate-only green is insufficient. Vercel-only success is insufficient.
-- An independent reviewer reviews that exact final SHA per [REVIEW.md](../../REVIEW.md); every later push needs fresh CI and review. Self-review is not independent approval.
+- Apply the [review requirement](git-ci-shipping.md#record-review-or-an-owner-exception) to the exact final SHA. Every later push needs fresh CI and review evidence.
 - Applicable migration ownership, checksum/receipt, compatibility and DEV-ahead evidence is complete; unresolved acceptance or activation blockers keep the MR draft.
 - Merge conflicts and blocking discussions are resolved. Recheck the current head and gates immediately before any authorized merge.
 
