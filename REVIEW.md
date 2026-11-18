@@ -22,4 +22,4 @@ Authors fix each substantive finding or record why it does not apply. Recheck th
 
 When automated reviewers are explicitly requested, use fresh context and bounded scope. After three fix/review rounds, stop repeating patches and reassess the approach with the task owner. Do not install review automation or spawn agents merely because review is required.
 
-Independent human approval for the exact final revision remains the policy in [Git/CI shipping](docs/agents/git-ci-shipping.md). An agent's review is evidence, not a human approval. Every later push needs renewed evidence under that policy.
+Independent human approval is the default for the exact final revision. Follow [Git/CI shipping](docs/agents/git-ci-shipping.md#record-review-or-an-owner-exception) to record the reviewer or an explicit owner exception. Record agent review separately from human approval. Every later push needs renewed evidence.

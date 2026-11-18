@@ -13,7 +13,7 @@ Refs #<iid>
 - Final source SHA:
 - CircleCI workflow/config revision and application/database job links:
 - GitLab current-head pipeline/ref association:
-- Independent reviewer and reviewed SHA (renew after any push):
+- Independent reviewer and reviewed SHA, or explicit owner exception for this MR and SHA:
 - Local checks and checks not run:
 - Local test selection/rationale, deliberately omitted full local suites, and remaining required browser/DEV/security acceptance:
 - Local OS/shell, source/dirty state, command results (including timeout/cancellation), durations and private log locations (no secrets):
