@@ -3,6 +3,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { FirstSiteActionResult } from "@/lib/api/first-site";
 import { createFirstSiteAction } from "./actions";
+import { TelemetryScreen } from "@/app/_components/telemetry-screen";
+import { analyticsEpoch, captureProductEvent } from "@/lib/telemetry/analytics";
 
 const INPUT_CLASS =
   "w-full rounded-xl border border-border bg-background/60 px-3.5 py-2.5 text-base text-foreground transition-colors placeholder:text-muted-foreground focus:border-emerald-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background read-only:opacity-70 sm:text-sm";
@@ -21,7 +23,7 @@ function resultTone(result: FirstSiteActionResult): string {
   return "text-muted-foreground";
 }
 
-export function FirstSiteForm({ timezone }: { timezone: string }) {
+export function FirstSiteForm({ timezone, sessionRevision }: { timezone: string; sessionRevision: string | null }) {
   const router = useRouter();
   const [name, setName] = useState("");
   const [zone, setZone] = useState(timezone);
@@ -29,22 +31,28 @@ export function FirstSiteForm({ timezone }: { timezone: string }) {
   const [result, setResult] = useState<FirstSiteActionResult | null>(null);
   async function submit(formData: FormData) {
     if (pending) return;
+    const epoch = analyticsEpoch();
+    captureProductEvent({ event: "first_site_submit_attempted" }, epoch);
     setPending(true);
     try {
       const outcome = await createFirstSiteAction(formData);
       setResult(outcome);
       if (outcome === "completed") {
+        captureProductEvent({ event: "first_site_completion_observed" }, epoch);
         router.replace("/dashboard");
         router.refresh();
+      } else {
+        captureProductEvent({ event: "first_site_submit_failed", reason: outcome }, epoch);
       }
     } catch {
+      captureProductEvent({ event: "first_site_submit_failed", reason: "uncertain" }, epoch);
       setResult("uncertain");
     } finally {
       setPending(false);
     }
   }
   return (
-    <form
+    <><TelemetryScreen context="first-site" sessionRevision={sessionRevision} /><form
       aria-busy={pending}
       action={submit}
       className="space-y-6 rounded-2xl border border-border bg-card p-5 sm:p-6"
@@ -116,6 +124,6 @@ export function FirstSiteForm({ timezone }: { timezone: string }) {
           Check setup status
         </a>
       </div>
-    </form>
+    </form></>
   );
 }

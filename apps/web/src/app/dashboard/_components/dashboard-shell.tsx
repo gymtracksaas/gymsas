@@ -15,6 +15,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import type { StaffRole } from "@/lib/api/me-context";
 import { staffRoleLabel } from "@/lib/ui/presentation";
 import { DashboardFrame } from "./dashboard-frame";
+import { TelemetryScreen } from "@/app/_components/telemetry-screen";
 import {
   dashboardNavigation,
   type DashboardNavKey,
@@ -171,7 +172,8 @@ export function WorkspaceScope({
   role,
   showSwitchOrganization,
   signedInEmail,
-}: WorkspaceProjection & { children: ReactNode }) {
+  sessionRevision,
+}: WorkspaceProjection & { children: ReactNode; sessionRevision: string | null }) {
   const registration = useContext(WorkspaceContext);
 
   useEffect(() => {
@@ -201,7 +203,7 @@ export function WorkspaceScope({
     showSwitchOrganization,
   ]);
 
-  return <>{children}</>;
+  return <><TelemetryScreen context={`${organizationId}:${signedInEmail ?? ""}`} sessionRevision={sessionRevision} />{children}</>;
 }
 
 /** Clears a projection for a verified failure view with no success bridge. */

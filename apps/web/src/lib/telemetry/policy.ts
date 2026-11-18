@@ -1,0 +1,49 @@
+export type Screen = "dashboard" | "members_list" | "memberships_list" | "plans_list" | "first_site";
+
+export type ProductEvent =
+  | { event: "screen_viewed"; screen: Screen }
+  | { event: "first_site_submit_attempted" }
+  | { event: "first_site_completion_observed" }
+  | { event: "first_site_submit_failed"; reason: "invalid" | "denied" | "blocked" | "uncertain" };
+
+export function screenForPath(path: string): Screen | null {
+  switch (path) {
+    case "/dashboard": return "dashboard";
+    case "/dashboard/members": return "members_list";
+    case "/dashboard/memberships": return "memberships_list";
+    case "/dashboard/plans": return "plans_list";
+    case "/onboarding/first-site": return "first_site";
+    default: return null;
+  }
+}
+
+export function preproductionAllowed(env: NodeJS.ProcessEnv): boolean {
+  if (env.VERCEL_ENV === "production") return false;
+  if (env.VERCEL === "1" || env.VERCEL_ENV) {
+    return env.VERCEL_ENV === "preview" && env.VERCEL_GIT_COMMIT_REF === "develop";
+  }
+  if (env.CI === "true" || env.CI === "1") return false;
+  return env.NODE_ENV === "development";
+}
+
+export function validRelease(value: string | undefined): string | null {
+  return value && /^[a-f0-9]{40}$/.test(value) ? value : null;
+}
+
+export function parseProductEvent(event: string, properties: Record<string, unknown>): ProductEvent | null {
+  switch (event) {
+    case "screen_viewed": {
+      const screen = properties.screen;
+      if (screen === "dashboard" || screen === "members_list" || screen === "memberships_list" || screen === "plans_list" || screen === "first_site") return { event, screen };
+      return null;
+    }
+    case "first_site_submit_attempted":
+    case "first_site_completion_observed": return { event };
+    case "first_site_submit_failed": {
+      const reason = properties.reason;
+      if (reason === "invalid" || reason === "denied" || reason === "blocked" || reason === "uncertain") return { event, reason };
+      return null;
+    }
+    default: return null;
+  }
+}
