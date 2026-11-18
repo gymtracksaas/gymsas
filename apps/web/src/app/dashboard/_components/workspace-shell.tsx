@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { Fragment } from "react";
 import Link from "next/link";
+import { cookies } from "next/headers";
+import { SESSION_REVISION_COOKIE } from "@/lib/auth/session-revision";
 
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { WorkspaceScope } from "./dashboard-shell";
@@ -13,7 +15,7 @@ import { WorkspaceScope } from "./dashboard-shell";
  * projection and renders the breadcrumb/content column; it never owns a second
  * sidebar, `<main>` shell or authorization decision.
  */
-export function WorkspaceShell({
+export async function WorkspaceShell({
   organization,
   trail,
   children,
@@ -24,6 +26,7 @@ export function WorkspaceShell({
 }) {
   return (
     <WorkspaceScope
+      sessionRevision={(await cookies()).get(SESSION_REVISION_COOKIE)?.value ?? null}
       organizationId={organization.id}
       organizationName={organization.name}
       role={organization.role}
