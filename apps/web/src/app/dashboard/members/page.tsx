@@ -11,7 +11,7 @@ import { AddMemberDialog } from "./_components/add-member-dialog";
 import { MemberForm } from "./_components/member-form";
 import { MemberFailure } from "./_components/member-state";
 import { MembersWorkspace } from "./_components/members-workspace";
-import { canCreateMember, memberPageResponseValidator, validUuid, type MemberPage } from "./contracts";
+import { canCreateMember, canFilterBySite, memberPageResponseValidator, validUuid, type MemberPage } from "./contracts";
 import { selectedOrganization } from "./workspace";
 
 export const dynamic = "force-dynamic";
@@ -130,17 +130,24 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
               name="q"
             />
           </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="member-site">Site</Label>
-            <select className={SELECT_CLASS} defaultValue={siteId} id="member-site" name="siteId">
-              <option value="">All authorized sites</option>
-              {sites.map((site) => (
-                <option key={site.id} value={site.id}>
-                  {site.name}
-                </option>
-              ))}
-            </select>
-          </div>
+          {canFilterBySite(organization) ? (
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="member-site">Site</Label>
+              <select className={SELECT_CLASS} defaultValue={siteId} id="member-site" name="siteId">
+                <option value="">All authorized sites</option>
+                {sites.map((site) => (
+                  <option key={site.id} value={site.id}>
+                    {site.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <p className="flex flex-col gap-1.5 text-sm">
+              <span className="font-medium">Site</span>
+              <span className="leading-relaxed text-muted-foreground">No site choices are available in this context. Authorized records remain visible.</span>
+            </p>
+          )}
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="member-status">Status</Label>
             <select className={SELECT_CLASS} defaultValue={status} id="member-status" name="status">

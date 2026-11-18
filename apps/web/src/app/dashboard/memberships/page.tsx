@@ -10,6 +10,7 @@ import { WorkspaceShell } from "../_components/workspace-shell";
 import { MembershipFailure } from "./_components/membership-state";
 import { MembershipList, MembershipPagination } from "./_components/membership-list";
 import { MemberFilter } from "./_components/member-filter";
+import { canFilterBySite } from "../members/contracts";
 import { canCreateMembership, canDisplayMembershipSite, canFilterMembershipsByMember, canReadMemberships, MEMBERSHIP_MEMBER_FILTER_UNAVAILABLE } from "./contracts";
 import { EFFECTIVE_MEMBERSHIP_STATUSES, membershipStatusLabel } from "./validity";
 import { membershipRelationsPageValidator } from "./relations";
@@ -91,12 +92,16 @@ function ListFilters({ organization, filters }: { organization: MeContextOrganiz
   return <form className="flex flex-wrap items-end gap-4 rounded-2xl border border-border bg-card p-5" method="GET">
     <input name="organization" type="hidden" value={organization.id} />
     <input name="memberId" type="hidden" value={filters.memberId} />
-    <label className="w-full text-sm font-medium text-foreground sm:w-auto" htmlFor="siteId">Site
-      <select className={SELECT_CLASS} defaultValue={filters.siteId} id="siteId" name="siteId">
-        <option value="">All authorized sites</option>
-        {organization.sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}
-      </select>
-    </label>
+    {canFilterBySite(organization) ? (
+      <label className="w-full text-sm font-medium text-foreground sm:w-auto" htmlFor="siteId">Site
+        <select className={SELECT_CLASS} defaultValue={filters.siteId} id="siteId" name="siteId">
+          <option value="">All authorized sites</option>
+          {organization.sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}
+        </select>
+      </label>
+    ) : (
+      <p className="w-full text-sm text-muted-foreground sm:w-auto">No site choices are available in this context. Authorized records remain visible.</p>
+    )}
     <label className="w-full text-sm font-medium text-foreground sm:w-auto" htmlFor="status">Current status
       <select className={SELECT_CLASS} defaultValue={filters.status} id="status" name="status">
         <option value="">All statuses</option>

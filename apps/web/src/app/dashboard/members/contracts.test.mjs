@@ -6,6 +6,7 @@ import {
   canCreateMember,
   canCreateMemberAtSite,
   canEditMemberSite,
+  canFilterBySite,
   customGrantedPermissions,
   memberDetailHref,
   memberFailureMessage,
@@ -90,6 +91,32 @@ test("context-assigned sites in active organizations can mutate members", () => 
   assert.equal(canCreateMember({ ...activeManager, sites: [] }), false);
   assert.equal(canCreateMemberAtSite(activeManager, SITE_A), true);
   assert.equal(canCreateMemberAtSite(activeManager, "00000000-0000-4000-8000-000000000022"), false);
+});
+
+test("site filtering is offered only where context exposes site choices", () => {
+  const site = { id: SITE_A, name: "A", timezone: "Africa/Casablanca" };
+  const activeOwner = { id: ORG, name: "Gym", role: "owner", status: "active", sites: [site] };
+  const activeManager = { ...activeOwner, role: "manager" };
+  const suspendedManager = { ...activeManager, status: "suspended", sites: [] };
+  assert.equal(canFilterBySite(activeOwner), true);
+  assert.equal(canFilterBySite(activeManager), true);
+  assert.equal(canFilterBySite({ ...activeOwner, status: "suspended" }), true);
+  assert.equal(canFilterBySite({ ...activeManager, sites: [] }), false);
+  assert.equal(canFilterBySite(suspendedManager), false);
+
+  // Suppressing the control narrows no API scope: a suspended Manager's
+  // historical member at a site absent from context still validates, while
+  // every write capability stays denied for the same context.
+  const historical = { ...MEMBER, siteId: "00000000-0000-4000-8000-000000000022" };
+  assert.deepEqual(
+    memberPageResponseValidator(ORG, 25, 0)({ items: [historical], limit: 25, offset: 0, hasMore: false }).items,
+    [historical],
+  );
+  assert.equal(canCreateMember(suspendedManager), false);
+  assert.equal(canEditMemberSite(suspendedManager, historical.siteId), false);
+
+  const list = readFileSync(new URL("./page.tsx", import.meta.url), "utf8");
+  assert.match(list, /canFilterBySite\(organization\)\s*\?\s*\(/);
 });
 
 test("a custom role is offered exactly the member actions it is granted", () => {

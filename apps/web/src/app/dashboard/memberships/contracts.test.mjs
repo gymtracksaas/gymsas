@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { canChangeMembershipPlan, canCreateMembership, canCreateMembershipAtSite, canDisplayMembershipSite, canFilterMembershipsByMember, canReadMemberships, canUpdateMembership, canUpdateMembershipAtSite, MEMBERSHIP_MEMBER_FILTER_UNAVAILABLE, membershipFailureMessage, membershipForbiddenMessage, membershipMutationMatches, membershipPlanOptions, membershipRelationsVerdict, membershipUpdateBody, membershipWriteRefusalMessage, validateMembership, validateMembershipPage, validatePlan, validMembershipDate } from "./contracts.ts";
 import { membershipFilters, workspaceHref } from "./navigation.ts";
+import { canFilterBySite } from "../members/contracts.ts";
 
 const createAction = readFileSync(new URL("./actions.ts", import.meta.url), "utf8");
 const form = readFileSync(new URL("./_components/membership-form.tsx", import.meta.url), "utf8");
@@ -77,6 +78,16 @@ test("historical suspended Manager memberships remain visible while active scope
   const manager = { role: "manager", status: "suspended", sites: [] };
   assert.equal(canDisplayMembershipSite(manager, membership.siteId), true);
   assert.equal(canDisplayMembershipSite({ ...manager, status: "active" }, membership.siteId), false);
+
+  // The site filter has no choices in that context, yet the read is still
+  // allowed and every write remains denied.
+  assert.equal(canFilterBySite(manager), false);
+  assert.equal(canReadMemberships(manager), true);
+  assert.equal(canCreateMembership(manager), false);
+  assert.equal(canUpdateMembership(manager), false);
+
+  const list = readFileSync(new URL("./page.tsx", import.meta.url), "utf8");
+  assert.match(list, /canFilterBySite\(organization\)\s*\?\s*\(/);
 });
 
 test("the create and edit surfaces are offered to a custom role only with the API's own grants", () => {
