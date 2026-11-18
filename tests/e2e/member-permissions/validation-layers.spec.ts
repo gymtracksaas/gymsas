@@ -73,9 +73,19 @@ test.describe("form validation layers", () => {
     await signIn(page, JOURNEY_FIXTURES.owner);
     await page.goto(newPlanUrl(JOURNEY_ORGANIZATIONS.primary.id));
     await page.getByLabel("Plan name").fill(planName);
-    await page.getByLabel("Duration (months)").fill("6");
-    await page.getByLabel("Price").fill("12.5");
-    await page.getByLabel("Currency").fill("MAD");
+    const duration = page.getByLabel("Duration (months)");
+    await expect(duration).toHaveAccessibleDescription("Maximum: 2 years.");
+    await duration.fill("0");
+    await expect(duration).not.toHaveJSProperty("validationMessage", "");
+    await duration.fill("25");
+    await expect(duration).toHaveValue("24");
+    await expect(duration).toHaveJSProperty("validationMessage", "");
+    const price = page.getByLabel("Price");
+    await price.pressSequentially("a12e.3");
+    await expect(price).toHaveValue("12.3");
+    await price.fill("12.345");
+    await expect(page.getByLabel("Currency")).toHaveValue("MAD");
+    await expect(page.getByLabel("Currency")).not.toBeEditable();
     await test.step("submit with a price the pattern rejects", async () => {
       await page.getByRole("button", { name: "Create plan" }).click();
       await expect(
@@ -124,8 +134,7 @@ test.describe("form validation layers", () => {
       await form.evaluate((element) => element.setAttribute("noValidate", ""));
       await page.getByLabel("Plan name").fill(planName);
       await page.getByLabel("Duration (months)").fill("6");
-      await page.getByLabel("Price").fill("12.5");
-      await page.getByLabel("Currency").fill("MAD");
+      await page.getByLabel("Price").fill("12.345");
       await test.step("submit the invalid price past native validation", async () => {
         await page.getByRole("button", { name: "Create plan" }).click();
         await expect(
@@ -147,11 +156,11 @@ test.describe("form validation layers", () => {
         `SELECT id FROM app.membership_plans WHERE organization_id = '${primary.id}' AND name = '${planName}'`,
       );
       expect(denied.length, "the denied parse wrote no plan row").toBe(0);
-      await test.step("correct the price and create successfully", async () => {
+      await test.step("create with a whole-number price and a 24-month duration", async () => {
+        await form.evaluate((element) => element.removeAttribute("noValidate"));
         await page.getByLabel("Plan name").fill(planName);
-        await page.getByLabel("Duration (months)").fill("6");
-        await page.getByLabel("Price").fill("120.00");
-        await page.getByLabel("Currency").fill("MAD");
+        await page.getByLabel("Duration (months)").fill("24");
+        await page.getByLabel("Price").fill("200");
         await page.getByRole("button", { name: "Create plan" }).click();
         await expect(
           page,
@@ -161,6 +170,11 @@ test.describe("form validation layers", () => {
           page.getByRole("heading", { name: planName }),
           "the corrected create stored its record",
         ).toBeVisible();
+        await expect(page.getByText("200.00 MAD", { exact: true })).toBeVisible();
+        await expect(page.getByText("24 months", { exact: true })).toBeVisible();
+        expect(acceptance.harness.queryRows(
+          `SELECT price::text FROM app.membership_plans WHERE organization_id = '${primary.id}' AND name = '${planName}'`,
+        )).toEqual([{ price: "200.00" }]);
       });
     } finally {
       acceptance.harness.adminSql(

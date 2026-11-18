@@ -23,6 +23,10 @@ export interface MembershipPlanPage {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const PRICE = /^(?:0|[1-9][0-9]{0,9})\.[0-9]{2}$/;
+export const PLAN_PRICE_INPUT_PATTERN = "(0|[1-9][0-9]{0,9})(?:\\.([0-9]{1,2}))?";
+export const MAX_PLAN_FORM_DURATION_MONTHS = 24;
+export const PLAN_FORM_CURRENCY = "MAD";
+const PLAN_PRICE_INPUT = new RegExp(`^${PLAN_PRICE_INPUT_PATTERN}$`);
 const DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 const isString = (value: unknown): value is string => typeof value === "string";
 
@@ -165,20 +169,21 @@ export function parsePlanForm(data: FormData):
   const name = stringField(data, "name").trim();
   const description = stringField(data, "description").trim();
   const durationRaw = stringField(data, "durationMonths").trim();
-  const price = stringField(data, "price").trim();
-  const currency = stringField(data, "currency").trim();
+  const priceParts = PLAN_PRICE_INPUT.exec(stringField(data, "price").trim());
   const activeRaw = stringField(data, "isActive");
   const durationMonths = /^(?:[1-9][0-9]*)$/.test(durationRaw) ? Number(durationRaw) : 0;
 
   if (name.length < 1 || name.length > 150 || description.length > 2000 ||
-      !Number.isSafeInteger(durationMonths) || durationMonths < 1 || durationMonths > 2147483647 ||
-      !PRICE.test(price) || !/^[A-Z]{3}$/.test(currency) || (activeRaw !== "true" && activeRaw !== "false")) {
+      durationMonths < 1 || durationMonths > MAX_PLAN_FORM_DURATION_MONTHS ||
+      !priceParts || (activeRaw !== "true" && activeRaw !== "false")) {
     return { ok: false };
   }
 
+  const [, whole, cents = ""] = priceParts;
+  const price = `${whole}.${cents.padEnd(2, "0")}`;
   return {
     ok: true,
-    payload: { name, description: description || null, durationMonths, price, currency, isActive: activeRaw === "true" },
+    payload: { name, description: description || null, durationMonths, price, currency: PLAN_FORM_CURRENCY, isActive: activeRaw === "true" },
   };
 }
 

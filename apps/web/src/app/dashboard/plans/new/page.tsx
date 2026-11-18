@@ -42,7 +42,7 @@ export default async function NewPlanPage({ searchParams }: { searchParams: Prom
     <section aria-labelledby="add-plan-heading" className="flex flex-col gap-3">
       <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">{DASHBOARD_EYEBROW}</p>
       <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="add-plan-heading">Add plan</h1>
-      <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Prices are saved exactly as entered. Duration does not calculate membership dates.</p>
+      <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Prices are saved to two decimal places without rounding. Duration does not calculate membership dates.</p>
     </section>
     <Card className="max-w-2xl gap-4 rounded-2xl p-5 sm:p-7">
       <PlanForm action={createPlanAction} organizationId={organization.id} />

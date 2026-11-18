@@ -66,15 +66,36 @@ test("builds allowlisted plan fields and keeps price as an exact string", () => 
   data.set("description", "  ");
   data.set("durationMonths", "1");
   data.set("price", "300.00");
-  data.set("currency", "MAD");
+  data.set("currency", "USD");
   data.set("isActive", "true");
   data.set("organizationId", "foreign input is excluded");
   assert.deepEqual(parsePlanForm(data), {
     ok: true,
     payload: { name: "Monthly", description: null, durationMonths: 1, price: "300.00", currency: "MAD", isActive: true },
   });
-  data.set("price", "300.001");
-  assert.deepEqual(parsePlanForm(data), { ok: false });
+  for (const [input, price] of [
+    ["200", "200.00"],
+    ["200.5", "200.50"],
+    ["200.05", "200.05"],
+    ["0", "0.00"],
+    ["9999999999.99", "9999999999.99"],
+  ]) {
+    data.set("price", input);
+    const result = parsePlanForm(data);
+    assert.equal(result.ok && result.payload.price, price, input);
+  }
+  for (const price of ["", "300.001", "9999999999.999", "10000000000", "-200", "0200", "200.", "200,50", "1e2"]) {
+    data.set("price", price);
+    assert.deepEqual(parsePlanForm(data), { ok: false }, price);
+  }
+  data.set("price", "300.00");
+  data.set("durationMonths", "24");
+  const longest = parsePlanForm(data);
+  assert.equal(longest.ok && longest.payload.durationMonths, 24);
+  for (const duration of ["", "0", "-1", "1.5", "2e1", "25"]) {
+    data.set("durationMonths", duration);
+    assert.deepEqual(parsePlanForm(data), { ok: false }, duration);
+  }
 });
 
 const ORG = "00000000-0000-4000-8000-000000000001";

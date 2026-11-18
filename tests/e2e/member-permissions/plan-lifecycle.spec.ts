@@ -43,17 +43,18 @@ test('Owner plan edits persist and deactivation preserves history while removing
       await page.getByLabel('Plan name', { exact: true }).fill(updatedName);
       await page.getByLabel('Description', { exact: true }).fill(description);
       await page.getByLabel('Duration (months)', { exact: true }).fill('3');
-      await page.getByLabel('Price', { exact: true }).fill('350.00');
-      await page.getByLabel('Currency', { exact: true }).fill('MAD');
+      await page.getByLabel('Price', { exact: true }).fill('350.5');
+      await expect(page.getByLabel('Currency', { exact: true })).toHaveValue('MAD');
+      await expect(page.getByLabel('Currency', { exact: true })).not.toBeEditable();
       await page.getByRole('button', { name: 'Save plan', exact: true }).click();
       await expect(page, 'saving returns to this plan in the same organization').toHaveURL(planUrl);
       await page.reload();
       await expect(page.getByRole('heading', { name: updatedName, exact: true }), 'the updated name survives refresh').toBeVisible();
-      await expect(page.getByText('350.00 MAD', { exact: true }), 'the exact edited price is rendered').toBeVisible();
+      await expect(page.getByText('350.50 MAD', { exact: true }), 'the exact edited price is rendered').toBeVisible();
       await expect(page.getByText('3 months', { exact: true }), 'the edited duration is rendered').toBeVisible();
       await expect(page.getByText(description, { exact: true }), 'the edited description is rendered').toBeVisible();
       expect(acceptance.harness.queryRows(`SELECT name, description, duration_months, price::text, currency, is_active FROM app.membership_plans WHERE id = '${planId}'`),
-        'the persisted plan matches all edited fields').toEqual([{ name: updatedName, description, duration_months: 3, price: '350.00', currency: 'MAD', is_active: true }]);
+        'the persisted plan matches all edited fields').toEqual([{ name: updatedName, description, duration_months: 3, price: '350.50', currency: 'MAD', is_active: true }]);
     });
 
     await test.step('deactivate the plan without rewriting its existing membership', async () => {
