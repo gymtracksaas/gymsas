@@ -22,7 +22,6 @@ TRACKED = {
     "demo-requests-api.yaml",
 }
 HTTP_METHODS = {"get", "post", "patch", "put", "delete", "head", "options", "trace"}
-REF_PATTERN = re.compile(r"\$ref:\s*[\"']([^\"']+)[\"']")
 
 failures = []
 documents = {}
@@ -51,6 +50,8 @@ def pointer(document, ref):
 
 
 def resolve_ref(ref, document):
+    if not isinstance(ref, str):
+        return None
     if ref.startswith("#/"):
         return pointer(document, ref)
     if ref.startswith("./"):
@@ -72,16 +73,23 @@ def deref(node, document):
     return node
 
 
-def base_operations(document):
-    for path, item in document.get("paths", {}).items():
-        if not isinstance(item, dict):
+def references(document):
+    pending = [document]
+    visited = set()
+    while pending:
+        node = pending.pop()
+        if not isinstance(node, (dict, list)) or id(node) in visited:
             continue
-        for method, operation in item.items():
-            if method in HTTP_METHODS and isinstance(operation, dict):
-                yield path, method, operation
+        visited.add(id(node))
+        if isinstance(node, dict):
+            if "$ref" in node:
+                yield node["$ref"]
+            pending.extend(node.values())
+        else:
+            pending.extend(node)
 
 
-def validate_base(document, raw, label):
+def validate_base(document, label):
     check(isinstance(document, dict), f"{label}: root is not a mapping")
     if not isinstance(document, dict):
         return 0, 0, 0
@@ -107,7 +115,16 @@ def validate_base(document, raw, label):
         check(isinstance(path, str) and path.startswith("/"), f"{label}: invalid path {path!r}")
         check(not (isinstance(path, str) and path.startswith("/v1")), f"{label}: /v1 prefix on {path}")
 
-    operations = list(base_operations(document))
+    operations = []
+    for path, item in paths.items():
+        check(isinstance(item, dict), f"{label} {path}: path item is not a mapping")
+        if not isinstance(item, dict):
+            continue
+        for method, operation in item.items():
+            if method in HTTP_METHODS:
+                check(isinstance(operation, dict), f"{label} {method.upper()} {path}: operation is not a mapping")
+                if isinstance(operation, dict):
+                    operations.append((path, method, operation))
     check(bool(operations), f"{label}: no operations found")
     operation_ids = set()
     for path, method, operation in operations:
@@ -160,7 +177,7 @@ def validate_base(document, raw, label):
         for name in requirement:
             check(name in schemes, f"{label}: undeclared security scheme {name}")
 
-    refs = REF_PATTERN.findall(raw)
+    refs = list(references(document))
     check(bool(refs), f"{label}: no $ref found - validator is not exercising the document")
     for ref in refs:
         check(resolve_ref(ref, document) is not None, f"{label}: unresolved $ref: {ref}")
@@ -171,7 +188,6 @@ def validate_base(document, raw, label):
 # This block is intentionally customer-specific. The generic checks above cover
 # every tracked spec; these exact assertions keep the GYM-39 contract frozen.
 doc = None
-raw = ""
 PATH = DEFAULT_SPEC
 
 
@@ -185,7 +201,6 @@ def resolve(node):
 
 
 def validate_customer():
-    global ops, refs, paths
     # --- exact path set, no /v1 -------------------------------------------------
     paths = sorted(doc["paths"])
     expected = sorted([
@@ -315,13 +330,12 @@ for spec in SPECS:
         failures.append(f"untracked spec: {spec}")
         continue
     document = load_document(path)
-    raw = path.read_text(encoding="utf-8")
     label = path.name
-    ops, refs, paths = validate_base(document, raw, label)
+    ops, refs, paths = validate_base(document, label)
     if path.name == "customer-domain-api-contract.yaml":
         doc = document
         customer_ops = validate_customer()
-        print(f"parsed {spec}: {customer_ops} operations, {refs} internal refs, {paths} paths")
+        print(f"parsed {spec}: {customer_ops} operations, {refs} refs, {paths} paths")
     else:
         print(f"base-validated {spec}: {ops} operations, {refs} refs, {paths} paths")
 

@@ -28,20 +28,20 @@ test("check:contract base validation covers all three tracked specs", () => {
   assert.match(result.stdout, /OpenAPI validation PASSED/);
 });
 
-test("base validation rejects an unresolved $ref in a non-customer spec", () => {
+test("base validation rejects an unresolved unquoted $ref in a non-customer spec", () => {
   const directory = mkdtempSync(join(tmpdir(), "gymtrack-openapi-"));
   try {
     const original = readFileSync(join(root, specs[1]), "utf8");
     const broken = original.replace(
-      "#/components/schemas/State",
-      "#/components/schemas/NoSuchState",
+      "        state: {$ref: '#/components/schemas/State'}",
+      "        state:\n          $ref: ./payment-periods-api.yaml#/components/schemas/NoSuchState",
     );
     assert.notEqual(broken, original, "fixture must change a real ref");
     const file = join(directory, "payment-periods-api.yaml");
     writeFileSync(file, broken);
     const result = run([file]);
     assert.equal(result.status, 1);
-    assert.match(result.stdout, /unresolved \$ref: #\/components\/schemas\/NoSuchState/);
+    assert.match(result.stdout, /unresolved \$ref: \.\/payment-periods-api\.yaml#\/components\/schemas\/NoSuchState/);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
