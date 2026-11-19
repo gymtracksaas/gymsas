@@ -60,10 +60,12 @@ The disposable suite includes a fresh-target rehearsal through the same locked e
 
 | Identity | Scope and rule |
 |---|---|
-| Migration operator | `MIGRATION_DATABASE_URL` only, loaded as data into the approved operator process (Node `--env-file`). Confirms the verified session-pooler target, distinct from `DATABASE_URL`, via `scripts/db/assert-target.mjs`. Never source, print, commit or place it in app/web env, CI validation, a release record or a shell profile. |
+| Migration operator | `MIGRATION_DATABASE_URL` and `MIGRATION_CA_FILE`, loaded as data into the approved operator process (Node `--env-file`). Confirms the verified session-pooler target, distinct from `DATABASE_URL`, via `scripts/db/assert-target.mjs`. Never source, print, commit or place it in app/web env, CI validation, a release record or a shell profile. |
 | API runtime | `DATABASE_URL` with restricted `gymtrack_runtime`, API-only. It is not a migration credential: no superuser, no BYPASSRLS, RLS/FORCE RLS effective on business tables. Verify it against the applied catalog version. |
 | Release/deployment | Vercel and GitLab/Vercel tokens scoped to protected jobs and exact environments, kept out of validation jobs. Provider and config operations remain owner actions. |
 | Config | Separate PROD and DEV SOPS recipient/ciphertext files and identities in the config repository. Do not manufacture PROD placeholders or reuse DEV encrypted values. |
+
+Download the trusted PROD server root certificate from Supabase Database Settings and set `MIGRATION_CA_FILE` to its local PEM file path. The runner verifies the certificate chain and pooler hostname before sending credentials. [Supabase TLS instructions](https://supabase.com/docs/guides/database/psql)
 
 The guard rejects a migration URL that matches the runtime URL's user and password, uses the wrong pooler host/credentials, or carries unexpected query parameters. Trust that guard rather than visual inspection. Record proof of separation (identity names, verified target and roles) without recording secret values. Runtime password provisioning or rotation is a separate change and does not authorize a schema write.
 

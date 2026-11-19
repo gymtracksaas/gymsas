@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { rootCertificates } from 'node:tls';
 import test from 'node:test';
 import { parseRelease, runProductionMigration, verifyReleaseRefs } from './manual-prod.mjs';
 import { registeredMigrationVersions } from './verify-state.mjs';
@@ -45,12 +49,16 @@ test('refuses automation and refuses the unverified production target before con
   await assert.rejects(runProductionMigration(args, { interactive: true, env: {}, confirm, verifyTarget }), /unverified/);
 });
 
-test('requires confirmation and live refs before handing the exact release to the executor', async () => {
+test('requires confirmation and live refs before handing the exact release to the executor', async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'gymtrack-ca-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const caFile = join(directory, 'root.pem');
+  writeFileSync(caFile, rootCertificates[0]);
   const events = [];
   const contract = { verified: true };
   const setup = {
     interactive: true,
-    env: {},
+    env: { MIGRATION_DATABASE_URL: 'postgresql://postgres@localhost/postgres', MIGRATION_CA_FILE: caFile },
     creatorContract: contract,
     verifyTarget: (target, { targetEnv }) => {
       assert.equal(target, 'prod');
@@ -70,6 +78,11 @@ test('requires confirmation and live refs before handing the exact release to th
   await assert.rejects(runProductionMigration(args, { ...setup, creatorContract: { verified: false } }), /contract is unverified/);
   await assert.rejects(runProductionMigration(args, { ...setup, readCandidate: () => ({ sha: 'b'.repeat(40), porcelain: '' }) }),
     /exact approved release SHA/);
+  await assert.rejects(runProductionMigration(args, {
+    ...setup,
+    env: {},
+    confirm: () => assert.fail('must stop before requesting confirmation'),
+  }), /MIGRATION_CA_FILE/);
   await assert.rejects(runProductionMigration(args, { ...setup, confirm: () => false }), /Confirmation did not match/);
   assert.deepEqual(events, []);
   const receipt = await runProductionMigration(args, { ...setup, confirm: () => true });

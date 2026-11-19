@@ -1,8 +1,9 @@
-import { randomUUID } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
+import { randomUUID, X509Certificate } from 'node:crypto';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
+import { checkServerIdentity } from 'node:tls';
 import { pathToFileURL } from 'node:url';
 
 import { runTrustedProcess } from '../ci/trusted-process.mjs';
@@ -80,9 +81,10 @@ export async function runProductionMigration(args, {
     stop('PROD migrations require an interactive operator terminal outside CI.');
   }
   const candidate = parseRelease(args);
+  const migrationDatabaseUrl = env.MIGRATION_DATABASE_URL;
   let projectRef;
   try {
-    projectRef = verifyTarget('prod', { targetEnv: 'prod', migrationDatabaseUrl: env.MIGRATION_DATABASE_URL });
+    projectRef = verifyTarget('prod', { targetEnv: 'prod', migrationDatabaseUrl });
   } catch (error) {
     stop(error.message);
   }
@@ -90,6 +92,14 @@ export async function runProductionMigration(args, {
   if (buildCandidate(readCandidate()).sha !== candidate.sha) {
     stop('Check out the exact approved release SHA before applying PROD migrations.');
   }
+  let ca;
+  try {
+    ca = readFileSync(env.MIGRATION_CA_FILE, 'utf8');
+    new X509Certificate(ca);
+  } catch {
+    stop('Set MIGRATION_CA_FILE to the trusted Supabase database CA certificate in PEM format.');
+  }
+  const { hostname } = new URL(migrationDatabaseUrl);
   const release = { ...candidate, projectRef };
   if (!await confirm(release)) stop('Confirmation did not match. No migrations ran.');
   verifyRefs(release);
@@ -103,8 +113,13 @@ export async function runProductionMigration(args, {
     release,
     receipt,
     ...(release.throughVersion < receiptInvariantVersion && { verifyBoundary: verifyCatalogAtBoundary }),
-    openSql: () => require('postgres')(env.MIGRATION_DATABASE_URL, {
-      ssl: 'require', prepare: false, max: 1, connect_timeout: 15, idle_timeout: 0, onnotice: () => {},
+    openSql: () => require('postgres')(migrationDatabaseUrl, {
+      ssl: {
+        ca,
+        rejectUnauthorized: true,
+        checkServerIdentity: (_host, certificate) => checkServerIdentity(hostname, certificate),
+      },
+      prepare: false, max: 1, connect_timeout: 15, idle_timeout: 0, onnotice: () => {},
     }),
   });
   return receipt;

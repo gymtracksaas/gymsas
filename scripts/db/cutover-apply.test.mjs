@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { createServer } from 'node:net';
+import { rootCertificates } from 'node:tls';
 
 import {
   applyCutoverPrefix,
@@ -12,6 +13,7 @@ import {
   recordAppliedVersion,
   verifyLivePreconditions,
 } from './apply-cutover-prefix.mjs';
+import { runProductionMigration } from './manual-prod.mjs';
 import { splitMigrationStatements } from './sql-statements.mjs';
 import { registeredMigrationVersions } from './verify-state.mjs';
 
@@ -52,16 +54,24 @@ function command(name, args) {
 /**
  * A cluster with the expanded schema and the history the pinned CLI records.
  */
-async function startExpandedCluster({ bootstrapUser = 'postgres', startingPrefix = expand, fresh = false } = {}) {
+async function startExpandedCluster({ bootstrapUser = 'postgres', startingPrefix = expand, fresh = false, tls = false } = {}) {
   mkdirSync('.cache', { recursive: true });
   const directory = mkdtempSync(resolve('.cache/cutover-db-'));
   if (rootUser) execFileSync('chown', ['postgres:postgres', directory]);
   command('initdb', ['-D', join(directory, 'data'), '-U', bootstrapUser, '-A', 'trust', '--no-locale', '-E', 'UTF8']);
+  if (tls) {
+    const key = join(directory, 'data', 'server.key');
+    const certificate = join(directory, 'data', 'server.crt');
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-noenc', '-days', '1',
+      '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost', '-keyout', key, '-out', certificate],
+    { stdio: 'ignore' });
+    if (rootUser) execFileSync('chown', ['postgres:postgres', key, certificate]);
+  }
   const server = createServer();
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const port = server.address().port;
   await new Promise((resolve) => server.close(resolve));
-  command('pg_ctl', ['-D', join(directory, 'data'), '-l', join(directory, 'server.log'), '-o', `-h 127.0.0.1 -k ${directory} -p ${port}`, '-w', 'start']);
+  command('pg_ctl', ['-D', join(directory, 'data'), '-l', join(directory, 'server.log'), '-o', `-h 127.0.0.1 -k ${directory} -p ${port}${tls ? " -c ssl=on" : ""}`, '-w', 'start']);
   const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
   const postgres = require('postgres');
   if (bootstrapUser !== 'postgres') {
@@ -153,6 +163,46 @@ async function runStaged(cluster, { throughVersion = boundary, recordVersion = r
 }
 
 const skip = enabled ? false : 'PostgreSQL 17 binaries are not available.';
+
+test('the PROD runner requires a trusted certificate and a matching hostname', { skip }, async () => {
+  const cluster = await startExpandedCluster({ fresh: true, tls: true });
+  try {
+    const caFile = join(cluster.directory, 'data', 'server.crt');
+    const unrelatedCa = join(cluster.directory, 'unrelated-ca.pem');
+    writeFileSync(unrelatedCa, rootCertificates[0]);
+    const sha = 'a'.repeat(40);
+    const run = (host, ca) => runProductionMigration(
+      ['--release', 'prod-v1.0.0', '--sha', sha, '--from', 'empty', '--through', boundary],
+      {
+        env: {
+          MIGRATION_DATABASE_URL: `postgresql://postgres@${host}:${cluster.port}/postgres?sslmode=require`,
+          MIGRATION_CA_FILE: ca,
+        },
+        interactive: true,
+        verifyTarget: () => 'disposable',
+        creatorContract: localCreatorContract,
+        readCandidate: () => ({ sha, porcelain: '' }),
+        confirm: () => true,
+        verifyRefs: () => {},
+        execute: async ({ openSql }) => {
+          const sql = openSql();
+          try {
+            const [session] = await sql`SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()`;
+            assert.equal(session.ssl, true);
+          } finally {
+            await sql.end();
+          }
+        },
+      },
+    );
+
+    await run('localhost', caFile);
+    await assert.rejects(run('localhost', unrelatedCa), { code: 'DEPTH_ZERO_SELF_SIGNED_CERT' });
+    await assert.rejects(run('127.0.0.1', caFile), { code: 'ERR_TLS_CERT_ALTNAME_INVALID' });
+  } finally {
+    await cluster.stop();
+  }
+});
 
 test('the PROD rehearsal applies every registered migration to a fresh ledger', { skip }, async () => {
   const cluster = await startExpandedCluster({ bootstrapUser: 'supabase_admin', fresh: true });
@@ -285,46 +335,64 @@ test('a failed post-verification leaves no receipt, and the retry re-verifies wi
   }
 });
 
-test('a history row that cannot be written leaves the schema committed and the run fail-closed', { skip }, async () => {
-  const cluster = await startExpandedCluster();
-  try {
-    await assert.rejects(
-      runStaged(cluster, {
-        recordVersion: async () => {
-          throw new Error('the history row could not be written');
-        },
-      }),
-      /history recording uncertain/,
-    );
-    assert.equal(
-      existsSync('.cache/cutover-receipt.json'),
-      false,
-      'an ambiguous run must not leave a success receipt',
-    );
-    // The schema of the migration is committed while its history row is missing.
-    const policies = await cluster.sql`SELECT policyname FROM pg_policies
-      WHERE schemaname = 'private' AND tablename = 'demo_requests' ORDER BY policyname`;
-    assert.equal(
-      policies.some((entry) => entry.policyname === 'demo_requests_idempotency_select'),
-      false,
-      'the registered migration ran',
-    );
-    const history = await cluster.sql.unsafe(MIGRATION_HISTORY_SELECT);
-    assert.equal(
-      history.some((entry) => entry.version === boundary),
-      false,
-      'the history row is missing',
-    );
+for (const environment of ['dev', 'prod']) {
+  test(`a history row that cannot be written leaves ${environment.toUpperCase()} committed and fail-closed`, { skip }, async () => {
+    const cluster = await startExpandedCluster();
+    const release = environment === 'prod'
+      ? { tag: 'prod-v1.0.0', sha: 'a'.repeat(40), from: expand, projectRef: 'disposable' }
+      : undefined;
+    function assertRecovery(error) {
+      assert.match(error.operatorMessage, /history recording uncertain/);
+      if (release) {
+        assert.match(error.operatorMessage, /Stop PROD writes/);
+        assert.match(error.operatorMessage, /docs\/production\/database-release\.md/);
+        assert.doesNotMatch(error.operatorMessage, /migration repair/);
+      } else {
+        assert.match(error.operatorMessage, new RegExp(`migration repair ${boundary} --status applied`));
+      }
+      return true;
+    }
 
-    // A retry refuses before it writes anything: the live schema is ahead of
-    // the recorded history, so the migration must never be run again.
-    await assert.rejects(runStaged(cluster), /history recording uncertain/);
-    const after = await cluster.sql.unsafe(MIGRATION_HISTORY_SELECT);
-    assert.equal(after.some((entry) => entry.version === boundary), false);
-  } finally {
-    await cluster.stop();
-  }
-});
+    try {
+      await assert.rejects(
+        runStaged(cluster, {
+          release,
+          recordVersion: async () => {
+            throw new Error('the history row could not be written');
+          },
+        }),
+        assertRecovery,
+      );
+      assert.equal(
+        existsSync('.cache/cutover-receipt.json'),
+        false,
+        'an ambiguous run must not leave a success receipt',
+      );
+      // The schema of the migration is committed while its history row is missing.
+      const policies = await cluster.sql`SELECT policyname FROM pg_policies
+        WHERE schemaname = 'private' AND tablename = 'demo_requests' ORDER BY policyname`;
+      assert.equal(
+        policies.some((entry) => entry.policyname === 'demo_requests_idempotency_select'),
+        false,
+        'the registered migration ran',
+      );
+      const history = await cluster.sql.unsafe(MIGRATION_HISTORY_SELECT);
+      assert.equal(
+        history.some((entry) => entry.version === boundary),
+        false,
+        'the history row is missing',
+      );
+
+      // A retry refuses before it writes anything: the live schema is ahead of
+      // the recorded history, so the migration must never be run again.
+      await assert.rejects(runStaged(cluster, { release }), assertRecovery);
+      const after = await cluster.sql.unsafe(MIGRATION_HISTORY_SELECT);
+      assert.equal(after.some((entry) => entry.version === boundary), false);
+    } finally {
+      await cluster.stop();
+    }
+  });
+}
 
 async function assertPendingEffectsAbsent(cluster) {
   const [policy] = await cluster.sql`SELECT count(*)::int AS n FROM pg_policies

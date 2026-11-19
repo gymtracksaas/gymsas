@@ -65,7 +65,13 @@ function operatorFailure(phase, version, action, cause) {
   return error;
 }
 
-function historyRecovery(version, cause) {
+function historyRecovery(version, cause, environment) {
+  if (environment === 'prod') {
+    return operatorFailure('history recording uncertain', version,
+      'Stop PROD writes. Schema may be committed. Do not replay migration SQL. '
+      + 'Reconcile the live ledger, catalog, grants and data using docs/production/database-release.md. '
+      + 'If the history row is absent, obtain separate PROD authorization before repairing it.', cause);
+  }
   return operatorFailure('history recording uncertain', version,
     'Schema may be committed; history recording or read-back did not complete. Do not replay migration SQL. '
     + 'Inspect live history and the full reviewed catalog/security state. If the version is absent and its complete '
@@ -218,7 +224,7 @@ export function assertNoWriterLockedMigrationPending({ pendingVersions }) {
  * carries a history this branch does not know about is refused before
  * anything is written.
  */
-export async function verifyLivePreconditions({ connection, plan, appliedHistory, creatorContract = 'dev' }) {
+export async function verifyLivePreconditions({ connection, plan, appliedHistory, creatorContract = 'dev', environment = 'dev' }) {
   const { inspectCatalog, verifySnapshot, adminCatalogMatches, loadCatalog, resolveCreatorContract } =
     await import('./verify-state.mjs');
   let state;
@@ -233,7 +239,7 @@ export async function verifyLivePreconditions({ connection, plan, appliedHistory
     // replaces the complete snapshot/security proof or authorizes a repair.
     if (state && appliedHead && ahead && !adminCatalogMatches(loadCatalog(appliedHead), state)
       && adminCatalogMatches(loadCatalog(ahead.version), state)) {
-      throw historyRecovery(ahead.version, cause);
+      throw historyRecovery(ahead.version, cause, environment);
     }
     throw operatorFailure('pre-write verification', ahead?.version ?? appliedHead,
       'Target does not match the recorded migration history or creator/security contract. '
@@ -355,7 +361,7 @@ export async function applyCutoverPrefix({
       assertCandidateUnchanged(candidate, readCandidate({ cwd }));
       // The live target has to match the reviewed expectations before the first
       // migration statement runs.
-      await verifyPreconditions({ connection, plan, appliedHistory: history, creatorContract });
+      await verifyPreconditions({ connection, plan, appliedHistory: history, creatorContract, environment });
 
       if (release && history.length === 0) await initializeHistory(connection);
       for (const migration of plan.pending) {
@@ -380,7 +386,7 @@ export async function applyCutoverPrefix({
           await connection.unsafe('COMMIT');
         } catch (error) {
           await connection.unsafe('ROLLBACK').catch(() => undefined);
-          throw historyRecovery(migration.version, error);
+          throw historyRecovery(migration.version, error, environment);
         }
       }
 
