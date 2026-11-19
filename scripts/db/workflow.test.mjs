@@ -59,7 +59,7 @@ test('unverified explicit creator contract is rejected before apply', () => {
   assert.throws(() => verifySnapshot('before', { migrationCreator: devCreator,
     history: [{ version: '20260928225500' }], tables: [{ schema: 'public', owner: 'postgres', rls: true, force_rls: false }],
     privateSchema: false, policies: [], broadGrants: [], effectiveGrants: [], runtimeRoles: [] },
-  { verified: false }), /DEV creator contract unverified/);
+  { verified: false }), /Migration creator contract unverified/);
   const result = run({}, 'scripts/db/apply-migrations.mjs dev');
   assert.notEqual(result.status, 0);
   assert.deepEqual(result.calls.trim().split('\n'), [

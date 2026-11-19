@@ -8,9 +8,9 @@
     "poolerHost": "aws-1-eu-west-1.pooler.supabase.com"
   },
   "prod": {
-    "verified": false,
+    "verified": true,
     "projectRef": "jxjdgoleefgdqlfpjsji",
     "apiUrl": "https://jxjdgoleefgdqlfpjsji.supabase.co",
-    "poolerHost": null
+    "poolerHost": "aws-0-eu-central-1.pooler.supabase.com"
   }
 }

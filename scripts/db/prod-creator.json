@@ -1,7 +1,7 @@
 {
-  "verified": false,
+  "verified": true,
   "name": "postgres",
   "kind": "createrole16",
-  "grantor": null,
-  "serverMajor": null
+  "grantor": "supabase_admin",
+  "serverMajor": 17
 }
