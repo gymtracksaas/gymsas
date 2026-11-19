@@ -52,7 +52,7 @@ Prepare migration artifacts on the feature branch before freezing the release SH
 4. Rehearse recovery: interrupt a migration before SQL, simulate uncertain history recording after SQL, and simulate a failed verification. Use the provider-supported path to restore an actual PROD backup or recovery point into an authorized isolated target. Record the restore duration, estimated data-loss window and any differences from recovering PROD in place. Verify RLS, tenant isolation and saved-and-reloaded fixtures on the isolated target. Record the disposable SQL rehearsal and the backup restore as separate evidence.
 5. Record the rehearsal environment, exact SQL/checksums, catalog artifacts, results and the recovery timings in the release record. A DEV rehearsal or a historical receipt does not satisfy this step.
 
-The disposable suite includes a fresh-target rehearsal through the same locked executor used by the operator command. The fixture models the checked fresh PROD state with PostgreSQL 17, Supabase Auth prerequisites, a non-superuser `postgres` creator, and an absent Gymtrack ledger, schema and runtime role. Record its result separately from live target confirmation and hosted restore evidence.
+The disposable suite includes a fresh-target rehearsal through the same locked executor used by the operator command. The fixture models the checked fresh PROD state with PostgreSQL 17, Supabase Auth prerequisites, a non-superuser `postgres` creator with the existing full row visibility needed for receipt backfills, and an absent Gymtrack ledger, schema and runtime role. Record its result separately from live target confirmation and hosted restore evidence.
 
 **Exit gate:** rehearsal passes on the exact candidate bytes, and the release record states the compatibility boundary, writer-retirement condition and measured recovery numbers.
 
@@ -66,6 +66,8 @@ The disposable suite includes a fresh-target rehearsal through the same locked e
 | Config | Separate PROD and DEV SOPS recipient/ciphertext files and identities in the config repository. Do not manufacture PROD placeholders or reuse DEV encrypted values. |
 
 Download the trusted PROD server root certificate from Supabase Database Settings and set `MIGRATION_CA_FILE` to its local PEM file path. The runner verifies the certificate chain and pooler hostname before sending credentials. [Supabase TLS instructions](https://supabase.com/docs/guides/database/psql)
+
+Before writing, the runner checks that the approved migration login already has full visibility under forced row-level security. The registered receipt backfills need that visibility, and the receipt check stops if PostgreSQL would filter any rows. Confirm the provider-managed role in the live preflight and rehearse with the same role attributes. If the check fails, stop and reconcile the operator identity. Keep application runtime roles subject to RLS.
 
 The guard rejects a migration URL that matches the runtime URL's user and password, uses the wrong pooler host/credentials, or carries unexpected query parameters. Trust that guard rather than visual inspection. Record proof of separation (identity names, verified target and roles) without recording secret values. Runtime password provisioning or rotation is a separate change and does not authorize a schema write.
 

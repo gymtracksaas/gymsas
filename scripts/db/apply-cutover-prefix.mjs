@@ -261,22 +261,39 @@ export async function verifyCutoverBoundary({ boundary, connection, environment,
   if (history.at(-1) !== boundary) {
     throw new Error('The applied migration history does not end at the planned boundary.');
   }
+  if (environment === 'prod') {
+    await connection.unsafe('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    try {
+      // PostgreSQL raises instead of returning counts filtered by RLS.
+      await connection.unsafe('SET LOCAL row_security = off');
+      await verifyDemoReceipts(connection);
+      await connection.unsafe('COMMIT');
+    } catch (error) {
+      await connection.unsafe('ROLLBACK').catch(() => undefined);
+      throw error;
+    }
+  } else {
+    await verifyDemoReceipts(connection);
+  }
+  await verifyCatalog({ boundary, connection, environment, creatorContract });
+  return { environment, boundary, history };
+}
+
+async function verifyDemoReceipts(connection) {
   const [missing] = await connection`SELECT count(*)::int AS missing FROM private.demo_requests d
     WHERE NOT EXISTS (
       SELECT 1 FROM private.demo_request_receipts r
       WHERE r.idempotency_key_hash = d.idempotency_key_hash
     )`;
-  if (Number(missing?.missing ?? 0) !== 0) {
+  if (missing?.missing !== 0) {
     throw new Error('An applicant row has no technical receipt; the cutover is incomplete.');
   }
   const [mismatched] = await connection`SELECT count(*)::int AS mismatched FROM private.demo_requests d
     JOIN private.demo_request_receipts r ON r.idempotency_key_hash = d.idempotency_key_hash
     WHERE r.request_fingerprint <> d.request_fingerprint`;
-  if (Number(mismatched?.mismatched ?? 0) !== 0) {
+  if (mismatched?.mismatched !== 0) {
     throw new Error('A technical receipt does not match its applicant row; the cutover is incomplete.');
   }
-  await verifyCatalog({ boundary, connection, environment, creatorContract });
-  return { environment, boundary, history };
 }
 
 /**
@@ -362,6 +379,16 @@ export async function applyCutoverPrefix({
       // The live target has to match the reviewed expectations before the first
       // migration statement runs.
       await verifyPreconditions({ connection, plan, appliedHistory: history, creatorContract, environment });
+
+      if (environment === 'prod') {
+        // The registered receipt backfills must also see rows under FORCE RLS.
+        const [role] = await connection`SELECT rolsuper OR rolbypassrls AS full_visibility
+          FROM pg_roles WHERE rolname = current_user`;
+        if (role?.full_visibility !== true) {
+          throw operatorFailure('pre-write verification', plan.boundary,
+            'The approved PROD migration role lacks full visibility for receipt backfills and verification. No migration SQL ran.');
+        }
+      }
 
       if (release && history.length === 0) await initializeHistory(connection);
       for (const migration of plan.pending) {
