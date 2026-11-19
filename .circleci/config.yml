@@ -284,7 +284,8 @@ jobs:
         default: untrusted
     docker:
       - image: postgres:17.11-bookworm
-    resource_class: small
+    # The production-mode web build within browser acceptance exited 137 on small.
+    resource_class: medium
     working_directory: /workspace/gymtrack
     steps:
       - run:
