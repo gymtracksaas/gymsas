@@ -50,6 +50,13 @@ test('native GitLab execution stays disabled for every event', () => {
   for (const [, job] of jobs) assert.deepEqual(job.rules, [{ when: 'never' }]);
 });
 
+test('Vercel web and API disable Git deployments from main while preserving other branches', () => {
+  for (const app of ['web', 'api']) {
+    const config = JSON.parse(readFileSync(new URL(`../../apps/${app}/vercel.json`, import.meta.url), 'utf8'));
+    assert.deepEqual(config.git?.deploymentEnabled, { main: false }, app);
+  }
+});
+
 test('actual CircleCI conditions select one full workflow per supported event', () => {
   for (const [event, branch, tag, expected] of [
     ['push', 'feat/123-example', '', ['pilot-validation']],
@@ -217,12 +224,11 @@ test('the candidate generator runs as a non-root account that owns the checkout'
 
 // The measured resource-class contract. Batch 3 benchmarked the critical
 // `database-validation` job on `medium`: 220.6 s against 216.2-226.3 s on
-// `small`, inside run-to-run variance and at twice the credit rate. The change
-// was rejected, so every build job stays on `small` until a measurement
-// justifies a difference.
+// `small`, inside run-to-run variance and at twice the credit rate. Only
+// browser acceptance uses `medium` for web build memory headroom.
 const expectedResourceClasses = {
   'database-validation': 'small',
-  'member-browser-validation': 'small',
+  'member-browser-validation': 'medium',
   'candidate-catalog': 'small',
   'web-validation': 'small',
   'api-unit-validation': 'small',
@@ -230,12 +236,11 @@ const expectedResourceClasses = {
   'delivery-validation': 'small',
 };
 
-test('no build job runs on medium after the rejected database benchmark', () => {
+test('browser acceptance is the only build job on medium', () => {
   const mediumJobs = Object.entries(circle.jobs)
     .filter(([, job]) => job.resource_class === 'medium')
     .map(([name]) => name);
-  assert.deepEqual(mediumJobs, [],
-    'the medium database benchmark was rejected and must not be reintroduced without a measurement');
+  assert.deepEqual(mediumJobs, ['member-browser-validation']);
 });
 
 test('every build job preserves exact checkout, pins, frozen install and cache scope', () => {
