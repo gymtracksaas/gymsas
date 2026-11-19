@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve as resolvePath } from 'node:path';
 import { createRequire } from 'node:module';
@@ -77,7 +78,7 @@ function readManifest(cwd) {
   return JSON.parse(readFileSync(resolvePath(cwd, manifestPath), 'utf8'));
 }
 
-export function buildCutoverReceipt({ environment, startedAt, completedAt, candidate, plan, manifest }) {
+export function buildCutoverReceipt({ environment, startedAt, completedAt, candidate, plan, manifest, release }) {
   for (const [field, value] of Object.entries({ startedAt, completedAt })) {
     if (typeof value !== 'string' || !utcIsoTimestamp.test(value) || Number.isNaN(Date.parse(value))) {
       throw new Error(`Migration receipt ${field} must be a UTC ISO timestamp.`);
@@ -94,6 +95,12 @@ export function buildCutoverReceipt({ environment, startedAt, completedAt, candi
     appliedVersions: plan.selected.map((entry) => entry.version),
     appliedChecksums: plan.checksums,
     migrations: JSON.parse(manifest),
+    ...(release && {
+      releaseTag: release.tag,
+      projectRef: release.projectRef,
+      previousHead: release.from,
+      installedVersions: plan.pending.map(({ version }) => version),
+    }),
   };
 }
 
@@ -113,6 +120,22 @@ function writeSuccessReceipt(receipt, path) {
 export async function readAppliedHistory(connection) {
   const rows = await connection`SELECT version FROM supabase_migrations.schema_migrations ORDER BY version`;
   return rows.map((row) => String(row.version));
+}
+
+async function readBootstrapHistory(connection) {
+  const [ledger] = await connection`SELECT to_regclass('supabase_migrations.schema_migrations') IS NOT NULL AS present`;
+  return ledger.present ? readAppliedHistory(connection) : [];
+}
+
+async function initializeHistory(connection) {
+  await connection.unsafe(`
+    CREATE SCHEMA IF NOT EXISTS supabase_migrations;
+    CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations (
+      version text PRIMARY KEY,
+      name text,
+      statements text[]
+    );
+  `);
 }
 
 /**
@@ -304,6 +327,7 @@ export async function applyCutoverPrefix({
   verifyPreconditions = verifyLivePreconditions,
   verifyBoundary = verifyCutoverBoundary,
   creatorContract = 'dev',
+  release,
 }) {
   const receiptPath = resolvePath(cwd, receipt);
   // Stale success evidence is destroyed before the attempt, so a later failure
@@ -311,6 +335,9 @@ export async function applyCutoverPrefix({
   rmSync(receiptPath, { force: true });
   const startedAt = now();
   const candidate = buildCandidate(readCandidate({ cwd }));
+  if (release && candidate.sha !== release.sha) {
+    throw new Error('The checkout moved away from the approved release SHA.');
+  }
   verifyMigrations();
   const manifest = readManifest(cwd);
   const sql = openSql();
@@ -318,7 +345,11 @@ export async function applyCutoverPrefix({
     // The same session holds the lock throughout the application and the
     // verification, and the work runs on that reserved connection.
     await lock(sql, async (connection) => {
-      const history = await readHistory(connection);
+      const history = release ? await readBootstrapHistory(connection) : await readHistory(connection);
+      if (release && (history.at(-1) ?? 'empty') !== release.from) {
+        throw operatorFailure('pre-write verification', null,
+          'Live migration history differs from the approved starting boundary. No migration SQL ran.');
+      }
       const plan = buildMigrationPlan({ manifest, appliedHistory: history, throughVersion });
       // The reviewed candidate must not have moved since it was captured.
       assertCandidateUnchanged(candidate, readCandidate({ cwd }));
@@ -326,11 +357,16 @@ export async function applyCutoverPrefix({
       // migration statement runs.
       await verifyPreconditions({ connection, plan, appliedHistory: history, creatorContract });
 
+      if (release && history.length === 0) await initializeHistory(connection);
       for (const migration of plan.pending) {
         const text = readFileSync(
           resolvePath(cwd, 'supabase/migrations', migration.name),
           'utf8',
         );
+        if (createHash('sha256').update(text).digest('hex') !== migration.checksum) {
+          throw operatorFailure('checksum verification', migration.version,
+            'Registered SQL changed during preparation. Stop and inspect before retrying.');
+        }
         const statements = splitMigrationStatements(text);
         try {
           await applyMigration(connection, { migration, text });
@@ -341,7 +377,9 @@ export async function applyCutoverPrefix({
         }
         try {
           await recordVersion(connection, { migration, statements });
+          await connection.unsafe('COMMIT');
         } catch (error) {
+          await connection.unsafe('ROLLBACK').catch(() => undefined);
           throw historyRecovery(migration.version, error);
         }
       }
@@ -361,6 +399,7 @@ export async function applyCutoverPrefix({
           candidate,
           plan,
           manifest: JSON.stringify(manifest),
+          release,
         }),
         receiptPath,
       );
@@ -373,7 +412,6 @@ export async function applyCutoverPrefix({
 export async function main({ argv = process.argv, execute = applyCutoverPrefix, authorize = assertWriteContext, verifyTarget = verifyMigrationTarget } = {}) {
   const target = argv[2];
   const throughVersion = argv[3];
-  const manual = process.env.GYMTRACK_MANUAL_DEV === 'confirmed' && !process.env.CI;
   try {
     if (!throughVersion) throw new Error('The staged cutover needs an explicit boundary version.');
     authorize(target);
@@ -381,6 +419,7 @@ export async function main({ argv = process.argv, execute = applyCutoverPrefix, 
     const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
     await execute({
       environment: target,
+      creatorContract: target,
       throughVersion,
       openSql: () => require('postgres')(process.env.MIGRATION_DATABASE_URL, {
         ssl: 'require', prepare: false, max: 1, connect_timeout: 15, idle_timeout: 0, onnotice: () => {},

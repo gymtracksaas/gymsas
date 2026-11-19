@@ -13,6 +13,7 @@ import {
   verifyLivePreconditions,
 } from './apply-cutover-prefix.mjs';
 import { splitMigrationStatements } from './sql-statements.mjs';
+import { registeredMigrationVersions } from './verify-state.mjs';
 
 /**
  * The staged cutover against a real PostgreSQL 17 cluster.
@@ -51,7 +52,7 @@ function command(name, args) {
 /**
  * A cluster with the expanded schema and the history the pinned CLI records.
  */
-async function startExpandedCluster({ bootstrapUser = 'postgres', startingPrefix = expand } = {}) {
+async function startExpandedCluster({ bootstrapUser = 'postgres', startingPrefix = expand, fresh = false } = {}) {
   mkdirSync('.cache', { recursive: true });
   const directory = mkdtempSync(resolve('.cache/cutover-db-'));
   if (rootUser) execFileSync('chown', ['postgres:postgres', directory]);
@@ -65,10 +66,37 @@ async function startExpandedCluster({ bootstrapUser = 'postgres', startingPrefix
   const postgres = require('postgres');
   if (bootstrapUser !== 'postgres') {
     const bootstrap = postgres({ host: '127.0.0.1', port, database: 'postgres', user: bootstrapUser });
-    await bootstrap.unsafe('CREATE ROLE postgres LOGIN SUPERUSER CREATEROLE');
+    if (fresh) {
+      await bootstrap.unsafe(`
+        CREATE ROLE postgres LOGIN CREATEROLE;
+        ALTER DATABASE postgres OWNER TO postgres;
+        CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+        CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY);
+        GRANT USAGE ON SCHEMA auth TO postgres;
+        GRANT REFERENCES ON auth.users TO postgres;
+      `);
+    } else {
+      await bootstrap.unsafe('CREATE ROLE postgres LOGIN SUPERUSER CREATEROLE');
+    }
     await bootstrap.end();
   }
   const sql = postgres({ host: '127.0.0.1', port, database: 'postgres', user: 'postgres', max: 1, onnotice: () => {} });
+  if (!fresh) {
+    await installExpandedSchema(sql, startingPrefix);
+  }
+  return {
+    sql,
+    port,
+    directory,
+    async stop() {
+      await sql.end();
+      command('pg_ctl', ['-D', join(directory, 'data'), '-m', 'immediate', '-w', 'stop']);
+      rmSync(directory, { recursive: true, force: true });
+    },
+  };
+}
+
+async function installExpandedSchema(sql, startingPrefix) {
   // The history table in the shape the pinned Supabase CLI creates.
   await sql.unsafe(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
     CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY);
@@ -89,15 +117,6 @@ async function startExpandedCluster({ bootstrapUser = 'postgres', startingPrefix
   // credential does on the target.
   await sql.unsafe('GRANT gymtrack_runtime TO postgres WITH ADMIN OPTION, INHERIT FALSE, SET FALSE;');
   await sql.unsafe('ALTER ROLE gymtrack_runtime LOGIN;');
-  return {
-    sql,
-    port,
-    async stop() {
-      await sql.end();
-      command('pg_ctl', ['-D', join(directory, 'data'), '-m', 'immediate', '-w', 'stop']);
-      rmSync(directory, { recursive: true, force: true });
-    },
-  };
 }
 
 /**
@@ -106,18 +125,19 @@ async function startExpandedCluster({ bootstrapUser = 'postgres', startingPrefix
  * The only injections are the candidate state, which the procedure reads, and
  * the failure the test needs.
  */
-async function runStaged(cluster, { throughVersion = boundary, recordVersion = recordAppliedVersion, verifyBoundary, creatorContract = localCreatorContract } = {}) {
+async function runStaged(cluster, { throughVersion = boundary, recordVersion = recordAppliedVersion, verifyBoundary, creatorContract = localCreatorContract, release, receipt = '.cache/cutover-receipt.json' } = {}) {
   const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
   const postgres = require('postgres');
   const client = postgres({ host: '127.0.0.1', port: cluster.port, database: 'postgres', user: 'postgres', max: 4, onnotice: () => {} });
   const applied = [];
   try {
     await applyCutoverPrefix({
-      environment: 'dev',
+      environment: release ? 'prod' : 'dev',
       throughVersion,
       cwd: process.cwd(),
       openSql: () => client,
-      receipt: '.cache/cutover-receipt.json',
+      receipt,
+      release,
       readCandidate: () => ({ sha: 'a'.repeat(40), branch: 'cutover-fixture', porcelain: '' }),
       creatorContract,
       recordVersion: async (connection, entry) => {
@@ -133,6 +153,45 @@ async function runStaged(cluster, { throughVersion = boundary, recordVersion = r
 }
 
 const skip = enabled ? false : 'PostgreSQL 17 binaries are not available.';
+
+test('the PROD rehearsal applies every registered migration to a fresh ledger', { skip }, async () => {
+  const cluster = await startExpandedCluster({ bootstrapUser: 'supabase_admin', fresh: true });
+  const versions = registeredMigrationVersions();
+  const throughVersion = versions.at(-1);
+  const receipt = join(cluster.directory, 'receipt.json');
+  const release = { tag: 'prod-v1.0.0', sha: 'a'.repeat(40), from: 'empty', projectRef: 'disposable' };
+  const options = { throughVersion, receipt, release, creatorContract: 'dev' };
+  const readLedger = async () => {
+    const [result] = await cluster.sql`SELECT to_regclass('supabase_migrations.schema_migrations')::text AS ledger`;
+    return result.ledger;
+  };
+  try {
+    assert.equal(await readLedger(), null);
+    await assert.rejects(runStaged(cluster, { ...options, release: { ...release, from: versions[0] } }),
+      /differs from the approved starting boundary/);
+    await cluster.sql.unsafe('CREATE SCHEMA private');
+    await assert.rejects(runStaged(cluster, options), /pre-write verification/);
+    assert.equal(await readLedger(), null);
+    assert.equal(existsSync(receipt), false);
+    await cluster.sql.unsafe('DROP SCHEMA private');
+    assert.deepEqual(await runStaged(cluster, options), versions);
+    const history = await cluster.sql.unsafe(`${MIGRATION_HISTORY_SELECT} ORDER BY version`);
+    assert.deepEqual(history.map((row) => row.version), versions);
+    assert.ok(history.every((row) => row.name && row.statements.length > 0));
+    const [role] = await cluster.sql`SELECT rolcanlogin FROM pg_roles WHERE rolname = 'gymtrack_runtime'`;
+    assert.equal(role.rolcanlogin, false);
+    const applied = JSON.parse(readFileSync(receipt, 'utf8'));
+    assert.equal(applied.candidate.sha, release.sha);
+    assert.equal(applied.releaseTag, release.tag);
+    assert.equal(applied.projectRef, release.projectRef);
+    assert.equal(applied.previousHead, 'empty');
+    assert.deepEqual(applied.installedVersions, versions);
+    await assert.rejects(runStaged(cluster, { ...options, receipt: join(cluster.directory, 'stale.json') }),
+      /differs from the approved starting boundary/);
+    assert.deepEqual(await runStaged(cluster, { ...options, release: { ...release, from: throughVersion } }), []);
+    assert.deepEqual(JSON.parse(readFileSync(receipt, 'utf8')).installedVersions, []);
+  } finally { await cluster.stop(); }
+});
 
 test('the earlier supported prefix applies only its missing stages', { skip }, async () => {
   const cluster = await startExpandedCluster({ startingPrefix: '20261019140000' });

@@ -33,17 +33,17 @@ function printablePath(line) {
 function dirtyTreeError(paths) {
   const shown = paths.slice(0, maxReportedPaths).map(printablePath).join(', ');
   const remaining = paths.length - maxReportedPaths;
-  return candidateError('Manual DEV migration requires a clean working tree; staged, unstaged and untracked changes must be committed first: '
+  return candidateError('Manual migration requires a clean working tree; staged, unstaged and untracked changes must be committed first: '
     + `${shown}${remaining > 0 ? `, and ${remaining} more` : ''}.`);
 }
 
 export function buildCandidate({ sha, branch, porcelain }) {
   const commit = typeof sha === 'string' ? sha.trim() : '';
   if (!/^[0-9a-f]{40}$/i.test(commit)) {
-    throw candidateError('Manual DEV migration requires a readable full Git HEAD commit.');
+    throw candidateError('Manual migration requires a readable full Git HEAD commit.');
   }
   if (typeof porcelain !== 'string') {
-    throw candidateError('Manual DEV migration could not read Git working-tree status.');
+    throw candidateError('Manual migration could not read Git working-tree status.');
   }
   const paths = changedPaths(porcelain);
   if (paths.length > 0) throw dirtyTreeError(paths);
@@ -56,7 +56,7 @@ export function buildCandidate({ sha, branch, porcelain }) {
 export function assertCandidateUnchanged(captured, current) {
   const next = buildCandidate(current);
   if (next.sha !== captured.sha) {
-    throw candidateError('Manual DEV migration candidate HEAD moved during preparation; no SQL was applied. Restore the reviewed commit and retry.');
+    throw candidateError('Manual migration candidate HEAD moved during preparation; no SQL was applied. Restore the reviewed commit and retry.');
   }
   return next;
 }
@@ -67,7 +67,7 @@ function gitOutput(run, args, cwd) {
       maxBuffer: gitMaxBuffer, stdio: ['ignore', 'pipe', 'pipe'] }));
   } catch {
     // Subprocess stderr can quote repository paths; it never reaches the console.
-    throw candidateError('Manual DEV migration could not read Git candidate state; no SQL was applied.');
+    throw candidateError('Manual migration could not read Git candidate state; no SQL was applied.');
   }
 }
 

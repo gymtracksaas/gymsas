@@ -1,6 +1,6 @@
 # Production database release (owner procedure)
 
-**Status:** Owner-run procedure for the single PROD Supabase project. Written against `origin/develop` at `30257d45`; nothing in this document has been executed against PROD. The companion first-release specification owns the review, tag, Vercel staging and domain-promotion steps; this document owns the database steps and their evidence.
+**Status:** Owner-run procedure for the single PROD Supabase project. The supervised command requires verified PROD target and creator records before it can connect. The companion first-release specification owns the review, tag, Vercel staging and domain-promotion steps; this document owns the database steps and their evidence.
 
 **Authority:** This is an owner procedure. Agents do not perform PROD SQL, provider operations, credential handling, hosted acceptance or release publication. The standing DEV authorization explicitly does not cover production. An agent may prepare and review this plan and disposable rehearsal evidence; only the owner may execute the steps below. A dashboard query, a browser session or a submitted organization/site ID is never database write authorization.
 
@@ -29,10 +29,10 @@ Capture this before changing SQL, config or a domain target. Re-read it immediat
 |---|---|---|
 | Release identity | Release MR, reviewer, source SHA, merged `main` SHA, protected `prod-v*` tag, config SHA | Exact SHAs and tag; branch names are not release identity |
 | Target identity | PROD project mapping from the registry and active config repository; API URL, Auth callbacks, API origin and CORS actually configured | Verified target identities; never infer a target from a credential name |
-| Migration history | Ordered applied versions and checksums from the live history table; compare with `supabase/migrations/manifest.json` | Applied head, ordered versions/checksums, and which are pending |
+| Migration history | Ordered applied versions from the live history table; compare with `supabase/migrations/manifest.json`. Record an absent ledger explicitly | Applied head or `empty`, ordered versions, and the registered checksums for the pending SQL |
 | Schema and security snapshot | Business and private catalogs, grants, policies, FORCE RLS, effective RLS, runtime role attributes and memberships; use the reviewed read-only observation path | Snapshot digest and the exact applied catalog version |
 | Creator identity | `current_user`/`session_user`, role attributes, server major version, bootstrap grantor | Contract fields and verification result; no credential values |
-| Runtime identity | `gymtrack_runtime` attributes from the restricted-runtime observation (`scripts/db/verify-api-runtime.mjs --catalog-version=<applied>`) | Non-superuser, no BYPASSRLS, effective RLS, exact catalog version |
+| Runtime identity | If present, `gymtrack_runtime` attributes. If login is provisioned, use the restricted-runtime observation (`scripts/db/verify-api-runtime.mjs --catalog-version=<applied>`) | Non-superuser, no BYPASSRLS, effective RLS, exact catalog version |
 | Deployed pair | Current web and API deployment IDs and the domains they serve; which API the staged web actually calls | Previous published tuple and eligible rollback IDs |
 | Recovery point | Latest backup/PITR position, proven restore, measured RTO and data-loss window | Timestamp and restore evidence |
 
@@ -51,6 +51,8 @@ Prepare migration artifacts on the feature branch before freezing the release SH
 3. Exercise the candidate against the **same rehearsal database** with both the currently served application and the candidate application. The old app must keep working with the new schema and with rows the candidate writes. Do not treat a successful build or `/health` response as compatibility proof.
 4. Rehearse recovery: interrupt a migration before SQL, simulate uncertain history recording after SQL, and simulate a failed verification. Use the provider-supported path to restore an actual PROD backup or recovery point into an authorized isolated target. Record the restore duration, estimated data-loss window and any differences from recovering PROD in place. Verify RLS, tenant isolation and saved-and-reloaded fixtures on the isolated target. Record the disposable SQL rehearsal and the backup restore as separate evidence.
 5. Record the rehearsal environment, exact SQL/checksums, catalog artifacts, results and the recovery timings in the release record. A DEV rehearsal or a historical receipt does not satisfy this step.
+
+The disposable suite includes a fresh-target rehearsal through the same locked executor used by the operator command. The fixture models the checked fresh PROD state with PostgreSQL 17, Supabase Auth prerequisites, a non-superuser `postgres` creator, and an absent Gymtrack ledger, schema and runtime role. Record its result separately from live target confirmation and hosted restore evidence.
 
 **Exit gate:** rehearsal passes on the exact candidate bytes, and the release record states the compatibility boundary, writer-retirement condition and measured recovery numbers.
 
@@ -71,9 +73,19 @@ A staging deployment pointed at PROD **is** PROD. There is one database shared b
 
 1. Apply compatible SQL **before** the code switch. Leave removals, privilege revocations and destructive changes for a later release after the old writers have stopped. Confirm the old app tolerates the new schema and that the new app tolerates old rows.
 2. Coordinate the schema and application switch as one reviewed sequence: owners claim the release exclusively; one published tuple is in flight; no two publishers run against PROD. Merge and tag do not publish. Proof that domains stayed put is part of the release record.
-3. Verify the staged pair before promotion: confirm the staged web calls the staged API (`NEXT_PUBLIC_API_URL` binding and server-only protection bypass), verify the restricted runtime against the applied catalog, and run the short team-owned fixture journey. A staged web calling the live API proves only that pairing.
-4. Promote in the reviewed order. Move API first only when the old web, including already-open tabs, works with the new API; otherwise use the reviewed maintenance path. Move web and API separately and re-check the actual domain targets after each move.
-5. After each step, observe `/health/database`, the restricted-runtime catalog and the affected success/denial paths; repeat the smoke on the real production addresses with team-only access. A Vercel rollback restores a build and its config, not the schema. An application rollback does not undo SQL or restore revoked privileges.
+3. From a clean checkout of the reviewed merged `main` SHA, run the supervised command with the migration operator credential loaded from a private file outside the repository. Replace each shell variable below with the reviewed release-record value. Set `APPROVED_BASELINE` to `empty` only when the catalog and history observations confirm a clean bootstrap. Use the observed version for an existing prefix.
+
+   ```bash
+   node --env-file="$MIGRATION_ENV_FILE" scripts/db/manual-prod.mjs \
+     --release "$RELEASE_TAG" --sha "$RELEASE_SHA" \
+     --from "$APPROVED_BASELINE" --through "$APPROVED_BOUNDARY"
+   ```
+
+   The command requires an interactive terminal and exact confirmation. It checks live GitLab `main` and the release tag, then confirms the baseline and creator under the existing database lock. For a fresh install it creates the ledger and records each registered migration before verifying the final catalog. A migration with its own commit can leave schema changes before its ledger row is written. Follow the recovery table if the outcome is uncertain. Save its secret-free success receipt from `.cache/` with the release record. On failure, record the attempt and follow the recovery table. For a first install, verify the restricted runtime role created by the migrations before the owner enables login with a fresh password.
+
+4. Verify the staged pair before promotion: confirm the staged web calls the staged API (`NEXT_PUBLIC_API_URL` binding and server-only protection bypass), verify the restricted runtime against the applied catalog, and run the short team-owned fixture journey. A staged web calling the live API proves only that pairing.
+5. Promote in the reviewed order. Move API first only when the old web, including already-open tabs, works with the new API; otherwise use the reviewed maintenance path. Move web and API separately and re-check the actual domain targets after each move.
+6. After each step, observe `/health/database`, the restricted-runtime catalog and the affected success/denial paths; repeat the smoke on the real production addresses with team-only access. A Vercel rollback restores a build and its config, not the schema. An application rollback does not undo SQL or restore revoked privileges.
 
 ## 5. Recover safely
 
@@ -85,27 +97,15 @@ Stop further mutation on any uncertain result; a failed post-apply check may fol
 | Only one domain moved, or live smoke fails | Pause and record which builds actually serve traffic. Restore the previous compatible web/API pair if its config and credentials still work against the current schema and data; otherwise use the rehearsed maintenance path. |
 | SQL failed before execution | Baseline is unchanged. Fix the cause and retry the same reviewed candidate after re-reading the baseline. |
 | Uncertain history recording after SQL | Do **not** replay SQL. Inspect live history, catalog and last successful step. Reconcile schema, grants and data changes before touching history. If the history row is absent, only mark it applied through a separately reviewed and authorized PROD procedure after proving all expected effects are present. If effects are missing or uncertain, keep writes stopped and review a fix-forward or restore plan. |
-| Verification failed after SQL and history recording | A failed check may mean the resulting state is wrong. Investigate the discrepancy, then repeat the read-only verification to obtain a fresh receipt. Reconcile unexpected effects under a reviewed recovery plan. |
+| Verification failed after SQL and history recording | A failed check may mean the resulting state is wrong. Investigate the discrepancy, then verify the catalog again. Where the ledger already ends at the reviewed boundary, use that version for both `--from` and `--through` to obtain a new receipt without applying SQL. Reconcile unexpected effects under a reviewed recovery plan. |
 | Data corruption or tenant isolation failure | Close affected access, stop writes and preserve evidence. Assess affected records before repair or restore. Restoring PROD incurs downtime and data loss; record both and how later writes are reconciled. Storage objects need separate recovery. |
 | Candidate, config, target or approval changes | Stop the affected phase and renew the baseline, rehearsal, review and validation that bound the previous identity. |
 
 Never rewrite applied SQL, bypass history with dashboard edits, reset the database, replay a migration blindly, weaken a test/grant/policy to get a pass, or clear a hold on an unverified claim. `GYMTRACK_RECOVERY_JOB_ID` acknowledges a failed previous job; it does not undo one. A local timeout does not cancel a remote operation. Keep the release blocked until the owner records the last confirmed step, unknown outcomes, external operation IDs and the next allowed action.
 
-## PROD runner support investigation and blockers
+## How PROD SQL is triggered
 
-Investigation was read-only against `origin/develop` at `30257d45`. No CI, hosted or database operation was executed.
-
-| Capability | Observed at reference | Status / blocker |
-|---|---|---|
-| Native GitLab runner | `.gitlab-ci.yml` sets `workflow: rules: - when: never` and keeps only a disabled `external_ci` marker | **Absent.** No native runner or delivery work runs. |
-| GitLab migration/deploy jobs | No `migrate_dev`, `deliver_dev`, `deliver_prod` or `prepare_prod` job in active YAML; `scripts/db/workflow.test.mjs` asserts their absence | **Blocked.** Removing them was deliberate; `GYMTRACK_DELIVERY_ENABLED` / `GYMTRACK_PROD_ENABLED` cannot re-enable removed jobs. |
-| CircleCI | Only CI runner. `pilot-validation` and `protected-branch-validation` run web, API unit, API e2e, delivery, database, browser and gate jobs; `main` gets protected validation | **Validation only.** No deployment or SQL job, and no migration, runtime, SOPS, deployment or GitLab API credentials in validation. Green CI is a merge gate, not a release path. |
-| Migration entrypoints | `pnpm db:plan dev`, `pnpm db:apply:dev`; `scripts/db/manual-dev.mjs` hard-codes DEV, requires an interactive TTY and refuses CI. `scripts/db/migrate.sh` accepts a `prod` argument but calls target and write-context guards | **No PROD runner.** No package script applies PROD SQL. `assert-target.mjs` rejects PROD while the registry entry is `verified: false` with no pooler host; `verify-state.mjs` rejects an unverified PROD creator contract; `write-context.mjs` requires a protected `main` `deliver_prod` job plus `GYMTRACK_PROD_ENABLED` and `GYMTRACK_RELEASE_AUTHORIZED` in an environment no active job supplies. |
-| Retained delivery machinery | `scripts/delivery/*` coordinator, release/state contracts, privileged entry and policies; see [delivery-state.md](../delivery-state.md) | **Disabled and offline.** Not wired to CI, no credentials, no live push adapter; requires a separately authorized integration. Its three-agreement and hold contracts are not active enforcement. |
-| Vercel app deployment | Web and API are separate Vercel projects. The release branch adds `git.deploymentEnabled.main: false` to both `vercel.json` files and requires provider-side domain protection and staged Production promotion | **Not active at the reference.** Git-triggered publishing, production domain assignment and team-only access must be verified per project before the first release merge. Merge and tag must not publish. |
-| Config repository | Separate GitHub repository with its own workflow; DEV config sync gated by `CONFIG_DEV_DELIVERY_ENABLED`; PROD value edits are config-only | **External and unverified.** Its live workflow, protected settings, PROD recipient files and deployed values are owner-checked; no delivery here applies app SQL or proves a deployment. |
-
-**Bottom line:** at the reference there is no active PROD database runner. If the observed PROD state requires SQL, the owner must establish, rehearse and authorize an executable PROD procedure before starting. The existing DEV runner cannot perform that work.
+`pnpm db:apply:prod` invokes the same supervised command. CircleCI validates the candidate and runs the disposable database rehearsal. The production apply is a separate step performed by the release owner. The environment registry and creator contract currently mark PROD unverified. Both need reviewed live evidence before the command can connect.
 
 ## Completion evidence
 
