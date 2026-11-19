@@ -1,6 +1,6 @@
 # Team-only production smoke
 
-Run this checklist on the protected staged Production pair and repeat it after both production domains point to the approved deployments. Use the [release record](release-record.md) for both runs. The team performs hosted checks after the [database preflight](database-release.md) passes.
+Run this checklist on the exact protected staged Production pair before either production domain moves. Use the web deployment's intended release routing. Repeat the checklist after both production domains point to the approved deployments. Use the [release record](release-record.md) for both runs. The team performs hosted checks after the [database preflight](database-release.md) passes.
 
 ## Confirm the targets and access
 

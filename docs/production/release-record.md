@@ -113,11 +113,10 @@ Web and API are separate Vercel projects. Each is staged as a Production deploym
 | Deployment ID serving the domain after promotion | _[fill]_ | _[fill]_ |
 
 - [ ] Both staged deployment IDs are recorded before any promotion. Verify team sign-in and unauthorized denial on both candidate endpoints before using PROD fixtures.
-- [ ] The staged web was tested against the staged API, not only against the current live API. The routing evidence is attached.
-- [ ] If staging needed a differently configured web build, it is labeled rehearsal and the release artifact was verified with its intended routing.
-- [ ] Promotion used the staged Production artifacts. A preview promotion can rebuild with different settings and is not the tested artifact.
+- [ ] Before either promotion, the exact staged web ID completed the smoke against the exact staged API ID using the web build's intended release configuration. Attach the routing evidence and confirm both production domain targets stayed unchanged.
+- [ ] Both recorded IDs are staged Production deployments. Promote those same IDs after the gate passes.
 
-Gate: `GO` when both IDs are pinned and the pair was proven together. `STOP` if only one build was tested or the web routing was never proven.
+Gate: `GO` when the exact pair passes with the intended routing before either domain moves. `STOP` if the smoke reaches the previous API or depends on a differently configured web build.
 
 ## 5. First release with no prior build
 
