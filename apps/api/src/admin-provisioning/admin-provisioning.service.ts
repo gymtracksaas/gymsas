@@ -1,0 +1,321 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { and, eq } from 'drizzle-orm';
+import { DatabaseService } from '../database/database.service.js';
+import { organizations } from '../database/schema/organizations.schema.js';
+import { sites } from '../database/schema/sites.schema.js';
+import { AdminAuditService } from './admin-audit.service.js';
+import { lockOrganizationForAdminWrite } from './organization-write-lock.js';
+
+const orgPatchFields = [
+  'name',
+  'phone',
+  'email',
+  'currency',
+  'timezone',
+] as const;
+const sitePatchFields = ['name', 'timezone'] as const;
+type OrgPatch = Partial<
+  Pick<typeof organizations.$inferInsert, (typeof orgPatchFields)[number]>
+>;
+type SitePatch = Partial<
+  Pick<typeof sites.$inferInsert, (typeof sitePatchFields)[number]>
+>;
+
+function validateObject(
+  value: unknown,
+  allowed: readonly string[],
+  required: readonly string[] = [],
+): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    throw new BadRequestException('Invalid request body');
+  const input = value as Record<string, unknown>;
+  if (Object.keys(input).some((key) => !allowed.includes(key)))
+    throw new BadRequestException('Unsupported field');
+  for (const key of required)
+    if (!(key in input)) throw new BadRequestException(`${key} is required`);
+  if (Object.keys(input).length === 0)
+    throw new BadRequestException('At least one field is required');
+  for (const key of Object.keys(input)) {
+    const item = input[key];
+    if (key === 'phone' || key === 'email') {
+      if (item !== null && typeof item !== 'string')
+        throw new BadRequestException(`Invalid ${key}`);
+    } else if (typeof item !== 'string' || item.trim().length === 0) {
+      throw new BadRequestException(`Invalid ${key}`);
+    }
+  }
+  return input;
+}
+
+function validateTextLimits(
+  input: Record<string, unknown>,
+  limits: Record<string, number>,
+) {
+  for (const [key, limit] of Object.entries(limits)) {
+    const value = input[key];
+    if (typeof value === 'string' && value.length > limit)
+      throw new BadRequestException(`Invalid ${key}`);
+  }
+}
+
+function validateTimezone(value: unknown) {
+  if (value === undefined) return;
+  if (typeof value !== 'string' || value.length > 50)
+    throw new BadRequestException('Invalid timezone');
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: value });
+  } catch {
+    throw new BadRequestException('Invalid timezone');
+  }
+}
+
+export function validateSiteCreate(body: unknown): {
+  name: string;
+  timezone?: string;
+} {
+  const input = validateObject(body, ['name', 'timezone'], ['name']);
+  validateTextLimits(input, { name: 150 });
+  validateTimezone(input.timezone);
+  return {
+    name: input.name as string,
+    timezone: input.timezone as string | undefined,
+  };
+}
+
+function validateCurrency(value: unknown) {
+  if (
+    value !== undefined &&
+    (typeof value !== 'string' || !/^[A-Z]{3}$/.test(value))
+  )
+    throw new BadRequestException('Invalid currency');
+}
+
+function validateUuid(value: string) {
+  if (
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      value,
+    )
+  )
+    throw new BadRequestException('Invalid identifier');
+}
+
+function isValidEmail(value: string) {
+  const atIndex = value.indexOf('@');
+  const domainDotIndex = value.indexOf('.', atIndex + 1);
+  return (
+    atIndex > 0 &&
+    atIndex === value.lastIndexOf('@') &&
+    domainDotIndex > atIndex + 1 &&
+    domainDotIndex < value.length - 1 &&
+    !/\s/.test(value)
+  );
+}
+
+function pgCode(error: unknown): string | undefined {
+  if (error && typeof error === 'object' && 'code' in error)
+    return String(error.code);
+  if (error && typeof error === 'object' && 'cause' in error)
+    return pgCode(error.cause);
+  return undefined;
+}
+
+@Injectable()
+export class AdminProvisioningService {
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly audit: AdminAuditService,
+  ) {}
+
+  listOrganizations(authUserId: string) {
+    return this.database.withIdentity(authUserId, (tx) =>
+      tx.select().from(organizations).orderBy(organizations.name),
+    );
+  }
+
+  async getOrganization(authUserId: string, organizationId: string) {
+    validateUuid(organizationId);
+    return this.database.withIdentity(authUserId, async (tx) => {
+      const [row] = await tx
+        .select()
+        .from(organizations)
+        .where(eq(organizations.id, organizationId));
+      if (!row) throw new NotFoundException('Organization not found');
+      return row;
+    });
+  }
+
+  async createOrganization(authUserId: string, body: unknown) {
+    const input = validateObject(
+      body,
+      ['name', 'slug', 'phone', 'email', 'currency', 'timezone'],
+      ['name', 'slug'],
+    );
+    if (
+      typeof input.slug !== 'string' ||
+      input.slug.length > 100 ||
+      !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(input.slug)
+    )
+      throw new BadRequestException('Invalid slug');
+    validateTextLimits(input, { name: 150, phone: 30, email: 255 });
+    validateCurrency(input.currency);
+    validateTimezone(input.timezone);
+    if (typeof input.email === 'string' && !isValidEmail(input.email))
+      throw new BadRequestException('Invalid email');
+    try {
+      return await this.database.withIdentityWrite(authUserId, async (tx) => {
+        const [row] = await tx
+          .insert(organizations)
+          .values({
+            name: input.name as string,
+            slug: input.slug as string,
+            phone: input.phone as string | null | undefined,
+            email: input.email as string | null | undefined,
+            currency: input.currency as string | undefined,
+            timezone: input.timezone as string | undefined,
+          })
+          .returning();
+        await this.audit.record(tx, {
+          actorAuthUserId: authUserId,
+          eventType: 'organization.created',
+          organizationId: row.id,
+          resourceType: 'organization',
+          resourceId: row.id,
+        });
+        return row;
+      });
+    } catch (error) {
+      if (pgCode(error) === '23505')
+        throw new ConflictException('Organization slug already exists');
+      throw error;
+    }
+  }
+
+  async updateOrganization(
+    authUserId: string,
+    organizationId: string,
+    body: unknown,
+  ) {
+    const input = validateObject(body, orgPatchFields) as OrgPatch;
+    validateUuid(organizationId);
+    validateTextLimits(input, { name: 150, phone: 30, email: 255 });
+    validateCurrency(input.currency);
+    validateTimezone(input.timezone);
+    if (typeof input.email === 'string' && !isValidEmail(input.email))
+      throw new BadRequestException('Invalid email');
+    return this.database.withIdentityWrite(authUserId, async (tx) => {
+      const current = await lockOrganizationForAdminWrite(tx, organizationId);
+      if (!current) throw new NotFoundException('Organization not found');
+      const [row] = await tx
+        .update(organizations)
+        .set({ ...input, updatedAt: new Date() })
+        .where(eq(organizations.id, organizationId))
+        .returning();
+      await this.audit.record(tx, {
+        actorAuthUserId: authUserId,
+        eventType: 'organization.updated',
+        organizationId,
+        resourceType: 'organization',
+        resourceId: organizationId,
+        metadata: { changedFields: Object.keys(input).sort((a, b) => a.localeCompare(b)) },
+      });
+      return row;
+    });
+  }
+
+  async listSites(authUserId: string, organizationId: string) {
+    validateUuid(organizationId);
+    return this.database.withIdentity(authUserId, async (tx) => {
+      const [org] = await tx
+        .select({ id: organizations.id })
+        .from(organizations)
+        .where(eq(organizations.id, organizationId));
+      if (!org) throw new NotFoundException('Organization not found');
+      return tx
+        .select()
+        .from(sites)
+        .where(eq(sites.organizationId, organizationId))
+        .orderBy(sites.name);
+    });
+  }
+
+  async getSite(authUserId: string, organizationId: string, siteId: string) {
+    validateUuid(organizationId);
+    validateUuid(siteId);
+    return this.database.withIdentity(authUserId, async (tx) => {
+      const [row] = await tx
+        .select()
+        .from(sites)
+        .where(
+          and(eq(sites.organizationId, organizationId), eq(sites.id, siteId)),
+        );
+      if (!row) throw new NotFoundException('Site not found');
+      return row;
+    });
+  }
+
+  async createSite(authUserId: string, organizationId: string, body: unknown) {
+    const input = validateSiteCreate(body);
+    validateUuid(organizationId);
+    return this.database.withIdentityWrite(authUserId, async (tx) => {
+      const org = await lockOrganizationForAdminWrite(tx, organizationId);
+      if (!org) throw new NotFoundException('Organization not found');
+      if (org.status === 'provisioning')
+        throw new ConflictException('The Owner must complete first-site onboarding');
+      const [row] = await tx
+        .insert(sites)
+        .values({
+          organizationId,
+          name: input.name as string,
+          timezone: (input.timezone as string | undefined) ?? org.timezone,
+        })
+        .returning();
+      await this.audit.record(tx, {
+        actorAuthUserId: authUserId,
+        eventType: 'site.created',
+        organizationId,
+        resourceType: 'site',
+        resourceId: row.id,
+      });
+      return row;
+    });
+  }
+
+  async updateSite(
+    authUserId: string,
+    organizationId: string,
+    siteId: string,
+    body: unknown,
+  ) {
+    const input = validateObject(body, sitePatchFields) as SitePatch;
+    validateUuid(organizationId);
+    validateUuid(siteId);
+    validateTextLimits(input, { name: 150 });
+    validateTimezone(input.timezone);
+    return this.database.withIdentityWrite(authUserId, async (tx) => {
+      const org = await lockOrganizationForAdminWrite(tx, organizationId);
+      if (!org) throw new NotFoundException('Organization not found');
+      const [row] = await tx
+        .update(sites)
+        .set({ ...input, updatedAt: new Date() })
+        .where(
+          and(eq(sites.id, siteId), eq(sites.organizationId, organizationId)),
+        )
+        .returning();
+      if (!row) throw new NotFoundException('Site not found');
+      await this.audit.record(tx, {
+        actorAuthUserId: authUserId,
+        eventType: 'site.updated',
+        organizationId,
+        resourceType: 'site',
+        resourceId: siteId,
+        metadata: { changedFields: Object.keys(input).sort((a, b) => a.localeCompare(b)) },
+      });
+      return row;
+    });
+  }
+}

@@ -1,0 +1,100 @@
+import Link from "next/link";
+import { Suspense } from "react";
+
+import { Card } from "@/components/ui/card";
+import { requestCustomerApi } from "@/lib/api/customer-api";
+import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
+import { canEditMemberSite, memberResponseValidator, memberEditHref, validUuid, type Member } from "../contracts";
+import { MemberFailure } from "../_components/member-state";
+import { MembershipRowsSkeleton } from "@/app/dashboard/_components/loading-skeletons";
+import { MembersWorkspace } from "../_components/members-workspace";
+import { selectedOrganization } from "../workspace";
+import { MemberMemberships } from "../_components/member-memberships";
+import { workspaceHref } from "../../memberships/navigation";
+import { canCreateMembership, canReadMemberships } from "../../memberships/contracts";
+
+export const dynamic = "force-dynamic";
+
+export default async function MemberDetailPage({ params, searchParams }: {
+  params: Promise<{ memberId: string }>;
+  searchParams: Promise<{ organization?: string | string[]; membershipOffset?: string | string[] }>;
+}) {
+  const [{ memberId }, query] = await Promise.all([params, searchParams]);
+  const selection = await selectedOrganization(query.organization, `/dashboard/members/${encodeURIComponent(memberId)}`);
+  if ("failure" in selection) return <MemberFailure failure={selection.failure} />;
+  if (typeof selection.organizationId !== "string") return <MemberFailure failure="validation" />;
+  if (!validUuid(memberId)) return <MemberFailure failure="not-found" />;
+  const result = await requestCustomerApi<Member>({
+    path: `/members/${memberId.toLowerCase()}`,
+    organizationId: selection.organizationId,
+    validateResponse: memberResponseValidator(selection.organizationId, memberId),
+  });
+  if (!result.ok) return <MemberFailure failure={result.failure} />;
+  const member = result.data;
+  const organization = result.organization;
+  const canEdit = canEditMemberSite(organization, member.siteId);
+  // Membership creation stays governed by its own memberships.create grant
+  // (GYM-92): a Member update grant must never imply it. A custom role needs
+  // the live membership capability (and the read co-grants the API requires),
+  // so the control is offered only to a role that can actually create one.
+  const canCreateMembershipForMember = member.status === "active" && (
+    organization.role === "custom" ? canCreateMembership(organization) : canEdit);
+  // The embedded membership list is a Membership read: a role without the
+  // memberships.read grant is told so instead of being shown a failed fetch.
+  const canReadMembershipsForMember = canReadMemberships(organization);
+  const site = organization.sites.find((entry) => entry.id.toLowerCase() === member.siteId.toLowerCase());
+
+  const listHref = `/dashboard/members?organization=${encodeURIComponent(result.organizationId)}`;
+  const memberName = `${member.firstName} ${member.lastName}`;
+
+  return <MembersWorkspace organization={organization} trail={[{ label: "Members", href: listHref }, { label: memberName }]}>
+    <section aria-labelledby="member-heading" className="flex flex-col gap-3">
+      <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">
+        {DASHBOARD_EYEBROW}
+      </p>
+      <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
+        <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="member-heading">
+          {memberName}
+        </h1>
+        <span className="inline-flex items-center rounded-full border border-border bg-card px-2.5 py-1 text-xs font-semibold tracking-wide text-foreground uppercase">
+          {member.status}
+        </span>
+      </div>
+      <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">
+        Member details and linked memberships.
+      </p>
+    </section>
+
+    <Card className="max-w-3xl gap-5 rounded-2xl p-5 sm:p-7">
+      <dl className="grid gap-4 sm:grid-cols-2">
+        <Detail label="First name" value={member.firstName} />
+        <Detail label="Last name" value={member.lastName} />
+        <Detail label="Phone" value={member.phone ?? "Not provided"} />
+        <Detail label="Email" value={member.email ?? "Not provided"} />
+        <Detail label="Site" value={site?.name ?? "Authorized historical site"} />
+      </dl>
+      {organization.status !== "active" ? <p className="rounded-lg border border-amber-800 bg-amber-950/40 p-4 text-sm text-amber-100">This organization is read-only. You can view this member but cannot change it.</p> : null}
+      <div className="flex flex-wrap gap-3">
+        {canEdit ? <Link className="inline-flex min-h-11 items-center rounded-lg bg-emerald-500 px-4 font-semibold text-slate-950 transition-colors hover:bg-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={memberEditHref(member.id, result.organizationId)}>Edit member</Link> : null}
+        <Link className="inline-flex min-h-11 items-center rounded-lg border border-border px-4 font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={listHref}>Back to Members</Link>
+      </div>
+    </Card>
+
+    <section aria-labelledby="member-memberships-title" className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h2 className="text-base font-semibold" id="member-memberships-title">Memberships</h2>
+        {canCreateMembershipForMember ? <Link className="inline-flex min-h-11 items-center rounded-lg bg-emerald-500 px-4 font-semibold text-slate-950 transition-colors hover:bg-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
+          href={workspaceHref("/dashboard/memberships/new", result.organizationId, { memberId: member.id })}>Create membership</Link> : null}
+      </div>
+      <Suspense fallback={<MembershipRowsSkeleton />}>
+        {canReadMembershipsForMember
+          ? <MemberMemberships organizationId={result.organizationId} memberId={member.id} offsetValue={query.membershipOffset} />
+          : <p className="text-sm text-muted-foreground">Your role cannot read memberships in this organization.</p>}
+      </Suspense>
+    </section>
+  </MembersWorkspace>;
+}
+
+function Detail({ label, value }: { label: string; value: string }) {
+  return <div><dt className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase">{label}</dt><dd className="mt-1 break-words text-sm text-foreground">{value}</dd></div>;
+}

@@ -1,0 +1,27 @@
+{
+  "id": "policy/valid-policy",
+  "kind": "policy",
+  "description": "Synthetic owner policy with numeric human allowlists (IDs are fixtures, not verified identities).",
+  "input": {
+    "schemaVersion": 1,
+    "policyVersion": "owner-fixture-2026-11-09-1",
+    "reviewerIds": [
+      101,
+      102
+    ],
+    "releaserIds": [
+      201,
+      202,
+      203
+    ],
+    "reconcilerIds": [
+      301
+    ],
+    "botIds": [
+      555
+    ]
+  },
+  "expected": {
+    "accepted": true
+  }
+}

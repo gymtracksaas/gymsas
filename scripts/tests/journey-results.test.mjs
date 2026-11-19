@@ -1,0 +1,100 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { resolve } from 'node:path';
+import { assertJourneySelection, classifyProof, completeJourney, failedJourneyExit, proofExit, summarize } from '../qa/journey-results.mjs';
+
+function side(status = 'failed', overrides = {}) {
+  const error = { message: 'expect received inactive' };
+  return { exitCode: status === 'passed' ? 0 : 1,
+    summary: summarize({ suites: [{ specs: [{ title: 'regression', file: 'member-list.spec.ts', tests: [{ status: status === 'passed' ? 'expected' : 'unexpected', results: [{ status, errors: status === 'passed' ? [] : [error] }] }] }] }] }),
+    steps: [{ title: 'clear filters', category: 'test.step' }, { category: 'expect', parents: ['clear filters'], error }], ...overrides };
+}
+
+test('evidence failures override a successful child exit and preserve an existing failure', () => {
+  for (const code of [0, null, undefined]) assert.equal(failedJourneyExit(code), 1);
+  assert.equal(failedJourneyExit(124), 124);
+});
+
+test('proof requires the selected assertion on base and a successful head', () => {
+  assert.equal(proofExit(classifyProof(side(), 'clear filters'), classifyProof(side('passed'), 'clear filters')), 0);
+  assert.equal(classifyProof(side(), 'unrelated assertion'), 'scenario');
+  assert.equal(proofExit('passed', 'passed'), 1);
+  assert.equal(proofExit('scenario', 'passed'), 3);
+});
+
+test('startup, skipped, retries, multiple tests and teardown errors cannot prove a regression', () => {
+  assert.equal(classifyProof(undefined, 'clear filters'), 'setup');
+  for (const status of ['skipped', 'timedOut', 'interrupted']) assert.notEqual(classifyProof(side(status), 'clear filters'), 'assertion');
+  const multiple = side(); multiple.summary.selected = 2;
+  assert.equal(classifyProof(multiple, 'clear filters'), 'setup');
+  const teardown = side(); teardown.summary.tests[0].results[0].errors.push({ message: 'cleanup failed' });
+  assert.equal(classifyProof(teardown, 'clear filters'), 'scenario');
+  const retry = side(); retry.summary.tests[0].results.push({ status: 'passed' });
+  assert.equal(classifyProof(retry, 'clear filters'), 'setup');
+  assert.equal(proofExit('setup', 'passed'), 2);
+});
+
+test('summary separates lifecycle checks from application behavior and preserves failure evidence', () => {
+  const report = { suites: [{ specs: [{ title: 'cleanup', file: 'member-lifecycle.spec.ts', tests: [{ status: 'expected', results: [{ status: 'passed' }] }] }], suites: [{ specs: [{ title: 'owner', file: 'owner-journey.spec.ts', tests: [{ status: 'unexpected', results: [{ status: 'failed' }] }] }] }] }] };
+  const summary = summarize(report);
+  assert.deepEqual([summary.selected, summary.passed, summary.failed, summary.harness, summary.behavior], [2, 1, 1, 1, 1]);
+});
+
+test('Playwright JSON formatted errors match the original reporter error without accepting unrelated errors', () => {
+  const recorded = side();
+  recorded.summary.tests[0].results[0].error = { message: 'expect received inactive' };
+  recorded.summary.tests[0].results[0].errors[0] = { message: 'expect received inactive\n source snippet\n stack trace' };
+  assert.equal(classifyProof(recorded, 'clear filters'), 'assertion');
+  recorded.summary.tests[0].results[0].error.message = 'different error';
+  assert.equal(classifyProof(recorded, 'clear filters'), 'scenario');
+});
+
+test('proof rejects the wrong semantic assertion and a head that never reaches the target', () => {
+  assert.equal(classifyProof(side(), 'clear filters', 'different expectation'), 'scenario');
+  assert.equal(classifyProof(side(), 'clear filters', 'received inactive'), 'assertion');
+  assert.equal(classifyProof(side('passed', { steps: [] }), 'clear filters'), 'scenario');
+});
+test('acceptance rejects missing inventory, skips, expected failures and report errors', () => {
+  const good = side('passed').summary;
+  assert.equal(completeJourney(good, 1), true);
+  assert.equal(completeJourney(good, 0), false);
+  assert.equal(completeJourney(good, 2), false);
+  assert.equal(completeJourney({ ...good, passed: 0 }, 1), false);
+  assert.equal(completeJourney({ ...good, skipped: 1 }, 1), false);
+  assert.equal(completeJourney({ ...good, errors: [{}] }, 1), false);
+});
+
+test('proof accepts recovered polling attempts only under a completed successful expectation', () => {
+  const recorded = side();
+  const earlier = { id: 1, parentId: 2, category: 'expect', parents: ['poll until ready'], error: { message: 'not ready yet' } };
+  const polling = { id: 2, category: 'expect', parents: [] };
+  recorded.steps.unshift(earlier, polling);
+  assert.equal(classifyProof(recorded, 'clear filters'), 'assertion');
+  polling.error = { message: 'polling timed out' };
+  assert.equal(classifyProof(recorded, 'clear filters'), 'scenario');
+  delete polling.error;
+  polling.category = 'test.step';
+  assert.equal(classifyProof(recorded, 'clear filters'), 'scenario');
+  polling.category = 'expect';
+  earlier.parentId = 99;
+  assert.equal(classifyProof(recorded, 'clear filters'), 'scenario');
+  earlier.parentId = 1;
+  assert.equal(classifyProof(recorded, 'clear filters'), 'scenario');
+});
+
+test('an earlier caught assertion inside the target cannot hide behind the final matching error', () => {
+  const recorded = side();
+  recorded.steps.splice(1, 0, { category: 'expect', parents: ['clear filters'], error: { message: 'earlier wrong state' } });
+  assert.equal(classifyProof(recorded, 'clear filters', 'received inactive'), 'scenario');
+});
+
+test('grouped journey proof requires a passing case from every explicitly selected file', () => {
+  const rootDir = resolve('fixture/tests/e2e');
+  const files = ['member-permissions/a.spec.ts', 'member-permissions/b.spec.ts'];
+  const report = { config: { rootDir }, suites: [{ specs: files.map(file => ({ file, title: 'new case', tests: [{ status: 'expected', results: [{ status: 'passed' }] }] })) }] };
+  assert.doesNotThrow(() => assertJourneySelection(report, files.map(file => resolve(rootDir, file))));
+  report.suites[0].specs[1].tests[0].results[0].status = 'skipped';
+  assert.throws(() => assertJourneySelection(report, files.map(file => resolve(rootDir, file))), /b.spec/);
+  report.suites[0].specs.pop();
+  assert.throws(() => assertJourneySelection(report, files.map(file => resolve(rootDir, file))), /b.spec/);
+});

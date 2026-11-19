@@ -1,0 +1,431 @@
+/**
+ * Member Server Actions: an unresolved write must never be dispatched twice.
+ *
+ * These tests drive the REAL `createMemberAction` and `updateMemberAction`
+ * from `./actions.ts`, through the REAL customer API adapter, and only stub
+ * the three edges the Next.js runtime owns:
+ *
+ *   - `next/cache` and `next/navigation` record the revalidation and the
+ *     redirect instead of performing them;
+ *   - `./auth.ts` returns a verified identity instead of reading a session.
+ *
+ * The API answers come from a controlled `fetch`, so the transport's own
+ * classification is exercised: a 5xx on a dispatched POST/PATCH is an
+ * uncertain mutation, a 4xx is a definite refusal, and a 200 whose body does
+ * not satisfy the member validator is an uncertain mutation too.
+ *
+ * ## Why this file installs a module loader
+ *
+ * `actions.ts` imports `next/cache`, `next/navigation` and the `@/lib/...`
+ * alias, so a plain `node --test` import cannot resolve it as-is. The loader
+ * maps exactly those specifiers and nothing else; every line of the code under
+ * test - the actions, the member contracts and the customer API adapter - is
+ * the real source.
+ */
+
+import module from "node:module";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import test, { after, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const CUSTOMER_API_PATH = pathToFileURL(path.join(HERE, "../../../lib/api/customer-api.ts")).href;
+const API_LIBRARY_PATH = pathToFileURL(path.join(HERE, "../../../lib/api/")).href;
+
+const NEXT_CACHE_STUB = `
+export function revalidatePath(path, type) {
+  globalThis.__memberActionsProbe.revalidated.push({ path, type });
+}
+`;
+
+const NEXT_NAVIGATION_STUB = `
+export function redirect(url) {
+  globalThis.__memberActionsProbe.redirects.push(url);
+  const error = new Error("NEXT_REDIRECT:" + url);
+  error.digest = "NEXT_REDIRECT;replace;" + url + ";303;";
+  throw error;
+}
+`;
+
+const API_AUTH_STUB = `
+export async function getRequestAuth() {
+  return globalThis.__memberActionsProbe.auth;
+}
+`;
+
+const probe = {
+  auth: { user: { id: "00000000-0000-4000-8000-000000000010", email: "staff@example.test" }, accessToken: "verified-token" },
+  revalidated: [],
+  redirects: [],
+};
+globalThis.__memberActionsProbe = probe;
+
+module.registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === "next/cache") return { url: "test-stub:next-cache", shortCircuit: true };
+    if (specifier === "next/navigation") return { url: "test-stub:next-navigation", shortCircuit: true };
+    if (specifier === "@/lib/api/customer-api") return { url: CUSTOMER_API_PATH, shortCircuit: true };
+    // The adapter resolves the request-scoped session lazily; only that edge
+    // is replaced, the adapter itself is the real implementation.
+    if (specifier === "./auth.ts" && context.parentURL?.startsWith(API_LIBRARY_PATH)) {
+      return { url: "test-stub:api-auth", shortCircuit: true };
+    }
+    // The bundler resolves the extensionless import; Node needs the file.
+    if (specifier === "./contracts") return nextResolve("./contracts.ts", context);
+    return nextResolve(specifier, context);
+  },
+  load(url, context, nextLoad) {
+    if (url === "test-stub:next-cache") {
+      return { format: "module", source: NEXT_CACHE_STUB, shortCircuit: true };
+    }
+    if (url === "test-stub:next-navigation") {
+      return { format: "module", source: NEXT_NAVIGATION_STUB, shortCircuit: true };
+    }
+    if (url === "test-stub:api-auth") {
+      return { format: "module", source: API_AUTH_STUB, shortCircuit: true };
+    }
+    return nextLoad(url, context);
+  },
+});
+
+const { createMemberAction, updateMemberAction } = await import("./actions.ts");
+
+const API_URL = "https://api.example.test";
+process.env.NEXT_PUBLIC_API_URL = API_URL;
+
+const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const ORGANIZATION_ID = id(1);
+const SITE_ID = id(2);
+const MEMBER_ID = id(3);
+const OTHER_SITE_ID = id(4);
+const USER_ID = id(10);
+
+const member = {
+  id: MEMBER_ID,
+  organizationId: ORGANIZATION_ID,
+  siteId: SITE_ID,
+  firstName: "Ranya",
+  lastName: "Idrissi",
+  phone: null,
+  email: null,
+  status: "active",
+  createdAt: "2026-10-01T00:00:00.000Z",
+  updatedAt: "2026-10-01T00:00:00.000Z",
+};
+
+const owner = {
+  id: ORGANIZATION_ID,
+  name: "Gym",
+  role: "owner",
+  status: "active",
+  sites: [{ id: SITE_ID, name: "Centre", timezone: "Africa/Casablanca" }],
+};
+
+/** Every outbound call the transport made, in order. */
+const calls = [];
+let respond = () => {
+  throw new Error("no API answer configured");
+};
+
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (url, init = {}) => {
+  const method = (init.method ?? "GET").toUpperCase();
+  const target = String(url);
+  calls.push({ method, url: target, body: init.body });
+  return respond({ method, url: target, body: init.body });
+};
+
+/** The context the fresh-context pre-check reads. */
+let contextOrganizations = [owner];
+
+beforeEach(() => {
+  calls.length = 0;
+  probe.revalidated = [];
+  probe.redirects = [];
+  contextOrganizations = [owner];
+  respond = ({ url }) => {
+    if (url.endsWith("/v1/me/context")) return contextResponse();
+    return Response.json(member);
+  };
+});
+
+function contextResponse() {
+  return Response.json({
+    user: { id: USER_ID, email: "staff@example.test" },
+    organizations: contextOrganizations,
+    platformAdmin: false,
+  });
+}
+
+function serverError() {
+  return Response.json(
+    { statusCode: 500, error: "Internal Server Error", code: "INTERNAL_ERROR", message: "boom" },
+    { status: 500 },
+  );
+}
+
+function clientError(status, code) {
+  return Response.json(
+    { statusCode: status, error: "Bad Request", code, message: "refused" },
+    { status },
+  );
+}
+
+/** Writes are counted per method: a read-back never satisfies a write count. */
+function writes(method) {
+  return calls.filter((call) => call.method === method);
+}
+
+function createForm(overrides = {}) {
+  const form = new FormData();
+  form.set("organizationId", ORGANIZATION_ID);
+  form.set("siteId", SITE_ID);
+  form.set("firstName", "Ranya");
+  form.set("lastName", "Idrissi");
+  form.set("status", "active");
+  for (const [key, value] of Object.entries(overrides)) form.set(key, value);
+  return form;
+}
+
+function updateForm(overrides = {}) {
+  return createForm({ memberId: MEMBER_ID, ...overrides });
+}
+
+/** Run an action that is expected to redirect and return the destination. */
+async function captureRedirect(run) {
+  try {
+    await run();
+  } catch (error) {
+    assert.match(error.message, /^NEXT_REDIRECT:/, `unexpected failure: ${error.message}`);
+    return error.message.slice("NEXT_REDIRECT:".length);
+  }
+  assert.fail("the action did not redirect");
+}
+
+test("a creation the API could not confirm is dispatched once and never again", async () => {
+  respond = ({ method, url }) => {
+    if (url.endsWith("/v1/me/context")) return contextResponse();
+    if (method === "POST") return serverError();
+    return Response.json(member);
+  };
+
+  const first = await createMemberAction({ message: null }, createForm());
+  const second = await createMemberAction(first, createForm());
+
+  assert.equal(writes("POST").length, 1, "the unresolved creation is dispatched once, not twice");
+  assert.equal(first.outcomeUnknown, true, "the dispatched write is reported as unresolved");
+  assert.match(first.message, /could not confirm/);
+  assert.doesNotMatch(
+    first.message,
+    /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i,
+    "an unresolved creation claims no member id",
+  );
+  assert.deepEqual(second, first, "the unresolved state is returned unchanged");
+  assert.deepEqual(probe.redirects, [], "an unresolved write never redirects");
+  assert.deepEqual(probe.revalidated, [], "an unresolved write never revalidates");
+});
+
+test("an update the API could not confirm dispatches one PATCH and never again", async () => {
+  respond = ({ method, url }) => {
+    if (url.endsWith("/v1/me/context")) return contextResponse();
+    if (method === "PATCH") return serverError();
+    return Response.json(member);
+  };
+
+  const first = await updateMemberAction({ message: null }, updateForm());
+  const second = await updateMemberAction(first, updateForm());
+
+  assert.equal(writes("PATCH").length, 1, "the unresolved update is dispatched once, not twice");
+  assert.equal(first.outcomeUnknown, true, "the dispatched write is reported as unresolved");
+  assert.match(first.message, /could not confirm/);
+  assert.ok(writes("GET").length >= 1, "the record is read back before it is written");
+  assert.deepEqual(second, first, "the unresolved state is returned unchanged");
+  assert.deepEqual(probe.redirects, [], "an unresolved write never redirects");
+  assert.deepEqual(probe.revalidated, [], "an unresolved write never revalidates");
+});
+
+test("a rejected creation can be corrected and submitted again", async () => {
+  let attempts = 0;
+  respond = ({ method, url }) => {
+    if (url.endsWith("/v1/me/context")) return contextResponse();
+    if (method === "POST") {
+      attempts += 1;
+      return attempts === 1 ? clientError(400, "VALIDATION_FAILED") : Response.json(member);
+    }
+    return Response.json(member);
+  };
+
+  const rejected = await createMemberAction({ message: null }, createForm());
+  assert.equal(rejected.outcomeUnknown, undefined, "a definite rejection is not an unresolved write");
+  assert.equal(rejected.message, "Check the member details and try again.");
+  assert.equal(writes("POST").length, 1);
+  assert.deepEqual(probe.redirects, []);
+
+  const destination = await captureRedirect(() =>
+    createMemberAction(rejected, createForm({ firstName: "Rania" })),
+  );
+  assert.equal(destination, `/dashboard/members/${MEMBER_ID}?organization=${ORGANIZATION_ID}`);
+  assert.equal(writes("POST").length, 2, "a definite rejection may be corrected and submitted again");
+});
+
+test("a rejected update can be corrected and submitted again", async () => {
+  let patches = 0;
+  respond = ({ method, url }) => {
+    if (url.endsWith("/v1/me/context")) return contextResponse();
+    if (method === "PATCH") {
+      patches += 1;
+      return patches === 1 ? clientError(400, "VALIDATION_FAILED") : Response.json(member);
+    }
+    return Response.json(member);
+  };
+
+  const rejected = await updateMemberAction({ message: null }, updateForm());
+  assert.equal(rejected.outcomeUnknown, undefined, "a definite rejection is not an unresolved write");
+  assert.equal(rejected.message, "Check the member details and try again.");
+  assert.equal(writes("PATCH").length, 1);
+
+  const destination = await captureRedirect(() => updateMemberAction(rejected, updateForm({ status: "inactive" })));
+  assert.equal(destination, `/dashboard/members/${MEMBER_ID}?organization=${ORGANIZATION_ID}`);
+  assert.equal(writes("PATCH").length, 2, "a definite rejection may be corrected and submitted again");
+});
+
+test("a failed read-back dispatches no PATCH and is not an unresolved write", async () => {
+  respond = ({ method, url }) => {
+    if (url.endsWith("/v1/me/context")) return contextResponse();
+    if (method === "GET") return serverError();
+    return Response.json(member);
+  };
+
+  const state = await updateMemberAction({ message: null }, updateForm());
+  assert.equal(state.outcomeUnknown, undefined, "a failed read is not an unresolved write");
+  assert.equal(state.message, "Members are temporarily unavailable. Try again shortly.");
+  assert.equal(writes("PATCH").length, 0, "no PATCH is dispatched");
+  assert.deepEqual(probe.redirects, [], "a failed read never redirects");
+  assert.deepEqual(probe.revalidated, [], "a failed read never revalidates");
+});
+
+test("an incomplete form dispatches no write at all", async () => {
+  const create = await createMemberAction({ message: null }, createForm({ firstName: "" }));
+  assert.equal(create.message, "Enter a first and last name and choose a site.");
+  assert.equal(writes("POST").length, 0);
+  assert.equal(calls.length, 0, "not even the context is read");
+
+  const update = await updateMemberAction({ message: null }, updateForm({ lastName: "" }));
+  assert.equal(update.message, "Enter valid member details.");
+  assert.equal(writes("PATCH").length, 0);
+  assert.equal(calls.length, 0, "not even the context is read");
+
+  const withoutMember = await updateMemberAction({ message: null }, createForm());
+  assert.equal(withoutMember.message, "Enter valid member details.");
+  assert.equal(writes("PATCH").length, 0);
+  assert.equal(calls.length, 0, "not even the context is read");
+});
+
+test("a forbidden write stays a definite refusal, distinct from an unknown outcome", async () => {
+  respond = ({ method, url }) => {
+    if (url.endsWith("/v1/me/context")) return contextResponse();
+    if (method === "POST") return clientError(403, "FORBIDDEN");
+    return Response.json(member);
+  };
+
+  const state = await createMemberAction({ message: null }, createForm());
+  assert.equal(state.outcomeUnknown, undefined, "a refusal is not an unresolved write");
+  assert.equal(state.message, "You do not have access to this organization or site.");
+  assert.equal(writes("POST").length, 1);
+  assert.deepEqual(probe.redirects, [], "a refusal never redirects");
+  assert.deepEqual(probe.revalidated, [], "a refusal never revalidates");
+});
+
+test("a response the member contract rejects is an unresolved write, not a success", async () => {
+  respond = ({ method, url }) => {
+    if (url.endsWith("/v1/me/context")) return contextResponse();
+    if (method === "POST") return Response.json({ ...member, id: "not-a-member-id" });
+    return Response.json(member);
+  };
+
+  const state = await createMemberAction({ message: null }, createForm());
+  assert.equal(state.outcomeUnknown, true, "a malformed post-dispatch answer is unresolved");
+  assert.match(state.message, /could not confirm/);
+  assert.equal(writes("POST").length, 1);
+  assert.deepEqual(probe.redirects, [], "an unresolved write never redirects");
+  assert.deepEqual(probe.revalidated, [], "an unresolved write never revalidates");
+});
+
+test("the fresh authorization check still refuses a write before it is dispatched", async () => {
+  contextOrganizations = [{ ...owner, sites: [{ id: OTHER_SITE_ID, name: "Elsewhere", timezone: "Africa/Casablanca" }] }];
+  respond = ({ url }) => {
+    if (url.endsWith("/v1/me/context")) return contextResponse();
+    return Response.json(member);
+  };
+
+  const state = await createMemberAction({ message: null }, createForm());
+  assert.equal(state.message, "You do not have access to this organization or site.");
+  assert.equal(state.outcomeUnknown, undefined);
+  assert.equal(writes("POST").length, 0, "the write never left the browser");
+  assert.deepEqual(probe.redirects, []);
+  assert.deepEqual(probe.revalidated, []);
+});
+
+test("a confirmed creation keeps the scoped redirect and revalidation", async () => {
+  respond = ({ url }) => {
+    if (url.endsWith("/v1/me/context")) return contextResponse();
+    return Response.json(member);
+  };
+
+  const destination = await captureRedirect(() => createMemberAction({ message: null }, createForm()));
+  assert.equal(destination, `/dashboard/members/${MEMBER_ID}?organization=${ORGANIZATION_ID}`);
+  assert.equal(writes("POST").length, 1);
+  assert.deepEqual(
+    probe.revalidated.map((entry) => entry.path),
+    ["/dashboard", "/dashboard/members"],
+  );
+});
+
+test("a confirmed update keeps the scoped redirect and revalidation", async () => {
+  respond = ({ url }) => {
+    if (url.endsWith("/v1/me/context")) return contextResponse();
+    return Response.json(member);
+  };
+
+  const destination = await captureRedirect(() => updateMemberAction({ message: null }, updateForm()));
+  assert.equal(destination, `/dashboard/members/${MEMBER_ID}?organization=${ORGANIZATION_ID}`);
+  assert.equal(writes("PATCH").length, 1);
+  assert.deepEqual(
+    probe.revalidated.map((entry) => entry.path),
+    ["/dashboard", "/dashboard/members", `/dashboard/members/${MEMBER_ID}`],
+  );
+});
+
+after(() => {
+  globalThis.fetch = realFetch;
+});
+
+for (const [code, guidance] of [
+  ["INVALID_MEMBER_PHONE", /Moroccan phone/],
+  ["INVALID_MEMBER_EMAIL", /valid email/],
+]) {
+  for (const [method, action, form] of [
+    ["POST", createMemberAction, createForm],
+    ["PATCH", updateMemberAction, updateForm],
+  ]) {
+    test(`${method} preserves safe ${code} guidance and permits correction`, async () => {
+      let rejected = false;
+      respond = ({ method: requestMethod, url }) => {
+        if (url.endsWith("/v1/me/context")) return contextResponse();
+        if (requestMethod === method && !rejected) {
+          rejected = true;
+          return Response.json({ code, message: "private submitted contact must not reach UI" }, { status: 400 });
+        }
+        return Response.json(member);
+      };
+      const state = await action({ message: null }, form());
+      assert.match(state.message, guidance);
+      assert.doesNotMatch(state.message, /private submitted contact/);
+      assert.equal(state.outcomeUnknown, undefined);
+      assert.equal(writes(method).length, 1);
+      await captureRedirect(() => action(state, form({ phone: "0612345678", email: "synthetic@example.test" })));
+      assert.equal(writes(method).length, 2);
+    });
+  }
+}

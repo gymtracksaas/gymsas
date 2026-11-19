@@ -1,0 +1,163 @@
+import { describe, expect, it } from 'vitest';
+import type { customers } from '../../database/schema/index.js';
+import type { Membership, MembershipPlan, Member, Page } from './resources.js';
+import { toMember } from './resources.js';
+
+/**
+ * Compile-time proof of the frozen list envelope.
+ *
+ * `HasKey<T, K>` resolves to `true` only when `K` is a key of `T`, so these
+ * two declarations fail typecheck if the envelope ever gains `total` or loses
+ * `hasMore`. Runtime assertions below pin the produced key order.
+ */
+type HasKey<T, K extends PropertyKey> = K extends keyof T ? true : false;
+type HasHasMore = HasKey<Page<unknown>, 'hasMore'>;
+type HasTotal = HasKey<Page<unknown>, 'total'>;
+const hasMoreIsRequired: HasHasMore = true;
+const totalIsAbsent: HasTotal = false;
+
+/**
+ * Compile-time proof that the public Member type carries exactly the ten
+ * published keys. `ExactKeys` is `true` only when `T` has no key outside `K`
+ * and no key of `K` is missing from `T`.
+ */
+type ExactKeys<T, K extends PropertyKey> = Exclude<keyof T, K> extends never
+  ? Exclude<K, keyof T> extends never
+    ? true
+    : false
+  : false;
+type PublicMemberKey =
+  | 'id'
+  | 'organizationId'
+  | 'siteId'
+  | 'firstName'
+  | 'lastName'
+  | 'phone'
+  | 'email'
+  | 'status'
+  | 'createdAt'
+  | 'updatedAt';
+const memberKeysAreExact: ExactKeys<Member, PublicMemberKey> = true;
+
+type CustomerRow = typeof customers.$inferSelect;
+
+const memberRow: CustomerRow = {
+  id: '00000000-0000-4000-8000-000000000001',
+  organizationId: '00000000-0000-4000-8000-000000000002',
+  siteId: '00000000-0000-4000-8000-000000000003',
+  firstName: 'Amina',
+  lastName: 'Berrada',
+  phone: null,
+  email: null,
+  status: 'active',
+  createdAt: new Date('2026-01-01T00:00:00.000Z'),
+  updatedAt: new Date('2026-01-02T03:04:05.000Z'),
+};
+
+/**
+ * A row carrying one property the public contract never publishes. The extra
+ * property is attached without a fresh object literal so the mapper receives
+ * exactly what a widened table row would carry.
+ */
+const rowWithInternalField = Object.assign({}, memberRow, {
+  internalOnly: 'internal-only-value',
+});
+
+describe('frozen list envelope', () => {
+  it('exposes hasMore and no total', () => {
+    expect(hasMoreIsRequired).toBe(true);
+    expect(totalIsAbsent).toBe(false);
+  });
+  it('produces exactly items, limit, offset and hasMore', () => {
+    const page: Page<Member> = { items: [], limit: 25, offset: 0, hasMore: false };
+    expect(Object.keys(page)).toEqual(['items', 'limit', 'offset', 'hasMore']);
+    expect(page).not.toHaveProperty('total');
+  });
+  it('models the GYM-40 empty member list example exactly', () => {
+    expect({
+      items: [] as Member[],
+      limit: 25,
+      offset: 0,
+      hasMore: false,
+    } satisfies Page<Member>).toEqual({
+      items: [],
+      limit: 25,
+      offset: 0,
+      hasMore: false,
+    });
+  });
+  it('applies the same envelope to plans and memberships', () => {
+    const plans: Page<MembershipPlan> = {
+      items: [],
+      limit: 1,
+      offset: 0,
+      hasMore: true,
+    };
+    const memberships: Page<Membership> = {
+      items: [],
+      limit: 100,
+      offset: 100000,
+      hasMore: false,
+    };
+    expect(Object.keys(plans)).toEqual(['items', 'limit', 'offset', 'hasMore']);
+    expect(Object.keys(memberships)).toEqual([
+      'items',
+      'limit',
+      'offset',
+      'hasMore',
+    ]);
+  });
+});
+
+describe('member public projection', () => {
+  it('publishes exactly the ten public keys and drops unknown row properties', () => {
+    const member = toMember(rowWithInternalField);
+    expect(Object.keys(member).sort()).toEqual([
+      'createdAt',
+      'email',
+      'firstName',
+      'id',
+      'lastName',
+      'organizationId',
+      'phone',
+      'siteId',
+      'status',
+      'updatedAt',
+    ]);
+    expect(member).not.toHaveProperty('internalOnly');
+    expect(memberKeysAreExact).toBe(true);
+  });
+
+  it('keeps nullable contacts null and converts timestamps to ISO strings', () => {
+    const member = toMember(memberRow);
+    expect(member.phone).toBeNull();
+    expect(member.email).toBeNull();
+    expect(member.createdAt).toBe('2026-01-01T00:00:00.000Z');
+    expect(member.updatedAt).toBe('2026-01-02T03:04:05.000Z');
+  });
+
+  it('maps present contact values and member status unchanged', () => {
+    const member = toMember(
+      Object.assign({}, memberRow, {
+        phone: '+212612345678',
+        email: 'amina@example.test',
+        status: 'inactive',
+      }),
+    );
+    expect(member.phone).toBe('+212612345678');
+    expect(member.email).toBe('amina@example.test');
+    expect(member.status).toBe('inactive');
+    expect(Object.keys(member).sort()).toEqual([
+      'createdAt',
+      'email',
+      'firstName',
+      'id',
+      'lastName',
+      'organizationId',
+      'phone',
+      'siteId',
+      'status',
+      'updatedAt',
+    ]);
+  });
+});

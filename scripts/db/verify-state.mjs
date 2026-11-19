@@ -1,0 +1,682 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { verifyMigrationTarget } from './assert-target.mjs';
+
+const migrations = new URL('../../supabase/migrations/', import.meta.url);
+export const businessTables = ['organizations', 'site_assignments', 'sites', 'staff_memberships'];
+export const inspectedBusinessTables = ['customers', 'membership_periods', 'membership_plans', 'memberships', 'payment_reversals', 'payments', 'period_settlements', 'staff_roles', 'staff_role_permissions', ...businessTables].sort((a, b) => a.localeCompare(b));
+export const expectedPolicies = JSON.parse(readFileSync(new URL('./context-policies.json', import.meta.url), 'utf8'));
+export const expectedBusinessCatalog = JSON.parse(readFileSync(new URL('./business-catalog.json', import.meta.url), 'utf8'));
+// Operator-supplied authorized read-only DEV audit captured 2026-10-01.
+// The expected automatic runtime-role membership remains a post-apply check.
+export const migrationCreatorContracts = {
+  dev: { verified: true, name: 'postgres', kind: 'createrole16', grantor: 'supabase_admin', serverMajor: 17 },
+  prod: JSON.parse(readFileSync(new URL('./prod-creator.json', import.meta.url), 'utf8')),
+};
+export const pg17CreatorFixture = Object.freeze({ verified: true, name: 'gymtrack_migrator', kind: 'createrole16',
+  grantor: 'postgres', serverMajor: 17 });
+
+export function resolveCreatorContract(contract = 'dev') {
+  if (typeof contract !== 'string') return contract;
+  const resolved = migrationCreatorContracts[contract];
+  assert.ok(Object.hasOwn(migrationCreatorContracts, contract) && resolved,
+    `Unknown migration-creator contract: ${contract}`);
+  return resolved;
+}
+
+export function verifyCreatorPrerequisites(state, contract) {
+  assert.ok(contract?.verified, 'DEV creator contract unverified');
+  assert.equal(contract.kind, 'createrole16');
+  assert.equal(state.migrationCreator.currentUser, contract.name, 'Unexpected migration current_user');
+  assert.equal(state.migrationCreator.sessionUser, contract.name, 'Unexpected migration session_user');
+  assert.equal(state.migrationCreator.rolname, contract.name);
+  // The DEV creator is a role administrator, never a superuser. A disposable
+  // cluster whose bootstrap role is a superuser declares that in its contract.
+  assert.equal(
+    state.migrationCreator.rolsuper,
+    contract.superuser === true,
+    'Migration creator superuser attribute does not match the reviewed contract',
+  );
+  assert.equal(state.migrationCreator.rolcreaterole, true, 'Migration creator requires CREATEROLE');
+  assert.equal(state.migrationCreator.serverMajor, contract.serverMajor, 'Unsupported PostgreSQL version');
+  assert.ok(state.migrationCreator.serverMajor >= 16, 'PostgreSQL 16+ is required for this creator contract');
+  assert.equal(typeof contract.grantor, 'string');
+}
+
+/**
+ * Whether the live private schema is the reviewed schema of a catalog.
+ *
+ * The comparison is on the private schema, because that is where the staged
+ * cutover changes things. The application schema does not change between two
+ * registered versions, so it cannot tell two candidates apart.
+ */
+export function adminCatalogMatches(expected, state) {
+  if (!expected?.adminCatalog) return false;
+  return (
+    JSON.stringify(normalizeAdminCatalog(state.adminCatalog)) ===
+    JSON.stringify(normalizeAdminCatalog(expected.adminCatalog))
+  );
+}
+const approved = JSON.parse(readFileSync(new URL('../../supabase/migrations/manifest.json', import.meta.url), 'utf8'));
+const versions = Object.keys(approved).map(name => name.slice(0, 14));
+export function registeredMigrationVersions() { return [...versions]; }
+
+export function migrationVersionsThrough(boundary) {
+  if (boundary === undefined) return [...versions];
+  if (typeof boundary !== 'string' || !/^\d{14}$/.test(boundary) || !versions.includes(boundary)) {
+    throw new Error('Unknown migration boundary.');
+  }
+  return versions.slice(0, versions.indexOf(boundary) + 1);
+}
+
+export function verifyLocalMigrations() {
+  assert.deepEqual(readdirSync(migrations).filter(name => name.endsWith('.sql')).sort((a, b) => a.localeCompare(b)), Object.keys(approved));
+  for (const [name, hash] of Object.entries(approved)) {
+    assert.equal(createHash('sha256').update(readFileSync(new URL(name, migrations))).digest('hex'), hash);
+  }
+}
+
+export function expectedCatalogAt(history, load = version => JSON.parse(readFileSync(new URL(`./catalogs/${version}.json`, import.meta.url), 'utf8'))) {
+  const version = history.at(-1);
+  if (!/^\d{14}$/.test(version ?? '')) throw new Error('Invalid catalog history version.');
+  return load(version);
+}
+
+// pg_policies.qual is NULL for INSERT/UPDATE policies (their predicate lives in
+// with_check). Normalize whitespace only for present expressions; preserve NULL
+// so unexpected policies still compare unequal to the reviewed catalog.
+export function normalizePolicies(policies) {
+  return policies.map(policy => ({
+    ...policy,
+    qual: policy.qual == null ? policy.qual : policy.qual.replace(/\s+/g, ' ').trim(),
+    with_check: policy.with_check == null ? policy.with_check : policy.with_check.replace(/\s+/g, ' ').trim(),
+  }));
+}
+
+export function loadCatalog(version) {
+  if (!/^\d{14}$/.test(version ?? '')) throw new Error('Invalid catalog version.');
+  return JSON.parse(readFileSync(new URL(`./catalogs/${version}.json`, import.meta.url), 'utf8'));
+}
+
+export function latestRegisteredCatalog() {
+  const version = versions.at(-1);
+  if (!/^\d{14}$/.test(version ?? '')) throw new Error('No registered migration catalog.');
+  return loadCatalog(version);
+}
+
+export function normalizeAdminCatalog(catalog) {
+  return {
+    tables: catalog?.tables ?? [],
+    columns: catalog?.columns ?? [],
+    constraints: catalog?.constraints ?? [],
+    indexes: catalog?.indexes ?? [],
+    functions: catalog?.functions ?? [],
+    triggers: catalog?.triggers ?? [],
+    policies: normalizePolicies(catalog?.policies ?? []),
+  };
+}
+
+function normalizeRuntimePrivatePrivileges(rows) {
+  return rows.map(row => ({ ...row, updateColumns: row.updateColumns ?? [] }));
+}
+
+function normalizeRuntimeInsertColumns(rows, catalog) {
+  const columns = new Map();
+  for (const column of catalog?.columns ?? []) {
+    const names = columns.get(column.name) ?? [];
+    names.push(column.column);
+    columns.set(column.name, names);
+  }
+  return rows.map(row => ({
+    ...row,
+    insertColumns: row.insertColumns ?? (row.insert ? (columns.get(row.name) ?? []) : []),
+  }));
+}
+
+// The reconciliation migration adopts the documented DEV transitional state.
+// That state is the full canonical catalog except the six admin_* app policies,
+// which were removed during diagnosis. This is a one-migration exception:
+// once the reconciliation version is in history, the normal catalog applies.
+function matchesTransitionalState(state, canonical) {
+  try {
+    assert.deepEqual(normalizePolicies(state.policies),
+      normalizePolicies(canonical.policies.filter(policy => policy.policyname.startsWith('context_'))));
+    assert.deepEqual(state.businessCatalog, canonical.businessCatalog);
+    assert.deepEqual(normalizeAdminCatalog(state.adminCatalog), normalizeAdminCatalog(canonical.adminCatalog));
+    assert.deepEqual(normalizeRuntimeInsertColumns(state.runtimePrivileges, state.businessCatalog),
+      normalizeRuntimeInsertColumns(canonical.runtime.grants, canonical.businessCatalog));
+    assert.deepEqual(
+      normalizeRuntimePrivatePrivileges(normalizeRuntimeInsertColumns(state.runtimePrivatePrivileges, state.adminCatalog)),
+      normalizeRuntimePrivatePrivileges(normalizeRuntimeInsertColumns(canonical.runtime.privatePrivileges, canonical.adminCatalog)),
+    );
+    assert.equal(state.runtimePrivateSchemaUsage, canonical.runtime.privateSchemaUsage);
+    assert.equal(state.runtimePrivateSchemaCreate, canonical.runtime.privateSchemaCreate);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function verifySnapshot(phase, state, creatorContract = 'dev', expectedVersions = versions) {
+  // postgres-js Result arrays carry a custom prototype; compare catalog data.
+  state = JSON.parse(JSON.stringify(state));
+  assert.ok(['before', 'after'].includes(phase));
+  const history = state.history.map(row => row.version);
+  if (phase === 'after') {
+    // Post-apply proof requires the full reviewed catalog, in order. A staged
+    // cutover proves the prefix it installed, so the expected history is the
+    // one the operator asked for.
+    assert.deepEqual(history, expectedVersions);
+  } else {
+    // Pre-apply proof accepts DEV at any reviewed prefix of the catalog
+    // (pre-security, security-only, or already fully migrated); the exact
+    // expected table location below is still driven by that history.
+    assert.ok(history.length >= 0 && history.length <= versions.length);
+    assert.deepEqual(history, versions.slice(0, history.length));
+  }
+  const securityApplied = history.includes(versions[1]);
+  const authFoundationApplied = history.includes(versions[2]);
+  const runtimeApplied = history.includes(versions[3]);
+  const creator = resolveCreatorContract(creatorContract);
+  verifyCreatorPrerequisites(state, creator);
+  if (history.length === 0) {
+    assert.equal(phase, 'before');
+    for (const key of ['tables','businessTables','policies','runtimeRoles']) assert.deepEqual(state[key], [], `Dirty bootstrap: ${key}`);
+    assert.equal(state.privateSchema, false);
+    assert.equal(state.appSchema, false);
+    return {history: [], bootstrap: true, runtimeApplied: false};
+  }
+
+  const expectedSchema = authFoundationApplied
+    ? 'app'
+    : securityApplied
+      ? 'app_private'
+      : 'public';
+  // Exactly one organizations table may exist: duplicates across schemas
+  // (incomplete move) or a missing table both fail here.
+  assert.equal(state.tables.length, 1);
+  const table = state.tables[0];
+  // Canonical location comes from the organizations table row itself, never
+  // from mere schema existence: app_private may persist after Wave 1 moves
+  // the table out of it.
+  assert.equal(table.schema, expectedSchema);
+  assert.equal(table.owner, 'postgres');
+  assert.equal(table.rls, true);
+  assert.equal(table.force_rls, securityApplied);
+  // privateSchema is historical evidence that the security migration ran,
+  // not the location source of truth.
+  assert.equal(state.privateSchema, securityApplied);
+  // The one-migration Admin Lite exception is permanently pinned to the
+  // reconciliation migration. It is accepted only at the exact four-version
+  // prefix before that migration, never at a later prefix once it is applied.
+  const reconciliationVersion = '20261002114404';
+  const reconciliationNext = phase === 'before'
+    && history.length === versions.indexOf(reconciliationVersion)
+    && versions[history.length] === reconciliationVersion;
+  let expected = authFoundationApplied ? expectedCatalogAt(history) : null;
+  let transitional = false;
+  if (reconciliationNext) {
+    const canonical = loadCatalog(reconciliationVersion);
+    if (matchesTransitionalState(state, canonical)) {
+      expected = {
+        ...canonical,
+        policies: canonical.policies.filter(policy => policy.policyname.startsWith('context_')),
+      };
+      transitional = true;
+    }
+  }
+  const adminCatalog = normalizeAdminCatalog(state.adminCatalog);
+  const expectedTables = expected ? [...new Set(expected.businessCatalog.columns.map(column => column.name))].sort((a, b) => a.localeCompare(b)) : businessTables;
+  if (runtimeApplied) {
+    assert.deepEqual(normalizePolicies(state.policies), normalizePolicies(expected.policies));
+  } else {
+    assert.equal(state.policies.length, 0);
+  }
+  if (authFoundationApplied) {
+    assert.deepEqual(state.businessTables, expectedTables.map(name => ({
+      name, schema: 'app', owner: 'postgres', rls: name === 'organizations' || runtimeApplied,
+      force_rls: name === 'organizations' || runtimeApplied,
+    })));
+    assert.deepEqual(state.businessCatalog, expected.businessCatalog);
+    assert.equal(state.invalidConstraints.length, 0);
+    assert.equal(state.invalidIndexes.length, 0);
+  }
+  if (expected?.adminCatalog) {
+    assert.equal(state.adminSchema, true, 'Missing private schema');
+    assert.deepEqual(adminCatalog, normalizeAdminCatalog(expected.adminCatalog));
+  } else {
+    assert.ok(!state.adminSchema, 'Unexpected private schema');
+    assert.deepEqual(adminCatalog.tables, [], 'Unexpected private tables');
+    assert.deepEqual(adminCatalog.policies, [], 'Unexpected private policies');
+  }
+  if (runtimeApplied) {
+    assert.deepEqual(state.runtimeRoles, [{ rolname: 'gymtrack_runtime', rolsuper: false,
+      rolbypassrls: false, rolcreatedb: false, rolcreaterole: false,
+      rolreplication: false, rolinherit: false }]);
+    const memberships = state.roleMemberships;
+    for (const membership of memberships) {
+      assert.deepEqual(Object.keys(membership).sort((a, b) => a.localeCompare(b)),
+        ['admin_option', 'grantor', 'inherit_option', 'member', 'role', 'set_option'].sort((a, b) => a.localeCompare(b)));
+      assert.equal(typeof membership.admin_option, 'boolean');
+      assert.equal(typeof membership.inherit_option, 'boolean');
+      assert.equal(typeof membership.set_option, 'boolean');
+    }
+    // Runtime may never be a member of another role. That is the privileged
+    // direction and is forbidden regardless of membership options.
+    assert.deepEqual(memberships.filter(row => row.member === 'gymtrack_runtime'), []);
+    const inbound = memberships.filter(row => row.role === 'gymtrack_runtime');
+    assert.deepEqual(inbound, [{
+        role: 'gymtrack_runtime', member: creator.name, grantor: creator.grantor,
+        admin_option: true, inherit_option: false, set_option: false,
+      }]);
+    assert.equal(state.runtimeSchemaUsage, true);
+    assert.equal(state.runtimeSchemaCreate, false);
+    assert.equal(state.runtimePrivateUsage, false);
+    assert.equal(state.runtimePrivateCreate, false);
+    assert.deepEqual(state.adminSchemaBroadGrants, [], 'Broad grants on private schema');
+    assert.deepEqual(state.adminTableBroadGrants, [], 'Broad grants on private tables');
+    assert.deepEqual(state.adminFunctionBroadGrants, [], 'Broad execute on private functions');
+    assert.deepEqual(state.adminUnexpectedObjects, [], 'Unexpected private objects');
+    if (expected?.runtime) {
+      assert.equal(state.runtimePrivateSchemaUsage, expected.runtime.privateSchemaUsage);
+      assert.equal(state.runtimePrivateSchemaCreate, expected.runtime.privateSchemaCreate);
+      assert.deepEqual(normalizeRuntimeInsertColumns(state.runtimePrivileges, state.businessCatalog),
+        normalizeRuntimeInsertColumns(expected.runtime.grants, expected.businessCatalog));
+      assert.deepEqual(
+        normalizeRuntimePrivatePrivileges(normalizeRuntimeInsertColumns(state.runtimePrivatePrivileges, state.adminCatalog)),
+        normalizeRuntimePrivatePrivileges(normalizeRuntimeInsertColumns(expected.runtime.privatePrivileges, expected.adminCatalog)),
+      );
+    } else {
+      assert.equal(state.runtimePrivateSchemaUsage, false);
+      assert.equal(state.runtimePrivateSchemaCreate, false);
+      assert.deepEqual(normalizeRuntimeInsertColumns(state.runtimePrivileges, state.businessCatalog),
+        businessTables.map(name => ({
+          name, select: true, insert: false, update: false, delete: false,
+          updateColumns: [], insertColumns: [],
+        })));
+      assert.deepEqual(state.runtimePrivatePrivileges, []);
+    }
+    assert.deepEqual(state.extraRuntimeGrants, []);
+    if (expectedTables.includes('customers')) assert.deepEqual(state.dangerousBusinessGrants, [], 'Dangerous runtime business privileges');
+    assert.deepEqual(state.privateGrants, []);
+    assert.deepEqual(state.dataApiExposure, []);
+    assert.equal(state.broadBusinessGrants.length, 0);
+    assert.deepEqual(state.businessEffectiveGrants, ['anon', 'authenticated', 'service_role'].flatMap(rolname =>
+      expectedTables.map(name => ({ rolname, name, allowed: false }))));
+  } else {
+    assert.deepEqual(state.runtimeRoles, []);
+  }
+  if (securityApplied) {
+    assert.equal(state.broadGrants.length, 0);
+    assert.deepEqual(state.effectiveGrants.map(row => row.rolname).sort((a, b) => a.localeCompare(b)), ['anon', 'authenticated', 'service_role']);
+    assert.equal(state.effectiveGrants.some(row => row.allowed), false);
+  }
+  return { history, location: `${table.schema}.organizations`, rls: table.rls, forceRls: table.force_rls,
+    owner: table.owner, policies: state.policies.length, securityApplied, authFoundationApplied, runtimeApplied, transitional };
+}
+
+export async function inspectCatalog(tx, creatorContract = 'dev') {
+      const creator = resolveCreatorContract(creatorContract);
+      assert.ok(creator?.verified, 'DEV creator contract unverified');
+      const [server] = await tx`SELECT current_setting('server_version_num')::int AS version`;
+      const tablePrivileges = server.version >= 170000
+        ? 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN'
+        : 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER';
+
+      const [historyTable] = await tx`SELECT to_regclass('supabase_migrations.schema_migrations') IS NOT NULL AS present`;
+      const history = historyTable.present ? await tx`SELECT version FROM supabase_migrations.schema_migrations ORDER BY version` : [];
+      const [appSchema] = await tx`SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname='app') AS present`;
+      const tables = await tx`SELECT n.nspname AS schema, pg_get_userbyid(c.relowner) AS owner,
+        c.relrowsecurity AS rls, c.relforcerowsecurity AS force_rls
+        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE c.relname = 'organizations' AND c.relkind IN ('r','p')`;
+      const [schema] = await tx`SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname='app_private') AS present`;
+      const [adminSchema] = await tx`SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname='private') AS present`;
+      const policies = await tx`SELECT tablename, policyname, permissive, roles, cmd, qual, with_check
+        FROM pg_policies WHERE schemaname IN ('public','app_private','app')
+        AND tablename = ANY(${tx.array(inspectedBusinessTables)}::text[]) ORDER BY tablename, policyname`;
+      // Grant checks follow the canonical table location derived from live
+      // migration history (public -> app_private -> app). The schema and
+      // qualified relation names below are bound values chosen from internal
+      // constants, never external input.
+      const historyVersions = history.map(row => row.version);
+      const securityApplied = historyVersions.includes(versions[1]);
+      const organizationSchema = historyVersions.includes(versions[2])
+        ? 'app'
+        : securityApplied
+          ? 'app_private'
+          : 'public';
+      const organizationRelation = `${organizationSchema}.organizations`;
+      const broadGrants = await tx`SELECT 'schema' AS object, a.privilege_type
+        FROM pg_namespace n CROSS JOIN LATERAL aclexplode(COALESCE(n.nspacl,acldefault('n',n.nspowner))) a
+        WHERE n.nspname=${organizationSchema} AND (a.grantee=0 OR a.grantee IN
+          (SELECT oid FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role')))
+        UNION ALL SELECT 'table',a.privilege_type FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+        CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl,acldefault('r',c.relowner))) a
+        WHERE n.nspname=${organizationSchema} AND c.relname='organizations' AND (a.grantee=0 OR a.grantee IN
+          (SELECT oid FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role')))
+        UNION ALL SELECT 'column',a.privilege_type FROM pg_attribute at JOIN pg_class c ON c.oid=at.attrelid
+        JOIN pg_namespace n ON n.oid=c.relnamespace CROSS JOIN LATERAL aclexplode(at.attacl) a
+        WHERE n.nspname=${organizationSchema} AND c.relname='organizations' AND (a.grantee=0 OR a.grantee IN
+          (SELECT oid FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role')))`;
+      const effectiveGrants = securityApplied ? await tx`SELECT r.rolname,
+        (has_schema_privilege(r.oid,${organizationSchema},'USAGE') OR has_schema_privilege(r.oid,${organizationSchema},'CREATE') OR
+         has_table_privilege(r.oid,${organizationRelation},${tablePrivileges}) OR
+         has_any_column_privilege(r.oid,${organizationRelation},'SELECT,INSERT,UPDATE,REFERENCES')) AS allowed
+        FROM pg_roles r WHERE r.rolname IN ('anon','authenticated','service_role')` : [];
+      const runtimeRoles = await tx`SELECT rolname, rolsuper, rolbypassrls, rolcreatedb,
+        rolcreaterole, rolreplication, rolinherit FROM pg_roles WHERE rolname='gymtrack_runtime'`;
+      const [migrationCreator] = await tx`SELECT current_user AS "currentUser", session_user AS "sessionUser",
+        r.rolname, r.rolsuper, r.rolcreaterole, (${server.version} / 10000)::int AS "serverMajor"
+        FROM pg_roles r WHERE r.rolname=current_user`;
+      const businessTableRows = await tx`SELECT c.relname AS name, n.nspname AS schema,
+        pg_get_userbyid(c.relowner) AS owner, c.relrowsecurity AS rls, c.relforcerowsecurity AS force_rls
+        FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+        WHERE n.nspname IN ('public','app','app_private') AND c.relname = ANY(${tx.array(inspectedBusinessTables)}::text[])
+        AND c.relkind IN ('r','p') ORDER BY c.relname`;
+      const invalidConstraints = await tx`SELECT conname FROM pg_constraint
+        WHERE conrelid IN (SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(inspectedBusinessTables)}::text[])) AND NOT convalidated`;
+      const invalidIndexes = await tx`SELECT indexrelid FROM pg_index
+        WHERE indrelid IN (SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(inspectedBusinessTables)}::text[])) AND (NOT indisvalid OR NOT indisready)`;
+      const businessCatalog = {
+        columns: await tx`SELECT c.relname AS name, a.attnum AS position, a.attname AS column,
+          format_type(a.atttypid,a.atttypmod) AS type, a.attnotnull AS required,
+          pg_get_expr(d.adbin,d.adrelid) AS default FROM pg_attribute a
+          JOIN pg_class c ON c.oid=a.attrelid JOIN pg_namespace n ON n.oid=c.relnamespace
+          LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum
+          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(inspectedBusinessTables)}::text[])
+          AND a.attnum>0 AND NOT a.attisdropped ORDER BY c.relname,a.attnum`,
+        constraints: await tx`SELECT c.relname AS name, p.conname AS constraint_name,
+          pg_get_constraintdef(p.oid) AS definition FROM pg_constraint p
+          JOIN pg_class c ON c.oid=p.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace
+          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(inspectedBusinessTables)}::text[])
+          ORDER BY c.relname,p.conname`,
+        indexes: await tx`SELECT c.relname AS name, i.relname AS index_name,
+          pg_get_indexdef(p.indexrelid) AS definition FROM pg_index p
+          JOIN pg_class c ON c.oid=p.indrelid JOIN pg_class i ON i.oid=p.indexrelid
+          JOIN pg_namespace n ON n.oid=c.relnamespace
+          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(inspectedBusinessTables)}::text[])
+          ORDER BY c.relname,i.relname`,
+      };
+      const adminCatalog = {
+        tables: await tx`SELECT c.relname AS name, n.nspname AS schema, pg_get_userbyid(c.relowner) AS owner,
+          c.relrowsecurity AS rls, c.relforcerowsecurity AS force_rls
+          FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+          WHERE n.nspname='private' AND c.relkind IN ('r','p') ORDER BY c.relname`,
+        columns: await tx`SELECT c.relname AS name, a.attnum AS position, a.attname AS column,
+          format_type(a.atttypid,a.atttypmod) AS type, a.attnotnull AS required,
+          pg_get_expr(d.adbin,d.adrelid) AS default FROM pg_attribute a
+          JOIN pg_class c ON c.oid=a.attrelid JOIN pg_namespace n ON n.oid=c.relnamespace
+          LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum
+          WHERE n.nspname='private' AND c.relkind IN ('r','p')
+          AND a.attnum>0 AND NOT a.attisdropped ORDER BY c.relname,a.attnum`,
+        constraints: await tx`SELECT c.relname AS name, p.conname AS constraint_name,
+          pg_get_constraintdef(p.oid) AS definition FROM pg_constraint p
+          JOIN pg_class c ON c.oid=p.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace
+          WHERE n.nspname='private' ORDER BY c.relname,p.conname`,
+        indexes: await tx`SELECT c.relname AS name, i.relname AS index_name,
+          pg_get_indexdef(p.indexrelid) AS definition FROM pg_index p
+          JOIN pg_class c ON c.oid=p.indrelid JOIN pg_class i ON i.oid=p.indexrelid
+          JOIN pg_namespace n ON n.oid=c.relnamespace
+          WHERE n.nspname='private' ORDER BY c.relname,i.relname`,
+        functions: await tx`SELECT p.proname AS name,
+          pg_get_function_identity_arguments(p.oid) AS arguments,
+          pg_get_function_result(p.oid) AS returns,
+          p.prosrc AS source,
+          l.lanname AS language,
+          p.prosecdef AS security_definer,
+          p.proconfig AS configuration,
+          (pg_get_userbyid(p.proowner) = 'gymtrack_runtime') AS runtime_owned,
+          has_function_privilege('gymtrack_runtime',p.oid,'EXECUTE') AS runtime_execute
+          FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+          JOIN pg_language l ON l.oid=p.prolang
+          WHERE n.nspname='private' ORDER BY p.proname, arguments`,
+        triggers: await tx`SELECT n.nspname AS schema, c.relname AS table,
+          t.tgname AS name, p.proname AS function,
+          (t.tgtype & 2) <> 0 AS before,
+          (t.tgtype & 1) <> 0 AS row_level,
+          (t.tgtype & 4) <> 0 AS on_insert,
+          t.tgenabled AS enabled,
+          pg_get_triggerdef(t.oid) AS definition
+          FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid
+          JOIN pg_namespace n ON n.oid=c.relnamespace
+          JOIN pg_proc p ON p.oid=t.tgfoid
+          WHERE n.nspname IN ('app', 'private')
+          AND p.pronamespace = (SELECT oid FROM pg_namespace WHERE nspname='private')
+          AND NOT t.tgisinternal
+          ORDER BY t.tgname`,
+        policies: await tx`SELECT tablename, policyname, permissive, roles, cmd, qual, with_check
+          FROM pg_policies WHERE schemaname='private' ORDER BY tablename, policyname`,
+      };
+      const extras = {};
+      if (runtimeRoles.length) {
+        extras.roleMemberships = await tx`SELECT granted.rolname AS role,
+          member.rolname AS member, grantor.rolname AS grantor,
+          (to_jsonb(m)->>'admin_option')::boolean AS admin_option,
+          (to_jsonb(m)->>'inherit_option')::boolean AS inherit_option,
+          (to_jsonb(m)->>'set_option')::boolean AS set_option
+          FROM pg_auth_members m
+          JOIN pg_roles granted ON granted.oid=m.roleid
+          JOIN pg_roles member ON member.oid=m.member
+          JOIN pg_roles grantor ON grantor.oid=m.grantor
+          WHERE granted.rolname='gymtrack_runtime' OR member.rolname='gymtrack_runtime'
+          ORDER BY granted.rolname, member.rolname, grantor.rolname`;
+        const [schemaPrivileges] = await tx`SELECT
+          has_schema_privilege('gymtrack_runtime','app','USAGE') AS usage,
+          has_schema_privilege('gymtrack_runtime','app','CREATE') AS create,
+          has_schema_privilege('gymtrack_runtime','app_private','USAGE') AS private_usage,
+          has_schema_privilege('gymtrack_runtime','app_private','CREATE') AS private_create`;
+        extras.runtimeSchemaUsage = schemaPrivileges.usage;
+        extras.runtimeSchemaCreate = schemaPrivileges.create;
+        extras.runtimePrivateUsage = schemaPrivileges.private_usage;
+        extras.runtimePrivateCreate = schemaPrivileges.private_create;
+        const [adminSchemaPrivileges] = await tx`SELECT
+          CASE WHEN EXISTS (SELECT 1 FROM pg_namespace WHERE nspname='private')
+            THEN has_schema_privilege('gymtrack_runtime','private','USAGE') ELSE false END AS private_schema_usage,
+          CASE WHEN EXISTS (SELECT 1 FROM pg_namespace WHERE nspname='private')
+            THEN has_schema_privilege('gymtrack_runtime','private','CREATE') ELSE false END AS private_schema_create`;
+        extras.runtimePrivateSchemaUsage = adminSchemaPrivileges.private_schema_usage;
+        extras.runtimePrivateSchemaCreate = adminSchemaPrivileges.private_schema_create;
+        extras.runtimePrivileges = await tx`SELECT c.relname AS name,
+          has_table_privilege('gymtrack_runtime',c.oid,'SELECT') AS select,
+          has_table_privilege('gymtrack_runtime',c.oid,'INSERT') AS insert,
+          has_table_privilege('gymtrack_runtime',c.oid,'UPDATE') AS update,
+          has_table_privilege('gymtrack_runtime',c.oid,'DELETE') AS delete,
+          COALESCE((SELECT array_agg(a.attname ORDER BY a.attnum) FROM pg_attribute a
+            WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
+            AND has_column_privilege('gymtrack_runtime',c.oid,a.attnum,'INSERT')), ARRAY[]::text[]) AS "insertColumns",
+          COALESCE((SELECT array_agg(a.attname ORDER BY a.attnum) FROM pg_attribute a
+            WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
+            AND has_column_privilege('gymtrack_runtime',c.oid,a.attnum,'UPDATE')), ARRAY[]::text[]) AS "updateColumns"
+          FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(inspectedBusinessTables)}::text[]) ORDER BY c.relname`;
+        extras.runtimePrivatePrivileges = await tx`SELECT c.relname AS name,
+          has_table_privilege('gymtrack_runtime',c.oid,'SELECT') AS select,
+          has_table_privilege('gymtrack_runtime',c.oid,'INSERT') AS insert,
+          has_table_privilege('gymtrack_runtime',c.oid,'UPDATE') AS update,
+          has_table_privilege('gymtrack_runtime',c.oid,'DELETE') AS delete,
+          COALESCE((SELECT array_agg(a.attname ORDER BY a.attnum) FROM pg_attribute a
+            WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
+            AND has_column_privilege('gymtrack_runtime',c.oid,a.attnum,'INSERT')), ARRAY[]::text[]) AS "insertColumns",
+          COALESCE((SELECT array_agg(a.attname ORDER BY a.attnum) FROM pg_attribute a
+            WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
+            AND has_column_privilege('gymtrack_runtime',c.oid,a.attnum,'UPDATE')), ARRAY[]::text[]) AS "updateColumns"
+          FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+          WHERE n.nspname='private' AND c.relkind IN ('r','p') ORDER BY c.relname`;
+        // Broad roles must have no direct access to the Admin Lite private
+        // schema, tables, columns or functions. gymtrack_runtime's exact
+        // private privileges are checked separately above.
+        extras.adminSchemaBroadGrants = await tx`SELECT a.privilege_type FROM pg_namespace n
+          CROSS JOIN LATERAL aclexplode(COALESCE(n.nspacl,acldefault('n',n.nspowner))) a
+          WHERE n.nspname='private' AND (a.grantee=0 OR a.grantee IN
+            (SELECT oid FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role')))`;
+        extras.adminTableBroadGrants = await tx`SELECT c.relname, a.privilege_type FROM pg_class c
+          JOIN pg_namespace n ON n.oid=c.relnamespace
+          CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl,acldefault('r',c.relowner))) a
+          WHERE n.nspname='private' AND (a.grantee=0 OR a.grantee IN
+            (SELECT oid FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role')))
+          UNION ALL SELECT c.relname, a.privilege_type FROM pg_attribute at JOIN pg_class c ON c.oid=at.attrelid
+          JOIN pg_namespace n ON n.oid=c.relnamespace CROSS JOIN LATERAL aclexplode(at.attacl) a
+          WHERE n.nspname='private' AND (a.grantee=0 OR a.grantee IN
+            (SELECT oid FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role')))`;
+        extras.adminFunctionBroadGrants = await tx`SELECT p.proname FROM pg_proc p
+          JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='private'
+          AND (has_function_privilege('anon',p.oid,'EXECUTE')
+            OR has_function_privilege('authenticated',p.oid,'EXECUTE')
+            OR has_function_privilege('service_role',p.oid,'EXECUTE'))`;
+        extras.adminUnexpectedObjects = await tx`SELECT c.relname, c.relkind FROM pg_class c
+          JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='private'
+          AND c.relkind IN ('S','v','m','f')
+          UNION ALL SELECT p.proname, 'f' FROM pg_proc p
+          JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='private'
+          AND NOT (p.proname IN (
+            'require_provisioning_owner_organization',
+            'require_immutable_provisioning_anchor',
+            'sync_membership_payment_snapshot',
+            'validate_period_settlement',
+            'apply_payment_reversal',
+            'reject_financial_history_mutation',
+            'validate_membership_period'
+          )
+            AND pg_get_function_identity_arguments(p.oid) = ''
+            AND p.prorettype = 'trigger'::regtype)
+          AND NOT (p.proname = 'credential_gate_allows_business_access'
+            AND p.pronargs = 0 AND p.prorettype = 'boolean'::regtype
+            AND p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) @> ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261024000000')}
+            AND p.proname = 'credential_onboarding_organization_status'
+            AND pg_get_function_identity_arguments(p.oid) = ''
+            AND p.pronargs = 0 AND p.pronargdefaults = 0
+            AND p.prorettype = 'text'::regtype AND p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (p.proname = 'credential_owner_eligibility'
+            AND p.pronargs = 2
+            AND pg_get_function_identity_arguments(p.oid) = 'p_auth_user_id uuid, p_organization_id uuid'
+            AND p.prorettype = 'text'::regtype AND p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) @> ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261020010000')}
+            AND p.proname = 'owner_first_site'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_generation integer, p_issued_at bigint, p_name text, p_timezone text'
+            AND p.pronargs = 4 AND p.pronargdefaults = 2
+            AND p.prorettype = 'jsonb'::regtype AND p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261020020000')}
+            AND p.proname = 'legacy_invitation_account_eligible'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_token_hash text, p_email text'
+            AND p.pronargs = 2 AND p.pronargdefaults = 0
+            AND p.prorettype = 'boolean'::regtype AND p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261023020000')}
+            AND p.proname = 'credential_membership_eligibility'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_auth_user_id uuid, p_organization_id uuid'
+            AND p.pronargs = 2 AND p.prorettype = 'text'::regtype AND p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261023020001')}
+            AND p.proname = 'staff_email_has_membership'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_email text'
+            AND p.pronargs = 1 AND p.prorettype = 'boolean'::regtype AND p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261023020001')}
+            AND p.proname = 'lock_staff_credential_operation_reference'
+            AND p.pronargs = 0 AND p.prorettype = 'trigger'::regtype
+            AND NOT p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) @> ARRAY['search_path=pg_catalog'])
+          AND NOT (p.proname IN (
+            'require_credential_gate_transition',
+            'require_credential_intent_transition'
+          ) AND p.pronargs = 0 AND p.prorettype = 'trigger'::regtype
+            AND NOT p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) @> ARRAY['search_path=pg_catalog'])`;
+        const writePrivileges = tablePrivileges.replace('SELECT,', '');
+        const dangerousPrivileges = tablePrivileges.replace('SELECT,INSERT,UPDATE,DELETE,', '');
+        extras.dangerousBusinessGrants = await tx`SELECT c.relname FROM pg_class c
+          JOIN pg_namespace n ON n.oid=c.relnamespace
+          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(inspectedBusinessTables)}::text[])
+          AND (has_table_privilege('gymtrack_runtime',c.oid,${dangerousPrivileges})
+            OR has_any_column_privilege('gymtrack_runtime',c.oid,'REFERENCES'))`;
+        extras.runtimeGrants = await tx`SELECT c.relname AS name,
+          has_table_privilege('gymtrack_runtime',c.oid,'SELECT') AS select,
+          (has_table_privilege('gymtrack_runtime',c.oid,${writePrivileges}) OR
+           has_any_column_privilege('gymtrack_runtime',c.oid,'INSERT,UPDATE,REFERENCES')) AS writes
+          FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(inspectedBusinessTables)}::text[]) ORDER BY c.relname`;
+        extras.extraRuntimeGrants = await tx`SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+          WHERE n.nspname IN ('app','app_private') AND c.relkind IN ('r','p','S','v','m')
+          AND c.relname <> ALL(${tx.array(inspectedBusinessTables)}::text[]) AND
+          CASE WHEN c.relkind='S' THEN has_sequence_privilege('gymtrack_runtime',c.oid,'USAGE,SELECT,UPDATE')
+          ELSE has_table_privilege('gymtrack_runtime',c.oid,${tablePrivileges}) END
+          UNION ALL SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+          WHERE n.nspname IN ('app','app_private') AND has_function_privilege('gymtrack_runtime',p.oid,'EXECUTE')`;
+        extras.broadBusinessGrants = await tx`SELECT c.relname, a.privilege_type FROM pg_class c
+          JOIN pg_namespace n ON n.oid=c.relnamespace
+          CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl,acldefault('r',c.relowner))) a
+          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(inspectedBusinessTables)}::text[]) AND (a.grantee=0 OR a.grantee IN
+            (SELECT oid FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role')))
+          UNION ALL SELECT c.relname, a.privilege_type FROM pg_attribute at JOIN pg_class c ON c.oid=at.attrelid
+          JOIN pg_namespace n ON n.oid=c.relnamespace CROSS JOIN LATERAL aclexplode(at.attacl) a
+          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(inspectedBusinessTables)}::text[]) AND (a.grantee=0 OR a.grantee IN
+            (SELECT oid FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role')))`;
+        extras.businessEffectiveGrants = await tx`SELECT r.rolname, c.relname AS name,
+          (has_table_privilege(r.oid,c.oid,${tablePrivileges}) OR
+           has_any_column_privilege(r.oid,c.oid,'SELECT,INSERT,UPDATE,REFERENCES')) AS allowed
+          FROM pg_roles r CROSS JOIN pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+          WHERE r.rolname IN ('anon','authenticated','service_role') AND n.nspname='app'
+          AND c.relname = ANY(${tx.array(inspectedBusinessTables)}::text[]) ORDER BY r.rolname, c.relname`;
+        extras.privateGrants = await tx`SELECT a.privilege_type FROM pg_namespace n
+          CROSS JOIN LATERAL aclexplode(COALESCE(n.nspacl,acldefault('n',n.nspowner))) a
+          WHERE n.nspname='app_private' AND (a.grantee=0 OR a.grantee IN
+            (SELECT oid FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role','gymtrack_runtime')))`;
+        // Per-role/database PostgREST overrides must not expose either schema.
+        extras.dataApiExposure = await tx`SELECT config FROM pg_db_role_setting s,
+          unnest(s.setconfig) config WHERE config LIKE 'pgrst.db_schemas=%'
+          AND EXISTS (SELECT 1 FROM unnest(string_to_array(split_part(config,'=',2),',')) name
+            WHERE trim(name) IN ('app','app_private','private'))`;
+      }
+      return { history, tables, appSchema: appSchema.present, privateSchema: schema.present,
+        adminSchema: adminSchema.present, policies, broadGrants, effectiveGrants,
+        businessTables: businessTableRows, invalidConstraints, invalidIndexes, runtimeRoles, migrationCreator,
+        businessCatalog, adminCatalog, ...extras };
+}
+
+async function inspect(target) {
+  const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
+  const postgres = require('postgres');
+  const sql = postgres(process.env.MIGRATION_DATABASE_URL, {
+    ssl: 'require', prepare: false, max: 1, connect_timeout: 15, idle_timeout: 5, onnotice: () => {},
+  });
+  try {
+    return await sql.begin('read only', tx => inspectCatalog(tx, target));
+  } finally {
+    await sql.end({ timeout: 5 });
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  try {
+    // A staged cutover proves the prefix it installed, so the expected history
+    // stops at the requested boundary. Invalid explicit boundaries fail here,
+    // before target validation or any database session.
+    const expectedVersions = migrationVersionsThrough(process.argv[3]);
+    verifyLocalMigrations();
+    const target = process.env.GYMTRACK_TARGET_ENV ?? 'dev';
+    const contract = migrationCreatorContracts[target];
+    assert.ok(contract?.verified, 'Migration creator contract unverified');
+    verifyMigrationTarget(target);
+    const proof = verifySnapshot(process.argv[2], await inspect(target), target, expectedVersions);
+    process.stdout.write(`DEV catalog verification: ${JSON.stringify(proof)}\n`);
+  } catch (error) {
+    if (error?.message === 'DEV creator contract unverified') {
+      process.stderr.write('DEV creator contract unverified; schema writes are blocked until authorized read-only identity, role attributes, PostgreSQL version, and bootstrap grantor evidence are recorded.\n');
+    } else {
+      process.stderr.write('DEV migration/catalog verification failed; no credential details logged. Inspect DEV read-only before proceeding.\n');
+    }
+    process.exitCode = 1;
+  }
+}

@@ -1,0 +1,55 @@
+"use client";
+
+import { useActionState } from "react";
+import { useFormStatus } from "react-dom";
+import { FORM_SUBMIT_CLASS } from "@/components/actions";
+import Link from "next/link";
+import type { MembershipFormAction } from "../actions";
+import type { Membership } from "../contracts";
+
+const INPUT = "mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-base text-white focus:border-emerald-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 sm:text-sm";
+const STATUSES = ["active", "expired", "cancelled", "suspended"] as const;
+
+function Submit({ editing }: { editing: boolean }) {
+  const { pending } = useFormStatus();
+  const idleLabel = editing ? "Save membership" : "Create membership";
+  return <button className={FORM_SUBMIT_CLASS} disabled={pending} type="submit">{pending ? "Saving…" : idleLabel}</button>;
+}
+
+export function MembershipForm({ action, organizationId, siteId, sites, members, plans, membership, selectedMember, agreementLocked }: {
+  action: MembershipFormAction;
+  organizationId: string;
+  siteId?: string;
+  sites?: Array<{ id: string; name: string }>;
+  members?: Array<{ id: string; name: string }>;
+  plans: Array<{ id: string; name: string; price: string; currency: string; isActive: boolean }>;
+  membership?: Membership;
+  selectedMember?: { id: string; name: string };
+  /**
+   * The plan and the dates of an existing membership are fixed for this role:
+   * the API refuses an agreement correction for a role that cannot observe the
+   * membership's billing coverage. The recorded values are still submitted, so
+   * the unchanged agreement never reaches the API as a change.
+   */
+  agreementLocked?: boolean;
+}) {
+  const [state, formAction] = useActionState(action, { message: null });
+  return <form action={formAction} className="space-y-5">
+    {state.outcomeUnknown ? <p aria-live="polite" className="rounded-lg border border-amber-800 bg-amber-950/50 px-4 py-3 text-sm text-amber-100" role="status">{state.message} Check the membership record before trying again.</p> : null}
+    <fieldset className="space-y-5" disabled={Boolean(state.outcomeUnknown)}>
+    <input name="organizationId" type="hidden" value={organizationId} />
+    {selectedMember ? <div><input name="memberId" type="hidden" value={selectedMember.id} /><p className="text-sm text-slate-200">Member: {selectedMember.name}</p></div> : null}
+    {membership ? <input name="membershipId" type="hidden" value={membership.id} /> : <input name="siteId" type="hidden" value={siteId ?? ""} />}
+    {!membership && siteId && sites ? <p className="rounded-lg border border-slate-800 bg-slate-900 px-4 py-3 text-sm text-slate-300">Site: {sites.find((site) => site.id === siteId)?.name ?? "Authorized site"}.</p> : null}
+    {!membership && members ? <div><label className="block text-sm font-medium text-slate-200" htmlFor="memberId">Active member</label><select className={INPUT} defaultValue="" id="memberId" name="memberId" required><option disabled value="">Choose a member</option>{members.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}</select></div> : null}
+    {agreementLocked && membership ? <div><input name="planId" type="hidden" value={membership.planId} /><p className="text-sm text-slate-200">Plan: {plans.find((plan) => plan.id.toLowerCase() === membership.planId.toLowerCase())?.name ?? "Current plan"}</p></div> :
+      <div><label className="block text-sm font-medium text-slate-200" htmlFor="planId">Plan</label><select className={INPUT} defaultValue={membership?.planId ?? ""} id="planId" name="planId" required><option disabled value="">Choose a plan</option>{plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.name} · {plan.price} {plan.currency}{plan.isActive ? "" : " · inactive"}</option>)}</select></div>}
+    <div><label className="block text-sm font-medium text-slate-200" htmlFor="startDate">Start date</label><input className={INPUT} defaultValue={membership?.startDate ?? ""} id="startDate" name="startDate" readOnly={Boolean(agreementLocked)} required type="date" /></div>
+    <div><label className="block text-sm font-medium text-slate-200" htmlFor="endDate">End date</label><input className={INPUT} defaultValue={membership?.endDate ?? ""} id="endDate" name="endDate" readOnly={Boolean(agreementLocked)} required type="date" /></div>
+    <div><label className="block text-sm font-medium text-slate-200" htmlFor="status">Recorded status</label><select aria-describedby="membership-status-help" className={INPUT} defaultValue={membership?.status ?? "active"} id="status" name="status">{STATUSES.map((status) => <option key={status} value={status}>{status[0].toUpperCase() + status.slice(1)}</option>)}</select><p className="mt-2 text-sm text-slate-400" id="membership-status-help">Active records are shown as upcoming, active or expired according to their dates in the site timezone. Suspended, cancelled and manually expired records keep that status.</p></div>
+    {state.message && !state.outcomeUnknown ? <p aria-live="polite" className="rounded-lg border border-rose-800 bg-rose-950/50 px-4 py-3 text-sm text-rose-100" role="alert">{state.message}</p> : null}
+    <Submit editing={Boolean(membership)} />
+    </fieldset>
+    {state.outcomeUnknown ? <Link className="inline-block text-sm font-semibold text-emerald-300 underline" href={`/dashboard/memberships?organization=${encodeURIComponent(organizationId)}`}>Check memberships</Link> : null}
+  </form>;
+}

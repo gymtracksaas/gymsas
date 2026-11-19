@@ -1,0 +1,103 @@
+{
+  "id": "ci/deny-mixed-jobs",
+  "kind": "ci",
+  "description": "A pilot-only job (candidate-catalog) is mixed into a protected-branch execution; exact canonical sets are required.",
+  "input": {
+    "expected": {
+      "appSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "ref": "refs/heads/develop",
+      "pipelineId": "pipeline-2002",
+      "projectId": "project-fixture",
+      "workflow": "protected-branch-validation",
+      "jobSetVersion": "owner-fixture-jobset-1",
+      "configDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    "evidence": {
+      "schemaVersion": 1,
+      "projectId": "project-fixture",
+      "ref": "refs/heads/develop",
+      "appSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "pipelineId": "pipeline-2002",
+      "workflow": "protected-branch-validation",
+      "workflowInstanceId": "instance-2002",
+      "configDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "jobSetVersion": "owner-fixture-jobset-1",
+      "jobs": [
+        {
+          "name": "web-validation",
+          "serviceId": "svc-prot-web",
+          "status": "success",
+          "pipelineId": "pipeline-2002",
+          "workflowInstanceId": "instance-2002",
+          "projectId": "project-fixture"
+        },
+        {
+          "name": "api-unit-validation",
+          "serviceId": "svc-prot-unit",
+          "status": "success",
+          "pipelineId": "pipeline-2002",
+          "workflowInstanceId": "instance-2002",
+          "projectId": "project-fixture"
+        },
+        {
+          "name": "api-e2e-validation",
+          "serviceId": "svc-prot-e2e",
+          "status": "success",
+          "pipelineId": "pipeline-2002",
+          "workflowInstanceId": "instance-2002",
+          "projectId": "project-fixture"
+        },
+        {
+          "name": "delivery-validation",
+          "serviceId": "svc-prot-delivery",
+          "status": "success",
+          "pipelineId": "pipeline-2002",
+          "workflowInstanceId": "instance-2002",
+          "projectId": "project-fixture"
+        },
+        {
+          "name": "database-validation",
+          "serviceId": "svc-prot-db",
+          "status": "success",
+          "pipelineId": "pipeline-2002",
+          "workflowInstanceId": "instance-2002",
+          "projectId": "project-fixture"
+        },
+        {
+          "name": "member-browser-validation",
+          "serviceId": "svc-prot-browser",
+          "status": "success",
+          "pipelineId": "pipeline-2002",
+          "workflowInstanceId": "instance-2002",
+          "projectId": "project-fixture"
+        },
+        {
+          "name": "candidate-catalog",
+          "serviceId": "svc-pilot-catalog",
+          "status": "success",
+          "pipelineId": "pipeline-2002",
+          "workflowInstanceId": "instance-2002",
+          "projectId": "project-fixture"
+        },
+        {
+          "name": "validation-gate",
+          "serviceId": "svc-prot-gate",
+          "status": "success",
+          "pipelineId": "pipeline-2002",
+          "workflowInstanceId": "instance-2002",
+          "projectId": "project-fixture"
+        }
+      ],
+      "supersededRuns": null,
+      "paginationComplete": true,
+      "observedAtUtc": "2026-11-09T11:00:00Z",
+      "sourceApiRef": "circleci fixture pipeline-2002",
+      "startedAtUtc": "2026-11-09T09:00:00Z",
+      "relatedRunsComplete": true
+    }
+  },
+  "expected": {
+    "accepted": false,
+    "messageIncludes": "not in the approved canonical job set"
+  }
+}

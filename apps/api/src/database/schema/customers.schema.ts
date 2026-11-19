@@ -1,0 +1,59 @@
+import { sql } from 'drizzle-orm';
+import {
+  check,
+  foreignKey,
+  index,
+  pgSchema,
+  text,
+  timestamp,
+  unique,
+  uuid,
+  varchar,
+} from 'drizzle-orm/pg-core';
+import { organizations } from './organizations.schema.js';
+import { sites } from './sites.schema.js';
+
+export const memberStatuses = ['active', 'inactive'] as const;
+export const customers = pgSchema('app').table(
+  'customers',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id').notNull(),
+    siteId: uuid('site_id').notNull(),
+    firstName: varchar('first_name', { length: 100 }).notNull(),
+    lastName: varchar('last_name', { length: 100 }).notNull(),
+    phone: varchar('phone', { length: 30 }),
+    email: varchar('email', { length: 255 }),
+    status: text('status')
+      .$type<(typeof memberStatuses)[number]>()
+      .notNull()
+      .default('active'),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'customers_organization_id_fkey',
+      columns: [t.organizationId],
+      foreignColumns: [organizations.id],
+    }).onDelete('restrict'),
+    unique('customers_org_site_id_key').on(t.organizationId, t.siteId, t.id),
+    foreignKey({
+      name: 'customers_site_fkey',
+      columns: [t.organizationId, t.siteId],
+      foreignColumns: [sites.organizationId, sites.id],
+    }).onDelete('restrict'),
+    check('customers_first_name_check', sql`btrim(${t.firstName}) <> ''`),
+    check('customers_last_name_check', sql`btrim(${t.lastName}) <> ''`),
+    check('customers_status_check', sql`${t.status} IN ('active', 'inactive')`),
+    index('customers_org_site_status_idx').on(
+      t.organizationId,
+      t.siteId,
+      t.status,
+    ),
+  ],
+);

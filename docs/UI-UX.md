@@ -1,0 +1,77 @@
+# UI/UX guide
+
+Read this for web UI changes, alongside [web rules](../apps/web/AGENTS.md).
+Use the [official shadcn/ui docs](https://ui.shadcn.com/docs) and
+[component catalog](https://ui.shadcn.com/docs/components) for current APIs.
+shadcn/ui copies component source into this repository; we own that source.
+
+## Where things belong
+
+- `apps/web/components.json` owns CLI paths and style configuration.
+- `apps/web/src/components/ui/` contains shadcn components. Start with Button,
+  Card, Input and Label; add others when a screen needs them.
+- `apps/web/src/lib/utils.ts` exports `cn()` for merging conditional or supplied
+  class names without conflicting Tailwind utilities.
+- `apps/web/src/app/globals.css` owns semantic theme tokens and radius.
+- Feature components belong outside `components/ui/`. Existing shared components
+  such as `actions.tsx` and `text-field.tsx` still have callers. Inspect those
+  callers before replacing them; migrate a complete affected journey together.
+
+## Before building a screen
+
+1. Identify the user, task, permitted actions and relevant loading, empty, error,
+   denied and success states. Keep existing authorization and retry behavior.
+2. Inspect local components, then the official catalog. Compose installed
+   components before creating another shared abstraction.
+3. Add missing components with the CLI from `apps/web`, reviewing its changes
+   to source, dependencies and global CSS before committing:
+
+   ```sh
+   cd apps/web
+   pnpm dlx shadcn@latest add dialog
+   ```
+
+   Setup already exists. Do not rerun `init` or overwrite customized components
+   during an ordinary feature task. Use the configured Radix style. Install only
+   what the task needs; do not copy component implementations from memory or blogs.
+4. Compose the screen with Tailwind layout utilities. Keep screen-specific behavior
+   in feature components. Change `components/ui/` only for a shared requirement
+   or a verified component defect, and check its callers.
+
+## Visual and interaction rules
+
+- Use semantic classes such as `bg-background`, `text-foreground`, `bg-primary`,
+  `text-muted-foreground`, `border-border` and `ring-ring` for new or migrated UI.
+  Change theme values in global CSS rather than scattering raw colors, inline
+  styles or `!important` overrides. Existing slate/emerald screens migrate in
+  later tasks; this setup does not redesign them.
+- Merge conditional or caller-supplied class names with `cn()` from `@/lib/utils`.
+- Use mobile-first flex/grid layouts and consistent spacing. Keep the main action
+  clear; use secondary variants for supporting actions and destructive styling
+  for destructive actions. Navigation stays a link; mutation stays a button/form.
+- Label inputs, associate inline errors with their fields, and expose pending
+  state without false success or duplicate submission. Reuse current validation;
+  installing shadcn does not require React Hook Form or Zod.
+- Preserve component accessibility props, ARIA relationships, keyboard handling,
+  focus visibility and dialog focus restoration. Give icon-only buttons an
+  accessible name. Use `lucide-react` icons with consistent sizing, normally
+  `size-4`; decorative icons should be hidden from assistive technology.
+- Use confirmation dialogs for consequential destructive actions. Use inline
+  feedback or toasts where appropriate; do not add a toast dependency for every
+  successful interaction. Add overlays, tables or form libraries only when needed.
+- Keep the existing font setup. Do not add another UI library or theme provider
+  as part of an unrelated screen change. Dark token values are available through
+  `.dark`; a theme selector, persistence and full-app dark-mode support require
+  their own implementation and verification.
+
+## Verify and hand off
+
+Follow [focused checks](agents/testing-debugging.md#focused-checks) and the
+[shipping gate](agents/git-ci-shipping.md), rather than duplicating their rules
+here. For a changed journey, verify narrow and wide layouts, keyboard operation,
+labels/focus, pending and failure behavior, and each theme the journey supports.
+Record checks not run, including browser or shared-DEV acceptance. A successful
+build does not prove accessibility or a working authenticated journey.
+
+This first setup adds reusable components and tokens. It does not migrate existing
+screens, change business behavior, or establish full-app theme support.

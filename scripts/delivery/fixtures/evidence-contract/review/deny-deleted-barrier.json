@@ -1,0 +1,72 @@
+{
+  "id": "review/deny-deleted-barrier",
+  "kind": "review",
+  "description": "A previously observed approval (note 5001) was deleted. The remaining approval (note 5000) is older than the barrier and cannot be a fallback.",
+  "input": {
+    "policy": {
+      "schemaVersion": 1,
+      "policyVersion": "owner-fixture-2026-11-09-1",
+      "reviewerIds": [
+        101,
+        102
+      ],
+      "releaserIds": [
+        201,
+        202,
+        203
+      ],
+      "reconcilerIds": [
+        301
+      ],
+      "botIds": [
+        555
+      ]
+    },
+    "expected": {
+      "subjectSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "authorId": 404,
+      "mrId": 12
+    },
+    "evidence": {
+      "schemaVersion": 1,
+      "mrId": 12,
+      "subjectSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "nativeApproval": {
+        "reviewerId": 102,
+        "active": true,
+        "observedHeadSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "notes": [
+        {
+          "noteId": 5000,
+          "authorId": 102,
+          "body": "review-approve aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "createdAtUtc": "2026-11-09T08:00:00Z",
+          "edited": false,
+          "bot": false
+        }
+      ],
+      "discussions": [],
+      "paginationComplete": true,
+      "priorObserved": {
+        "complete": true,
+        "approvals": [
+          {
+            "noteId": 5001,
+            "contentHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "authorId": 102,
+            "subject": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "mrId": 12
+          }
+        ],
+        "revocations": []
+      },
+      "observedAtUtc": "2026-11-09T09:30:00Z",
+      "sourceApiRef": "gitlab fixture MR !12"
+    }
+  },
+  "expected": {
+    "accepted": false,
+    "messageIncludes": "no valid configured reviewer approval"
+  }
+}

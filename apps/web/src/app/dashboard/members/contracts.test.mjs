@@ -1,0 +1,199 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+import {
+  canCreateMember,
+  canCreateMemberAtSite,
+  canEditMemberSite,
+  canFilterBySite,
+  customGrantedPermissions,
+  memberDetailHref,
+  memberFailureMessage,
+  memberPageResponseValidator,
+  memberResponseValidator,
+  validateMember,
+  validateMemberPage,
+} from "./contracts.ts";
+
+const ORG = "00000000-0000-4000-8000-000000000001";
+const SITE_A = "00000000-0000-4000-8000-000000000021";
+const MEMBER = {
+  id: "00000000-0000-4000-8000-000000000055",
+  organizationId: ORG,
+  siteId: SITE_A,
+  firstName: "Ranya",
+  lastName: "Idrissi",
+  phone: null,
+  email: "ranya@example.test",
+  status: "active",
+  createdAt: "2026-10-12T12:00:00.000Z",
+  updatedAt: "2026-10-12T12:00:00.000Z",
+};
+
+test("member validators accept canonical resource and bounded page contract", () => {
+  assert.deepEqual(validateMember(MEMBER), MEMBER);
+  assert.deepEqual(validateMemberPage({ items: [MEMBER], limit: 25, offset: 0, hasMore: false }), {
+    items: [MEMBER], limit: 25, offset: 0, hasMore: false,
+  });
+});
+
+test("member responses bind organization and identity and return only allowlisted fields", () => {
+  const response = { ...MEMBER, internalNote: "must not reach the UI" };
+  assert.deepEqual(memberResponseValidator(ORG, MEMBER.id)(response), MEMBER);
+  assert.throws(() => memberResponseValidator("00000000-0000-4000-8000-000000000002")(MEMBER));
+  assert.throws(() => memberResponseValidator(ORG, "00000000-0000-4000-8000-000000000056")(MEMBER));
+  assert.throws(() => memberResponseValidator(ORG, MEMBER.id, "00000000-0000-4000-8000-000000000022")(MEMBER));
+});
+
+test("member page response enforces requested page bounds and organization per item", () => {
+  const validate = memberPageResponseValidator(ORG, 25, 0);
+  assert.deepEqual(validate({ items: [MEMBER], limit: 25, offset: 0, hasMore: false }), {
+    items: [MEMBER], limit: 25, offset: 0, hasMore: false,
+  });
+  assert.throws(() => validate({ items: [MEMBER], limit: 50, offset: 0, hasMore: false }));
+  assert.throws(() => validate({ items: [MEMBER], limit: 25, offset: 25, hasMore: false }));
+  assert.throws(() => validate({ items: Array(26).fill(MEMBER), limit: 25, offset: 0, hasMore: false }));
+  assert.throws(() => validate({
+    items: [{ ...MEMBER, organizationId: "00000000-0000-4000-8000-000000000002" }],
+    limit: 25,
+    offset: 0,
+    hasMore: false,
+  }));
+});
+
+test("member detail destination carries only organization context, never fake mutation success", () => {
+  assert.equal(memberDetailHref(MEMBER.id, ORG), `/dashboard/members/${MEMBER.id}?organization=${ORG}`);
+});
+
+test("member validators reject malformed ids, statuses, contacts, and page envelopes", () => {
+  for (const invalid of [
+    { ...MEMBER, organizationId: "foreign" },
+    { ...MEMBER, status: "deleted" },
+    { ...MEMBER, email: 7 },
+    { ...MEMBER, siteId: "00000000-0000-0000-0000-000000000021" },
+  ]) assert.throws(() => validateMember(invalid));
+  assert.throws(() => validateMemberPage({ items: [null], limit: 25, offset: 0, hasMore: false }));
+  assert.throws(() => validateMemberPage({ items: [], limit: 1000000, offset: 0, hasMore: "no" }));
+});
+
+test("context-assigned sites in active organizations can mutate members", () => {
+  const activeOwner = { id: ORG, name: "Gym", role: "owner", status: "active", sites: [{ id: SITE_A, name: "A", timezone: "Africa/Casablanca" }] };
+  const activeManager = { ...activeOwner, role: "manager" };
+  assert.equal(canEditMemberSite(activeOwner, SITE_A), true);
+  assert.equal(canEditMemberSite(activeManager, SITE_A), true);
+  assert.equal(canEditMemberSite(activeManager, "00000000-0000-4000-8000-000000000022"), false);
+  assert.equal(canEditMemberSite({ ...activeManager, sites: [] }, SITE_A), false);
+  assert.equal(canEditMemberSite({ ...activeManager, status: "suspended", sites: [] }, SITE_A), false);
+  assert.equal(canEditMemberSite({ ...activeOwner, status: "provisioning" }, SITE_A), false);
+  assert.equal(canCreateMember(activeOwner), true);
+  assert.equal(canCreateMember(activeManager), true);
+  assert.equal(canCreateMember({ ...activeManager, sites: [] }), false);
+  assert.equal(canCreateMemberAtSite(activeManager, SITE_A), true);
+  assert.equal(canCreateMemberAtSite(activeManager, "00000000-0000-4000-8000-000000000022"), false);
+});
+
+test("site filtering is offered only where context exposes site choices", () => {
+  const site = { id: SITE_A, name: "A", timezone: "Africa/Casablanca" };
+  const activeOwner = { id: ORG, name: "Gym", role: "owner", status: "active", sites: [site] };
+  const activeManager = { ...activeOwner, role: "manager" };
+  const suspendedManager = { ...activeManager, status: "suspended", sites: [] };
+  assert.equal(canFilterBySite(activeOwner), true);
+  assert.equal(canFilterBySite(activeManager), true);
+  assert.equal(canFilterBySite({ ...activeOwner, status: "suspended" }), true);
+  assert.equal(canFilterBySite({ ...activeManager, sites: [] }), false);
+  assert.equal(canFilterBySite(suspendedManager), false);
+
+  // Suppressing the control narrows no API scope: a suspended Manager's
+  // historical member at a site absent from context still validates, while
+  // every write capability stays denied for the same context.
+  const historical = { ...MEMBER, siteId: "00000000-0000-4000-8000-000000000022" };
+  assert.deepEqual(
+    memberPageResponseValidator(ORG, 25, 0)({ items: [historical], limit: 25, offset: 0, hasMore: false }).items,
+    [historical],
+  );
+  assert.equal(canCreateMember(suspendedManager), false);
+  assert.equal(canEditMemberSite(suspendedManager, historical.siteId), false);
+
+  const list = readFileSync(new URL("./page.tsx", import.meta.url), "utf8");
+  assert.match(list, /canFilterBySite\(organization\)\s*\?\s*\(/);
+});
+
+test("a custom role is offered exactly the member actions it is granted", () => {
+  const site = { id: SITE_A, name: "A", timezone: "Africa/Casablanca" };
+  const base = { id: ORG, name: "Gym", role: "custom", status: "active", sites: [site] };
+  const readOnly = { ...base, customRole: { id: "role-1", name: "Reader", permissions: ["members.read"] } };
+  // Write-only stored grants offer no control: the API requires the read
+  // co-grant for the contracted echo, so the UI must not offer the form.
+  const createOnly = { ...base, customRole: { id: "role-2", name: "Create-only", permissions: ["members.create"] } };
+  const updateOnly = { ...base, customRole: { id: "role-3", name: "Update-only", permissions: ["members.update"] } };
+  const creator = { ...base, customRole: { id: "role-4", name: "Creator", permissions: ["members.read", "members.create"] } };
+  const editor = { ...base, customRole: { id: "role-5", name: "Editor", permissions: ["members.read", "members.update"] } };
+  const combined = { ...base, customRole: { id: "role-6", name: "Full", permissions: ["members.read", "members.create", "members.update"] } };
+  // Grants are independent and write grants need the read co-grant: neither
+  // write-only combination receives any control.
+  assert.equal(canCreateMember(readOnly), false);
+  assert.equal(canEditMemberSite(readOnly, SITE_A), false);
+  assert.equal(canCreateMember(createOnly), false);
+  assert.equal(canCreateMemberAtSite(createOnly, SITE_A), false);
+  assert.equal(canEditMemberSite(createOnly, SITE_A), false);
+  assert.equal(canCreateMember(updateOnly), false);
+  assert.equal(canEditMemberSite(updateOnly, SITE_A), false);
+  assert.equal(canCreateMember(creator), true);
+  assert.equal(canCreateMemberAtSite(creator, SITE_A), true);
+  assert.equal(canCreateMemberAtSite(creator, "00000000-0000-4000-8000-000000000022"), false);
+  assert.equal(canEditMemberSite(creator, SITE_A), false);
+  assert.equal(canCreateMember(editor), false);
+  assert.equal(canEditMemberSite(editor, SITE_A), true);
+  assert.equal(canCreateMember(combined), true);
+  assert.equal(canEditMemberSite(combined, SITE_A), true);
+  // Lifecycle and site assignment still gate granted roles.
+  assert.equal(canCreateMember({ ...combined, status: "suspended", sites: [] }), false);
+  assert.equal(canEditMemberSite({ ...combined, status: "suspended", sites: [] }, SITE_A), false);
+  assert.equal(canEditMemberSite({ ...combined, sites: [] }, SITE_A), false);
+  // The permission list is a render hint, never authorization: legacy roles
+  // expose no grant list.
+  assert.deepEqual(customGrantedPermissions(combined), ["members.read", "members.create", "members.update"]);
+  assert.deepEqual(customGrantedPermissions({ ...combined, role: "manager" }), []);
+  assert.deepEqual(customGrantedPermissions({ ...base }), []);
+});
+
+test("custom-role creation guard is enforced on the member creation surface", () => {
+  // /dashboard/members/new is reachable by direct URL, so the page must refuse
+  // without the live members.create grant as well as the gated list link.
+  const create = readFileSync(new URL("./new/page.tsx", import.meta.url), "utf8");
+  assert.match(create, /does not include member creation/);
+  assert.match(create, /canCreateMember/);
+  // The denied reason follows the effective rule (action + read co-grant),
+  // not the stored action grant alone.
+  assert.match(create, /customRoleAllows/);
+  const list = readFileSync(new URL("./page.tsx", import.meta.url), "utf8");
+  assert.match(list, /canCreateMember/);
+  assert.doesNotMatch(list, /organization\.role !== "custom"/);
+});
+
+test("write-only roles receive no edit surface", () => {
+  // The detail and edit routes gate on the same effective capability: a role
+  // with members.update but without members.read sees no Edit control and a
+  // read-only screen, never an unusable form.
+  const detail = readFileSync(new URL("./[memberId]/page.tsx", import.meta.url), "utf8");
+  assert.match(detail, /canEditMemberSite/);
+  const edit = readFileSync(new URL("./[memberId]/edit/page.tsx", import.meta.url), "utf8");
+  assert.match(edit, /canEditMemberSite/);
+});
+
+test("member failure messages include a safe fallback", () => {
+  assert.match(memberFailureMessage("unauthenticated"), /Sign in/);
+  assert.match(memberFailureMessage("forbidden"), /access/);
+  assert.match(memberFailureMessage("validation"), /details/);
+  assert.equal(memberFailureMessage("unavailable"), "Members are temporarily unavailable. Try again shortly.");
+  assert.equal(memberFailureMessage("private unexpected detail"), memberFailureMessage("unavailable"));
+});
+
+
+test("member contact failures give safe correction guidance only for validation", () => {
+  assert.match(memberFailureMessage("validation", "INVALID_MEMBER_PHONE"), /Moroccan phone/);
+  assert.match(memberFailureMessage("validation", "INVALID_MEMBER_EMAIL"), /valid email/);
+  assert.equal(memberFailureMessage("validation", "UNRECOGNIZED"), memberFailureMessage("validation"));
+  assert.equal(memberFailureMessage("forbidden", "INVALID_MEMBER_PHONE"), memberFailureMessage("forbidden"));
+});

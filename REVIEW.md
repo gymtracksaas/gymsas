@@ -1,0 +1,25 @@
+# Review guidance
+
+Find defects that could break the change's intended behavior. Read the linked issue, relevant contracts and changed callers. [Git/CI shipping](docs/agents/git-ci-shipping.md) owns merge gates and approval policy; [agent delivery](docs/agent-delivery-runbook.md) owns delivery coordination. This guide does not authorize a merge, deployment or subagent.
+
+## Review the exact change
+
+- Record the reviewed SHA and base. Confirm the SHA matches the MR head.
+- Scale depth to impact. Read authorization, tenancy, payments, SQL, credentials, CI and release changes closely. For docs, check that instructions are true, usable and consistent with their owning source.
+- Look for submitted IDs treated as entitlement, work escaping identity-bound `tx`, weakened RLS/grants/tests, expanded migration authority or a disabled delivery path described as active.
+- Check the affected existing entry points, callers and failure/recovery paths. A passing mock or skipped database test is not live proof.
+- Verify the issue acceptance boundary, [MR template](.gitlab/merge_request_templates/Default.md), exact-revision evidence and recovery method. Separate code readiness, merge readiness and operational readiness. Use `Closes` only when the issue's completion boundary is met.
+
+## Report findings people can act on
+
+Start with the number of substantive findings, or say "No substantive findings found" and state the checks and limits. Each finding needs severity, file/line, trigger, practical impact and evidence. Prefer a small reproduction or failing check. An unverified concern is a question, not a confirmed defect.
+
+Report the whole bug class and affected instances together. Exclude style preferences, speculative machinery and unrelated pre-existing defects from the blocking list. Track unrelated defects separately when authorized. Missing CI, approval or provider evidence belongs in a separate readiness list, not disguised as a code defect.
+
+## Fix and converge
+
+Authors fix each substantive finding or record why it does not apply. Recheck the reproduction and affected callers after a fix. Later passes review the changed diff, unresolved findings and regressions caused by the fix; do not restart an unrelated whole-repository audit.
+
+When automated reviewers are explicitly requested, use fresh context and bounded scope. After three fix/review rounds, stop repeating patches and reassess the approach with the task owner. Do not install review automation or spawn agents merely because review is required.
+
+Independent human approval is the default for the exact final revision. Follow [Git/CI shipping](docs/agents/git-ci-shipping.md#record-review-or-an-owner-exception) to record the reviewer or an explicit owner exception. Record agent review separately from human approval. Every later push needs renewed evidence.

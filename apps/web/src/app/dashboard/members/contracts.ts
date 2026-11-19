@@ -1,0 +1,228 @@
+import type { CustomerFailure, ResponseValidator } from "@/lib/api/customer-api";
+import type { MeContextOrganization } from "@/lib/api/me-context";
+
+export interface Member {
+  id: string;
+  organizationId: string;
+  siteId: string;
+  firstName: string;
+  lastName: string;
+  phone: string | null;
+  email: string | null;
+  status: "active" | "inactive";
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MemberPage {
+  items: Member[];
+  limit: number;
+  offset: number;
+  hasMore: boolean;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const text = (value: unknown): value is string => typeof value === "string";
+const nullableText = (value: unknown): value is string | null => value === null || text(value);
+
+export const validateMember: ResponseValidator<Member> = (value) => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid member");
+  const record = value as Record<string, unknown>;
+  if (!text(record.id) || !UUID.test(record.id) || !text(record.organizationId) || !UUID.test(record.organizationId) ||
+      !text(record.siteId) || !UUID.test(record.siteId) || !text(record.firstName) || !text(record.lastName) ||
+      !nullableText(record.phone) || !nullableText(record.email) ||
+      (record.status !== "active" && record.status !== "inactive") ||
+      !validTimestamp(record.createdAt) || !validTimestamp(record.updatedAt)) {
+    throw new Error("Invalid member");
+  }
+  return {
+    id: record.id,
+    organizationId: record.organizationId,
+    siteId: record.siteId,
+    firstName: record.firstName,
+    lastName: record.lastName,
+    phone: record.phone,
+    email: record.email,
+    status: record.status,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  } as Member;
+};
+
+export const validateMemberPage: ResponseValidator<MemberPage> = (value) => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid member page");
+  const record = value as Record<string, unknown>;
+  if (!Array.isArray(record.items) || typeof record.limit !== "number" || !Number.isInteger(record.limit) ||
+      typeof record.offset !== "number" || !Number.isInteger(record.offset) || typeof record.hasMore !== "boolean") {
+    throw new Error("Invalid member page");
+  }
+  return { items: record.items.map(validateMember), limit: record.limit, offset: record.offset, hasMore: record.hasMore };
+};
+
+function validTimestamp(value: unknown): value is string {
+  return text(value) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(value) &&
+    Number.isFinite(Date.parse(value));
+}
+
+export function memberResponseValidator(
+  organizationId: string,
+  expectedMemberId?: string,
+  expectedSiteId?: string,
+): ResponseValidator<Member> {
+  const expectedOrganizationId = organizationId.toLowerCase();
+  return (value) => {
+    const member = validateMember(value);
+    if (member.organizationId.toLowerCase() !== expectedOrganizationId ||
+        (expectedMemberId && member.id.toLowerCase() !== expectedMemberId.toLowerCase()) ||
+        (expectedSiteId && member.siteId.toLowerCase() !== expectedSiteId.toLowerCase())) {
+      throw new Error("Wrong member identity or organization");
+    }
+    return member;
+  };
+}
+
+export function memberPageResponseValidator(organizationId: string, limit: number, offset: number): ResponseValidator<MemberPage> {
+  const expectedOrganizationId = organizationId.toLowerCase();
+  return (value) => {
+    const page = validateMemberPage(value);
+    if (page.limit !== limit || page.offset !== offset || page.items.length > limit ||
+        page.items.some((member) => member.organizationId.toLowerCase() !== expectedOrganizationId)) {
+      throw new Error("Invalid member page scope or bounds");
+    }
+    return page;
+  };
+}
+
+export function validUuid(value: string | undefined): value is string {
+  return value !== undefined && UUID.test(value);
+}
+
+export function memberFailureMessage(failure: CustomerFailure, code?: string): string {
+  switch (failure) {
+    case "unauthenticated": return "Your session has ended. Sign in again.";
+    case "forbidden": return "You do not have access to this organization or site.";
+    case "validation":
+      if (code === "INVALID_MEMBER_PHONE") return "Enter a 10-digit Moroccan phone starting with 05, 06 or 07, or an international number starting with +. You can also leave Phone blank.";
+      if (code === "INVALID_MEMBER_EMAIL") return "Enter a valid email address such as name@example.com, or leave Email blank.";
+      return "Check the member details and try again.";
+    case "not-found": return "This member is unavailable in the selected organization.";
+    case "organization-inactive": return "This organization is read-only while it is inactive.";
+    case "conflict": return "This change conflicts with the current member record.";
+    case "uncertain-mutation": return "We could not confirm whether the change was saved. Reload the member before trying again.";
+    case "contract-error": return "The service returned an unexpected member response.";
+    default: return "Members are temporarily unavailable. Try again shortly.";
+  }
+}
+
+export function memberListHref(organizationId: string, query = ""): string {
+  return `/dashboard/members?organization=${encodeURIComponent(organizationId)}${query}`;
+}
+
+export function memberDetailHref(memberId: string, organizationId: string): string {
+  return `/dashboard/members/${encodeURIComponent(memberId)}?organization=${encodeURIComponent(organizationId)}`;
+}
+
+export function memberEditHref(memberId: string, organizationId: string): string {
+  return `/dashboard/members/${encodeURIComponent(memberId)}/edit?organization=${encodeURIComponent(organizationId)}`;
+}
+
+/**
+ * Granted catalogue keys for a custom-role organization, from the live
+ * `customRole` block of `GET /v1/me/context`. Empty for legacy roles: Owner
+ * and Manager access is enforced by the API from the live membership, not from
+ * a permission list, so this helper only answers the custom-role question.
+ *
+ * A render hint only — every operation still resolves access on the server.
+ */
+export function customGrantedPermissions(
+  organization: MeContextOrganization,
+): readonly string[] {
+  if (organization.role !== "custom") return [];
+  return organization.customRole?.permissions ?? [];
+}
+
+/**
+ * Effective Member write capability for a custom role: the action grant plus
+ * the read co-grant the API requires. Exported for the creation page's
+ * denied-reason selection; the create/edit gates above are the control rules.
+ */
+export function customRoleAllows(
+  organization: MeContextOrganization,
+  permission: "members.create" | "members.update",
+): boolean {
+  // Mirror of the API co-grant rule: a write needs its action grant plus the
+  // read co-grant the contracted echo requires. Runtime context permissions
+  // are already filtered to rollout-activated actions, so only stored grants
+  // are visible here — and a write-only stored grant still offers nothing.
+  const granted = customGrantedPermissions(organization);
+  return granted.includes(permission) && granted.includes("members.read");
+}
+
+function siteAssigned(organization: MeContextOrganization, siteId: string): boolean {
+  return organization.sites.some(
+    (site) => site.id.toLowerCase() === siteId.toLowerCase(),
+  );
+}
+
+/**
+ * Whether the selected organization's context permits Member creation.
+ *
+ * Legacy Owner/Manager staff keep their existing presentation rule (active
+ * organization with at least one authorized site); a custom role additionally
+ * needs the effective members.create grant plus the members.read co-grant the
+ * API requires, so a write-only role is offered no control and no form.
+ * Presentation only: the API enforces the live grants again on dispatch.
+ */
+export function canCreateMember(organization: MeContextOrganization): boolean {
+  if (organization.status !== "active" || organization.sites.length === 0) {
+    return false;
+  }
+  return (
+    organization.role !== "custom" || customRoleAllows(organization, "members.create")
+  );
+}
+
+/**
+ * Whether the selected organization's context permits Member creation at one
+ * site. Same rule as `canCreateMember`, bound to the requested site.
+ */
+export function canCreateMemberAtSite(
+  organization: MeContextOrganization,
+  siteId: string,
+): boolean {
+  return canCreateMember(organization) && siteAssigned(organization, siteId);
+}
+
+/**
+ * Whether the selected organization's context permits editing the member at a
+ * site.
+ *
+ * Legacy Owner/Manager staff keep their existing presentation rule; a custom
+ * role additionally needs the effective members.update grant plus the
+ * members.read co-grant, so a write-only role is offered no control and no
+ * form. Presentation only — the API enforces the live grants on every
+ * request.
+ */
+export function canEditMemberSite(
+  organization: MeContextOrganization,
+  siteId: string,
+): boolean {
+  if (organization.status !== "active" || !siteAssigned(organization, siteId)) {
+    return false;
+  }
+  return (
+    organization.role !== "custom" || customRoleAllows(organization, "members.update")
+  );
+}
+
+/**
+ * Whether the current context exposes any site choice for a list filter.
+ *
+ * Context sites are operational choices for active staff and read context for
+ * a suspended Owner. An active staff member with no assignment and a suspended
+ * non-Owner have no choices to offer; the domain APIs still decide which
+ * historical records are readable, so hiding the control narrows no access.
+ */
+export function canFilterBySite(organization: MeContextOrganization): boolean {
+  return organization.sites.length > 0;
+}

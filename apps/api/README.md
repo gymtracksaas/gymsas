@@ -1,124 +1,27 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# Gymtrack API
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+NestJS ESM API for authenticated organization/site operations and customer-business data. Read [API rules](AGENTS.md), [domain context](../../CONTEXT.md) and [database security](../../docs/agents/database-security.md).
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+From the repository root, run `pnpm install --frozen-lockfile`, populate `apps/api/.env` using approved shared DEV runtime values and `apps/api/.env.example` variable names, then `pnpm dev:api`. The API defaults to `http://localhost:3001`. `SUPABASE_URL` selects the issuer/JWKS for jose JWT verification; `SUPABASE_PUBLISHABLE_KEY` is used by the account/invitation Auth lookup and is not a JWT signature key. `DATABASE_URL` is a server-only restricted `gymtrack_runtime` connection to hosted DEV. Migration credentials, SOPS age identity and deployment token do not belong in this runtime file. Set `CORS_ALLOWED_ORIGINS=http://localhost:3000`. [Local workflow](../../docs/database-migrations.md#local-application-development) explains Auth callback and web setup.
 
-## Description
+Use [focused local checks](../../docs/agents/testing-debugging.md#focused-checks), relevant lint/types and changed HTTP success/denial cases before handoff. `pnpm check:api` remains the complete lint/type/unit/HTTP/build pipeline used by CI, not a default local prerequisite; `pnpm test:database` exercises separate isolated PostgreSQL/RLS acceptance. `GET /health` checks liveness, while `GET /health/database` verifies database readiness and security prerequisites. A good liveness response does not prove database access. For `401`, inspect issuer/audience/signature and session; for `403`, inspect current membership/site assignment; for missing rows, verify runtime role and transaction-local identity without logging tokens or secrets. See [debugging](../../docs/agents/testing-debugging.md).
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+The API's `src/auth` verifies identity; `src/me` resolves live access context; `src/platform-admin` guards platform capability; `src/admin-provisioning` and `src/admin-lifecycle` implement the current Admin Lite operations; `src/owner-invitations` handles invitation flows; `src/database` owns the restricted connection, schema mappings and transaction helpers. `src/customer-domain` holds the shared customer scope, validation and persistence contracts plus the error model; `src/members` and `src/membership-plans` implement the Member and Membership Plan operations, and `src/memberships` implements Membership operations under the shared [customer-domain contract](../../docs/customer-domain-api-contract.yaml). Controllers and services in those modules are the current contracts; inspect code/tests before adding endpoints or assuming all Admin journeys are complete.
 
-## Project setup
+The current context endpoint is `GET /v1/me/context`. New app routes intend to omit `/v1`; update consumers and tests before changing the existing route. Schema changes go through [versioned SQL](../../docs/database-migrations.md).
 
-```bash
-$ pnpm install
-```
 
-## Compile and run the project
+## Observe DEV trial
 
-```bash
-# development
-$ pnpm run start
+The existing SDK is opt-in. See [the trial checklist](../../docs/observe-dev-trial.md) for hosted acceptance and current limitations.
 
-# watch mode
-$ pnpm run start:dev
+| Runtime | Enablement and credentials |
+| --- | --- |
+| Hosted DEV | `VERCEL_ENV=preview`, `VERCEL_GIT_COMMIT_REF=develop`, `OBSERVE_ENABLED=true`, `OBSERVE_APP_KEY`, `OBSERVE_APP_SECRET` |
+| Local API | `OBSERVE_ENABLED=true`, `OBSERVE_LOCAL_APP_KEY`, `OBSERVE_LOCAL_APP_SECRET` from a **separate local Observe application** |
+| Production, other previews, CI | Disabled regardless of the switch or credentials |
+| Disposable E2E | Disabled; the runner removes ambient credentials |
 
-# production mode
-$ pnpm run start:prod
-```
+Use the encrypted configuration workflow for hosted values and ignored `apps/api/.env` for local values. Quote values containing shell metacharacters according to the env-file format; do not source the file into a shell. Generic hosted credentials never enable local monitoring. Local releases are labelled `local-dev`; hosted releases use `VERCEL_GIT_COMMIT_SHA`, or `unknown-revision` when unavailable. Ensure Vercel exposes system environment variables to the function. See [Vercel system variables](https://vercel.com/docs/environment-variables/system-environment-variables).
 
-## Run tests
-
-```bash
-# unit tests
-$ pnpm run test
-
-# e2e tests
-$ pnpm run test:e2e
-
-# test coverage
-$ pnpm run test:cov
-```
-
-## Deployment
-
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
-
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
-
-```bash
-$ pnpm install -g @nestjs/mau
-$ mau deploy
-```
-
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
-
-## Observability
-
-In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.
-
-[NestJS Observe](https://observe.nestjs.com) automatically instruments your NestJS application, giving you deep visibility into your system with minimal setup:
-
-- **Distributed tracing:** Follow requests across services and understand how they flow through your system.
-- **Waterfall analysis:** Visualize request execution and identify slow operations, bottlenecks, and unexpected delays.
-- **Performance analysis:** Analyze application performance in real time and quickly pinpoint areas that need optimization.
-- **Metrics:** Track key application and infrastructure metrics to understand system health and performance trends.
-- **Logging:** Centralize and correlate logs with traces and other telemetry to make debugging easier.
-- **Error tracking:** Detect errors quickly and investigate their root causes with the surrounding context.
-- **SLA monitoring:** Track service-level objectives and identify when your application is approaching or exceeding defined thresholds.
-- **Alarms and alerts:** Set up alerts for critical errors, performance degradation, SLA violations, and other anomalies so your team can react quickly.
-
-To add it to this project:
-
-```bash
-$ pnpm install @nestjs/observe
-```
-
-Then follow the [setup guide](https://docs.nestjs.com/observability/overview) - it takes a single import and an app key.
-
-The free plan needs no payment details and covers 300,000 events a month. You can also browse the [live demo](https://www.observe-demo.nestjs.com/dashboard) first - the whole dashboard over a busy service's data, with nothing to install.
-
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Auto-instrument your application with [NestJS Observe](https://observe.nestjs.com). Distributed tracing, metrics, and logging made easy. Error tracking and performance monitoring for your NestJS applications.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+An explicit enablement with missing credentials fails startup in an eligible environment. Excluded environments return disabled before validating the switch. Keep source context, request capture, forwarded logs, outbound tracing and runtime metrics disabled, and trace sampling at 10%. Separate application provisioning and hosted trial evidence remain owner tasks under GYM-49. Production enablement requires the separately approved GYM-50 change.

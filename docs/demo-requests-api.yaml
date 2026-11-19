@@ -1,0 +1,212 @@
+openapi: 3.1.0
+info:
+  title: Gymtrack public Book a Demo request API
+  version: "1.0.0"
+  description: |
+    The single public, unauthenticated Gymtrack operation. A visitor submits a
+    request for review; it is not an account, organization, staff membership,
+    role grant or scheduled appointment. It is new and unversioned; existing
+    `/v1/admin/...` and `/v1/me/context` routes are unchanged.
+
+    Product decisions recorded with the owner on 2026-10-19:
+    - D4: every distinct submission is stored; there is no email-based
+      deduplication and no account-existence oracle. Only a technical retry
+      with the same `Idempotency-Key` and the same normalized body is collapsed.
+    - D5: "Demander une démo" means a request the team will review and answer.
+      No calendar booking, approval or sent email is promised.
+servers:
+  - url: https://api.example.invalid
+    description: Deployment-provided `NEXT_PUBLIC_API_URL`
+paths:
+  /demo-requests:
+    post:
+      operationId: submitDemoRequest
+      summary: Submit one pending Book a Demo request
+      security: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: |
+            Client-generated technical retry key (canonical UUID). Reuse it only
+            for an identical payload. The server stores only its SHA-256 digest.
+          schema:
+            type: string
+            format: uuid
+        - name: x-gymtrack-demo-relay-secret
+          in: header
+          required: false
+          description: |
+            Server-only relay proof. When it matches, the API trusts
+            `x-gymtrack-demo-client-address` for quota bucketing. Never sent by
+            a browser and never a Gymtrack identity.
+          schema:
+            type: string
+        - name: x-gymtrack-demo-client-address
+          in: header
+          required: false
+          description: Visitor address relayed by the web Route Handler. Ignored without the relay secret.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DemoRequestInput"
+            examples:
+              minimal:
+                value:
+                  fullName: Salma El Amrani
+                  email: salma@exemple.ma
+                  phone: 06 12 34 56 78
+                  gymName: Atlas Gym
+      responses:
+        "201":
+          description: A new pending request was stored.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PendingReceipt" }
+        "200":
+          description: |
+            The same idempotency key with the same normalized body was already
+            recorded. No new row was created. The response is identical, so a
+            retry after an ambiguous network outcome is neutral.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PendingReceipt" }
+        "400":
+          description: Invalid body or idempotency key.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              examples:
+                missingField:
+                  value:
+                    statusCode: 400
+                    error: Bad Request
+                    code: VALIDATION_ERROR
+                    message: Invalid request
+                    fields: { email: REQUIRED }
+                unknownField:
+                  value:
+                    statusCode: 400
+                    error: Bad Request
+                    code: UNKNOWN_FIELD
+                    message: Invalid request
+                missingKey:
+                  value:
+                    statusCode: 400
+                    error: Bad Request
+                    code: IDEMPOTENCY_KEY_REQUIRED
+                    message: Idempotency-Key header is required
+        "409":
+          description: The idempotency key was reused with a different body. No row changed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "413":
+          description: |
+            The body exceeded 8 KiB, was compressed so its decoded size could
+            not be verified, or used a transfer encoding with no verifiable
+            size. The bound is enforced before the body is parsed. Alternative
+            route casing (`/DEMO-REQUESTS`) follows the same contract.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429":
+          description: A deployment-wide quota is exhausted. Retry after the indicated delay.
+          headers:
+            Retry-After:
+              schema: { type: integer, minimum: 1 }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Error"
+                  - type: object
+                    properties:
+                      retryAfterSeconds: { type: integer, minimum: 1 }
+        "503":
+          description: |
+            The database is unavailable, timed out or answered unintuitively.
+            Nothing is claimed about whether a prior attempt committed; retry
+            with the same idempotency key.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+    get:
+      summary: Not available
+      description: There is no public list, read, update or delete operation for applications.
+      responses:
+        "404": { description: No public read surface exists. }
+    delete:
+      summary: Not available
+      responses:
+        "404": { description: No public delete surface exists. }
+components:
+  schemas:
+    DemoRequestInput:
+      type: object
+      additionalProperties: false
+      required: [fullName, email, phone, gymName]
+      properties:
+        fullName:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: Trimmed and whitespace-collapsed.
+        email:
+          type: string
+          maxLength: 255
+          description: Trimmed; domain lowercased; the shared customer validator applies.
+        phone:
+          type: string
+          maxLength: 40
+          description: |
+            Raw input is bounded at 40 characters; it is trimmed and normalized
+            to E.164 (max 16 characters). Moroccan local `0[5-7]XXXXXXXX`
+            becomes `+212XXXXXXXXX`. Displayed formatting such as
+            `+212 6 12 34 56 78` is accepted.
+        gymName:
+          type: string
+          minLength: 1
+          maxLength: 150
+          description: Trimmed and whitespace-collapsed.
+      description: |
+        Unknown properties are rejected with `UNKNOWN_FIELD`. The four fields
+        are the only accepted input; no status, organization, role, consent or
+        marketing field exists.
+    PendingReceipt:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { type: string, const: pending }
+    Error:
+      type: object
+      required: [statusCode, error, code, message]
+      properties:
+        statusCode: { type: integer }
+        error: { type: string }
+        code:
+          type: string
+          enum:
+            - VALIDATION_ERROR
+            - UNKNOWN_FIELD
+            - IDEMPOTENCY_KEY_REQUIRED
+            - INVALID_IDEMPOTENCY_KEY
+            - IDEMPOTENCY_CONFLICT
+            - PAYLOAD_TOO_LARGE
+            - RATE_LIMITED
+            - SERVICE_UNAVAILABLE
+        message: { type: string }
+        fields:
+          type: object
+          additionalProperties:
+            type: string
+            enum: [REQUIRED, INVALID, TOO_LONG]
+        retryAfterSeconds: { type: integer, minimum: 1 }

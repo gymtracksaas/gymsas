@@ -1,0 +1,65 @@
+{
+  "id": "review/deny-self-approval",
+  "kind": "review",
+  "description": "The MR author cannot approve their own MR; self-approval never counts.",
+  "input": {
+    "policy": {
+      "schemaVersion": 1,
+      "policyVersion": "owner-fixture-2026-11-09-1",
+      "reviewerIds": [
+        101,
+        102,
+        404
+      ],
+      "releaserIds": [
+        201,
+        202,
+        203
+      ],
+      "reconcilerIds": [
+        301
+      ],
+      "botIds": [
+        555
+      ]
+    },
+    "expected": {
+      "subjectSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "authorId": 404,
+      "mrId": 12
+    },
+    "evidence": {
+      "schemaVersion": 1,
+      "mrId": 12,
+      "subjectSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "nativeApproval": {
+        "reviewerId": 404,
+        "active": true,
+        "observedHeadSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "notes": [
+        {
+          "noteId": 5001,
+          "authorId": 404,
+          "body": "review-approve aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "createdAtUtc": "2026-11-09T09:00:00Z",
+          "edited": false,
+          "bot": false
+        }
+      ],
+      "discussions": [],
+      "paginationComplete": true,
+      "priorObserved": {
+        "complete": true,
+        "approvals": [],
+        "revocations": []
+      },
+      "observedAtUtc": "2026-11-09T09:30:00Z",
+      "sourceApiRef": "gitlab fixture MR !12"
+    }
+  },
+  "expected": {
+    "accepted": false,
+    "messageIncludes": "MR author"
+  }
+}

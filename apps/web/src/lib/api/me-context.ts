@@ -1,0 +1,366 @@
+/**
+ * Normalizer for `GET /v1/me/context` (Wave 1 role/dashboard shell).
+ *
+ * Must only be imported from server components / route handlers: it relies on
+ * the request-scoped Supabase auth helper and the shared Nest transport in
+ * `./server-api`, and never touches `localStorage` or other browser APIs.
+ *
+ * Canonical response shape:
+ * ```json
+ * {
+ *   "user": { "id": "uuid", "email": "owner@example.com" },
+ *   "organizations": [
+ *     {
+ *       "id": "uuid",
+ *       "name": "Acme Gym",
+ *       "role": "owner",
+ *       "status": "active",
+ *       "sites": [{ "id": "uuid", "name": "Downtown", "timezone": "Africa/Casablanca" }]
+ *     }
+ *   ],
+ *   "platformAdmin": true
+ * }
+ * ```
+ *
+ * Narrowing behaviour is a security property, not a convenience:
+ *  - 401 (or no verified session/token) → `{ ok: false, reason: "unauthenticated" }`
+ *  - 403 → `{ ok: false, reason: "forbidden" }`
+ *  - missing API configuration, network error, 5xx, any other non-OK status, or
+ *    an unreadable/malformed payload → `{ ok: false, reason: "unavailable" }`.
+ *    An infrastructure failure is NEVER surfaced as "no access".
+ *  - 200 with zero organizations → `ok: true` with an empty list. Pages map a
+ *    *valid* zero-org user to `/no-access`, which is distinct from both auth
+ *    failure and API downtime.
+ *  - `platformAdmin` missing or not a boolean → the whole payload is malformed
+ *    (`unavailable`). It is never defaulted to `false`, because a silent
+ *    `false` would be an authorization/routing conclusion invented by the web
+ *    layer out of bad data.
+ */
+
+import {
+  buildApiHeaders,
+  tryRequestGymtrackApi,
+  type GymtrackApiFetcher,
+  type GymtrackApiFailure,
+} from "./server-api.ts";
+
+export { buildApiHeaders };
+
+export const ME_CONTEXT_PATH = "/v1/me/context";
+
+export type StaffRole = "owner" | "manager" | "custom";
+export type OrganizationStatus = "provisioning" | "active" | "suspended";
+
+export interface MeContextSite {
+  id: string;
+  name: string;
+  /** Timezone returned by the staff-context API for this site. */
+  timezone: string;
+}
+
+/**
+ * Additive custom-role detail for a `role: "custom"` organization. `permissions`
+ * is a render hint only — a snapshot of the role's granted catalogue keys. It is
+ * never an authorization decision: every operation still resolves access on the
+ * server, and this value must not be used to gate a request.
+ */
+export interface MeContextCustomRole {
+  id: string;
+  name: string;
+  permissions: string[];
+}
+
+export interface MeContextOrganization {
+  id: string;
+  name: string;
+  role: StaffRole;
+  status: OrganizationStatus;
+  sites: MeContextSite[];
+  /**
+   * Present exactly when `role === "custom"`. A custom role is never reported as
+   * `"manager"`; its label comes from here.
+   */
+  customRole?: MeContextCustomRole;
+}
+
+export interface MeContextUser {
+  id: string;
+  email: string | null;
+}
+
+export interface MeContext {
+  user: MeContextUser;
+  organizations: MeContextOrganization[];
+  /**
+   * Live Platform Admin capability from the API. Preserved verbatim; the web
+   * layer never derives it, never caches it, and never treats a malformed value
+   * as `false`.
+   */
+  platformAdmin: boolean;
+}
+
+export type MeContextFailureReason = "unauthenticated" | "unavailable" | "forbidden";
+
+export type MeContextResult =
+  | { ok: true; context: MeContext }
+  | { ok: false; reason: MeContextFailureReason };
+
+export interface MeContextRequestAuth {
+  user: MeContextUser | null;
+  accessToken: string | null;
+  failure?: "unavailable";
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/** Resolves verified request auth. Injectable so pages' entry point is testable. */
+export type MeContextAuthResolver = () => Promise<MeContextRequestAuth>;
+
+export interface MeContextDependencies {
+  /**
+   * Defaults to `getRequestAuth()`. A resolver that throws is an unavailable
+   * context, never an unauthenticated one: a module-resolution or runtime fault
+   * must not be mistaken for a signed-out visitor.
+   */
+  resolveAuth?: MeContextAuthResolver;
+  /** Defaults to the global `fetch`. */
+  fetcher?: GymtrackApiFetcher;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function asString(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 && value === value.trim()
+    ? value
+    : null;
+}
+
+function asNonBlankText(value: unknown): string | null {
+  return typeof value === "string" && value.trim().length > 0 ? value : null;
+}
+
+function firstString(...values: unknown[]): string | null {
+  for (const value of values) {
+    const str = asString(value);
+    if (str !== null) return str;
+  }
+  return null;
+}
+
+function normalizeRole(value: unknown): StaffRole | null {
+  if (typeof value !== "string") return null;
+  const lowered = value.toLowerCase();
+  if (lowered === "owner") return "owner";
+  if (lowered === "manager") return "manager";
+  // An organization-defined custom role: a distinct, additive value. It is never
+  // folded into "manager".
+  if (lowered === "custom") return "custom";
+  return null;
+}
+
+/**
+ * A custom role must carry a well-formed id, a non-empty label and a duplicate-
+ * free permission list. Anything malformed invalidates the whole payload rather
+ * than silently dropping the role detail, matching `platformAdmin` handling: a
+ * partial custom-role fact would be an authorization conclusion invented by the
+ * web layer.
+ */
+function normalizeCustomRole(value: unknown): MeContextCustomRole | null {
+  const record = asRecord(value);
+  if (!record) return null;
+  const id = asString(record.id);
+  const name = asNonBlankText(record.name);
+  if (!id || !UUID_PATTERN.test(id) || !name || !Array.isArray(record.permissions)) {
+    return null;
+  }
+  const permissions: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of record.permissions) {
+    const key = asString(raw);
+    if (!key || seen.has(key)) return null;
+    seen.add(key);
+    permissions.push(key);
+  }
+  return { id, name, permissions };
+}
+
+function normalizeOrganizationStatus(value: unknown): OrganizationStatus | null {
+  if (value === "provisioning" || value === "active" || value === "suspended") {
+    return value;
+  }
+  return null;
+}
+
+/**
+ * A supported timezone is a non-empty, whitespace-free named IANA identifier
+ * accepted by Intl.DateTimeFormat (including UTC). Numeric offsets are not
+ * accepted, and missing or malformed timezone data invalidates the context.
+ */
+export function isSupportedSiteTimezone(value: unknown): value is string {
+  if (typeof value !== "string" || value.length === 0 || value !== value.trim()) {
+    return false;
+  }
+  if (/^[+-]\d{2}(?::?\d{2})?$/.test(value)) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function normalizeSite(value: unknown): MeContextSite | null {
+  const record = asRecord(value);
+  if (!record) return null;
+  const id = asString(record.id);
+  const name = asNonBlankText(record.name);
+  const timezone = record.timezone;
+  if (!id || !name || !isSupportedSiteTimezone(timezone)) return null;
+  return { id, name, timezone };
+}
+
+function normalizeOrganization(value: unknown): MeContextOrganization | null {
+  const record = asRecord(value);
+  if (!record) return null;
+  const id = asString(record.id);
+  const name = asNonBlankText(record.name);
+  const role = normalizeRole(record.role);
+  const status = normalizeOrganizationStatus(record.status);
+  if (!id || !UUID_PATTERN.test(id) || !name || !role || !status || !Array.isArray(record.sites)) return null;
+  const sites: MeContextSite[] = [];
+  const siteIds = new Set<string>();
+  for (const rawSite of record.sites) {
+    const site = normalizeSite(rawSite);
+    if (!site || siteIds.has(site.id)) return null;
+    siteIds.add(site.id);
+    sites.push(site);
+  }
+  // A custom role must carry its role detail; a legacy role must not. A missing
+  // or stray `customRole` is malformed rather than something to ignore: either
+  // way we would be inventing a role fact the API did not state.
+  const customRole = normalizeCustomRole(record.customRole);
+  if (role === "custom" && customRole === null) return null;
+  if (role !== "custom" && record.customRole !== undefined) return null;
+  return {
+    id,
+    name,
+    role,
+    status,
+    sites,
+    ...(customRole ? { customRole } : {}),
+  };
+}
+
+/**
+ * Strictly `true`/`false`, or nothing. `"true"`, `1`, `0`, `null`, objects and
+ * arrays all fail closed: returning `null` here rejects the entire context as
+ * malformed.
+ */
+export function normalizePlatformAdmin(value: unknown): boolean | null {
+  return typeof value === "boolean" ? value : null;
+}
+
+/**
+ * Returns `null` for any malformed payload. Callers must map `null` to
+ * `unavailable` — never to a zero-access / non-admin conclusion.
+ */
+export function normalizeContext(
+  payload: unknown,
+  fallbackUser: MeContextUser,
+): MeContext | null {
+  const record = asRecord(payload);
+  if (!record) return null;
+  const rawUser = asRecord(record.user);
+  if (rawUser?.id !== fallbackUser.id) return null;
+  const user: MeContextUser = {
+    id: fallbackUser.id,
+    email: firstString(rawUser?.email) ?? fallbackUser.email,
+  };
+  if (!Array.isArray(record.organizations)) return null;
+  const organizations: MeContextOrganization[] = [];
+  const organizationIds = new Set<string>();
+  for (const rawOrganization of record.organizations) {
+    const organization = normalizeOrganization(rawOrganization);
+    if (!organization || organizationIds.has(organization.id.toLowerCase())) return null;
+    organizationIds.add(organization.id.toLowerCase());
+    organizations.push(organization);
+  }
+  const platformAdmin = normalizePlatformAdmin(record.platformAdmin);
+  if (platformAdmin === null) return null;
+  return {
+    user,
+    organizations,
+    platformAdmin,
+  };
+}
+
+/** Map a transport failure onto the MeContext reason vocabulary. */
+export function meContextReasonForFailure(failure: GymtrackApiFailure): MeContextFailureReason {
+  const { error } = failure;
+  if (error.kind === "unauthenticated" || error.status === 401) return "unauthenticated";
+  if (error.kind === "unconfigured") return "unavailable";
+  if (error.status === 403) return "forbidden";
+  return "unavailable";
+}
+
+/**
+ * Fetch the signed-in staff member's Wave 1 role context.
+ * Never throws: every failure mode maps to a discriminated `reason`.
+ */
+export async function getMeContextForAuth(
+  { user, accessToken, failure }: MeContextRequestAuth,
+  fetcher?: GymtrackApiFetcher,
+): Promise<MeContextResult> {
+  if (failure === "unavailable") return { ok: false, reason: "unavailable" };
+  if (!user || !accessToken) {
+    return { ok: false, reason: "unauthenticated" };
+  }
+
+  const result = await tryRequestGymtrackApi<unknown>(ME_CONTEXT_PATH, {
+    resolveAuth: async () => ({ user, accessToken }),
+    ...(fetcher ? { fetcher } : {}),
+  });
+
+  if (!result.ok) {
+    return { ok: false, reason: meContextReasonForFailure(result) };
+  }
+
+  const context = normalizeContext(result.data, { id: user.id, email: user.email });
+  if (!context) return { ok: false, reason: "unavailable" };
+  return { ok: true, context };
+}
+
+/**
+ * Default auth resolution for the page entry point.
+ *
+ * The lazy, explicitly-extensioned specifier is deliberate: this module is
+ * imported directly by the unit-test runner, which matches relative ESM
+ * specifiers literally, so `./auth.ts` resolves there while `./auth` does not.
+ * Keeping the import lazy also means importing `me-context.ts` never pulls in
+ * `next/headers` or the `@/` alias chain — tests inject `resolveAuth` and never
+ * depend on either. Neither the resolver nor its result exposes a token beyond
+ * the single bearer value the transport already owns.
+ */
+async function defaultResolveAuth(): Promise<MeContextRequestAuth> {
+  const { getRequestAuth } = await import("./auth.ts");
+  return getRequestAuth();
+}
+
+/**
+ * Fetch the signed-in staff member's Wave 1 role context.
+ * Never throws: every failure mode maps to a discriminated `reason`.
+ */
+export async function getMeContext(
+  deps: MeContextDependencies = {},
+): Promise<MeContextResult> {
+  try {
+    const resolveAuth = deps.resolveAuth ?? defaultResolveAuth;
+    return getMeContextForAuth(await resolveAuth(), deps.fetcher);
+  } catch {
+    return { ok: false, reason: "unavailable" };
+  }
+}

@@ -1,0 +1,366 @@
+import { Injectable } from '@nestjs/common';
+import { and, eq, sql } from 'drizzle-orm';
+
+import type { AuthenticatedUser } from '../auth/auth-user.js';
+import { RbacRolloutState } from '../authorization/rbac-rollout.js';
+import type {
+  CreateMembership,
+  PatchMembership,
+} from '../customer-domain/contracts/requests.js';
+import {
+  type Membership,
+  toMembership,
+} from '../customer-domain/contracts/resources.js';
+import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
+import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
+import {
+  membershipInsert,
+  membershipUpdate,
+} from '../customer-domain/persistence/customer-write.js';
+import {
+  assertCustomerCoGrant,
+  customerPredicate,
+  withCustomerWrite,
+  type CustomerScope,
+} from '../customer-domain/scope/customer-scope.js';
+import { mergedMembershipDates } from '../customer-domain/validation/resources.js';
+import {
+  DatabaseService,
+  type DatabaseTransaction,
+} from '../database/database.service.js';
+import {
+  customers,
+  membershipPlans,
+  membershipPeriods,
+  memberships,
+} from '../database/schema/index.js';
+
+/**
+ * Whether the caller can observe a membership's billing coverage.
+ *
+ * `app.membership_periods` is readable today only by legacy Owner and Manager
+ * staff: its SELECT policy has no custom-role branch, because financial
+ * authorization belongs to GYM-93. A custom role therefore reads zero period
+ * rows whatever it is granted, so an empty period read is NOT evidence that no
+ * coverage exists.
+ *
+ * Until the database exposes coverage to a custom principal, an agreement
+ * correction by a custom role is refused instead of being resolved from an
+ * RLS-filtered empty result. The database trigger
+ * (`private.sync_membership_payment_snapshot`) remains the last line of defence
+ * and is untouched; this rule removes the API's dependence on that trigger's
+ * owner privileges for the caller it protects.
+ */
+function canObserveMembershipCoverage(scope: CustomerScope): boolean {
+  return scope.role !== 'custom';
+}
+
+async function assertAgreementCorrection(
+  tx: DatabaseTransaction,
+  scope: CustomerScope,
+  membershipId: string,
+  current: { planId: string; startDate: string; endDate: string },
+  patch: PatchMembership,
+): Promise<void> {
+  const changesAgreement =
+    (patch.planId !== undefined && patch.planId !== current.planId) ||
+    (patch.startDate !== undefined && patch.startDate !== current.startDate) ||
+    (patch.endDate !== undefined && patch.endDate !== current.endDate);
+  if (!changesAgreement) return;
+  // A caller that cannot observe coverage cannot prove that the agreement is
+  // unprotected, so the correction is denied before any write. Denying is
+  // uniform: it never reveals whether the membership carries coverage.
+  if (!canObserveMembershipCoverage(scope)) {
+    throw new CustomerDomainError('FORBIDDEN');
+  }
+  const [period] = await tx
+    .select({ id: membershipPeriods.id })
+    .from(membershipPeriods)
+    .where(
+      and(
+        eq(membershipPeriods.organizationId, scope.organizationId),
+        eq(membershipPeriods.membershipId, membershipId),
+      ),
+    )
+    .limit(1);
+  if (period) throw new CustomerDomainError('BUSINESS_CONFLICT');
+}
+
+/**
+ * Membership writes for legacy Owner/Manager staff and, since GYM-92, for
+ * custom roles holding the exact action permission.
+ *
+ * `POST /memberships` declares `memberships.create` (site-scoped to the
+ * requested site) and `PATCH /memberships/:membershipId` declares
+ * `memberships.update`; a role holding only `memberships.read` can never
+ * reach either route.
+ *
+ * Both routes additionally require `memberships.read` (`alsoRequire`): the
+ * contracted POST/PATCH echo reads the affected row back through the SELECT
+ * policy, which stays keyed on `memberships.read` only. A write grant never
+ * implies general read, so a write-only role is denied fail-closed with
+ * FORBIDDEN.
+ *
+ * The create route reads the referenced Member and Plan, so it also declares
+ * the cross-resource co-grants `members.read` and `plans.read` (GYM-92): those
+ * keys belong to their own resources and cannot be expressed as a same-resource
+ * co-grant. The update route reads a Plan only when the request changes it, so
+ * its `plans.read` co-grant is asserted at that point instead.
+ *
+ * The rollout state is injected; its default (used by direct construction) is
+ * the disabled state, so custom roles are denied unless a deployment has
+ * explicitly activated the membership actions.
+ */
+@Injectable()
+export class MembershipsWriteService {
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
+  ) {}
+
+  async create(
+    user: AuthenticatedUser,
+    organizationId: string,
+    input: CreateMembership,
+  ): Promise<Membership> {
+    try {
+      return await withCustomerWrite(
+        this.database,
+        user,
+        {
+          organizationHeader: organizationId,
+          resource: 'memberships',
+          permission: 'memberships.create',
+          alsoRequire: 'memberships.read',
+          alsoRequireAcross: [
+            { resource: 'members', permission: 'members.read' },
+            { resource: 'membership-plans', permission: 'plans.read' },
+          ],
+          rbacRollout: this.rbacRollout,
+          siteId: input.siteId,
+        },
+        async (tx, scope) => {
+          const [member] = await tx
+            .select({
+              id: customers.id,
+              siteId: customers.siteId,
+              status: customers.status,
+            })
+            .from(customers)
+            .where(
+              and(
+                customerPredicate(scope, customers),
+                eq(customers.id, input.memberId),
+              ),
+            );
+
+          if (!member) {
+            throw new CustomerDomainError('NOT_FOUND');
+          }
+
+          if (member.siteId !== input.siteId) {
+            throw new CustomerDomainError('BUSINESS_CONFLICT');
+          }
+
+          if (member.status !== 'active') {
+            throw new CustomerDomainError('BUSINESS_CONFLICT');
+          }
+
+          const [plan] = await tx
+            .select({
+              id: membershipPlans.id,
+              isActive: membershipPlans.isActive,
+            })
+            .from(membershipPlans)
+            .where(
+              and(
+                customerPredicate(scope, membershipPlans),
+                eq(membershipPlans.id, input.planId),
+              ),
+            );
+
+          if (!plan) {
+            throw new CustomerDomainError('NOT_FOUND');
+          }
+
+          if (!plan.isActive) {
+            throw new CustomerDomainError('BUSINESS_CONFLICT');
+          }
+
+          const values = membershipInsert(scope.organizationId, input);
+
+          const [inserted] = await tx.execute(sql`
+            INSERT INTO app.memberships (
+              organization_id,
+              site_id,
+              customer_id,
+              membership_plan_id,
+              start_date,
+              end_date,
+              status
+            )
+            VALUES (
+              ${values.organizationId},
+              ${values.siteId},
+              ${values.customerId},
+              ${values.membershipPlanId},
+              ${values.startDate},
+              ${values.endDate},
+              ${values.status}
+            )
+            RETURNING id
+          `);
+
+          const membershipId = inserted?.['id'];
+
+          if (typeof membershipId !== 'string') {
+            throw new CustomerDomainError('INTERNAL_ERROR');
+          }
+
+          const [row] = await tx
+            .select()
+            .from(memberships)
+            .where(
+              and(
+                customerPredicate(scope, memberships),
+                eq(memberships.id, membershipId),
+              ),
+            );
+
+          if (!row) {
+            throw new CustomerDomainError('INTERNAL_ERROR');
+          }
+
+          return toMembership(row);
+        },
+      );
+    } catch (error) {
+      throw translateCustomerDatabaseError(error);
+    }
+  }
+
+  async patch(
+    user: AuthenticatedUser,
+    organizationId: string,
+    membershipId: string,
+    patch: PatchMembership,
+  ): Promise<Membership> {
+    try {
+      return await withCustomerWrite(
+        this.database,
+        user,
+        {
+          organizationHeader: organizationId,
+          resource: 'memberships',
+          permission: 'memberships.update',
+          alsoRequire: 'memberships.read',
+          rbacRollout: this.rbacRollout,
+        },
+        async (tx, scope) => {
+          // The locked read carries the same site scope as the update itself:
+          // an Owner reaches every site of the organization, every other role
+          // only its assigned sites. A membership outside that scope is not
+          // found, so no lock and no response can reveal it.
+          const [locked] = await tx
+            .select({
+              id: memberships.id,
+              membershipPlanId: memberships.membershipPlanId,
+              startDate: memberships.startDate,
+              endDate: memberships.endDate,
+            })
+            .from(memberships)
+            .where(
+              and(
+                eq(memberships.id, membershipId),
+                customerPredicate(scope, memberships),
+              ),
+            )
+            .for('update');
+
+          if (!locked) {
+            throw new CustomerDomainError('NOT_FOUND');
+          }
+
+          const startDate = locked.startDate;
+          const endDate = locked.endDate;
+          const planId = locked.membershipPlanId;
+
+          if (
+            typeof startDate !== 'string' ||
+            typeof endDate !== 'string' ||
+            typeof planId !== 'string'
+          ) {
+            throw new CustomerDomainError('INTERNAL_ERROR');
+          }
+
+          mergedMembershipDates(
+            {
+              startDate,
+              endDate,
+            },
+            patch,
+          );
+
+          if (patch.planId !== undefined) {
+            // The request names a Plan, so the caller must be allowed to read
+            // Plans. Without the grant the scoped lookup below would answer
+            // NOT_FOUND for a plan that exists.
+            assertCustomerCoGrant(
+              scope,
+              { resource: 'membership-plans', permission: 'plans.read' },
+              this.rbacRollout,
+            );
+
+            const [plan] = await tx
+              .select({
+                id: membershipPlans.id,
+                isActive: membershipPlans.isActive,
+              })
+              .from(membershipPlans)
+              .where(
+                and(
+                  customerPredicate(scope, membershipPlans),
+                  eq(membershipPlans.id, patch.planId),
+                ),
+              );
+
+            if (!plan) {
+              throw new CustomerDomainError('NOT_FOUND');
+            }
+
+            if (!plan.isActive) {
+              throw new CustomerDomainError('BUSINESS_CONFLICT');
+            }
+          }
+
+          await assertAgreementCorrection(
+            tx,
+            scope,
+            membershipId,
+            { planId, startDate, endDate },
+            patch,
+          );
+
+          const [updated] = await tx
+            .update(memberships)
+            .set(membershipUpdate(patch, new Date()))
+            .where(
+              and(
+                customerPredicate(scope, memberships),
+                eq(memberships.id, membershipId),
+              ),
+            )
+            .returning();
+
+          if (!updated) {
+            throw new CustomerDomainError('NOT_FOUND');
+          }
+
+          return toMembership(updated);
+        },
+      );
+    } catch (error) {
+      throw translateCustomerDatabaseError(error);
+    }
+  }
+}

@@ -1,0 +1,469 @@
+/**
+ * Canonical authenticated server → Gymtrack (NestJS) transport.
+ *
+ * This is the ONLY place in the web app that constructs the outbound
+ * `Authorization` header, reads `NEXT_PUBLIC_API_URL`, or reads the
+ * server-only `GYMTRACK_API_PROTECTION_BYPASS_SECRET`. Every other module
+ * (me-context, the invitation bridge, and later the Admin endpoints) must go
+ * through `requestGymtrackApi()` / `tryRequestGymtrackApi()`.
+ *
+ * Server-only by construction: this module carries the native `server-only`
+ * marker, so the Next compiler rejects every Client Component that reaches
+ * it — directly, through a relative path or through a wrapper module — while
+ * Server Components and Server Action references stay valid.
+ * `GYMTRACK_API_PROTECTION_BYPASS_SECRET` is a non-`NEXT_PUBLIC_` variable,
+ * so it is stripped from every client bundle. Browser code must call a Route
+ * Handler / Server Action relay instead.
+ *
+ * SECURITY INVARIANTS (asserted by server-api.test.mjs):
+ * - never logs anything (no bearer token, no bypass secret, no request body,
+ *   no invitation token, no URL query);
+ * - never copies a request body, an `Authorization` value or a secret into an
+ *   error — `GymtrackApiError` carries only a status, a failure kind and a
+ *   sanitized application error code;
+ * - the API URL is never given query parameters by callers, so an invitation
+ *   token can only travel in a request body.
+ */
+
+import "server-only";
+
+import type { VerifiedAuth } from "./auth.ts";
+
+/** `fetch` seam. Tests inject a stub so no test ever touches the network. */
+export type GymtrackApiFetcher = (input: string, init: RequestInit) => Promise<Response>;
+
+/** Server-only Vercel deployment-protection bypass header. */
+export const VERCEL_PROTECTION_BYPASS_HEADER = "x-vercel-protection-bypass";
+
+/**
+ * Synthetic transport codes. These are never upstream application codes; they
+ * describe a local transport condition that has no HTTP response (or an
+ * unusable one).
+ */
+export const API_URL_UNCONFIGURED_CODE = "API_URL_UNCONFIGURED";
+export const MALFORMED_RESPONSE_CODE = "MALFORMED_RESPONSE";
+export const NETWORK_FAILURE_CODE = "NETWORK_FAILURE";
+export const NO_SESSION_CODE = "NO_SESSION";
+
+/** Status used when the API base URL is missing from the runtime config. */
+export const UNCONFIGURED_STATUS = 503;
+/** Status used when no verified Supabase session exists for the request. */
+export const UNAUTHENTICATED_STATUS = 401;
+/** Status used when the transport itself produced no HTTP response at all. */
+export const NO_RESPONSE_STATUS = 0;
+/** Status used when the API answered but the payload was unusable. */
+export const MALFORMED_RESPONSE_STATUS = 502;
+
+/** Upstream application error codes this web layer branches on. */
+export const INVITATION_INVALID_CODE = "INVITATION_INVALID";
+export const ACCOUNT_UNCONFIRMED_CODE = "ACCOUNT_UNCONFIRMED";
+/** The only path the public (identity-free) transport may call. */
+export const PUBLIC_DEMO_REQUEST_PATH = "/demo-requests";
+export const PUBLIC_INVITATION_ACCOUNT_PATH = "/staff-invitations/account-eligibility";
+
+export type GymtrackApiFailureKind =
+  /** No verified Supabase session, or the API answered 401. */
+  | "unauthenticated"
+  /** The runtime is missing `NEXT_PUBLIC_API_URL`. */
+  | "unconfigured"
+  /** Locally rejected request input before dispatch. */
+  | "validation"
+  /** Network failure, 5xx, any other non-OK status, or a malformed payload. */
+  | "unavailable";
+
+export interface GymtrackApiErrorOptions {
+  status: number;
+  code?: string;
+}
+
+/**
+ * Transport failure carrying a preserved HTTP status and, when the API
+ * supplied one, a sanitized application error code.
+ *
+ * The message is always a fixed, secret-free string. Nothing derived from the
+ * request (body, token, `Authorization`, bypass secret) is ever attached.
+ */
+export class GymtrackApiError extends Error {
+  readonly status: number;
+  readonly code: string | undefined;
+  readonly kind: GymtrackApiFailureKind;
+
+  constructor(
+    kind: GymtrackApiFailureKind,
+    message: string,
+    options: GymtrackApiErrorOptions,
+  ) {
+    super(message);
+    this.name = "GymtrackApiError";
+    this.kind = kind;
+    this.status = options.status;
+    this.code = options.code;
+  }
+}
+
+/** Narrow an unknown thrown value to a `GymtrackApiError`. */
+export function toGymtrackApiError(error: unknown): GymtrackApiError {
+  if (error instanceof GymtrackApiError) return error;
+  // Anything else (including a `fetch` rejection carrying the request) is
+  // normalized without retaining its message.
+  return new GymtrackApiError("unavailable", "Gymtrack API request failed.", {
+    status: NO_RESPONSE_STATUS,
+    code: NETWORK_FAILURE_CODE,
+  });
+}
+
+/** Structural view of `getRequestAuth()` — keeps this module importable in tests. */
+export interface GymtrackApiAuth {
+  user: { id: string; email: string | null } | null;
+  accessToken: string | null;
+  failure?: "unavailable";
+}
+
+export type GymtrackApiAuthResolver = () => Promise<GymtrackApiAuth>;
+
+export interface GymtrackApiRequestInit {
+  /** Defaults to `GET`. */
+  method?: string;
+  /** JSON request body. Callers must never place secrets in a URL instead. */
+  body?: unknown;
+  /** Feature-provided stable key for an idempotent mutation. */
+  idempotencyKey?: string;
+  /** Validated customer organization selection; never caller-controlled headers. */
+  organizationId?: string;
+  /** Defaults to the global `fetch`. */
+  fetcher?: GymtrackApiFetcher;
+  /** Defaults to `getRequestAuth()` (request-scoped verified Supabase session). */
+  resolveAuth?: GymtrackApiAuthResolver;
+}
+
+export interface GymtrackApiSuccess<T> {
+  ok: true;
+  data: T;
+  status: number;
+}
+
+export interface GymtrackApiFailure {
+  ok: false;
+  error: GymtrackApiError;
+}
+
+export type GymtrackApiResult<T> = GymtrackApiSuccess<T> | GymtrackApiFailure;
+
+/**
+ * Authenticated API headers.
+ *
+ * Kept exported (and behaviour-compatible) because the existing
+ * me-context tests pin its exact shape: `Authorization` is always present and
+ * the bypass header is added only for a non-blank secret.
+ */
+export function buildApiHeaders(
+  accessToken: string,
+  bypassSecret?: string,
+): Record<string, string> {
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${accessToken}`,
+  };
+  const normalizedBypassSecret = bypassSecret?.trim();
+  if (normalizedBypassSecret) {
+    headers[VERCEL_PROTECTION_BYPASS_HEADER] = normalizedBypassSecret;
+  }
+  return headers;
+}
+
+/** Backend codes are SCREAMING_SNAKE_CASE; anything else is dropped. */
+const SAFE_CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function requiresOrganization(path: string): boolean {
+  const pathname = path.split(/[?#]/, 1)[0] ?? path;
+  const normalized = pathname.startsWith("/") ? pathname : `/${pathname}`;
+  return ["/members", "/membership-plans", "/memberships"].some(
+    (prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`),
+  );
+}
+
+/**
+ * Keep an upstream application error code only when it is a short, uppercase
+ * identifier. Free-form backend `message` text is deliberately discarded: it
+ * is not needed for routing and is unbounded provider-controlled content.
+ */
+export function sanitizeApiErrorCode(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  return SAFE_CODE_PATTERN.test(value) ? value : undefined;
+}
+
+function resolveApiUrl(path: string): string | null {
+  const base = process.env.NEXT_PUBLIC_API_URL?.trim();
+  if (!base) return null;
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  let end = base.length;
+  while (end > 0 && base[end - 1] === "/") end -= 1;
+  return `${base.slice(0, end)}${normalizedPath}`;
+}
+
+function resolveBypassSecret(): string | undefined {
+  return process.env.GYMTRACK_API_PROTECTION_BYPASS_SECRET;
+}
+
+/**
+ * Loaded lazily so this module stays importable from `node --test` without
+ * pulling `next/headers` into the test process. Tests always inject their own
+ * `resolveAuth`, so the real request-scoped helper is never reached.
+ */
+async function defaultResolveAuth(): Promise<GymtrackApiAuth> {
+  const { getRequestAuth } = await import("./auth.ts");
+  const auth: VerifiedAuth = await getRequestAuth();
+  return auth;
+}
+
+async function readErrorCode(response: Response): Promise<string | undefined> {
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    // Non-JSON error bodies (HTML from an edge protection layer, empty
+    // bodies) carry no trustworthy application code.
+    return undefined;
+  }
+  if (typeof payload !== "object" || payload === null) return undefined;
+  return sanitizeApiErrorCode((payload as Record<string, unknown>).code);
+}
+
+async function performGymtrackApiRequest<T>(
+  path: string,
+  init: GymtrackApiRequestInit,
+): Promise<{ status: number; data: T }> {
+  const url = resolveApiUrl(path);
+  if (!url) {
+    throw new GymtrackApiError(
+      "unconfigured",
+      "Gymtrack API base URL is not configured.",
+      { status: UNCONFIGURED_STATUS, code: API_URL_UNCONFIGURED_CODE },
+    );
+  }
+
+  const resolveAuth = init.resolveAuth ?? defaultResolveAuth;
+  const auth = await resolveAuth();
+  if (auth.failure === "unavailable") {
+    throw new GymtrackApiError("unavailable", "Gymtrack authentication is unavailable.", {
+      status: NO_RESPONSE_STATUS,
+      code: NETWORK_FAILURE_CODE,
+    });
+  }
+  if (!auth.user || !auth.accessToken) {
+    throw new GymtrackApiError(
+      "unauthenticated",
+      "No verified Gymtrack session is available for this request.",
+      { status: UNAUTHENTICATED_STATUS, code: NO_SESSION_CODE },
+    );
+  }
+
+  const headers = buildApiHeaders(auth.accessToken, resolveBypassSecret());
+  if (init.idempotencyKey !== undefined) {
+    if (!/^[A-Za-z0-9._:-]{16,200}$/.test(init.idempotencyKey)) {
+      throw new GymtrackApiError("validation", "Invalid request.", { status: 400, code: "INVALID_IDEMPOTENCY_KEY" });
+    }
+    headers["idempotency-key"] = init.idempotencyKey;
+  }
+  if (requiresOrganization(path) && init.organizationId === undefined) {
+    throw new GymtrackApiError("validation", "Gymtrack organization selection is required.", {
+      status: 400,
+      code: "ORGANIZATION_SELECTION_REQUIRED",
+    });
+  }
+  if (init.organizationId !== undefined) {
+    if (!UUID_PATTERN.test(init.organizationId)) {
+      throw new GymtrackApiError("validation", "Gymtrack organization selection is invalid.", {
+        status: 400,
+        code: "INVALID_ORGANIZATION_ID",
+      });
+    }
+    headers["x-organization-id"] = init.organizationId.toLowerCase();
+  }
+  const requestInit: RequestInit = {
+    method: init.method ?? "GET",
+    headers,
+    cache: "no-store",
+    signal: AbortSignal.timeout(10_000),
+  };
+  if (init.body !== undefined) {
+    headers["content-type"] = "application/json";
+    try {
+      const body = JSON.stringify(init.body);
+      if (body === undefined) throw new Error("Request body is not JSON serializable.");
+      requestInit.body = body;
+    } catch {
+      throw new GymtrackApiError("validation", "Gymtrack request body is invalid.", {
+        status: 400,
+        code: "REQUEST_SERIALIZATION_FAILED",
+      });
+    }
+  }
+
+  const fetcher: GymtrackApiFetcher = init.fetcher ?? fetch;
+  let response: Response;
+  try {
+    response = await fetcher(url, requestInit);
+  } catch {
+    // The rejection may embed the request (and therefore the bearer token or
+    // the request body). It is discarded rather than re-thrown.
+    throw new GymtrackApiError("unavailable", "Gymtrack API request failed.", {
+      status: NO_RESPONSE_STATUS,
+      code: NETWORK_FAILURE_CODE,
+    });
+  }
+
+  if (!response.ok) {
+    const code = await readErrorCode(response);
+    throw new GymtrackApiError(
+      response.status === UNAUTHENTICATED_STATUS ? "unauthenticated" : "unavailable",
+      "Gymtrack API request was rejected.",
+      { status: response.status, code },
+    );
+  }
+
+  let data: unknown;
+  try {
+    data = await response.json();
+  } catch {
+    throw new GymtrackApiError(
+      "unavailable",
+      "Gymtrack API returned an unreadable response.",
+      { status: MALFORMED_RESPONSE_STATUS, code: MALFORMED_RESPONSE_CODE },
+    );
+  }
+  return { status: response.status, data: data as T };
+}
+
+/**
+ * Perform an authenticated API request. Throws `GymtrackApiError` for every
+ * failure, so callers must handle unauthenticated / unconfigured / unavailable
+ * as distinct typed outcomes.
+ */
+export async function requestGymtrackApi<T = unknown>(
+  path: string,
+  init: GymtrackApiRequestInit = {},
+): Promise<T> {
+  const { data } = await performGymtrackApiRequest<T>(path, init);
+  return data;
+}
+
+export interface PublicGymtrackApiRequestInit {
+  /** Allowlisted anonymous operation body. */
+  body: unknown;
+  /** Client-generated technical retry key. */
+  idempotencyKey?: string;
+  /** Visitor address relayed by the Route Handler, only with `relaySecret`. */
+  clientAddress?: string;
+  /** Server-only shared secret proving the relay hop. */
+  relaySecret?: string;
+  /** Defaults to the global `fetch`. Tests inject a stub. */
+  fetcher?: GymtrackApiFetcher;
+}
+
+export interface PublicGymtrackApiResult {
+  status: number;
+  data: unknown;
+}
+
+/**
+ * The anonymous transport for Book a Demo and invitation account eligibility.
+ *
+ * This is deliberately separate from `performGymtrackApiRequest`: it resolves
+ * no session, never fabricates an identity and never sends `Authorization`.
+ * It only calls the explicitly allowlisted unversioned paths, never a
+ * general way around the authenticated transport. Failure objects keep only a
+ * status and sanitized body for the caller to whitelist; provider/driver text
+ * is not returned.
+ */
+export async function requestGymtrackPublicApi(
+  path: string,
+  init: PublicGymtrackApiRequestInit,
+): Promise<PublicGymtrackApiResult> {
+  if (path !== PUBLIC_DEMO_REQUEST_PATH && path !== PUBLIC_INVITATION_ACCOUNT_PATH) {
+    throw new GymtrackApiError("validation", "Unsupported public API path.", {
+      status: 400,
+      code: "UNSUPPORTED_PUBLIC_PATH",
+    });
+  }
+  const url = resolveApiUrl(path);
+  if (!url) {
+    throw new GymtrackApiError(
+      "unconfigured",
+      "Gymtrack API base URL is not configured.",
+      { status: UNCONFIGURED_STATUS, code: API_URL_UNCONFIGURED_CODE },
+    );
+  }
+
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+  };
+  if (init.idempotencyKey) headers["Idempotency-Key"] = init.idempotencyKey;
+  const address = init.clientAddress?.trim();
+  if (address) headers["x-gymtrack-demo-client-address"] = address;
+  const relaySecret = init.relaySecret?.trim();
+  if (relaySecret) headers["x-gymtrack-demo-relay-secret"] = relaySecret;
+  const bypassSecret = resolveBypassSecret();
+  if (bypassSecret?.trim()) {
+    headers[VERCEL_PROTECTION_BYPASS_HEADER] = bypassSecret;
+  }
+
+  let body: string;
+  try {
+    const serialized = JSON.stringify(init.body);
+    if (serialized === undefined) throw new Error("not serializable");
+    body = serialized;
+  } catch {
+    throw new GymtrackApiError("validation", "Gymtrack request body is invalid.", {
+      status: 400,
+      code: "REQUEST_SERIALIZATION_FAILED",
+    });
+  }
+
+  const fetcher: GymtrackApiFetcher = init.fetcher ?? fetch;
+  let response: Response;
+  try {
+    response = await fetcher(url, {
+      method: "POST",
+      headers,
+      body,
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch {
+    throw new GymtrackApiError("unavailable", "Gymtrack API request failed.", {
+      status: NO_RESPONSE_STATUS,
+      code: NETWORK_FAILURE_CODE,
+    });
+  }
+
+  let data: unknown;
+  try {
+    data = await response.json();
+  } catch {
+    throw new GymtrackApiError(
+      "unavailable",
+      "Gymtrack API returned an unreadable response.",
+      { status: MALFORMED_RESPONSE_STATUS, code: MALFORMED_RESPONSE_CODE },
+    );
+  }
+  return { status: response.status, data };
+}
+
+
+/**
+ * Result-returning wrapper. "Unauthenticated" and "configuration missing" stay
+ * distinguishable from a generic transport failure instead of collapsing into
+ * one opaque error.
+ */
+export async function tryRequestGymtrackApi<T = unknown>(
+  path: string,
+  init: GymtrackApiRequestInit = {},
+): Promise<GymtrackApiResult<T>> {
+  try {
+    const { status, data } = await performGymtrackApiRequest<T>(path, init);
+    return { ok: true, status, data };
+  } catch (error) {
+    return { ok: false, error: toGymtrackApiError(error) };
+  }
+}

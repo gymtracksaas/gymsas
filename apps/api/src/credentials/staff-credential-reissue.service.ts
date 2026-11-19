@@ -1,0 +1,412 @@
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+} from '@nestjs/common';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import type { AuthenticatedUser } from '../auth/auth-user.js';
+import { DatabaseService } from '../database/database.service.js';
+import { credentialDeliveryIntents } from '../database/schema/credential-delivery-intents.schema.js';
+import { credentialGates } from '../database/schema/credential-gates.schema.js';
+import { organizations } from '../database/schema/organizations.schema.js';
+import { staffMemberships } from '../database/schema/staff-memberships.schema.js';
+import { staffProvisioningOperations } from '../database/schema/staff-provisioning-operations.schema.js';
+import { AdminAuditService } from '../admin-provisioning/admin-audit.service.js';
+import { lockOrganizationForAdminWrite } from '../admin-provisioning/organization-write-lock.js';
+import { AuthAdminService } from '../auth-admin/auth-admin.service.js';
+import { ResendCredentialMailService } from '../mail/resend-credential-mail.service.js';
+import { PlatformAdminService } from '../platform-admin/platform-admin.service.js';
+import { generateTemporaryPassword } from './temporary-password.js';
+
+/** Admin recovery for Owner-created staff. A fresh generation is always
+ * rotated; an uncertain provider mutation must be reconciled before rotation. */
+@Injectable()
+export class StaffCredentialReissueService {
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly platformAdmins: PlatformAdminService,
+    private readonly authAdmin: AuthAdminService,
+    private readonly mail: ResendCredentialMailService,
+    private readonly audit: AdminAuditService,
+  ) {}
+
+  async reissue(
+    admin: AuthenticatedUser,
+    operationId: string,
+  ): Promise<{ status: 'sent' | 'reconciliation_required' }> {
+    if (!this.authAdmin.isConfigured())
+      throw new ConflictException('Credential provider is unavailable');
+    const prior = await this.database.withIdentity(admin.id, async (tx) => {
+      if (!(await this.platformAdmins.isEligible(tx, admin.id)))
+        throw new ForbiddenException();
+      const [operation] = await tx
+        .select()
+        .from(staffProvisioningOperations)
+        .where(eq(staffProvisioningOperations.id, operationId))
+        .limit(1);
+      if (
+        !operation ||
+        operation.status !== 'finalized' ||
+        operation.authUserId === null
+      )
+        throw new ConflictException('Credential operation is unavailable');
+      const [organization] = await tx
+        .select()
+        .from(organizations)
+        .where(eq(organizations.id, operation.organizationId))
+        .limit(1);
+      if (!organization || organization.status !== 'active')
+        throw new ConflictException('Organization is not active');
+      await tx.execute(
+        sql`SELECT set_config('gymtrack.admin_readiness_organization_id', ${operation.organizationId}, true)`,
+      );
+      const [membership] = await tx
+        .select({ id: staffMemberships.id })
+        .from(staffMemberships)
+        .where(
+          and(
+            eq(staffMemberships.organizationId, operation.organizationId),
+            eq(staffMemberships.authUserId, operation.authUserId),
+            isNull(staffMemberships.revokedAt),
+          ),
+        )
+        .limit(1);
+      if (!membership)
+        throw new ConflictException('Staff membership is no longer active');
+      const [gate] = await tx
+        .select()
+        .from(credentialGates)
+        .where(eq(credentialGates.authUserId, operation.authUserId))
+        .limit(1);
+      const [intent] = await tx
+        .select()
+        .from(credentialDeliveryIntents)
+        .where(eq(credentialDeliveryIntents.authUserId, operation.authUserId))
+        .orderBy(desc(credentialDeliveryIntents.generation))
+        .limit(1);
+      if (
+        !gate ||
+        gate.staffOperationId !== operationId ||
+        !intent ||
+        intent.staffOperationId !== operationId
+      )
+        throw new ConflictException('Credential state is unavailable');
+      return { operation, organization, gate, intent };
+    });
+
+    if (prior.gate.state === 'completed')
+      throw new ConflictException('Credential onboarding is already complete');
+    if (
+      prior.gate.mutationStatus === 'pending' ||
+      prior.gate.mutationStatus === 'unknown' ||
+      prior.intent.status === 'pending' ||
+      prior.intent.status === 'unknown'
+    ) {
+      const receipt = await this.authAdmin.findCredentialGeneration(
+        prior.operation.authUserId!,
+      );
+      if (
+        receipt.kind !== 'found' ||
+        receipt.operationId !== operationId ||
+        receipt.generation !== prior.gate.generation ||
+        (prior.gate.mutationId !== null &&
+          receipt.mutationId !== prior.gate.mutationId)
+      ) {
+        return { status: 'reconciliation_required' };
+      }
+    }
+
+    const claim = await this.database.withIdentityWrite(
+      admin.id,
+      async (tx) => {
+        if (!(await this.platformAdmins.isEligible(tx, admin.id)))
+          throw new ForbiddenException();
+        await lockOrganizationForAdminWrite(tx, prior.operation.organizationId);
+        const [organization] = await tx
+          .select()
+          .from(organizations)
+          .where(eq(organizations.id, prior.operation.organizationId))
+          .limit(1);
+        if (!organization || organization.status !== 'active')
+          throw new ConflictException('Organization is not active');
+        await tx.execute(
+          sql`SELECT set_config('gymtrack.admin_readiness_organization_id', ${prior.operation.organizationId}, true)`,
+        );
+        const [membership] = await tx
+          .select({ id: staffMemberships.id })
+          .from(staffMemberships)
+          .where(
+            and(
+              eq(
+                staffMemberships.organizationId,
+                prior.operation.organizationId,
+              ),
+              eq(staffMemberships.authUserId, prior.operation.authUserId!),
+              isNull(staffMemberships.revokedAt),
+            ),
+          )
+          .limit(1);
+        if (!membership)
+          throw new ConflictException('Staff membership is no longer active');
+        const [gate] = await tx
+          .select()
+          .from(credentialGates)
+          .where(eq(credentialGates.authUserId, prior.operation.authUserId!))
+          .for('update');
+        if (
+          !gate ||
+          gate.generation !== prior.gate.generation ||
+          gate.state !== 'change_required'
+        )
+          throw new ConflictException('Credential state changed');
+        if (
+          gate.mutationStatus === 'pending' ||
+          gate.mutationStatus === 'unknown' ||
+          gate.mutationStatus === 'auth_updated'
+        ) {
+          const mutationId = gate.mutationId;
+          if (!mutationId || gate.mutationGeneration !== gate.generation)
+            throw new ConflictException(
+              'Credential reconciliation is required',
+            );
+          await tx.execute(
+            sql`SELECT set_config('gymtrack.credential_mutation_id', ${mutationId}, true)`,
+          );
+          if (gate.mutationStatus !== 'auth_updated') {
+            await tx
+              .update(credentialGates)
+              .set({ mutationStatus: 'auth_updated', updatedAt: new Date() })
+              .where(
+                and(
+                  eq(credentialGates.authUserId, gate.authUserId),
+                  eq(credentialGates.mutationId, mutationId),
+                ),
+              );
+          }
+          await tx
+            .update(credentialGates)
+            .set({
+              mutationId: null,
+              mutationKind: null,
+              mutationStatus: null,
+              mutationGeneration: null,
+              updatedAt: new Date(),
+            })
+            .where(
+              and(
+                eq(credentialGates.authUserId, gate.authUserId),
+                eq(credentialGates.mutationId, mutationId),
+              ),
+            );
+        }
+        const now = new Date();
+        const generation = gate.generation + 1;
+        const mutationId = randomUUID();
+        const [rotated] = await tx
+          .update(credentialGates)
+          .set({
+            generation,
+            state: 'change_required',
+            issuedAt: now,
+            expiresAt: new Date(now.getTime() + 72 * 60 * 60 * 1000),
+            invalidBefore: now,
+            completedAt: null,
+            revokedAt: null,
+            mutationId,
+            mutationKind: 'credential_issue',
+            mutationStatus: 'pending',
+            mutationGeneration: generation,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(credentialGates.authUserId, gate.authUserId),
+              eq(credentialGates.generation, gate.generation),
+            ),
+          )
+          .returning();
+        if (!rotated) throw new ConflictException('Credential state changed');
+        await tx
+          .update(credentialDeliveryIntents)
+          .set({
+            status: 'superseded',
+            failureCode: null,
+            leaseExpiresAt: null,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(credentialDeliveryIntents.authUserId, gate.authUserId),
+              sql`${credentialDeliveryIntents.generation} < ${generation}`,
+              sql`${credentialDeliveryIntents.status} <> 'superseded'`,
+            ),
+          );
+        const intentId = randomUUID();
+        // The runtime may insert only this column list. Drizzle names every
+        // table column and emits DEFAULT for the rest, which PostgreSQL still
+        // checks against the column-level INSERT grant, so write it out.
+        const [inserted] = (await tx.execute(sql`
+          INSERT INTO private.credential_delivery_intents
+            (id, auth_user_id, generation, organization_id, staff_operation_id, status, attempt, fence)
+          VALUES (${intentId}, ${gate.authUserId}, ${generation}, ${gate.organizationId},
+            ${operationId}, 'pending', 1, 1)
+          RETURNING id
+        `)) as unknown as Array<{ id: string }>;
+        if (inserted?.id !== intentId)
+          throw new ConflictException('Credential intent was not created');
+        await tx
+          .update(staffProvisioningOperations)
+          .set({ credentialGeneration: generation, updatedAt: now })
+          .where(eq(staffProvisioningOperations.id, operationId));
+        await this.audit.record(tx, {
+          actorAuthUserId: admin.id,
+          eventType: 'credential.staff_reissued',
+          organizationId: gate.organizationId,
+          resourceType: 'credential_delivery',
+          resourceId: intentId,
+          metadata: { operationId, generation },
+        });
+        return {
+          authUserId: gate.authUserId,
+          email: prior.operation.contactEmail,
+          gymName: organization.name,
+          generation,
+          mutationId,
+          intentId,
+          organizationId: gate.organizationId,
+        };
+      },
+    );
+
+    const password = generateTemporaryPassword();
+    const authOutcome = await this.authAdmin.setInitialCredential(
+      claim.authUserId,
+      password,
+      claim.generation,
+      operationId,
+      claim.mutationId,
+    );
+    if (authOutcome.kind === 'unknown') {
+      await this.record(
+        admin.id,
+        claim,
+        'unknown',
+        'AUTH_UPDATE_UNKNOWN',
+        false,
+      );
+      return { status: 'reconciliation_required' };
+    }
+    if (authOutcome.kind === 'rejected') {
+      await this.record(
+        admin.id,
+        claim,
+        'failed',
+        'AUTH_UPDATE_REJECTED',
+        false,
+      );
+      return { status: 'reconciliation_required' };
+    }
+    const mail = await this.mail.sendCredential({
+      to: claim.email,
+      gymName: claim.gymName,
+      temporaryPassword: password,
+      authUserId: claim.authUserId,
+      generation: claim.generation,
+    });
+    if (mail.kind === 'sent') {
+      const applied = await this.record(admin.id, claim, 'sent', null, true);
+      // A concurrent reissue may have superseded this generation after the
+      // mail was accepted. The mail cannot be recalled; report reconciliation
+      // rather than claiming the superseded generation is the current one.
+      return { status: applied ? 'sent' : 'reconciliation_required' };
+    }
+    await this.record(
+      admin.id,
+      claim,
+      mail.kind === 'unknown' ? 'unknown' : 'failed',
+      mail.kind === 'unknown'
+        ? 'MAIL_OUTCOME_UNKNOWN'
+        : mail.kind === 'unavailable'
+          ? 'MAIL_UNAVAILABLE'
+          : 'MAIL_REJECTED',
+      true,
+    );
+    return { status: 'reconciliation_required' };
+  }
+
+  private async record(
+    adminId: string,
+    claim: {
+      authUserId: string;
+      generation: number;
+      mutationId: string;
+      intentId: string;
+    },
+    status: 'sent' | 'failed' | 'unknown',
+    failureCode: string | null,
+    credentialsIssued: boolean,
+  ): Promise<boolean> {
+    return this.database.withIdentityWrite(adminId, async (tx) => {
+      const [gate] = await tx
+        .select({
+          mutationId: credentialGates.mutationId,
+          mutationStatus: credentialGates.mutationStatus,
+        })
+        .from(credentialGates)
+        .where(eq(credentialGates.authUserId, claim.authUserId))
+        .for('update');
+      if (
+        gate?.mutationId === claim.mutationId &&
+        gate.mutationStatus === 'pending'
+      ) {
+        if (credentialsIssued) {
+          await tx.execute(
+            sql`SELECT set_config('gymtrack.credential_mutation_id', ${claim.mutationId}, true)`,
+          );
+          await tx
+            .update(credentialGates)
+            .set({ mutationStatus: 'auth_updated', updatedAt: new Date() })
+            .where(eq(credentialGates.authUserId, claim.authUserId));
+          await tx
+            .update(credentialGates)
+            .set({
+              mutationId: null,
+              mutationKind: null,
+              mutationStatus: null,
+              mutationGeneration: null,
+              updatedAt: new Date(),
+            })
+            .where(eq(credentialGates.authUserId, claim.authUserId));
+        } else {
+          await tx
+            .update(credentialGates)
+            .set({
+              mutationStatus: status === 'unknown' ? 'unknown' : 'rejected',
+              updatedAt: new Date(),
+            })
+            .where(eq(credentialGates.authUserId, claim.authUserId));
+        }
+      }
+      const [updated] = await tx
+        .update(credentialDeliveryIntents)
+        .set({
+          status,
+          failureCode,
+          leaseExpiresAt: null,
+          credentialsIssuedAt: credentialsIssued ? new Date() : null,
+          sentAt: status === 'sent' ? new Date() : null,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(credentialDeliveryIntents.id, claim.intentId),
+            eq(credentialDeliveryIntents.generation, claim.generation),
+            eq(credentialDeliveryIntents.status, 'pending'),
+          ),
+        )
+        .returning({ id: credentialDeliveryIntents.id });
+      return updated !== undefined;
+    });
+  }
+}

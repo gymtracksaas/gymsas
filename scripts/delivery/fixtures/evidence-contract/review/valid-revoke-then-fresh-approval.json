@@ -1,0 +1,79 @@
+{
+  "id": "review/valid-revoke-then-fresh-approval",
+  "kind": "review",
+  "description": "A revocation was followed by a fresh unedited approval with a larger server note ID, which controls.",
+  "input": {
+    "policy": {
+      "schemaVersion": 1,
+      "policyVersion": "owner-fixture-2026-11-09-1",
+      "reviewerIds": [
+        101,
+        102
+      ],
+      "releaserIds": [
+        201,
+        202,
+        203
+      ],
+      "reconcilerIds": [
+        301
+      ],
+      "botIds": [
+        555
+      ]
+    },
+    "expected": {
+      "subjectSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "authorId": 404,
+      "mrId": 12
+    },
+    "evidence": {
+      "schemaVersion": 1,
+      "mrId": 12,
+      "subjectSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "nativeApproval": {
+        "reviewerId": 101,
+        "active": true,
+        "observedHeadSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "notes": [
+        {
+          "noteId": 5001,
+          "authorId": 101,
+          "body": "review-approve aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "createdAtUtc": "2026-11-09T08:00:00Z",
+          "edited": false,
+          "bot": false
+        },
+        {
+          "noteId": 5002,
+          "authorId": 101,
+          "body": "review-revoke aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "createdAtUtc": "2026-11-09T08:30:00Z",
+          "edited": false,
+          "bot": false
+        },
+        {
+          "noteId": 5003,
+          "authorId": 101,
+          "body": "review-approve aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "createdAtUtc": "2026-11-09T09:00:00Z",
+          "edited": false,
+          "bot": false
+        }
+      ],
+      "discussions": [],
+      "paginationComplete": true,
+      "priorObserved": {
+        "complete": true,
+        "approvals": [],
+        "revocations": []
+      },
+      "observedAtUtc": "2026-11-09T09:30:00Z",
+      "sourceApiRef": "gitlab fixture MR !12"
+    }
+  },
+  "expected": {
+    "accepted": true
+  }
+}

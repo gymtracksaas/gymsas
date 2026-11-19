@@ -1,0 +1,230 @@
+import { execFileSync, spawn } from 'node:child_process';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { pnpmPath } from '../qa/pnpm-path.mjs';
+import { bashPath } from '../db/bash-path.mjs';
+
+const root = resolve(import.meta.dirname, '../..');
+const usage = `node scripts/dev/checks-changed.mjs [--plan] [--json] [--base origin/develop]
+  [--test repo/relative/test-file]... [--name test-name-regex]
+  [--project playwright-project] [--reuse-build | --rebuild] [--timeout-ms 600000]
+Runs only added/modified test files, or explicit --test selections. Full suites stay in CI.
+--name narrows cases within the selected files. --plan never installs or runs checks.`;
+
+function git(cwd, args) {
+  return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
+}
+
+export function changedPaths(cwd, base) {
+  const mergeBase = git(cwd, ['merge-base', 'HEAD', base]).trim();
+  const paths = new Set();
+  for (const args of [
+    ['diff', '--name-only', '-z', '--no-renames', mergeBase, 'HEAD', '--'],
+    ['diff', '--cached', '--name-only', '-z', '--no-renames', 'HEAD', '--'],
+    ['diff', '--name-only', '-z', '--no-renames', '--'],
+    ['ls-files', '--others', '--exclude-standard', '-z'],
+  ]) for (const path of git(cwd, args).split('\0').filter(Boolean)) paths.add(path);
+  return { mergeBase, paths: [...paths].sort() };
+}
+
+export function testKind(path) {
+  if (/^scripts\/.+\.test\.mjs$/.test(path)) return 'node';
+  if (/^apps\/web\/src\/.+\.test\.mjs$/.test(path)) return 'web';
+  if (path === 'apps/web/test-support/server-boundary.test.mjs') return 'node';
+  if (/^apps\/api\/test\/.+\.integration\.test\.ts$/.test(path)) return 'database';
+  if (/^apps\/api\/.+\.e2e-spec\.ts$/.test(path)) return 'http';
+  if (/^apps\/api\/.+\.spec\.ts$/.test(path)) return 'api';
+  if (/^tests\/e2e\/.+\.spec\.ts$/.test(path)) return 'playwright';
+  return null;
+}
+
+export function explicitPath(cwd, input) {
+  const path = resolve(cwd, input);
+  const local = relative(cwd, path);
+  if (!local || local === '..' || local.startsWith(`..${sep}`) || isAbsolute(local)) throw new Error(`Test must be inside the repository: ${input}`);
+  if (!existsSync(path) || !statSync(path).isFile()) throw new Error(`Test file is missing: ${input}`);
+  const actual = relative(realpathSync(cwd), realpathSync(path));
+  if (actual === '..' || actual.startsWith(`..${sep}`) || isAbsolute(actual)) throw new Error(`Test resolves outside the repository: ${input}`);
+  return local.split(sep).join('/');
+}
+
+export function makePlan(cwd, options) {
+  const changes = changedPaths(cwd, options.base);
+  const candidates = (options.test.length ? options.test : changes.paths.filter(path => testKind(path) && existsSync(resolve(cwd, path)))).map(path => explicitPath(cwd, path));
+  const files = [...new Set(candidates)].sort();
+  const groups = new Map();
+  for (const file of files) {
+    const kind = testKind(file);
+    if (!kind) throw new Error(`Unsupported test file: ${file}`);
+    if (!groups.has(kind)) groups.set(kind, []);
+    groups.get(kind).push(file);
+  }
+  const jobs = [];
+  for (const [kind, selected] of groups) {
+    let args;
+    let directory = '.';
+    let program = 'pnpm';
+    if (kind === 'node' || kind === 'web') {
+      program = 'node';
+      args = ['--experimental-strip-types', ...(kind === 'web' ? ['--import', './apps/web/test-support/server-only-hook.mjs'] : []), '--test', '--test-concurrency=1', '--test-reporter', resolve(root, 'scripts/dev/focused-test-reporter.mjs'), ...(options.name ? ['--test-name-pattern', options.name] : []), ...selected.map(file => file.replace(/[\[\]*?{}]/g, character => `[${character}]`))];
+    } else if (kind === 'playwright') {
+      program = 'node';
+      args = ['scripts/qa/run-journeys.mjs', ...(options['reuse-build'] ? ['--reuse-build'] : options.rebuild ? ['--rebuild'] : []), ...selected.flatMap(file => ['--selected-file', file]), ...selected.map(file => file.split('/').map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[/\\\\]') + '$'), ...(options.project ? ['--project', options.project] : []), ...(options.name ? ['--grep', options.name] : [])];
+    } else if (kind === 'database') {
+      program = 'bash';
+      args = ['scripts/db/test-isolated.sh', ...selected.map(file => file.slice('apps/api/'.length)), '--no-file-parallelism', ...(options.name ? ['-t', options.name] : [])];
+    } else {
+      directory = 'apps/api';
+      args = ['exec', 'node', '../../scripts/dev/run-vitest-files.mjs', 'run', '--config', kind === 'http' ? 'vitest.config.e2e.ts' : 'vitest.config.ts', '--no-file-parallelism', ...selected.map(file => file.slice('apps/api/'.length)), ...(options.name ? ['-t', options.name] : [])];
+    }
+    jobs.push({ files: selected, kind, program, cwd: directory, args });
+  }
+  const warnings = [];
+  if (!options.test.length && !files.length) warnings.push('No added/modified runnable test files. No tests were run; this is not a validation pass. Use --test for an existing regression test.');
+  if (changes.paths.some(path => !testKind(path) && !path.endsWith('.md'))) warnings.push('Non-test inputs changed. This selection does not prove caller coverage, compilation, browser behavior or database security. Record required focused acceptance separately; full suites stay in CI.');
+  const removed = changes.paths.filter(path => testKind(path) && !existsSync(resolve(cwd, path)));
+  if (removed.length) warnings.push(`Deleted test files are not runnable: ${removed.join(', ')}`);
+  return { base: options.base, mergeBase: changes.mergeBase, changed: changes.paths, files, jobs, decisions: commandDecisions(changes.paths, files), warnings, fullSuites: 'CI only', automaticInstall: false };
+}
+
+export function commandDecisions(paths, files) {
+  const documentation = path => /^(docs\/.*\.md|(?:README|AGENTS|REVIEW|CONTEXT)\.md)$/.test(path);
+  const docsOnly = paths.length > 0 && paths.every(documentation);
+  const knownSourceInputs = paths.filter(path => !documentation(path)).every(path => /^(apps\/(api|web)\/|tests\/e2e\/|scripts\/).*\.(mjs|ts|tsx|css)$/.test(path));
+  const decisions = [];
+  const add = (scope, status, reason, commands = []) => decisions.push({ scope, status, reason, commands });
+  add('tests', files.length ? 'RUN' : docsOnly ? 'SKIP' : 'REVIEW', files.length ? 'Run only selected files/cases, grouped by compatible runner.' : docsOnly ? 'Documentation only; review links and commands.' : 'No runnable tests selected. Choose an explicit regression if behavior changed.');
+  const shared = paths.some(path => /(^|\/)(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|tsconfig[^/]*\.json)$/.test(path));
+  for (const [scope, prefix, commands] of [
+    ['web lint/types', 'apps/web/', ['pnpm lint:web', 'pnpm typecheck:web']],
+    ['api lint/types', 'apps/api/', ['pnpm lint:api', 'pnpm typecheck:api']],
+    ['browser lint/types', 'tests/e2e/', ['pnpm lint:e2e', 'pnpm typecheck:e2e']],
+  ]) {
+    const affected = paths.some(path => path.startsWith(prefix) && !path.endsWith('.md')) || (scope.startsWith('browser') && paths.includes('playwright.config.ts'));
+    let status = 'REVIEW';
+    let reason = shared ? 'Shared dependency/compiler inputs changed; assess affected scopes.' : 'Unknown inputs changed; assess this scope.';
+    if (affected) {
+      status = 'RUN';
+      reason = 'Changed files in this scope require focused lint and applicable types.';
+    } else if (docsOnly || (!shared && knownSourceInputs)) {
+      status = 'SKIP';
+      reason = docsOnly ? 'Documentation only.' : 'Known changes are outside this scope.';
+    }
+    add(scope, status, reason, affected ? commands : []);
+  }
+  const browser = files.some(file => testKind(file) === 'playwright');
+  add('builds', browser ? 'RUN' : docsOnly || (files.length && paths.every(path => testKind(path))) ? 'SKIP' : 'REVIEW', browser ? 'Prepare production outputs once for the grouped journey; reuse verified outputs or build.' : docsOnly ? 'Documentation needs no application build.' : 'Unit/HTTP tests use source. Build only when compilation or runtime acceptance requires outputs.');
+  add('dependencies', shared ? 'REVIEW' : 'SKIP', shared ? 'Manifest/toolchain inputs changed. Diagnose dependency state; install only if required.' : 'Do not install routinely. Execution preflight blocks missing/stale dependencies without installing.');
+  add('full suites', 'SKIP', 'Run in required CI; broaden locally only for an explicit diagnostic reason.');
+  if (!docsOnly && paths.some(path => /(?:auth|permission|supabase|migration|schema|sql|database)/i.test(path))) add('security/database acceptance', 'REVIEW', 'Select real isolated database and permission/browser proof for the changed boundary; focused tests cannot waive it.');
+  return decisions;
+}
+
+export function assertVitestSelection(report, files, cwd) {
+  const selected = new Set(files.map(file => resolve(cwd, file)));
+  const unexpected = (report.testResults ?? []).filter(result => !selected.has(resolve(result.name)));
+  if (unexpected.length) throw new Error(`Unrequested test files executed: ${unexpected.map(result => result.name).join(', ')}`);
+  const passed = new Set((report.testResults ?? []).filter(result => result.assertionResults?.some(test => test.status === 'passed')).map(result => resolve(result.name)));
+  const missing = files.filter(file => !passed.has(resolve(cwd, file)));
+  if (missing.length) throw new Error(`No test cases passed in selected file(s): ${missing.join(', ')}`);
+}
+
+export function runCommand(command, args, { cwd, timeout = 600000, env = process.env, selectedFiles = [], log } = {}) {
+  return new Promise((done, reject) => {
+    const childEnv = { ...env };
+    delete childEnv.NODE_TEST_CONTEXT;
+    delete childEnv.GYMTRACK_FOCUSED_FILES;
+    if (selectedFiles.length) childEnv.GYMTRACK_FOCUSED_FILES = JSON.stringify(selectedFiles);
+    const child = spawn(command, args, { cwd, env: childEnv, stdio: ['inherit', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
+    for (const [stream, target] of [[child.stdout, process.stdout], [child.stderr, process.stderr]]) {
+      stream.on('data', data => { target.write(data); if (log) appendFileSync(log, data, { mode: 0o600 }); });
+    }
+    let stopped = false;
+    let signalCode = null;
+    const stop = code => {
+      if (stopped) return;
+      stopped = true;
+      signalCode = code;
+      if (child.pid) {
+        if (process.platform === 'win32') {
+          try { execFileSync('taskkill.exe', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); } catch { child.kill(); }
+        } else {
+          try { process.kill(-child.pid, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
+        }
+      }
+    };
+    const interrupt = () => stop(130);
+    const terminate = () => stop(143);
+    process.on('SIGINT', interrupt);
+    process.on('SIGTERM', terminate);
+    const timer = setTimeout(() => stop(124), timeout);
+    const cleanup = () => {
+      clearTimeout(timer);
+      process.off('SIGINT', interrupt);
+      process.off('SIGTERM', terminate);
+    };
+    child.once('error', error => { cleanup(); reject(error); });
+    child.once('close', code => { cleanup(); done(signalCode ?? code ?? 1); });
+  });
+}
+
+export async function main(argv) {
+  const { values } = parseArgs({ args: argv, options: {
+    plan: { type: 'boolean' }, json: { type: 'boolean' }, help: { type: 'boolean' },
+    base: { type: 'string', default: 'origin/develop' }, test: { type: 'string', multiple: true, default: [] },
+    name: { type: 'string' }, project: { type: 'string' }, 'reuse-build': { type: 'boolean' }, rebuild: { type: 'boolean' },
+    'timeout-ms': { type: 'string', default: '600000' },
+  } });
+  if (values.help) { console.log(usage); return 0; }
+  if (values.json && !values.plan) throw new Error('--json requires --plan');
+  if (values['reuse-build'] && values.rebuild) throw new Error('--reuse-build and --rebuild are mutually exclusive');
+  const timeout = Number(values['timeout-ms']);
+  if (!Number.isSafeInteger(timeout) || timeout < 1 || timeout > 2147483647) throw new Error('--timeout-ms must be a positive integer no greater than 2147483647');
+  if (values.name) new RegExp(values.name);
+  const plan = makePlan(root, values);
+  if (values.json) console.log(JSON.stringify(plan, null, 2));
+  else {
+    console.log(`Selected ${plan.files.length} test file(s) since ${values.base}. Full suites: CI only.`);
+    for (const decision of plan.decisions) console.log(`${decision.status} ${decision.scope}: ${decision.reason}${decision.commands.length ? ` Commands: ${decision.commands.join(' ; ')}` : ''}`);
+    for (const job of plan.jobs) console.log(JSON.stringify(job));
+    for (const warning of plan.warnings) console.log(`NOTICE: ${warning}`);
+  }
+  if (values.plan || !plan.jobs.length) return 0;
+  if (!/^v24\.18\./.test(process.version)) throw new Error('Use the Node 24.18.x toolchain declared in package.json');
+  const outputRoot = resolve(root, '.cache/focused-checks');
+  mkdirSync(outputRoot, { recursive: true, mode: 0o700 });
+  const output = mkdtempSync(resolve(outputRoot, 'run-'));
+  console.log(`Private command logs: ${output}`);
+  let pnpm;
+  if (plan.jobs.some(job => job.kind !== 'node')) {
+    pnpm = pnpmPath();
+    const code = await runCommand(process.execPath, [pnpm, '--config.verifyDepsBeforeRun=error', 'exec', 'node', '-e', ''], { cwd: root, timeout, env: { ...process.env, pnpm_config_verify_deps_before_run: 'error' }, log: resolve(output, 'dependencies.log') });
+    if (code) {
+      console.error(`Dependency preflight failed (${code}). Diagnose first; install explicitly with pnpm install --frozen-lockfile only if required.`);
+      return code;
+    }
+  }
+  for (const job of plan.jobs) {
+    const started = performance.now();
+    const command = job.program === 'pnpm' ? process.execPath : job.program === 'bash' ? bashPath() : process.execPath;
+    const resultPath = resolve(output, `${plan.jobs.indexOf(job)}.json`);
+    const reported = job.program === 'pnpm' || job.kind === 'database';
+    const reporterArgs = reported ? ['--reporter=default', '--reporter=json', `--outputFile.json=${resultPath}`] : [];
+    const args = [...(job.program === 'pnpm' ? [pnpm] : []), ...job.args, ...reporterArgs];
+    let code = await runCommand(command, args, { cwd: resolve(root, job.cwd), timeout, selectedFiles: job.files.map(file => resolve(root, file)), log: resolve(output, `${plan.jobs.indexOf(job)}.log`) });
+    if (code === 0 && reported) {
+      try { assertVitestSelection(JSON.parse(readFileSync(resultPath, 'utf8')), job.files, root); }
+      catch (error) { console.error(error.message); code = 1; }
+    }
+    console.log(`${job.files.join(', ')}: exit ${code}, ${Math.round(performance.now() - started)} ms`);
+    if (code) return code;
+  }
+  console.log('Selected commands passed. Full CI and any separately required acceptance remain outstanding.');
+  return 0;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main(process.argv.slice(2)).then(code => { process.exitCode = code; }).catch(error => { console.error(error.message); process.exitCode = 1; });
+}

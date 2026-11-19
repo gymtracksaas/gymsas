@@ -1,0 +1,16 @@
+{
+  "id": "http/deny-not-json",
+  "synthetic": true,
+  "provenance": "Synthetic hand-authored fixture; not a recorded service response.",
+  "request": {
+    "path": "/projects/86933795/merge_requests/12/notes",
+    "query": {}
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "text/html"
+    },
+    "body": "<html><body>synthetic login page</body></html>"
+  }
+}

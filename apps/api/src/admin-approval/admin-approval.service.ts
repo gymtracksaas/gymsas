@@ -1,0 +1,1346 @@
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+
+import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
+import { credentialDeliveryIntents } from '../database/schema/credential-delivery-intents.schema.js';
+import { credentialGates } from '../database/schema/credential-gates.schema.js';
+import { demoRequests } from '../database/schema/demo-requests.schema.js';
+import { organizations } from '../database/schema/organizations.schema.js';
+import { provisioningOperations } from '../database/schema/provisioning-operations.schema.js';
+import { sites } from '../database/schema/sites.schema.js';
+import { staffMemberships } from '../database/schema/staff-memberships.schema.js';
+import { AdminAuditService } from '../admin-provisioning/admin-audit.service.js';
+import { acquireOrganizationMutex } from '../admin-provisioning/organization-write-lock.js';
+import { PlatformAdminService } from '../platform-admin/platform-admin.service.js';
+import { AuthAdminService } from '../auth-admin/auth-admin.service.js';
+import {
+  CredentialIssuanceService,
+  credentialConflict,
+} from '../credentials/credential-issuance.service.js';
+import { approvalConflict } from './admin-approval.errors.js';
+import {
+  decideProvisioningAction,
+  type ProvisioningFailureCode,
+  type ProvisioningStage,
+  type ProvisioningStatus,
+} from './provisioning-decision.js';
+import {
+  provisioningOperationId,
+  provisioningOrganizationId,
+  provisioningOrganizationSlug,
+  reservedPrincipalId,
+} from './provisioning-identifiers.js';
+
+/**
+ * The lease of one provisioning attempt.
+ *
+ * The lease is taken before the provider call and it outlives the provider
+ * timeout, so a worker that holds it is never displaced while it is inside
+ * the call. A worker that finds a live lease refuses to act.
+ */
+const LEASE_DURATION_MS = 60_000;
+
+/**
+ * The explicit projection of an application.
+ *
+ * It is written out here instead of imported, so the approval package keeps
+ * its own boundary and the receipt columns of private.demo_requests can never
+ * reach an Admin answer by accident.
+ */
+const applicationProjection = {
+  id: demoRequests.id,
+  fullName: demoRequests.fullName,
+  email: demoRequests.email,
+  phone: demoRequests.phone,
+  gymName: demoRequests.gymName,
+  status: demoRequests.status,
+  decisionVersion: demoRequests.decisionVersion,
+  submittedAt: demoRequests.submittedAt,
+  updatedAt: demoRequests.updatedAt,
+  decidedAt: demoRequests.decidedAt,
+  decidedByAuthUserId: demoRequests.decidedByAuthUserId,
+};
+
+const operationProjection = {
+  id: provisioningOperations.id,
+  applicationId: provisioningOperations.applicationId,
+  claimedDecisionVersion: provisioningOperations.claimedDecisionVersion,
+  organizationId: provisioningOperations.organizationId,
+  reservedPrincipalId: provisioningOperations.reservedPrincipalId,
+  authUserId: provisioningOperations.authUserId,
+  membershipId: provisioningOperations.membershipId,
+  status: provisioningOperations.status,
+  stage: provisioningOperations.stage,
+  attempt: provisioningOperations.attempt,
+  fence: provisioningOperations.fence,
+  leaseExpiresAt: provisioningOperations.leaseExpiresAt,
+  heldAt: provisioningOperations.heldAt,
+  failureCode: provisioningOperations.failureCode,
+  credentialIntentStatus: provisioningOperations.credentialIntentStatus,
+  credentialIntentGeneration: provisioningOperations.credentialIntentGeneration,
+  credentialIntentAt: provisioningOperations.credentialIntentAt,
+  createdAt: provisioningOperations.createdAt,
+  updatedAt: provisioningOperations.updatedAt,
+};
+
+type OperationRow = typeof provisioningOperations.$inferSelect;
+
+export interface AdminApplicationView {
+  readonly id: string;
+  readonly fullName: string;
+  readonly email: string;
+  readonly phone: string;
+  readonly gymName: string;
+  readonly status: string;
+  readonly decisionVersion: number;
+  readonly submittedAt: Date;
+  readonly updatedAt: Date;
+  readonly decidedAt: Date | null;
+  readonly decidedByAuthUserId: string | null;
+}
+
+/**
+ * The provisioning state an Admin may read.
+ *
+ * It never carries the Auth principal id, the membership id, the reserved
+ * principal id, a credential or an operation digest. The Admin needs to know
+ * whether the Owner exists, not the row ids: those belong in the audit trail.
+ */
+export interface AdminCredentialDeliveryView {
+  readonly status:
+    | 'not_started'
+    | 'pending'
+    | 'sent'
+    | 'failed'
+    | 'unknown'
+    | 'superseded';
+  readonly generation: number;
+  readonly failureCode: string | null;
+  /** The live 72-hour window of the current generation. */
+  readonly expiresAt: Date;
+  /**
+   * Whether the server would accept an explicit reissue right now.
+   *
+   * A UX hint only: the API re-checks live Admin eligibility, the finalized
+   * operation, the active Owner membership, the organization lifecycle and the
+   * delivery lease on the command itself.
+   */
+  readonly canReissue: boolean;
+}
+
+export interface AdminProvisioningView {
+  readonly operationId: string;
+  readonly status: ProvisioningStatus;
+  readonly stage: ProvisioningStage;
+  readonly attempt: number;
+  readonly fence: number;
+  readonly leaseExpiresAt: Date | null;
+  readonly organizationId: string;
+  readonly ownerCreated: boolean;
+  readonly siteCount: number;
+  readonly failureCode: string | null;
+  /**
+   * Whether an explicit Admin retry would do anything.
+   *
+   * The decision is the server's: the browser never re-derives the lease,
+   * attempt and fence rules, it only reads the answer. It is a UX hint, and
+   * the API re-checks it on every request.
+   */
+  readonly retryable: boolean;
+  /** Null until the credential gate exists (the operation was never finalized). */
+  readonly onboardingDelivery: AdminCredentialDeliveryView | null;
+  readonly updatedAt: Date;
+}
+
+export interface AdminApprovalView {
+  readonly application: AdminApplicationView;
+  readonly provisioning: AdminProvisioningView | null;
+}
+
+type ClaimOutcome =
+  | { readonly kind: 'claimed'; readonly operation: OperationRow }
+  | { readonly kind: 'replay'; readonly operation: OperationRow };
+
+type PlanOutcome =
+  | { readonly kind: 'report'; readonly operation: OperationRow }
+  | {
+      readonly kind: 'proceed';
+      readonly operation: OperationRow;
+      readonly action: 'create_principal' | 'reconcile_principal' | 'finalize';
+    };
+
+type FinalizeOutcome =
+  | { readonly kind: 'finalized'; readonly operation: OperationRow }
+  | { readonly kind: 'stale' }
+  | { readonly kind: 'held' }
+  | { readonly kind: 'not_approved' }
+  | { readonly kind: 'owner_exists' };
+
+function pgCode(error: unknown): string | undefined {
+  if (error && typeof error === 'object' && 'code' in error) {
+    return String(error.code);
+  }
+  if (error && typeof error === 'object' && 'cause' in error) {
+    return pgCode(error.cause);
+  }
+  return undefined;
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return pgCode(error) === '23505';
+}
+
+function pgConstraint(error: unknown): string | undefined {
+  if (error && typeof error === 'object') {
+    // postgres.js maps the protocol's constraint field to `constraint_name`;
+    // a standard Error may carry `constraint`. Accept both, never the message.
+    if ('constraint_name' in error && typeof error.constraint_name === 'string') {
+      return error.constraint_name;
+    }
+    if ('constraint' in error && typeof error.constraint === 'string') {
+      return error.constraint;
+    }
+  }
+  if (error && typeof error === 'object' && 'cause' in error) {
+    return pgConstraint(error.cause);
+  }
+  return undefined;
+}
+
+/**
+ * The provider cannot be reached, so no attempt is started.
+ *
+ * The answer is a 503 with a fixed code, mirroring the account verification
+ * adapter. It is not a conflict and not a denial.
+ */
+function authUnavailable(): ServiceUnavailableException {
+  return new ServiceUnavailableException({
+    statusCode: 503,
+    code: 'AUTH_UNAVAILABLE',
+    message: 'Auth administration is unavailable',
+  });
+}
+
+function toProvisioningStatus(value: string): ProvisioningStatus {
+  if (
+    value === 'claimed' ||
+    value === 'auth_pending' ||
+    value === 'finalized' ||
+    value === 'failed' ||
+    value === 'reconciliation_required' ||
+    value === 'held'
+  ) {
+    return value;
+  }
+  throw new Error(`Unexpected provisioning status: ${value}`);
+}
+
+function toProvisioningStage(value: string): ProvisioningStage {
+  if (
+    value === 'claimed' ||
+    value === 'principal_created' ||
+    value === 'finalized' ||
+    value === 'organization_created' ||
+    value === 'owner_created'
+  ) {
+    return value;
+  }
+  throw new Error(`Unexpected provisioning stage: ${value}`);
+}
+
+@Injectable()
+export class AdminApprovalService {
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly platformAdmins: PlatformAdminService,
+    private readonly audit: AdminAuditService,
+    private readonly authAdmin: AuthAdminService,
+    private readonly credentials: CredentialIssuanceService,
+  ) {}
+
+  /**
+   * Approve one pending application and provision its gym.
+   *
+   * The approval is a four-step flow that never crosses a transaction
+   * boundary with an open remote call:
+   *
+   *   1. claim — the decision, the operation row and the intent audit are one
+   *      transaction, so a failed audit rolls the decision back;
+   *   2. lease — a short transaction that takes the lease and proves the
+   *      worker still owns it;
+   *   3. provider — the Auth call, outside every transaction;
+   *   4. finalize — the organization, the protected Owner, the operation and
+   *      the completion audit are one transaction.
+   *
+   * A replayed command is answered with the recorded outcome: the operation
+   * row's existence is the discriminator, never the submitted version.
+   */
+  async approve(
+    authUserId: string,
+    applicationId: string,
+    expectedDecisionVersion: number,
+  ): Promise<AdminApprovalView> {
+    if (!this.authAdmin.isConfigured()) {
+      // The provider cannot be reached, so no attempt is started and no
+      // operation is advanced.
+      throw authUnavailable();
+    }
+    const claim = await this.database.withIdentityWrite(authUserId, (tx) =>
+      this.claim(tx, authUserId, applicationId, expectedDecisionVersion),
+    );
+    if (claim.kind === 'replay') {
+      return this.buildView(authUserId, applicationId, claim.operation.id);
+    }
+    return this.continue(authUserId, applicationId, claim.operation.id);
+  }
+
+  /**
+   * Read the provisioning state of one application.
+   *
+   * The route never calls the provider, and an application without an
+   * operation is a real state: the persisted vocabulary has no "not started"
+   * stage, so the answer is a null provisioning object.
+   */
+  async getProvisioning(
+    authUserId: string,
+    applicationId: string,
+  ): Promise<AdminApprovalView> {
+    return this.database.withIdentity(authUserId, async (tx) => {
+      if (!(await this.platformAdmins.isEligible(tx, authUserId))) {
+        throw new ForbiddenException('Platform Admin access required');
+      }
+      const [application] = await tx
+        .select(applicationProjection)
+        .from(demoRequests)
+        .where(eq(demoRequests.id, applicationId))
+        .limit(1);
+      if (!application) {
+        if (!(await this.platformAdmins.isEligible(tx, authUserId))) {
+          throw new ForbiddenException('Platform Admin access required');
+        }
+        throw new NotFoundException('Application not found');
+      }
+      const [operation] = await tx
+        .select({ id: provisioningOperations.id })
+        .from(provisioningOperations)
+        .where(eq(provisioningOperations.applicationId, applicationId))
+        .limit(1);
+      return this.assemble(tx, application, operation?.id ?? null);
+    });
+  }
+
+  /**
+   * Resume the provisioning operation of one application.
+   *
+   * It never creates a second operation: it applies the lease, attempt and
+   * fence decision table to the operation that already exists. It is an
+   * explicit Admin recovery command, never an automatic resubmit.
+   */
+  async retryProvisioning(
+    authUserId: string,
+    applicationId: string,
+  ): Promise<AdminApprovalView> {
+    if (!this.authAdmin.isConfigured()) {
+      throw authUnavailable();
+    }
+    const operationId = await this.database.withIdentity(authUserId, async (tx) => {
+      if (!(await this.platformAdmins.isEligible(tx, authUserId))) {
+        throw new ForbiddenException('Platform Admin access required');
+      }
+      const [application] = await tx
+        .select({ id: demoRequests.id })
+        .from(demoRequests)
+        .where(eq(demoRequests.id, applicationId))
+        .limit(1);
+      if (!application) throw new NotFoundException('Application not found');
+      const [operation] = await tx
+        .select({ id: provisioningOperations.id })
+        .from(provisioningOperations)
+        .where(eq(provisioningOperations.applicationId, applicationId))
+        .limit(1);
+      if (!operation) {
+        // There is nothing to resume: the application was never approved
+        // through provisioning.
+        throw approvalConflict('APPLICATION_ALREADY_DECIDED');
+      }
+      return operation.id;
+    });
+    return this.continue(authUserId, applicationId, operationId, 'retry');
+  }
+
+  /**
+   * Rotate the initial credential for a finalized Owner (GYM-79, D3/D4).
+   *
+   * It is Admin-only and explicit. It resolves the application's operation,
+   * then the issuance saga re-checks every live precondition inside the write
+   * transaction, advances the generation and sends a freshly generated
+   * password. Nothing is resent from an older generation.
+   */
+  async reissueCredential(
+    authUserId: string,
+    applicationId: string,
+  ): Promise<AdminApprovalView> {
+    if (!this.authAdmin.isConfigured()) {
+      throw authUnavailable();
+    }
+    const operationId = await this.database.withIdentity(authUserId, async (tx) => {
+      if (!(await this.platformAdmins.isEligible(tx, authUserId))) {
+        throw new ForbiddenException('Platform Admin access required');
+      }
+      const [application] = await tx
+        .select({ id: demoRequests.id })
+        .from(demoRequests)
+        .where(eq(demoRequests.id, applicationId))
+        .limit(1);
+      if (!application) throw new NotFoundException('Application not found');
+      const [operation] = await tx
+        .select({ id: provisioningOperations.id })
+        .from(provisioningOperations)
+        .where(eq(provisioningOperations.applicationId, applicationId))
+        .limit(1);
+      if (!operation) {
+        throw credentialConflict('CREDENTIAL_NOT_AVAILABLE');
+      }
+      return operation.id;
+    });
+    await this.credentials.reissueCredential(authUserId, operationId);
+    return this.buildView(authUserId, applicationId, operationId);
+  }
+
+  // ---------------------------------------------------------------------
+  // Step 1: the claim
+  // ---------------------------------------------------------------------
+
+  private async claim(
+    tx: DatabaseTransaction,
+    authUserId: string,
+    applicationId: string,
+    expectedDecisionVersion: number,
+  ): Promise<ClaimOutcome> {
+    // Eligibility is re-read inside the write transaction: a revoked Admin
+    // must not decide anything even with an unchanged token.
+    if (!(await this.platformAdmins.isEligible(tx, authUserId))) {
+      throw new ForbiddenException('Platform Admin access required');
+    }
+
+    const [existing] = await tx
+      .select(operationProjection)
+      .from(provisioningOperations)
+      .where(eq(provisioningOperations.applicationId, applicationId))
+      .limit(1);
+    if (existing) {
+      // The decision was already committed by this operation. The request is a
+      // replay, whatever version it carries.
+      return { kind: 'replay', operation: existing };
+    }
+
+    const now = new Date();
+    const [updated] = await tx
+      .update(demoRequests)
+      .set({
+        status: 'approved',
+        decisionVersion: expectedDecisionVersion + 1,
+        decidedAt: now,
+        decidedByAuthUserId: authUserId,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(demoRequests.id, applicationId),
+          eq(demoRequests.status, 'pending'),
+          eq(demoRequests.decisionVersion, expectedDecisionVersion),
+        ),
+      )
+      .returning(applicationProjection);
+
+    if (!updated) {
+      const [current] = await tx
+        .select(applicationProjection)
+        .from(demoRequests)
+        .where(eq(demoRequests.id, applicationId))
+        .limit(1);
+      if (!current) throw new NotFoundException('Application not found');
+      const [operation] = await tx
+        .select(operationProjection)
+        .from(provisioningOperations)
+        .where(eq(provisioningOperations.applicationId, applicationId))
+        .limit(1);
+      if (operation) {
+        // The winner's transaction committed while this request was blocked
+        // on the application row. The loser is told the truth.
+        return { kind: 'replay', operation };
+      }
+      throw approvalConflict(
+        current.status === 'pending'
+          ? 'APPLICATION_DECISION_STALE'
+          : 'APPLICATION_ALREADY_DECIDED',
+      );
+    }
+
+    const operationId = provisioningOperationId(applicationId);
+    // The ledger grants the runtime only the columns it owns at creation
+    // time, so the insert is written out: the query builder would name every
+    // column of the table, and a column that is not granted would make the
+    // whole statement fail.
+    const [operation] = await tx.execute(sql`
+      INSERT INTO private.provisioning_operations
+        (id, application_id, claimed_decision_version, organization_id, reserved_principal_id,
+         status, stage, attempt, fence, lease_expires_at)
+      VALUES (
+        ${operationId}, ${applicationId}, ${expectedDecisionVersion},
+        ${provisioningOrganizationId(applicationId)}, ${reservedPrincipalId(applicationId)},
+        'claimed', 'claimed', 0, 0, NULL
+      )
+      RETURNING
+        id,
+        application_id AS "applicationId",
+        claimed_decision_version AS "claimedDecisionVersion",
+        organization_id AS "organizationId",
+        reserved_principal_id AS "reservedPrincipalId",
+        auth_user_id AS "authUserId",
+        membership_id AS "membershipId",
+        status,
+        stage,
+        attempt,
+        fence,
+        lease_expires_at AS "leaseExpiresAt",
+        held_at AS "heldAt",
+        failure_code AS "failureCode",
+        credential_intent_status AS "credentialIntentStatus",
+        credential_intent_generation AS "credentialIntentGeneration",
+        credential_intent_at AS "credentialIntentAt",
+        created_at AS "createdAt",
+        updated_at AS "updatedAt"
+    `) as unknown as OperationRow[];
+
+    await this.audit.record(tx, {
+      actorAuthUserId: authUserId,
+      eventType: 'demo_request.approved',
+      organizationId: null,
+      resourceType: 'demo_request',
+      resourceId: applicationId,
+      metadata: {
+        previousDecisionVersion: expectedDecisionVersion,
+        decisionVersion: updated.decisionVersion,
+        operationId,
+      },
+    });
+    await this.audit.record(tx, {
+      actorAuthUserId: authUserId,
+      eventType: 'provisioning_operation.claimed',
+      organizationId: null,
+      resourceType: 'provisioning_operation',
+      resourceId: operationId,
+      metadata: {
+        applicationId,
+        claimedDecisionVersion: expectedDecisionVersion,
+        stage: 'claimed',
+      },
+    });
+
+    return { kind: 'claimed', operation };
+  }
+
+  // ---------------------------------------------------------------------
+  // Step 2: the lease
+  // ---------------------------------------------------------------------
+
+  private async plan(
+    tx: DatabaseTransaction,
+    authUserId: string,
+    operationId: string,
+    mode: 'approve' | 'retry',
+  ): Promise<PlanOutcome> {
+    if (!(await this.platformAdmins.isEligible(tx, authUserId))) {
+      throw new ForbiddenException('Platform Admin access required');
+    }
+    const [current] = await tx
+      .select(operationProjection)
+      .from(provisioningOperations)
+      .where(eq(provisioningOperations.id, operationId))
+      .for('update');
+    if (!current) throw new NotFoundException('Provisioning operation not found');
+
+    const decision = decideProvisioningAction(
+      {
+        status: toProvisioningStatus(current.status),
+        stage: toProvisioningStage(current.stage),
+        attempt: current.attempt,
+        fence: current.fence,
+        leaseExpiresAt: current.leaseExpiresAt,
+        heldAt: current.heldAt,
+        authUserId: current.authUserId,
+        failureCode: current.failureCode,
+      },
+      new Date(),
+    );
+
+    if (decision.kind === 'report') {
+      return { kind: 'report', operation: current };
+    }
+    if (decision.kind === 'conflict') {
+      if (mode === 'retry') {
+        throw approvalConflict(decision.code);
+      }
+      // The approve route reports the operation state instead of a conflict:
+      // the operation row already exists, so the request is a replay.
+      return { kind: 'report', operation: current };
+    }
+
+    const now = new Date();
+    const [leased] = await tx
+      .update(provisioningOperations)
+      .set({
+        fence: current.fence + 1,
+        attempt: current.attempt + 1,
+        leaseExpiresAt: new Date(now.getTime() + LEASE_DURATION_MS),
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(provisioningOperations.id, operationId),
+          eq(provisioningOperations.fence, current.fence),
+          eq(provisioningOperations.status, current.status),
+          eq(provisioningOperations.attempt, current.attempt),
+        ),
+      )
+      .returning(operationProjection);
+    if (!leased) {
+      // Another worker took the lease first. Nothing is written.
+      throw approvalConflict('APPROVAL_IN_PROGRESS');
+    }
+    return { kind: 'proceed', operation: leased, action: decision.action };
+  }
+
+  // ---------------------------------------------------------------------
+  // Steps 2 to 4: the continuation
+  // ---------------------------------------------------------------------
+
+  private async continue(
+    authUserId: string,
+    applicationId: string,
+    operationId: string,
+    mode: 'approve' | 'retry' = 'approve',
+  ): Promise<AdminApprovalView> {
+    const plan = await this.database.withIdentityWrite(authUserId, (tx) =>
+      this.plan(tx, authUserId, operationId, mode),
+    );
+    if (plan.kind === 'report') {
+      return this.buildView(authUserId, applicationId, operationId);
+    }
+
+    const application = await this.readApplication(authUserId, applicationId);
+    const operation = plan.operation;
+
+    if (plan.action === 'finalize') {
+      const result = await this.finalize(authUserId, application, operation, mode);
+      if (result.finalized) {
+        return this.deliverInitialCredential(authUserId, applicationId, operation.id);
+      }
+      return result.view;
+    }
+
+    if (plan.action === 'reconcile_principal') {
+      const recovery = await this.authAdmin.findPrincipalById(
+        operation.reservedPrincipalId,
+      );
+      if (recovery.kind === 'found' && recovery.operationId === operation.id) {
+        const bound = await this.bindPrincipal(
+          authUserId,
+          operation.id,
+          plan.operation.fence,
+          recovery.principal.id,
+        );
+        if (bound) {
+          const result = await this.finalize(authUserId, application, bound, mode);
+          if (result.finalized) {
+            return this.deliverInitialCredential(authUserId, applicationId, bound.id);
+          }
+          return result.view;
+        }
+        return this.buildView(authUserId, applicationId, operation.id);
+      }
+      // The reserved id does not prove that a principal exists, so the outcome
+      // stays unknown and the attempt is escalated.
+      await this.markReconciliationRequired(
+        authUserId,
+        operation.id,
+        plan.operation.fence,
+      );
+      return this.buildView(authUserId, applicationId, operation.id);
+    }
+
+    // create_principal: the provider call happens outside every transaction.
+    const outcome = await this.authAdmin.createPrincipal({
+      principalId: operation.reservedPrincipalId,
+      email: application.email,
+      operationId: operation.id,
+    });
+
+    if (outcome.kind === 'created') {
+      const bound = await this.bindPrincipal(
+        authUserId,
+        operation.id,
+        operation.fence,
+        outcome.principal.id,
+      );
+      if (bound) {
+        const result = await this.finalize(authUserId, application, bound, mode);
+        if (result.finalized) {
+          return this.deliverInitialCredential(authUserId, applicationId, bound.id);
+        }
+        return result.view;
+      }
+      return this.buildView(authUserId, applicationId, operation.id);
+    }
+
+    if (outcome.kind === 'email_exists') {
+      // The provider proved that the address is already registered. The
+      // outcome is known, so the attempt fails closed and nothing is attached.
+      await this.markFailed(
+        authUserId,
+        operation.id,
+        operation.fence,
+        'AUTH_EMAIL_EXISTS',
+      );
+      return this.buildView(authUserId, applicationId, operation.id);
+    }
+
+    if (outcome.kind === 'rejected') {
+      // The provider refused the request and created nothing. The outcome is
+      // known, and the create may be attempted again.
+      await this.markFailed(
+        authUserId,
+        operation.id,
+        operation.fence,
+        'AUTH_REQUEST_REJECTED',
+      );
+      return this.buildView(authUserId, applicationId, operation.id);
+    }
+
+    // The provider outcome is unknown. The only recovery that may adopt a
+    // principal is the reserved id, and only when the provider proves it.
+    const recovery = await this.authAdmin.findPrincipalById(
+      operation.reservedPrincipalId,
+    );
+    if (recovery.kind === 'found' && recovery.operationId === operation.id) {
+      const bound = await this.bindPrincipal(
+        authUserId,
+        operation.id,
+        operation.fence,
+        recovery.principal.id,
+      );
+      if (bound) {
+        const result = await this.finalize(authUserId, application, bound, mode);
+        if (result.finalized) {
+          return this.deliverInitialCredential(authUserId, applicationId, bound.id);
+        }
+        return result.view;
+      }
+      return this.buildView(authUserId, applicationId, operation.id);
+    }
+    await this.markReconciliationRequired(
+      authUserId,
+      operation.id,
+      operation.fence,
+    );
+    return this.buildView(authUserId, applicationId, operation.id);
+  }
+
+  // ---------------------------------------------------------------------
+  // Step 3: the principal binding
+  // ---------------------------------------------------------------------
+
+  private async bindPrincipal(
+    authUserId: string,
+    operationId: string,
+    fence: number,
+    principalId: string,
+  ): Promise<OperationRow | null> {
+    return this.database.withIdentityWrite(authUserId, async (tx) => {
+      const now = new Date();
+      const [updated] = await tx
+        .update(provisioningOperations)
+        .set({
+          authUserId: principalId,
+          status: 'auth_pending',
+          stage: 'principal_created',
+          failureCode: null,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(provisioningOperations.id, operationId),
+            eq(provisioningOperations.fence, fence),
+            isNull(provisioningOperations.authUserId),
+            isNull(provisioningOperations.heldAt),
+          ),
+        )
+        .returning(operationProjection);
+      if (!updated) {
+        // A stale worker writes nothing.
+        return null;
+      }
+      await this.audit.record(tx, {
+        actorAuthUserId: authUserId,
+        eventType: 'provisioning_operation.principal_bound',
+        organizationId: null,
+        resourceType: 'provisioning_operation',
+        resourceId: operationId,
+        // The principal id is deliberately absent: the audit names the
+        // operation, never the Auth identity.
+        metadata: { stage: 'principal_created' },
+      });
+      return updated;
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // Step 4: the finalize
+  // ---------------------------------------------------------------------
+
+  private async finalize(
+    authUserId: string,
+    application: AdminApplicationView,
+    operation: OperationRow,
+    mode: 'approve' | 'retry',
+  ): Promise<{ readonly view: AdminApprovalView; readonly finalized: boolean }> {
+    let outcome: FinalizeOutcome;
+    try {
+      outcome = await this.database.withIdentityWrite(authUserId, (tx) =>
+        this.finalizeTransaction(tx, authUserId, application, operation),
+      );
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        // The reserved organization id, the derived slug or the Owner index is
+        // taken. The outcome is known and a retry cannot change it: all three
+        // derivations are deterministic.
+        await this.markUniqueConflict(
+          authUserId,
+          operation.id,
+          operation.fence,
+          pgConstraint(error),
+        );
+        return {
+          view: await this.buildView(authUserId, application.id, operation.id),
+          finalized: false,
+        };
+      }
+      // The transaction rolled back, so nothing was written. The operation
+      // keeps its recorded principal and stays resumable by an eligible Admin.
+      await this.markFailedQuietly(
+        authUserId,
+        operation.id,
+        operation.fence,
+        'PROVISIONING_INTERNAL_ERROR',
+      );
+      throw error;
+    }
+
+    if (outcome.kind === 'finalized') {
+      return {
+        view: await this.buildView(authUserId, application.id, operation.id),
+        finalized: true,
+      };
+    }
+    if (outcome.kind === 'stale') {
+      return {
+        view: await this.buildView(authUserId, application.id, operation.id),
+        finalized: false,
+      };
+    }
+    if (outcome.kind === 'held') {
+      // The hold is the security stop: nothing is written while it stands.
+      if (mode === 'retry') {
+        throw approvalConflict('APPROVAL_HELD');
+      }
+      return {
+        view: await this.buildView(authUserId, application.id, operation.id),
+        finalized: false,
+      };
+    }
+    if (outcome.kind === 'not_approved') {
+      await this.markFailed(
+        authUserId,
+        operation.id,
+        operation.fence,
+        'APPLICATION_NOT_APPROVED',
+      );
+      return {
+        view: await this.buildView(authUserId, application.id, operation.id),
+        finalized: false,
+      };
+    }
+    await this.markFailed(
+      authUserId,
+      operation.id,
+      operation.fence,
+      'OWNER_ALREADY_EXISTS',
+    );
+    return {
+      view: await this.buildView(authUserId, application.id, operation.id),
+      finalized: false,
+    };
+  }
+
+  /**
+   * Run the initial credential delivery after a finalize that really wrote.
+   *
+   * The approval already committed; a delivery failure is recorded on the
+   * intent and shown to the Admin, never hidden and never retried
+   * automatically. The explicit reissue command is the recovery.
+   */
+  private async deliverInitialCredential(
+    authUserId: string,
+    applicationId: string,
+    operationId: string,
+  ): Promise<AdminApprovalView> {
+    try {
+      await this.credentials.issueInitialCredential(authUserId, operationId);
+    } catch {
+      // The durable intent remains; an eligible Admin sees the delivery state
+      // and recovers with an explicit rotation.
+    }
+    return this.buildView(authUserId, applicationId, operationId);
+  }
+
+  private async finalizeTransaction(
+    tx: DatabaseTransaction,
+    authUserId: string,
+    application: AdminApplicationView,
+    operation: OperationRow,
+  ): Promise<FinalizeOutcome> {
+    if (!(await this.platformAdmins.isEligible(tx, authUserId))) {
+      throw new ForbiddenException('Platform Admin access required');
+    }
+
+    const [current] = await tx
+      .select(operationProjection)
+      .from(provisioningOperations)
+      .where(eq(provisioningOperations.id, operation.id))
+      .for('update');
+    if (!current || current.fence !== operation.fence) {
+      return { kind: 'stale' };
+    }
+    if (current.heldAt !== null || current.status === 'held') {
+      return { kind: 'held' };
+    }
+    if (current.authUserId === null) {
+      return { kind: 'stale' };
+    }
+
+    const [approved] = await tx
+      .select({ status: demoRequests.status })
+      .from(demoRequests)
+      .where(eq(demoRequests.id, current.applicationId))
+      .limit(1);
+    if (!approved || approved.status !== 'approved') {
+      return { kind: 'not_approved' };
+    }
+
+    // The organization mutex is taken before the Owner-set read and before the
+    // Owner write, so a concurrent invitation acceptance cannot interleave.
+    await acquireOrganizationMutex(tx, current.organizationId);
+
+    // The active Owner set is read through the scoped Admin readiness read.
+    // Any other scope is empty under RLS, which would turn the check into a
+    // no-op that only the partial unique index could catch.
+    await tx.execute(
+      sql`SELECT set_config('gymtrack.admin_readiness_organization_id', ${current.organizationId}, true)`,
+    );
+    const [activeOwner] = await tx
+      .select({ id: staffMemberships.id })
+      .from(staffMemberships)
+      .where(
+        and(
+          eq(staffMemberships.organizationId, current.organizationId),
+          eq(staffMemberships.role, 'owner'),
+          isNull(staffMemberships.revokedAt),
+        ),
+      )
+      .limit(1);
+    if (activeOwner) {
+      return { kind: 'owner_exists' };
+    }
+
+    const slug = provisioningOrganizationSlug(application.gymName, current.id);
+    const [organization] = await tx
+      .insert(organizations)
+      .values({
+        id: current.organizationId,
+        name: application.gymName,
+        slug,
+        status: 'provisioning',
+      })
+      .returning({ id: organizations.id });
+
+    // The runtime may insert only three columns of a membership, so the
+    // insert is written out: the query builder would name every column of
+    // the table, and a column that is not granted would make the statement
+    // fail.
+    const [membership] = await tx.execute(sql`
+      INSERT INTO app.staff_memberships (organization_id, auth_user_id, role)
+      VALUES (${organization.id}, ${current.authUserId}, 'owner')
+      RETURNING id
+    `) as unknown as Array<{ id: string }>;
+
+    const now = new Date();
+
+    // The GYM-79 gate and its initial delivery intent are written in THIS
+    // transaction, together with the Owner. A partial state in which the Owner
+    // exists but no gate protects the initial credential is therefore
+    // impossible.
+    const expiresAt = new Date(now.getTime() + 72 * 60 * 60 * 1000);
+    // These tables grant INSERT on only the columns the provisioning path
+    // owns. Drizzle emits DEFAULT for every omitted column, which PostgreSQL
+    // still checks against column-level grants; keep the projection explicit.
+    await tx.execute(sql`
+      INSERT INTO private.credential_gates
+        (auth_user_id, generation, state, organization_id, operation_id,
+         issued_at, expires_at, invalid_before)
+      VALUES (${current.authUserId}, 1, 'change_required', ${organization.id},
+        ${current.id}, ${now.toISOString()}::timestamptz,
+        ${expiresAt.toISOString()}::timestamptz, ${now.toISOString()}::timestamptz)
+    `);
+    await tx.execute(sql`
+      INSERT INTO private.credential_delivery_intents
+        (id, auth_user_id, generation, organization_id, operation_id,
+         status, attempt, fence, lease_expires_at)
+      VALUES (${randomUUID()}, ${current.authUserId}, 1, ${organization.id},
+        ${current.id}, 'pending', 0, 0, NULL)
+    `);
+
+    const [finalized] = await tx
+      .update(provisioningOperations)
+      .set({
+        status: 'finalized',
+        stage: 'finalized',
+        membershipId: membership.id,
+        failureCode: null,
+        credentialIntentStatus: 'pending',
+        credentialIntentAt: now,
+        leaseExpiresAt: null,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(provisioningOperations.id, current.id),
+          eq(provisioningOperations.fence, operation.fence),
+        ),
+      )
+      .returning(operationProjection);
+    if (!finalized) {
+      return { kind: 'stale' };
+    }
+
+    await this.audit.record(tx, {
+      actorAuthUserId: authUserId,
+      eventType: 'provisioning_operation.finalized',
+      organizationId: organization.id,
+      resourceType: 'provisioning_operation',
+      resourceId: current.id,
+      metadata: {
+        applicationId: current.applicationId,
+        organizationId: organization.id,
+        membershipId: membership.id,
+        stage: 'finalized',
+      },
+    });
+
+    return { kind: 'finalized', operation: finalized };
+  }
+
+  // ---------------------------------------------------------------------
+  // The failure paths
+  // ---------------------------------------------------------------------
+
+  private async markFailed(
+    authUserId: string,
+    operationId: string,
+    fence: number,
+    failureCode: ProvisioningFailureCode,
+  ): Promise<void> {
+    await this.database.withIdentityWrite(authUserId, async (tx) => {
+      const now = new Date();
+      const [updated] = await tx
+        .update(provisioningOperations)
+        .set({
+          status: 'failed',
+          failureCode,
+          leaseExpiresAt: null,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(provisioningOperations.id, operationId),
+            eq(provisioningOperations.fence, fence),
+          ),
+        )
+        .returning({ id: provisioningOperations.id });
+      if (!updated) return;
+      await this.audit.record(tx, {
+        actorAuthUserId: authUserId,
+        eventType: 'provisioning_operation.failed',
+        organizationId: null,
+        resourceType: 'provisioning_operation',
+        resourceId: operationId,
+        metadata: { failureCode },
+      });
+    });
+  }
+
+  private async markFailedQuietly(
+    authUserId: string,
+    operationId: string,
+    fence: number,
+    failureCode: ProvisioningFailureCode,
+  ): Promise<void> {
+    try {
+      await this.markFailed(authUserId, operationId, fence, failureCode);
+    } catch {
+      // The failure record is a best effort: the operation keeps its previous
+      // state, which is already safe.
+    }
+  }
+
+  /**
+   * Record a unique-conflict outcome by the constraint that produced it.
+   *
+   * The transaction that hit the conflict was rolled back, so the failure code
+   * is chosen from the constraint name the database reported: the Owner index,
+   * the organization slug key or the organization primary key. An unknown
+   * constraint is an internal inconsistency, not a guess about the outcome.
+   */
+  private async markUniqueConflict(
+    authUserId: string,
+    operationId: string,
+    fence: number,
+    constraint: string | undefined,
+  ): Promise<void> {
+    const failureCode: ProvisioningFailureCode =
+      constraint === 'staff_memberships_single_active_owner_uidx'
+        ? 'OWNER_ALREADY_EXISTS'
+        : constraint === 'organizations_slug_key'
+          ? 'ORGANIZATION_SLUG_CONFLICT'
+          : constraint === 'organizations_pkey'
+            ? 'ORGANIZATION_ID_CONFLICT'
+            : 'PROVISIONING_INTERNAL_ERROR';
+    await this.markFailed(authUserId, operationId, fence, failureCode);
+  }
+
+  private async markReconciliationRequired(
+    authUserId: string,
+    operationId: string,
+    fence: number,
+  ): Promise<void> {
+    await this.database.withIdentityWrite(authUserId, async (tx) => {
+      const now = new Date();
+      const [updated] = await tx
+        .update(provisioningOperations)
+        .set({
+          status: 'reconciliation_required',
+          failureCode: 'AUTH_OUTCOME_UNKNOWN',
+          leaseExpiresAt: null,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(provisioningOperations.id, operationId),
+            eq(provisioningOperations.fence, fence),
+          ),
+        )
+        .returning({ id: provisioningOperations.id });
+      if (!updated) return;
+      await this.audit.record(tx, {
+        actorAuthUserId: authUserId,
+        eventType: 'provisioning_operation.reconciliation_required',
+        organizationId: null,
+        resourceType: 'provisioning_operation',
+        resourceId: operationId,
+        metadata: { failureCode: 'AUTH_OUTCOME_UNKNOWN' },
+      });
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // The answers
+  // ---------------------------------------------------------------------
+
+  private async readApplication(
+    authUserId: string,
+    applicationId: string,
+  ): Promise<AdminApplicationView> {
+    return this.database.withIdentity(authUserId, async (tx) => {
+      const [application] = await tx
+        .select(applicationProjection)
+        .from(demoRequests)
+        .where(eq(demoRequests.id, applicationId))
+        .limit(1);
+      if (!application) {
+        if (!(await this.platformAdmins.isEligible(tx, authUserId))) {
+          throw new ForbiddenException('Platform Admin access required');
+        }
+        throw new NotFoundException('Application not found');
+      }
+      return application;
+    });
+  }
+
+  private async buildView(
+    authUserId: string,
+    applicationId: string,
+    operationId: string,
+  ): Promise<AdminApprovalView> {
+    return this.database.withIdentity(authUserId, async (tx) => {
+      const [application] = await tx
+        .select(applicationProjection)
+        .from(demoRequests)
+        .where(eq(demoRequests.id, applicationId))
+        .limit(1);
+      if (!application) {
+        // An application the caller may no longer read is a denial, not an
+        // absence: the eligibility is re-read before the answer is chosen.
+        if (!(await this.platformAdmins.isEligible(tx, authUserId))) {
+          throw new ForbiddenException('Platform Admin access required');
+        }
+        throw new NotFoundException('Application not found');
+      }
+      return this.assemble(tx, application, operationId);
+    });
+  }
+
+  private async assemble(
+    tx: DatabaseTransaction,
+    application: AdminApplicationView,
+    operationId: string | null,
+  ): Promise<AdminApprovalView> {
+    if (!operationId) {
+      return { application, provisioning: null };
+    }
+    const [operation] = await tx
+      .select(operationProjection)
+      .from(provisioningOperations)
+      .where(eq(provisioningOperations.id, operationId))
+      .limit(1);
+    if (!operation) {
+      return { application, provisioning: null };
+    }
+    const [siteCount] = await tx
+      .select({ count: sql<number>`count(*)::int` })
+      .from(sites)
+      .where(eq(sites.organizationId, operation.organizationId));
+    const onboardingDelivery = await this.readCredentialDelivery(tx, operation);
+    const decision = decideProvisioningAction(
+      {
+        status: toProvisioningStatus(operation.status),
+        stage: toProvisioningStage(operation.stage),
+        attempt: operation.attempt,
+        fence: operation.fence,
+        leaseExpiresAt: operation.leaseExpiresAt,
+        heldAt: operation.heldAt,
+        authUserId: operation.authUserId,
+        failureCode: operation.failureCode,
+      },
+      new Date(),
+    );
+    return {
+      application,
+      provisioning: {
+        operationId: operation.id,
+        status: toProvisioningStatus(operation.status),
+        stage: toProvisioningStage(operation.stage),
+        attempt: operation.attempt,
+        fence: operation.fence,
+        leaseExpiresAt: operation.leaseExpiresAt,
+        organizationId: operation.organizationId,
+        ownerCreated: operation.membershipId !== null,
+        siteCount: Number(siteCount?.count ?? 0),
+        failureCode: operation.failureCode,
+        retryable: decision.kind === 'proceed',
+        onboardingDelivery,
+        updatedAt: operation.updatedAt,
+      },
+    };
+  }
+
+  /**
+   * The Admin-visible credential delivery state.
+   *
+   * It is projected from the gate and the latest intent: status, generation,
+   * the 72-hour window and a safe failure code. It carries no password, email,
+   * token or provider response. `canReissue` mirrors the live preconditions the
+   * reissue command re-checks; it is a hint, never an authorization.
+   */
+  private async readCredentialDelivery(
+    tx: DatabaseTransaction,
+    operation: OperationRow,
+  ): Promise<AdminCredentialDeliveryView | null> {
+    if (operation.authUserId === null) return null;
+
+    const [gate] = await tx
+      .select()
+      .from(credentialGates)
+      .where(eq(credentialGates.authUserId, operation.authUserId))
+      .limit(1);
+    if (!gate) return null;
+
+    const [intent] = await tx
+      .select()
+      .from(credentialDeliveryIntents)
+      .where(eq(credentialDeliveryIntents.authUserId, operation.authUserId))
+      .orderBy(desc(credentialDeliveryIntents.generation))
+      .limit(1);
+
+    const [organization] = await tx
+      .select({ status: organizations.status })
+      .from(organizations)
+      .where(eq(organizations.id, operation.organizationId))
+      .limit(1);
+
+    let ownerActive = false;
+    if (operation.membershipId !== null) {
+      await tx.execute(
+        sql`SELECT set_config('gymtrack.admin_readiness_organization_id', ${operation.organizationId}, true)`,
+      );
+      const [owner] = await tx
+        .select({ id: staffMemberships.id })
+        .from(staffMemberships)
+        .where(
+          and(
+            eq(staffMemberships.id, operation.membershipId),
+            eq(staffMemberships.organizationId, operation.organizationId),
+            eq(staffMemberships.authUserId, operation.authUserId),
+            eq(staffMemberships.role, 'owner'),
+            isNull(staffMemberships.revokedAt),
+          ),
+        )
+        .limit(1);
+      ownerActive = Boolean(owner);
+    }
+
+    const leaseLive =
+      intent?.status === 'pending' &&
+      intent.leaseExpiresAt !== null &&
+      intent.leaseExpiresAt.getTime() > Date.now();
+
+    return {
+      status: (intent?.status ?? 'not_started') as AdminCredentialDeliveryView['status'],
+      generation: gate.generation,
+      failureCode: intent?.failureCode ?? null,
+      expiresAt: gate.expiresAt,
+      canReissue:
+        operation.status === 'finalized' &&
+        operation.heldAt === null &&
+        gate.state !== 'completed' &&
+        organization?.status !== 'suspended' &&
+        ownerActive &&
+        !leaseLive,
+    };
+  }
+}

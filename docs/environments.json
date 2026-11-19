@@ -2,13 +2,15 @@
   "schemaVersion": 1,
   "defaultLocalTarget": "dev",
   "dev": {
-    "verified": false,
+    "verified": true,
     "projectRef": "hlycqcypnlycidpgkkyb",
-    "apiUrl": "https://hlycqcypnlycidpgkkyb.supabase.co"
+    "apiUrl": "https://hlycqcypnlycidpgkkyb.supabase.co",
+    "poolerHost": "aws-1-eu-west-1.pooler.supabase.com"
   },
   "prod": {
     "verified": false,
-    "projectRef": "jxidgoleefgdalfpjsji",
-    "apiUrl": "https://jxidgoleefgdalfpjsji.supabase.co"
+    "projectRef": "jxjdgoleefgdqlfpjsji",
+    "apiUrl": "https://jxjdgoleefgdqlfpjsji.supabase.co",
+    "poolerHost": null
   }
 }

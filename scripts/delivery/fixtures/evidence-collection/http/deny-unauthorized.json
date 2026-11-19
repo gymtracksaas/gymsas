@@ -1,0 +1,16 @@
+{
+  "id": "http/deny-unauthorized",
+  "synthetic": true,
+  "provenance": "Synthetic hand-authored fixture; not a recorded service response. The token-shaped string in the body is fake.",
+  "request": {
+    "path": "/projects/86933795/merge_requests/12/notes",
+    "query": {}
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": "{\"message\":\"401 Unauthorized: token glpat-synthetic-fake-token was rejected\"}"
+  }
+}

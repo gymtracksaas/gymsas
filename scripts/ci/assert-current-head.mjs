@@ -68,8 +68,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
         mergedResultSha: hasMergedResultMetadata ? commitSha : undefined,
         sourceIsAncestorOfResult: hasMergedResultMetadata,
       });
-    } else if (process.env.CI_COMMIT_BRANCH === 'main') {
-      execFileSync('git', ['fetch', '--no-tags', 'origin', 'refs/heads/main'], { stdio: 'inherit' });
+    } else if (['main','develop'].includes(process.env.CI_COMMIT_BRANCH)) {
+      execFileSync('git', ['fetch', '--no-tags', 'origin', `refs/heads/${process.env.CI_COMMIT_BRANCH}`], { stdio: 'inherit' });
       const mainSha = execFileSync('git', ['rev-parse', 'FETCH_HEAD'], { encoding: 'utf8' }).trim();
       assertCurrentHead({ commitSha, headSha: mainSha });
     }

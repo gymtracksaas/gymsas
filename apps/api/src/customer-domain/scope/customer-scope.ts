@@ -1,0 +1,519 @@
+import { and, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
+import type { PgColumn } from 'drizzle-orm/pg-core';
+import type { AuthenticatedUser } from '../../auth/auth-user.js';
+import {
+  isPermissionAllowedForResource,
+  isPermissionKey,
+  permissionCatalog,
+  type PermissionKey,
+} from '../../authorization/permission-catalog.js';
+import { RbacRolloutState } from '../../authorization/rbac-rollout.js';
+import type {
+  DatabaseService,
+  DatabaseTransaction,
+} from '../../database/database.service.js';
+import {
+  organizations,
+  siteAssignments,
+  staffMemberships,
+  staffRolePermissions,
+  staffRoles,
+} from '../../database/schema/index.js';
+import { acquireOrganizationMutex } from '../../admin-provisioning/organization-write-lock.js';
+import { CustomerDomainError } from '../errors/customer-domain.error.js';
+import { organizationHeader, uuid } from '../validation/scalars.js';
+
+export type CustomerResource =
+  | 'members'
+  | 'membership-plans'
+  | 'memberships'
+  // Owner staff administration (GYM-85) shares this live-membership scope
+  // resolution and the organization mutex, but is Owner-only for reads and
+  // writes alike. It is not a customer resource; the staff module owns its
+  // persistence, and it is never custom-role grantable.
+  | 'staff';
+
+/**
+ * Effective access for one verified identity in one organization.
+ *
+ * `role` is the discriminator. `'owner'` and `'manager'` preserve the exact
+ * legacy behaviour; `'custom'` is governed only by `permissions` (the granted
+ * catalogue keys) and never by the role's name. `permissions` is empty unless
+ * `role === 'custom'`.
+ */
+export type CustomerScope = {
+  organizationId: string;
+  role: 'owner' | 'manager' | 'custom';
+  siteIds: readonly string[];
+  organizationStatus: 'active' | 'suspended' | 'provisioning';
+  /** Granted catalogue keys; non-empty only for a custom-role membership. */
+  permissions: ReadonlySet<PermissionKey>;
+};
+
+const NO_PERMISSIONS: ReadonlySet<PermissionKey> = new Set<PermissionKey>();
+
+/**
+ * Resolve live access inside an already-opened, restricted-runtime transaction.
+ *
+ * Never trusts a request value: the organization is bound to the verified
+ * `authUserId` through the live staff membership row. A membership with no
+ * recognised role, a revoked membership, or a missing organization is denied.
+ */
+export async function resolveScope(
+  tx: DatabaseTransaction,
+  authUserId: string,
+  organizationId: string,
+): Promise<CustomerScope> {
+  const [membership] = await tx
+    .select({
+      id: staffMemberships.id,
+      role: staffMemberships.role,
+      customRoleId: staffMemberships.customRoleId,
+    })
+    .from(staffMemberships)
+    .where(
+      and(
+        eq(staffMemberships.organizationId, organizationId),
+        eq(staffMemberships.authUserId, authUserId),
+        isNull(staffMemberships.revokedAt),
+      ),
+    );
+  if (!membership) throw new CustomerDomainError('FORBIDDEN');
+
+  const [organization] = await tx
+    .select({ status: organizations.status })
+    .from(organizations)
+    .where(eq(organizations.id, organizationId));
+  if (!organization) throw new CustomerDomainError('FORBIDDEN');
+
+  let role: CustomerScope['role'];
+  let permissions: ReadonlySet<PermissionKey> = NO_PERMISSIONS;
+
+  if (membership.customRoleId !== null) {
+    // A custom role governs this membership. Carrying a legacy role as well is
+    // contradictory (database CHECK); treat it as corrupt and deny rather than
+    // guess which representation is real.
+    if (membership.role !== null) throw new CustomerDomainError('FORBIDDEN');
+    role = 'custom';
+    permissions = await loadCustomRolePermissions(
+      tx,
+      organizationId,
+      membership.customRoleId,
+    );
+  } else if (membership.role === 'owner' || membership.role === 'manager') {
+    role = membership.role;
+  } else {
+    // Absent or unrecognised legacy role with no custom role: default deny.
+    throw new CustomerDomainError('FORBIDDEN');
+  }
+
+  const assignments =
+    role === 'owner'
+      ? []
+      : await tx
+          .select({ siteId: siteAssignments.siteId })
+          .from(siteAssignments)
+          .where(
+            and(
+              eq(siteAssignments.organizationId, organizationId),
+              eq(siteAssignments.staffMembershipId, membership.id),
+              isNull(siteAssignments.revokedAt),
+            ),
+          );
+
+  return {
+    organizationId,
+    role,
+    permissions,
+    organizationStatus: organization.status,
+    siteIds: assignments.map((entry) => entry.siteId),
+  };
+}
+
+/**
+ * Granted keys for one custom role, bounded to the organization and filtered
+ * through the catalogue. Stored keys the catalogue does not recognise as
+ * grantable (a future/hand-written row) are dropped, never honoured.
+ */
+async function loadCustomRolePermissions(
+  tx: DatabaseTransaction,
+  organizationId: string,
+  customRoleId: string,
+): Promise<ReadonlySet<PermissionKey>> {
+  const rows = await tx
+    .select({ key: staffRolePermissions.permissionKey })
+    .from(staffRolePermissions)
+    .innerJoin(staffRoles, eq(staffRoles.id, staffRolePermissions.staffRoleId))
+    .where(
+      and(
+        eq(staffRolePermissions.staffRoleId, customRoleId),
+        eq(staffRoles.organizationId, organizationId),
+      ),
+    );
+  const granted = new Set<PermissionKey>();
+  for (const row of rows) {
+    if (isPermissionKey(row.key) && permissionCatalog[row.key].grantable) {
+      granted.add(row.key);
+    }
+  }
+  return granted;
+}
+
+/** The explicit action being attempted, as declared by its route. */
+export type CustomerPermissionRequest = {
+  resource: CustomerResource;
+  /**
+   * The exact catalogue action. Optional: a route that does not declare one can
+   * never be reached by a custom role, which keeps unmigrated sibling routes
+   * fail-closed until their domain ticket wires them (GYM-90–93).
+   */
+  permission?: PermissionKey;
+  siteId?: string;
+};
+
+export function assertCustomerPermission(
+  scope: CustomerScope,
+  request: CustomerPermissionRequest,
+  write: boolean,
+  rollout: RbacRolloutState = RbacRolloutState.disabled(),
+): void {
+  if (scope.role === 'custom') {
+    assertCustomRolePermission(scope, request, write, rollout);
+    return;
+  }
+
+  // --- Legacy Owner / Manager behaviour, preserved exactly. ---
+  // Staff administration is Owner-only regardless of read or write (Round 1
+  // Q5/Q14). Managers, Platform Admins without an Owner membership, and
+  // deactivated staff never reach the staff directory or Deactivate path.
+  if (request.resource === 'staff' && scope.role !== 'owner')
+    throw new CustomerDomainError('FORBIDDEN');
+  if (write && request.resource === 'membership-plans' && scope.role !== 'owner')
+    throw new CustomerDomainError('FORBIDDEN');
+  if (write && scope.organizationStatus !== 'active')
+    throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
+  if (
+    request.resource !== 'membership-plans' &&
+    request.siteId !== undefined &&
+    scope.role === 'manager' &&
+    !scope.siteIds.includes(request.siteId)
+  )
+    throw new CustomerDomainError('FORBIDDEN');
+}
+
+/**
+ * Whether an action is effective for this scope right now.
+ *
+ * The non-throwing counterpart of `assertCustomerPermission`, for a permission
+ * that is OPTIONAL for the route: a nullable relation projection must be
+ * nulled for a role that may not read it, not refuse the whole request.
+ *
+ * It answers exactly the question `assertCustomerPermission` answers, so an
+ * optional gate and a mandatory gate can never disagree. A custom role needs
+ * the action granted on its role AND activated in this deployment: a stored
+ * grant the rollout has not activated is not effective, and the deployment
+ * default (nothing activated) makes every custom action ineffective. Legacy
+ * Owner and Manager staff never consult the catalogue, so an action is
+ * effective for them exactly as the legacy behaviour always was.
+ */
+export function isCustomerPermissionEffective(
+  scope: CustomerScope,
+  request: CustomerPermissionRequest,
+  rollout: RbacRolloutState = RbacRolloutState.disabled(),
+): boolean {
+  try {
+    assertCustomerPermission(scope, request, false, rollout);
+    return true;
+  } catch (error) {
+    if (error instanceof CustomerDomainError) return false;
+    throw error;
+  }
+}
+
+/**
+ * Custom-role decision. Every failure is a denial; there is no permissive path.
+ *
+ * Order matters for clarity, not for safety: each check denies on its own.
+ */
+function assertCustomRolePermission(
+  scope: CustomerScope,
+  request: CustomerPermissionRequest,
+  write: boolean,
+  rollout: RbacRolloutState,
+): void {
+  const permission = request.permission;
+  // Unknown or undeclared action: the route has not been migrated, so a custom
+  // role can never reach it.
+  if (permission === undefined || !isPermissionKey(permission))
+    throw new CustomerDomainError('FORBIDDEN');
+  // The declared action must belong to this resource. This is what makes staff
+  // administration structurally ungrantable.
+  if (!isPermissionAllowedForResource(request.resource, permission))
+    throw new CustomerDomainError('FORBIDDEN');
+  const definition = permissionCatalog[permission];
+  // Protected Owner/system action: never grantable, never storable.
+  if (!definition.grantable) throw new CustomerDomainError('FORBIDDEN');
+  // Disabled rollout state: custom-role enforcement is not active for this
+  // action in this deployment.
+  if (!rollout.isActionEnabled(permission))
+    throw new CustomerDomainError('FORBIDDEN');
+  // Missing grant on the role.
+  if (!scope.permissions.has(permission))
+    throw new CustomerDomainError('FORBIDDEN');
+  // Organization lifecycle, same rule as legacy writes.
+  if (write && scope.organizationStatus !== 'active')
+    throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
+  // Site boundary: a site-scoped action must name one of the assigned sites.
+  // No site named means "all assigned sites", which the query predicate already
+  // restricts (zero sites yields zero rows).
+  if (
+    definition.boundary === 'site' &&
+    request.siteId !== undefined &&
+    !scope.siteIds.includes(request.siteId)
+  )
+    throw new CustomerDomainError('FORBIDDEN');
+}
+
+/**
+ * A co-grant on another resource.
+ *
+ * `alsoRequire` on a `CustomerOperation` is a same-resource co-grant: its key
+ * is checked against the operation's own resource. A co-grant that belongs to a
+ * different resource (a Membership write that must read a Member or a Plan)
+ * cannot be expressed that way, and loosening the resource check would let a
+ * route claim a permission it does not own. A co-grant therefore names the
+ * resource that owns its permission.
+ */
+export type CustomerPermissionCoGrant = {
+  /** The resource whose catalogue namespace owns `permission`. */
+  resource: CustomerResource;
+  /** The exact catalogue action required on that resource. */
+  permission: PermissionKey;
+};
+
+/**
+ * Assert one cross-resource co-grant against the live scope.
+ *
+ * The co-grant is resolved as a READ on its own resource: it authorizes
+ * reading that resource's rows for this operation, never writing them. Legacy
+ * Owner/Manager staff are unaffected — the legacy branch of
+ * `assertCustomerPermission` ignores catalogue keys — so a route can call this
+ * unconditionally without changing legacy behaviour.
+ *
+ * A route uses this when the co-grant is conditional (it depends on the
+ * request payload, e.g. a Membership update that only reads a Plan when the
+ * plan changes). Unconditional co-grants belong on the operation as
+ * `alsoRequireAcross` and are asserted by the wrappers.
+ */
+export function assertCustomerCoGrant(
+  scope: CustomerScope,
+  coGrant: CustomerPermissionCoGrant,
+  rollout: RbacRolloutState = RbacRolloutState.disabled(),
+): void {
+  assertCustomerPermission(
+    scope,
+    { resource: coGrant.resource, permission: coGrant.permission },
+    false,
+    rollout,
+  );
+}
+
+/**
+ * Assert every cross-resource co-grant an operation declares.
+ *
+ * Same live scope, same transaction, read semantics: a co-grant never implies
+ * a write on the other resource.
+ */
+function assertCrossResourceCoGrants(
+  scope: CustomerScope,
+  operation: CustomerOperation,
+  rollout: RbacRolloutState,
+): void {
+  for (const coGrant of operation.alsoRequireAcross ?? []) {
+    assertCustomerCoGrant(scope, coGrant, rollout);
+  }
+}
+
+export function customerPredicate(
+  scope: CustomerScope,
+  columns: { organizationId: PgColumn; siteId?: PgColumn },
+): SQL {
+  const organization = eq(columns.organizationId, scope.organizationId);
+  if (columns.siteId === undefined || scope.role === 'owner')
+    return organization;
+  return and(
+    organization,
+    scope.siteIds.length === 0
+      ? sql`false`
+      : inArray(columns.siteId, [...scope.siteIds]),
+  )!;
+}
+
+/**
+ * A co-grant on another resource.
+ *
+ * `alsoRequire` on a `CustomerOperation` is a same-resource co-grant: its key
+ * is checked against the operation's own resource. A co-grant that belongs to a
+ * different resource (a Membership write that must read a Member or a Plan)
+ * cannot be expressed that way, and loosening the resource check would let a
+ * route claim a permission it does not own. A co-grant therefore names the
+ * resource that owns its permission.
+ */
+export type CustomerOperation = {
+  organizationHeader: unknown;
+  resource: CustomerResource;
+  siteId?: unknown;
+  /**
+   * The exact catalogue action this route enforces. Only a route that declares
+   * one can ever be reached by a custom role; omitting it denies custom roles.
+   */
+  permission?: PermissionKey;
+  /**
+   * An additional catalogue action required alongside `permission` for the
+   * same resource. GYM-90 declares `members.read` here: the contracted
+   * POST/PATCH echo reads the affected row back through the SELECT policy,
+   * which stays keyed on `members.read` only (a write grant never implies
+   * general read). GYM-93 declares `periods.read` for the payment reads,
+   * whose query reads the membership periods it reports on, and for the
+   * period generation, whose contracted response is the created period.
+   * Missing either grant denies with FORBIDDEN. Legacy Owner/Manager staff
+   * are unaffected: the legacy branch below ignores catalogue keys.
+   */
+  alsoRequire?: PermissionKey;
+  /**
+   * Cross-resource co-grants: additional catalogue actions required alongside
+   * `permission`, each bound to the resource that owns it.
+   *
+   * A route needs this when it reads another resource's rows to do its own
+   * work — a Membership write reads the Member and the Plan it references.
+   * The co-grant is resolved in the same transaction, against the same live
+   * scope, and as a READ: it grants no write on the other resource and never
+   * implies one. Missing either grant denies with FORBIDDEN before any write.
+   * Legacy Owner/Manager staff are unaffected: the legacy branch ignores
+   * catalogue keys.
+   *
+   * Unlike the same-resource `alsoRequire`, which names the action this
+   * operation needs on its own resource, a cross-resource co-grant applies to
+   * reads and writes alike: it always authorizes reading the other resource's
+   * rows for this operation.
+   */
+  alsoRequireAcross?: readonly CustomerPermissionCoGrant[];
+  /**
+   * Custom-role rollout gate. Omitting it is the disabled state, so a route
+   * that does not opt in denies every custom principal.
+   */
+  rbacRollout?: RbacRolloutState;
+};
+function operationIdentity(
+  user: AuthenticatedUser | undefined,
+  operation: CustomerOperation,
+) {
+  if (!user) throw new CustomerDomainError('UNAUTHENTICATED');
+  return {
+    authUserId: uuid(user.id),
+    organizationId: organizationHeader(operation.organizationHeader),
+    siteId: operation.siteId === undefined ? undefined : uuid(operation.siteId),
+  };
+}
+
+function permissionRequest(
+  operation: CustomerOperation,
+  siteId: string | undefined,
+): CustomerPermissionRequest {
+  return {
+    resource: operation.resource,
+    ...(operation.permission === undefined
+      ? {}
+      : { permission: operation.permission }),
+    ...(siteId === undefined ? {} : { siteId }),
+  };
+}
+
+// Identity comes only from SupabaseJwtGuard + CurrentUser, never from a request body.
+export async function withCustomerRead<T>(
+  database: DatabaseService,
+  user: AuthenticatedUser | undefined,
+  operation: CustomerOperation,
+  work: (tx: DatabaseTransaction, scope: CustomerScope) => Promise<T>,
+): Promise<T> {
+  const identity = operationIdentity(user, operation);
+  const rollout = operation.rbacRollout ?? RbacRolloutState.disabled();
+  return database.withIdentity(identity.authUserId, async (tx) => {
+    const scope = await resolveScope(
+      tx,
+      identity.authUserId,
+      identity.organizationId,
+    );
+    assertCustomerPermission(
+      scope,
+      permissionRequest(operation, identity.siteId),
+      false,
+      rollout,
+    );
+    // Same-resource co-grant (GYM-93): a read whose result depends on
+    // another action of the same resource — the payment reads report on the
+    // membership periods they join — declares that action here. Missing
+    // either grant denies with FORBIDDEN, so a missing grant can never turn
+    // into an empty or misleading successful read.
+    if (operation.alsoRequire !== undefined) {
+      assertCustomerPermission(
+        scope,
+        {
+          resource: operation.resource,
+          permission: operation.alsoRequire,
+          ...(identity.siteId === undefined ? {} : { siteId: identity.siteId }),
+        },
+        false,
+        rollout,
+      );
+    }
+    // Cross-resource co-grants (GYM-92): this route reads another resource's
+    // rows, so the caller must hold that resource's own read action.
+    assertCrossResourceCoGrants(scope, operation, rollout);
+    return work(tx, scope);
+  });
+}
+
+export async function withCustomerWrite<T>(
+  database: DatabaseService,
+  user: AuthenticatedUser | undefined,
+  operation: CustomerOperation,
+  work: (tx: DatabaseTransaction, scope: CustomerScope) => Promise<T>,
+): Promise<T> {
+  const identity = operationIdentity(user, operation);
+  const rollout = operation.rbacRollout ?? RbacRolloutState.disabled();
+  return database.withIdentityWrite(identity.authUserId, async (tx) => {
+    await acquireOrganizationMutex(tx, identity.organizationId);
+    const scope = await resolveScope(
+      tx,
+      identity.authUserId,
+      identity.organizationId,
+    );
+    assertCustomerPermission(
+      scope,
+      permissionRequest(operation, identity.siteId),
+      true,
+      rollout,
+    );
+    // Co-required grant (GYM-90 write-without-read boundary): resolved in the
+    // same transaction, against the same live scope, as a read so lifecycle
+    // applies but no write is implied.
+    if (operation.alsoRequire !== undefined) {
+      assertCustomerPermission(
+        scope,
+        {
+          resource: operation.resource,
+          permission: operation.alsoRequire,
+          ...(identity.siteId === undefined ? {} : { siteId: identity.siteId }),
+        },
+        false,
+        rollout,
+      );
+    }
+    // Cross-resource co-grants (GYM-92): a Membership write reads the Member
+    // and the Plan it references, so those reads need their own grants on
+    // their own resources. Denied before any write work runs.
+    assertCrossResourceCoGrants(scope, operation, rollout);
+    return work(tx, scope);
+  });
+}

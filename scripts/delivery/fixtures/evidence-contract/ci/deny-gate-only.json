@@ -1,0 +1,47 @@
+{
+  "id": "ci/deny-gate-only",
+  "kind": "ci",
+  "description": "Only the validation gate succeeded; a gate-only green cannot prove the other jobs ran.",
+  "input": {
+    "expected": {
+      "appSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "ref": "refs/heads/develop",
+      "pipelineId": "pipeline-2002",
+      "projectId": "project-fixture",
+      "workflow": "protected-branch-validation",
+      "jobSetVersion": "owner-fixture-jobset-1",
+      "configDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    "evidence": {
+      "schemaVersion": 1,
+      "projectId": "project-fixture",
+      "ref": "refs/heads/develop",
+      "appSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "pipelineId": "pipeline-2002",
+      "workflow": "protected-branch-validation",
+      "workflowInstanceId": "instance-2002",
+      "configDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "jobSetVersion": "owner-fixture-jobset-1",
+      "jobs": [
+        {
+          "name": "validation-gate",
+          "serviceId": "svc-prot-gate",
+          "status": "success",
+          "pipelineId": "pipeline-2002",
+          "workflowInstanceId": "instance-2002",
+          "projectId": "project-fixture"
+        }
+      ],
+      "supersededRuns": null,
+      "paginationComplete": true,
+      "observedAtUtc": "2026-11-09T11:00:00Z",
+      "sourceApiRef": "circleci fixture pipeline-2002",
+      "startedAtUtc": "2026-11-09T09:00:00Z",
+      "relatedRunsComplete": true
+    }
+  },
+  "expected": {
+    "accepted": false,
+    "messageIncludes": "missing required job"
+  }
+}

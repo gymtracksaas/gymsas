@@ -1,0 +1,34 @@
+{
+  "manifestVersion": 1,
+  "description": "Pinned tool/dependency closure for the future ops/delivery-policy installation. scripts/delivery/policy-installation.test.mjs re-derives the recorded versions and digests from the repository; verifying them inside the policy-installation context remains an owner action. This file authorizes no live use.",
+  "policyBranch": "ops/delivery-policy",
+  "stateBranch": "ops/delivery-state",
+  "node": { "version": "24.18.0", "installer": "scripts/ci/install-node.sh" },
+  "pnpm": { "version": "11.15.0", "lockfile": "pnpm-lock.yaml", "lockfileSha256": "0aba0fe687fa86dd51ba7a51a19692c747eb44f1fa63bafbdfbec1f388702493" },
+  "sops": {
+    "version": "v3.13.3",
+    "checksums": {
+      "amd64": "e5bec3346a873ae91d871550f3e698c1aad962aff462a080e40f25fde17fef6b",
+      "arm64": "53b0abacd38ef1b12a66d6c100956691b9cefce018d91f81e73ddf7438b94d77"
+    },
+    "installPath": "/usr/local/bin/sops"
+  },
+  "vercel": { "version": "54.14.5", "install": "npm install --global --ignore-scripts vercel@54.14.5", "status": "gap-recorded", "gap": "npm resolves the version from the registry at install time with no integrity hash recorded here; a mutable or compromised registry response can change the installed bytes. Pin an integrity digest before activation." },
+  "postgresClient": {
+    "status": "gap-recorded",
+    "requirement": "Privileged PostgreSQL clients must resolve from the approved tool/dependency root, never from candidate app dependencies. No approved client path is pinned in this package."
+  },
+  "nodeBinary": {
+    "status": "gap-recorded",
+    "runtimePath": "process.execPath (trusted-process.mjs executables.node)",
+    "gap": "The privileged Node executable is whatever runtime launched the coordinator, not an approved absolute Node path with a recorded binary digest. A candidate-influenced starting PATH or a replaced installation can therefore change the bytes that execute privileged children, and nothing in this package re-checks them against the installer checksum. Pin an approved absolute Node path and verify its digest before activation."
+  },
+  "entryConfigDigest": "1298414838324b2b7bacf1663c3cf006d72bcb191372ca2db8859cd54e409678",
+  "entryConfigDigestSource": "scripts/delivery/privileged-entry.mjs ENTRY_CONFIG (entryVersion 5): capabilities + enabledCapabilities + trustedPath + forcedGitEnv + gitConfigOverrides + approvedExecutionRoots. This is this entry's configuration identity only; executable paths (including the unpinned Node runtime), module bytes, tool/lockfile closure, policy SHAs and account restrictions are recorded separately. Recompute and compare at policy installation time.",
+  "activation": "disabled",
+  "ownerActionsPending": [
+    "install and verify the reviewed policy revision on ops/delivery-policy",
+    "restrict CircleCI account/contexts so candidate jobs cannot obtain protected contexts",
+    "record approved controller SHA, lockfile digest and entry-config identity before any activation"
+  ]
+}

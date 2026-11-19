@@ -1,38 +1,25 @@
 # Gymtrack
 
-The canonical application repository is [GitLab `trackgym101/gymsas`](https://gitlab.com/trackgym101/gymsas). It is one pnpm monorepo with an independently runnable Next.js web app (`apps/web`) and NestJS API (`apps/api`). GitHub is a historical mirror, not an active source of truth.
+The application repository is [GitLab `trackgym101/gymsas`](https://gitlab.com/trackgym101/gymsas), with `develop` as its development target. It contains a Next.js web app and NestJS API in one pnpm workspace. The API uses Supabase Auth identities and PostgreSQL/Drizzle with restricted runtime access and RLS; the web app manages sessions and calls the API. SQL migrations live here. Encrypted environment values and sync tooling live in the active [GitHub `trackgym101/-gymsas-config`](https://github.com/trackgym101/-gymsas-config) repository, targeting `main`; the GitLab config repository is historical.
 
-## Local development
+## Develop locally
 
-Use Node.js `24.18.0` and pnpm `11.15.0`. No Docker or local Supabase service is required.
+Use Node `24.18.0` and pnpm `11.15.0` as declared by the repository. Install and consult `apps/api/.env.example` and `apps/web/.env.example` for variable names. Put approved DEV runtime values in ignored `apps/api/.env` and `apps/web/.env.local`, using the config team's [SOPS local process recipe](https://github.com/trackgym101/-gymsas-config/blob/main/docs/WORKFLOW.md) or approved secret channel. The ordinary API runtime file contains only restricted `gymtrack_runtime` `DATABASE_URL` and Auth settings; migration credentials are separate and never belong in runtime env. Never commit populated env files.
 
 ```sh
 corepack enable
 corepack prepare pnpm@11.15.0 --activate
 pnpm install --frozen-lockfile
-cp apps/api/.env.example apps/api/.env
-cp apps/web/.env.example apps/web/.env.local
-pnpm dev:web
 ```
 
-In a second terminal, run `pnpm dev:api`. The web app listens on port `3000`; the API listens on port `3001`. The API defaults to allowing only `http://localhost:3000`. Its `CORS_ALLOWED_ORIGINS` setting accepts a comma-separated list of exact origins and rejects `*`.
+Start `pnpm dev:api` and `pnpm dev:web` in separate terminals. API is `http://localhost:3001`; web is `http://localhost:3000`. Set web `NEXT_PUBLIC_API_URL` to the local API URL, API `CORS_ALLOWED_ORIGINS` to the local web origin, and allow `http://localhost:3000/auth/callback` in the existing DEV Supabase Auth redirect configuration. Both apps use shared Supabase DEV Auth; API uses shared DEV PostgreSQL through `gymtrack_runtime`. No local PostgreSQL, local Supabase or Docker is required. Coordinate shared data changes and use owned synthetic fixtures. See [local setup and migration workflow](docs/database-migrations.md#local-application-development) and the [environment index](docs/environments.md).
 
-The web scaffold currently does not call the API or Supabase, and the API scaffold has no Supabase integration. Once the Gymtrack shared DEV project is verified, local environment configuration will point both apps to DEV. Do not substitute a project from another account or guess a project ref. Current hosted target status is in [the environment register](docs/environments.md).
+## Validate and ship
 
-## Checks
+Use [focused local checks](docs/agents/testing-debugging.md#focused-checks) during editing and before handoff. Full app/repository suites are not local defaults; required final-SHA CI runs the complete application/database gates before merge. Active CircleCI runs one bounded Member Playwright journey (`member-browser-validation`); that is not full browser coverage. Keep other local browser/DEV acceptance for changed journeys, and do not read a green workflow as proof of the journeys it does not run.
 
-```sh
-pnpm check
-pnpm check:web
-pnpm check:api
-```
+`pnpm check` covers web lint/types/tests/build, API lint/types/unit/HTTP tests/build and delivery tests. `pnpm test:database` runs separate disposable PostgreSQL 17/RLS acceptance in CI (or optionally on a workstation with its binaries); it is not required for app startup. `pnpm db:new <name>` and `pnpm db:register` manage append-only SQL; the [migration workflow](docs/database-migrations.md) explains authorized local DEV application. Application changes branch from and target `develop`; config changes target that repo's `main`. Use the [agent delivery runbook](docs/agent-delivery-runbook.md) for the supervised SQL, merge, config and owner-delivery sequence. [Delivery status](docs/simple-delivery.md) owns active and disabled publishing routes.
 
-The web checks are ESLint, TypeScript, and Next.js build; the web scaffold has no behavioral test suite. API checks are Oxlint, TypeScript, Vitest unit tests, Vitest e2e tests, and Nest build. `pnpm install --frozen-lockfile` is the supported install for local and CI.
+CircleCI validates the application, disposable database and migration history on branch pushes: feature branches use `pilot-validation`, and develop/main use `protected-branch-validation`. Native GitLab runner jobs are suppressed. Complete the [CircleCI trigger activation checks](docs/agents/circleci-cutover.md) when verifying service delivery; MR-only filtering is deferred. Independent review of the final SHA is a manual team requirement, and automatic approval enforcement is deferred. GitLab “Pipelines must succeed” remains enabled, so verify the CircleCI status is associated with the MR candidate. GitHub Actions owns config-repository CI/CD; its DEV config-delivery workflow runs only when the repository variable `CONFIG_DEV_DELIVERY_ENABLED` is exactly `true` and remains separate from app migration/coordinated delivery. Verify the current gate and delivery evidence in the config repository. App migration/coordinated delivery remains disabled. See [CI and shipping](docs/agents/git-ci-shipping.md) and the config team's [canonical workflow](https://github.com/trackgym101/-gymsas-config/blob/main/docs/WORKFLOW.md).
 
-## Delivery and data safety
-
-Use short-lived branches and merge requests into `main`; there is no permanent `develop` branch. Application CI validates the checked-out MR/current-main SHA. The MR pipeline includes a fail-closed `check_approval` job requiring one approval from a developer other than the author on the current MR head. GitLab Free has no native required-approval rule here. Once a reviewer approves, retry the failed approval job and confirm the entire current-head pipeline passes before a maintainer merges. A project administrator must verify that `GITLAB_API_TOKEN` has minimal read-only API scope, is masked, and is not exposed to untrusted MR code. Shared DEV is intended for nonproduction development and acceptance; it is shared by every developer and preview, not isolated per branch or person. Feature branches and MR previews must never apply migrations. SQL under `supabase/migrations/` is the only schema history, and shared schema changes are intended to be applied only by an authorized serialized integration workflow—not by dashboard edits or local commands. That DEV workflow is not active until Gymtrack targets, credentials and deploy runtimes are verified.
-
-A merge to `main` is not production authorization. Production requires an exact app SHA, config-repository SHA, migration list, target checks, and recorded agreement from all three developers. GitLab Free does not technically enforce that three-person agreement. Never copy DEV records or Auth users into PROD. Use synthetic fixtures only.
-
-See [root agent guidance](AGENTS.md), [domain/context contract](CONTEXT.md), [environment register](docs/environments.md), [migration workflow](docs/database-migrations.md), [production release runbook](docs/releases/production.md), and the [Wave 0 implementation checklist/evidence](docs/wave-0/implementation-checklist.md). [Team onboarding](https://app.notion.com/p/3e96fb0cea4b81f297b4db35a00fb514) covers GitLab access and current config-repo status. The separate [config repository](https://gitlab.com/trackgym101/gymsas-config) owns encrypted configuration only.
+Start with [domain context](CONTEXT.md) and [engineering guidance](AGENTS.md), then [API](apps/api/README.md) or [web](apps/web/README.md). The [archive](docs/archive/README.md) contains historical evidence, not current status.

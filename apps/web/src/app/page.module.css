@@ -1,0 +1,181 @@
+/*
+ * Public landing page.
+ *
+ * Presentation only: the markup in page.tsx owns the copy, the anchors and the
+ * two calls to action. The palette follows the rest of the redesign — a dark
+ * slate canvas, slate surfaces with a hairline border, and emerald as the only
+ * brand accent — so the marketing page and the signed-in product read as one
+ * product. The page keeps a single theme; there is no theme selector yet.
+ */
+.homePage{
+  --bg:#020617;
+  --surface:#0f172a;
+  --well:#0b1221;
+  --line:#1e293b;
+  --line-strong:#334155;
+  --head:#ffffff;
+  --ink:#e2e8f0;
+  --lead:#cbd5e1;
+  --muted:#94a3b8;
+  --accent:#34d399;
+  --accent-strong:#10b981;
+  --accent-ink:#020617;
+  --accent-line:#065f46;
+  --focus:#34d399;
+  --mark:#6ee7b7;  --mark-bg:#022c22; --mark-line:#065f46;
+  --ok:#6ee7b7;    --ok-bg:#022c22;  --ok-line:#065f46;
+  --due:#fde68a;   --due-bg:#451a03; --due-line:#92400e;
+  --late:#fecdd3;  --late-bg:#4c0519;--late-line:#9f1239;
+  --late-row:rgba(244,63,94,.07); --late-bar:#f43f5e;
+  --pill-shadow:0 20px 40px -30px rgba(0,0,0,.9);
+  --shadow:0 40px 80px -50px rgba(0,0,0,.9),0 1px 0 rgba(148,163,184,.06) inset;
+  --sf:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,system-ui,sans-serif;
+  --display:var(--sf);
+  --text:var(--sf);
+  box-sizing:border-box;
+  min-height:100dvh;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+  background:
+    radial-gradient(1100px 540px at 82% -14%,rgba(16,185,129,.16),transparent 68%),
+    radial-gradient(760px 420px at 4% -6%,rgba(16,185,129,.07),transparent 70%),
+    var(--bg);
+  color-scheme:dark;
+}
+
+.homePage *,.homePage *::before,.homePage *::after{box-sizing:inherit}
+.homePage{margin:0;color:var(--ink);font:400 1rem/1.6 var(--text);-webkit-font-smoothing:antialiased}
+.homePage h1,.homePage h2,.homePage h3,.homePage p,.homePage dl,.homePage dd,.homePage figure,.homePage blockquote,.homePage ul,.homePage ol{margin:0}
+.homePage ul,.homePage ol{padding:0;list-style:none}
+.homePage [id]{scroll-margin-top:160px}
+.homePage :focus-visible{outline:3px solid var(--focus);outline-offset:3px;border-radius:8px}
+.homePage .wrap{max-width:1160px;margin-inline:auto;padding-inline:clamp(16px,4vw,32px)}
+.homePage .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.homePage .skip{position:absolute;left:12px;top:-80px;z-index:100;background:var(--accent-strong);color:var(--accent-ink);padding:10px 18px;border-radius:999px;font-weight:700;text-decoration:none}
+.homePage .skip:focus{top:calc(env(safe-area-inset-top,0px) + 12px)}
+
+/* Section headings carry the same short emerald rule as the rest of the app. */
+.homePage .h2{font-family:var(--display);font-weight:700;font-size:clamp(2rem,5vw,3.2rem);line-height:1.08;letter-spacing:-.04em;color:var(--head)}
+.homePage .h2::before{content:"";display:block;width:32px;height:2px;margin-bottom:18px;border-radius:2px;background:var(--accent)}
+
+.homePage .btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:12px 26px;border:1px solid transparent;border-radius:999px;font:650 .95rem/1 var(--text);text-decoration:none;transition:background-color .16s ease,border-color .16s ease,color .16s ease,box-shadow .16s ease}
+.homePage .btn-dark{background:var(--accent-strong);color:var(--accent-ink);box-shadow:0 14px 34px -18px rgba(16,185,129,.75)}
+.homePage .btn-dark:hover{background:var(--accent);box-shadow:0 16px 38px -18px rgba(52,211,153,.85)}
+.homePage .btn-white{background:rgba(15,23,42,.55);border-color:var(--line-strong);color:var(--head)}
+.homePage .btn-white:hover{background:var(--surface);border-color:#475569}
+
+.homePage .top{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;padding-block:14px}
+.homePage .pill{display:grid;grid-template-columns:1fr auto;grid-template-areas:"brand actions" "nav nav";align-items:center;gap:2px 12px;
+  background:rgba(15,23,42,.86);border:1px solid var(--line);border-radius:28px;padding:8px 10px 6px 22px;box-shadow:var(--pill-shadow);
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.homePage .brand{grid-area:brand;display:inline-flex;align-items:baseline;color:var(--head);text-decoration:none;font:700 1.45rem/1 var(--display);letter-spacing:-.04em}
+.homePage .brand .dot{color:var(--accent)}
+.homePage .nav{grid-area:nav;display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;margin-inline:-10px;padding-bottom:2px}
+.homePage .nav::-webkit-scrollbar{display:none}
+.homePage .nav a{display:inline-flex;align-items:center;min-height:44px;padding:8px 14px;border-radius:999px;color:var(--lead);font-weight:500;text-decoration:none;white-space:nowrap;transition:background-color .16s ease,color .16s ease}
+.homePage .nav a:hover{background:rgba(30,41,59,.7);color:var(--head)}
+.homePage .actions{grid-area:actions;justify-self:end}
+@media (min-width:760px){.homePage .pill{grid-template-columns:1fr auto 1fr;grid-template-areas:"brand nav actions";border-radius:999px;padding:9px 10px 9px 30px}
+.homePage .nav{margin:0;padding:0;overflow:visible;gap:12px}}
+
+.homePage .hero{padding-bottom:clamp(40px,6vw,72px)}
+.homePage .hero .wrap{padding-top:clamp(40px,6vw,88px)}
+.homePage .hero h1{font-family:var(--display);font-weight:700;font-size:clamp(2.8rem,8.6vw,6.4rem);line-height:1.02;letter-spacing:-.045em;color:var(--head)}
+.homePage .hero h1 span{display:block}
+.homePage .hero h1 span:last-child{color:var(--accent)}
+.homePage .lead{margin-top:24px;max-width:46ch;font-size:clamp(1.05rem,2.2vw,1.25rem);color:var(--lead)}
+.homePage .cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:30px}
+
+.homePage .board{margin-top:clamp(40px,6vw,64px);background:var(--surface);border:1px solid var(--line);color:var(--ink);border-radius:24px;box-shadow:var(--shadow);overflow:hidden}
+.homePage .board-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:22px 26px 0}
+.homePage .board-head h2{font-family:var(--display);font-weight:700;font-size:1.3rem;line-height:1.1;letter-spacing:-.025em;color:var(--head)}
+.homePage .fake{font-size:.8rem;font-weight:500;color:var(--muted);border:1px dashed var(--line-strong);border-radius:999px;padding:2px 12px}
+.homePage .totals{display:grid;grid-template-columns:repeat(3,1fr);margin:18px 26px 20px;background:var(--well);border:1px solid var(--line);border-radius:16px}
+.homePage .totals div{padding:14px 18px;min-width:0}
+.homePage .totals div+div{border-left:1px solid var(--line)}
+.homePage .totals dt{color:var(--muted);font-size:.85rem;line-height:1.3}
+.homePage .totals dd{margin-top:4px;font:700 1.9rem/1.1 var(--display);letter-spacing:-.035em;color:var(--head);font-variant-numeric:tabular-nums}
+.homePage .totals abbr{text-decoration:none;font-size:.9rem;font-weight:600;color:var(--muted);letter-spacing:0}
+@media (max-width:559px){.homePage .totals{grid-template-columns:1fr}
+.homePage .totals div{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.homePage .totals div+div{border-left:0;border-top:1px solid var(--line)}
+.homePage .totals dd{margin-top:0}}
+
+.homePage .cols{display:none;padding:12px 26px;border-top:1px solid var(--line);color:var(--muted);font-size:.75rem;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+.homePage .cols span:nth-child(4){text-align:right}
+.homePage .row{display:grid;gap:8px 16px;align-items:center;padding:14px 26px;border-top:1px solid var(--line);
+  grid-template-columns:1fr auto;grid-template-areas:"name status" "plan plan" "due amount"}
+.homePage .row .name{grid-area:name}
+.homePage .row .plan{grid-area:plan;color:var(--muted);font-size:.9rem}
+.homePage .row .due{grid-area:due}
+.homePage .row .amount{grid-area:amount;justify-self:end}
+.homePage .row .status{grid-area:status;justify-self:end}
+.homePage .name strong{display:block;font-weight:600;line-height:1.3;color:var(--head)}
+.homePage .due{color:var(--muted);font-size:.95rem}
+.homePage .amount{font-weight:500;font-variant-numeric:tabular-nums;text-align:right;color:var(--ink)}
+
+.homePage .badge{display:inline-block;padding:3px 12px;border:1px solid transparent;border-radius:999px;font-size:.78rem;font-weight:600;letter-spacing:.01em;white-space:nowrap}
+.homePage .actif{background:var(--ok-bg);border-color:var(--ok-line);color:var(--ok)}
+.homePage .renouv{background:var(--due-bg);border-color:var(--due-line);color:var(--due)}
+.homePage .retard{background:var(--late-bg);border-color:var(--late-line);color:var(--late)}
+.homePage .row.late{background:var(--late-row);box-shadow:inset 3px 0 0 var(--late-bar)}
+.homePage .row.late .due{color:var(--late);font-weight:600}
+.homePage .board-note{padding:14px 26px;border-top:1px solid var(--line);color:var(--muted);font-size:.85rem}
+@media (min-width:900px){.homePage .cols,.homePage .row{grid-template-columns:minmax(140px,1.3fr) minmax(200px,1.3fr) 1fr .8fr 128px}
+.homePage .cols{display:grid;gap:16px}
+.homePage .row{grid-template-areas:"name plan due amount status";padding-block:12px}
+.homePage .row .status{justify-self:start}}
+
+.homePage .jobs{padding-block:clamp(48px,7vw,96px) clamp(24px,4vw,48px)}
+.homePage .jobs .h2{max-width:18ch;margin-bottom:24px}
+.homePage .job{display:grid;gap:24px;padding-block:44px;border-top:1px solid var(--line)}
+.homePage .job:first-of-type{border-top:0}
+.homePage .job h3{font-family:var(--display);font-weight:700;font-size:clamp(2rem,5vw,3rem);line-height:1.04;letter-spacing:-.04em;color:var(--head)}
+.homePage .job-copy p{margin-top:14px;max-width:42ch;font-size:1.1rem;color:var(--lead)}
+@media (min-width:860px){.homePage .job{grid-template-columns:5fr 6fr;gap:64px;align-items:center}}
+
+.homePage .specimen{background:var(--surface);border:1px solid var(--line);border-radius:22px;padding:8px 24px;box-shadow:0 24px 50px -40px rgba(0,0,0,.95)}
+.homePage .legend li{display:flex;align-items:baseline;gap:14px;padding:14px 0}
+.homePage .legend li+li{border-top:1px solid var(--line)}
+.homePage .legend li span:last-child{color:var(--ink);font-size:.95rem}
+.homePage .legend .badge{flex:none;min-width:116px;text-align:center}
+.homePage .slip{padding:20px 24px 22px;border:1.5px dashed var(--line-strong)}
+.homePage .slip-title{font-weight:700;margin-bottom:6px;color:var(--head)}
+.homePage .slip dl div{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-bottom:1px dotted var(--line-strong)}
+.homePage .slip dt{color:var(--muted)}
+.homePage .slip dd{font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.homePage .slip dl .sum{border-bottom:0;padding-top:18px;align-items:baseline}
+.homePage .slip .sum dd{font:700 2.2rem/1 var(--display);letter-spacing:-.04em;color:var(--head)}
+.homePage .msg figcaption{margin-bottom:10px;color:var(--muted);font-size:.9rem}
+.homePage .msg blockquote{max-width:36ch;padding:18px 20px;border:1px solid var(--accent-line);border-radius:24px 24px 24px 6px;
+  background:linear-gradient(150deg,#052e26,#0f172a);color:#d1fae5;font-size:1.05rem}
+
+.homePage .how{padding-block:clamp(56px,8vw,96px);border-block:1px solid var(--line);background:rgba(15,23,42,.45)}
+.homePage .steps{position:relative;display:grid;gap:34px;margin-top:44px;counter-reset:s}
+.homePage .steps::before{content:"";position:absolute;left:21px;top:22px;bottom:22px;width:2px;background:var(--line-strong)}
+.homePage .steps li{position:relative;counter-increment:s;padding-left:68px}
+.homePage .steps li::before{content:counter(s);position:absolute;left:0;top:0;width:44px;height:44px;display:grid;place-items:center;border-radius:50%;background:var(--mark-bg);border:1px solid var(--mark-line);color:var(--mark);font:700 1.2rem/1 var(--display)}
+.homePage .steps h3{font-family:var(--display);font-weight:700;font-size:1.55rem;line-height:1.14;letter-spacing:-.03em;color:var(--head)}
+.homePage .steps p{margin-top:6px;max-width:36ch;color:var(--lead)}
+@media (min-width:800px){.homePage .steps{grid-template-columns:repeat(3,1fr);gap:40px}
+.homePage .steps::before{left:22px;right:calc(33.333% - 49px);top:21px;bottom:auto;width:auto;height:2px}
+.homePage .steps li{padding-left:0;padding-top:68px}}
+
+.homePage .close{padding-block:clamp(48px,7vw,96px)}
+.homePage .panel{background:
+    radial-gradient(120% 140% at 0% 0%,rgba(16,185,129,.2),transparent 62%),
+    linear-gradient(160deg,#0b2b23,#0b1222 68%);
+  border:1px solid #134e4a;color:var(--head);border-radius:32px;padding:clamp(32px,6vw,72px)}
+.homePage .panel h2{max-width:18ch;font-family:var(--display);font-weight:700;font-size:clamp(2.2rem,6vw,4.2rem);line-height:1.04;letter-spacing:-.045em}
+.homePage .panel p{margin-top:20px;max-width:44ch;color:#cbe7dd;font-size:1.1rem}
+.homePage .panel .cta{margin-top:30px}
+.homePage .panel .cta .btn:first-child{background:var(--accent-strong);border-color:transparent;color:var(--accent-ink)}
+.homePage .panel .cta .btn:first-child:hover{background:var(--accent)}
+
+.homePage .foot{padding-block:28px 40px;border-top:1px solid var(--line);color:var(--muted)}
+.homePage .foot .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px}
+.homePage .foot .brand{font-size:1.2rem}
+.homePage .foot .login{color:var(--lead);font-weight:600;text-decoration:underline;text-decoration-color:var(--line-strong);text-underline-offset:4px;transition:color .16s ease,text-decoration-color .16s ease}
+.homePage .foot .login:hover{color:var(--accent);text-decoration-color:var(--accent)}
+
+@media (prefers-reduced-motion:reduce){.homePage *, .homePage *::before, .homePage *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}

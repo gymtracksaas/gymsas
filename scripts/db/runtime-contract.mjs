@@ -1,0 +1,206 @@
+import assert from 'node:assert/strict';
+import { loadCatalog, registeredMigrationVersions } from './verify-state.mjs';
+
+export const latestRuntimeCatalogVersion = registeredMigrationVersions().at(-1);
+
+// The runtime matrix records table-wide privileges; these reviewed migration
+// grants also allow SELECT on only the listed columns.
+const demoRequestSelectColumns = [
+  'id', 'status', 'decision_version', 'decided_at', 'decided_by_auth_user_id',
+  'idempotency_key_hash', 'request_fingerprint',
+];
+const demoRequestPiiSelectColumns = [
+  'full_name', 'email', 'phone', 'gym_name', 'submitted_at', 'updated_at',
+];
+const reviewedSelectColumns = {
+  '20261019170000': {
+    'private.demo_requests': demoRequestSelectColumns,
+    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
+  },
+  '20261019180000': {
+    'private.demo_requests': [...demoRequestSelectColumns, ...demoRequestPiiSelectColumns],
+    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
+  },
+  // GYM-92's 20261019200000 makes no grant change: it recreates three policies
+  // on app.memberships and grants nothing. The reviewed column-scoped SELECT
+  // grants are therefore the ones 20261019180000 introduced, and the new
+  // catalog version must be pinned to the same column set. The pin is
+  // per version on purpose: a version that changes a grant must be re-pinned
+  // explicitly instead of inheriting the previous one.
+  '20261019200000': {
+    'private.demo_requests': [...demoRequestSelectColumns, ...demoRequestPiiSelectColumns],
+    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
+  },
+  // GYM-82's 20261019210000 grants INSERT on the role tables only, and no
+  // SELECT at all: the reviewed column-scoped SELECT grants are therefore the
+  // ones 20261019180000 introduced, and the new catalog version must be
+  // pinned to the same column set, for the same reason.
+  '20261019210000': {
+    'private.demo_requests': [...demoRequestSelectColumns, ...demoRequestPiiSelectColumns],
+    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
+  },
+  // GYM-93's 20261019220000 changes policies only: it recreates five policies
+  // on the financial tables and grants nothing. The reviewed column-scoped
+  // SELECT grants are therefore the ones 20261019180000 introduced, and the
+  // new catalog version must be pinned to the same column set, for the same
+  // reason: a version that changes a grant must be re-pinned explicitly
+  // instead of inheriting the previous one. Without this pin the verifier
+  // expects NO column-scoped SELECT on private.demo_requests and
+  // private.demo_request_receipts, which the real restricted runtime does not
+  // have: it grants exactly these columns and no table-wide SELECT.
+  '20261019220000': {
+    'private.demo_requests': [...demoRequestSelectColumns, ...demoRequestPiiSelectColumns],
+    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
+  },
+  // GYM-78's 20261019230000 adds the private provisioning operation ledger
+  // with a column-scoped SELECT grant on exactly the columns the Admin
+  // boundary reads, and the column-scoped INSERT and UPDATE grants the
+  // approval path needs. The new version must be re-pinned explicitly instead
+  // of inheriting the previous one, because it changes a grant.
+  '20261019230000': {
+    'private.demo_requests': [...demoRequestSelectColumns, ...demoRequestPiiSelectColumns],
+    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
+    'private.provisioning_operations': [
+      'id', 'application_id', 'claimed_decision_version', 'organization_id',
+      'reserved_principal_id', 'auth_user_id', 'membership_id', 'status', 'stage',
+      'attempt', 'fence', 'lease_expires_at', 'held_at', 'failure_code',
+      'credential_intent_status', 'credential_intent_generation',
+      'credential_intent_at', 'created_at', 'updated_at',
+    ],
+  },
+  // GYM-79 adds two private ledgers with narrow column-scoped SELECT grants.
+  // It leaves the prior provisioning and demo-request read contracts intact,
+  // so the generated 79 catalog pins each of those sets explicitly.
+  '20261020000000': {
+    'private.demo_requests': [...demoRequestSelectColumns, ...demoRequestPiiSelectColumns],
+    'private.demo_request_receipts': ['idempotency_key_hash', 'request_fingerprint'],
+    'private.provisioning_operations': [
+      'id', 'application_id', 'claimed_decision_version', 'organization_id',
+      'reserved_principal_id', 'auth_user_id', 'membership_id', 'status', 'stage',
+      'attempt', 'fence', 'lease_expires_at', 'held_at', 'failure_code',
+      'credential_intent_status', 'credential_intent_generation',
+      'credential_intent_at', 'created_at', 'updated_at',
+    ],
+    'private.credential_gates': [
+      'auth_user_id', 'generation', 'state', 'organization_id', 'operation_id',
+      'issued_at', 'expires_at', 'invalid_before', 'completed_at', 'revoked_at',
+      'mutation_id', 'mutation_kind', 'mutation_status', 'mutation_generation',
+      'created_at', 'updated_at',
+    ],
+    'private.credential_delivery_intents': [
+      'id', 'auth_user_id', 'generation', 'organization_id', 'operation_id',
+      'status', 'attempt', 'fence', 'lease_expires_at', 'failure_code',
+      'credentials_issued_at', 'sent_at', 'created_at', 'updated_at',
+    ],
+  },
+};
+// Explicitly reviewed unchanged grants; unknown versions still have no pin.
+reviewedSelectColumns['20261020010000'] = reviewedSelectColumns['20261020000000'];
+// Cutover removes INSERT; column-scoped SELECT remains unchanged.
+reviewedSelectColumns['20261020020000'] = reviewedSelectColumns['20261020010000'];
+// GYM-84 changes write grants and adds an edit-intent ledger without widening
+// runtime SELECT visibility. Its cumulative catalog is produced by isolated CI.
+reviewedSelectColumns['20261023010000'] = reviewedSelectColumns['20261020020000'];
+// GYM-89 adds an assignment revision and narrow update grants; no runtime
+// SELECT visibility changes, so the reviewed read surface is unchanged.
+reviewedSelectColumns['20261023020000'] = reviewedSelectColumns['20261023010000'];
+reviewedSelectColumns['20261023020001'] = {
+  ...reviewedSelectColumns['20261023010000'],
+  'private.credential_gates': [
+    ...reviewedSelectColumns['20261023010000']['private.credential_gates'],
+    'staff_operation_id',
+  ],
+  'private.credential_delivery_intents': [
+    ...reviewedSelectColumns['20261023010000']['private.credential_delivery_intents'],
+    'staff_operation_id',
+  ],
+};
+reviewedSelectColumns['20261023030000'] = {
+  ...reviewedSelectColumns['20261023020001'],
+  // GYM-89's actor-bound preview receipt is read only through this projection.
+  'private.staff_assignment_edit_intents': [
+    'id', 'organization_id', 'staff_membership_id', 'actor_auth_user_id',
+    'source_revision', 'custom_role_id', 'site_ids', 'role_permission_fingerprint',
+    'expires_at', 'consumed_at', 'created_at',
+  ],
+};
+// GYM-83 repair adds a Platform-Admin membership read policy; no SELECT grant
+// or column visibility changes.
+reviewedSelectColumns['20261023040000'] = reviewedSelectColumns['20261023030000'];
+// GYM-96 changes the identity-bound gate and adds a minimal status function;
+// table/column grants remain unchanged.
+reviewedSelectColumns['20261024000000'] = reviewedSelectColumns['20261023040000'];
+// First-site approval correction changes no runtime grants.
+reviewedSelectColumns['20261029080543'] = reviewedSelectColumns['20261024000000'];
+
+/**
+ * The reviewed column-scoped SELECT pins of one catalog version.
+ *
+ * The lookup is explicit per version and never falls back to the previous
+ * version: a version that no reviewed migration pinned has NO pin, so a future
+ * candidate cannot silently inherit an expectation it never earned.
+ */
+export function reviewedSelectColumnsFor(catalogVersion) {
+  return reviewedSelectColumns[catalogVersion];
+}
+
+function expectedTables(catalog, catalogVersion) {
+  const canonical = catalog.runtime;
+  const scopedSelect = reviewedSelectColumns[catalogVersion] ?? {};
+  return [
+    ...canonical.grants.map(row => ({ schema: 'app', ...row })),
+    ...canonical.privatePrivileges.map(row => ({ schema: 'private', updateColumns: [], ...row })),
+  ].map(row => {
+    const sourceColumns = row.schema === 'app' ? catalog.businessCatalog.columns : catalog.adminCatalog.columns;
+    const columns = sourceColumns.filter(column => column.name === row.name).map(column => column.column);
+    return {
+      schema: row.schema,
+      name: row.name,
+      rls: true,
+      forceRls: true,
+      effectiveRls: true,
+      ownsTable: false,
+      select: row.select,
+      insert: row.insert,
+      update: row.update,
+      delete: row.delete,
+      truncate: false,
+      references: false,
+      trigger: false,
+      selectColumns: scopedSelect[`${row.schema}.${row.name}`]
+        ? columns.filter(column => scopedSelect[`${row.schema}.${row.name}`].includes(column))
+        : row.select ? columns : [],
+      insertColumns: row.insert ? (row.insertColumns ?? columns) : (row.insertColumns ?? []),
+      updateColumns: row.update ? columns : row.updateColumns,
+      referenceColumns: [],
+    };
+  }).sort((a, b) => `${a.schema}.${a.name}`.localeCompare(`${b.schema}.${b.name}`));
+}
+
+export function verifyRuntimeProof(proof, catalogVersion = latestRuntimeCatalogVersion) {
+  const catalog = loadCatalog(catalogVersion);
+  const canonical = catalog.runtime;
+  // postgres-js Result arrays have a custom prototype; compare plain catalog data.
+  proof = JSON.parse(JSON.stringify(proof));
+  assert.equal(proof.identity?.current_user, 'gymtrack_runtime', 'Unexpected current_user');
+  assert.equal(proof.identity?.session_user, 'gymtrack_runtime', 'Unexpected session_user');
+  for (const key of ['rolsuper', 'rolbypassrls', 'rolcreatedb', 'rolcreaterole', 'rolreplication']) {
+    assert.equal(proof.identity[key], false, `Runtime role must not have ${key}`);
+  }
+  assert.deepEqual(proof.schemas, [
+    { name: 'app', usage: true, create: false },
+    { name: 'private', usage: canonical.privateSchemaUsage, create: canonical.privateSchemaCreate },
+  ]);
+  for (const row of proof.tables) {
+    assert.equal(typeof row.owner, 'string', `Missing owner for ${row.schema}.${row.name}`);
+    assert.notEqual(row.owner, 'gymtrack_runtime', `Runtime owns ${row.schema}.${row.name}`);
+  }
+  const privileges = proof.tables.map(({ owner: _owner, ...row }) => row);
+  const expected = expectedTables(catalog, catalogVersion);
+  const mismatches = privileges.filter((row) => {
+    const match = expected.find((entry) => entry.schema === row.schema && entry.name === row.name);
+    return JSON.stringify(row) !== JSON.stringify(match);
+  }).map((row) => ({ actual: row, expected: expected.find((entry) => entry.schema === row.schema && entry.name === row.name) }));
+  assert.deepEqual(privileges, expected);
+  return true;
+}

@@ -1,0 +1,113 @@
+{
+  "id": "gitlab/review-valid",
+  "kind": "review",
+  "synthetic": true,
+  "description": "SYNTHETIC fixture: configured reviewer posts exact unedited review-approve note for the subject SHA; native approval active on the same head; one resolved resolvable thread and one non-resolvable comment.",
+  "inputs": {
+    "projectId": 880001,
+    "mrIid": 4,
+    "expected": { "subjectSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "authorId": 404, "mrId": 12 },
+    "now": "2026-11-09T09:30:00Z"
+  },
+  "responses": {
+    "mrBefore": {
+      "id": 12,
+      "iid": 4,
+      "project_id": 880001,
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "state": "opened",
+      "author": { "id": 404, "username": "fixture-author", "bot": false }
+    },
+    "projectApprovals": { "reset_approvals_on_push": true },
+    "approvals": {
+      "project_id": 880001,
+      "approved": true,
+      "approved_by": [
+        { "user": { "id": 101, "username": "fixture-reviewer" }, "approved_at": "2026-11-09T09:00:00Z" }
+      ]
+    },
+    "notesPages": [
+      {
+        "body": [
+          {
+            "id": 5001,
+            "body": "review-approve aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "author": { "id": 101, "username": "fixture-reviewer", "bot": false },
+            "created_at": "2026-11-09T09:00:00Z",
+            "updated_at": "2026-11-09T09:00:00Z",
+            "system": false,
+            "noteable_type": "MergeRequest",
+            "noteable_iid": 4,
+            "project_id": 880001
+          },
+          {
+            "id": 5002,
+            "body": "review-approve aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "author": { "id": 555, "username": "fixture-bot", "bot": true },
+            "created_at": "2026-11-09T09:05:00Z",
+            "updated_at": "2026-11-09T09:05:00Z",
+            "system": false,
+            "noteable_type": "MergeRequest",
+            "noteable_iid": 4,
+            "project_id": 880001
+          }
+        ],
+        "headers": { "x-page": "1", "x-next-page": "", "x-total-pages": "1" }
+      }
+    ],
+    "discussionsPages": [
+      {
+        "body": [
+          {
+            "id": "discussion-1",
+            "individual_note": false,
+            "notes": [
+              {
+                "id": 6001,
+                "type": "DiscussionNote",
+                "body": "please double-check pagination bounds",
+                "author": { "id": 102 },
+                "created_at": "2026-11-09T08:00:00Z",
+                "updated_at": "2026-11-09T08:00:00Z",
+                "system": false,
+                "noteable_type": "MergeRequest",
+                "project_id": 880001,
+                "resolvable": true,
+                "resolved": true
+              }
+            ]
+          },
+          {
+            "id": "discussion-2",
+            "individual_note": true,
+            "notes": [
+              {
+                "id": 6002,
+                "type": null,
+                "body": "a non-resolvable comment",
+                "author": { "id": 404 },
+                "created_at": "2026-11-09T08:05:00Z",
+                "updated_at": "2026-11-09T08:05:00Z",
+                "system": false,
+                "noteable_type": "MergeRequest",
+                "project_id": 880001,
+                "resolvable": false,
+                "resolved": false
+              }
+            ]
+          }
+        ],
+        "headers": { "x-page": "1", "x-next-page": "", "x-total-pages": "1" }
+      }
+    ],
+    "mrAfter": {
+      "id": 12,
+      "iid": 4,
+      "project_id": 880001,
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "state": "opened",
+      "author": { "id": 404, "username": "fixture-author", "bot": false }
+    }
+  },
+  "expect": { "accepted": true }
+}

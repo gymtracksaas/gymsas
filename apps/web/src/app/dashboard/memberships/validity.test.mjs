@@ -1,0 +1,50 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { expectedValidityStatus, validateMembershipRead, membershipStatusLabel } from "./validity.ts";
+import { membershipFilters, workspaceHref } from "./navigation.ts";
+
+const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const membership = { id: id(1), organizationId: id(2), siteId: id(3), memberId: id(4), planId: id(5), status: "active", startDate: "2024-02-29", endDate: "2024-02-29", createdAt: "2024-01-01T00:00:00Z", updatedAt: "2024-01-01T00:00:00Z" };
+const validity = { status: "active", timezone: "UTC", localDate: "2024-02-29", evaluatedAt: "2024-02-29T23:59:59.999Z" };
+
+test("site-day validity keeps both start and end dates inclusive including leap day", () => {
+  assert.equal(expectedValidityStatus(membership, "2024-02-28"), "scheduled");
+  assert.equal(expectedValidityStatus(membership, "2024-02-29"), "active");
+  assert.equal(expectedValidityStatus(membership, "2024-03-01"), "expired");
+  for (const status of ["expired", "cancelled", "suspended"]) {
+    assert.equal(expectedValidityStatus({ ...membership, status }, "2024-02-01"), status);
+    assert.equal(expectedValidityStatus({ ...membership, status }, "2024-03-01"), status);
+  }
+});
+
+test("read response preserves the recorded status and verifies the supplied evaluation instant", () => {
+  const data = { ...membership, validity };
+  assert.deepEqual(validateMembershipRead(data), data);
+  const future = validateMembershipRead({ ...membership, validity: { ...validity, status: "scheduled", localDate: "2024-02-28", evaluatedAt: "2024-02-28T23:59:59Z" } });
+  assert.equal(future.status, "active");
+  assert.equal(future.validity.status, "scheduled");
+  assert.equal(membershipStatusLabel(future.validity.status), "Upcoming");
+});
+
+test("malformed or inconsistent validity fails rather than falsely displaying active", () => {
+  for (const value of [undefined, null, {}, { ...validity, status: "paid" }, { ...validity, status: "expired" }, { ...validity, timezone: "Invalid/Zone" }, { ...validity, localDate: "2024-02-30" }, { ...validity, localDate: "2024-02-28" }, { ...validity, evaluatedAt: "invalid" }]) {
+    assert.throws(() => validateMembershipRead({ ...membership, validity: value }));
+  }
+  assert.throws(() => validateMembershipRead({ ...membership, status: "suspended", validity }));
+  assert.throws(() => validateMembershipRead({ ...membership, validity: { ...validity, evaluatedAt: "2024-02-29" } }));
+});
+
+test("the same instant is evaluated in the site timezone, independent of the browser timezone", () => {
+  const evaluatedAt = "2024-02-29T12:00:00Z";
+  assert.equal(validateMembershipRead({ ...membership, validity: { status: "expired", timezone: "Pacific/Kiritimati", localDate: "2024-03-01", evaluatedAt } }).validity.status, "expired");
+  assert.equal(validateMembershipRead({ ...membership, validity: { status: "active", timezone: "Pacific/Honolulu", localDate: "2024-02-29", evaluatedAt } }).validity.status, "active");
+});
+
+test("effective status filters include upcoming and survive pagination", () => {
+  const filters = membershipFilters({ status: "scheduled", offset: "25" });
+  assert.equal(filters.status, "scheduled");
+  const url = new URL(workspaceHref("/dashboard/memberships", id(2), { ...filters, offset: 50 }), "https://test.invalid");
+  assert.equal(url.searchParams.get("status"), "scheduled");
+  assert.equal(url.searchParams.get("offset"), "50");
+  assert.throws(() => membershipFilters({ status: "unpaid" }));
+});

@@ -1,40 +1,43 @@
 #!/usr/bin/env bash
+# Do not enable tracing: this process receives a migration credential.
+set +x
 set -euo pipefail
 
 mode="${1:-}"
 target="${2:-dev}"
-if [[ -z "$mode" ]]; then
-  printf '%s\n' 'Usage: scripts/db/migrate.sh <list|dry-run|apply> [dev]' >&2
+through="${3:-}"
+if [[ "$mode" != "list" && "$mode" != "dry-run" && "$mode" != "apply" ]]; then
+  printf '%s\n' 'Usage: scripts/db/migrate.sh <list|dry-run|apply> [dev|prod] [through-version]; writes require the authorized serialized integration workflow.' >&2
   exit 2
 fi
-
+if [[ -n "$through" && "$mode" != "apply" ]]; then
+  printf '%s\n' 'A staged boundary only applies to the apply mode.' >&2
+  exit 2
+fi
 if [[ -z "${MIGRATION_DATABASE_URL:-}" ]]; then
-  printf '%s\n' 'MIGRATION_DATABASE_URL must be supplied from an approved secret store; it is never read from runtime credentials.' >&2
+  printf '%s\n' 'MIGRATION_DATABASE_URL must be supplied from an approved secret store; runtime credentials are forbidden.' >&2
   exit 2
 fi
-
+if [[ "${CI_DEBUG_TRACE:-false}" == "true" || "${CI_DEBUG_SERVICES:-false}" == "true" ]]; then
+  printf '%s\n' 'Migration commands prohibit CI debug tracing.' >&2
+  exit 2
+fi
+if [[ "$mode" == "apply" ]]; then
+  node scripts/db/write-context.mjs "$target"
+  if [[ "${GYMTRACK_MANUAL_DEV:-}" != "confirmed" || -n "${CI:-}" ]]; then
+    node scripts/ci/assert-current-head.mjs
+  fi
+fi
+export GYMTRACK_TARGET_ENV="$target"
 node scripts/db/assert-target.mjs "$target"
 case "$mode" in
-  list)
-    exec ./scripts/db/supabase.sh migration list --db-url "$MIGRATION_DATABASE_URL"
-    ;;
-  dry-run)
-    exec ./scripts/db/supabase.sh db push --db-url "$MIGRATION_DATABASE_URL" --dry-run --skip-vault
-    ;;
+  list) node scripts/db/run-cli.mjs migration list ;;
+  dry-run) node scripts/db/run-cli.mjs db push --dry-run --skip-vault ;;
   apply)
-    if [[ "${CI_PIPELINE_SOURCE:-}" != "push" || "${CI_COMMIT_BRANCH:-}" != "main" || "${CI:-false}" != "true" ]]; then
-      printf '%s\n' 'Schema writes are restricted to a main-branch push pipeline.' >&2
-      exit 2
+    if [[ -n "$through" ]]; then
+      node scripts/db/apply-cutover-prefix.mjs "$target" "$through"
+    else
+      node scripts/db/apply-migrations.mjs "$target"
     fi
-    node scripts/delivery/assert-current-main.mjs
-    ./scripts/db/supabase.sh migration list --db-url "$MIGRATION_DATABASE_URL"
-    ./scripts/db/supabase.sh db push --db-url "$MIGRATION_DATABASE_URL" --dry-run --skip-vault
-    node scripts/delivery/assert-current-main.mjs
-    ./scripts/db/supabase.sh db push --db-url "$MIGRATION_DATABASE_URL" --yes --skip-vault
-    ./scripts/db/supabase.sh migration list --db-url "$MIGRATION_DATABASE_URL"
-    ;;
-  *)
-    printf '%s\n' 'Unknown migration command. Use list, dry-run, or apply.' >&2
-    exit 2
     ;;
 esac

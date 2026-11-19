@@ -1,0 +1,151 @@
+# Validation and debugging
+
+For disposable authenticated browser work, use the [native journey quickstart](../../tests/e2e/README.md#native-windows-and-agent-quickstart). Run Owner smoke, then the changed journey; shared harness changes require desktop acceptance and UI/input changes require mobile emulation. Use `pnpm qa:journeys --record` for requested videos. Inspect assertions, server logs, stored rows and cleanup before classifying a failure. Current shared DEV/PROD identities remain blocked; no shared DEV workaround is authorized.
+
+Choose checks for the changed boundary. Run the repository's actual scripts, record command and outcome, and separate local proof from hosted acceptance. Follow [agent execution](agent-execution.md) for per-machine heavy-job coordination, dependency ownership, completion handling and Windows/Linux validation evidence; these rules apply to explicitly requested subagents too.
+
+| Change | Minimum useful validation |
+|---|---|
+| Docs or low-impact config description | Link/command/reference review; relevant script checks if executable contracts changed |
+| Pure domain logic | Unit tests for behavior and edge cases |
+| Web session/routing | Focused web tests and relevant lint/types plus a disposable local web/API/PostgreSQL journey for the changed auth/access path |
+| API HTTP contract | Focused API unit/HTTP tests and relevant lint/types, including positive/negative behavior; business-table access also requires isolated real PostgreSQL acceptance, even when no SQL migration changes |
+| Database/auth/RLS/migration | Isolated PostgreSQL and negative tenant/site tests; migration/catalog verification |
+| Delivery script or CI | Script tests, current-head pipeline and protected-mode evidence before claiming delivery |
+
+`pnpm check` covers web/API/delivery checks; `pnpm test:database` is separate. Mocks can check routing and response mapping but cannot establish database policy safety. CI's PostgreSQL instance is isolated, not hosted DEV/PROD proof. Use synthetic fixtures; never weaken an assertion or security grant to make a gate green. Keep a pre-existing failure distinct from a regression introduced by your diff. Add tests for a concrete bug, not a prose change that mirrors its own wording.
+
+## Choose tests that prove behavior
+
+- Before adding a test, name the failure it detects and inspect existing coverage. Extend the nearest behavior test when it already owns the scenario. Pure deletion of unused code or a documentation correction does not require a new test that repeats the diff.
+- For a defect, reproduce it through the real changed function, action, service or HTTP boundary. Run the regression before the fix when practical and report the observed failure; if that was not done, say so. A test of a duplicate implementation or a literal object built inside the test does not prove the production mapper/validator.
+- Assert observable results and side effects: exact public response keys when exposure is the concern, no write after denied/read-back failure, no repeated dispatch for unresolved action state and no success redirect/revalidation after an uncertain write. Keep authorization fresh and retain tenant/site negative cases.
+- Use the existing runner and fixtures. Stub only external/framework edges needed by the selected test; mocks cannot prove RLS, transaction safety or rendered recovery. Use real isolated PostgreSQL and browser acceptance where those boundaries changed. Browser assertions must target the current accessible control and actual user journey; an absence assertion against a removed control is insufficient.
+- For new authenticated browser journeys, use the automatic worker fixture in `tests/e2e/member-permissions/journey-fixtures.ts`; [the E2E guide](../../tests/e2e/README.md#disposable-authenticated-browser-journeys) owns its setup and selection commands. Keep permission/date/error matrices in the existing API integration and web action suites. Give each test independent data, use accessible record-scoped locators, and report stages with `test.step()` and assertion messages. Observe database values before and after preservation checks; use a separate request context for token-only API proof. Test native and server form validation deliberately; browser routing cannot intercept outbound Next Server Action calls to the API.
+- Source/configuration checks may enforce an explicit architectural or delivery contract, but do not substitute them for service behavior, compiler rejection or a running browser. Do not add sleeps, weaken assertions or broadly suppress failures to obtain a pass. Record meaningful skips and missing evidence.
+
+## Changed-test runner
+
+Inspect `node scripts/dev/checks-changed.mjs --plan` before installing dependencies or launching expensive validation. Routine agent testing runs the added or modified tests for the task. Full application/repository suites remain in CI. The runner selects files, not individual added assertions; use `--name` to run only the new case in an existing file. It never discovers callers or silently expands into another suite. Select an existing regression explicitly when fixing code without adding a test.
+
+Run from the repository root on native Windows PowerShell 5.1/7 or Linux:
+
+```text
+node scripts/dev/checks-changed.mjs --plan
+node scripts/dev/checks-changed.mjs --plan --json --base origin/develop
+pnpm checks:changed
+pnpm checks:changed --test scripts/dev/checks-changed.test.mjs
+pnpm checks:changed --test apps/api/src/auth/supabase-jwt.spec.ts --name "new regression"
+pnpm checks:changed --test tests/e2e/member-permissions/owner-journey.spec.ts --project chromium-member-permissions --name "new journey"
+```
+
+`--test` is repeatable and replaces automatic selection. Paths are literal repository-relative file paths; quote paths and names with spaces. `--name` is a runner regex, so use an anchored unique title when selecting one case. Node/Vitest/Playwright files use their existing runner/configuration. Vitest uses exact include patterns through a small adapter rather than its substring file filters; unrequested files in a result report fail validation. Missing or unsupported explicit files fail. Missing Git baselines fail with no fallback to a full suite; fetch the base or pass a valid `--base`. Git merge-base comparison includes branch commits, staged/unstaged edits and untracked files. Index and working-tree changes are collected separately, even when their edits cancel. Tests execute current working-tree contents; a pass does not prove a different staged snapshot. Renames select the current destination; deleted tests are reported without execution. A zero-file plan is informational and explicitly says no tests ran.
+
+The plan prints RUN, SKIP or REVIEW with reasons for tests, affected lint/types, builds and dependency preparation. These are command recommendations, not completed checks. Execution runs only the selected tests and their required journey preparation; run recommended lint/types separately. Known documentation-only changes skip application validation. Unknown inputs, shared configuration and source-only changes require review instead of an automatic pass. Inspect the current plan again after edits; an old plan is not evidence for new inputs.
+
+| Plan outcome | Agent action |
+|---|---|
+| RUN | Execute the selected command under the host's coordination rules; record its result. |
+| SKIP | Avoid that command for the stated reason. Dependency SKIP means no routine install, not proof of installed state. |
+| REVIEW | Inspect the affected caller/contract and select focused proof or report the concrete missing evidence. Never silently expand to full suites. |
+
+The dependency-free Node planning command works before installation. `verifyDepsBeforeRun: error` prevents ordinary pnpm scripts from silently installing. Execution needing application dependencies uses pinned pnpm's dependency preflight; a missing/stale installation blocks with an explicit recovery command. Install with `pnpm install --frozen-lockfile` only when the diagnostic requires it, under the host's coordination rules. A new task or commit is not an installation trigger. No successful-test cache or install receipts are added.
+
+Web tests retain the server-only preload. API units and in-process HTTP tests retain their separate Vitest configurations. Database integration tests go through `test-isolated.sh` with the selected file and case filter; that explicit selection excludes the separate customer database suite. The unchanged no-argument database command still runs its full acceptance set in CI. Do not run integration files directly against DEV or PROD. Native Windows requires the existing Git Bash/PostgreSQL capabilities for this Bash harness; report missing capabilities and obtain Linux CI evidence rather than substitute a hosted database.
+
+Playwright selections use the disposable native journey harness, including its target checks, configuration, cleanup and result validation. Select a project that includes the file in `playwright.config.ts`; a new spec must be registered there when needed. The default is `chromium-member-permissions`. Use a mobile project explicitly when required. Compatible browser files share one journey invocation, so build preparation happens once for the selection. Different worker fixtures can still require separate sequential harness startups. The harness automatically reuses outputs only when build inputs, build environment, toolchain, checkout and compiled-output/dependency fingerprints match. Missing or stale receipts trigger a build. `--reuse-build` is strict and fails instead of rebuilding; `--rebuild` forces a build. These flags are mutually exclusive. Unrelated documentation commits do not invalidate builds. Application inputs remain conservatively scoped, so some test/config edits can still require rebuilding. Ignored root/app environment files are hashed locally without recording their values. A failed build or inputs changing during a build cannot produce a reusable receipt. Unit/HTTP/script tests do not automatically build. Never reuse installed dependencies or builds across Windows and Linux.
+
+Files with the same runner/configuration share one invocation. Node and Vitest file concurrency is disabled; Playwright retains its existing single worker. Each selected file must contain a passing case, including when a case filter is supplied. Narrow both `--test` and `--name` when a new case exists in only one file. Runner invocations execute sequentially and stop after the first failed invocation. A runner may finish its remaining selected files before returning failure. Each invocation prints its selected command, duration and exit status. `--timeout-ms` bounds each command, including dependency preflight, and defaults to ten minutes. Timeout returns 124; interruption returns 130/143. The runner force-stops its owned process group on Linux or process tree on Windows. Forced termination can interrupt harness cleanup; inspect its lifecycle artifacts and owned disposable resources after cancellation. The runner does not coordinate other worktrees. On the shared Linux VM wrap the outer runner once with the established `heavy` command; do not nest wrappers. Windows uses native Node/pnpm entrypoints without constructing shell command strings. Complete private stdout/stderr logs are under `.cache/focused-checks/run-*`; retain them locally and inspect for sensitive output before sharing.
+
+No tests passed, all-skipped Node selections and unmatched Node/Vitest case filters fail. A successful selection is focused evidence only. Source-only, contract, auth/RLS, browser and dependency changes can require separate lint/types, compilation or security acceptance under the matrix above. Record that evidence or the concrete gap. The runner never claims those requirements were satisfied by a small test selection, and it never weakens full required CI or exact-revision review.
+
+## Focused checks
+
+Run these from the repository root while iterating; replace the example file with an existing file in the changed feature. Use the declared toolchain. These commands select existing runners/configs; they do not install a new test framework.
+
+Focused local testing is the default both during editing and before handoff. Do not run full app/repository test suites or the `check:web`, `check:api` and `check` aggregate pipelines locally by default. Broaden checks when diagnosing a failure, when a shared dependency/configuration/infrastructure change affects more boundaries, or when explicitly requested; record the reason and run only as broadly as needed. Relevant app-level typechecks or a build needed to verify compilation/browser behavior are still valid local checks; they do not require also running the full test suite.
+
+| Boundary | Example |
+|---|---|
+| Web transport unit behavior | `node --experimental-strip-types --import ./apps/web/test-support/server-only-hook.mjs --test apps/web/src/lib/api/server-api.test.mjs` |
+| API JWT unit behavior | `pnpm --filter api exec vitest run src/auth/supabase-jwt.spec.ts` |
+| API in-process HTTP | `pnpm --filter api exec vitest run --config vitest.config.e2e.ts test/app.e2e-spec.ts` |
+
+Check the actual filename before running a targeted command; an empty test selection is not a pass. The web runner is Node `--test`, API units/HTTP use Vitest, and isolated database tests use a third Vitest config behind the guarded `pnpm test:database` harness. Do not run an integration-test file against shared DEV or use mocks as its replacement.
+
+Focused web tests that reach the server transport need the same `server-only-hook.mjs` preload as the web package's test command. Keep this exact-specifier test hook out of production resolution. When changing the server/client boundary, run `node --experimental-strip-types --test apps/web/test-support/server-boundary.test.mjs` under the applicable heavy-command policy. It drives the installed Next compiler and is explicit-only: the normal `src/**/*.test.mjs` selection does not include it. Do not report it as executed by ordinary web CI.
+
+Focused commands select the files you name; they do not discover every caller of a shared helper. Include relevant caller tests when shared behavior changes. Run affected typechecking/linting additionally when needed. New and untracked files are included by the filesystem globs; a rename requires updating the command path as well as imports. Configuration changes can invalidate cached results. A missing Git baseline does not block focused tests, but it does block migration-history and delivery checks. Do not assume Vitest `--changed` or related-file selection covers filesystem, external-service, generated-output or other dependencies outside its import graph; select those files explicitly.
+
+The full Node suite scripts (`test:web` and `test:delivery`) run a preflight that rejects a combined selection containing zero matching regular files. It also fails if a matched path cannot be inspected or disappears during preflight. It does not guarantee that every individual glob matches, does not count assertions or prove coverage, and a matching file with no test definitions can still pass Node. Intentional skips remain allowed. Focused selections may legitimately be empty, so confirm the selection instead of treating zero executed tests as a pass. For reference, Node `--test` exits 0 with no files while Vitest exits 1; the preflight guards only the Node suite scripts, not arbitrary focused selections.
+
+Before handoff, review the final diff and select tests for the changed behavior, callers and shared helpers; rerun affected checks when integration changes their inputs. Record the selection and any untested surface. If subagents were explicitly requested, the parent owns this final local verification and reconciles worker evidence without automatically repeating full suites. Add regression coverage for observable behavior; avoid tests that merely search source text for your own implementation unless an existing architectural contract specifically requires that proof. For async behavior await the observable event/result rather than adding arbitrary sleeps. Full required CI must succeed on the exact final candidate before merge.
+
+Keep relevant local browser/HTTP journeys against local web/API and shared DEV for changed critical paths. The active CircleCI configuration declares one bounded Member browser job, `member-browser-validation`, in both application-validation workflows: it installs the pinned Chromium and PostgreSQL 17 prerequisites, runs `lint:e2e` and `typecheck:e2e`, then the existing `tests/e2e/member-permissions/run.sh` runner, and a missing prerequisite or nonzero runner exit fails the job. That declaration and its configuration/evidence tests do not prove the journey is correct or that it has run in CircleCI; actual browser/job execution remains separate E06/ER evidence, and the standalone GitLab QA configuration stays inactive. A green validation workflow does not replace local journey acceptance or certify all browser behavior. Missing required local acceptance remains an explicit gap, not a pass.
+
+## Command ownership and interpretation
+
+Root scripts in `package.json` are the command source of truth. There is no root `test`, `build` or `lint` script: choose the web/API script or workspace filter, not a guessed command. `pnpm test:delivery` tests scripts and safety contracts; it does not deploy anything. `pnpm check:contract` applies base OpenAPI structural/conformance checks to all three tracked specs (customer domain, payment periods and demo requests) and keeps the frozen customer-domain assertions; it is not a full OpenAPI conformance scanner. `pnpm db:plan` lists pending SQL under the migration procedure; it does not execute or prove that SQL. `pnpm db:apply:dev` is a separately authorized hosted write, never a test or setup shortcut.
+
+When changing a script, update its owning command reference and CI callers together, use the existing pinned toolchain, and document prerequisites/target. Follow the [OS/shell rules](agent-execution.md#match-the-os-and-shell) on native Windows or Linux; report a platform-specific capability gap without weakening required acceptance. Do not add a convenience alias unless it removes a repeated real workflow problem; avoid a second orchestration layer around existing scripts.
+
+## Command matrix
+
+| Command | Needs a server/database? | Data target and use |
+|---|---|---|
+| `pnpm check:web`, `pnpm check:api`, `pnpm check` | No hosted server; unit/HTTP tests use mocks or in-process app setup. `pnpm check` also includes delivery/script tests. | Full pipelines used by CI; available for justified local diagnosis, not routine local handoff prerequisites. |
+| `pnpm test:e2e:api` | No database server; the `*.e2e-spec.ts` Vitest config runs the API HTTP test harness. | Local process only; not deployed or hosted acceptance. |
+| `pnpm dev:api` + `pnpm dev:web` | Yes, network access to shared Supabase DEV Auth/PostgreSQL. No local DB/Supabase/Docker. | Real DEV Auth and restricted `gymtrack_runtime`; use owned synthetic fixtures only. |
+| `GET /health/database` or protected request from local app | Yes, shared DEV. | Readiness or real identity/membership behavior; record environment and test identity without exposing tokens. |
+| `pnpm test:database` | Yes, disposable local PostgreSQL 17 binaries; starts loopback-only clusters. Optional developer capability, required in CI. | Isolated schema/security acceptance only. Never point its socket/credentials at DEV or PROD. |
+| `pnpm test:delivery` | No server required; some optional database tests self-skip unless the isolated harness explicitly enables them. | Script, workflow, safety and doctor regressions; skipped DB tests are not database acceptance. |
+
+Shared DEV tests must use fixtures owned by the tester, record their IDs, assert the fixture exists before a transition, and clean up only those owned rows. Include positive and foreign-tenant/site denial cases; for preservation assertions capture actual pre-change values and compare them after the operation. Never run shared reset, truncate or fixture-repurposing paths against DEV.
+
+CircleCI runs `web-validation` (web lint/typecheck/test/build), `api-unit-validation` (API lint, `tsc --noEmit`, unit tests, build), `api-e2e-validation` (API HTTP suite), `delivery-validation` (contract check, delivery and script tests, migration history), `database-validation` (`scripts/db/test-isolated.sh`), `member-browser-validation` (`lint:e2e`, `typecheck:e2e` and the disposable Member browser runner) and `validation-gate` (a no-op job requiring the six validation jobs). Every job uses the exact checkout SHA; `database-validation`, `member-browser-validation` and the independent `candidate-catalog` generator start disposable PostgreSQL 17.11 clusters (each owns its own lifecycle), while the other application validation jobs do not. `database-validation` remains on `small` because Batch 3 measured `medium` as no faster (220.6 s against 216.2-226.3 s on `small`) at twice the credit rate and rejected it; every other job also stays on `small`. None accesses shared DEV/PROD. Local application startup and protected-request testing against DEV remain a separate manual acceptance step; provider operations and hosted acceptance are owner responsibilities.
+
+CircleCI validation runs on feature branch pushes through the untrusted `pilot-validation` workflow; develop/main pushes use a separate protected workflow. Both run the same split validation jobs and gate; only pilot runs the candidate catalog generator. MR events and tags are excluded to avoid duplicate event validation. Native GitLab runner jobs are suppressed. Verify account push delivery and status association; MR-only trigger filtering is deferred. Require independent review of the exact final SHA manually; automatic approval enforcement is deferred. Keep “Pipelines must succeed” enabled and verify each CircleCI result’s SHA/ref/MR-pipeline association. Both workflows use separate scoped pnpm-store caches keyed by branch, platform, toolchain, manifest, lockfile and `pnpm-workspace.yaml`, with no cross-scope fallback and a 7-day job-level retention on the single writer, `web-validation`; every other job restores without writing. Cross-branch sharing is deferred because writer trust is not established. Evidence must name every split job and the gate, each once and terminal-success, from the same pipeline; a green gate alone is not evidence. Previous pilot evidence is historical and does not validate a later commit. App migrations/coordinated delivery are disabled; GitHub config DEV delivery remains separate. See [CI and shipping](git-ci-shipping.md) and [cutover status](circleci-cutover.md).
+
+For Sonar review, run `pnpm sonar:pr <iid>` locally, inspect MR issues and address relevant findings. After fixes, verify fresh analysis when available; report unavailable, stale or unverified scope honestly. Sonar is not a CI gate. Application/database CI and independent current-head approval remain required. See [local Sonar review](sonar-review.md).
+
+Reproduce with the exact branch/commit, selected environment, request ID, relevant role and minimal safe inputs. Form one hypothesis, inspect the nearest boundary, change the root cause, rerun the smallest relevant check, then broaden only if evidence requires it. Report what remains unverified.
+
+## Manual branch testing on shared DEV (currently blocked)
+
+The following procedure is inactive while Gymtrack DEV identity and credentials remain unverified. Use the disposable journey runner for current local acceptance; do not infer permission to use a hosted project from this historical procedure.
+
+- Run the branch API and web with the approved DEV runtime env files. Agents may use the approved DEV env file without repeating credential requests; load it as data and never print or commit secrets.
+- Use `gymtrack_runtime` through `DATABASE_URL`; never `MIGRATION_DATABASE_URL`.
+- Use owned synthetic fixtures; coordinate cleanup.
+- Verify `GET /health/database` readiness and the changed HTTP behavior.
+- Check roles, selected organization, site scope, revocation and lifecycle.
+- Report local HTTP/browser evidence as local acceptance. Do not test hosted endpoints or infer hosted acceptance from CI, a deployment request or local results.
+
+## Isolated acceptance
+
+- Reuse `apps/api/test/support/customer-postgres-harness.ts` and `customer-test-fixtures.ts`.
+- Prove both allowed and denied access under the restricted runtime role.
+- Preservation tests create independent fixtures, assert rows exist, capture concrete values, perform an actual transition and recheck values.
+- Missing local PostgreSQL tools means that capability is unavailable. It does not authorize test-isolated/reset scripts against shared DEV.
+- CI isolated proof and local DEV acceptance are separate from hosted acceptance, which is owner-owned.
+
+## Evidence
+
+- Command or endpoint, candidate SHA, environment, role or scenario.
+- Expected result and actual result.
+- Remaining limitation or unverified claim.
+- Why the selected local tests cover the changed boundary, any deliberately omitted full local suites, and the final-SHA CI status/links. A full local suite omitted by this policy is not a failed test; missing required CI or journey/security acceptance still blocks readiness.
+
+| Symptom | Inspect first |
+|---|---|
+| Empty rows | Live staff/site state, runtime role and transaction-local identity; compare direct policy tests |
+| `401` versus `403` | JWT verification/session expiry versus live authorization |
+| Stale session/logout | identity-keyed state, context selection, late requests and cache isolation |
+| Wrong environment | target registry, exact app/config SHA, credential owner and runtime env source |
+| Pool exhaustion | connection limits, transaction lifetime and hosting mode |
+| Migration drift | registered checksum, live history, catalog and last successful delivery step |
+| Provider or hosted failure | owner investigates provider settings, runtime logs and hosted readiness |
+| Cache/hydration issue | server/client data boundary, per-user caching and browser evidence |
+| Platform-specific script failure | supported shell/Node path and CI image; avoid assuming Windows/Linux parity |
+
+Never print secrets to debug. Agents do not manage provider deployments or use hosted acceptance endpoints. See [CI/shipping](git-ci-shipping.md).

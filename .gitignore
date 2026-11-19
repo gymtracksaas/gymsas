@@ -18,6 +18,7 @@ coverage/
 .env.*
 !.env.example
 !**/.env.example
+!.env.qa.example
 
 # Vercel
 .vercel/
@@ -47,3 +48,17 @@ supabase/.temp/
 
 # Certificates
 *.pem
+
+# Secret-free CI receipts (artifacts, not source)
+candidate.json
+delivery.json
+migration-dev-receipt.json
+
+# Local developer credentials (untracked by design; never source)
+.config/
+
+# Browser QA artifacts and session material (never source)
+playwright-report/
+test-results/
+.auth/
+qa-publish/
