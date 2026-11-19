@@ -14,7 +14,7 @@ The branch check used for this design found `develop` at `30257d45` and `main` a
 
 - CircleCI already defines validation for `main` in the current application candidate. GitLab consumes external status. The current candidate has no active application deployment job. The old `main` production job contains a placeholder for deployment. [CI and merge rules](agents/git-ci-shipping.md) · [Delivery status](simple-delivery.md)
 - Gymtrack web and API are separate Vercel projects. PRODUCTION settings, publishing routes, and access protection must be verified separately on each.
-- The separate GitHub SOPS repository owns managed configuration. The app registry marks the PROD Supabase mapping unverified. There is one PROD database shared by the staged and served API whenever both use PROD. [Environment registry](environments.json) · [Configuration and delivery](simple-delivery.md)
+- The separate GitHub SOPS repository owns managed configuration. The app registry records the verified PROD Supabase database target. Verify the deployed web and API configuration separately. There is one PROD database shared by the staged and served API whenever both use PROD. [Environment registry](environments.json) · [Configuration and delivery](simple-delivery.md)
 
 ## 1. Prepare the release controls
 
