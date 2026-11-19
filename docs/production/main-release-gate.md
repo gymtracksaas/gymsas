@@ -22,14 +22,14 @@ The expected workflow depends on the source branch:
 For either MR:
 
 - Verify the current MR source SHA and the CircleCI workflow/config revision. Every required job must appear exactly once, finish successfully, and belong to the same pipeline and project. The six validation jobs are `web-validation`, `api-unit-validation`, `api-e2e-validation`, `delivery-validation`, `database-validation`, and `member-browser-validation`.
-- Every job's checkout SHA must equal `CIRCLE_SHA1` (verified inside each job). `validation-gate` is a no-op requiring the six validation jobs; a green gate alone is not evidence.
+- For each job that checks out code, verify that its checkout SHA equals `CIRCLE_SHA1` for the candidate. Require terminal success from `validation-gate`, which has no checkout and depends on the six validation jobs. Verify the required jobs individually.
 - The CircleCI external status must belong to that MR's selected current-head pipeline and ref. A Vercel-only or otherwise unrelated green status is not validation.
 - Missing, failed, canceled, skipped, pending, stale or incorrectly associated CircleCI evidence blocks the merge decision even if the UI appears green. MR validation certifies the source revision, not the merge result.
 
 ## 3. Merged-main CI
 
 - After the merge to `main`, the push to `main` selects `protected-branch-validation` for the **merged main SHA**. Wait for it to finish; do not release from pre-merge evidence.
-- Verify the six validation jobs plus `validation-gate` are each present exactly once, terminal-success, from the same pipeline and project, with protected cache scope and every checkout SHA equal to the merged main SHA. `candidate-catalog` must be **absent** from this workflow.
+- Verify that the six validation jobs and the no-op `validation-gate` each appear exactly once and finish successfully in the same pipeline and project. Verify that each code checkout matches the merged main SHA and that the jobs using caches use protected cache scope. `candidate-catalog` must be **absent** from this workflow.
 - This is post-merge evidence for the integrated revision. Release only the exact `main` SHA whose protected workflow passed; a successful source-MR pipeline does not substitute for it.
 
 ## 4. Protected tags without triggers
@@ -48,7 +48,7 @@ Certify enforcement with disposable candidates, never on the release ref:
 
 ## 6. Evidence record
 
-Attach to the release record: candidate SHA and ref; MR head pipeline/ref with CircleCI status association; workflow/config revision and every validation job URL; the exact job set, each once and terminal-success, from one pipeline/project; merged-main SHA with its protected workflow result and checkout SHAs; tag name mapped to SHA with protection confirmed and no trigger; independent reviewer identity and date; rehearsal result. Owner-recorded provider deployment SHA and hosted smoke are listed separately and are not claimed by CI or local checks.
+Attach to the release record: candidate SHA and ref; MR head pipeline/ref with CircleCI status association; workflow/config revision and every validation job URL; the exact job set, each once and terminal-success, from one pipeline/project; merged-main SHA with its protected workflow result and SHAs from jobs that check out code; tag name mapped to SHA with protection confirmed and no trigger; independent reviewer identity and date; rehearsal result. Owner-recorded provider deployment SHA and hosted smoke are listed separately and are not claimed by CI or local checks.
 
 ## Gate status and gaps
 
