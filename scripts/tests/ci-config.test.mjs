@@ -50,6 +50,13 @@ test('native GitLab execution stays disabled for every event', () => {
   for (const [, job] of jobs) assert.deepEqual(job.rules, [{ when: 'never' }]);
 });
 
+test('Vercel web and API disable Git deployments from main while preserving other branches', () => {
+  for (const app of ['web', 'api']) {
+    const config = JSON.parse(readFileSync(new URL(`../../apps/${app}/vercel.json`, import.meta.url), 'utf8'));
+    assert.deepEqual(config.git?.deploymentEnabled, { main: false }, app);
+  }
+});
+
 test('actual CircleCI conditions select one full workflow per supported event', () => {
   for (const [event, branch, tag, expected] of [
     ['push', 'feat/123-example', '', ['pilot-validation']],
