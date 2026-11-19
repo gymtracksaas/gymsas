@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve as resolvePath } from 'node:path';
 import { createRequire } from 'node:module';
@@ -64,7 +65,13 @@ function operatorFailure(phase, version, action, cause) {
   return error;
 }
 
-function historyRecovery(version, cause) {
+function historyRecovery(version, cause, environment) {
+  if (environment === 'prod') {
+    return operatorFailure('history recording uncertain', version,
+      'Stop PROD writes. Schema may be committed. Do not replay migration SQL. '
+      + 'Reconcile the live ledger, catalog, grants and data using docs/production/database-release.md. '
+      + 'If the history row is absent, obtain separate PROD authorization before repairing it.', cause);
+  }
   return operatorFailure('history recording uncertain', version,
     'Schema may be committed; history recording or read-back did not complete. Do not replay migration SQL. '
     + 'Inspect live history and the full reviewed catalog/security state. If the version is absent and its complete '
@@ -77,7 +84,7 @@ function readManifest(cwd) {
   return JSON.parse(readFileSync(resolvePath(cwd, manifestPath), 'utf8'));
 }
 
-export function buildCutoverReceipt({ environment, startedAt, completedAt, candidate, plan, manifest }) {
+export function buildCutoverReceipt({ environment, startedAt, completedAt, candidate, plan, manifest, release }) {
   for (const [field, value] of Object.entries({ startedAt, completedAt })) {
     if (typeof value !== 'string' || !utcIsoTimestamp.test(value) || Number.isNaN(Date.parse(value))) {
       throw new Error(`Migration receipt ${field} must be a UTC ISO timestamp.`);
@@ -94,6 +101,12 @@ export function buildCutoverReceipt({ environment, startedAt, completedAt, candi
     appliedVersions: plan.selected.map((entry) => entry.version),
     appliedChecksums: plan.checksums,
     migrations: JSON.parse(manifest),
+    ...(release && {
+      releaseTag: release.tag,
+      projectRef: release.projectRef,
+      previousHead: release.from,
+      installedVersions: plan.pending.map(({ version }) => version),
+    }),
   };
 }
 
@@ -113,6 +126,22 @@ function writeSuccessReceipt(receipt, path) {
 export async function readAppliedHistory(connection) {
   const rows = await connection`SELECT version FROM supabase_migrations.schema_migrations ORDER BY version`;
   return rows.map((row) => String(row.version));
+}
+
+async function readBootstrapHistory(connection) {
+  const [ledger] = await connection`SELECT to_regclass('supabase_migrations.schema_migrations') IS NOT NULL AS present`;
+  return ledger.present ? readAppliedHistory(connection) : [];
+}
+
+async function initializeHistory(connection) {
+  await connection.unsafe(`
+    CREATE SCHEMA IF NOT EXISTS supabase_migrations;
+    CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations (
+      version text PRIMARY KEY,
+      name text,
+      statements text[]
+    );
+  `);
 }
 
 /**
@@ -195,7 +224,7 @@ export function assertNoWriterLockedMigrationPending({ pendingVersions }) {
  * carries a history this branch does not know about is refused before
  * anything is written.
  */
-export async function verifyLivePreconditions({ connection, plan, appliedHistory, creatorContract = 'dev' }) {
+export async function verifyLivePreconditions({ connection, plan, appliedHistory, creatorContract = 'dev', environment = 'dev' }) {
   const { inspectCatalog, verifySnapshot, adminCatalogMatches, loadCatalog, resolveCreatorContract } =
     await import('./verify-state.mjs');
   let state;
@@ -210,7 +239,7 @@ export async function verifyLivePreconditions({ connection, plan, appliedHistory
     // replaces the complete snapshot/security proof or authorizes a repair.
     if (state && appliedHead && ahead && !adminCatalogMatches(loadCatalog(appliedHead), state)
       && adminCatalogMatches(loadCatalog(ahead.version), state)) {
-      throw historyRecovery(ahead.version, cause);
+      throw historyRecovery(ahead.version, cause, environment);
     }
     throw operatorFailure('pre-write verification', ahead?.version ?? appliedHead,
       'Target does not match the recorded migration history or creator/security contract. '
@@ -232,22 +261,39 @@ export async function verifyCutoverBoundary({ boundary, connection, environment,
   if (history.at(-1) !== boundary) {
     throw new Error('The applied migration history does not end at the planned boundary.');
   }
+  if (environment === 'prod') {
+    await connection.unsafe('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    try {
+      // PostgreSQL raises instead of returning counts filtered by RLS.
+      await connection.unsafe('SET LOCAL row_security = off');
+      await verifyDemoReceipts(connection);
+      await connection.unsafe('COMMIT');
+    } catch (error) {
+      await connection.unsafe('ROLLBACK').catch(() => undefined);
+      throw error;
+    }
+  } else {
+    await verifyDemoReceipts(connection);
+  }
+  await verifyCatalog({ boundary, connection, environment, creatorContract });
+  return { environment, boundary, history };
+}
+
+async function verifyDemoReceipts(connection) {
   const [missing] = await connection`SELECT count(*)::int AS missing FROM private.demo_requests d
     WHERE NOT EXISTS (
       SELECT 1 FROM private.demo_request_receipts r
       WHERE r.idempotency_key_hash = d.idempotency_key_hash
     )`;
-  if (Number(missing?.missing ?? 0) !== 0) {
+  if (missing?.missing !== 0) {
     throw new Error('An applicant row has no technical receipt; the cutover is incomplete.');
   }
   const [mismatched] = await connection`SELECT count(*)::int AS mismatched FROM private.demo_requests d
     JOIN private.demo_request_receipts r ON r.idempotency_key_hash = d.idempotency_key_hash
     WHERE r.request_fingerprint <> d.request_fingerprint`;
-  if (Number(mismatched?.mismatched ?? 0) !== 0) {
+  if (mismatched?.mismatched !== 0) {
     throw new Error('A technical receipt does not match its applicant row; the cutover is incomplete.');
   }
-  await verifyCatalog({ boundary, connection, environment, creatorContract });
-  return { environment, boundary, history };
 }
 
 /**
@@ -304,6 +350,7 @@ export async function applyCutoverPrefix({
   verifyPreconditions = verifyLivePreconditions,
   verifyBoundary = verifyCutoverBoundary,
   creatorContract = 'dev',
+  release,
 }) {
   const receiptPath = resolvePath(cwd, receipt);
   // Stale success evidence is destroyed before the attempt, so a later failure
@@ -311,6 +358,9 @@ export async function applyCutoverPrefix({
   rmSync(receiptPath, { force: true });
   const startedAt = now();
   const candidate = buildCandidate(readCandidate({ cwd }));
+  if (release && candidate.sha !== release.sha) {
+    throw new Error('The checkout moved away from the approved release SHA.');
+  }
   verifyMigrations();
   const manifest = readManifest(cwd);
   const sql = openSql();
@@ -318,19 +368,38 @@ export async function applyCutoverPrefix({
     // The same session holds the lock throughout the application and the
     // verification, and the work runs on that reserved connection.
     await lock(sql, async (connection) => {
-      const history = await readHistory(connection);
+      const history = release ? await readBootstrapHistory(connection) : await readHistory(connection);
+      if (release && (history.at(-1) ?? 'empty') !== release.from) {
+        throw operatorFailure('pre-write verification', null,
+          'Live migration history differs from the approved starting boundary. No migration SQL ran.');
+      }
       const plan = buildMigrationPlan({ manifest, appliedHistory: history, throughVersion });
       // The reviewed candidate must not have moved since it was captured.
       assertCandidateUnchanged(candidate, readCandidate({ cwd }));
       // The live target has to match the reviewed expectations before the first
       // migration statement runs.
-      await verifyPreconditions({ connection, plan, appliedHistory: history, creatorContract });
+      await verifyPreconditions({ connection, plan, appliedHistory: history, creatorContract, environment });
 
+      if (environment === 'prod') {
+        // The registered receipt backfills must also see rows under FORCE RLS.
+        const [role] = await connection`SELECT rolsuper OR rolbypassrls AS full_visibility
+          FROM pg_roles WHERE rolname = current_user`;
+        if (role?.full_visibility !== true) {
+          throw operatorFailure('pre-write verification', plan.boundary,
+            'The approved PROD migration role lacks full visibility for receipt backfills and verification. No migration SQL ran.');
+        }
+      }
+
+      if (release && history.length === 0) await initializeHistory(connection);
       for (const migration of plan.pending) {
         const text = readFileSync(
           resolvePath(cwd, 'supabase/migrations', migration.name),
           'utf8',
         );
+        if (createHash('sha256').update(text).digest('hex') !== migration.checksum) {
+          throw operatorFailure('checksum verification', migration.version,
+            'Registered SQL changed during preparation. Stop and inspect before retrying.');
+        }
         const statements = splitMigrationStatements(text);
         try {
           await applyMigration(connection, { migration, text });
@@ -341,8 +410,10 @@ export async function applyCutoverPrefix({
         }
         try {
           await recordVersion(connection, { migration, statements });
+          await connection.unsafe('COMMIT');
         } catch (error) {
-          throw historyRecovery(migration.version, error);
+          await connection.unsafe('ROLLBACK').catch(() => undefined);
+          throw historyRecovery(migration.version, error, environment);
         }
       }
 
@@ -361,6 +432,7 @@ export async function applyCutoverPrefix({
           candidate,
           plan,
           manifest: JSON.stringify(manifest),
+          release,
         }),
         receiptPath,
       );
@@ -373,7 +445,6 @@ export async function applyCutoverPrefix({
 export async function main({ argv = process.argv, execute = applyCutoverPrefix, authorize = assertWriteContext, verifyTarget = verifyMigrationTarget } = {}) {
   const target = argv[2];
   const throughVersion = argv[3];
-  const manual = process.env.GYMTRACK_MANUAL_DEV === 'confirmed' && !process.env.CI;
   try {
     if (!throughVersion) throw new Error('The staged cutover needs an explicit boundary version.');
     authorize(target);
@@ -381,6 +452,7 @@ export async function main({ argv = process.argv, execute = applyCutoverPrefix, 
     const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
     await execute({
       environment: target,
+      creatorContract: target,
       throughVersion,
       openSql: () => require('postgres')(process.env.MIGRATION_DATABASE_URL, {
         ssl: 'require', prepare: false, max: 1, connect_timeout: 15, idle_timeout: 0, onnotice: () => {},

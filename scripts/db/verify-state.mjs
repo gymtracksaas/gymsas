@@ -29,7 +29,7 @@ export function resolveCreatorContract(contract = 'dev') {
 }
 
 export function verifyCreatorPrerequisites(state, contract) {
-  assert.ok(contract?.verified, 'DEV creator contract unverified');
+  assert.ok(contract?.verified, 'Migration creator contract unverified');
   assert.equal(contract.kind, 'createrole16');
   assert.equal(state.migrationCreator.currentUser, contract.name, 'Unexpected migration current_user');
   assert.equal(state.migrationCreator.sessionUser, contract.name, 'Unexpected migration session_user');
@@ -188,6 +188,7 @@ export function verifySnapshot(phase, state, creatorContract = 'dev', expectedVe
     for (const key of ['tables','businessTables','policies','runtimeRoles']) assert.deepEqual(state[key], [], `Dirty bootstrap: ${key}`);
     assert.equal(state.privateSchema, false);
     assert.equal(state.appSchema, false);
+    assert.ok(!state.adminSchema, 'Dirty bootstrap: private schema');
     return {history: [], bootstrap: true, runtimeApplied: false};
   }
 
@@ -321,7 +322,7 @@ export function verifySnapshot(phase, state, creatorContract = 'dev', expectedVe
 
 export async function inspectCatalog(tx, creatorContract = 'dev') {
       const creator = resolveCreatorContract(creatorContract);
-      assert.ok(creator?.verified, 'DEV creator contract unverified');
+      assert.ok(creator?.verified, 'Migration creator contract unverified');
       const [server] = await tx`SELECT current_setting('server_version_num')::int AS version`;
       const tablePrivileges = server.version >= 170000
         ? 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN'
@@ -672,7 +673,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     const proof = verifySnapshot(process.argv[2], await inspect(target), target, expectedVersions);
     process.stdout.write(`DEV catalog verification: ${JSON.stringify(proof)}\n`);
   } catch (error) {
-    if (error?.message === 'DEV creator contract unverified') {
+    if (error?.message === 'Migration creator contract unverified') {
       process.stderr.write('DEV creator contract unverified; schema writes are blocked until authorized read-only identity, role attributes, PostgreSQL version, and bootstrap grantor evidence are recorded.\n');
     } else {
       process.stderr.write('DEV migration/catalog verification failed; no credential details logged. Inspect DEV read-only before proceeding.\n');

@@ -126,6 +126,7 @@ export GYMTRACK_TEST_PG_BIN="$pg_bin"
 if (( $# == 0 )); then
   GYMTRACK_TEST_DATABASE_SOCKET="$cluster" pnpm --filter api exec vitest run --config vitest.config.database.ts
   GYMTRACK_CUSTOMER_TEST_PG_BIN="$pg_bin" node --test scripts/db/customer-database.test.mjs
+  GYMTRACK_CUSTOMER_TEST_PG_BIN="$pg_bin" node --test --test-name-pattern "^the PROD (rehearsal|runner)|^a history row that cannot be written" scripts/db/cutover-apply.test.mjs
 else
   GYMTRACK_TEST_DATABASE_SOCKET="$cluster" pnpm --filter api exec node ../../scripts/dev/run-vitest-files.mjs run --config vitest.config.database.ts "$@"
 fi

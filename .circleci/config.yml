@@ -236,7 +236,7 @@ jobs:
           command: |
             set -eu
             apt-get update -qq
-            apt-get install -y -qq curl xz-utils ca-certificates
+            apt-get install -y -qq curl xz-utils ca-certificates openssl
             bash scripts/ci/install-node.sh
             corepack enable
             corepack prepare pnpm@11.15.0 --activate
