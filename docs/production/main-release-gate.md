@@ -1,6 +1,6 @@
 # Main release gate
 
-Operator procedure and evidence requirements for releasing a reviewed `develop` revision to `main`, the reviewed production release branch. This document defines the gate only. It does not activate a delivery job, a tag trigger, a provider deployment or hosted acceptance. CI configuration is unchanged.
+Operator procedure and evidence requirements for releasing a reviewed `develop` revision to `main`, the reviewed production release branch. The release owner verifies the evidence before authorizing each step.
 
 CircleCI is the application repository's only CI runner; native GitLab execution is disabled and **Pipelines must succeed** stays enabled with skipped pipelines disallowed. Provider operations and hosted smoke remain owner responsibilities. See [Git/CI shipping](../agents/git-ci-shipping.md), [cutover and service checks](../agents/circleci-cutover.md) and [delivery](../simple-delivery.md).
 
@@ -12,9 +12,16 @@ CircleCI is the application repository's only CI runner; native GitLab execution
 
 ## 2. Exact MR CI
 
-For the MR carrying the candidate into `develop`, and for any MR carrying it to `main`:
+The expected workflow depends on the source branch:
 
-- Verify the current MR source/head SHA, the CircleCI workflow/config revision and the complete, terminal-success job set. The eight required jobs for `pilot-validation` are each present **exactly once**, terminal-success and from the same pipeline and project: `web-validation`, `api-unit-validation`, `api-e2e-validation`, `delivery-validation`, `database-validation`, `member-browser-validation`, `candidate-catalog`, `validation-gate`.
+| MR | Workflow for the current source SHA | Required jobs |
+| --- | --- | --- |
+| Feature branch → `develop` | `pilot-validation` | Six validation jobs, `candidate-catalog`, and `validation-gate` |
+| `develop` → `main` | `protected-branch-validation` | Six validation jobs and `validation-gate` |
+
+For either MR:
+
+- Verify the current MR source SHA and the CircleCI workflow/config revision. Every required job must appear exactly once, finish successfully, and belong to the same pipeline and project. The six validation jobs are `web-validation`, `api-unit-validation`, `api-e2e-validation`, `delivery-validation`, `database-validation`, and `member-browser-validation`.
 - Every job's checkout SHA must equal `CIRCLE_SHA1` (verified inside each job). `validation-gate` is a no-op requiring the six validation jobs; a green gate alone is not evidence.
 - The CircleCI external status must belong to that MR's selected current-head pipeline and ref. A Vercel-only or otherwise unrelated green status is not validation.
 - Missing, failed, canceled, skipped, pending, stale or incorrectly associated CircleCI evidence blocks the merge decision even if the UI appears green. MR validation certifies the source revision, not the merge result.
@@ -29,7 +36,7 @@ For the MR carrying the candidate into `develop`, and for any MR carrying it to 
 
 - A release tag is an immutable anchor naming the exact merged-main SHA. Create it only after section 3 passes for that SHA. Do not move or reuse a tag; record `tag -> SHA` in the release evidence.
 - CircleCI selects a workflow only on a `push` event with an empty `pipeline.git.tag`. A `tag_push`, or a `push` carrying a tag, selects **no** workflow (see the event matrix in `scripts/tests/ci-config.test.mjs`). A tag therefore triggers no validation and is never CI evidence: do not treat "tag pushed" or a provider build on a tag as gate proof.
-- Protect the tag/ref so only authorized operators can create it. Tag creation does not deploy; provider alias moves and hosted smoke are owner-run and recorded separately.
+- Protect the tag/ref so only authorized operators can create it. Before creating a tag, verify the live Vercel projects and any external integrations have no production deploy, promotion, or alias automation on tag creation. Record provider deployment, alias moves, and hosted smoke separately.
 
 ## 5. Failure rehearsal
 
@@ -45,8 +52,8 @@ Attach to the release record: candidate SHA and ref; MR head pipeline/ref with C
 
 ## Gate status and gaps
 
-No CI file is changed by this document. Concrete gaps that remain procedural rather than enforced in CI, reported for the parent:
+The release owner enforces these steps manually:
 
 - Nothing in CI prevents creating or using a protected release tag before `main` CI passes: tag creation is a manual, protected-ref operator action and the gate is documented, not automated.
 - Provider deployment, alias movement and hosted acceptance are owner-run; CI adds no deploy/publish job and no tag-triggered validation.
-- Native GitLab approval enforcement is not installed; exact-SHA review remains a manual team requirement.
+- Confirm the live GitLab approval rules and record independent review of the exact SHA even if GitLab cannot enforce it.
