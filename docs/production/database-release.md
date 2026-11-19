@@ -15,8 +15,8 @@ Stop before step 1 if any row is false. Record the evidence, not just the assert
 | DEV accepted and release record open | Issue/MR record naming the release owner, reviewed `main` SHA, protected tag, config revision and previous published tuple |
 | Protected validation of the exact merged SHA | CircleCI `protected-branch-validation` job set, checkout SHA and GitLab pipeline/ref association per [Git/CI shipping](../agents/git-ci-shipping.md) |
 | Independent exact-revision review | Reviewer and reviewed SHA per [REVIEW.md](../../REVIEW.md); merge itself is not acceptance |
-| Target identity verified | PROD entry in [environment registry](../environments.json) independently verified against the active config repository and the live project; the registry currently marks PROD `verified: false` |
-| Creator contract verified | Authorized read-only identity, role attributes, PostgreSQL major version and grantor observed and recorded; `scripts/db/prod-creator.json` is currently `verified: false` |
+| Target identity verified | PROD entry in [environment registry](../environments.json) matches the active config repository and the live project |
+| Creator contract verified | Authorized read-only identity, role attributes, PostgreSQL major version and grantor observed and recorded in `scripts/db/prod-creator.json` |
 | Credentials separated and scoped | Distinct migration and runtime identities; deployment tokens scoped to protected jobs/environments; no credential in runtime config or release record |
 | Recovery proven | Backup/PITR available, a restore rehearsed, RTO and potential data loss measured |
 | Single controlled publisher | Merge and tag leave production domains untouched; competing auto-publish paths identified and denied; team-only access still enforced on both apps |
@@ -36,7 +36,7 @@ Capture this before changing SQL, config or a domain target. Re-read it immediat
 | Deployed pair | Current web and API deployment IDs and the domains they serve; which API the staged web actually calls | Previous published tuple and eligible rollback IDs |
 | Recovery point | Latest backup/PITR position, proven restore, measured RTO and data-loss window | Timestamp and restore evidence |
 
-The owner performs the live read-only observations through the approved migration-operator channel. Do not fabricate a catalog, copy a DEV receipt as PROD proof, or treat a recorded historical observation as a current audit. `scripts/db/check-history.mjs` proves that historical SQL and catalog bytes are unchanged in Git; it does not prove what is applied in PROD. The existing `verify-state.mjs` and target guard cannot currently be pointed at PROD because the PROD creator contract and registry entry are unverified; record that limitation and use the approved read-only path until they are reviewed.
+The owner performs the live read-only observations through the approved migration-operator channel. Do not fabricate a catalog, copy a DEV receipt as PROD proof, or treat a recorded historical observation as a current audit. `scripts/db/check-history.mjs` proves that historical SQL and catalog bytes are unchanged in Git; it does not prove what is applied in PROD.
 
 **Exit gate:** baseline recorded, every value independently verified, and the baseline still matches at the moment of the first write.
 
@@ -109,7 +109,7 @@ Never rewrite applied SQL, bypass history with dashboard edits, reset the databa
 
 ## How PROD SQL is triggered
 
-`pnpm db:apply:prod` invokes the same supervised command. CircleCI validates the candidate and runs the disposable database rehearsal. The production apply is a separate step performed by the release owner. The environment registry and creator contract currently mark PROD unverified. Both need reviewed live evidence before the command can connect.
+`pnpm db:apply:prod` invokes the same supervised command. CircleCI validates the candidate and runs the disposable database rehearsal. The production apply is a separate step performed by the release owner. The command requires verified database target and creator records. Recheck the live baseline and recovery evidence for each release.
 
 ## Completion evidence
 
