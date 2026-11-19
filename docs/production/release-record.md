@@ -1,6 +1,6 @@
 # Production release record
 
-One record per release. Copy this file to `docs/production/release-<tag>.md`, fill every field, and keep it with the release evidence on the MR. Write `N/A` with a reason when a field does not apply. Leave no blank cells in the tables. Keep credentials, keys and tokens out of the record. This is a fillable template, not a completed release.
+One record per release. Copy this template into the release evidence linked from the MR. Keep detailed operational evidence in an access-controlled record. Write `N/A` with a reason when a field does not apply. Leave no blank cells in the tables. Keep credentials, keys and tokens out of the record. This is a fillable template, not a completed release.
 
 The flow follows the first production release specification in `docs/production-release-spec.md`. Related guides: [CI and merge rules](../agents/git-ci-shipping.md), [migration guidance](../database-migrations.md), [delivery configuration](../simple-delivery.md), [environment registry](../environments.md).
 
@@ -47,36 +47,14 @@ Record what this release can touch. The first release keeps customer access clos
 | Customer access | closed | _[fill: must stay closed]_ | _[ ]_ |
 
 - [ ] Both web and API are in scope for staging, promotion and smoke. A release that changes only one still proves the paired build.
-- [ ] Deployment URLs and both real domains require team authorization. Unauthorized access was denied for web and direct API.
+- [ ] Team-only protection is configured on both projects and covers generated deployment URLs and production domains. Record checks on any currently serving endpoints and test the candidate endpoints after staging.
 - [ ] The smoke uses only team-owned test data in the single PROD database.
 - [ ] No customer admission, public launch, or unattended publishing is part of this release.
 - [ ] Any change to config, SQL, or a domain target after this point invalidates the recorded starting state.
 
 Gate: `GO` when the recorded blast radius matches the approved scope. `STOP` and re-scope if customer access is open, a surface is unverified, or the release includes work outside the approved flow.
 
-## 3. Dual deployment IDs
-
-Web and API are separate Vercel projects. Each is staged as a Production deployment from the approved SHA and config, with the production domains left unassigned on the candidates. Record both deployment IDs separately. Promotion moves them one at a time.
-
-| Field | Web | API |
-|---|---|---|
-| Vercel project ID | _[fill]_ | _[fill]_ |
-| Staged Production deployment ID | _[fill]_ | _[fill]_ |
-| Source SHA of the staged build | _[fill]_ | _[fill]_ |
-| Config revision used by the build | _[fill]_ | _[fill]_ |
-| Production domain assigned to candidate before promotion | _[fill: none]_ | _[fill: none]_ |
-| API the staged web actually calls | _[fill]_ | n/a |
-| Approved promotion target ID | _[fill]_ | _[fill]_ |
-| Deployment ID serving the domain after promotion | _[fill]_ | _[fill]_ |
-
-- [ ] Both staged deployment IDs are recorded before any promotion.
-- [ ] The staged web was tested against the staged API, not only against the current live API. The routing evidence is attached.
-- [ ] If staging needed a differently configured web build, it is labeled rehearsal and the release artifact was verified with its intended routing.
-- [ ] Promotion used the staged Production artifacts. A preview promotion can rebuild with different settings and is not the tested artifact.
-
-Gate: `GO` when both IDs are pinned and the pair was proven together. `STOP` if only one build was tested or the web routing was never proven.
-
-## 4. Configuration and database compatibility
+## 3. Configuration and database compatibility
 
 ### Configuration
 
@@ -117,7 +95,29 @@ Gate: `GO` when both IDs are pinned and the pair was proven together. `STOP` if 
 - [ ] Compatible changes were applied before the code switch. Removals are scheduled for a later release after old writers stop.
 - [ ] Lock and backfill impact was checked. If the change can block live traffic beyond the agreed window, a reviewed maintenance procedure and write containment are in place.
 
-Gate: `GO` when config matches the release and the database starting state is confirmed compatible. `STOP` if the state drifted, restore is unproven, or a breaking schema change has no containment plan.
+Gate: `GO` to staging when config matches, recovery is proven, and the observed schema is suitable for the candidate. If migrations are required, complete authorized execution and verify the resulting schema and history before dependent smoke. `STOP` if the state drifted, restore is unproven, or a breaking schema change has no containment plan.
+
+## 4. Dual deployment IDs
+
+Web and API are separate Vercel projects. Each is staged as a Production deployment from the approved SHA and config, with the production domains left unassigned on the candidates. Record both deployment IDs separately. Promotion moves them one at a time.
+
+| Field | Web | API |
+|---|---|---|
+| Vercel project ID | _[fill]_ | _[fill]_ |
+| Staged Production deployment ID | _[fill]_ | _[fill]_ |
+| Source SHA of the staged build | _[fill]_ | _[fill]_ |
+| Config revision used by the build | _[fill]_ | _[fill]_ |
+| Production domain assigned to candidate before promotion | _[fill: none]_ | _[fill: none]_ |
+| API the staged web actually calls | _[fill]_ | n/a |
+| Approved promotion target ID | _[fill]_ | _[fill]_ |
+| Deployment ID serving the domain after promotion | _[fill]_ | _[fill]_ |
+
+- [ ] Both staged deployment IDs are recorded before any promotion. Verify team sign-in and unauthorized denial on both candidate endpoints before using PROD fixtures.
+- [ ] The staged web was tested against the staged API, not only against the current live API. The routing evidence is attached.
+- [ ] If staging needed a differently configured web build, it is labeled rehearsal and the release artifact was verified with its intended routing.
+- [ ] Promotion used the staged Production artifacts. A preview promotion can rebuild with different settings and is not the tested artifact.
+
+Gate: `GO` when both IDs are pinned and the pair was proven together. `STOP` if only one build was tested or the web routing was never proven.
 
 ## 5. First release with no prior build
 
@@ -182,7 +182,7 @@ Gate: containment is complete when access is restricted, writes are stopped wher
 
 ## 8. Verification and acceptance
 
-- [ ] Both production domains serve the approved deployment IDs recorded in section 3.
+- [ ] Both production domains serve the approved deployment IDs recorded in section 4.
 - [ ] Sign-in and the short smoke passed on the real address, with a team-owned fixture added and confirmed after reload.
 - [ ] If membership or payment recording changed, the affected path was smoked with owned fixtures.
 - [ ] Unauthorized access to web and direct API was denied on the production domains.
@@ -204,8 +204,8 @@ Quick reference for the release owner. Each item points to the section that hold
 
 - [ ] Release identity and CI match the exact candidate (1). No match, stop.
 - [ ] Blast radius is approved and customer access is closed (2). Open access or an unverified surface, stop.
-- [ ] Both staged deployment IDs are pinned and the web/API pair was proven together (3). Missing proof, stop.
-- [ ] Config matches the release and the database starting state is confirmed compatible (4). Drift or unproven restore, stop.
+- [ ] Config matches the release and the database is ready for staging (3). Drift or unproven restore, stop.
+- [ ] Both staged deployment IDs are pinned and the web/API pair was proven together (4). Missing proof, stop.
 - [ ] A containment path exists, with rollback IDs or the first-release maintenance path (5). No path, stop.
 - [ ] Domain targets match the record immediately before promotion (6). Mismatch, stop.
 - [ ] Both domains serve the approved pair after promotion. Partial move or failed smoke, go to containment (7).

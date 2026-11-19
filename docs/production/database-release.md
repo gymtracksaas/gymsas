@@ -14,7 +14,7 @@ Stop before step 1 if any row is false. Record the evidence, not just the assert
 |---|---|
 | DEV accepted and release record open | Issue/MR record naming the release owner, reviewed `main` SHA, protected tag, config revision and previous published tuple |
 | Protected validation of the exact merged SHA | CircleCI `protected-branch-validation` job set, checkout SHA and GitLab pipeline/ref association per [Git/CI shipping](../agents/git-ci-shipping.md) |
-| Independent exact-revision review | Reviewer and reviewed SHA per [REVIEW.md](../REVIEW.md); merge itself is not acceptance |
+| Independent exact-revision review | Reviewer and reviewed SHA per [REVIEW.md](../../REVIEW.md); merge itself is not acceptance |
 | Target identity verified | PROD entry in [environment registry](../environments.json) independently verified against the active config repository and the live project; the registry currently marks PROD `verified: false` |
 | Creator contract verified | Authorized read-only identity, role attributes, PostgreSQL major version and grantor observed and recorded; `scripts/db/prod-creator.json` is currently `verified: false` |
 | Credentials separated and scoped | Distinct migration and runtime identities; deployment tokens scoped to protected jobs/environments; no credential in runtime config or release record |
@@ -67,8 +67,8 @@ A staging deployment pointed at PROD **is** PROD. There is one database shared b
 
 1. Apply compatible SQL **before** the code switch. Leave removals, privilege revocations and destructive changes for a later release after the old writers have stopped. Confirm the old app tolerates the new schema and that the new app tolerates old rows.
 2. Coordinate the schema and application switch as one reviewed sequence: owners claim the release exclusively; one published tuple is in flight; no two publishers run against PROD. Merge and tag do not publish. Proof that domains stayed put is part of the release record.
-3. Verify the staged pair before promotion: confirm the staged web calls the staged API (server-only `NEXT_PUBLIC_API_URL` binding and protection bypass), verify the restricted runtime against the applied catalog, and run the short team-owned fixture journey. A staged web calling the live API proves only that pairing.
-4. Promote in the reviewed order. Move API first only when the old web, including already-open tabs, works with the new API; otherwise move web first or use the reviewed maintenance path. Move web and API separately and re-check the actual domain targets after each move.
+3. Verify the staged pair before promotion: confirm the staged web calls the staged API (`NEXT_PUBLIC_API_URL` binding and server-only protection bypass), verify the restricted runtime against the applied catalog, and run the short team-owned fixture journey. A staged web calling the live API proves only that pairing.
+4. Promote in the reviewed order. Move API first only when the old web, including already-open tabs, works with the new API; otherwise use the reviewed maintenance path. Move web and API separately and re-check the actual domain targets after each move.
 5. After each step, observe `/health/database`, the restricted-runtime catalog and the affected success/denial paths; repeat the smoke on the real production addresses with team-only access. A Vercel rollback restores a build and its config, not the schema. An application rollback does not undo SQL or restore revoked privileges.
 
 ## 5. Recover safely
@@ -80,8 +80,8 @@ Stop further mutation on any uncertain result; a failed post-apply check may fol
 | CI, build or staged smoke fails | Stop before promotion. Verify live domains stayed put. If SQL ran, confirm the still-served API works against the resulting schema. |
 | Only one domain moved, or live smoke fails | Pause and record which builds actually serve traffic. Restore the previous compatible web/API pair if its config and credentials still work against the current schema and data; otherwise use the rehearsed maintenance path. |
 | SQL failed before execution | Baseline is unchanged. Fix the cause and retry the same reviewed candidate after re-reading the baseline. |
-| Uncertain history recording after SQL | Do **not** replay SQL. Inspect live history, catalog and last successful step. If the history row is present, leave it. If absent, obtain reviewed operator authorization before `scripts/db/run-cli.mjs migration repair <version> --status applied`, then re-run the verification boundary. No command repairs history automatically. |
-| Verification failed after SQL and history recording | SQL is applied and recorded; only the receipt is missing. Re-run the same verification boundary to write a fresh receipt without executing SQL again. |
+| Uncertain history recording after SQL | Do **not** replay SQL. Inspect live history, catalog and last successful step. Reconcile schema, grants and data changes before touching history. If the history row is absent, only mark it applied through a separately reviewed and authorized PROD procedure after proving all expected effects are present. If effects are missing or uncertain, keep writes stopped and review a fix-forward or restore plan. |
+| Verification failed after SQL and history recording | A failed check may mean the resulting state is wrong. Investigate the discrepancy, then repeat the read-only verification to obtain a fresh receipt. Reconcile unexpected effects under a reviewed recovery plan. |
 | Data corruption or tenant isolation failure | Close affected access, stop writes and preserve evidence. Assess affected records before repair or restore. Restoring PROD incurs downtime and data loss; record both and how later writes are reconciled. Storage objects need separate recovery. |
 | Candidate, config, target or approval changes | Stop the affected phase and renew the baseline, rehearsal, review and validation that bound the previous identity. |
 
@@ -101,7 +101,7 @@ Investigation was read-only against `origin/develop` at `30257d45`. No CI, hoste
 | Vercel app deployment | Web and API are separate Vercel projects. The release branch adds `git.deploymentEnabled.main: false` to both `vercel.json` files and requires provider-side domain protection and staged Production promotion | **Not active at the reference.** Git-triggered publishing, production domain assignment and team-only access must be verified per project before the first release merge. Merge and tag must not publish. |
 | Config repository | Separate GitHub repository with its own workflow; DEV config sync gated by `CONFIG_DEV_DELIVERY_ENABLED`; PROD value edits are config-only | **External and unverified.** Its live workflow, protected settings, PROD recipient files and deployed values are owner-checked; no delivery here applies app SQL or proves a deployment. |
 
-**Bottom line:** at the reference there is no active PROD database runner. The owner must run the reviewed manual procedure above with separately verified identities and provider controls; no environment variable flips a disabled path on.
+**Bottom line:** at the reference there is no active PROD database runner. If the observed PROD state requires SQL, the owner must establish, rehearse and authorize an executable PROD procedure before starting. The existing DEV runner cannot perform that work.
 
 ## Completion evidence
 
