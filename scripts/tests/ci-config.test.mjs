@@ -198,14 +198,14 @@ test('the candidate catalog generator is separate from the validation of committ
   assert.ok(db.steps.some(step => step.run?.command.includes('./scripts/db/test-isolated.sh')));
 });
 
-test('the determinism check picks the latest catalog version from the manifest', () => {
+test('the determinism check verifies every catalog without hardcoded version fallbacks', () => {
   const step = circle.jobs['candidate-catalog'].steps
     .find(step => step.run?.name === 'Confirm the generation is deterministic');
   assert.ok(step, 'the determinism step exists');
   const command = step.run.command;
-  assert.match(command, /supabase\/migrations\/manifest\.json/, 'the version comes from the registered history');
-  assert.match(command, /candidate="scripts\/db\/catalogs\/\$\{latest_version\}\.json"/);
+  assert.match(command, /cp -R scripts\/db\/catalogs \/tmp\/first-candidate-catalog/);
   assert.match(command, /--verify-determinism/);
+  assert.match(command, /for file in scripts\/db\/catalogs\/\*\.json/);
   assert.match(command, /cmp .*first-candidate-catalog/);
   assert.doesNotMatch(command, /20261029080543|20261024000000|20261020020000/);
   assert.equal((command.match(/if \[ ! -f "\$candidate" \]; then/g) ?? []).length, 0,

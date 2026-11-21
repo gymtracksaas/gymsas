@@ -3,11 +3,12 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { pathToFileURL } from 'node:url';
+import { parseEnv } from 'node:util';
 
 import { applyCutoverPrefix, readAppliedHistory, receiptFile } from './apply-cutover-prefix.mjs';
 import { verifyMigrationTarget } from './assert-target.mjs';
 import { buildMigrationPlan, CUTOVER_WRITER_LOCK_VERSIONS } from './cutover-plan.mjs';
-import { describeError, redactSecrets } from './redact.mjs';
+import { describeSafeMetadata, redactSecrets } from './redact.mjs';
 import { registeredMigrationVersions, verifyLocalMigrations } from './verify-state.mjs';
 
 const usage = 'Usage: db:apply:dev [--plan] [--yes] [--through <version>]';
@@ -47,15 +48,9 @@ export function loadDevMigrationEnv({
   if (typeof env[migrationEnvKey] === 'string' && env[migrationEnvKey]) return env;
   const path = resolve(cwd, '.env.dev');
   if (!exists(path)) return env;
-  const lines = read(path, 'utf8').split(/\r?\n/);
-  for (const line of lines) {
-    const match = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/.exec(line);
-    if (!match || match[1] !== migrationEnvKey) continue;
-    let value = match[2];
-    if (value.length >= 2 && ((value.startsWith('"') && value.endsWith('"'))
-      || (value.startsWith("'") && value.endsWith("'")))) value = value.slice(1, -1);
-    else value = value.replace(/\s+#.*$/, '');
-    return { ...env, [migrationEnvKey]: value };
+  const parsed = parseEnv(read(path, 'utf8'));
+  if (typeof parsed[migrationEnvKey] === 'string' && parsed[migrationEnvKey]) {
+    return { ...env, [migrationEnvKey]: parsed[migrationEnvKey] };
   }
   return env;
 }
@@ -164,6 +159,10 @@ export async function runDevMigration(args, {
     return { ...summary, mode: 'plan' };
   }
 
+  if (!options.throughVersion && summary.stagedVersions.length > 0) {
+    stop(`Pending migration ${summary.stagedVersions.join(', ')} requires an explicit staged boundary (--through <version>) after retiring and draining legacy writers.`);
+  }
+
   if (!options.yes) await confirm({ interactive, boundary: options.boundary });
   await execute({
     environment: 'dev',
@@ -182,11 +181,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   try {
     await runDevMigration(process.argv.slice(2));
   } catch (error) {
+    const safeEnv = loadDevMigrationEnv();
     if (error?.operatorMessage) {
-      const message = redactSecrets(error.operatorMessage);
-      console.error(error.cause != null ? `${message} Cause: ${describeError(error.cause)}` : message);
+      const message = redactSecrets(error.operatorMessage, safeEnv);
+      const metadata = describeSafeMetadata(error.cause);
+      console.error(metadata ? `${message} (${metadata})` : message);
     } else {
-      console.error(`DEV migration stopped or the outcome is uncertain. Inspect live history and catalog before retrying. Reason: ${describeError(error)}; credential details suppressed.`);
+      const metadata = describeSafeMetadata(error);
+      console.error(metadata
+        ? `DEV migration stopped or the outcome is uncertain (${metadata}). Inspect live history and catalog before retrying; credential details suppressed.`
+        : 'DEV migration stopped or the outcome is uncertain. Inspect live history and catalog before retrying; credential details suppressed.');
     }
     process.exitCode = 1;
   }

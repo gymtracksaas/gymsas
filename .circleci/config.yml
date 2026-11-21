@@ -527,13 +527,13 @@ jobs:
           name: Confirm the generation is deterministic
           command: |
             set -eu
-            latest_version="$(node -p "Object.keys(require('./supabase/migrations/manifest.json')).map(name => name.slice(0, 14)).sort().at(-1)")"
-            candidate="scripts/db/catalogs/${latest_version}.json"
-            test -f "$candidate"
-            runuser -u postgres -- cp "$candidate" /tmp/first-candidate-catalog.json
+            rm -rf /tmp/first-candidate-catalog
+            runuser -u postgres -- cp -R scripts/db/catalogs /tmp/first-candidate-catalog
             runuser -u postgres -- node scripts/db/regenerate-candidate-catalogs.mjs --verify-determinism
-            cmp /tmp/first-candidate-catalog.json "$candidate"
-            printf 'Two generations produced identical bytes.\n'
+            for file in scripts/db/catalogs/*.json; do
+              cmp "/tmp/first-candidate-catalog/$(basename "$file")" "$file"
+            done
+            printf 'Two generations produced identical bytes for every catalog.\n'
       - store_artifacts:
           path: scripts/db/catalogs
           destination: candidate-catalog

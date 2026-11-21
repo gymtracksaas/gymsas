@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 
 import { assertWriteContext } from './write-context.mjs';
 import { verifyMigrationTarget } from './assert-target.mjs';
-import { describeError, redactSecrets } from './redact.mjs';
+import { describeSafeMetadata, redactSecrets } from './redact.mjs';
 import { verifyLocalMigrations } from './verify-state.mjs';
 import { withMigrationLock } from './migration-lock.mjs';
 import { assertCandidateUnchanged, buildCandidate, readCandidateState } from './migration-candidate.mjs';
@@ -462,7 +462,8 @@ export async function main({ argv = process.argv, execute = applyCutoverPrefix, 
   } catch (error) {
     if (error?.operatorMessage) {
       const message = redactSecrets(error.operatorMessage);
-      console.error(error.cause != null ? `${message} Cause: ${describeError(error.cause)}` : message);
+      const metadata = describeSafeMetadata(error.cause);
+      console.error(metadata ? `${message} (${metadata})` : message);
     } else {
       console.error('Staged cutover failed or is locked. Inspect history and catalogs before retrying; credential details suppressed.');
     }

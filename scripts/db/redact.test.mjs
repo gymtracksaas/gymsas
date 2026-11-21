@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { describeError, redactOutput, redactSecrets } from './redact.mjs';
+import { describeError, describeSafeMetadata, redactOutput, redactSecrets } from './redact.mjs';
 
 const password = 'synthetic!pass';
 const encodedPassword = 'synthetic%21pass';
@@ -108,6 +108,23 @@ test('describeError preserves PostgreSQL diagnostic fields while redacting the m
   }
   assert.doesNotMatch(detailed, /synthetic/);
   assert.doesNotMatch(detailed, /postgres(?:ql)?:\/\//);
+});
+
+test('describeSafeMetadata allowlists structural PG/assertion fields and drops raw message, detail and hint', () => {
+  const arbitrarySecret = 'opaque-synthetic-token-9f8e7d';
+  const pgFailure = Object.assign(new Error(arbitrarySecret), {
+    code: '23505',
+    detail: `Key (slug)=(${arbitrarySecret}) already exists.`,
+    hint: `Avoid ${arbitrarySecret}`,
+    schema: 'app',
+    table: 'organizations',
+    constraint: 'organizations_slug_key',
+    routine: '_bt_check_unique',
+  });
+  const meta = describeSafeMetadata(pgFailure);
+  assert.equal(meta, 'code=23505, schema=app, table=organizations, constraint=organizations_slug_key, routine=_bt_check_unique');
+  assert.equal(meta.includes(arbitrarySecret), false);
+  assert.equal(describeSafeMetadata(new Error(arbitrarySecret)), '');
 });
 
 test('describeError keeps a redacted cause chain and caps the length', () => {

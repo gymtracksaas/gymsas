@@ -92,6 +92,27 @@ function describeCause(error, seen) {
   return parts.join(' | ');
 }
 
+const SAFE_IDENTIFIER = /^[A-Za-z0-9_.$]{1,128}$/;
+const SAFE_SQLSTATE = /^[0-9A-Z]{5}$/;
+const SAFE_PG_FIELDS = ['schema', 'table', 'column', 'constraint', 'routine'];
+
+export function describeSafeMetadata(error) {
+  if (!error || typeof error !== 'object') return '';
+  const parts = [];
+  if (typeof error.code === 'string' && (SAFE_SQLSTATE.test(error.code) || error.code === 'ERR_ASSERTION')) {
+    parts.push(`code=${error.code}`);
+  }
+  if (error.code === 'ERR_ASSERTION' && typeof error.operator === 'string' && SAFE_IDENTIFIER.test(error.operator)) {
+    parts.push(`operator=${error.operator}`);
+  }
+  for (const field of SAFE_PG_FIELDS) {
+    const value = error[field];
+    if (typeof value === 'string' && SAFE_IDENTIFIER.test(value)) parts.push(`${field}=${value}`);
+  }
+  if (parts.length === 0 && error.cause && error.cause !== error) return describeSafeMetadata(error.cause);
+  return parts.join(', ');
+}
+
 export function describeError(error, env = process.env) {
   const described = describeCause(error, new Set());
   const redacted = redactSecrets(described || 'unknown error', env).replace(/\s+/g, ' ').trim();

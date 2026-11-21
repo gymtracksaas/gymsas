@@ -16,14 +16,16 @@ for (const name of readdirSync(directory).filter(name=>name.endsWith('.sql')).so
 for (const name of Object.keys(previous)) if (!next[name]) throw new Error(`Registered migration removed: ${name}.`);
 const allVersions=Object.keys(next).map(name=>name.slice(0,14));
 const addedVersions=Object.keys(next).filter(name=>!previous[name]).map(name=>name.slice(0,14)).filter(version=>version>='20260930120000');
+const missingCatalogVersions=allVersions.filter(version=>version>='20260930120000' && !existsSync(catalogPathFor(version)));
+const versionsNeedingCatalog=[...new Set([...addedVersions, ...missingCatalogVersions])];
 writeFileSync(file,JSON.stringify(next,null,2)+'\n');
 console.log('Migration checksums registered. Review SQL and update explicit catalog/security expectations for any schema change.');
-if (addedVersions.length>0) {
+if (versionsNeedingCatalog.length>0) {
   if (localPostgres17Bin()) {
-    console.log(`Generating real cumulative catalogs for newly registered version(s): ${addedVersions.join(', ')}.`);
+    console.log(`Generating real cumulative catalogs for unpublished/missing version(s): ${versionsNeedingCatalog.join(', ')}.`);
     generateCandidateCatalogs();
   } else {
-    for (const version of addedVersions) {
+    for (const version of versionsNeedingCatalog) {
       const destination=catalogPathFor(version);
       if (!existsSync(destination)) {
         const prior=catalogPathFor(allVersions[allVersions.indexOf(version)-1]);
@@ -31,6 +33,6 @@ if (addedVersions.length>0) {
         console.log(`Created catalogs/${version}.json from the previous state; review and update the post-migration catalog before merging.`);
       }
     }
-    console.log(`PostgreSQL 17 is not available locally. Run 'node scripts/db/regenerate-candidate-catalogs.mjs' where PostgreSQL 17 is installed to generate real catalogs for: ${addedVersions.join(', ')}.`);
+    console.log(`PostgreSQL 17 is not available locally. Run 'node scripts/db/regenerate-candidate-catalogs.mjs' where PostgreSQL 17 is installed to generate real catalogs for: ${versionsNeedingCatalog.join(', ')}.`);
   }
 }

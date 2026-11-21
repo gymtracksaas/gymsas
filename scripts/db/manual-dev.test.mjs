@@ -83,7 +83,7 @@ test('.env.dev loading extracts only MIGRATION_DATABASE_URL without mutating env
   try {
     writeFileSync(join(directory, '.env.dev'), [
       '# approved migration credential',
-      `MIGRATION_DATABASE_URL="${syntheticUrl}"`,
+      `MIGRATION_DATABASE_URL="${syntheticUrl}" # inline comment`,
       'DATABASE_URL=postgresql://runtime-secret@db.invalid/postgres',
       'SUPABASE_SERVICE_ROLE_KEY=service-secret',
       'OTHER_SECRET=do-not-copy',
@@ -145,7 +145,7 @@ test('plan mode lists exact pending filenames and flags a staged writer-lock bou
 
 test('non-TTY --yes proceeds outside CI but CI, debug tracing and missing --yes are blocked', async () => {
   const execute = async () => {};
-  const { base, env } = deps({ overrides: { execute } });
+  const { base, env } = deps({ history: versions.slice(0, -1), overrides: { execute } });
   const result = await runDevMigration(['--yes'], base);
   assert.equal(result.mode, 'apply');
 
@@ -161,6 +161,22 @@ test('non-TTY --yes proceeds outside CI but CI, debug tracing and missing --yes 
     runDevMigration([], base),
     /interactive terminal is required unless --yes/,
   );
+});
+
+test('implicit DEV apply refuses pending writer-locked cutover migrations until explicit --through is passed', async () => {
+  const preCutoverHistory = versions.slice(0, versions.indexOf(cutoverVersion));
+  let executed = 0;
+  const { base } = deps({ history: preCutoverHistory, overrides: { execute: async () => { executed += 1; } } });
+  await assert.rejects(
+    runDevMigration(['--yes'], base),
+    /explicit staged boundary \(--through <version>\)/,
+  );
+  assert.equal(executed, 0);
+
+  const explicit = await runDevMigration(['--yes', '--through', cutoverVersion], base);
+  assert.equal(explicit.mode, 'apply');
+  assert.equal(explicit.boundary, cutoverVersion);
+  assert.equal(executed, 1);
 });
 
 test('apply routes through the injected executor and prints the verified boundary and receipt path', async () => {
