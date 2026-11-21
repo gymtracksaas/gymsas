@@ -18,16 +18,11 @@ export async function MemberFilter({ organizationId, filters, request }: MemberF
   return <section aria-labelledby="member-filter-title" className="space-y-4 rounded-2xl border border-border bg-card p-5">
     <h2 className="font-semibold" id="member-filter-title">Find a member</h2>
     {filters.memberId ? <SelectedMember organizationId={organizationId} filters={filters} request={request} /> : null}
-    <form className="flex flex-wrap items-end gap-3" method="GET">
-      <input name="organization" type="hidden" value={organizationId} />
-      <input name="siteId" type="hidden" value={filters.siteId} />
-      <input name="status" type="hidden" value={filters.status} />
-      <input name="memberId" type="hidden" value={filters.memberId} />
+    <div className="flex flex-wrap items-end gap-3">
       <label className="flex-1 text-sm font-medium text-foreground" htmlFor="memberQ">Name or phone
-        <input className="mt-1.5 h-11 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground focus-visible:border-emerald-300 focus-visible:ring-3 focus-visible:ring-emerald-300/50 focus-visible:outline-none" defaultValue={filters.memberQ} id="memberQ" maxLength={100} name="memberQ" />
+        <input className="mt-1.5 h-11 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none" defaultValue={filters.memberQ} id="memberQ" maxLength={100} name="memberQ" />
       </label>
-      <button className="inline-flex h-11 items-center rounded-lg bg-emerald-500 px-4 font-semibold text-slate-950 transition-colors hover:bg-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" type="submit">Find member</button>
-    </form>
+    </div>
     {filters.memberQ ? <MemberChoices organizationId={organizationId} filters={filters} request={request} /> : null}
   </section>;
 }
@@ -39,7 +34,7 @@ async function SelectedMember({ organizationId, filters, request }: MemberFilter
   });
   return <div className="flex flex-wrap items-center gap-3">
     {result.ok ? <p className="text-sm text-foreground">Selected: {memberChoiceLabel(result.data, result.organization.sites)}</p> :
-      <p className="text-sm text-rose-300" role="alert">{membershipFailureMessage(result.failure)}</p>}
+      <p className="text-sm text-danger-foreground" role="alert">{membershipFailureMessage(result.failure)}</p>}
     <Link className={MEMBERSHIP_LINK} href={workspaceHref(PATH, organizationId, { siteId: filters.siteId, status: filters.status })}>Clear member filter</Link>
   </div>;
 }
@@ -51,7 +46,7 @@ async function MemberChoices({ organizationId, filters, request }: MemberFilterP
     path: `/members?${query}`, organizationId,
     validateResponse: memberPageResponseValidator(organizationId, SEARCH_LIMIT, filters.memberOffset),
   });
-  if (!result.ok) return <p className="text-sm text-rose-300" role="alert">{membershipFailureMessage(result.failure)}</p>;
+  if (!result.ok) return <p className="text-sm text-danger-foreground" role="alert">{membershipFailureMessage(result.failure)}</p>;
   const { items, hasMore } = result.data;
   const base = { siteId: filters.siteId, status: filters.status };
   return <div className="space-y-4">

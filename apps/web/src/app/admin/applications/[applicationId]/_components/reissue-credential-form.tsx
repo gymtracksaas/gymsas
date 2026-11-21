@@ -10,7 +10,7 @@ const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400";
 
 /** Recovery of the Owner credential delivery is the only command in this card. */
-const PRIMARY = `inline-flex items-center justify-center rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-slate-950 transition-colors hover:bg-amber-300 disabled:cursor-wait disabled:opacity-60 ${FOCUS}`;
+const PRIMARY = `inline-flex items-center justify-center rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-black transition-colors hover:bg-amber-300 disabled:cursor-wait disabled:opacity-60 ${FOCUS}`;
 
 export function ReissueCredentialForm({ applicationId }: { applicationId: string }) {
   const [state, formAction, pending] = useActionState(reissueCredentialAction, INITIAL_STATE);
@@ -19,7 +19,7 @@ export function ReissueCredentialForm({ applicationId }: { applicationId: string
       <input name="id" type="hidden" value={applicationId} />
       {state.error ? (
         <p
-          className="rounded-xl border border-rose-900 bg-rose-950/40 px-4 py-3 text-sm leading-relaxed text-rose-100"
+          className="rounded-xl border border-danger-border bg-danger/40 px-4 py-3 text-sm leading-relaxed text-danger-foreground"
           role="alert"
         >
           {state.error}
@@ -27,7 +27,7 @@ export function ReissueCredentialForm({ applicationId }: { applicationId: string
       ) : null}
       {state.completed ? (
         <p
-          className="rounded-xl border border-emerald-800/80 bg-emerald-950/30 px-4 py-3 text-sm leading-relaxed text-emerald-100"
+          className="rounded-xl border border-success-border/80 bg-success/30 px-4 py-3 text-sm leading-relaxed text-success-foreground"
           role="status"
         >
           A new credential attempt was recorded. Review the delivery state above before asking the

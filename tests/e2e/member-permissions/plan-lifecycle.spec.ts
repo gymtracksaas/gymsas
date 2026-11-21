@@ -74,12 +74,22 @@ test('Owner plan edits persist and deactivation preserves history while removing
         'plan edits preserve recorded membership dates and status').toEqual([{ membership_plan_id: planId, start_date: startDate, end_date: endDate, status: 'active' }]);
     });
 
+    await test.step('filter the plan list by name and status as each field changes', async () => {
+      await page.goto(`${LOCAL_WEB_URL}/dashboard/plans?organization=${owner.organizationId}`);
+      await page.getByLabel('Search plans').fill(stamp);
+      const results = page.getByRole('link', { name: 'View plan', exact: true });
+      await expect(results).toHaveCount(2);
+      await page.getByLabel('Status', { exact: true }).selectOption('inactive');
+      await expect(results).toHaveCount(1);
+      await expect(page.getByText(updatedName, { exact: true })).toBeVisible();
+    });
+
     await test.step('offer active plans and exclude the inactive plan for new memberships', async () => {
       await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships/new?organization=${owner.organizationId}`);
       await page.getByRole('combobox', { name: 'Site', exact: true }).selectOption({ label: site.name });
       await page.getByLabel('Find member', { exact: true }).fill(`Lifecycle${stamp}`);
       await page.getByLabel('Find plan', { exact: true }).fill(stamp);
-      await page.getByRole('button', { name: 'Load choices', exact: true }).click();
+      await expect(page).toHaveURL((url) => url.searchParams.get('planQ') === stamp);
       const plans = page.getByLabel('Plan', { exact: true });
       await expect(plans, 'the creation form loads usable plan choices').toBeVisible();
       await expect(plans.locator(`option[value="${fallbackPlanId}"]`), 'an active comparison plan remains selectable').toHaveText(`${fallbackName} · 200.00 MAD`);

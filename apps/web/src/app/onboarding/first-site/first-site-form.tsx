@@ -7,19 +7,19 @@ import { TelemetryScreen } from "@/app/_components/telemetry-screen";
 import { analyticsEpoch, captureProductEvent } from "@/lib/telemetry/analytics";
 
 const INPUT_CLASS =
-  "w-full rounded-xl border border-border bg-background/60 px-3.5 py-2.5 text-base text-foreground transition-colors placeholder:text-muted-foreground focus:border-emerald-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background read-only:opacity-70 sm:text-sm";
+  "w-full rounded-xl border border-border bg-background/60 px-3.5 py-2.5 text-base text-foreground transition-colors placeholder:text-muted-foreground focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background read-only:opacity-70 sm:text-sm";
 
 const LINK_CLASS =
-  "inline-flex items-center font-semibold text-emerald-400 underline decoration-emerald-400/40 underline-offset-4 transition-colors hover:text-emerald-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background";
+  "inline-flex items-center font-semibold text-primary underline decoration-emerald-400/40 underline-offset-4 transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
 /**
  * Outcome tone is presentation only: every branch keeps its exact copy, order
  * and live region, and the returned action result still drives behavior.
  */
 function resultTone(result: FirstSiteActionResult): string {
-  if (result === "completed") return "text-emerald-300";
-  if (result === "invalid" || result === "denied") return "text-rose-300";
-  if (result === "blocked" || result === "uncertain") return "text-amber-300";
+  if (result === "completed") return "text-primary";
+  if (result === "invalid" || result === "denied") return "text-danger-foreground";
+  if (result === "blocked" || result === "uncertain") return "text-warning-foreground";
   return "text-muted-foreground";
 }
 
@@ -114,7 +114,7 @@ export function FirstSiteForm({ timezone, sessionRevision }: { timezone: string;
       ) : null}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-border pt-5">
         <button
-          className="inline-flex items-center justify-center rounded-xl bg-emerald-500 px-5 py-2.5 font-semibold text-slate-950 transition-colors hover:bg-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-wait disabled:opacity-60"
+          className="inline-flex items-center justify-center rounded-xl bg-primary px-5 py-2.5 font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-wait disabled:opacity-60"
           disabled={pending || result === "completed"}
           type="submit"
         >

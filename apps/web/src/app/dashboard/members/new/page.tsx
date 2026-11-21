@@ -54,7 +54,7 @@ export default async function NewMemberPage({ searchParams }: { searchParams: Pr
     return (
       <MembersWorkspace organization={organization} trail={trail}>
         <section aria-labelledby="new-member-state-heading" className="flex flex-col gap-3">
-          <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">
+          <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">
             {DASHBOARD_EYEBROW}
           </p>
           <h1
@@ -79,7 +79,7 @@ export default async function NewMemberPage({ searchParams }: { searchParams: Pr
   return (
     <MembersWorkspace organization={organization} trail={trail}>
       <section aria-labelledby="new-member-heading" className="flex flex-col gap-3">
-        <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">
+        <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">
           {DASHBOARD_EYEBROW}
         </p>
         <h1
@@ -101,7 +101,7 @@ export default async function NewMemberPage({ searchParams }: { searchParams: Pr
         />
         <div>
           <Link
-            className="inline-flex min-h-11 items-center text-sm font-semibold text-emerald-300 transition-colors hover:text-emerald-200 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
+            className="inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
             href={listHref}
           >
             Cancel

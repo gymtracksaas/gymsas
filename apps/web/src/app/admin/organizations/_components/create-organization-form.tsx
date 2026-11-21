@@ -28,10 +28,10 @@ import {
  * organization is always created in `provisioning` by the API.
  */
 const controlClass =
-  "mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none";
+  "mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none";
 
 const buttonClass =
-  "rounded-lg bg-emerald-500 px-4 py-2 font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:cursor-wait disabled:opacity-60";
+  "rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:cursor-wait disabled:opacity-60";
 
 function fieldId(name: CreateOrganizationFieldName): string {
   return `create-organization-${name}`;
@@ -71,8 +71,8 @@ export function CreateOrganizationForm() {
         <p
           className={
             tone === "alert"
-              ? "rounded-lg border border-rose-800 bg-rose-950/60 px-4 py-3 text-sm text-rose-200"
-              : "rounded-lg border border-amber-800 bg-amber-950/60 px-4 py-3 text-sm text-amber-100"
+              ? "rounded-lg border border-danger-border bg-danger/60 px-4 py-3 text-sm text-danger-foreground"
+              : "rounded-lg border border-warning-border bg-warning/60 px-4 py-3 text-sm text-warning-foreground"
           }
           role="alert"
         >
@@ -101,7 +101,7 @@ export function CreateOrganizationForm() {
         {/* Reads the name straight from the input rather than from the action
             state, which only catches up after a submit. */}
         <button
-          className="mt-2 text-xs font-semibold text-emerald-300 underline underline-offset-4 hover:text-emerald-200 disabled:cursor-not-allowed disabled:opacity-50"
+          className="mt-2 text-xs font-semibold text-primary underline underline-offset-4 hover:text-success-foreground disabled:cursor-not-allowed disabled:opacity-50"
           disabled={pending}
           onClick={() => {
             const nameInput = fieldRefs.current.name;
@@ -146,9 +146,9 @@ export function CreateOrganizationForm() {
         value={state.values.timezone}
       />
 
-      <p className="rounded-lg border border-slate-800 bg-slate-950/60 px-4 py-3 text-sm text-slate-300">
+      <p className="rounded-lg border border-border bg-background/60 px-4 py-3 text-sm text-foreground/80">
         Currency is set by Gymtrack and cannot be chosen here. The organization
-        starts in <strong className="font-semibold text-white">provisioning</strong>{" "}
+        starts in <strong className="font-semibold text-foreground">provisioning</strong>{" "}
         and Gymtrack activates it once it has at least one site and exactly one
         active Owner.
       </p>
@@ -184,10 +184,10 @@ function OrganizationField({
 
   return (
     <div>
-      <label className="block text-sm font-medium text-slate-200" htmlFor={fieldId(descriptor.name)}>
+      <label className="block text-sm font-medium text-foreground" htmlFor={fieldId(descriptor.name)}>
         {descriptor.label}
         {descriptor.required ? (
-          <span aria-hidden="true" className="ml-1 text-slate-400">
+          <span aria-hidden="true" className="ml-1 text-muted-foreground">
             *
           </span>
         ) : null}
@@ -207,11 +207,11 @@ function OrganizationField({
         required={descriptor.required}
         type={descriptor.inputType}
       />
-      <p className="mt-1 text-xs text-slate-400" id={hintId(descriptor.name)}>
+      <p className="mt-1 text-xs text-muted-foreground" id={hintId(descriptor.name)}>
         {descriptor.hint}
       </p>
       {error ? (
-        <p className="mt-1 text-xs font-medium text-rose-300" id={errorId(descriptor.name)}>
+        <p className="mt-1 text-xs font-medium text-danger-foreground" id={errorId(descriptor.name)}>
           {error.message}
         </p>
       ) : null}

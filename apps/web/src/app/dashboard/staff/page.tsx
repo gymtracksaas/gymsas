@@ -16,13 +16,13 @@ export const dynamic = "force-dynamic";
 const LIMIT = 25;
 
 const LINK_CLASS =
-  "inline-flex min-h-11 items-center text-sm font-semibold text-emerald-300 transition-colors hover:text-emerald-200 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
+  "inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
 const INLINE_LINK_CLASS =
-  "font-medium text-emerald-300 underline decoration-emerald-300/60 underline-offset-2 transition-colors hover:text-emerald-200 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:outline-none";
+  "font-medium text-primary underline decoration-emerald-300/60 underline-offset-2 transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";
 
 const PAGE_LINK_CLASS =
-  "inline-flex min-h-11 items-center rounded-lg border border-border px-4 text-sm font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
+  "inline-flex min-h-11 items-center rounded-lg border border-border px-4 text-sm font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
 interface SearchParams {
   organization?: string | string[];
@@ -67,7 +67,7 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
   return (
     <WorkspaceShell organization={result.organization} trail={[{ label: "Staff" }]}>
       <section aria-labelledby="staff-heading" className="flex flex-col gap-3">
-        <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">
+        <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">
           {DASHBOARD_EYEBROW}
         </p>
         <div className="flex min-w-0 flex-col gap-2">
@@ -90,7 +90,7 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
           <section aria-labelledby="create-staff-title" className="flex flex-col gap-3">
             <h2 className="text-lg font-semibold" id="create-staff-title">Create staff account</h2>
             <p className="text-sm leading-relaxed text-muted-foreground">Assign exactly one custom role. A staff member must change their temporary password within 72 hours. Owners cannot resend credentials themselves.</p>
-            {rolesResult && !rolesResult.ok ? <p className="text-sm text-amber-200" role="status">Custom roles are unavailable right now; retry loading Staff to create an account.</p> : null}
+            {rolesResult && !rolesResult.ok ? <p className="text-sm text-warning-foreground" role="status">Custom roles are unavailable right now; retry loading Staff to create an account.</p> : null}
             {rolesResult?.ok ? rolesResult.data.items.length === 0
               ? <p className="text-sm text-muted-foreground">Create a custom role first in <Link className={INLINE_LINK_CLASS} href={`/dashboard/roles?organization=${encodeURIComponent(result.organizationId)}`}>Roles</Link>.</p>
               : <CreateStaffForm action={createStaffAction} organizationId={result.organizationId} sites={result.organization.sites} roles={rolesResult.data.items} idempotencyKey={randomUUID()} />

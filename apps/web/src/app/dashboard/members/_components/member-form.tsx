@@ -12,7 +12,7 @@ function SubmitButton({ label, pending, blocked }: { label: string; pending: boo
 }
 
 const WORKSPACE_INPUT_CLASS =
-  "mt-1.5 h-11 w-full rounded-lg border border-border bg-background px-3 text-base text-foreground focus:border-emerald-300 focus:outline-none focus-visible:ring-3 focus-visible:ring-emerald-300/50 disabled:opacity-60 sm:text-sm";
+  "mt-1.5 h-11 w-full rounded-lg border border-border bg-background px-3 text-base text-foreground focus:border-primary focus:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-60 sm:text-sm";
 
 export function MemberForm({
   action,
@@ -57,7 +57,7 @@ export function MemberForm({
       <input name="organizationId" type="hidden" value={organizationId} />
       {member ? <input name="memberId" type="hidden" value={member.id} /> : null}
       {unresolved ? (
-        <p aria-live="polite" className="rounded-lg border border-amber-800 bg-amber-950/50 px-4 py-3 text-sm text-amber-100" role="status">{state.message}</p>
+        <p aria-live="polite" className="rounded-lg border border-warning-border bg-warning/50 px-4 py-3 text-sm text-warning-foreground" role="status">{state.message}</p>
       ) : null}
       <fieldset className="space-y-5 disabled:opacity-70" disabled={pending || unresolved}>
       {member ? (
@@ -98,11 +98,11 @@ export function MemberForm({
           <option value="inactive">Inactive</option>
         </select>
       </div>
-      {state.message && !unresolved ? <p ref={errorSummary} tabIndex={-1} aria-live="polite" className="rounded-lg border border-rose-800 bg-rose-950/50 px-4 py-3 text-sm text-rose-100" role="alert">{state.message}</p> : null}
+      {state.message && !unresolved ? <p ref={errorSummary} tabIndex={-1} aria-live="polite" className="rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm text-danger-foreground" role="alert">{state.message}</p> : null}
       <SubmitButton blocked={unresolved} label={member ? "Save member" : "Create member"} pending={pending} />
       </fieldset>
       {unresolved ? (
-        <Link className="inline-block text-sm font-semibold text-emerald-300 underline" href={recoveryHref}>{recoveryLabel}</Link>
+        <Link className="inline-block text-sm font-semibold text-primary underline" href={recoveryHref}>{recoveryLabel}</Link>
       ) : null}
     </form>
   );

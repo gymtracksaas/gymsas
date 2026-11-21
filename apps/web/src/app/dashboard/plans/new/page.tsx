@@ -12,7 +12,7 @@ import { WorkspaceShell } from "../../_components/workspace-shell";
 export const dynamic = "force-dynamic";
 
 const LINK_CLASS =
-  "inline-flex min-h-11 items-center text-sm font-semibold text-emerald-300 transition-colors hover:text-emerald-200 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
+  "inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
 export default async function NewPlanPage({ searchParams }: { searchParams: Promise<{ organization?: string | string[] }> }) {
   const params = await searchParams;
@@ -29,7 +29,7 @@ export default async function NewPlanPage({ searchParams }: { searchParams: Prom
   if (organization.role !== "owner" || organization.status !== "active") {
     return <WorkspaceShell organization={organization} trail={trail}>
       <section aria-labelledby="plan-creation-state-heading" className="flex flex-col gap-3">
-        <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">{DASHBOARD_EYEBROW}</p>
+        <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">{DASHBOARD_EYEBROW}</p>
         <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="plan-creation-state-heading">Plan creation is unavailable</h1>
         <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">{organization.status !== "active" ? "This organization is read-only while it is not active." : "Only an Owner can manage membership plans."}</p>
       </section>
@@ -40,7 +40,7 @@ export default async function NewPlanPage({ searchParams }: { searchParams: Prom
   }
   return <WorkspaceShell organization={organization} trail={trail}>
     <section aria-labelledby="add-plan-heading" className="flex flex-col gap-3">
-      <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">{DASHBOARD_EYEBROW}</p>
+      <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">{DASHBOARD_EYEBROW}</p>
       <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="add-plan-heading">Add plan</h1>
       <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Prices are saved to two decimal places without rounding. Duration does not calculate membership dates.</p>
     </section>

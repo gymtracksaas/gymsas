@@ -47,21 +47,21 @@ export function AdminBreadcrumbs({
           return (
             <li key={`${item.label}-${index}`} className="flex items-center gap-2">
               {index > 0 ? (
-                <span aria-hidden="true" className="text-slate-600">
+                <span aria-hidden="true" className="text-muted-foreground">
                   /
                 </span>
               ) : null}
               {isCurrent || item.href === undefined ? (
                 <span
                   aria-current={isCurrent ? "page" : undefined}
-                  className={isCurrent ? "font-semibold text-white" : "text-slate-400"}
+                  className={isCurrent ? "font-semibold text-foreground" : "text-muted-foreground"}
                 >
                   {item.label}
                 </span>
               ) : (
                 <Link
                   href={item.href}
-                  className="rounded text-slate-400 underline-offset-4 hover:text-white hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400"
+                  className="rounded text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400"
                 >
                   {item.label}
                 </Link>

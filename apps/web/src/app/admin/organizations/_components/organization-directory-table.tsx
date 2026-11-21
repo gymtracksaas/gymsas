@@ -55,15 +55,15 @@ const STATUS_OPTIONS: readonly {
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400";
 
-const controlClass = `mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500 transition focus-visible:border-emerald-400 ${FOCUS}`;
+const controlClass = `mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground transition focus-visible:border-primary ${FOCUS}`;
 
-const secondaryButtonClass = `rounded-lg border border-slate-700 px-4 py-2 text-sm font-semibold text-slate-200 transition hover:border-slate-500 hover:bg-slate-800/60 hover:text-white disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`;
+const secondaryButtonClass = `rounded-lg border border-border px-4 py-2 text-sm font-semibold text-foreground transition hover:border-border hover:bg-muted/60 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`;
 
 /** The page's primary action, matching the header's Create organization button. */
-const primaryLinkClass = `inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg bg-emerald-500 px-4 py-2 font-semibold text-slate-950 transition-colors hover:bg-emerald-400 ${FOCUS}`;
+const primaryLinkClass = `inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground transition-colors hover:bg-primary/90 ${FOCUS}`;
 
 /** Link treatment that is readable on the dark surface and keyboard-visible. */
-const linkClass = `rounded-sm text-emerald-300 transition hover:text-emerald-200 ${FOCUS}`;
+const linkClass = `rounded-sm text-primary transition hover:text-success-foreground ${FOCUS}`;
 
 type NonResultView = Exclude<OrganizationDirectoryView, { kind: "results" }>;
 
@@ -85,8 +85,8 @@ export function OrganizationDirectory({ load }: { load: OrganizationDirectoryLoa
       ) : null}
 
       <div className="flex items-center gap-2">
-        <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-emerald-400" />
-        <p aria-live="polite" className="text-sm text-slate-400" role="status">
+        <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-primary" />
+        <p aria-live="polite" className="text-sm text-muted-foreground" role="status">
           {describeDirectoryResultCount(view)}
         </p>
       </div>
@@ -112,12 +112,12 @@ function DirectoryFilters({
   return (
     <section
       aria-label="Filter organizations"
-      className="rounded-2xl border border-slate-800 bg-slate-900 p-5"
+      className="rounded-2xl border border-border bg-card p-5"
     >
       <div className="grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto] sm:items-start">
         <div>
           <label
-            className="block text-sm font-medium text-slate-200"
+            className="block text-sm font-medium text-foreground"
             htmlFor="organization-search"
           >
             Search organizations
@@ -131,14 +131,14 @@ function DirectoryFilters({
             type="search"
             value={filters.query}
           />
-          <p className="mt-1.5 text-xs leading-relaxed text-slate-400" id="organization-search-help">
+          <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground" id="organization-search-help">
             Matches the name or the slug of the organizations already loaded on
             this page. Nothing is sent to Gymtrack.
           </p>
         </div>
         <div>
           <label
-            className="block text-sm font-medium text-slate-200"
+            className="block text-sm font-medium text-foreground"
             htmlFor="organization-status"
           >
             Lifecycle status
@@ -161,7 +161,7 @@ function DirectoryFilters({
               </option>
             ))}
           </select>
-          <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
+          <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
             Gymtrack owns every transition between these statuses.
           </p>
         </div>
@@ -193,15 +193,15 @@ function DirectoryStatePanel({ view }: { view: NonResultView }) {
       aria-label={copy?.heading}
       className={
         unavailable
-          ? "rounded-2xl border border-amber-900 bg-slate-900 p-6 sm:p-8"
-          : "rounded-2xl border border-slate-800 bg-slate-900 p-6 sm:p-8"
+          ? "rounded-2xl border border-warning-border bg-card p-6 sm:p-8"
+          : "rounded-2xl border border-border bg-card p-6 sm:p-8"
       }
       role={unavailable ? "alert" : undefined}
     >
       <h2 className="text-balance text-xl font-semibold tracking-tight">{copy?.heading}</h2>
-      <p className="mt-2 max-w-2xl text-pretty leading-relaxed text-slate-300">{copy?.body}</p>
+      <p className="mt-2 max-w-2xl text-pretty leading-relaxed text-foreground/80">{copy?.body}</p>
       {unavailable ? (
-        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-400">{view.message}</p>
+        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground">{view.message}</p>
       ) : null}
       <div className="mt-5 flex flex-wrap items-center gap-4">
         {view.kind === "empty" ? (
@@ -221,7 +221,7 @@ function DirectoryStatePanel({ view }: { view: NonResultView }) {
 
 function OrganizationTable({ rows }: { rows: readonly OrganizationDirectoryRow[] }) {
   return (
-    <div className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">
+    <div className="overflow-hidden rounded-2xl border border-border bg-card">
       {/*
         The one horizontally scrollable region in the Admin segment.
 
@@ -254,7 +254,7 @@ function OrganizationTable({ rows }: { rows: readonly OrganizationDirectoryRow[]
             Organizations with their lifecycle status, setup progress and a link to
             open each one.
           </caption>
-          <thead className="border-b border-slate-800 bg-slate-800/50 text-xs uppercase tracking-wide text-slate-300">
+          <thead className="border-b border-border bg-muted/50 text-xs uppercase tracking-wide text-foreground/80">
             <tr>
               <th className="px-5 py-3.5 font-semibold" scope="col">
                 Organization
@@ -279,7 +279,7 @@ function OrganizationTable({ rows }: { rows: readonly OrganizationDirectoryRow[]
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-800">
+          <tbody className="divide-y divide-border">
             {rows.map((row) => (
               <OrganizationRow key={row.id} row={row} />
             ))}
@@ -292,19 +292,19 @@ function OrganizationTable({ rows }: { rows: readonly OrganizationDirectoryRow[]
 
 function OrganizationRow({ row }: { row: OrganizationDirectoryRow }) {
   return (
-    <tr className="transition-colors hover:bg-slate-800/30">
+    <tr className="transition-colors hover:bg-muted/30">
       <td className="px-5 py-4 align-top">
         {/* The name is the row's primary link. It is a real anchor, so it is
             reachable and operable from the keyboard. */}
         <Link
-          className={`font-semibold text-white underline-offset-4 transition hover:text-emerald-200 hover:underline ${FOCUS}`}
+          className={`font-semibold text-foreground underline-offset-4 transition hover:text-success-foreground hover:underline ${FOCUS}`}
           href={organizationDetailHref(row.id)}
         >
           {row.name}
         </Link>
-        <span className="mt-1 block font-mono text-xs text-slate-400">{row.slug}</span>
+        <span className="mt-1 block font-mono text-xs text-muted-foreground">{row.slug}</span>
         {row.detailIssue ? (
-          <span className="mt-2 flex max-w-md items-start gap-1.5 text-xs leading-relaxed text-amber-300">
+          <span className="mt-2 flex max-w-md items-start gap-1.5 text-xs leading-relaxed text-warning-foreground">
             <span aria-hidden="true">⚠</span>
             <span>{row.detailIssue}</span>
           </span>
@@ -313,18 +313,18 @@ function OrganizationRow({ row }: { row: OrganizationDirectoryRow }) {
       <td className="px-5 py-4 align-top">
         <LifecycleStatusBadge status={row.status} />
       </td>
-      <td className="whitespace-nowrap px-5 py-4 align-top font-mono text-xs text-slate-300">
+      <td className="whitespace-nowrap px-5 py-4 align-top font-mono text-xs text-foreground/80">
         {row.timezone}
       </td>
-      <td className="whitespace-nowrap px-5 py-4 align-top text-slate-200">
+      <td className="whitespace-nowrap px-5 py-4 align-top text-foreground">
         {row.sites ?? <UnavailableCell />}
       </td>
-      <td className="max-w-[260px] px-5 py-4 align-top text-slate-200">
+      <td className="max-w-[260px] px-5 py-4 align-top text-foreground">
         {row.owner ? (
           <>
             {row.owner.label}
             {row.owner.detail ? (
-              <span className="mt-1 block break-all text-xs text-slate-400">
+              <span className="mt-1 block break-all text-xs text-muted-foreground">
                 {row.owner.detail}
               </span>
             ) : null}
@@ -336,12 +336,12 @@ function OrganizationRow({ row }: { row: OrganizationDirectoryRow }) {
       <td className="max-w-[280px] px-5 py-4 align-top">
         {row.setup ? (
           <>
-            <span className={row.setup.ready ? "text-emerald-300" : "text-amber-300"}>
+            <span className={row.setup.ready ? "text-primary" : "text-warning-foreground"}>
               {row.setup.ready ? "✓ " : ""}
               {row.setup.label}
             </span>
             {row.setup.requirements.length > 0 ? (
-              <ul className="mt-1 list-inside list-disc space-y-0.5 text-xs leading-relaxed text-slate-400">
+              <ul className="mt-1 list-inside list-disc space-y-0.5 text-xs leading-relaxed text-muted-foreground">
                 {row.setup.requirements.map((requirement) => (
                   <li key={requirement}>{requirement}</li>
                 ))}
@@ -363,5 +363,5 @@ function OrganizationRow({ row }: { row: OrganizationDirectoryRow }) {
 
 /** A sub-request that failed. Never rendered as "0" and never left blank. */
 function UnavailableCell() {
-  return <span className="text-slate-500">{DIRECTORY_CELL_UNAVAILABLE}</span>;
+  return <span className="text-muted-foreground">{DIRECTORY_CELL_UNAVAILABLE}</span>;
 }

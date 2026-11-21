@@ -15,7 +15,7 @@ import { ensurePlanSelection, planWorkspace } from "../../workspace";
 export const dynamic = "force-dynamic";
 
 const WORKSPACE_LINK =
-  "inline-flex min-h-11 items-center text-sm font-semibold text-emerald-300 transition-colors hover:text-emerald-200 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
+  "inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
 function planTrail(organizationId: string, planId: string) {
   return [
@@ -44,7 +44,7 @@ export default async function EditPlanPage({ params, searchParams }: {
   const organization = workspace.organization;
   if (organization.role !== "owner") return <WorkspaceShell organization={organization} trail={planTrail(organization.id, planId)}>
     <section aria-labelledby="edit-plan-state-heading" className="flex flex-col gap-3">
-      <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">{DASHBOARD_EYEBROW}</p>
+      <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">{DASHBOARD_EYEBROW}</p>
       <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="edit-plan-state-heading">Plan editing is unavailable</h1>
       <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Only an Owner can manage membership plans.</p>
     </section>
@@ -66,7 +66,7 @@ export default async function EditPlanPage({ params, searchParams }: {
 
   return <WorkspaceShell organization={result.organization} trail={planTrail(result.organizationId, planId)}>
     <section aria-labelledby="edit-plan-heading" className="flex flex-col gap-3">
-      <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">{DASHBOARD_EYEBROW}</p>
+      <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">{DASHBOARD_EYEBROW}</p>
       <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="edit-plan-heading">Edit membership plan</h1>
     </section>
     <Card className="max-w-2xl gap-4 rounded-2xl p-5 sm:p-7">

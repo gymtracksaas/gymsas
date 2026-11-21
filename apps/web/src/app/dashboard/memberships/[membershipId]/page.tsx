@@ -61,12 +61,12 @@ export default async function MembershipDetailPage({ params, searchParams }: { p
     trail={[{ label: "Memberships", href: listHref }, { label: "Membership details" }]}
   >
     <section aria-labelledby="membership-heading" className="flex flex-col gap-3">
-      <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">{DASHBOARD_EYEBROW}</p>
+      <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">{DASHBOARD_EYEBROW}</p>
       <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="membership-heading">Membership details</h1>
       <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Dates, current validity and the linked member and plan.</p>
     </section>
 
-    {membershipResult.organization.status !== "active" ? <p className="rounded-lg border border-amber-800 bg-amber-950/40 p-4 text-sm text-amber-100">This organization is read-only. Historical memberships remain visible where your access permits.</p> : null}
+    {membershipResult.organization.status !== "active" ? <p className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground">This organization is read-only. Historical memberships remain visible where your access permits.</p> : null}
 
     <Card className="max-w-3xl gap-5 rounded-2xl p-5 sm:p-7">
       <dl className="grid gap-4 sm:grid-cols-2">
@@ -79,7 +79,7 @@ export default async function MembershipDetailPage({ params, searchParams }: { p
       </dl>
       <div className="flex flex-wrap gap-3">
         {canWrite ? <ActionLink emphasis="primary" href={`/dashboard/memberships/${encodeURIComponent(membership.id)}/edit?organization=${encodeURIComponent(membershipResult.organizationId)}`}>Edit membership</ActionLink> : null}
-        <Link className="inline-flex min-h-11 items-center rounded-lg border border-border px-4 font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={listHref}>Back to memberships</Link>
+        <Link className="inline-flex min-h-11 items-center rounded-lg border border-border px-4 font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={listHref}>Back to memberships</Link>
       </div>
     </Card>
   </WorkspaceShell>;

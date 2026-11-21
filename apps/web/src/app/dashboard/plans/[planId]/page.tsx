@@ -13,7 +13,7 @@ import { WorkspaceShell } from "../../_components/workspace-shell";
 export const dynamic = "force-dynamic";
 
 const BACK_LINK_CLASS =
-  "inline-flex min-h-11 items-center rounded-lg border border-border px-4 text-sm font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
+  "inline-flex min-h-11 items-center rounded-lg border border-border px-4 text-sm font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
 export default async function PlanDetailPage({ params, searchParams }: {
   params: Promise<{ planId: string }>;
@@ -51,7 +51,7 @@ export default async function PlanDetailPage({ params, searchParams }: {
     trail={[{ label: "Plans", href: plansHref }, { label: "Plan details" }]}
   >
     <section aria-labelledby="plan-heading" className="flex flex-col gap-3">
-      <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">{DASHBOARD_EYEBROW}</p>
+      <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">{DASHBOARD_EYEBROW}</p>
       <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="plan-heading">{plan.name}</h1>
       <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Price, duration and status for this membership plan.</p>
     </section>

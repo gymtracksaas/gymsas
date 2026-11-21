@@ -78,13 +78,13 @@ export function RoleForm({
     <form action={formAction} aria-busy={pending} className="space-y-6">
       <input name="organizationId" type="hidden" value={organizationId} />
       <div>
-        <label className="block text-sm font-medium text-slate-200" htmlFor="name">
+        <label className="block text-sm font-medium text-foreground" htmlFor="name">
           Role name
         </label>
         <input
           aria-describedby="name-hint"
           autoComplete="off"
-          className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-base text-white focus:border-emerald-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 disabled:opacity-60 sm:text-sm"
+          className="mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-base text-foreground focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 sm:text-sm"
           disabled={blocked}
           id="name"
           maxLength={60}
@@ -94,23 +94,23 @@ export function RoleForm({
           type="text"
           value={name}
         />
-        <p className="mt-2 text-xs text-slate-400" id="name-hint">
+        <p className="mt-2 text-xs text-muted-foreground" id="name-hint">
           Up to 60 characters. The name must be unique in this gym. &ldquo;Owner&rdquo; and
           &ldquo;platform_admin&rdquo; are reserved and cannot be used.
         </p>
       </div>
 
       <fieldset className="space-y-5 border-0 p-0" disabled={blocked}>
-        <legend className="text-sm font-medium text-slate-200">Permissions</legend>
-        <p className="text-xs text-slate-400">
+        <legend className="text-sm font-medium text-foreground">Permissions</legend>
+        <p className="text-xs text-muted-foreground">
           Nothing is selected to begin with. A permission only grants access once its
           operation is implemented and activated for this deployment, so a stored
           permission may still describe nothing that works yet. Where an operation
           needs another permission as well, that is stated below it.
         </p>
         {groups.map((group) => (
-          <fieldset className="rounded-xl border border-slate-800 bg-slate-900 p-4" key={group.group}>
-            <legend className="px-1 text-sm font-semibold text-slate-100">{group.group}</legend>
+          <fieldset className="rounded-xl border border-border bg-card p-4" key={group.group}>
+            <legend className="px-1 text-sm font-semibold text-foreground">{group.group}</legend>
             <ul className="space-y-3">
               {group.permissions.map((permission) => {
                 const selectable = isSelectablePermission(permission);
@@ -121,7 +121,7 @@ export function RoleForm({
                   <li className="flex items-start gap-3" key={permission.key}>
                     <input
                       checked={selected.includes(permission.key)}
-                      className="mt-1 h-4 w-4 shrink-0 rounded border-slate-600 bg-slate-950 text-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 disabled:opacity-60"
+                      className="mt-1 h-4 w-4 shrink-0 rounded border-border bg-background text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
                       disabled={!selectable}
                       id={id}
                       name="permissions"
@@ -130,17 +130,17 @@ export function RoleForm({
                       value={permission.key}
                     />
                     <span className="min-w-0">
-                      <label className="block text-sm text-slate-100" htmlFor={id}>
+                      <label className="block text-sm text-foreground" htmlFor={id}>
                         {permission.label}
                       </label>
-                      <span className="mt-0.5 block text-xs text-slate-400">
+                      <span className="mt-0.5 block text-xs text-muted-foreground">
                         {permission.key} · {permissionAvailabilityLabel(availability)}
                       </span>
                       {requirement ? (
-                        <span className="mt-0.5 block text-xs text-slate-300">{requirement}</span>
+                        <span className="mt-0.5 block text-xs text-foreground/80">{requirement}</span>
                       ) : null}
                       {permission.limitation ? (
-                        <span className="mt-0.5 block text-xs text-slate-300">
+                        <span className="mt-0.5 block text-xs text-foreground/80">
                           {permission.limitation}
                         </span>
                       ) : null}
@@ -156,7 +156,7 @@ export function RoleForm({
       {uncertain ? (
         <div
           aria-live="polite"
-          className="rounded-lg border border-amber-800 bg-amber-950/40 px-4 py-3 text-sm text-amber-100"
+          className="rounded-lg border border-warning-border bg-warning/40 px-4 py-3 text-sm text-warning-foreground"
           role="status"
         >
           <p>{state.message}</p>
@@ -165,7 +165,7 @@ export function RoleForm({
             before you start again.
           </p>
           <Link
-            className="mt-2 inline-block text-sm font-semibold text-emerald-300 underline"
+            className="mt-2 inline-block text-sm font-semibold text-primary underline"
             href={roleListHref(organizationId)}
           >
             Check roles
@@ -174,7 +174,7 @@ export function RoleForm({
       ) : state.message ? (
         <p
           aria-live="polite"
-          className="rounded-lg border border-rose-800 bg-rose-950/50 px-4 py-3 text-sm text-rose-100"
+          className="rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm text-danger-foreground"
           role="alert"
         >
           {state.message}

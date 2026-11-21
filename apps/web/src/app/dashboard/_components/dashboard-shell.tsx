@@ -107,7 +107,7 @@ export function DashboardShellProvider({ children }: { children: ReactNode }) {
 
   return (
     <WorkspaceContext.Provider value={contextValue}>
-      <div className="dark min-h-screen bg-background text-foreground">
+      <div className="min-h-screen bg-background text-foreground">
         <div className="lg:flex">
           <DashboardFrame
             activeKey={activeKey}

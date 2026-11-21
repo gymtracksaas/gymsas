@@ -13,7 +13,7 @@ import { loadRoleCatalog, selectedRolesOrganization } from "../workspace";
 export const dynamic = "force-dynamic";
 
 const LINK_CLASS =
-  "inline-flex min-h-11 items-center text-sm font-semibold text-emerald-300 transition-colors hover:text-emerald-200 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
+  "inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
 export default async function NewRolePage({
   searchParams,
@@ -48,7 +48,7 @@ export default async function NewRolePage({
           aria-labelledby="role-creation-state-heading"
           className="flex flex-col gap-3"
         >
-          <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">
+          <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">
             {DASHBOARD_EYEBROW}
           </p>
           <h1
@@ -81,7 +81,7 @@ export default async function NewRolePage({
       trail={trail}
     >
       <section aria-labelledby="create-role-heading" className="flex flex-col gap-3">
-        <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">
+        <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">
           {DASHBOARD_EYEBROW}
         </p>
         <h1

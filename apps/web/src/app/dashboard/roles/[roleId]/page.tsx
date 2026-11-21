@@ -20,7 +20,7 @@ import { loadRoleCatalog, selectedRolesOrganization } from "../workspace";
 export const dynamic = "force-dynamic";
 
 const BACK_LINK_CLASS =
-  "inline-flex min-h-11 items-center rounded-lg border border-border px-4 text-sm font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
+  "inline-flex min-h-11 items-center rounded-lg border border-border px-4 text-sm font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
 export default async function RoleDetailPage({
   params,
@@ -57,7 +57,7 @@ export default async function RoleDetailPage({
       trail={[{ label: "Roles", href: rolesHref }, { label: "Role details" }]}
     >
       <section aria-labelledby="role-detail-heading" className="flex flex-col gap-3">
-        <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">
+        <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">
           {DASHBOARD_EYEBROW}
         </p>
         <h1
@@ -134,7 +134,7 @@ export default async function RoleDetailPage({
         </section>
 
         <p
-          className="rounded-lg border border-amber-800 bg-amber-950/40 p-4 text-sm text-amber-100"
+          className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground"
           role="status"
         >
           A stored permission is a definition, not an active access grant. It only

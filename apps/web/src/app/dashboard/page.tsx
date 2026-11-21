@@ -42,7 +42,7 @@ const DASHBOARD_CONTAINER = "max-w-[90rem]";
 const DASHBOARD_PADDING = "px-4 sm:px-6 lg:px-8";
 
 const DASHBOARD_LINK_CLASS =
-  "inline-flex min-h-11 w-fit items-center text-sm font-semibold text-emerald-300 transition-colors hover:text-emerald-200 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
+  "inline-flex min-h-11 w-fit items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
 export const dynamic = "force-dynamic";
 
@@ -140,7 +140,7 @@ export default async function DashboardPage({
                   are reported as a count, and none renders nothing. */}
               {singleSite ? (
                 <div className="inline-flex h-9 max-w-full items-center gap-2 rounded-lg border border-border bg-card px-3 text-sm">
-                  <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-emerald-400" />
+                  <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-primary" />
                   <span className="truncate font-medium">{singleSite.name}</span>
                   <span className="truncate text-muted-foreground">{singleSite.timezone}</span>
                 </div>
@@ -153,7 +153,7 @@ export default async function DashboardPage({
 
             <div className={`flex flex-col gap-4 pt-6 pb-10 ${DASHBOARD_PADDING}`}>
               <section aria-labelledby="dashboard-heading" className="flex flex-col gap-3">
-                <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">
+                <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">
                   {DASHBOARD_EYEBROW}
                 </p>
                 <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
@@ -257,7 +257,7 @@ export default async function DashboardPage({
                             className="flex items-center gap-3.5 rounded-xl border border-border bg-background px-3.5 py-3.5"
                             key={site.id}
                           >
-                            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-emerald-400">
+                            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-primary">
                               <MapPin aria-hidden="true" className="size-[18px]" />
                             </span>
                             <span className="min-w-0 flex-1">
@@ -360,10 +360,10 @@ function QuickAccessTile({
 }) {
   return (
     <Link
-      className="group flex min-h-[60px] items-center gap-3 rounded-2xl border border-border bg-card px-3.5 py-3 transition-colors hover:border-foreground/20 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
+      className="group flex min-h-[60px] items-center gap-3 rounded-2xl border border-border bg-card px-3.5 py-3 transition-colors hover:border-foreground/20 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
       href={href}
     >
-      <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-muted text-emerald-400">
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-muted text-primary">
         <DashboardNavIcon navKey={navKey} />
       </span>
       <span className="min-w-0 flex-1 truncate text-sm font-semibold">{label}</span>

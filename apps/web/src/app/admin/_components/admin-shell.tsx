@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { ThemeSwitch } from "@/components/theme-switch";
 
 import { AdminBreadcrumbs } from "./admin-breadcrumbs";
 import { AdminNavigation } from "./admin-navigation";
@@ -29,7 +30,7 @@ const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400";
 
 /** Shared treatment for the low-emphasis header controls (link and button). */
-const secondaryControlClass = `rounded-lg border border-slate-700 px-3 py-2 text-sm font-semibold text-slate-200 transition hover:border-slate-500 hover:text-white ${FOCUS}`;
+const secondaryControlClass = `rounded-lg border border-border px-3 py-2 text-sm font-semibold text-foreground transition hover:border-border hover:text-foreground ${FOCUS}`;
 
 /**
  * The existing logout flow, unchanged: a POST to the `/logout` route handler.
@@ -55,19 +56,20 @@ function AdminLogoutForm() {
  */
 function AdminWorkspaceHeader() {
   return (
-    <header className="border-b border-slate-800 bg-slate-950">
+    <header className="border-b border-border bg-background">
       <div className="mx-auto flex w-full max-w-7xl flex-col gap-4 px-4 py-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:gap-8">
         <div className="min-w-0">
           <AdminBreadcrumbs
             label="Workspace"
             items={[{ label: "Gymtrack", href: "/" }, { label: "Platform Admin" }]}
           />
-          <p className="mt-1 text-sm text-slate-400">
+          <p className="mt-1 text-sm text-muted-foreground">
             Organization onboarding for every gym on Gymtrack. This is not a gym
             workspace.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <ThemeSwitch />
           <Link href={SWITCH_WORKSPACE_PATH} className={secondaryControlClass}>
             Switch workspace
           </Link>
@@ -81,10 +83,10 @@ function AdminWorkspaceHeader() {
 /** The authorized Admin workspace: banner, section nav, and one main landmark. */
 export function AdminShell({ children }: { children: ReactNode }) {
   return (
-    <div className="flex min-h-screen flex-col bg-slate-950 text-white">
+    <div className="flex min-h-screen flex-col bg-background text-foreground">
       <a
         href="#admin-content"
-        className={`sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-10 focus:rounded-lg focus:bg-slate-900 focus:px-4 focus:py-2 focus:font-semibold focus:text-white ${FOCUS}`}
+        className={`sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-10 focus:rounded-lg focus:bg-card focus:px-4 focus:py-2 focus:font-semibold focus:text-foreground ${FOCUS}`}
       >
         Skip to main content
       </a>
@@ -110,19 +112,20 @@ export function AdminShell({ children }: { children: ReactNode }) {
  */
 export function AdminUnavailableState() {
   return (
-    <div className="flex min-h-screen flex-col bg-slate-950 text-white">
-      <header className="border-b border-slate-800">
-        <div className="mx-auto w-full max-w-7xl px-4 py-4 sm:px-6">
+    <div className="flex min-h-screen flex-col bg-background text-foreground">
+      <header className="border-b border-border">
+        <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
           <AdminBreadcrumbs label="Workspace" items={[{ label: "Gymtrack" }]} />
+          <ThemeSwitch />
         </div>
       </header>
       <main className="flex flex-1 items-center justify-center px-4 py-12 sm:px-6">
         <section
           role="alert"
           aria-labelledby="admin-unavailable-heading"
-          className="w-full max-w-xl rounded-2xl border border-amber-900 bg-slate-900 p-6 sm:p-8"
+          className="w-full max-w-xl rounded-2xl border border-warning-border bg-card p-6 sm:p-8"
         >
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-amber-300">
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-warning-foreground">
             Gymtrack Admin
           </p>
           <h1
@@ -131,19 +134,19 @@ export function AdminUnavailableState() {
           >
             Admin access check is unavailable
           </h1>
-          <p className="mt-3 leading-relaxed text-slate-300">
+          <p className="mt-3 leading-relaxed text-foreground/80">
             Gymtrack could not verify your Platform Admin access, so no
             organization data was loaded and nothing on this page can be acted
             on.
           </p>
-          <p className="mt-3 leading-relaxed text-slate-300">
+          <p className="mt-3 leading-relaxed text-foreground/80">
             This is a service problem, not a change to your access. Your access
             is unchanged — try again in a moment.
           </p>
           <div className="mt-6 flex flex-wrap items-center gap-3">
             <Link
               href={ADMIN_LANDING_PATH}
-              className={`rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400 ${FOCUS}`}
+              className={`rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 ${FOCUS}`}
             >
               Retry
             </Link>

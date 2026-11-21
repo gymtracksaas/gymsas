@@ -92,12 +92,11 @@ test("each tone is a complete border/background/text triple", () => {
   for (const className of classes) {
     assert.match(className, /^border-\S+ bg-\S+ text-\S+$/);
   }
-  // Dark surfaces only, with the segment's existing accents.
   for (const className of classes) {
     assert.match(
       className,
-      /(emerald|amber|rose|slate)-/,
-      "badges stay on the dark palette with the existing accents",
+      /(success|warning|danger|muted)/,
+      "badges use status tokens that adapt to both themes",
     );
   }
 });

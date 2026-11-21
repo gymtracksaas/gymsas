@@ -1,6 +1,6 @@
+import { LiveFilterForm } from "@/app/dashboard/_components/live-filter-form";
 import Link from "next/link";
 
-import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,16 +16,16 @@ const LIMIT = 25;
 const MAX_OFFSET = 100000;
 
 const LINK_CLASS =
-  "inline-flex min-h-11 items-center text-sm font-semibold text-emerald-300 transition-colors hover:text-emerald-200 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
+  "inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
 const PRIMARY_LINK_CLASS =
-  "inline-flex min-h-11 items-center rounded-lg bg-emerald-500 px-4 font-semibold text-slate-950 transition-colors hover:bg-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
+  "inline-flex min-h-11 items-center rounded-lg bg-primary px-4 font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
 const PAGE_LINK_CLASS =
-  "inline-flex min-h-11 items-center rounded-lg border border-border px-4 text-sm font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
+  "inline-flex min-h-11 items-center rounded-lg border border-border px-4 text-sm font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
 const SELECT_CLASS =
-  "h-11 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground focus-visible:border-emerald-300 focus-visible:ring-3 focus-visible:ring-emerald-300/50 focus-visible:outline-none";
+  "h-11 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
 
 interface SearchParams {
   organization?: string | string[];
@@ -82,7 +82,7 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
   return (
     <WorkspaceShell organization={result.organization} trail={[{ label: "Plans" }]}>
       <section aria-labelledby="plans-heading" className="flex flex-col gap-3">
-        <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">
+        <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">
           {DASHBOARD_EYEBROW}
         </p>
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -109,10 +109,9 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
         <h2 className="sr-only" id="plan-filters-heading">
           Filter plans
         </h2>
-        <form
+        <LiveFilterForm
           aria-labelledby="plan-filters-heading"
           className="grid gap-4 sm:grid-cols-[1fr_12rem] sm:items-end"
-          method="GET"
         >
           <input name="organization" type="hidden" value={result.organizationId} />
           <div className="flex flex-col gap-1.5">
@@ -134,20 +133,14 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
             </select>
           </div>
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 sm:col-span-2">
-            <Button
-              className="h-11 bg-emerald-500 px-4 text-slate-950 hover:bg-emerald-400 focus-visible:ring-emerald-300"
-              type="submit"
-            >
-              Apply filters
-            </Button>
-            <Link
+            <Link data-clear-filters
               className={LINK_CLASS}
               href={`/dashboard/plans?organization=${encodeURIComponent(result.organizationId)}`}
             >
               Clear filters
             </Link>
           </div>
-        </form>
+        </LiveFilterForm>
       </Card>
 
       {result.data.items.length === 0 ? (
