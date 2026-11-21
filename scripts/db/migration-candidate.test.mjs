@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { applySteps } from './apply-steps.mjs';
 import { buildSuccessReceipt, manifestPath, prepareGuard } from './apply-migrations.mjs';
-import { assertCandidateUnchanged, buildCandidate } from './migration-candidate.mjs';
+import { assertCandidateUnchanged, buildCandidate, readCandidateState } from './migration-candidate.mjs';
 
 const head = '4f1c9d3ab27e5c0168bd4a7f29e0c3d5b6a18247';
 const movedHead = 'c7b30e5d91a24f6802c4be9371d5a80f63e9c471';
@@ -31,6 +34,18 @@ function rejection(fn) {
     return error;
   }
   return assert.fail('expected a rejection');
+}
+
+function candidateFixture(t) {
+  const root = mkdtempSync(join(tmpdir(), 'gymtrack-candidate-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+  writeFileSync(join(root, '.gitignore'), readFileSync(new URL('../../.gitignore', import.meta.url)));
+  writeFileSync(join(root, 'README.md'), 'fixture');
+  git('init', '--quiet');
+  git('add', '.');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'base');
+  return { root, git };
 }
 
 test('a clean committed candidate produces the documented receipt metadata', () => {
@@ -159,4 +174,20 @@ test('the guard still refuses a migration set changed during preparation', () =>
   assert.throws(() => prepareGuard({ manual: true, candidate: buildCandidate(clean), manifest,
     readCandidate: () => clean, verifyMigrations: () => { throw new Error('checksum drift'); } })(),
   /checksum drift/);
+});
+
+test('an ignored .factory report leaves a real candidate clean but an unignored file fails', t => {
+  const { root, git } = candidateFixture(t);
+  mkdirSync(join(root, '.factory', 'reports'), { recursive: true });
+  writeFileSync(join(root, '.factory', 'reports', 'example.md'), 'local task report');
+  const state = readCandidateState({ cwd: root });
+  assert.equal(state.porcelain, '');
+  const candidate = buildCandidate(state);
+  assert.equal(candidate.workingTreeClean, true);
+  assert.equal(candidate.sha, git('rev-parse', 'HEAD').toLowerCase());
+
+  writeFileSync(join(root, 'draft.sql'), '-- untracked draft');
+  const dirty = readCandidateState({ cwd: root });
+  assert.match(dirty.porcelain, /\?\? draft\.sql/);
+  assert.throws(() => buildCandidate(dirty), /clean working tree/);
 });
