@@ -1,5 +1,7 @@
 import { readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { catalogPathFor } from './catalog-guard.mjs';
+import { localPostgres17Bin, generateCandidateCatalogs } from './local-catalog-generation.mjs';
 const directory=new URL('../../supabase/migrations/',import.meta.url);
 const file=new URL('manifest.json',directory);
 const previous=JSON.parse(readFileSync(file,'utf8'));
@@ -12,16 +14,23 @@ for (const name of readdirSync(directory).filter(name=>name.endsWith('.sql')).so
   next[name]=hash;
 }
 for (const name of Object.keys(previous)) if (!next[name]) throw new Error(`Registered migration removed: ${name}.`);
-const catalogs=new URL('./catalogs/',import.meta.url);
-const versions=Object.keys(next).map(name=>name.slice(0,14));
-for (const [index,version] of versions.entries()) {
-  if (version < '20260930120000') continue;
-  const destination=new URL(`${version}.json`,catalogs);
-  if (!existsSync(destination)) {
-    const prior=new URL(`${versions[index-1]}.json`,catalogs);
-    writeFileSync(destination,readFileSync(prior));
-    console.log(`Created catalogs/${version}.json from the previous state; review and update the post-migration catalog before merging.`);
-  }
-}
+const allVersions=Object.keys(next).map(name=>name.slice(0,14));
+const addedVersions=Object.keys(next).filter(name=>!previous[name]).map(name=>name.slice(0,14)).filter(version=>version>='20260930120000');
 writeFileSync(file,JSON.stringify(next,null,2)+'\n');
 console.log('Migration checksums registered. Review SQL and update explicit catalog/security expectations for any schema change.');
+if (addedVersions.length>0) {
+  if (localPostgres17Bin()) {
+    console.log(`Generating real cumulative catalogs for newly registered version(s): ${addedVersions.join(', ')}.`);
+    generateCandidateCatalogs();
+  } else {
+    for (const version of addedVersions) {
+      const destination=catalogPathFor(version);
+      if (!existsSync(destination)) {
+        const prior=catalogPathFor(allVersions[allVersions.indexOf(version)-1]);
+        if (existsSync(prior)) writeFileSync(destination,readFileSync(prior));
+        console.log(`Created catalogs/${version}.json from the previous state; review and update the post-migration catalog before merging.`);
+      }
+    }
+    console.log(`PostgreSQL 17 is not available locally. Run 'node scripts/db/regenerate-candidate-catalogs.mjs' where PostgreSQL 17 is installed to generate real catalogs for: ${addedVersions.join(', ')}.`);
+  }
+}

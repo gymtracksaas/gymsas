@@ -198,6 +198,20 @@ test('the candidate catalog generator is separate from the validation of committ
   assert.ok(db.steps.some(step => step.run?.command.includes('./scripts/db/test-isolated.sh')));
 });
 
+test('the determinism check picks the latest catalog version from the manifest', () => {
+  const step = circle.jobs['candidate-catalog'].steps
+    .find(step => step.run?.name === 'Confirm the generation is deterministic');
+  assert.ok(step, 'the determinism step exists');
+  const command = step.run.command;
+  assert.match(command, /supabase\/migrations\/manifest\.json/, 'the version comes from the registered history');
+  assert.match(command, /candidate="scripts\/db\/catalogs\/\$\{latest_version\}\.json"/);
+  assert.match(command, /--verify-determinism/);
+  assert.match(command, /cmp .*first-candidate-catalog/);
+  assert.doesNotMatch(command, /20261029080543|20261024000000|20261020020000/);
+  assert.equal((command.match(/if \[ ! -f "\$candidate" \]; then/g) ?? []).length, 0,
+    'the hardcoded fallback chain is gone');
+});
+
 test('the candidate generator runs as a non-root account that owns the checkout', () => {
   const candidate = circle.jobs['candidate-catalog'];
   const commands = commandsOf(candidate);
