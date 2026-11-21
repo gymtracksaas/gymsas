@@ -32,6 +32,7 @@
     "db:plan:dev": "node scripts/db/manual-dev.mjs --plan",
     "db:apply:dev": "node scripts/db/manual-dev.mjs",
     "db:apply:prod": "node scripts/db/manual-prod.mjs",
+    "db:plan:prod": "node scripts/db/manual-prod.mjs --plan",
     "test:database": "./scripts/db/test-isolated.sh",
     "test:e2e": "playwright test",
     "qa:journeys": "node scripts/qa/run-journeys.mjs",
