@@ -184,10 +184,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     const safeEnv = loadDevMigrationEnv();
     if (error?.operatorMessage) {
       const message = redactSecrets(error.operatorMessage, safeEnv);
-      const metadata = describeSafeMetadata(error.cause);
+      const metadata = describeSafeMetadata(error.cause, safeEnv);
       console.error(metadata ? `${message} (${metadata})` : message);
     } else {
-      const metadata = describeSafeMetadata(error);
+      const metadata = describeSafeMetadata(error, safeEnv);
       console.error(metadata
         ? `DEV migration stopped or the outcome is uncertain (${metadata}). Inspect live history and catalog before retrying; credential details suppressed.`
         : 'DEV migration stopped or the outcome is uncertain. Inspect live history and catalog before retrying; credential details suppressed.');

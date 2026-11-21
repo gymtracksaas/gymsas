@@ -15,9 +15,8 @@ for (const name of readdirSync(directory).filter(name=>name.endsWith('.sql')).so
 }
 for (const name of Object.keys(previous)) if (!next[name]) throw new Error(`Registered migration removed: ${name}.`);
 const allVersions=Object.keys(next).map(name=>name.slice(0,14));
-const addedVersions=Object.keys(next).filter(name=>!previous[name]).map(name=>name.slice(0,14)).filter(version=>version>='20260930120000');
-const missingCatalogVersions=allVersions.filter(version=>version>='20260930120000' && !existsSync(catalogPathFor(version)));
-const versionsNeedingCatalog=[...new Set([...addedVersions, ...missingCatalogVersions])];
+const addedVersions=new Set(Object.keys(next).filter(name=>!previous[name]).map(name=>name.slice(0,14)));
+const versionsNeedingCatalog=allVersions.filter(version=>version>='20260930120000' && (addedVersions.has(version) || !existsSync(catalogPathFor(version))));
 writeFileSync(file,JSON.stringify(next,null,2)+'\n');
 console.log('Migration checksums registered. Review SQL and update explicit catalog/security expectations for any schema change.');
 if (versionsNeedingCatalog.length>0) {
@@ -28,8 +27,12 @@ if (versionsNeedingCatalog.length>0) {
     for (const version of versionsNeedingCatalog) {
       const destination=catalogPathFor(version);
       if (!existsSync(destination)) {
-        const prior=catalogPathFor(allVersions[allVersions.indexOf(version)-1]);
-        if (existsSync(prior)) writeFileSync(destination,readFileSync(prior));
+        const priorVersion=allVersions[allVersions.indexOf(version)-1];
+        const prior=priorVersion ? catalogPathFor(priorVersion) : null;
+        if (!prior || !existsSync(prior)) {
+          throw new Error(`Cannot seed catalogs/${version}.json: prior catalog ${prior ?? 'none'} is missing. Run 'node scripts/db/regenerate-candidate-catalogs.mjs' where PostgreSQL 17 is installed.`);
+        }
+        writeFileSync(destination,readFileSync(prior));
         console.log(`Created catalogs/${version}.json from the previous state; review and update the post-migration catalog before merging.`);
       }
     }

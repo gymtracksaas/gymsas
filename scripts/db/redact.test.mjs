@@ -125,6 +125,14 @@ test('describeSafeMetadata allowlists structural PG/assertion fields and drops r
   assert.equal(meta, 'code=23505, schema=app, table=organizations, constraint=organizations_slug_key, routine=_bt_check_unique');
   assert.equal(meta.includes(arbitrarySecret), false);
   assert.equal(describeSafeMetadata(new Error(arbitrarySecret)), '');
+
+  const fileOnlyPassword = 'file_only_pw_42';
+  const fileOnlyEnv = {
+    MIGRATION_DATABASE_URL: `postgresql://postgres.hlycqcypnlycidpgkkyb:${fileOnlyPassword}@aws-1-eu-west-1.pooler.supabase.com:5432/postgres?sslmode=require`,
+  };
+  const redactedMeta = describeSafeMetadata({ code: '23505', constraint: fileOnlyPassword }, fileOnlyEnv);
+  assert.equal(redactedMeta, 'code=23505, constraint=[REDACTED]');
+  assert.equal(redactedMeta.includes(fileOnlyPassword), false);
 });
 
 test('describeError keeps a redacted cause chain and caps the length', () => {
