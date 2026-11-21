@@ -22,6 +22,7 @@ const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
 // same expectations hold whatever uid the test itself runs as.
 const initdbStub = `#!/usr/bin/env bash
 set -uo pipefail
+printf '%s\\n' "$*" >> "$FIXTURE_STATE_DIR/initdb.log"
 data_dir=''
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -174,6 +175,7 @@ const fixtureLogFiles = [
   'id.log',
   'chown.log',
   'runuser.log',
+  'initdb.log',
   'pg_ctl.log',
   'pnpm.log',
   'node.log',
@@ -447,5 +449,24 @@ test('an explicit database test selection is forwarded without the extra custome
     const full = runRunner(fixture, { uid: '1000' });
     assert.equal(full.status, 0, full.stderr);
     assert.match(readFileSync(join(fixture.state, 'node.log'), 'utf8'), /customer-database.test.mjs/);
+  });
+});
+
+test('the disposable cluster starts with the loopback durability checks disabled', t => {
+  withFixture(fixture => {
+    for (const identity of identities) {
+      t.diagnostic(`simulated identity: ${identity.name}`);
+      const result = runRunner(fixture, identity);
+      assert.equal(result.status, 0, `unexpected runner failure: ${result.stderr}`);
+      const initdb = readFileSync(join(fixture.state, 'initdb.log'), 'utf8');
+      assert.match(initdb, /--no-sync/, 'initdb was not asked to skip syncing');
+      const start = readFileSync(join(fixture.state, 'pg_ctl.log'), 'utf8')
+        .split('\n')
+        .find(line => line.includes('start'));
+      assert.ok(start, 'the runner never started the cluster through pg_ctl');
+      for (const setting of ['fsync=off', 'synchronous_commit=off', 'full_page_writes=off']) {
+        assert.ok(start.includes(setting), `the start command is missing ${setting}: ${start}`);
+      }
+    }
   });
 });

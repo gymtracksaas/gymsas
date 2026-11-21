@@ -118,10 +118,10 @@ cleanup() {
 }
 
 trap cleanup EXIT
-"${pg_run[@]}" "$pg_bin/initdb" -D "$cluster/data" -U postgres -A trust >"$cluster/init.log"
+"${pg_run[@]}" "$pg_bin/initdb" -D "$cluster/data" -U postgres -A trust --no-sync >"$cluster/init.log"
 cluster_initialized=1
 cluster_start_attempted=1
-"${pg_run[@]}" "$pg_bin/pg_ctl" -D "$cluster/data" -l "$cluster/server.log" -o "-h 127.0.0.1 -p 55440 -k $cluster" start >/dev/null
+"${pg_run[@]}" "$pg_bin/pg_ctl" -D "$cluster/data" -l "$cluster/server.log" -o "-h 127.0.0.1 -p 55440 -k $cluster -c fsync=off -c synchronous_commit=off -c full_page_writes=off" start >/dev/null
 export GYMTRACK_TEST_PG_BIN="$pg_bin"
 if (( $# == 0 )); then
   GYMTRACK_TEST_DATABASE_SOCKET="$cluster" pnpm --filter api exec vitest run --config vitest.config.database.ts
