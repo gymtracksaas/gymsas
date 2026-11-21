@@ -2,7 +2,7 @@ const SENSITIVE_ENV_VARS = ['MIGRATION_DATABASE_URL', 'DATABASE_URL'];
 const DATABASE_URL_PATTERN = /postgres(?:ql)?:\/\/[^\s"'<>]+/gi;
 const JWT_PATTERN = /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g;
 const BEARER_PATTERN = /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi;
-const SECRET_MARKER_PATTERN = /\b[A-Za-z0-9_-]*(?:secret|token|password|passwd|credential|apikey)[A-Za-z0-9_-]*\b/gi;
+const SECRET_ASSIGNMENT_PATTERN = /(\b[A-Za-z0-9_-]*(?:secret|token|password|passwd|credential|apikey|api[_-]?key)\s*[:=]\s*)([^\s"',;]+)/gi;
 const PG_DIAGNOSTIC_FIELDS = ['detail', 'constraint', 'table', 'column', 'schema', 'routine', 'hint'];
 const MAX_DIAGNOSTIC_LENGTH = 600;
 
@@ -55,10 +55,10 @@ function secretValues(env) {
 export function redactSecrets(value, env = process.env) {
   let text = typeof value === 'string' ? value : String(value ?? '');
   if (!text) return text;
-  text = text.replace(SECRET_MARKER_PATTERN, match => (/[_-]|\d/.test(match) ? '[REDACTED]' : match));
   text = text.replace(DATABASE_URL_PATTERN, '[REDACTED_DATABASE_URL]');
   text = text.replace(BEARER_PATTERN, 'Bearer [REDACTED_TOKEN]');
   text = text.replace(JWT_PATTERN, '[REDACTED_TOKEN]');
+  text = text.replace(SECRET_ASSIGNMENT_PATTERN, '$1[REDACTED]');
   for (const secret of secretValues(env)) {
     if (text.includes(secret)) text = text.split(secret).join('[REDACTED]');
   }

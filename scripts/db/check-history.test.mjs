@@ -73,9 +73,20 @@ test('pure ordering helpers report versions and detect conflicts without git', (
     [{ name: '20261121010000_b.sql', bytes: buffer('b') }],
     [{ name: '20261121010000_a.sql', bytes: buffer('a') }],
   ), /timestamp collision/);
-  assert.doesNotThrow(() => assertTargetOrdering(
+  assert.throws(() => assertTargetOrdering(
     [{ name: '20261121010000_b.sql', bytes: buffer('same') }],
     [{ name: '20261121010000_a.sql', bytes: buffer('same') }],
+  ), /timestamp collision/);
+  assert.throws(() => assertTargetOrdering(
+    [{ name: '20261120120000_base.sql', bytes: buffer('base') }],
+    [
+      { name: '20261121010000_a.sql', bytes: buffer('a') },
+      { name: '20261121010000_b.sql', bytes: buffer('b') },
+    ],
+  ), /Duplicate migration timestamp/);
+  assert.doesNotThrow(() => assertTargetOrdering(
+    [{ name: '20261121010000_same.sql', bytes: buffer('same') }],
+    [{ name: '20261121010000_same.sql', bytes: buffer('same') }],
   ));
 });
 

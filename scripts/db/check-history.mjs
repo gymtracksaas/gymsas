@@ -13,13 +13,20 @@ export const orderedVersions = (names) => [...new Set(names.map(migrationVersion
 
 export function assertTargetOrdering(targetMigrations, headMigrations) {
   const targetByVersion = new Map(targetMigrations.map(entry => [migrationVersion(entry.name), entry]));
-  const headByVersion = new Map(headMigrations.map(entry => [migrationVersion(entry.name), entry]));
+  const headByVersion = new Map();
+  for (const entry of headMigrations) {
+    const version = migrationVersion(entry.name);
+    if (headByVersion.has(version)) {
+      throw new Error(`Duplicate migration timestamp on branch: version ${version} appears in both ${headByVersion.get(version).name} and ${entry.name}. Renumber the duplicate migration.`);
+    }
+    headByVersion.set(version, entry);
+  }
   const latestTarget = orderedVersions(targetMigrations.map(entry => entry.name)).at(-1);
   for (const [version, head] of headByVersion) {
     const target = targetByVersion.get(version);
     if (target) {
-      if (!target.bytes.equals(head.bytes)) {
-        throw new Error(`Migration timestamp collision with target branch: version ${version} exists on both branches with different bytes (target: ${target.name}, branch: ${head.name}). Rebase and renumber your unapplied migration.`);
+      if (target.name !== head.name || !target.bytes.equals(head.bytes)) {
+        throw new Error(`Migration timestamp collision with target branch: version ${version} exists on both branches with different filename or bytes (target: ${target.name}, branch: ${head.name}). Rebase and renumber your unapplied migration.`);
       }
       continue;
     }

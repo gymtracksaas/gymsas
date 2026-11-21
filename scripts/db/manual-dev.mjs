@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { applyCutoverPrefix, readAppliedHistory, receiptFile } from './apply-cutover-prefix.mjs';
 import { verifyMigrationTarget } from './assert-target.mjs';
 import { buildMigrationPlan, CUTOVER_WRITER_LOCK_VERSIONS } from './cutover-plan.mjs';
+import { describeError, redactSecrets } from './redact.mjs';
 import { registeredMigrationVersions, verifyLocalMigrations } from './verify-state.mjs';
 
 const usage = 'Usage: db:apply:dev [--plan] [--yes] [--through <version>]';
@@ -181,7 +182,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   try {
     await runDevMigration(process.argv.slice(2));
   } catch (error) {
-    console.error(error?.operatorMessage ?? 'DEV migration stopped or the outcome is uncertain. Inspect live history and catalog before retrying; credential details suppressed.');
+    if (error?.operatorMessage) {
+      const message = redactSecrets(error.operatorMessage);
+      console.error(error.cause != null ? `${message} Cause: ${describeError(error.cause)}` : message);
+    } else {
+      console.error(`DEV migration stopped or the outcome is uncertain. Inspect live history and catalog before retrying. Reason: ${describeError(error)}; credential details suppressed.`);
+    }
     process.exitCode = 1;
   }
 }

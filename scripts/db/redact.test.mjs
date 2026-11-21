@@ -51,6 +51,17 @@ test('redacts connection strings, raw and encoded credentials, usernames and tok
   assert.doesNotMatch(safe, /postgres(?:ql)?:\/\//);
 });
 
+test('redacts key=value secret assignments while preserving schema identifiers', () => {
+  const message = 'relation private.credential_gates failed on invitation_token_hash with password=raw_pw_99 and api_key: tok_123';
+  const safe = redactSecrets(message, env);
+  assert.match(safe, /private\.credential_gates/);
+  assert.match(safe, /invitation_token_hash/);
+  assert.match(safe, /password=\[REDACTED\]/);
+  assert.match(safe, /api_key: \[REDACTED\]/);
+  assert.equal(safe.includes('raw_pw_99'), false);
+  assert.equal(safe.includes('tok_123'), false);
+});
+
 test('redactOutput keeps the existing CLI wrapper contract', () => {
   const safe = redactOutput(`failed ${encodedPassword} ${password} postgresql://other:secret@host/db`, databaseUrl);
   assert.doesNotMatch(safe, /synthetic/);
