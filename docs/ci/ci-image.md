@@ -236,14 +236,14 @@ These are the only application files the rollout touches. Define `$CI_IMAGE_REF`
    for (const name of ['web-validation', 'api-unit-validation', 'api-e2e-validation', 'delivery-validation']) {
      assert.equal(circle.jobs[name].docker[0].image, 'node:24.18.0-bookworm');
    }
- 
+
 +  const pinnedImage = /@sha256:[a-f0-9]{64}$/;
    const browser = circle.jobs['member-browser-validation'];
 -  assert.equal(browser.docker[0].image, 'postgres:17.11-bookworm',
 -    'the browser journey reuses the PostgreSQL image that supplies the runner prerequisites');
 +  assert.match(browser.docker[0].image, pinnedImage,
 +    'the browser journey runs on the digest-pinned CI image');
- 
+
    const db = circle.jobs['database-validation'];
 -  assert.equal(db.docker[0].image, 'postgres:17.11-bookworm');
 +  assert.match(db.docker[0].image, pinnedImage);
@@ -264,7 +264,7 @@ These are the only application files the rollout touches. Define `$CI_IMAGE_REF`
 -    'the browser runtime is installed explicitly');
 +  assert.doesNotMatch(commands, /pnpm exec playwright install/,
 +    'the job must not reinstall the browser the image provides');
- 
+
 -  const prereqStep = job.steps.find(step => step.run?.command.includes('playwright install --with-deps chromium'));
 +  const prereqStep = job.steps.find(step => step.run?.command.includes('await chromium.launch()'));
    assert.ok(prereqStep, 'the job has a prerequisite step');

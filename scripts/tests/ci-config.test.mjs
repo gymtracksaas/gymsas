@@ -35,8 +35,6 @@ function commandsOf(job) {
   return flattenedSteps(job).filter(step => step.run).map(step => step.run.command).join('\n');
 }
 
-// Conditional steps are part of the declared job, so every check below sees the
-// compiled branches instead of only the top-level entries.
 function flattenedSteps(job) {
   const steps = [];
   const visit = list => {
@@ -50,8 +48,6 @@ function flattenedSteps(job) {
   return steps;
 }
 
-// The restore step the job uses for each cache scope. A scope branch is a
-// `when`/`unless` step whose condition compares the cache_scope parameter.
 function cacheRestores(job, prefix) {
   const selected = directive => (job.steps ?? [])
     .filter(step => step[directive]?.condition?.equal?.[1] === 'untrusted')
@@ -268,9 +264,6 @@ test('browser acceptance is the only build job on medium', () => {
   assert.deepEqual(mediumJobs, ['member-browser-validation']);
 });
 
-// Every job installs exactly the workspace subset its commands use. The store
-// cache is shared, so a narrower install still reads the packages it needs from
-// the same writer.
 const expectedInstalls = {
   'web-validation': 'pnpm install --frozen-lockfile',
   'api-unit-validation': "pnpm install --filter 'api...' --frozen-lockfile",
@@ -316,8 +309,6 @@ test('every build job preserves exact checkout, pins, frozen install and cache s
     assert.equal(restores.protected.length, 1, `${name} restores the store once for a protected branch`);
     const keys = restores.untrusted[0].restore_cache.keys;
     const protectedKeys = restores.protected[0].restore_cache.keys;
-    // An untrusted branch may read the trusted develop store after its own
-    // key; the fallback is exactly the develop writer key, never a new one.
     assert.equal(keys.length, 2, `${name} falls back to the trusted develop store`);
     assert.match(keys[0], /pnpm-v2-<< parameters\.cache_scope >>-\{\{ \.Branch \}\}/);
     assert.match(keys[0], /checksum "package\.json"/);
@@ -329,8 +320,6 @@ test('every build job preserves exact checkout, pins, frozen install and cache s
     assert.match(keys[0], /\{\{ arch \}\}/);
     assert.equal(keys[1], keys[0].replace('<< parameters.cache_scope >>-{{ .Branch }}', 'protected-develop'),
       `${name} may only read the trusted develop store`);
-    // A protected branch keeps its exact single branch key: it never reads an
-    // untrusted store, and it never inherits the develop fallback.
     assert.deepEqual(protectedKeys, [keys[0]],
       `${name} must keep one branch-scoped key for a protected branch`);
     // The download store only: a cached node_modules would bypass the frozen
@@ -505,8 +494,6 @@ test('web-validation runs the standalone typecheck before the build opts out of 
   assert.deepEqual(build.run.environment, { GYMTRACK_SKIP_BUILD_TYPECHECK: '1' },
     'the build skips only its duplicate type check');
 
-  // The opt-out is scoped to that one step: no other job may disable build
-  // type checking, and the build itself stays fully checked by default.
   for (const [name, job] of Object.entries(circle.jobs)) {
     if (name === 'web-validation') continue;
     for (const step of flattenedSteps(job)) {
@@ -540,9 +527,6 @@ test('api-e2e-validation runs only the API HTTP suite', () => {
 test('delivery-validation runs the contract, delivery suite and migration history', () => {
   const commands = commandsOf(circle.jobs['delivery-validation']);
   assert.match(commands, /apt-get install -y -qq python3-yaml/);
-  // scripts/tests/qa-preflight.test.mjs loads the root @playwright/test, so the
-  // root project's frozen install is required; the web and API workspaces are
-  // not installed for this job.
   assert.ok(commands.includes('pnpm install --filter gymsas --frozen-lockfile'));
   assert.ok(commands.includes('pnpm check:contract'));
   assert.ok(commands.includes('pnpm test:delivery'));
