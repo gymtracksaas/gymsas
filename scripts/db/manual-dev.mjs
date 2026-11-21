@@ -1,40 +1,187 @@
-import { spawn } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
-import { readFileSync } from 'node:fs';
-import { bashPath } from './bash-path.mjs';
-import { verifyMigrationTarget } from './assert-target.mjs';
-import { verifyLocalMigrations } from './verify-state.mjs';
+import { pathToFileURL } from 'node:url';
 
-try {
-  const arguments_ = process.argv.slice(2);
-  const stagedIndex = arguments_.indexOf('--through');
-  const throughVersion = stagedIndex >= 0 ? arguments_[stagedIndex + 1] : '';
-  const unexpected = arguments_.filter((value, index) =>
-    index !== stagedIndex && index !== stagedIndex + 1,
-  );
-  if (unexpected.length > 0 || (stagedIndex >= 0 && !/^\d{14}$/.test(throughVersion ?? ''))) {
-    throw new Error('Usage: db:apply:dev [--through <version>].');
+import { applyCutoverPrefix, readAppliedHistory, receiptFile } from './apply-cutover-prefix.mjs';
+import { verifyMigrationTarget } from './assert-target.mjs';
+import { buildMigrationPlan, CUTOVER_WRITER_LOCK_VERSIONS } from './cutover-plan.mjs';
+import { registeredMigrationVersions, verifyLocalMigrations } from './verify-state.mjs';
+
+const usage = 'Usage: db:apply:dev [--plan] [--yes] [--through <version>]';
+const migrationEnvKey = 'MIGRATION_DATABASE_URL';
+const ciKeys = ['CI', 'CIRCLECI', 'GITLAB_CI', 'CI_JOB_NAME', 'CI_PIPELINE_SOURCE'];
+const debugKeys = ['CI_DEBUG_TRACE', 'CI_DEBUG_SERVICES'];
+
+function stop(message) {
+  throw Object.assign(new Error(message), { operatorMessage: message });
+}
+
+export function parseDevArgs(args) {
+  let plan = false;
+  let yes = false;
+  let throughVersion;
+  for (let index = 0; index < args.length; index += 1) {
+    const argument = args[index];
+    if (argument === '--plan') plan = true;
+    else if (argument === '--yes') yes = true;
+    else if (argument === '--through') {
+      throughVersion = args[++index];
+      if (!/^\d{14}$/.test(throughVersion ?? '')) stop(usage);
+    } else stop(usage);
   }
-  if (process.env.CI || process.env.CI_JOB_NAME || process.env.CI_PIPELINE_SOURCE) throw new Error('This command is for interactive local DEV use only.');
-  if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error('An interactive terminal is required.');
-  if (process.env.CI_DEBUG_TRACE === 'true' || process.env.CI_DEBUG_SERVICES === 'true') throw new Error('Debug tracing is forbidden.');
-  verifyMigrationTarget('dev', { targetEnv: 'dev' });
-  verifyLocalMigrations();
-  console.log('Shared DEV target verified. Coordinate with the team before changing its schema.');
-  console.log('Registered migrations (already applied migrations will be skipped):');
-  console.log(Object.keys(JSON.parse(readFileSync('supabase/migrations/manifest.json', 'utf8'))).join('\n'));
-  const staged = throughVersion ? ` up to ${throughVersion}` : '';
+  const registered = registeredMigrationVersions();
+  const boundary = throughVersion ?? registered.at(-1);
+  if (!registered.includes(boundary)) stop('Use a registered migration boundary.');
+  return { plan, yes, throughVersion, boundary };
+}
+
+export function loadDevMigrationEnv({
+  env = process.env,
+  cwd = process.cwd(),
+  exists = existsSync,
+  read = readFileSync,
+} = {}) {
+  if (typeof env[migrationEnvKey] === 'string' && env[migrationEnvKey]) return env;
+  const path = resolve(cwd, '.env.dev');
+  if (!exists(path)) return env;
+  const lines = read(path, 'utf8').split(/\r?\n/);
+  for (const line of lines) {
+    const match = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/.exec(line);
+    if (!match || match[1] !== migrationEnvKey) continue;
+    let value = match[2];
+    if (value.length >= 2 && ((value.startsWith('"') && value.endsWith('"'))
+      || (value.startsWith("'") && value.endsWith("'")))) value = value.slice(1, -1);
+    else value = value.replace(/\s+#.*$/, '');
+    return { ...env, [migrationEnvKey]: value };
+  }
+  return env;
+}
+
+export function assertDevAutomationAllowed(env = process.env) {
+  if (ciKeys.some((key) => env[key])) stop('DEV migrations are for local use only and refuse CI.');
+  if (debugKeys.some((key) => env[key] && env[key] !== 'false' && env[key] !== '0')) {
+    stop('Debug tracing is forbidden.');
+  }
+}
+
+export function readDevManifest(cwd = process.cwd()) {
+  return JSON.parse(readFileSync(resolve(cwd, 'supabase/migrations/manifest.json'), 'utf8'));
+}
+
+export async function readDevAppliedHistory(sql) {
+  return sql.begin('read only', (tx) => readAppliedHistory(tx));
+}
+
+export function openDevSql(migrationDatabaseUrl) {
+  const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
+  return require('postgres')(migrationDatabaseUrl, {
+    ssl: 'require', prepare: false, max: 1, connect_timeout: 15, idle_timeout: 0, onnotice: () => {},
+  });
+}
+
+export function printDevPlan({
+  manifest,
+  appliedHistory,
+  throughVersion,
+  projectRef,
+  log = console.log,
+} = {}) {
+  const plan = buildMigrationPlan({ manifest, appliedHistory, throughVersion });
+  const head = appliedHistory.at(-1) ?? 'empty';
+  const pendingFiles = plan.pending.map((entry) => entry.name);
+  const stagedVersions = plan.pending
+    .map((entry) => entry.version)
+    .filter((version) => CUTOVER_WRITER_LOCK_VERSIONS.includes(version));
+
+  log(`Verified DEV target: ${projectRef}`);
+  log(`Current live DB head: ${head}`);
+  log(`Target boundary version: ${plan.boundary}`);
+  if (pendingFiles.length === 0) log('0 pending migrations');
+  else {
+    log(`${pendingFiles.length} pending migration${pendingFiles.length === 1 ? '' : 's'}:`);
+    for (const name of pendingFiles) log(`  ${name}`);
+  }
+  log(`Staged cutover / writer lock required: ${stagedVersions.length ? `yes (${stagedVersions.join(', ')})` : 'no'}`);
+
+  return { ...plan, projectRef, head, pendingFiles, stagedVersions };
+}
+
+async function confirmDevApply({ interactive, boundary }) {
+  if (!interactive) stop('An interactive terminal is required unless --yes is passed.');
   const prompt = createInterface({ input: process.stdin, output: process.stdout });
   let answer;
-  try { answer = await prompt.question(`Type APPLY DEV to run checks, dry-run and apply${staged}: `); }
-  finally { prompt.close(); }
-  if (answer !== 'APPLY DEV') throw new Error('Migration cancelled.');
-  const child = spawn(bashPath(), ['scripts/db/migrate.sh', 'apply', 'dev', ...(throughVersion ? [throughVersion] : [])], {
-    stdio: 'inherit', env: { ...process.env, GYMTRACK_MANUAL_DEV: 'confirmed', GYMTRACK_TARGET_ENV: 'dev' },
+  try {
+    answer = await prompt.question(`Type APPLY DEV to apply up to ${boundary}: `);
+  } finally {
+    prompt.close();
+  }
+  if (answer !== 'APPLY DEV') stop('Migration cancelled.');
+}
+
+export async function runDevMigration(args, {
+  env = process.env,
+  cwd = process.cwd(),
+  interactive = process.stdin.isTTY && process.stdout.isTTY,
+  confirm = confirmDevApply,
+  verifyTarget = verifyMigrationTarget,
+  verifyMigrations = verifyLocalMigrations,
+  openSql = openDevSql,
+  readHistory = readDevAppliedHistory,
+  readManifest = readDevManifest,
+  plan = printDevPlan,
+  execute = applyCutoverPrefix,
+  log = console.log,
+} = {}) {
+  const options = parseDevArgs(args);
+  const migrationEnv = loadDevMigrationEnv({ env, cwd });
+  assertDevAutomationAllowed(migrationEnv);
+
+  let projectRef;
+  try {
+    projectRef = verifyTarget('dev', {
+      targetEnv: 'dev',
+      migrationDatabaseUrl: migrationEnv[migrationEnvKey],
+    });
+  } catch (error) {
+    stop(error.message);
+  }
+  verifyMigrations();
+
+  const manifest = readManifest(cwd);
+  const planSql = openSql(migrationEnv[migrationEnvKey]);
+  let summary;
+  try {
+    const appliedHistory = await readHistory(planSql);
+    summary = plan({ manifest, appliedHistory, throughVersion: options.boundary, projectRef, log });
+  } finally {
+    await planSql.end({ timeout: 5 });
+  }
+
+  if (options.plan) {
+    return { ...summary, mode: 'plan' };
+  }
+
+  if (!options.yes) await confirm({ interactive, boundary: options.boundary });
+  await execute({
+    environment: 'dev',
+    creatorContract: 'dev',
+    throughVersion: options.boundary,
+    cwd,
+    receipt: receiptFile,
+    openSql: () => openSql(migrationEnv[migrationEnvKey]),
   });
-  child.once('error', () => { console.error('Bash is required (Git Bash on Windows).'); process.exitCode = 1; });
-  child.once('exit', code => { process.exitCode = code ?? 1; });
-} catch (error) {
-  console.error(error.message);
-  process.exitCode = 1;
+  log(`DEV migration boundary verified: ${summary.boundary}`);
+  log(`Receipt: ${receiptFile}`);
+  return { ...summary, mode: 'apply', receipt: receiptFile };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  try {
+    await runDevMigration(process.argv.slice(2));
+  } catch (error) {
+    console.error(error?.operatorMessage ?? 'DEV migration stopped or the outcome is uncertain. Inspect live history and catalog before retrying; credential details suppressed.');
+    process.exitCode = 1;
+  }
 }
