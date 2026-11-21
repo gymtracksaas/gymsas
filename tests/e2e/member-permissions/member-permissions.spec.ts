@@ -1,20 +1,4 @@
-/**
- * GYM-90 — Member permission browser acceptance.
- *
- * This drives the real Next.js web application in a real browser against the
- * real NestJS API and a real disposable PostgreSQL database, so the rendered
- * controls are produced by the shipped code path rather than asserted against
- * source text.
- *
- * Each persona is a synthetic custom-role staff membership with a different
- * stored grant set, exactly as an Owner would assign in the role editor. The
- * deployment's activated actions are the `RBAC_CUSTOM_ROLE_ACTIONS` value the
- * API is started with, so a stored-but-disabled grant is exercised for real.
- *
- * The local auth server is a test fixture: it signs the session token that the
- * web verifies and the API verifies. No hosted credential is involved.
- */
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./journey-fixtures.ts";
 
 import {
   addMemberControl,
@@ -24,33 +8,9 @@ import {
   newMemberUrl,
   signIn,
 } from "./browser-steps.ts";
-import {
-  MEMBER_FIXTURES,
-  startMemberAcceptanceHarness,
-  type MemberAcceptanceHarness,
-} from "./local-harness.ts";
+import { MEMBER_ACTIVATED_ACTIONS, MEMBER_FIXTURES } from "./local-harness.ts";
 
-/**
- * Activated actions for this run.
- *
- * `members.create` and `members.update` are activated, so the stored write
- * grants of the create+read / update+read / combined personas are effective.
- * The stored-but-disabled case is covered by the dedicated rollout spec.
- */
-const ACTIVATED_ACTIONS = ["members.read", "members.create", "members.update"];
-
-let acceptance: MemberAcceptanceHarness;
-
-test.beforeAll(async () => {
-  // The hook starts a disposable database, the API and the web server, which
-  // takes longer than the default hook timeout.
-  test.setTimeout(300_000);
-  acceptance = await startMemberAcceptanceHarness(ACTIVATED_ACTIONS);
-});
-
-test.afterAll(async () => {
-  await acceptance?.stop();
-});
+test.use({ activatedActions: MEMBER_ACTIVATED_ACTIONS });
 
 test.describe("GYM-90 Member controls follow the effective custom-role grants", () => {
   test("a read-only role sees members but is offered no create or edit control", async ({
@@ -214,6 +174,7 @@ test.describe("GYM-90 Member controls follow the effective custom-role grants", 
 
   test("a create grant revoked after the dialog opened is denied live with no row written", async ({
     page,
+    acceptance,
   }) => {
     const firstName = `Revoked${Date.now()}`;
     await signIn(page, MEMBER_FIXTURES.createAndRead);

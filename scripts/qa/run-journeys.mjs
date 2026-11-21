@@ -9,6 +9,7 @@ import { assertJourneySelection, completeJourney, failedJourneyExit, summarize }
 import { pnpmPath } from './pnpm-path.mjs';
 import { journeyEnvironment } from './journey-environment.mjs';
 import { prepareBuild } from './build-provenance.mjs';
+import { harnessBoots, phaseSummary } from './public-receipt.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const args = process.argv.slice(2);
@@ -124,7 +125,13 @@ try {
   if (existsSync(join(output, 'test-results'))) collect(join(output, 'test-results'));
   manifest.videos = videos;
   writeFileSync(join(output, 'recordings.md'), `# Playwright recordings\n\n${videos.length} page recordings. Raw synthetic data; local review only.\n\n${videos.map(path => `- [${path.slice(output.length + 1)}](<${path.replaceAll('\\', '/')}> )`).join('\n')}\n`);
+  const lifecyclePath = join(output, 'lifecycle.jsonl');
+  manifest.harnessBoots = harnessBoots(existsSync(lifecyclePath) ? readFileSync(lifecyclePath, 'utf8') : '');
+  const phases = phaseSummary(manifest.phases);
+  manifest.timings = phases.timings;
+  manifest.lastCompletedPhase = phases.lastCompletedPhase ?? null;
   save();
   console.log(`Journey evidence: ${output}`);
+  console.log(`Phases: ${JSON.stringify({ ...manifest.timings, harnessBoots: manifest.harnessBoots, lastCompletedPhase: manifest.lastCompletedPhase })}`);
   process.exitCode = manifest.exitCode ?? 1;
 }

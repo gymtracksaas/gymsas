@@ -7,6 +7,7 @@ import {
   JOURNEY_ORGANIZATIONS,
   JOURNEY_SITES,
   LOCAL_API_URL,
+  MEMBER_ACTIVATED_ACTIONS,
 } from "./local-harness.ts";
 import {
   addMemberControl,
@@ -15,7 +16,7 @@ import {
   newMemberUrl,
 } from "./browser-steps.ts";
 
-test.use({ activatedActions: ["members.read", "members.create", "members.update"] });
+test.use({ activatedActions: MEMBER_ACTIVATED_ACTIONS });
 
 const FIXTURE_PASSWORD = "local-fixture-password";
 const KNOWN_MEMBER_KEYS = ["members.read", "members.create", "members.update"] as const;

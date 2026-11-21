@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { test, expect } from './journey-fixtures.ts';
 import { signIn } from './browser-steps.ts';
-import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_WEB_URL } from './local-harness.ts';
+import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_WEB_URL, NO_ACTIVATED_ACTIONS } from './local-harness.ts';
 
-test.use({ activatedActions: [] });
+test.use({ activatedActions: NO_ACTIVATED_ACTIONS });
 test.setTimeout(120_000);
 
 for (const scenario of [

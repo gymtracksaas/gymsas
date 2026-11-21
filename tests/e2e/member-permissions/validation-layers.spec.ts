@@ -6,10 +6,11 @@ import {
   JOURNEY_ORGANIZATIONS,
   JOURNEY_SITES,
   LOCAL_WEB_URL,
+  NO_ACTIVATED_ACTIONS,
 } from "./local-harness.ts";
 import { addMemberControl, membersUrl, signIn } from "./browser-steps.ts";
 
-test.use({ activatedActions: [] });
+test.use({ activatedActions: NO_ACTIVATED_ACTIONS });
 
 function newPlanUrl(organizationId: string): string {
   return `${LOCAL_WEB_URL}/dashboard/plans/new?organization=${organizationId}`;

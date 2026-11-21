@@ -218,6 +218,14 @@ export const DEFAULT_ACTIVATED_ACTIONS: readonly string[] = Object.freeze(
   grantablePermissionKeys.filter((key) => implementedActions.includes(key)),
 );
 
+export const NO_ACTIVATED_ACTIONS: readonly string[] = Object.freeze([]);
+
+export const MEMBER_ACTIVATED_ACTIONS: readonly string[] = Object.freeze([
+  'members.read',
+  'members.create',
+  'members.update',
+]);
+
 export type JourneyOrganization = {
   id: string;
   name: string;
@@ -470,6 +478,7 @@ export async function startLocalMemberHarness(
   activatedActions: readonly string[],
   options: HarnessOptions = {},
 ): Promise<LocalHarness> {
+  lifecycle({ event: 'harness-start' });
   const owned = new OwnedResources();
   try {
     const cluster = await startDisposableCluster(owned, options);
@@ -563,6 +572,14 @@ async function startDisposableCluster(
     (options.stopCluster ?? stopDisposableCluster)(directory),
   );
   const port = await freePort();
+  const serverOptions = [
+    '-h 127.0.0.1',
+    `-p ${port}`,
+    ...(process.platform === 'win32' ? [] : [`-k "${directory}"`]),
+    '-c fsync=off',
+    '-c synchronous_commit=off',
+    '-c full_page_writes=off',
+  ].join(' ');
   execFileSync(pgProgram('initdb'), [
     '-D',
     join(directory, 'data'),
@@ -571,6 +588,7 @@ async function startDisposableCluster(
     '-A',
     'trust',
     '--no-locale',
+    '--no-sync',
     '-E',
     'UTF8',
   ], { stdio: 'ignore' });
@@ -580,7 +598,7 @@ async function startDisposableCluster(
     '-l',
     join(directory, 'server.log'),
     '-o',
-    `-h 127.0.0.1 -p ${port}${process.platform === 'win32' ? '' : ` -k "${directory}"`}`,
+    serverOptions,
     '-w',
     'start',
   ], { stdio: 'ignore' });
@@ -726,7 +744,6 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-/** Apply every registered migration, in order, to the disposable cluster. */
 function applyMigrations(adminDatabaseUrl: string): void {
   const directory = join(APP_ROOT, 'supabase', 'migrations');
   const files = readdirSync(directory)
@@ -742,23 +759,15 @@ function applyMigrations(adminDatabaseUrl: string): void {
       CREATE TABLE supabase_migrations.schema_migrations(version text PRIMARY KEY);
     `,
   );
-  for (const name of files) {
-    // The migrations manage their own transaction, so each file is applied as
-    // a single script.
-    execFileSync(pgProgram('psql'), [
-      adminDatabaseUrl,
-      '-v',
-      'ON_ERROR_STOP=1',
-      '-f',
-      join(directory, name),
-    ], { stdio: 'pipe' });
-  }
-  // The migrations create the runtime role without LOGIN; the API connects as
-  // it, exactly as the restricted runtime does in a real deployment.
+  execFileSync(pgProgram('psql'), [
+    adminDatabaseUrl,
+    '-v',
+    'ON_ERROR_STOP=1',
+    ...files.flatMap((name) => ['-f', join(directory, name)]),
+  ], { stdio: 'pipe' });
   runSql(adminDatabaseUrl, 'ALTER ROLE gymtrack_runtime LOGIN');
 }
 
-/** Seed the synthetic organizations, sites, roles, memberships and members. */
 function seedFixtures(adminDatabaseUrl: string): void {
   const statements: string[] = [
     `
@@ -878,7 +887,13 @@ function seedFixtures(adminDatabaseUrl: string): void {
        '${JOURNEY_SITES.suspended.id}', 'Journey', 'Suspended', NULL, 'inactive');
   `);
 
-  for (const statement of statements) runSql(adminDatabaseUrl, statement);
+  execFileSync(pgProgram('psql'), [
+    adminDatabaseUrl,
+    '-v',
+    'ON_ERROR_STOP=1',
+    '-f',
+    '-',
+  ], { input: statements.join('\n'), stdio: 'pipe' });
 }
 
 /** Run one statement as the database superuser. */

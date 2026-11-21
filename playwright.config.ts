@@ -65,6 +65,7 @@ export default defineConfig({
     },
     {
       name: "chromium-member-permissions",
+      workers: 1,
       testMatch:
         /(?:member-(?:permissions|rollout|lifecycle|list)|plan-(?:permissions|lifecycle)|owner-journey|membership-(?:journey|permissions|validity|recovery)|session-scope|validation-layers|admin-onboarding|roles-staff|authenticated-interactions)\.spec\.ts/,
       use: { ...devices["Desktop Chrome"], ...journeyEvidence },
