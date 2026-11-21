@@ -268,7 +268,7 @@ const expectedInstalls = {
   'web-validation': 'pnpm install --frozen-lockfile',
   'api-unit-validation': "pnpm install --filter 'api...' --frozen-lockfile",
   'api-e2e-validation': "pnpm install --filter 'api...' --frozen-lockfile",
-  'delivery-validation': 'pnpm install --filter gymsas --frozen-lockfile',
+  'delivery-validation': "pnpm install --filter gymsas --filter 'api...' --frozen-lockfile",
   'database-validation': 'pnpm install --frozen-lockfile',
   'member-browser-validation': 'pnpm install --frozen-lockfile',
   'candidate-catalog': 'pnpm install --frozen-lockfile',
@@ -527,13 +527,13 @@ test('api-e2e-validation runs only the API HTTP suite', () => {
 test('delivery-validation runs the contract, delivery suite and migration history', () => {
   const commands = commandsOf(circle.jobs['delivery-validation']);
   assert.match(commands, /apt-get install -y -qq python3-yaml/);
-  assert.ok(commands.includes('pnpm install --filter gymsas --frozen-lockfile'));
+  assert.ok(commands.includes("pnpm install --filter gymsas --filter 'api...' --frozen-lockfile"));
   assert.ok(commands.includes('pnpm check:contract'));
   assert.ok(commands.includes('pnpm test:delivery'));
   assert.match(commands, /if \[ "\$\(git rev-parse --is-shallow-repository\)" = true \]; then\s+git fetch --no-tags --unshallow origin/);
   assert.match(commands, /git fetch --no-tags origin \+refs\/heads\/develop:refs\/ci\/history\/develop \+refs\/heads\/main:refs\/ci\/history\/main/);
   assert.match(commands, /node scripts\/db\/check-history\.mjs --prefetched develop main/);
-  assert.doesNotMatch(commands, /--filter (web|api)/);
+  assert.doesNotMatch(commands, /--filter web/);
 });
 
 test('cache writers store only the pnpm store and versioned browser downloads', () => {

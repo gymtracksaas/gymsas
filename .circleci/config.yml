@@ -236,8 +236,8 @@ jobs:
                 keys:
                   - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
       - run:
-          name: Install frozen root dependencies
-          command: pnpm install --filter gymsas --frozen-lockfile
+          name: Install frozen root and API dependencies
+          command: pnpm install --filter gymsas --filter 'api...' --frozen-lockfile
       - run:
           name: Install contract validator
           command: apt-get update -qq && apt-get install -y -qq python3-yaml
