@@ -248,10 +248,10 @@ describe('period generation through HTTP and restricted PostgreSQL', () => {
   });
 
   it('serializes independent runtime connections with the same or different retry keys', async () => {
-    const [connection] = await harness.admin`SELECT inet_server_port() AS port`;
+    const [connection] = await harness.admin`SELECT inet_server_port() AS port, current_database() AS database`;
     const otherDatabase = new DatabaseService(
       new ConfigService({
-        DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${connection.port}/postgres`,
+        DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${connection.port}/${connection.database}`,
       }),
     );
     const writes = [

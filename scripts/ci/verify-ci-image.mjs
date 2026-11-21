@@ -221,7 +221,7 @@ export function verifyCiImage({ dockerfile, packageJson, circleConfig, installNo
   if (dockerfileArg(dockerfile, 'POSTGRES_VERSION') !== baseImage.split(':')[1].replace('-bookworm', '')) {
     fail('docker/ci/Dockerfile POSTGRES_VERSION does not match the base image tag.');
   }
-  assertIncludes(dockerfile, '/usr/lib/postgresql/${POSTGRES_VERSION}/bin/postgres --version', 'docker/ci/Dockerfile must assert the PostgreSQL server version.');
+  assertIncludes(dockerfile, '/usr/lib/postgresql/${POSTGRES_VERSION%%.*}/bin/postgres --version', 'docker/ci/Dockerfile must assert the PostgreSQL server version.');
   assertIncludes(dockerfile, 'test "$(python3 -c \'import yaml; print(yaml.__version__)\')" = "${PYTHON3_YAML_VERSION}"', 'docker/ci/Dockerfile must assert the PyYAML version that python3-yaml provides.');
   assertIncludes(dockerfile, 'dpkg -s openssl', 'docker/ci/Dockerfile must assert the installed openssl package version.');
   assertIncludes(dockerfile, 'dpkg -s libssl3', 'docker/ci/Dockerfile must assert openssl matches the base image libssl3 version.');

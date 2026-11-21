@@ -151,10 +151,10 @@ describe('grandfathered invitation cutover with restricted runtime', () => {
     const f = await seed(),
       foreign = await seed();
     await acceptance(f, foreign.actor).expect(400);
-    const [connection] = await harness.admin`SELECT inet_server_port() AS port`;
+    const [connection] = await harness.admin`SELECT inet_server_port() AS port, current_database() AS database`;
     const second = new DatabaseService(
       new ConfigService({
-        DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${connection!.port}/postgres`,
+        DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${connection!.port}/${connection!.database}`,
       }),
     );
     let other: INestApplication | undefined;

@@ -123,7 +123,7 @@ test('a missing required package, apt cleanup or version assertion fails', () =>
   assertInvalid('dockerfile', text => text.replaceAll('/var/lib/apt/lists/*', '/var/lib/apt/partial'), /apt cache/);
   assertInvalid(
     'dockerfile',
-    { from: '/usr/lib/postgresql/${POSTGRES_VERSION}/bin/postgres --version', to: '/usr/lib/postgresql/${POSTGRES_VERSION}/bin/psql --version' },
+    { from: '/usr/lib/postgresql/${POSTGRES_VERSION%%.*}/bin/postgres --version', to: '/usr/lib/postgresql/${POSTGRES_VERSION%%.*}/bin/psql --version' },
     /PostgreSQL server version/,
   );
   assertInvalid(

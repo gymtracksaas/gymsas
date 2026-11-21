@@ -47,7 +47,7 @@ RUN set -euo pipefail; \
     runuser -u postgres -- node -e "const { chromium } = require('/opt/playwright/node_modules/@playwright/test'); (async () => { const browser = await chromium.launch(); await browser.close(); })().catch(error => { console.error(error); process.exitCode = 1; });"
 
 RUN set -euo pipefail; \
-    postgres_version="$(/usr/lib/postgresql/${POSTGRES_VERSION}/bin/postgres --version)"; \
+    postgres_version="$(/usr/lib/postgresql/${POSTGRES_VERSION%%.*}/bin/postgres --version)"; \
     case "$postgres_version" in \
       "postgres (PostgreSQL) ${POSTGRES_VERSION} "*) ;; \
       *) printf 'unexpected PostgreSQL: %s\n' "$postgres_version" >&2; exit 1 ;; \

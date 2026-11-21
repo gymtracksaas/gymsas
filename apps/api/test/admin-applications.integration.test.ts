@@ -54,7 +54,7 @@ describe('Platform Admin application review against real PostgreSQL', () => {
     runtime = postgres({
       host: '127.0.0.1',
       port,
-      database: 'postgres',
+      database: harness.databaseName,
       user: 'gymtrack_runtime',
       max: 2,
       onnotice: () => {},
@@ -219,7 +219,7 @@ describe('Platform Admin application review against real PostgreSQL', () => {
 
     const secondDatabase = new DatabaseService(
       new ConfigService({
-        DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${port}/postgres?max=1`,
+        DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${port}/${harness.databaseName}?max=1`,
       }),
     );
     const secondService = new AdminApplicationsService(

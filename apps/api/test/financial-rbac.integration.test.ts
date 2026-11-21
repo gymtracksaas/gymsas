@@ -994,10 +994,10 @@ describe('GYM-93 financial concurrency under a custom role', () => {
 
     // Two runtime connections, so the two commands really overlap: the second
     // one waits for the organization mutex the first one holds.
-    const [connection] = await admin`SELECT inet_server_port() AS port`;
+    const [connection] = await admin`SELECT inet_server_port() AS port, current_database() AS database`;
     const otherDatabase = new DatabaseService(
       new ConfigService({
-        DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${String(connection.port)}/postgres`,
+        DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${String(connection.port)}/${String(connection.database)}`,
       }),
     );
     const otherApp = await buildApp(financialActions, otherDatabase);

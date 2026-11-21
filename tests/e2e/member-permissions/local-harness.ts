@@ -575,10 +575,11 @@ async function startDisposableCluster(
   const serverOptions = [
     '-h 127.0.0.1',
     `-p ${port}`,
-    ...(process.platform === 'win32' ? [] : [`-k "${directory}"`]),
+    ...(process.platform === 'win32' ? [] : ["-c unix_socket_directories=''"]),
     '-c fsync=off',
     '-c synchronous_commit=off',
     '-c full_page_writes=off',
+    '-c jit=off',
   ].join(' ');
   execFileSync(pgProgram('initdb'), [
     '-D',

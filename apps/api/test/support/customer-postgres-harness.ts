@@ -22,7 +22,7 @@ const MIGRATION_DIRECTORY = fileURLToPath(
 const DATABASE_NAME = /^[a-z][a-z0-9_]{0,62}$/;
 const LOOPBACK_HOST = '127.0.0.1';
 const DISPOSABLE_SERVER_OPTIONS =
-  '-c fsync=off -c synchronous_commit=off -c full_page_writes=off';
+  '-c fsync=off -c synchronous_commit=off -c full_page_writes=off -c jit=off';
 const CLONE_ATTEMPTS = 12;
 const CLONE_RETRY_CODES = new Set(['40001', '40P01', '42P04', '55006', '55P03']);
 const asRoot = process.platform !== 'win32' && process.getuid?.() === 0;
@@ -45,6 +45,7 @@ export type CustomerPostgresHarness = {
   observer?: PostgresClient;
   database: DatabaseService;
   runtimeDatabases: DatabaseService[];
+  databaseName: string;
   close: () => Promise<void>;
 };
 
@@ -106,8 +107,6 @@ function stopQuietly(cluster: DisposableCluster): void {
 export async function startDisposableCluster(
   prefix: string,
 ): Promise<DisposableCluster> {
-  // CI runs Node as root and PostgreSQL as postgres. Give postgres ownership of
-  // the temporary cluster directory before running initdb.
   const directory = mkdtempSync(join(tmpdir(), prefix));
   const port = await freeLoopbackPort();
   try {
@@ -126,14 +125,13 @@ export async function startDisposableCluster(
       'UTF8',
       '--no-sync',
     ]);
-    // A private Unix socket keeps /var/run/postgresql out of the picture in CI.
     pgRun('pg_ctl', [
       '-D',
       join(directory, 'data'),
       '-l',
       join(directory, 'server.log'),
       '-o',
-      `-h ${LOOPBACK_HOST} -p ${port} -k ${directory} ${DISPOSABLE_SERVER_OPTIONS}`,
+      `-h ${LOOPBACK_HOST} -p ${port} -c unix_socket_directories='' ${DISPOSABLE_SERVER_OPTIONS}`,
       '-w',
       'start',
     ]);
@@ -177,9 +175,9 @@ export async function provisionCustomerDatabase(
     await admin.unsafe(readFileSync(join(MIGRATION_DIRECTORY, name), 'utf8'));
     await admin`INSERT INTO supabase_migrations.schema_migrations VALUES (${name.slice(0, 14)})`;
   }
-  // The SQL creates this role without LOGIN; enable it for the local runtime connection.
   await admin`ALTER ROLE gymtrack_runtime LOGIN`;
   await seedCustomerScopeFixture(admin);
+  await admin.unsafe('ANALYZE');
 }
 
 function runtimeDatabase(port: number, database: string): DatabaseService {
@@ -211,7 +209,7 @@ function templateCluster(): TemplateCluster | undefined {
 }
 
 function cloneErrorIsRetryable(error: unknown): boolean {
-  const code = (error as { code?: unknown }).code;
+  const code = (error as { code?: unknown } | null | undefined)?.code;
   return typeof code === 'string' && CLONE_RETRY_CODES.has(code);
 }
 
@@ -268,6 +266,7 @@ async function customerPostgresHarness(
       ...(observer ? { observer } : {}),
       database: runtimeDatabases[0],
       runtimeDatabases,
+      databaseName: database,
       close,
     };
   } catch (error) {
