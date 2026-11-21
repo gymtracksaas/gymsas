@@ -6,7 +6,9 @@ jobs:
   # The application checks are split into independent jobs so the serial
   # `pnpm check` chain no longer determines the workflow wall time. Every job
   # repeats the checkout, toolchain and install guards, and only
-  # `web-validation` writes the pnpm store cache.
+  # `web-validation` writes the pnpm store cache. Untrusted branches may read
+  # the protected `develop` store as a read-only fallback; protected branches
+  # read only their own branch key.
   web-validation:
     parameters:
       cache_scope:
@@ -38,10 +40,23 @@ jobs:
             corepack prepare pnpm@11.15.0 --activate
             test "$(pnpm --version)" = "11.15.0"
             pnpm config set store-dir /tmp/pnpm-store
-      - restore_cache:
-          name: Restore pnpm store
-          keys:
-            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+      - when:
+          condition:
+            equal: [ << parameters.cache_scope >>, untrusted ]
+          steps:
+            - restore_cache:
+                name: Restore pnpm store
+                keys:
+                  - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+                  - pnpm-v2-protected-develop-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+      - unless:
+          condition:
+            equal: [ << parameters.cache_scope >>, untrusted ]
+          steps:
+            - restore_cache:
+                name: Restore pnpm store
+                keys:
+                  - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
       - run:
           name: Install frozen application dependencies
           command: pnpm install --frozen-lockfile
@@ -62,6 +77,8 @@ jobs:
       - run:
           name: Build web
           command: pnpm --filter web build
+          environment:
+            GYMTRACK_SKIP_BUILD_TYPECHECK: "1"
 
   api-unit-validation:
     parameters:
@@ -90,13 +107,26 @@ jobs:
             corepack prepare pnpm@11.15.0 --activate
             test "$(pnpm --version)" = "11.15.0"
             pnpm config set store-dir /tmp/pnpm-store
-      - restore_cache:
-          name: Restore pnpm store
-          keys:
-            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+      - when:
+          condition:
+            equal: [ << parameters.cache_scope >>, untrusted ]
+          steps:
+            - restore_cache:
+                name: Restore pnpm store
+                keys:
+                  - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+                  - pnpm-v2-protected-develop-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+      - unless:
+          condition:
+            equal: [ << parameters.cache_scope >>, untrusted ]
+          steps:
+            - restore_cache:
+                name: Restore pnpm store
+                keys:
+                  - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
       - run:
           name: Install frozen application dependencies
-          command: pnpm install --frozen-lockfile
+          command: pnpm install --filter 'api...' --frozen-lockfile
       - run:
           name: Lint API
           command: pnpm --filter api lint
@@ -137,13 +167,26 @@ jobs:
             corepack prepare pnpm@11.15.0 --activate
             test "$(pnpm --version)" = "11.15.0"
             pnpm config set store-dir /tmp/pnpm-store
-      - restore_cache:
-          name: Restore pnpm store
-          keys:
-            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+      - when:
+          condition:
+            equal: [ << parameters.cache_scope >>, untrusted ]
+          steps:
+            - restore_cache:
+                name: Restore pnpm store
+                keys:
+                  - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+                  - pnpm-v2-protected-develop-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+      - unless:
+          condition:
+            equal: [ << parameters.cache_scope >>, untrusted ]
+          steps:
+            - restore_cache:
+                name: Restore pnpm store
+                keys:
+                  - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
       - run:
           name: Install frozen application dependencies
-          command: pnpm install --frozen-lockfile
+          command: pnpm install --filter 'api...' --frozen-lockfile
       - run:
           name: Test API HTTP
           command: pnpm --filter api test:e2e
@@ -175,13 +218,26 @@ jobs:
             corepack prepare pnpm@11.15.0 --activate
             test "$(pnpm --version)" = "11.15.0"
             pnpm config set store-dir /tmp/pnpm-store
-      - restore_cache:
-          name: Restore pnpm store
-          keys:
-            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+      - when:
+          condition:
+            equal: [ << parameters.cache_scope >>, untrusted ]
+          steps:
+            - restore_cache:
+                name: Restore pnpm store
+                keys:
+                  - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+                  - pnpm-v2-protected-develop-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+      - unless:
+          condition:
+            equal: [ << parameters.cache_scope >>, untrusted ]
+          steps:
+            - restore_cache:
+                name: Restore pnpm store
+                keys:
+                  - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
       - run:
-          name: Install frozen application dependencies
-          command: pnpm install --frozen-lockfile
+          name: Install frozen root dependencies
+          command: pnpm install --filter gymsas --frozen-lockfile
       - run:
           name: Install contract validator
           command: apt-get update -qq && apt-get install -y -qq python3-yaml
@@ -242,10 +298,23 @@ jobs:
             corepack prepare pnpm@11.15.0 --activate
             test "$(pnpm --version)" = "11.15.0"
             pnpm config set store-dir /tmp/pnpm-store
-      - restore_cache:
-          name: Restore pnpm store
-          keys:
-            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+      - when:
+          condition:
+            equal: [ << parameters.cache_scope >>, untrusted ]
+          steps:
+            - restore_cache:
+                name: Restore pnpm store
+                keys:
+                  - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+                  - pnpm-v2-protected-develop-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+      - unless:
+          condition:
+            equal: [ << parameters.cache_scope >>, untrusted ]
+          steps:
+            - restore_cache:
+                name: Restore pnpm store
+                keys:
+                  - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
       - run:
           name: Install frozen application dependencies
           command: pnpm install --frozen-lockfile
@@ -312,19 +381,44 @@ jobs:
             corepack prepare pnpm@11.15.0 --activate
             test "$(pnpm --version)" = "11.15.0"
             pnpm config set store-dir /tmp/pnpm-store
-      - restore_cache:
-          name: Restore pnpm store
-          keys:
-            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+      - when:
+          condition:
+            equal: [ << parameters.cache_scope >>, untrusted ]
+          steps:
+            - restore_cache:
+                name: Restore pnpm store
+                keys:
+                  - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+                  - pnpm-v2-protected-develop-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+      - unless:
+          condition:
+            equal: [ << parameters.cache_scope >>, untrusted ]
+          steps:
+            - restore_cache:
+                name: Restore pnpm store
+                keys:
+                  - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
       - run:
           name: Install frozen application dependencies
           command: pnpm install --frozen-lockfile
       - run:
           name: Identify browser cache version
           command: node -p "require('@playwright/test/package.json').version" > /tmp/member-playwright-version
-      - restore_cache:
-          keys:
-            - chromium-v1-<< parameters.cache_scope >>-{{ .Branch }}-postgres17.11-bookworm-{{ arch }}-{{ checksum "/tmp/member-playwright-version" }}
+      - when:
+          condition:
+            equal: [ << parameters.cache_scope >>, untrusted ]
+          steps:
+            - restore_cache:
+                keys:
+                  - chromium-v1-<< parameters.cache_scope >>-{{ .Branch }}-postgres17.11-bookworm-{{ arch }}-{{ checksum "/tmp/member-playwright-version" }}
+                  - chromium-v1-protected-develop-postgres17.11-bookworm-{{ arch }}-{{ checksum "/tmp/member-playwright-version" }}
+      - unless:
+          condition:
+            equal: [ << parameters.cache_scope >>, untrusted ]
+          steps:
+            - restore_cache:
+                keys:
+                  - chromium-v1-<< parameters.cache_scope >>-{{ .Branch }}-postgres17.11-bookworm-{{ arch }}-{{ checksum "/tmp/member-playwright-version" }}
       - run:
           name: Install browser and PostgreSQL prerequisites
           command: |
@@ -430,10 +524,23 @@ jobs:
             corepack prepare pnpm@11.15.0 --activate
             test "$(pnpm --version)" = "11.15.0"
             pnpm config set store-dir /tmp/pnpm-store
-      - restore_cache:
-          name: Restore pnpm store
-          keys:
-            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+      - when:
+          condition:
+            equal: [ << parameters.cache_scope >>, untrusted ]
+          steps:
+            - restore_cache:
+                name: Restore pnpm store
+                keys:
+                  - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+                  - pnpm-v2-protected-develop-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+      - unless:
+          condition:
+            equal: [ << parameters.cache_scope >>, untrusted ]
+          steps:
+            - restore_cache:
+                name: Restore pnpm store
+                keys:
+                  - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
       - run:
           name: Install frozen application dependencies
           command: pnpm install --frozen-lockfile

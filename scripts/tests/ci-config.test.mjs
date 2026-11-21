@@ -32,7 +32,32 @@ function evaluate(condition, values) {
 }
 
 function commandsOf(job) {
-  return job.steps.filter(step => step.run).map(step => step.run.command).join('\n');
+  return flattenedSteps(job).filter(step => step.run).map(step => step.run.command).join('\n');
+}
+
+// Conditional steps are part of the declared job, so every check below sees the
+// compiled branches instead of only the top-level entries.
+function flattenedSteps(job) {
+  const steps = [];
+  const visit = list => {
+    for (const step of list ?? []) {
+      steps.push(step);
+      const branch = step.when ?? step.unless;
+      if (branch) visit(branch.steps);
+    }
+  };
+  visit(job.steps);
+  return steps;
+}
+
+// The restore step the job uses for each cache scope. A scope branch is a
+// `when`/`unless` step whose condition compares the cache_scope parameter.
+function cacheRestores(job, prefix) {
+  const selected = directive => (job.steps ?? [])
+    .filter(step => step[directive]?.condition?.equal?.[1] === 'untrusted')
+    .flatMap(step => step[directive].steps)
+    .filter(step => step.restore_cache?.keys?.some(key => key.startsWith(prefix)));
+  return { untrusted: selected('when'), protected: selected('unless') };
 }
 
 function jobNamesOf(workflow) {
@@ -243,6 +268,19 @@ test('browser acceptance is the only build job on medium', () => {
   assert.deepEqual(mediumJobs, ['member-browser-validation']);
 });
 
+// Every job installs exactly the workspace subset its commands use. The store
+// cache is shared, so a narrower install still reads the packages it needs from
+// the same writer.
+const expectedInstalls = {
+  'web-validation': 'pnpm install --frozen-lockfile',
+  'api-unit-validation': "pnpm install --filter 'api...' --frozen-lockfile",
+  'api-e2e-validation': "pnpm install --filter 'api...' --frozen-lockfile",
+  'delivery-validation': 'pnpm install --filter gymsas --frozen-lockfile',
+  'database-validation': 'pnpm install --frozen-lockfile',
+  'member-browser-validation': 'pnpm install --frozen-lockfile',
+  'candidate-catalog': 'pnpm install --frozen-lockfile',
+};
+
 test('every build job preserves exact checkout, pins, frozen install and cache scope', () => {
   const buildJobs = Object.entries(circle.jobs).filter(([name]) => name !== 'validation-gate');
   assert.deepEqual(buildJobs.map(([name]) => name).sort(),
@@ -260,18 +298,27 @@ test('every build job preserves exact checkout, pins, frozen install and cache s
     assert.match(commands, /test -n "\$\{CIRCLE_SHA1:-\}"/, `${name} must require CIRCLE_SHA1`);
     assert.match(commands, /corepack prepare pnpm@11\.15\.0 --activate/, `${name} must pin pnpm`);
     assert.match(commands, /test "\$\(pnpm --version\)" = "11\.15\.0"/, `${name} must assert pnpm`);
-    assert.match(commands, /pnpm install --frozen-lockfile/, `${name} must install frozen`);
     assert.match(commands, /store-dir \/tmp\/pnpm-store/);
     assert.doesNotMatch(commands, /pnpm check(\s|$)/, `${name} must not run the serial aggregate`);
     assert.doesNotMatch(JSON.stringify(job),
       /GITLAB_API_TOKEN|DATABASE_URL|MIGRATION_DATABASE_URL|SOPS_AGE_KEY|VERCEL_TOKEN|SUPABASE_SERVICE_ROLE_KEY|SUPABASE_ANON_KEY/,
       `${name} must not receive hosted credentials`);
 
-    const restoreIndex = job.steps.findIndex(step => step.restore_cache);
-    const installIndex = job.steps.findIndex(step => step.run?.command === 'pnpm install --frozen-lockfile');
+    const steps = flattenedSteps(job);
+    const installCommand = expectedInstalls[name];
+    const restoreIndex = steps.findIndex(step => step.restore_cache);
+    const installIndex = steps.findIndex(step => step.run?.command === installCommand);
+    assert.ok(installIndex >= 0, `${name} must run ${installCommand}`);
     assert.ok(restoreIndex >= 0 && restoreIndex < installIndex, `${name} must restore before install`);
-    const keys = job.steps[restoreIndex].restore_cache.keys;
-    assert.equal(keys.length, 1, `${name} has no cross-scope fallback`);
+
+    const restores = cacheRestores(job, 'pnpm-v2-');
+    assert.equal(restores.untrusted.length, 1, `${name} restores the store once for an untrusted branch`);
+    assert.equal(restores.protected.length, 1, `${name} restores the store once for a protected branch`);
+    const keys = restores.untrusted[0].restore_cache.keys;
+    const protectedKeys = restores.protected[0].restore_cache.keys;
+    // An untrusted branch may read the trusted develop store after its own
+    // key; the fallback is exactly the develop writer key, never a new one.
+    assert.equal(keys.length, 2, `${name} falls back to the trusted develop store`);
     assert.match(keys[0], /pnpm-v2-<< parameters\.cache_scope >>-\{\{ \.Branch \}\}/);
     assert.match(keys[0], /checksum "package\.json"/);
     assert.match(keys[0], /checksum "pnpm-lock\.yaml"/);
@@ -280,6 +327,12 @@ test('every build job preserves exact checkout, pins, frozen install and cache s
     assert.match(keys[0], /checksum "pnpm-workspace\.yaml" \}\}$/,
       `${name} must invalidate the store on the workspace install policy`);
     assert.match(keys[0], /\{\{ arch \}\}/);
+    assert.equal(keys[1], keys[0].replace('<< parameters.cache_scope >>-{{ .Branch }}', 'protected-develop'),
+      `${name} may only read the trusted develop store`);
+    // A protected branch keeps its exact single branch key: it never reads an
+    // untrusted store, and it never inherits the develop fallback.
+    assert.deepEqual(protectedKeys, [keys[0]],
+      `${name} must keep one branch-scoped key for a protected branch`);
     // The download store only: a cached node_modules would bypass the frozen
     // install and its integrity check.
     assert.doesNotMatch(JSON.stringify(job), /node_modules/);
@@ -335,7 +388,7 @@ const permittedRunFields = new Set([
 
 test('every CircleCI run step declares only schema-permitted fields', () => {
   for (const [name, job] of Object.entries(circle.jobs)) {
-    for (const step of job.steps ?? []) {
+    for (const step of flattenedSteps(job)) {
       const run = step.run;
       if (run === undefined || typeof run !== 'object') continue;
       for (const field of Object.keys(run)) {
@@ -441,6 +494,32 @@ test('web-validation runs lint, typecheck, test and build for web only', () => {
   assert.doesNotMatch(commands, /test:delivery/);
 });
 
+test('web-validation runs the standalone typecheck before the build opts out of repeating it', () => {
+  const steps = flattenedSteps(circle.jobs['web-validation']);
+  const typecheck = steps.findIndex(step => step.run?.command === 'pnpm --filter web typecheck');
+  const builds = steps.filter(step => step.run?.name === 'Build web');
+  assert.equal(builds.length, 1, 'web-validation has one web build');
+  const build = builds[0];
+  assert.ok(typecheck >= 0 && steps.indexOf(build) > typecheck,
+    'the build runs only after the standalone typecheck passed');
+  assert.deepEqual(build.run.environment, { GYMTRACK_SKIP_BUILD_TYPECHECK: '1' },
+    'the build skips only its duplicate type check');
+
+  // The opt-out is scoped to that one step: no other job may disable build
+  // type checking, and the build itself stays fully checked by default.
+  for (const [name, job] of Object.entries(circle.jobs)) {
+    if (name === 'web-validation') continue;
+    for (const step of flattenedSteps(job)) {
+      assert.equal(step.run?.environment?.GYMTRACK_SKIP_BUILD_TYPECHECK, undefined,
+        `${name} must keep build type checking`);
+    }
+  }
+  const nextConfig = readFileSync(new URL('../../apps/web/next.config.mts', import.meta.url), 'utf8');
+  assert.match(nextConfig,
+    /ignoreBuildErrors:\s*process\.env\.GYMTRACK_SKIP_BUILD_TYPECHECK === "1"/,
+    'a local or Vercel build keeps full type checking unless the CI step opts out');
+});
+
 test('api-unit-validation runs lint, tsc --noEmit, unit tests and build', () => {
   const commands = commandsOf(circle.jobs['api-unit-validation']);
   for (const command of ['pnpm --filter api lint', 'pnpm --filter api exec tsc --noEmit',
@@ -461,6 +540,10 @@ test('api-e2e-validation runs only the API HTTP suite', () => {
 test('delivery-validation runs the contract, delivery suite and migration history', () => {
   const commands = commandsOf(circle.jobs['delivery-validation']);
   assert.match(commands, /apt-get install -y -qq python3-yaml/);
+  // scripts/tests/qa-preflight.test.mjs loads the root @playwright/test, so the
+  // root project's frozen install is required; the web and API workspaces are
+  // not installed for this job.
+  assert.ok(commands.includes('pnpm install --filter gymsas --frozen-lockfile'));
   assert.ok(commands.includes('pnpm check:contract'));
   assert.ok(commands.includes('pnpm test:delivery'));
   assert.match(commands, /if \[ "\$\(git rev-parse --is-shallow-repository\)" = true \]; then\s+git fetch --no-tags --unshallow origin/);
@@ -477,29 +560,50 @@ test('cache writers store only the pnpm store and versioned browser downloads', 
   assert.equal(name, 'web-validation');
 
   const web = circle.jobs['web-validation'];
-  const installIndex = web.steps.findIndex(item => item.run?.command === 'pnpm install --frozen-lockfile');
-  const saveIndex = web.steps.findIndex(item => item.save_cache);
+  const webSteps = flattenedSteps(web);
+  const installIndex = webSteps.findIndex(item => item.run?.command === 'pnpm install --frozen-lockfile');
+  const saveIndex = webSteps.findIndex(item => item.save_cache);
   assert.ok(saveIndex > installIndex, 'the writer saves after a successful install');
   assert.deepEqual(step.save_cache.paths, ['/tmp/pnpm-store']);
 
-  const restoreKeys = web.steps.find(item => item.restore_cache).restore_cache.keys;
-  assert.equal(step.save_cache.key, restoreKeys[0], 'the writer uses the restored key, not a new one');
+  const restoreKeys = cacheRestores(web, 'pnpm-v2-').untrusted[0].restore_cache.keys;
+  assert.equal(step.save_cache.key, restoreKeys[0],
+    'the writer saves the branch key, never the read-only develop fallback');
   assert.deepEqual(circle.jobs['web-validation'].retention, { caches: '7d' },
     'the store writer declares job-level cache retention');
   const browser = circle.jobs['member-browser-validation'];
   const browserSave = saves.find(value => value.name === 'member-browser-validation').step.save_cache;
-  const browserRestore = browser.steps.find(item => item.restore_cache?.keys[0].startsWith('chromium-v1')).restore_cache;
+  const browserRestores = cacheRestores(browser, 'chromium-v1-');
   assert.deepEqual(browserSave.paths, ['/tmp/playwright-browsers']);
-  assert.deepEqual(browserRestore.keys, [browserSave.key]);
+  assert.deepEqual(browserRestores.protected[0].restore_cache.keys, [browserSave.key],
+    'a protected branch reads only its own Chromium key');
+  assert.deepEqual(browserRestores.untrusted[0].restore_cache.keys,
+    [browserSave.key, browserSave.key.replace('<< parameters.cache_scope >>-{{ .Branch }}', 'protected-develop')],
+    'an untrusted branch may fall back to the trusted develop Chromium build');
   assert.match(browserSave.key, /cache_scope.*\.Branch.*postgres17\.11-bookworm.*arch.*checksum "\/tmp\/member-playwright-version"/);
   assert.match(commandsOf(browser), /require\('@playwright\/test\/package.json'\).version/);
   assert.match(commandsOf(browser), /await chromium.launch\(\)/);
-  const readiness = browser.steps.findIndex(item => item.run?.command.includes('await chromium.launch()'));
-  assert.ok(browser.steps.findIndex(item => item.save_cache) > readiness);
+  const browserSteps = flattenedSteps(browser);
+  const readiness = browserSteps.findIndex(item => item.run?.command.includes('await chromium.launch()'));
+  assert.ok(browserSteps.findIndex(item => item.save_cache) > readiness);
   assert.deepEqual(browser.retention, { caches: '7d' });
   for (const name of Object.keys(circle.jobs)) {
     if (['web-validation', 'member-browser-validation'].includes(name)) continue;
     assert.equal(circle.jobs[name].retention, undefined,
       `${name} does not write the cache, so it declares no retention`);
+  }
+});
+
+test('cache writes stay branch-scoped so no scope can seed a protected key', () => {
+  const writers = Object.entries(circle.jobs)
+    .flatMap(([name, job]) => (job.steps ?? []).filter(step => step.save_cache)
+      .map(step => ({ name, save: step.save_cache })));
+  assert.deepEqual(writers.map(writer => writer.name).sort(),
+    ['member-browser-validation', 'web-validation']);
+  for (const { name, save } of writers) {
+    assert.match(save.key, /<< parameters\.cache_scope >>-\{\{ \.Branch \}\}/,
+      `${name} writes only its own scope and branch key`);
+    assert.doesNotMatch(save.key, /protected-develop/,
+      `${name} never writes the trusted develop store`);
   }
 });

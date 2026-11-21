@@ -13,6 +13,9 @@ const nextConfig: NextConfig = {
       ? process.env.VERCEL_ENV === "preview" ? "preproduction" : "development"
       : "disabled",
   },
+  typescript: {
+    ignoreBuildErrors: process.env.GYMTRACK_SKIP_BUILD_TYPECHECK === "1",
+  },
   experimental: {
     cpus: 2,
   },
