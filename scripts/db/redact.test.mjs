@@ -93,21 +93,49 @@ test('describeError preserves assertion code and diff while redacting embedded c
   assert.match(diffSummary, /actual|expected/);
 });
 
-test('describeError preserves PostgreSQL diagnostic fields while redacting the message', () => {
+test('describeError keeps structural PG fields but drops row values from detail and hint', () => {
+  const email = 'member@example.com';
   const failure = Object.assign(new Error(`permission denied for organizations (${databaseUrl}) using ${password}`), {
     code: '42501',
-    detail: `credential ${password}`,
+    detail: `Key (email)=(${email}) already exists.`,
+    hint: `Consider ${email}`,
     constraint: 'organizations_pkey',
     table: 'organizations',
     routine: 'RangeVarGetRelidExtended',
   });
   const detailed = describeError(failure, env);
-  for (const expected of ['code=42501', 'detail=', 'constraint=organizations_pkey', 'table=organizations',
+  for (const expected of ['code=42501', 'constraint=organizations_pkey', 'table=organizations',
     'routine=RangeVarGetRelidExtended', '[REDACTED_DATABASE_URL]']) {
     assert.ok(detailed.includes(expected), `${expected} missing from ${detailed}`);
   }
+  assert.equal(detailed.includes('detail='), false, `detail leaked: ${detailed}`);
+  assert.equal(detailed.includes('hint='), false, `hint leaked: ${detailed}`);
+  assert.equal(detailed.includes(email), false, `email leaked: ${detailed}`);
   assert.doesNotMatch(detailed, /synthetic/);
   assert.doesNotMatch(detailed, /postgres(?:ql)?:\/\//);
+});
+
+test('a 23505 duplicate-key error never leaks the email in its detail', () => {
+  const email = 'member@example.com';
+  const duplicate = Object.assign(new Error('duplicate key value violates unique constraint'), {
+    code: '23505',
+    detail: `Key (email)=(${email}) already exists.`,
+    hint: 'Use a different email.',
+    schema: 'app',
+    table: 'members',
+    constraint: 'members_email_key',
+    routine: '_bt_check_unique',
+  });
+  const detailed = describeError(duplicate, env);
+  const safe = describeSafeMetadata(duplicate, env);
+  for (const [label, output] of [['describeError', detailed], ['describeSafeMetadata', safe]]) {
+    assert.equal(output.includes(email), false, `${label} leaked the email: ${output}`);
+    assert.match(output, /code=23505/);
+    assert.match(output, /constraint=members_email_key/);
+  }
+  assert.match(safe, /schema=app/);
+  assert.match(safe, /table=members/);
+  assert.match(safe, /routine=_bt_check_unique/);
 });
 
 test('describeSafeMetadata allowlists structural PG/assertion fields and drops raw message, detail and hint', () => {

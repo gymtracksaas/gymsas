@@ -10,6 +10,8 @@ import {
   buildCutoverReceipt,
   manifestPath,
   receiptFile,
+  receiptInvariantVersion,
+  verifyCutoverBoundary,
 } from './apply-cutover-prefix.mjs';
 
 /**
@@ -234,4 +236,35 @@ test('a receipt refuses a timestamp that is not a UTC ISO instant', () => {
     }),
     /UTC ISO timestamp/,
   );
+});
+
+test('boundary verification queries receipts only from the receipt version onwards', async () => {
+  for (const environment of ['dev', 'prod']) {
+    for (const [boundary, expectReceipts] of [
+      ['20261019160000', false],
+      [receiptInvariantVersion, true],
+    ]) {
+      const queries = [];
+      const verified = [];
+      const connection = (strings) => {
+        const text = strings[0];
+        queries.push(text);
+        if (text.includes('supabase_migrations.schema_migrations')) return [{ version: boundary }];
+        if (text.includes('private.demo_request_receipts')) return [{ missing: 0, mismatched: 0 }];
+        return [];
+      };
+      connection.unsafe = async (text) => { queries.push(text); return []; };
+      await verifyCutoverBoundary({
+        boundary,
+        connection,
+        environment,
+        verifyCatalog: async (options) => { verified.push(options); },
+      });
+      assert.deepEqual(verified.map(({ boundary: seen }) => seen), [boundary]);
+      const receiptQueries = queries.filter((text) => text.includes('private.demo_request_receipts'));
+      assert.equal(receiptQueries.length > 0, expectReceipts,
+        `${environment} ${boundary} receipt queries: ${queries.join(' | ')}`);
+      assert.equal(queries.some((text) => text.includes('row_security')), environment === 'prod' && expectReceipts);
+    }
+  }
 });

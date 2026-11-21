@@ -5,7 +5,13 @@ import { createInterface } from 'node:readline/promises';
 import { pathToFileURL } from 'node:url';
 import { parseEnv } from 'node:util';
 
-import { applyCutoverPrefix, readAppliedHistory, receiptFile } from './apply-cutover-prefix.mjs';
+import {
+  applyCutoverPrefix,
+  readAppliedHistory,
+  receiptFile,
+  receiptInvariantVersion,
+  verifyCatalogAtBoundary,
+} from './apply-cutover-prefix.mjs';
 import { verifyMigrationTarget } from './assert-target.mjs';
 import { buildMigrationPlan, CUTOVER_WRITER_LOCK_VERSIONS } from './cutover-plan.mjs';
 import { describeSafeMetadata, redactSecrets } from './redact.mjs';
@@ -170,6 +176,7 @@ export async function runDevMigration(args, {
     throughVersion: options.boundary,
     cwd,
     receipt: receiptFile,
+    ...(options.boundary < receiptInvariantVersion && { verifyBoundary: verifyCatalogAtBoundary }),
     openSql: () => openSql(migrationEnv[migrationEnvKey]),
   });
   log(`DEV migration boundary verified: ${summary.boundary}`);

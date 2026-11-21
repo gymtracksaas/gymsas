@@ -48,6 +48,7 @@ import { splitMigrationStatements } from './sql-statements.mjs';
 
 export const manifestPath = 'supabase/migrations/manifest.json';
 export const receiptFile = 'migration-dev-receipt.json';
+export const receiptInvariantVersion = '20261019170000';
 const receiptSchemaVersion = 1;
 const lockTimeoutSeconds = 30;
 const statementTimeoutSeconds = 120;
@@ -262,19 +263,21 @@ export async function verifyCutoverBoundary({ boundary, connection, environment,
   if (history.at(-1) !== boundary) {
     throw new Error('The applied migration history does not end at the planned boundary.');
   }
-  if (environment === 'prod') {
-    await connection.unsafe('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
-    try {
-      // PostgreSQL raises instead of returning counts filtered by RLS.
-      await connection.unsafe('SET LOCAL row_security = off');
+  if (boundary >= receiptInvariantVersion) {
+    if (environment === 'prod') {
+      await connection.unsafe('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+      try {
+        // PostgreSQL raises instead of returning counts filtered by RLS.
+        await connection.unsafe('SET LOCAL row_security = off');
+        await verifyDemoReceipts(connection);
+        await connection.unsafe('COMMIT');
+      } catch (error) {
+        await connection.unsafe('ROLLBACK').catch(() => undefined);
+        throw error;
+      }
+    } else {
       await verifyDemoReceipts(connection);
-      await connection.unsafe('COMMIT');
-    } catch (error) {
-      await connection.unsafe('ROLLBACK').catch(() => undefined);
-      throw error;
     }
-  } else {
-    await verifyDemoReceipts(connection);
   }
   await verifyCatalog({ boundary, connection, environment, creatorContract });
   return { environment, boundary, history };

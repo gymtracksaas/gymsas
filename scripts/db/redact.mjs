@@ -3,7 +3,7 @@ const DATABASE_URL_PATTERN = /postgres(?:ql)?:\/\/[^\s"'<>]+/gi;
 const JWT_PATTERN = /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g;
 const BEARER_PATTERN = /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi;
 const SECRET_ASSIGNMENT_PATTERN = /(\b[A-Za-z0-9_-]*(?:secret|token|password|passwd|credential|apikey|api[_-]?key)\s*[:=]\s*)([^\s"',;]+)/gi;
-const PG_DIAGNOSTIC_FIELDS = ['detail', 'constraint', 'table', 'column', 'schema', 'routine', 'hint'];
+const PG_DIAGNOSTIC_FIELDS = ['constraint', 'table', 'column', 'schema', 'routine'];
 const MAX_DIAGNOSTIC_LENGTH = 600;
 
 function decoded(value) {

@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { receiptFile } from './apply-cutover-prefix.mjs';
+import { receiptFile, verifyCatalogAtBoundary } from './apply-cutover-prefix.mjs';
 import {
   assertDevAutomationAllowed,
   loadDevMigrationEnv,
@@ -204,6 +204,28 @@ test('apply routes through the injected executor and prints the verified boundar
   assert.match(output, new RegExp(`Receipt: ${receiptFile.replaceAll('.', '\\.')}`));
   assert.ok(!output.includes('synthetic-plan-secret'));
   assert.ok(!output.includes(syntheticUrl));
+});
+
+test('early DEV boundaries use catalog-only verification and later boundaries keep receipt verification', async () => {
+  const earlyBoundary = '20261019160000';
+  const earlyCalls = [];
+  const { base: earlyBase } = deps({
+    history: versions.slice(0, versions.indexOf(earlyBoundary)),
+    overrides: { execute: async (options) => { earlyCalls.push(options); } },
+  });
+  const early = await runDevMigration(['--yes', '--through', earlyBoundary], earlyBase);
+  assert.equal(early.boundary, earlyBoundary);
+  assert.equal(earlyCalls.length, 1);
+  assert.equal(earlyCalls[0].verifyBoundary, verifyCatalogAtBoundary);
+
+  const laterCalls = [];
+  const { base: laterBase } = deps({
+    history: versions.slice(0, versions.indexOf(expandVersion)),
+    overrides: { execute: async (options) => { laterCalls.push(options); } },
+  });
+  await runDevMigration(['--yes', '--through', expandVersion], laterBase);
+  assert.equal(laterCalls.length, 1);
+  assert.equal(Object.hasOwn(laterCalls[0], 'verifyBoundary'), false);
 });
 
 test('printDevPlan is pure over its inputs and reports the boundary head as empty', () => {

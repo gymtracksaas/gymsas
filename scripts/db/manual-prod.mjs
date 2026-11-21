@@ -7,7 +7,12 @@ import { checkServerIdentity } from 'node:tls';
 import { pathToFileURL } from 'node:url';
 
 import { runTrustedProcess } from '../ci/trusted-process.mjs';
-import { applyCutoverPrefix, readAppliedHistory, verifyCatalogAtBoundary } from './apply-cutover-prefix.mjs';
+import {
+  applyCutoverPrefix,
+  readAppliedHistory,
+  receiptInvariantVersion,
+  verifyCatalogAtBoundary,
+} from './apply-cutover-prefix.mjs';
 import { verifyMigrationTarget } from './assert-target.mjs';
 import { buildMigrationPlan } from './cutover-plan.mjs';
 import { buildCandidate, readCandidateState } from './migration-candidate.mjs';
@@ -15,7 +20,6 @@ import { migrationCreatorContracts, registeredMigrationVersions } from './verify
 
 const releaseRemote = 'git@gitlab.com:trackgym101/gymsas.git';
 const mainRef = 'refs/heads/main';
-const receiptInvariantVersion = '20261019170000';
 const usage = 'Usage: db:apply:prod --release <prod-vTAG> --sha <full SHA> --from <empty or version> --through <version>';
 const planUsage = 'Usage: db:plan:prod --release <prod-vTAG> --sha <full SHA> [--through <version>]';
 
