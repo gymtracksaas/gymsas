@@ -13,6 +13,7 @@ import {
   memberQuery,
   planQuery,
   membershipQuery,
+  membershipDetailQuery,
 } from './resources.js';
 
 const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -309,6 +310,15 @@ describe('request contracts', () => {
     }
     expect(() => membershipQuery(new URLSearchParams('include=relations&include=relations'))).toThrow();
     expect(() => createMembership({ siteId: id, memberId: id, planId: id, startDate: '2026-01-01', endDate: '2026-02-01', include: 'relations' })).toThrow();
+  });
+  it('allows only the relations include on a membership detail read', () => {
+    expect(membershipDetailQuery({})).toEqual({});
+    expect(membershipDetailQuery({ include: 'relations' })).toEqual({ include: 'relations' });
+    for (const include of ['', 'all', 'Relations', ['relations']]) {
+      expect(() => membershipDetailQuery({ include })).toThrow();
+    }
+    expect(() => membershipDetailQuery(new URLSearchParams('include=relations&include=relations'))).toThrow();
+    expect(() => membershipDetailQuery({ limit: '1' })).toThrow();
   });
   it('keeps stored and effective status filters independent and read-only', () => {
     expect(membershipQuery({ status: 'active', effectiveStatus: 'expired' })).toMatchObject({ status: 'active', effectiveStatus: 'expired' });

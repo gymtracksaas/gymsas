@@ -29,6 +29,11 @@ export interface StaffRolePage {
   limit: number;
   offset: number;
   hasMore: boolean;
+  catalog: StaffRolePermissionCatalog;
+}
+
+export interface StaffRoleDetail extends StaffRoleDefinition {
+  catalog: StaffRolePermissionCatalog;
 }
 
 export interface StaffRoleEditPreview {
@@ -192,6 +197,7 @@ export const validateStaffRolePage: ResponseValidator<StaffRolePage> = (value) =
     limit: record.limit,
     offset: record.offset,
     hasMore: record.hasMore,
+    catalog: validateStaffRolePermissionCatalog(record.catalog),
   };
 };
 
@@ -262,6 +268,22 @@ export function staffRoleResponseValidator(
       throw new Error("Wrong role identity or organization");
     }
     return role;
+  };
+}
+
+export function staffRoleDetailResponseValidator(
+  organizationId: string,
+  expectedRoleId?: string,
+): ResponseValidator<StaffRoleDetail> {
+  const validateRole = staffRoleResponseValidator(organizationId, expectedRoleId);
+  return (value) => {
+    const role = validateRole(value);
+    return {
+      ...role,
+      catalog: validateStaffRolePermissionCatalog(
+        (value as Record<string, unknown>).catalog,
+      ),
+    };
   };
 }
 

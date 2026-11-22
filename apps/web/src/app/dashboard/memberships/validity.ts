@@ -1,5 +1,5 @@
 import { isSupportedSiteTimezone } from "../../../lib/api/me-context.ts";
-import { validateMembership, validMembershipDate, type Membership } from "./contracts.ts";
+import { validateMembership, validateMembershipDetailRelations, validMembershipDate, type Membership, type MembershipRelations } from "./contracts.ts";
 
 export const EFFECTIVE_MEMBERSHIP_STATUSES = ["scheduled", "active", "expired", "cancelled", "suspended"] as const;
 export type EffectiveMembershipStatus = typeof EFFECTIVE_MEMBERSHIP_STATUSES[number];
@@ -10,6 +10,7 @@ export interface MembershipValidity {
   evaluatedAt: string;
 }
 export interface MembershipRead extends Membership { validity: MembershipValidity }
+export interface MembershipDetailRead extends MembershipRead { relations: MembershipRelations }
 
 function validEvaluationInstant(value: unknown): value is string {
   return typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value) && Number.isFinite(Date.parse(value));
@@ -40,6 +41,12 @@ export function validateMembershipRead(value: unknown): MembershipRead {
   const member = validateMembership(value);
   const row = value as Record<string, unknown>;
   return { ...member, validity: parseValidity(row.validity, member) };
+}
+
+export function validateMembershipDetailRead(value: unknown): MembershipDetailRead {
+  const read = validateMembershipRead(value);
+  const row = value as Record<string, unknown>;
+  return { ...read, relations: validateMembershipDetailRelations(row.relations) };
 }
 
 export function membershipStatusLabel(status: EffectiveMembershipStatus): string {

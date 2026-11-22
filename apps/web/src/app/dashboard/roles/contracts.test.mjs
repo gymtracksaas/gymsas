@@ -14,6 +14,7 @@ import {
   roleFailureMessage,
   roleForbiddenMessage,
   roleListHref,
+  staffRoleDetailResponseValidator,
   staffRolePageResponseValidator,
   staffRoleResponseValidator,
   validateStaffRole,
@@ -46,11 +47,13 @@ const permission = (overrides) => ({
   ...overrides,
 });
 
+const CATALOG = { catalogVersion: 1, items: [permission({})] };
+
 test("role validators accept the canonical definition and bounded page contract", () => {
   assert.deepEqual(validateStaffRole(ROLE), ROLE);
   assert.deepEqual(
-    validateStaffRolePage({ items: [ROLE], limit: 25, offset: 0, hasMore: false }),
-    { items: [ROLE], limit: 25, offset: 0, hasMore: false },
+    validateStaffRolePage({ items: [ROLE], limit: 25, offset: 0, hasMore: false, catalog: CATALOG }),
+    { items: [ROLE], limit: 25, offset: 0, hasMore: false, catalog: CATALOG },
   );
 });
 
@@ -93,20 +96,31 @@ test("role edit previews bind the tenant, exact diff, affected identities and ex
 
 test("role page response enforces requested bounds and organization per item", () => {
   const validate = staffRolePageResponseValidator(ORG, 25, 0);
-  assert.deepEqual(validate({ items: [ROLE], limit: 25, offset: 0, hasMore: false }), {
-    items: [ROLE], limit: 25, offset: 0, hasMore: false,
+  assert.deepEqual(validate({ items: [ROLE], limit: 25, offset: 0, hasMore: false, catalog: CATALOG }), {
+    items: [ROLE], limit: 25, offset: 0, hasMore: false, catalog: CATALOG,
   });
-  assert.throws(() => validate({ items: [ROLE], limit: 50, offset: 0, hasMore: false }));
-  assert.throws(() => validate({ items: [ROLE], limit: 25, offset: 25, hasMore: false }));
-  assert.throws(() => validate({ items: Array(26).fill(ROLE), limit: 25, offset: 0, hasMore: false }));
+  assert.throws(() => validate({ items: [ROLE], limit: 50, offset: 0, hasMore: false, catalog: CATALOG }));
+  assert.throws(() => validate({ items: [ROLE], limit: 25, offset: 25, hasMore: false, catalog: CATALOG }));
+  assert.throws(() => validate({ items: Array(26).fill(ROLE), limit: 25, offset: 0, hasMore: false, catalog: CATALOG }));
   assert.throws(() =>
     validate({
       items: [{ ...ROLE, organizationId: OTHER_ORG }],
       limit: 25,
       offset: 0,
       hasMore: false,
+      catalog: CATALOG,
     }),
   );
+  assert.throws(() => validate({ items: [ROLE], limit: 25, offset: 0, hasMore: false }));
+  assert.throws(() => validate({ items: [ROLE], limit: 25, offset: 0, hasMore: false, catalog: { catalogVersion: 0, items: [] } }));
+});
+
+test("role detail carries the permission catalogue in the same response", () => {
+  const validate = staffRoleDetailResponseValidator(ORG, ROLE.id);
+  assert.deepEqual(validate({ ...ROLE, catalog: CATALOG }), { ...ROLE, catalog: CATALOG });
+  assert.throws(() => validate(ROLE));
+  assert.throws(() => validate({ ...ROLE, catalog: { catalogVersion: 1, items: [permission({ key: "" })] } }));
+  assert.throws(() => validate({ ...ROLE, organizationId: OTHER_ORG, catalog: CATALOG }));
 });
 
 test("role validators reject malformed definitions, ids and envelopes", () => {

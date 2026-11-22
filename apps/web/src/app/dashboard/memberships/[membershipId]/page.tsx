@@ -7,8 +7,8 @@ import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { WorkspaceShell } from "../../_components/workspace-shell";
 import { MembershipFailure } from "../_components/membership-state";
-import { canUpdateMembershipAtSite, membershipRelationLabel, membershipRelationsVerdict, validateMember, validatePlan, validUuid } from "../contracts";
-import { validateMembershipRead } from "../validity";
+import { canUpdateMembershipAtSite, membershipRelationLabel, membershipRelationsVerdict, validUuid, type MembershipMemberSummary, type MembershipPlanSummary, type MembershipRelationResult } from "../contracts";
+import { validateMembershipDetailRead } from "../validity";
 import { MembershipValidityView } from "../_components/membership-validity";
 import { selectedOrganization, membershipRefusalMessage } from "../workspace";
 import { workspaceHref } from "../navigation";
@@ -23,27 +23,20 @@ export default async function MembershipDetailPage({ params, searchParams }: { p
   const organizationId = selected.organizationId;
   if (typeof organizationId !== "string" || !validUuid(organizationId) || !validUuid(membershipId)) return <MembershipFailure failure="validation" />;
   const requestCustomerApi = createCustomerApiRequester();
-  const membershipResult = await requestCustomerApi({ path: `/memberships/${membershipId}`, organizationId, validateResponse: validateMembershipRead });
+  const membershipResult = await requestCustomerApi({ path: `/memberships/${membershipId}?include=relations`, organizationId, validateResponse: validateMembershipDetailRead });
   if (!membershipResult.ok) {
     return <MembershipFailure failure={membershipResult.failure} message={await membershipRefusalMessage(membershipResult.failure, organizationId, "read")} />;
   }
   if (membershipResult.data.id.toLowerCase() !== membershipId.toLowerCase()) return <MembershipFailure failure="contract-error" />;
   const membership = membershipResult.data;
-  const [memberResult, planResult] = await Promise.all([
-    requestCustomerApi({ path: `/members/${membership.memberId}`, organizationId: membershipResult.organizationId, validateResponse: validateMember }),
-    requestCustomerApi({ path: `/membership-plans/${membership.planId}`, organizationId: membershipResult.organizationId, validateResponse: validatePlan }),
-  ]);
-  // The Member and the Plan are dependent relations of the membership. A role
-  // without the matching read grant is denied those reads (403): the relation
-  // is not readable for this role, and the page says so instead of pretending
-  // it is gone, while the membership itself stays readable. A relation that is
-  // genuinely missing (404) keeps the "unavailable" wording. Any other failure
-  // (an outage, a malformed answer) still fails the page: an outage must never
-  // look like a missing relation.
-  // Each SUCCESSFUL relation is validated on its own against the membership it
-  // belongs to, whether or not the other one was readable: a Member that is
-  // not this membership's Member, or that belongs to another organization or
-  // site, is a contract error even when the Plan was denied.
+  const memberRelation = membership.relations.member;
+  const planRelation = membership.relations.plan;
+  const memberResult: MembershipRelationResult<MembershipMemberSummary> = memberRelation.access === "granted"
+    ? { ok: true, data: memberRelation }
+    : { ok: false, failure: memberRelation.access === "denied" ? "forbidden" : "not-found" };
+  const planResult: MembershipRelationResult<MembershipPlanSummary> = planRelation.access === "granted"
+    ? { ok: true, data: planRelation }
+    : { ok: false, failure: planRelation.access === "denied" ? "forbidden" : "not-found" };
   const verdict = membershipRelationsVerdict({
     membership,
     member: memberResult,

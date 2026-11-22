@@ -19,7 +19,8 @@ import { CustomerDomainError } from '../customer-domain/errors/customer-domain.e
 import { withCustomerRead } from '../customer-domain/scope/customer-scope.js';
 import type {
   StaffRoleDefinition,
-  StaffRolePage,
+  StaffRoleDetail,
+  StaffRoleListResponse,
   StaffRolePermission,
   StaffRolePermissionCatalog,
 } from './staff-roles.contracts.js';
@@ -76,7 +77,7 @@ export class StaffRolesReadService {
     user: AuthenticatedUser,
     organizationId: string,
     query: StaffRoleQuery,
-  ): Promise<StaffRolePage> {
+  ): Promise<StaffRoleListResponse> {
     return withCustomerRead(
       this.database,
       user,
@@ -104,6 +105,7 @@ export class StaffRolesReadService {
           limit: query.limit,
           offset: query.offset,
           hasMore,
+          catalog: this.permissionCatalog(),
         };
       },
     );
@@ -113,7 +115,7 @@ export class StaffRolesReadService {
     user: AuthenticatedUser,
     organizationId: string,
     roleId: string,
-  ): Promise<StaffRoleDefinition> {
+  ): Promise<StaffRoleDetail> {
     return withCustomerRead(
       this.database,
       user,
@@ -132,7 +134,10 @@ export class StaffRolesReadService {
         // unknown id: the query is scoped to the resolved organization.
         if (!row) throw new CustomerDomainError('NOT_FOUND');
         const stored = await this.loadPermissions(tx, [row.id]);
-        return toStaffRole(row, stored.get(row.id) ?? []);
+        return {
+          ...toStaffRole(row, stored.get(row.id) ?? []),
+          catalog: this.permissionCatalog(),
+        };
       },
     );
   }
@@ -160,32 +165,32 @@ export class StaffRolesReadService {
       this.database,
       user,
       { organizationHeader: organizationId, resource: 'staff' },
-      async () => {
-        const items: StaffRolePermission[] = permissionMetadataKeys.map(
-          (key) => {
-            const definition = permissionCatalog[key];
-            const presentation = permissionMetadataFor(key);
-            const requirement = permissionRequirementFor(key);
-            const implemented = isImplementedAction(key);
-            return {
-              key,
-              label: presentation.label,
-              group: permissionGroupLabel(presentation.group),
-              boundary: definition.boundary,
-              grantable: definition.grantable,
-              implemented,
-              // Only an implemented action can be activated: a rollout entry
-              // for an action no route binds must not be presented as
-              // available.
-              activated: implemented && this.rbacRollout.isActionEnabled(key),
-              requires: [...requirement.requires],
-              limitation: requirement.limitation,
-            };
-          },
-        );
-        return { catalogVersion: PERMISSION_CATALOG_VERSION, items };
-      },
+      async () => this.permissionCatalog(),
     );
+  }
+
+  private permissionCatalog(): StaffRolePermissionCatalog {
+    const items: StaffRolePermission[] = permissionMetadataKeys.map((key) => {
+      const definition = permissionCatalog[key];
+      const presentation = permissionMetadataFor(key);
+      const requirement = permissionRequirementFor(key);
+      const implemented = isImplementedAction(key);
+      return {
+        key,
+        label: presentation.label,
+        group: permissionGroupLabel(presentation.group),
+        boundary: definition.boundary,
+        grantable: definition.grantable,
+        implemented,
+        // Only an implemented action can be activated: a rollout entry
+        // for an action no route binds must not be presented as
+        // available.
+        activated: implemented && this.rbacRollout.isActionEnabled(key),
+        requires: [...requirement.requires],
+        limitation: requirement.limitation,
+      };
+    });
+    return { catalogVersion: PERMISSION_CATALOG_VERSION, items };
   }
 
   private async loadPermissions(

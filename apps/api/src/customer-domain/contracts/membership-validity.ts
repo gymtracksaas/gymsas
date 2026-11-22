@@ -10,3 +10,29 @@ export type MembershipValidity = {
 };
 export type MembershipRead = Membership & { validity: MembershipValidity };
 export type MembershipListRead = MembershipRead & Partial<Pick<MembershipWithRelations, 'member' | 'plan'>>;
+export type MembershipMemberSummary = {
+  id: string;
+  organizationId: string;
+  siteId: string;
+  firstName: string;
+  lastName: string;
+};
+export type MembershipPlanSummary = {
+  id: string;
+  organizationId: string;
+  name: string;
+  price: string;
+  currency: string;
+  durationMonths: number;
+};
+export type MembershipRelation<T> =
+  | ({ access: 'granted' } & T)
+  | { access: 'denied' }
+  | { access: 'missing' };
+export type MembershipRelationsRead = {
+  member: MembershipRelation<MembershipMemberSummary>;
+  plan: MembershipRelation<MembershipPlanSummary>;
+};
+export type MembershipDetailRead = MembershipRead & {
+  relations: MembershipRelationsRead;
+};
