@@ -73,7 +73,7 @@ export default async function MembershipsPage({ searchParams }: { searchParams: 
           <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="memberships-heading">Memberships</h1>
           <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Find a member and review their memberships, plans and dates.</p>
         </div>
-        {canWrite ? <ActionLink emphasis="primary" href={workspaceHref(`${PATH}/new`, organizationId)}>Add membership</ActionLink> : null}
+        {canWrite ? <ActionLink emphasis="primary" href={workspaceHref(`${PATH}/new`, organizationId)} scroll={false}>Add membership</ActionLink> : null}
       </div>
     </section>
     <LiveFilterForm key={organizationId} className="grid gap-4">

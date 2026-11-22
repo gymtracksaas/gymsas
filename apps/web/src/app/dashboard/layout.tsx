@@ -13,6 +13,6 @@ import { DashboardShellProvider } from "./_components/dashboard-shell";
  */
 export const dynamic = "force-dynamic";
 
-export default function DashboardLayout({ children }: { children: ReactNode }) {
-  return <DashboardShellProvider>{children}</DashboardShellProvider>;
+export default function DashboardLayout({ children, formDialog }: { children: ReactNode; formDialog: ReactNode }) {
+  return <DashboardShellProvider>{children}{formDialog}</DashboardShellProvider>;
 }

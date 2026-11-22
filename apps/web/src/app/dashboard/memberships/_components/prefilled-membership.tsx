@@ -1,5 +1,5 @@
 import { LiveFilterForm } from "@/app/dashboard/_components/live-filter-form";
-import Link from "next/link";
+import { FormCancelLink, FormDialogBody } from "../../_components/dashboard-form-dialog";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { WorkspaceShell } from "../../_components/workspace-shell";
@@ -15,12 +15,13 @@ const FIELD =
 const WORKSPACE_LINK =
   "inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
-export async function PrefilledMembership(props: { organizationId: string; memberId: string; siteId: string; planQ: string }) {
+export async function PrefilledMembership(props: { organizationId: string; memberId: string; siteId: string; planQ: string; inDialog?: boolean }) {
   const result = await loadPrefilledCreation(createCustomerApiRequester(), props);
   if (!result.ok) return <MembershipFailure failure={result.failure} message={await membershipRefusalMessage(result.failure, props.organizationId, "create")} />;
   const { member, organization, plans } = result;
   const selectedMember = { id: member.id, name: memberChoiceLabel(member, organization.sites) };
-  return <WorkspaceShell
+  const FormWorkspace = props.inDialog ? FormDialogBody : WorkspaceShell;
+  return <FormWorkspace
     organization={organization}
     trail={[{ label: "Memberships", href: workspaceHref("/dashboard/memberships", props.organizationId) }, { label: "Create membership" }]}
   >
@@ -33,8 +34,8 @@ export async function PrefilledMembership(props: { organizationId: string; membe
       <LiveFilterForm className="flex flex-wrap items-end gap-3">
         <input name="organization" type="hidden" value={props.organizationId} />
         <input name="memberId" type="hidden" value={member.id} />
-        <label className="flex w-full flex-col gap-1.5 text-sm font-medium text-foreground sm:w-72" htmlFor="planQ">Find plan
-          <input className={FIELD} defaultValue={props.planQ} id="planQ" maxLength={100} name="planQ" />
+        <label className="flex w-full flex-col gap-1.5 text-sm font-medium text-foreground sm:w-72" htmlFor="prefilled-planQ">Find plan
+          <input className={FIELD} defaultValue={props.planQ} id="prefilled-planQ" maxLength={100} name="planQ" />
         </label>
       </LiveFilterForm>
       {plans.length ? <MembershipForm action={createMembershipAction} organizationId={props.organizationId} siteId={member.siteId}
@@ -42,7 +43,7 @@ export async function PrefilledMembership(props: { organizationId: string; membe
       {result.hasMore ? <p className="text-sm text-muted-foreground">More than 100 plans match. Refine the search to find another plan.</p> : null}
     </section>
     <div>
-      <Link className={WORKSPACE_LINK} href={workspaceHref(`/dashboard/members/${member.id}`, props.organizationId)}>Back to member</Link>
+      <FormCancelLink className={WORKSPACE_LINK} href={workspaceHref(`/dashboard/members/${member.id}`, props.organizationId)}>Back to member</FormCancelLink>
     </div>
-  </WorkspaceShell>;
+  </FormWorkspace>;
 }

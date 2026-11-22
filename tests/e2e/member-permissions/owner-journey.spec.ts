@@ -43,7 +43,17 @@ test('legacy Owner completes plan, member and membership creation with rollout d
   });
 
   await test.step('create a plan priced at 300.00', async () => {
-    await page.goto(`${LOCAL_WEB_URL}/dashboard/plans/new?organization=${encodeURIComponent(organizationId)}`);
+    await page.goto(`${LOCAL_WEB_URL}/dashboard/plans?organization=${encodeURIComponent(organizationId)}&q=retained`);
+    const addPlan = page.getByRole('link', { name: 'Add plan', exact: true });
+    await addPlan.click();
+    const dialog = page.getByRole('dialog', { name: 'Add plan' });
+    await expect(dialog).toBeVisible();
+    await expect(page.getByText('No matching plans')).toBeVisible();
+    await dialog.getByRole('link', { name: 'Cancel', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByLabel('Search plans')).toHaveValue('retained');
+    await addPlan.click();
+    await expect(dialog).toBeVisible();
     await page.getByLabel('Plan name', { exact: true }).fill(planName);
     await page.getByLabel('Price', { exact: true }).fill('300.00');
     await page.getByRole('button', { name: 'Create plan', exact: true }).click();
@@ -103,6 +113,7 @@ test('legacy Owner completes plan, member and membership creation with rollout d
   let membershipId = '';
   await test.step('create a membership from the saved member with the new plan', async () => {
     await page.getByRole('link', { name: 'Create membership', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Create membership' })).toBeVisible();
     await expect(page, 'member action opens prefilled membership creation').toHaveURL(new RegExp(`/dashboard/memberships/new\\?.*memberId=${memberId}`));
     expect(organizationOf(page.url()), 'prefilled creation stays scoped to the Owner organization').toBe(organizationId);
     await expect(page.getByText(`Create a membership for ${memberName}.`), 'prefilled creation names the saved member').toBeVisible();

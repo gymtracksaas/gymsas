@@ -144,11 +144,11 @@ test("custom staff are offered no Plan write control, form or server action", as
   const list = await readFile(new URL("./page.tsx", import.meta.url), "utf8");
   assert.match(list, /const canWrite = result\.organization\.role === "owner"/);
   // The creation page refuses a non-Owner before any API call.
-  const create = await readFile(new URL("./new/page.tsx", import.meta.url), "utf8");
+  const create = await readFile(new URL("./new/screen.tsx", import.meta.url), "utf8");
   assert.match(create, /organization\.role !== "owner"/);
   // The edit page refuses a non-Owner before the Plan read, so a custom role
   // is told the truth instead of a Plan-read denial.
-  const edit = await readFile(new URL("./[planId]/edit/page.tsx", import.meta.url), "utf8");
+  const edit = await readFile(new URL("./[planId]/edit/screen.tsx", import.meta.url), "utf8");
   assert.match(edit, /organization\.role !== "owner"/);
   assert.match(edit, /Only an Owner can manage membership plans/);
   // The server actions enforce the same Owner-only rule.

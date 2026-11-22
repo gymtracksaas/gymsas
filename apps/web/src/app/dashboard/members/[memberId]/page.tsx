@@ -75,7 +75,7 @@ export default async function MemberDetailPage({ params, searchParams }: {
       </dl>
       {organization.status !== "active" ? <p className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground">This organization is read-only. You can view this member but cannot change it.</p> : null}
       <div className="flex flex-wrap gap-3">
-        {canEdit ? <Link className="inline-flex min-h-11 items-center rounded-lg bg-primary px-4 font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={memberEditHref(member.id, result.organizationId)}>Edit member</Link> : null}
+        {canEdit ? <Link className="inline-flex min-h-11 items-center rounded-lg bg-primary px-4 font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={memberEditHref(member.id, result.organizationId)} scroll={false}>Edit member</Link> : null}
         <Link className="inline-flex min-h-11 items-center rounded-lg border border-border px-4 font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={listHref}>Back to Members</Link>
       </div>
     </Card>
@@ -84,7 +84,7 @@ export default async function MemberDetailPage({ params, searchParams }: {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h2 className="text-base font-semibold" id="member-memberships-title">Memberships</h2>
         {canCreateMembershipForMember ? <Link className="inline-flex min-h-11 items-center rounded-lg bg-primary px-4 font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
-          href={workspaceHref("/dashboard/memberships/new", result.organizationId, { memberId: member.id })}>Create membership</Link> : null}
+          href={workspaceHref("/dashboard/memberships/new", result.organizationId, { memberId: member.id })} scroll={false}>Create membership</Link> : null}
       </div>
       <Suspense fallback={<MembershipRowsSkeleton />}>
         {canReadMembershipsForMember

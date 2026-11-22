@@ -101,7 +101,7 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
                 : "This organization is read-only. You can view plans allowed by your current access."}
             </p>
           </div>
-          {canWrite ? <Link className={PRIMARY_LINK_CLASS} href={`/dashboard/plans/new?organization=${encodeURIComponent(result.organizationId)}`}>Add plan</Link> : null}
+          {canWrite ? <Link className={PRIMARY_LINK_CLASS} href={`/dashboard/plans/new?organization=${encodeURIComponent(result.organizationId)}`} scroll={false}>Add plan</Link> : null}
         </div>
       </section>
 

@@ -40,6 +40,7 @@ test('Owner plan edits persist and deactivation preserves history while removing
 
     await test.step('edit the plan through its real form and refresh the saved details', async () => {
       await page.getByRole('link', { name: 'Edit plan', exact: true }).click();
+      await expect(page.getByRole('dialog', { name: 'Edit membership plan' })).toBeVisible();
       await page.getByLabel('Plan name', { exact: true }).fill(updatedName);
       await page.getByLabel('Description', { exact: true }).fill(description);
       await page.getByLabel('Duration (months)', { exact: true }).fill('3');

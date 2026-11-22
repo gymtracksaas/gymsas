@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useTransition, type ComponentProps } from "react";
 
 function restoreFilters(form: HTMLFormElement, params: URLSearchParams) {
@@ -13,6 +13,8 @@ function restoreFilters(form: HTMLFormElement, params: URLSearchParams) {
 
 export function LiveFilterForm(props: Pick<ComponentProps<"form">, "children" | "className" | "aria-labelledby">) {
   const router = useRouter();
+  const pathname = usePathname();
+  const formPathname = useRef(pathname);
   const query = useSearchParams().toString();
   const form = useRef<HTMLFormElement>(null);
   const [isPending, startTransition] = useTransition();
@@ -42,11 +44,11 @@ export function LiveFilterForm(props: Pick<ComponentProps<"form">, "children" | 
   }, []);
 
   useEffect(() => {
-    if (isPending) return;
+    if (isPending || pathname !== formPathname.current) return;
     const appliedOwnQuery = requestedQuery.current === query;
     requestedQuery.current = null;
     if (!appliedOwnQuery && form.current) restoreFilters(form.current, new URLSearchParams(query));
-  }, [isPending, query]);
+  }, [isPending, pathname, query]);
 
   function apply() {
     if (!form.current) return;

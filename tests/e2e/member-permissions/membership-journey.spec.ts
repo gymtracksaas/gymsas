@@ -55,6 +55,7 @@ test('standard creation filters member choices by site and saves only the chosen
     await signIn(page, owner);
     await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships?organization=${encodeURIComponent(organizationId)}`);
     await page.getByRole('link', { name: 'Add membership', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Create membership' })).toBeVisible();
     await expect(page, 'memberships list opens the creation surface').toHaveURL(/\/dashboard\/memberships\/new/);
     expect(organizationOf(page.url()), 'creation stays scoped to the organization').toBe(organizationId);
   });
@@ -129,6 +130,7 @@ test('editing recorded status and dates persists on details and history after re
     await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships/${membershipId}?organization=${encodeURIComponent(organizationId)}`);
     await expect(page.getByText('Recorded status: Active.', { exact: true }), 'detail starts with the arranged recorded status').toBeVisible();
     await page.getByRole('link', { name: 'Edit membership', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Edit membership' })).toBeVisible();
     await expect(page, 'edit surface opens for the arranged membership').toHaveURL(new RegExp(`/dashboard/memberships/${membershipId}/edit`));
     await page.getByLabel('Recorded status', { exact: true }).selectOption('suspended');
     await page.getByLabel('End date', { exact: true }).fill(updatedEndDate);
