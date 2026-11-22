@@ -1144,12 +1144,6 @@ describe('GYM-92 optional relation projections follow the rollout', () => {
 });
 
 describe('GYM-92 membership detail relation summaries follow the rollout', () => {
-  /**
-   * `GET /memberships/{id}?include=relations` resolves the Member and Plan in
-   * the same identity-bound transaction. Each relation keeps its own action
-   * gate and reports an explicit denial, so a caller without `members.read`
-   * never receives Member fields and the web can keep its permission wording.
-   */
   const detail = async (target: INestApplication, token: string, query = '?include=relations') => {
     const response = await api(target, token)
       .get(`/memberships/${id(70)}${query}`)

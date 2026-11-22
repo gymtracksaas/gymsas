@@ -224,26 +224,30 @@ export function createCustomerApiRequester(
     const identityId = auth.user.id;
     const correlationKey = `${identityId.toLowerCase()}:${organizationId}`;
 
-    const complete = (
+    const resolveOrganization = (
       verified: VerifiedRequestContext,
-      result: Awaited<ReturnType<typeof tryRequestGymtrackApi<unknown>>>,
-    ): CustomerApiResult<T> => {
-      if (!verified.ok) return preDispatchFailure(verified.reason);
+    ): { ok: true; organization: MeContextOrganization } | { ok: false; result: CustomerApiResult<never> } => {
+      if (!verified.ok) return { ok: false, result: preDispatchFailure(verified.reason) };
       const organization = verified.context.organizations.find(
         (candidate) => candidate.id.toLowerCase() === organizationId,
       );
-      if (!organization) {
-        return preDispatchFailure("forbidden");
-      }
+      if (!organization) return { ok: false, result: preDispatchFailure("forbidden") };
       if (request.authorizeOrganization) {
         try {
           if (!request.authorizeOrganization(organization)) {
-            return preDispatchFailure("forbidden");
+            return { ok: false, result: preDispatchFailure("forbidden") };
           }
         } catch {
-          return preDispatchFailure("unavailable");
+          return { ok: false, result: preDispatchFailure("unavailable") };
         }
       }
+      return { ok: true, organization };
+    };
+
+    const complete = (
+      organization: MeContextOrganization,
+      result: Awaited<ReturnType<typeof tryRequestGymtrackApi<unknown>>>,
+    ): CustomerApiResult<T> => {
       if (!result.ok) {
         const { error } = result;
         const isUncertainMutation = mutation && (
@@ -303,12 +307,15 @@ export function createCustomerApiRequester(
 
     if (mutation) {
       const verified = await getVerifiedContext();
-      if (!verified.ok) return preDispatchFailure(verified.reason);
-      return complete(verified, await dispatch());
+      const access = resolveOrganization(verified);
+      if (!access.ok) return access.result;
+      return complete(access.organization, await dispatch());
     }
 
     const [verified, result] = await Promise.all([getVerifiedContext(), dispatch()]);
-    return complete(verified, result);
+    const access = resolveOrganization(verified);
+    if (!access.ok) return access.result;
+    return complete(access.organization, result);
   }
   return Object.assign(requestCustomerApiWithVerifiedContext, {
     async getContext(): Promise<MeContextResult> {

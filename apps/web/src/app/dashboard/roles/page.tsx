@@ -15,7 +15,8 @@ import {
   staffRolePageResponseValidator,
   type StaffRolePage,
 } from "./contracts";
-import { selectedRolesOrganization } from "./workspace";import { WorkspaceShell } from "../_components/workspace-shell";
+import { selectedRolesOrganization } from "./workspace";
+import { WorkspaceShell } from "../_components/workspace-shell";
 
 export const dynamic = "force-dynamic";
 const LIMIT = 25;

@@ -161,6 +161,108 @@ test("a mutation verifies context before dispatching the write", async () => {
   });
 });
 
+test("mutations stop before dispatch when organization access is missing or denied", async () => {
+  await withApiEnv(async () => {
+    const missingOrganization = "00000000-0000-4000-8000-000000000012";
+    const scenarios = [
+      {
+        name: "organization missing from fresh context",
+        organizationId: missingOrganization,
+        expectedFailure: "forbidden",
+      },
+      {
+        name: "feature authorization returns false",
+        organizationId: ORG_A,
+        authorizeOrganization: () => false,
+        expectedFailure: "forbidden",
+      },
+      {
+        name: "feature authorization throws",
+        organizationId: ORG_A,
+        authorizeOrganization: () => { throw new Error("callback detail"); },
+        expectedFailure: "unavailable",
+      },
+    ];
+
+    for (const method of ["POST", "PATCH"]) {
+      for (const scenario of scenarios) {
+        let resourceCalls = 0;
+        const result = await requestCustomerApi({
+          path: "/members",
+          method,
+          body: { firstName: "A" },
+          organizationId: scenario.organizationId,
+          validateResponse: (value) => value,
+          ...(scenario.authorizeOrganization
+            ? { authorizeOrganization: scenario.authorizeOrganization }
+            : {}),
+        }, {
+          resolveAuth: async () => auth,
+          fetcher: async (url) => {
+            if (url.endsWith("/v1/me/context")) return context();
+            resourceCalls += 1;
+            return customerResponse();
+          },
+        });
+
+        const label = `${method} ${scenario.name}`;
+        assert.equal(resourceCalls, 0, label);
+        assert.equal(result.ok, false, label);
+        if (!result.ok) {
+          assert.equal(result.failure, scenario.expectedFailure, label);
+          assert.equal(result.mutationOutcome, "not-dispatched", label);
+          assert.equal(JSON.stringify(result).includes("callback detail"), false, label);
+        }
+      }
+    }
+  });
+});
+
+test("a successful mutation verifies context and organization before its write", async () => {
+  await withApiEnv(async () => {
+    for (const method of ["POST", "PATCH"]) {
+      const events = [];
+      let contextStarted;
+      let releaseContext;
+      const started = new Promise((resolve) => { contextStarted = resolve; });
+      const gate = new Promise((resolve) => { releaseContext = resolve; });
+      const pending = requestCustomerApi({
+        path: "/members/00000000-0000-4000-8000-000000000011",
+        method,
+        body: { firstName: "Updated" },
+        organizationId: ORG_A,
+        validateResponse: (value) => value,
+        authorizeOrganization: (organization) => organization.id === ORG_A,
+      }, {
+        resolveAuth: async () => auth,
+        fetcher: async (url, init) => {
+          if (url.endsWith("/v1/me/context")) {
+            events.push("context:start");
+            contextStarted();
+            await gate;
+            events.push("context:end");
+            return context();
+          }
+          events.push("write");
+          assert.equal(init.headers["x-organization-id"], ORG_A);
+          return customerResponse({ id: "updated" });
+        },
+      });
+
+      await started;
+      assert.deepEqual(events, ["context:start"], method);
+      releaseContext();
+      const result = await pending;
+      assert.equal(result.ok, true, method);
+      assert.deepEqual(events, ["context:start", "context:end", "write"], method);
+      if (result.ok) {
+        assert.deepEqual(result.data, { id: "updated" });
+        assert.equal(result.organizationId, ORG_A);
+      }
+    }
+  });
+});
+
 test("forwards only a validated stable idempotency key for staff creation", async () => {
   await withApiEnv(async () => {
     const requests = [];

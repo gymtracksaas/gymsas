@@ -1,12 +1,3 @@
-/**
- * Request-scoped memoization of `getMeContext()`.
- *
- * React's `cache()` only memoizes in the `react-server` build, so this test
- * maps `react` to that build and installs the per-request async dispatcher that
- * a Server Component render uses. Outside a render the function must stay a
- * direct call: Route Handlers have no dispatcher and must never share state.
- */
-
 import module, { createRequire } from "node:module";
 import { existsSync } from "node:fs";
 import path from "node:path";
