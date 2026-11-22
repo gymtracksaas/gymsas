@@ -27,6 +27,7 @@ export type DashboardNavKey =
   | "members"
   | "memberships"
   | "plans"
+  | "sites"
   | "staff"
   | "roles"
   | "switch-organization";
@@ -54,6 +55,7 @@ const NAV_ICONS: Record<DashboardNavKey, LucideIcon> = {
   members: Users,
   memberships: IdCard,
   plans: CreditCard,
+  sites: Building2,
   staff: UserRound,
   roles: ShieldCheck,
   "switch-organization": Building2,
@@ -101,11 +103,10 @@ export function dashboardNavigation({
     { key: "plans", label: "Plans", href: href("/dashboard/plans") },
   ];
 
-  // Owner-only staff and custom-role management (GYM-85, GYM-82). The API
-  // rejects every non-Owner, so this is presentation only.
   const organization: DashboardNavItem[] =
     role === "owner"
       ? [
+          { key: "sites", label: "Sites", href: href("/dashboard/sites") },
           { key: "staff", label: "Staff", href: href("/dashboard/staff") },
           { key: "roles", label: "Roles", href: href("/dashboard/roles") },
         ]
