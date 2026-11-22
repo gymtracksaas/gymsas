@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { verifyMigrationTarget } from './assert-target.mjs';
+import { describeError } from './redact.mjs';
 
 const migrations = new URL('../../supabase/migrations/', import.meta.url);
 export const businessTables = ['organizations', 'site_assignments', 'sites', 'staff_memberships'];
@@ -676,7 +677,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     if (error?.message === 'Migration creator contract unverified') {
       process.stderr.write('DEV creator contract unverified; schema writes are blocked until authorized read-only identity, role attributes, PostgreSQL version, and bootstrap grantor evidence are recorded.\n');
     } else {
-      process.stderr.write('DEV migration/catalog verification failed; no credential details logged. Inspect DEV read-only before proceeding.\n');
+      process.stderr.write(`DEV migration/catalog verification failed: ${describeError(error)}. Inspect DEV read-only before proceeding.\n`);
     }
     process.exitCode = 1;
   }

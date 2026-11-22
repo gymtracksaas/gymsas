@@ -4,6 +4,9 @@ import { pathToFileURL } from 'node:url';
 import { assertWriteContext } from './write-context.mjs';
 import { verifyMigrationTarget } from './assert-target.mjs';
 import { bashPath } from './bash-path.mjs';
+import { describeError, redactOutput } from './redact.mjs';
+
+export { redactOutput };
 
 /**
  * The approved migration CLI commands.
@@ -23,15 +26,6 @@ export function classifyCommand(command) {
   const found = ALLOWED_COMMANDS.find((entry) => entry.pattern.test(command));
   if (!found) throw new Error('Unapproved CLI command.');
   return found;
-}
-
-export function redactOutput(output, databaseUrl) {
-  const password = new URL(databaseUrl).password;
-  let safe = output;
-  for (const value of [databaseUrl, password, decodeURIComponent(password)].filter(Boolean)) {
-    safe = safe.split(value).join('[REDACTED]');
-  }
-  return safe.replace(/postgres(?:ql)?:\/\/[^\s"']+/gi, '[REDACTED_DATABASE_URL]');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
@@ -54,8 +48,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     process.stdout.write(redactOutput(result.stdout ?? '', databaseUrl));
     process.stderr.write(redactOutput(result.stderr ?? '', databaseUrl));
     process.exitCode = result.error ? 1 : (result.status ?? 1);
-  } catch {
-    process.stderr.write('Migration CLI failed; credential details suppressed.\n');
+  } catch (error) {
+    process.stderr.write(`Migration CLI failed: ${describeError(error)}; credential details suppressed.\n`);
     process.exitCode = 1;
   }
 }

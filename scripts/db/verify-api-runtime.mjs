@@ -1,15 +1,8 @@
 import { createRequire } from 'node:module';
 import { verifyRuntimeProof } from './runtime-contract.mjs';
+import { latestRegisteredVersion, resolveCatalogVersion } from './catalog-version.mjs';
 
-// This verifier defaults to the currently applied DEV prefix. Pass the later
-// version explicitly after that migration has been applied.
-const defaultCatalogVersion = '20261019170000';
-const catalogVersionArg = process.argv.slice(2);
-const requestedCatalogVersion = catalogVersionArg.length === 0
-  ? defaultCatalogVersion
-  : catalogVersionArg.length === 1
-    ? catalogVersionArg[0].match(/^--catalog-version=(\d{14})$/)?.[1]
-    : null;
+const requestedCatalogVersion = resolveCatalogVersion(process.argv.slice(2), latestRegisteredVersion());
 if (!requestedCatalogVersion) {
   process.stderr.write('Usage: node scripts/db/verify-api-runtime.mjs [--catalog-version=YYYYMMDDHHMMSS]\n');
   process.exitCode = 2;

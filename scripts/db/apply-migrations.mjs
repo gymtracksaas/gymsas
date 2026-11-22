@@ -5,6 +5,7 @@ import { resolve as resolvePath } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { assertWriteContext } from './write-context.mjs';
 import { verifyMigrationTarget } from './assert-target.mjs';
+import { describeSafeMetadata, redactSecrets } from './redact.mjs';
 import { verifyLocalMigrations } from './verify-state.mjs';
 import { applySteps } from './apply-steps.mjs';
 import { withMigrationLock } from './migration-lock.mjs';
@@ -120,7 +121,16 @@ async function main() {
       }),
     });
   } catch (error) {
-    console.error(error?.operatorMessage ?? 'Migration application failed or is locked. Inspect history and catalogs before retrying; credential details suppressed.');
+    if (error?.operatorMessage) {
+      const message = redactSecrets(error.operatorMessage);
+      const metadata = describeSafeMetadata(error.cause);
+      console.error(metadata ? `${message} Cause: ${metadata}` : message);
+    } else {
+      const metadata = describeSafeMetadata(error);
+      console.error(metadata
+        ? `Migration application failed or is locked. Inspect history and catalogs before retrying. Reason: ${metadata}; credential details suppressed.`
+        : 'Migration application failed or is locked. Inspect history and catalogs before retrying. Credential details suppressed.');
+    }
     process.exitCode = 1;
   }
 }
