@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 
 import { assertWriteContext } from './write-context.mjs';
 import { verifyMigrationTarget } from './assert-target.mjs';
+import { describeSafeMetadata, redactSecrets } from './redact.mjs';
 import { verifyLocalMigrations } from './verify-state.mjs';
 import { withMigrationLock } from './migration-lock.mjs';
 import { assertCandidateUnchanged, buildCandidate, readCandidateState } from './migration-candidate.mjs';
@@ -47,6 +48,7 @@ import { splitMigrationStatements } from './sql-statements.mjs';
 
 export const manifestPath = 'supabase/migrations/manifest.json';
 export const receiptFile = 'migration-dev-receipt.json';
+export const receiptInvariantVersion = '20261019170000';
 const receiptSchemaVersion = 1;
 const lockTimeoutSeconds = 30;
 const statementTimeoutSeconds = 120;
@@ -261,19 +263,21 @@ export async function verifyCutoverBoundary({ boundary, connection, environment,
   if (history.at(-1) !== boundary) {
     throw new Error('The applied migration history does not end at the planned boundary.');
   }
-  if (environment === 'prod') {
-    await connection.unsafe('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
-    try {
-      // PostgreSQL raises instead of returning counts filtered by RLS.
-      await connection.unsafe('SET LOCAL row_security = off');
+  if (boundary >= receiptInvariantVersion) {
+    if (environment === 'prod') {
+      await connection.unsafe('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+      try {
+        // PostgreSQL raises instead of returning counts filtered by RLS.
+        await connection.unsafe('SET LOCAL row_security = off');
+        await verifyDemoReceipts(connection);
+        await connection.unsafe('COMMIT');
+      } catch (error) {
+        await connection.unsafe('ROLLBACK').catch(() => undefined);
+        throw error;
+      }
+    } else {
       await verifyDemoReceipts(connection);
-      await connection.unsafe('COMMIT');
-    } catch (error) {
-      await connection.unsafe('ROLLBACK').catch(() => undefined);
-      throw error;
     }
-  } else {
-    await verifyDemoReceipts(connection);
   }
   await verifyCatalog({ boundary, connection, environment, creatorContract });
   return { environment, boundary, history };
@@ -459,7 +463,13 @@ export async function main({ argv = process.argv, execute = applyCutoverPrefix, 
       }),
     });
   } catch (error) {
-    console.error(error?.operatorMessage ?? 'Staged cutover failed or is locked. Inspect history and catalogs before retrying; credential details suppressed.');
+    if (error?.operatorMessage) {
+      const message = redactSecrets(error.operatorMessage);
+      const metadata = describeSafeMetadata(error.cause);
+      console.error(metadata ? `${message} (${metadata})` : message);
+    } else {
+      console.error('Staged cutover failed or is locked. Inspect history and catalogs before retrying; credential details suppressed.');
+    }
     process.exitCode = 1;
   }
 }

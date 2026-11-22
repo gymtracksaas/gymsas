@@ -62,3 +62,6 @@ playwright-report/
 test-results/
 .auth/
 qa-publish/
+
+# Local agent task artifacts (never source)
+.factory/

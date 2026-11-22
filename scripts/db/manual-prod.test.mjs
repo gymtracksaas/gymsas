@@ -1,10 +1,18 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { rootCertificates } from 'node:tls';
 import test from 'node:test';
-import { parseRelease, runProductionMigration, verifyReleaseRefs } from './manual-prod.mjs';
+import {
+  formatProductionPlan,
+  main,
+  parsePlanRelease,
+  parseRelease,
+  runProductionMigration,
+  runProductionPlan,
+  verifyReleaseRefs,
+} from './manual-prod.mjs';
 import { registeredMigrationVersions } from './verify-state.mjs';
 
 const sha = 'a'.repeat(40);
@@ -12,6 +20,10 @@ const tag = 'prod-v1.0.0';
 const versions = registeredMigrationVersions();
 const boundary = versions.at(-1);
 const args = ['--release', tag, '--sha', sha, '--from', 'empty', '--through', boundary];
+const planArgs = ['--plan', '--release', tag, '--sha', sha, '--through', boundary];
+const planArgsWithoutBoundary = ['--plan', '--release', tag, '--sha', sha];
+const migrationUrl = 'postgresql://postgres@localhost/postgres';
+const manifest = JSON.parse(readFileSync(new URL('../../supabase/migrations/manifest.json', import.meta.url), 'utf8'));
 const tagRef = `refs/tags/${tag}`;
 const mainRef = 'refs/heads/main';
 
@@ -88,4 +100,161 @@ test('requires confirmation and live refs before handing the exact release to th
   const receipt = await runProductionMigration(args, { ...setup, confirm: () => true });
   assert.deepEqual(events, ['refs', 'execute']);
   assert.match(receipt, /^\.cache\/migration-prod-prod-v1\.0\.0-\d{14}-[a-f0-9-]+\.json$/);
+});
+
+function planCaFile(t) {
+  const directory = mkdtempSync(join(tmpdir(), 'gymtrack-plan-ca-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const caFile = join(directory, 'root.pem');
+  writeFileSync(caFile, rootCertificates[0]);
+  return caFile;
+}
+
+function mockPlanSql(history, events) {
+  const ledgerPresent = Array.isArray(history);
+  const sql = (strings) => {
+    const text = strings.join('');
+    if (text.includes('to_regclass')) {
+      events.push('regclass');
+      return [{ present: ledgerPresent }];
+    }
+    if (text.includes('FROM supabase_migrations.schema_migrations')) {
+      events.push('history');
+      return (history ?? []).map((version) => ({ version }));
+    }
+    throw new Error(`unexpected ledger query: ${text}`);
+  };
+  sql.unsafe = async (statement) => {
+    events.push({
+      'BEGIN TRANSACTION READ ONLY': 'begin',
+      COMMIT: 'commit',
+      ROLLBACK: 'rollback',
+    }[statement] ?? `unsafe:${statement}`);
+    return [];
+  };
+  sql.end = async () => { events.push('end'); };
+  return sql;
+}
+
+function planDeps(caFile, history, events = [], overrides = {}) {
+  return {
+    env: { MIGRATION_DATABASE_URL: migrationUrl, MIGRATION_CA_FILE: caFile },
+    creatorContract: { verified: true },
+    verifyTarget: (target, { targetEnv }) => {
+      assert.equal(target, 'prod');
+      assert.equal(targetEnv, 'prod');
+      return 'verified-prod';
+    },
+    readCandidate: () => ({ sha, porcelain: '' }),
+    verifyRefs: () => events.push('refs'),
+    openSql: ({ url, ca, hostname }) => {
+      assert.equal(url, migrationUrl);
+      assert.equal(ca, rootCertificates[0]);
+      assert.equal(hostname, 'localhost');
+      return mockPlanSql(history, events);
+    },
+    ...overrides,
+  };
+}
+
+test('plan arguments require a release tag, a full SHA and an optional registered boundary', () => {
+  assert.deepEqual(parsePlanRelease(planArgs), { tag, sha, throughVersion: boundary });
+  assert.deepEqual(parsePlanRelease(planArgsWithoutBoundary), { tag, sha, throughVersion: boundary });
+  for (const invalid of [
+    args,
+    ['--apply', '--release', tag, '--sha', sha],
+    ['--plan', 'release', tag, '--sha', sha],
+    ['--plan', '--release', 'develop', '--sha', sha],
+    ['--plan', '--release', 'prod-v1..0', '--sha', sha],
+    ['--plan', '--release', tag, 'sha', sha],
+    ['--plan', '--release', tag, '--sha', 'aaaaaa'],
+    ['--plan', '--release', tag, '--sha', sha, '--from', 'empty'],
+    ['--plan', '--release', tag, '--sha', sha, '--through', '99991001000000'],
+    ['--plan', '--release', tag, '--sha', sha, '--through', boundary, 'extra'],
+  ]) {
+    assert.throws(() => parsePlanRelease(invalid));
+  }
+});
+
+test('plan reports every registered migration when the live PROD ledger is unbootstrapped', async (t) => {
+  const events = [];
+  const summary = await runProductionPlan(planArgs, planDeps(planCaFile(t), null, events));
+  assert.equal(summary.projectRef, 'verified-prod');
+  assert.equal(summary.liveHead, 'empty');
+  assert.equal(summary.boundary, boundary);
+  assert.deepEqual(summary.plan.pending.map((entry) => entry.name), Object.keys(manifest).sort());
+  assert.deepEqual(events, ['refs', 'begin', 'regclass', 'commit', 'end']);
+  const output = formatProductionPlan(summary);
+  assert.match(output, /Verified PROD project: verified-prod/);
+  assert.match(output, new RegExp(`Release: ${tag} \\(${sha}\\)`));
+  assert.match(output, /Live PROD head: empty/);
+  assert.match(output, new RegExp(`${versions.length} pending migrations:`));
+  assert.match(output, new RegExp(`1\\. ${versions[0]}_[^ ]+\\.sql \\(${manifest[Object.keys(manifest).sort()[0]]}\\)`));
+  assert.match(output, new RegExp(`pnpm db:apply:prod --release ${tag} --sha ${sha} --from empty --through ${boundary}`));
+});
+
+test('plan lists exactly the pending migrations when live PROD is behind by N', async (t) => {
+  const events = [];
+  const applied = versions.slice(0, 3);
+  const summary = await runProductionPlan(planArgs, planDeps(planCaFile(t), applied, events));
+  assert.equal(summary.liveHead, applied.at(-1));
+  assert.equal(summary.plan.pending.length, versions.length - applied.length);
+  assert.deepEqual(summary.plan.pending.map((entry) => entry.name), Object.keys(manifest).sort().slice(3));
+  for (const entry of summary.plan.pending) {
+    assert.equal(entry.checksum, manifest[entry.name]);
+  }
+  assert.deepEqual(events, ['refs', 'begin', 'regclass', 'history', 'commit', 'end']);
+  const output = formatProductionPlan(summary);
+  assert.match(output, new RegExp(`Live PROD head: ${applied.at(-1)}`));
+  assert.match(output, new RegExp(`${versions.length - applied.length} pending migrations:`));
+  assert.match(output, new RegExp(`--from ${applied.at(-1)} --through ${boundary}`));
+});
+
+test('plan reports zero pending migrations when live PROD is already at the boundary', async (t) => {
+  const events = [];
+  const summary = await runProductionPlan(planArgsWithoutBoundary, planDeps(planCaFile(t), versions, events));
+  assert.equal(summary.liveHead, boundary);
+  assert.equal(summary.boundary, boundary);
+  assert.deepEqual(summary.plan.pending, []);
+  const output = formatProductionPlan(summary);
+  assert.match(output, /0 pending migrations/);
+  assert.match(output, new RegExp(`pnpm db:apply:prod --release ${tag} --sha ${sha} --from ${boundary} --through ${boundary}`));
+  assert.doesNotMatch(output, /\.sql \(/);
+});
+
+test('plan mode never executes an apply, asks for confirmation or writes a receipt', async (t) => {
+  const events = [];
+  const execute = () => assert.fail('plan mode must not execute the apply');
+  const confirm = () => assert.fail('plan mode must not request confirmation');
+  const result = await main(planArgs, planDeps(planCaFile(t), [], events, { execute, confirm }));
+  assert.equal(result.mode, 'plan');
+  assert.equal(result.receipt, undefined);
+  assert.equal('receipt' in result.summary, false);
+  assert.deepEqual(events, ['refs', 'begin', 'regclass', 'history', 'commit', 'end']);
+  assert.doesNotMatch(formatProductionPlan(result.summary), /^Receipt /m);
+});
+
+test('plan fails closed on CI, target, contract, checkout SHA, TLS CA, refs and history', async (t) => {
+  const caFile = planCaFile(t);
+  const setup = planDeps(caFile, []);
+  await assert.rejects(runProductionPlan(planArgs, { ...setup, env: { ...setup.env, CI: 'true' } }), /CI/);
+  await assert.rejects(runProductionPlan(planArgs, {
+    ...setup, verifyTarget: () => { throw new Error('unverified target'); },
+  }), /unverified target/);
+  await assert.rejects(runProductionPlan(planArgs, { ...setup, creatorContract: { verified: false } }), /contract is unverified/);
+  await assert.rejects(runProductionPlan(planArgs, {
+    ...setup, readCandidate: () => ({ sha: 'b'.repeat(40), porcelain: '' }),
+  }), /exact approved release SHA/);
+  await assert.rejects(runProductionPlan(planArgs, {
+    ...setup, env: { MIGRATION_DATABASE_URL: migrationUrl },
+  }), /MIGRATION_CA_FILE/);
+  await assert.rejects(runProductionPlan(planArgs, {
+    ...setup, verifyRefs: () => { throw new Error('refs mismatch'); },
+  }), /refs mismatch/);
+  const events = [];
+  await assert.rejects(
+    runProductionPlan(planArgs, planDeps(caFile, [versions[1]], events)),
+    /not a prefix/,
+  );
+  assert.deepEqual(events, ['refs', 'begin', 'regclass', 'history', 'commit', 'end']);
 });

@@ -13,9 +13,36 @@
 /** The directory the cumulative catalogs live in. */
 export const CATALOG_DIRECTORY = 'scripts/db/catalogs';
 
+export const CANDIDATE_MIN_VERSION = '20260930120000';
+
 /** The repository path of one candidate catalog. */
 export function catalogPathFor(version) {
   return `${CATALOG_DIRECTORY}/${version}.json`;
+}
+
+export function candidateVersionsFromMigrations(names, minimumVersion = CANDIDATE_MIN_VERSION) {
+  return [...new Set(names
+    .map(name => name.slice(0, 14))
+    .filter(version => /^\d{14}$/.test(version) && version >= minimumVersion))]
+    .sort((a, b) => a.localeCompare(b));
+}
+
+export function catalogPathsByRef(refs, listPaths) {
+  const paths = {};
+  const missing = [];
+  for (const ref of refs) {
+    try {
+      paths[ref] = listPaths(ref);
+    } catch {
+      paths[ref] = [];
+      missing.push(ref);
+    }
+  }
+  return { paths, missing };
+}
+
+export function latestCandidateVersion(versions) {
+  return [...versions].sort((a, b) => a.localeCompare(b)).at(-1);
 }
 
 /**
