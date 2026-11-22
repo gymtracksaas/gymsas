@@ -60,7 +60,7 @@ export interface CustomerApiRequest<T = unknown> {
   /** Stable key for an idempotent POST; arbitrary headers remain unavailable. */
   idempotencyKey?: string;
   validateResponse: ResponseValidator<T>;
-  /** Optional feature rule checked against fresh context before any dispatch. */
+  /** Feature rule on fresh context: a mutation awaits it before dispatch; a read races it and discards a refused payload. */
   authorizeOrganization?: (organization: MeContextOrganization) => boolean;
   requestGeneration?: string | number;
 }

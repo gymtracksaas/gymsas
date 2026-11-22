@@ -52,8 +52,11 @@ test("the staff workspace path reaches the API through the reviewed transport", 
       validateResponse: (value) => value,
     }, { resolveAuth: async () => auth, fetcher });
     assert.equal(list.ok, true);
-    assert.equal(requests.at(-1).url, `${API_URL}/staff?limit=25&offset=0`);
-    assert.deepEqual(requests.at(-1).init.headers, {
+    assert.equal(requests.filter(({ url }) => url.endsWith("/v1/me/context")).length, 1,
+      "the read and its context are dispatched together");
+    const listCall = requests.find(({ url }) => url === `${API_URL}/staff?limit=25&offset=0`);
+    assert.ok(listCall, "the staff read reaches the API");
+    assert.deepEqual(listCall.init.headers, {
       Authorization: "Bearer verified-token",
       "x-organization-id": ORG_A,
     });
@@ -107,13 +110,17 @@ test("the staff path allowlist still rejects traversal and non-staff targets", a
   });
 });
 
-test("a deactivated staff member has no organization to dispatch staff actions for", async () => {
+test("a staff read whose organization disappeared from fresh context fails closed after dispatch", async () => {
   await withApiEnv(async () => {
     let resourceCalls = 0;
+    let validated = 0;
     const result = await requestCustomerApi({
       path: "/staff",
       organizationId: ORG_A,
-      validateResponse: (value) => value,
+      validateResponse: (value) => {
+        validated += 1;
+        return value;
+      },
     }, {
       resolveAuth: async () => auth,
       // Fresh context after revocation: the organization is gone.
@@ -125,6 +132,9 @@ test("a deactivated staff member has no organization to dispatch staff actions f
     });
     assert.equal(result.ok, false);
     if (!result.ok) assert.equal(result.failure, "forbidden");
-    assert.equal(resourceCalls, 0);
+    assert.equal("data" in result, false, "the refused payload is never returned");
+    assert.equal(validated, 0, "a refused response is never validated");
+    assert.equal(resourceCalls, 1,
+      "the read races the fresh context; its payload is discarded when access is gone");
   });
 });
