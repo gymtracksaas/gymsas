@@ -66,7 +66,7 @@ export default async function PlanDetailPage({ params, searchParams }: {
         <Detail label="Description">{plan.description || "No description"}</Detail>
       </dl>
       <div className="flex flex-wrap gap-3">
-        {canWrite ? <ActionLink emphasis="primary" href={`/dashboard/plans/${encodeURIComponent(plan.id)}/edit?organization=${encodeURIComponent(result.organizationId)}`}>Edit plan</ActionLink> : null}
+        {canWrite ? <ActionLink emphasis="primary" href={`/dashboard/plans/${encodeURIComponent(plan.id)}/edit?organization=${encodeURIComponent(result.organizationId)}`} scroll={false}>Edit plan</ActionLink> : null}
         <Link className={BACK_LINK_CLASS} href={plansHref}>Back to plans</Link>
       </div>
     </Card>

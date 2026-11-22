@@ -62,14 +62,16 @@ export function ActionLink({
   emphasis,
   children,
   className,
+  scroll,
 }: {
   href: string;
   emphasis: ActionEmphasis;
   children: ReactNode;
   className?: string;
+  scroll?: boolean;
 }) {
   return (
-    <Link className={`${actionClass(emphasis)} ${className ?? ""}`} href={href}>
+    <Link className={`${actionClass(emphasis)} ${className ?? ""}`} href={href} scroll={scroll}>
       {children}
     </Link>
   );

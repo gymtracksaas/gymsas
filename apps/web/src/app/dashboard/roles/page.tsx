@@ -104,7 +104,7 @@ export default async function RolesPage({
             </p>
           </div>
           {readOnly ? null : (
-            <ActionLink emphasis="primary" href={roleCreateHref(selection.organizationId)}>
+            <ActionLink emphasis="primary" href={roleCreateHref(selection.organizationId)} scroll={false}>
               Create role
             </ActionLink>
           )}
