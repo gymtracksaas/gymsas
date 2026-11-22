@@ -24,9 +24,6 @@ import * as schema from './schema/index.js';
  *     instead of opening more sessions. This is the load-bearing limit.
  *   - `prepare: false` — unchanged. Required for a pooler, and it keeps
  *     session-level prepared statements off a shared session.
- *   - `idle_timeout: 25` — keep a warm instance's session across a normal
- *     browsing pause instead of forcing a new TLS and pooler handshake on the
- *     next click; the session still returns to the shared pool after 25s.
  *   - `connect_timeout: 10` — fail a connect attempt boundedly instead of
  *     hanging a request while the pooler refuses connections.
  *

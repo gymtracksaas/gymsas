@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
 import { AdminProvisioningService } from '../src/admin-provisioning/admin-provisioning.service.js';
+import { AdminAuditService } from '../src/admin-provisioning/admin-audit.service.js';
 import { AdminLifecycleService } from '../src/admin-lifecycle/admin-lifecycle.service.js';
 import { DatabaseService } from '../src/database/database.service.js';
 import { CredentialGateService } from '../src/auth/credential-gate.service.js';
@@ -55,7 +56,10 @@ describe('Admin provisioning routes (e2e)', () => {
     suspend: vi.fn().mockResolvedValue({ id: 'org', status: 'suspended' }),
   };
 
-  async function buildApp(credentialGate: unknown) {
+  async function buildApp(
+    credentialGate: unknown,
+    provisioning: unknown = service,
+  ) {
     const module = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(DatabaseService)
       .useValue({
@@ -81,7 +85,7 @@ describe('Admin provisioning routes (e2e)', () => {
         ),
       })
       .overrideProvider(AdminProvisioningService)
-      .useValue(service)
+      .useValue(provisioning)
       .overrideProvider(AdminLifecycleService)
       .useValue(lifecycleService)
       .compile();
@@ -169,6 +173,42 @@ describe('Admin provisioning routes (e2e)', () => {
       'platform-admin',
       'org',
     );
+  });
+
+  it('authorizes the workspace before validating the organization identifier', async () => {
+    const withIdentity = vi.fn(
+      (_id: string, work: (tx: object) => unknown) => work({}),
+    );
+    const realService = (eligible: boolean) =>
+      new AdminProvisioningService(
+        { withIdentity } as unknown as DatabaseService,
+        {} as AdminAuditService,
+        {
+          isEligible: vi.fn(async () => eligible),
+        } as unknown as PlatformAdminService,
+      );
+    const unauthorized = await buildApp(
+      allowAllCredentialGate,
+      realService(false),
+    );
+    const authorized = await buildApp(
+      allowAllCredentialGate,
+      realService(true),
+    );
+    try {
+      const denied = await request(unauthorized.getHttpServer())
+        .get('/v1/admin/organizations/not-a-uuid/workspace')
+        .set('Authorization', 'Bearer owner')
+        .expect(403);
+      expect(denied.body.message).toBe('Platform Admin access required');
+      await request(authorized.getHttpServer())
+        .get('/v1/admin/organizations/not-a-uuid/workspace')
+        .set('Authorization', 'Bearer admin')
+        .expect(400);
+    } finally {
+      await unauthorized.close();
+      await authorized.close();
+    }
   });
 
   it('denies the summary and workspace at the credential gate before Admin authorization', async () => {

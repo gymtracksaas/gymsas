@@ -299,17 +299,29 @@ export class AdminProvisioningService {
     this.directoryReadinessVerified = true;
   }
 
+  private async ensureWorkspaceReadiness(tx: DatabaseTransaction) {
+    const policy = await tx.execute(sql`
+      SELECT 1 FROM pg_catalog.pg_policies
+      WHERE schemaname = 'app' AND tablename = 'staff_memberships'
+        AND policyname = 'admin_active_owner_readiness_select'
+    `);
+    if (policy.length !== 1)
+      throw new ServiceUnavailableException(
+        'Organization workspace unavailable',
+      );
+  }
+
   async getOrganizationWorkspace(
     authUserId: string,
     organizationId: string,
   ) {
-    validateUuid(organizationId);
     return this.database.withIdentity(
       authUserId,
       async (tx) => {
         if (!(await this.platformAdmins.isEligible(tx, authUserId))) {
           throw new ForbiddenException('Platform Admin access required');
         }
+        validateUuid(organizationId);
         const [organization] = await tx
           .select()
           .from(organizations)
@@ -320,6 +332,7 @@ export class AdminProvisioningService {
           .from(sites)
           .where(eq(sites.organizationId, organizationId))
           .orderBy(sites.name);
+        await this.ensureWorkspaceReadiness(tx);
         await tx.execute(
           sql`SELECT set_config('gymtrack.admin_readiness_organization_id', ${organizationId}, true)`,
         );

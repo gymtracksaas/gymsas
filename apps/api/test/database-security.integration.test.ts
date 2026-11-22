@@ -734,6 +734,27 @@ it('fails the summary closed when the Admin directory readiness policy is unavai
   ).resolves.toMatchObject({ page: 1 });
 });
 
+it('fails the workspace closed when the lifecycle readiness policy is unavailable', async () => {
+  await admin`ALTER POLICY admin_active_owner_readiness_select ON app.staff_memberships
+    RENAME TO admin_active_owner_readiness_select_unavailable`;
+  try {
+    const uncached = new AdminProvisioningService(
+      database,
+      new AdminAuditService(),
+      new PlatformAdminService(),
+    );
+    await expect(
+      uncached.getOrganizationWorkspace(platformAdmin, atlas),
+    ).rejects.toThrow('Organization workspace unavailable');
+  } finally {
+    await admin`ALTER POLICY admin_active_owner_readiness_select_unavailable
+      ON app.staff_memberships RENAME TO admin_active_owner_readiness_select`;
+  }
+  await expect(
+    adminProvisioning.getOrganizationWorkspace(platformAdmin, atlas),
+  ).resolves.toMatchObject({ organization: { id: atlas } });
+});
+
 it('returns the same pending Owner invitations as the detail read, scoped to each organization', async () => {
   const atlasEmail = 'directory-atlas@example.test';
   const rifEmail = 'directory-rif@example.test';
