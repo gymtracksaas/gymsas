@@ -3660,6 +3660,19 @@
         "runtime_execute": true
       },
       {
+        "name": "owner_save_site",
+        "arguments": "p_organization_id uuid, p_site_id uuid, p_name text, p_timezone text",
+        "returns": "jsonb",
+        "source": "\nDECLARE\n  actor uuid := NULLIF(current_setting('gymtrack.auth_user_id', true), '')::uuid;\n  organization app.organizations%ROWTYPE;\n  saved_site app.sites%ROWTYPE;\n  zone text;\nBEGIN\n  PERFORM pg_advisory_xact_lock(hashtextextended(p_organization_id::text, 230026));\n  PERFORM 1 FROM app.staff_memberships\n    WHERE organization_id = p_organization_id AND auth_user_id = actor\n      AND role = 'owner' AND revoked_at IS NULL\n    FOR SHARE;\n  IF NOT FOUND OR NOT private.credential_gate_allows_business_access() THEN\n    RETURN jsonb_build_object('state', 'denied');\n  END IF;\n\n  SELECT * INTO organization FROM app.organizations\n    WHERE id = p_organization_id FOR SHARE;\n  IF NOT FOUND OR organization.status <> 'active' THEN\n    RETURN jsonb_build_object('state', 'inactive');\n  END IF;\n\n  IF p_site_id IS NOT NULL THEN\n    SELECT * INTO saved_site FROM app.sites\n      WHERE id = p_site_id AND organization_id = p_organization_id;\n    IF NOT FOUND THEN RETURN jsonb_build_object('state', 'not_found'); END IF;\n  END IF;\n\n  zone := COALESCE(p_timezone, saved_site.timezone, organization.timezone);\n  IF p_name IS NULL OR btrim(p_name) = '' OR length(p_name) > 150\n    OR length(zone) > 50 OR NOT EXISTS (SELECT 1 FROM pg_timezone_names WHERE name = zone)\n  THEN RETURN jsonb_build_object('state', 'invalid'); END IF;\n\n  IF p_site_id IS NULL THEN\n    IF (SELECT count(*) FROM app.sites WHERE organization_id = p_organization_id) >= 2 THEN\n      RETURN jsonb_build_object('state', 'limit');\n    END IF;\n    INSERT INTO app.sites(organization_id, name, timezone)\n      VALUES (p_organization_id, btrim(p_name), zone) RETURNING * INTO saved_site;\n  ELSE\n    UPDATE app.sites SET name = btrim(p_name), timezone = zone, updated_at = now()\n      WHERE id = p_site_id AND organization_id = p_organization_id RETURNING * INTO saved_site;\n    IF NOT FOUND THEN RETURN jsonb_build_object('state', 'not_found'); END IF;\n  END IF;\n\n  INSERT INTO private.audit_events(actor_auth_user_id, event_type, organization_id, resource_type, resource_id, metadata)\n    VALUES (actor, CASE WHEN p_site_id IS NULL THEN 'site.created' ELSE 'site.updated' END,\n      p_organization_id, 'site', saved_site.id, '{}'::jsonb);\n\n  RETURN jsonb_build_object('state', 'saved', 'site', jsonb_build_object(\n    'id', saved_site.id, 'organizationId', saved_site.organization_id,\n    'name', saved_site.name, 'timezone', saved_site.timezone\n  ));\nEND;\n",
+        "language": "plpgsql",
+        "security_definer": true,
+        "configuration": [
+          "search_path=pg_catalog"
+        ],
+        "runtime_owned": false,
+        "runtime_execute": true
+      },
+      {
         "name": "reject_financial_history_mutation",
         "arguments": "",
         "returns": "trigger",
