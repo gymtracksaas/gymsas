@@ -11,7 +11,9 @@ function restoreFilters(form: HTMLFormElement, params: URLSearchParams) {
   }
 }
 
-export function LiveFilterForm(props: Pick<ComponentProps<"form">, "children" | "className" | "aria-labelledby">) {
+export function LiveFilterForm({ refreshCurrentPage, ...props }: Pick<
+  ComponentProps<"form">, "children" | "className" | "aria-labelledby"
+> & { refreshCurrentPage?: boolean }) {
   const router = useRouter();
   const pathname = usePathname();
   const formPathname = useRef(pathname);
@@ -61,7 +63,14 @@ export function LiveFilterForm(props: Pick<ComponentProps<"form">, "children" | 
 
     requestedQuery.current = next;
     const href = window.location.pathname + "?" + next;
-    startTransition(() => router.replace(href, { scroll: false }));
+    startTransition(() => {
+      if (refreshCurrentPage) {
+        window.history.replaceState(null, "", href);
+        router.refresh();
+      } else {
+        router.replace(href, { scroll: false });
+      }
+    });
   }
 
   return (

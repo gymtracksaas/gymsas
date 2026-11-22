@@ -105,7 +105,7 @@ export async function EditMembershipScreen({ params, searchParams, inDialog = fa
       <MembershipForm action={updateMembershipAction} organizationId={membershipResult.organizationId} membership={membership} agreementLocked={agreementLocked} plans={plans.map((plan) => ({ id: plan.id, name: plan.name, price: plan.price, currency: plan.currency, isActive: plan.isActive }))} />
     </Card>
     {agreementLocked ? null : <Card className="max-w-2xl rounded-2xl p-5">
-      <LiveFilterForm className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+      <LiveFilterForm refreshCurrentPage={!inDialog} className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
         <input name="organization" type="hidden" value={membershipResult.organizationId} />
         <label className="text-sm font-medium text-foreground" htmlFor="planQ">Find another plan<input className="mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-base text-foreground focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm" defaultValue={planQ} id="planQ" maxLength={100} name="planQ" /></label>
       </LiveFilterForm>

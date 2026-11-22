@@ -100,7 +100,7 @@ async function StandardCreation({ organizationId, filters, inDialog }: { organiz
     .filter((member) => member.siteId.toLowerCase() === filters.siteId)
     .map((member) => ({ id: member.id, name: `${member.firstName} ${member.lastName}` }));
   return <CreationWorkspace inDialog={inDialog} organization={organization} organizationId={organizationId}>
-    <ChoiceFilters organization={organization} filters={filters} />
+    <ChoiceFilters organization={organization} filters={filters} inDialog={inDialog} />
     <CreationForm organization={organization} siteId={filters.siteId} members={members} plans={plansResult.data.items} />
     <div>
       <FormCancelLink className={WORKSPACE_LINK} href={workspaceHref("/dashboard/memberships", organizationId)}>Back to memberships</FormCancelLink>
@@ -109,8 +109,8 @@ async function StandardCreation({ organizationId, filters, inDialog }: { organiz
   </CreationWorkspace>;
 }
 
-function ChoiceFilters({ organization, filters }: { organization: MeContextOrganization; filters: CreationFilters }) {
-  return <LiveFilterForm className="grid gap-4 rounded-2xl border border-border bg-card p-5 sm:grid-cols-3 sm:p-6">
+function ChoiceFilters({ organization, filters, inDialog }: { organization: MeContextOrganization; filters: CreationFilters; inDialog: boolean }) {
+  return <LiveFilterForm refreshCurrentPage={!inDialog} className="grid gap-4 rounded-2xl border border-border bg-card p-5 sm:grid-cols-3 sm:p-6">
     <input name="organization" type="hidden" value={organization.id} />
     <label className="flex flex-col gap-1.5 text-sm font-medium text-foreground" htmlFor="membership-create-siteId">Site<select className={FIELD} defaultValue={filters.siteId} id="membership-create-siteId" name="siteId"><option value="">Choose a site</option>{organization.sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}</select></label>
     <label className="flex flex-col gap-1.5 text-sm font-medium text-foreground" htmlFor="membership-create-memberQ">Find member<input className={FIELD} defaultValue={filters.memberQ} id="membership-create-memberQ" maxLength={100} name="memberQ" /></label>

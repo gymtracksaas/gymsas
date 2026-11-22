@@ -31,7 +31,7 @@ export async function PrefilledMembership(props: { organizationId: string; membe
     </section>
     <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 sm:p-6">
       <p className="text-[15px] leading-relaxed text-foreground">Create a membership for {member.firstName} {member.lastName}.</p>
-      <LiveFilterForm className="flex flex-wrap items-end gap-3">
+      <LiveFilterForm refreshCurrentPage={!props.inDialog} className="flex flex-wrap items-end gap-3">
         <input name="organization" type="hidden" value={props.organizationId} />
         <input name="memberId" type="hidden" value={member.id} />
         <label className="flex w-full flex-col gap-1.5 text-sm font-medium text-foreground sm:w-72" htmlFor="prefilled-planQ">Find plan
