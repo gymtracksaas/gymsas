@@ -6,10 +6,11 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service.js';
 import { organizations } from '../database/schema/organizations.schema.js';
 import { sites } from '../database/schema/sites.schema.js';
+import { staffInvitations } from '../owner-invitations/owner-invitations.schema.js';
 import { PlatformAdminService } from '../platform-admin/platform-admin.service.js';
 import { AdminAuditService } from './admin-audit.service.js';
 import { lockOrganizationForAdminWrite } from './organization-write-lock.js';
@@ -228,14 +229,30 @@ export class AdminProvisioningService {
         WHERE organization_id IN (${idList}) AND role = 'owner' AND revoked_at IS NULL
         GROUP BY organization_id
       `);
-        const invitations = await tx.execute(sql`
-        SELECT DISTINCT ON (organization_id) organization_id, id, target_email AS "targetEmail",
-          target_role AS "targetRole", expires_at AS "expiresAt", created_at AS "createdAt"
-        FROM private.staff_invitations
-        WHERE organization_id IN (${idList}) AND target_role = 'owner'
-          AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > now()
-        ORDER BY organization_id, created_at DESC, id DESC
-      `);
+        const invitations = await tx
+          .selectDistinctOn([staffInvitations.organizationId], {
+            organizationId: staffInvitations.organizationId,
+            id: staffInvitations.id,
+            targetEmail: staffInvitations.targetEmail,
+            targetRole: staffInvitations.targetRole,
+            expiresAt: staffInvitations.expiresAt,
+            createdAt: staffInvitations.createdAt,
+          })
+          .from(staffInvitations)
+          .where(
+            and(
+              inArray(staffInvitations.organizationId, ids),
+              eq(staffInvitations.targetRole, 'owner'),
+              isNull(staffInvitations.consumedAt),
+              isNull(staffInvitations.revokedAt),
+              gt(staffInvitations.expiresAt, sql`now()`),
+            ),
+          )
+          .orderBy(
+            staffInvitations.organizationId,
+            desc(staffInvitations.createdAt),
+            desc(staffInvitations.id),
+          );
         return {
           page,
           hasMore,
@@ -254,7 +271,7 @@ export class AdminProvisioningService {
             if (siteCount < 1) missing.push('site_required');
             if (activeOwnerCount !== 1) missing.push('active_owner_required');
             const invitation = invitations.find(
-              (item) => item['organization_id'] === organization.id,
+              (item) => item.organizationId === organization.id,
             );
             return {
               organization,
@@ -267,11 +284,11 @@ export class AdminProvisioningService {
               invitations: invitation
                 ? [
                     {
-                      id: invitation['id'],
-                      targetEmail: invitation['targetEmail'],
-                      targetRole: invitation['targetRole'],
-                      expiresAt: invitation['expiresAt'],
-                      createdAt: invitation['createdAt'],
+                      id: invitation.id,
+                      targetEmail: invitation.targetEmail,
+                      targetRole: invitation.targetRole,
+                      expiresAt: invitation.expiresAt,
+                      createdAt: invitation.createdAt,
                     },
                   ]
                 : [],

@@ -28,14 +28,25 @@ function createService(rows: unknown[]) {
   chain.orderBy.mockReturnValue(chain);
   chain.limit.mockReturnValue(chain);
 
+  const invitationQuery = {
+    from: vi.fn(),
+    where: vi.fn(),
+    orderBy: vi.fn().mockResolvedValue([]),
+  };
+  invitationQuery.from.mockReturnValue(invitationQuery);
+  invitationQuery.where.mockReturnValue(invitationQuery);
+
   const execute = vi
     .fn()
     .mockResolvedValueOnce([{ policy: 1 }])
     .mockResolvedValueOnce([])
     .mockResolvedValueOnce([])
-    .mockResolvedValueOnce([])
     .mockResolvedValueOnce([]);
-  const tx = { select: vi.fn(() => chain), execute };
+  const tx = {
+    select: vi.fn(() => chain),
+    selectDistinctOn: vi.fn(() => invitationQuery),
+    execute,
+  };
   const withIdentity = vi.fn(
     (_id: string, work: (transaction: unknown) => unknown) => work(tx),
   );

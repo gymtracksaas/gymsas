@@ -548,9 +548,44 @@ it('paginates Admin summaries and limits the readiness policy to an active Admin
   const first = await adminProvisioning.listOrganizationSummaries(platformAdmin, { page: '1' });
   const atlasSummary = first.items.find((item) => item.organization.id === atlas);
   expect(atlasSummary?.readiness).toEqual(await adminLifecycle.getReadiness(platformAdmin, atlas));
-  expect(atlasSummary?.invitations).toEqual(await ownerInvitations.listPending(platformAdmin, atlas));
   await expect(adminProvisioning.listOrganizationSummaries(platformAdmin, { page: '0' })).rejects.toThrow('Invalid page');
   await expect(adminProvisioning.listOrganizationSummaries(platformAdmin, { page: '1.5' })).rejects.toThrow('Invalid page');
+});
+
+it('returns the same pending Owner invitations as the detail read, scoped to each organization', async () => {
+  const atlasEmail = 'directory-atlas@example.test';
+  const rifEmail = 'directory-rif@example.test';
+  try {
+    const atlasInvite = await seedLegacyInvitation(platformAdmin, atlas, { email: atlasEmail });
+    const rifInvite = await seedLegacyInvitation(platformAdmin, rif, { email: rifEmail });
+
+    const readSummaries = async () => {
+      const { items } = await adminProvisioning.listOrganizationSummaries(platformAdmin, { page: '1' });
+      return {
+        atlas: items.find((item) => item.organization.id === atlas)?.invitations,
+        rif: items.find((item) => item.organization.id === rif)?.invitations,
+      };
+    };
+
+    const pending = await readSummaries();
+    expect(pending.atlas).toMatchObject([{ id: atlasInvite.id, targetEmail: atlasEmail }]);
+    expect(pending.rif).toMatchObject([{ id: rifInvite.id, targetEmail: rifEmail }]);
+    expect(pending.atlas).toEqual(await ownerInvitations.listPending(platformAdmin, atlas));
+    expect(pending.rif).toEqual(await ownerInvitations.listPending(platformAdmin, rif));
+
+    await admin`UPDATE private.staff_invitations SET expires_at = now() - interval '1 hour' WHERE id = ${rifInvite.id}`;
+    expect(await readSummaries()).toEqual({ atlas: pending.atlas, rif: [] });
+
+    await admin`UPDATE private.staff_invitations
+      SET expires_at = ${rifInvite.expiresAt}, consumed_at = now() WHERE id = ${rifInvite.id}`;
+    expect(await readSummaries()).toEqual({ atlas: pending.atlas, rif: [] });
+
+    await admin`UPDATE private.staff_invitations
+      SET consumed_at = NULL, revoked_at = now() WHERE id = ${rifInvite.id}`;
+    expect(await readSummaries()).toEqual({ atlas: pending.atlas, rif: [] });
+  } finally {
+    await admin`DELETE FROM private.staff_invitations WHERE target_email IN (${atlasEmail}, ${rifEmail})`;
+  }
 });
 
 it('returns every organization once across stable summary pages', async () => {
