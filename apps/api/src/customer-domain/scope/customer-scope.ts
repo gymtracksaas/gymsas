@@ -32,7 +32,8 @@ export type CustomerResource =
   // writes alike. It is not a customer resource; the staff module owns its
   // persistence, and it is never custom-role grantable.
   | 'staff'
-  | 'sites';
+  | 'sites'
+  | 'membership-deadlines';
 
 /**
  * Effective access for one verified identity in one organization.
@@ -184,7 +185,10 @@ export function assertCustomerPermission(
   }
 
   // --- Legacy Owner / Manager behaviour, preserved exactly. ---
-  if ((request.resource === 'staff' || request.resource === 'sites') && scope.role !== 'owner')
+  if (
+    (request.resource === 'staff' || request.resource === 'sites' || request.resource === 'membership-deadlines') &&
+    scope.role !== 'owner'
+  )
     throw new CustomerDomainError('FORBIDDEN');
   if (write && request.resource === 'membership-plans' && scope.role !== 'owner')
     throw new CustomerDomainError('FORBIDDEN');

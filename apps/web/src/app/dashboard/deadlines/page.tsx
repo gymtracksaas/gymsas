@@ -1,0 +1,107 @@
+import Link from "next/link";
+import { ActionLink } from "@/components/actions";
+import { AppScreen } from "@/components/app-screen";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
+import { WorkspaceScopeClear } from "../_components/dashboard-shell";
+import { LiveFilterForm } from "../_components/live-filter-form";
+import { WorkspaceShell } from "../_components/workspace-shell";
+import { selectedStaffOrganization } from "../staff/workspace";
+import { paymentLabels, views } from "./contracts";
+import { DEADLINE_PAGE_SIZE, DEADLINES_PATH, deadlineExportHref, deadlineFilters, deadlinesHref, listDeadlines, type DeadlineSearch } from "./data";
+
+const columns = ["Nom complet", "Matricule", "Site", "Formule", "Échéance", "Règlement"];
+
+export default async function DeadlinesPage({ searchParams }: { searchParams: Promise<DeadlineSearch> }) {
+  const params = await searchParams;
+  const selection = await selectedStaffOrganization(params.organization, DEADLINES_PATH);
+  const filters = deadlineFilters(params);
+  const rawOffset = params.offset ?? "0";
+  const offset = typeof rawOffset === "string" && /^\d+$/.test(rawOffset) ? Number(rawOffset) : -1;
+  if ("failure" in selection || typeof selection.organizationId !== "string" || !filters ||
+    !Number.isSafeInteger(offset) || offset < 0 || offset > 100000) return <Unavailable />;
+
+  const result = await listDeadlines(selection.organizationId, filters, offset);
+  if (!result.ok) return <Unavailable denied={result.failure === "forbidden"} />;
+  const { data, organization, organizationId } = result;
+
+  return (
+    <WorkspaceShell organization={organization} trail={[{ label: "Échéances" }]}>
+      <section aria-labelledby="deadlines-heading" className="flex flex-col gap-5">
+        <header className="flex flex-wrap items-end justify-between gap-4">
+          <div className="space-y-2">
+            <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">{DASHBOARD_EYEBROW}</p>
+            <h1 id="deadlines-heading" className="text-3xl font-semibold tracking-tight sm:text-4xl">Échéances</h1>
+          </div>
+          <Button asChild className="h-11 px-4" variant="outline">
+            <a href={deadlineExportHref(organizationId, filters)} download>Exporter en CSV</a>
+          </Button>
+        </header>
+
+        <LiveFilterForm className="flex flex-wrap gap-4">
+          <input type="hidden" name="organization" value={organizationId} />
+          <label className="flex flex-col gap-1.5 text-sm font-medium">
+            Afficher
+            <select name="view" data-default-filter-value="today" defaultValue={filters.view} className="h-11 rounded-lg border border-border bg-background px-3">
+              {views.map(view => <option key={view.key} value={view.key}>{view.label}</option>)}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1.5 text-sm font-medium">
+            Site
+            <select name="siteId" defaultValue={filters.siteId ?? ""} className="h-11 rounded-lg border border-border bg-background px-3">
+              <option value="">Tous les sites</option>
+              {organization.sites.map(site => <option key={site.id} value={site.id}>{site.name}</option>)}
+            </select>
+          </label>
+        </LiveFilterForm>
+
+        {data.items.length ? (
+          <Card className="gap-0 overflow-x-auto rounded-2xl p-0">
+            <table className="w-full min-w-[42rem] text-left text-sm">
+              <thead className="border-b border-border bg-muted/50 text-muted-foreground">
+                <tr>{columns.map(column => <th key={column} scope="col" className="px-4 py-3 font-medium">{column}</th>)}</tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {data.items.map(item => (
+                  <tr key={item.periodId ?? item.membershipId}>
+                    <td className="px-4 py-3 font-medium">
+                      <Link className="text-primary underline-offset-4 hover:underline"
+                        href={`/dashboard/memberships/${item.membershipId}?organization=${organizationId}`}
+                      >{item.name}</Link>
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3">{item.memberNumber}</td>
+                    <td className="px-4 py-3">{item.site}</td>
+                    <td className="px-4 py-3">{item.plan}</td>
+                    <td className="whitespace-nowrap px-4 py-3"><time dateTime={item.date}>{item.date.split("-").reverse().join("/")}</time></td>
+                    <td className="whitespace-nowrap px-4 py-3">{paymentLabels[item.paymentState]}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Card>
+        ) : <Card className="p-5 text-sm text-muted-foreground">Aucune échéance pour ces filtres.</Card>}
+
+        {offset || data.hasMore ? (
+          <nav aria-label="Pages des échéances" className="flex flex-wrap gap-3">
+            {offset > 0 && <Button asChild variant="outline"><Link href={deadlinesHref(organizationId, filters, Math.max(0, offset - DEADLINE_PAGE_SIZE))}>Page précédente</Link></Button>}
+            {data.hasMore && offset < 100000 && <Button asChild variant="outline"><Link href={deadlinesHref(organizationId, filters, Math.min(100000, offset + DEADLINE_PAGE_SIZE))}>Page suivante</Link></Button>}
+          </nav>
+        ) : null}
+      </section>
+    </WorkspaceShell>
+  );
+}
+
+function Unavailable({ denied = false }: { denied?: boolean }) {
+  return (
+    <>
+      <WorkspaceScopeClear />
+      <AppScreen eyebrow={DASHBOARD_EYEBROW} title={denied ? "Accès refusé" : "Échéances indisponibles"}
+        lead={denied ? "Vérifiez que vous êtes propriétaire de cette organisation et que le site lui appartient." : "Vérifiez les filtres ou réessayez depuis le tableau de bord."}
+        width="wide">
+        <ActionLink emphasis="primary" href="/dashboard">Retour au tableau de bord</ActionLink>
+      </AppScreen>
+    </>
+  );
+}

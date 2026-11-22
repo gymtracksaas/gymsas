@@ -117,7 +117,7 @@ function isCustomerPath(path: string): boolean {
   }
   const queryStart = path.indexOf("?");
   const rawPath = queryStart < 0 ? path : path.slice(0, queryStart);
-  if (!/^\/(?:members|membership-plans|memberships|staff-roles|staff|sites)(?:\/[A-Za-z0-9_-]+)*$/.test(rawPath)) {
+  if (!/^\/(?:members|membership-plans|memberships|staff-roles|staff|sites|membership-deadlines)(?:\/[A-Za-z0-9_-]+)*$/.test(rawPath)) {
     return false;
   }
   try {

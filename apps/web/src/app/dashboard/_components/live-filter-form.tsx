@@ -10,7 +10,7 @@ function subscribeToHydration() {
 function restoreFilters(form: HTMLFormElement, params: URLSearchParams) {
   for (const field of form.elements) {
     if (field instanceof HTMLSelectElement || (field instanceof HTMLInputElement && field.type !== "hidden")) {
-      field.value = params.get(field.name) ?? "";
+      field.value = params.get(field.name) ?? field.dataset.defaultFilterValue ?? "";
     }
   }
 }

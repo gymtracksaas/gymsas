@@ -14,6 +14,7 @@ Gymtrack helps Moroccan gym operators manage organizations, sites and gym member
 - **Member:** product term for a gym customer; current SQL names the record `app.customers`. A customer need not have a Supabase Auth identity.
 - **Staff membership:** access relationship between an Auth user and an organization. **Customer membership:** commercial relationship between a customer and a plan. These are different concepts.
 - **Membership plan:** organization-scoped offer. Customers and customer memberships have site scope; a customer membership references a customer at that site and a plan in the same organization.
+- **Membership deadlines:** the Owner can review and export agreements ending today or over the next seven days and overdue payment periods. Both use the site date. The [deadline API](docs/membership-deadlines-api.md) displays the stable member number and financial state.
 
 The current customer, plan and membership constraints and policies are in [versioned SQL](supabase/migrations/). Do not copy schema details here as a parallel source of truth.
 

@@ -10,9 +10,10 @@ import { inspectCatalog, latestRegisteredCatalog, pg17CreatorFixture, registered
 const binaries = process.env.GYMTRACK_CUSTOMER_TEST_PG_BIN;
 const enabled = Boolean(binaries);
 const migration = '20261004120849';
+const memberNumberMigration = '20261122230156';
 const names = ['customers', 'membership_plans', 'memberships'];
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-let sql, runtime, directory, started = false, port;
+let sql, runtime, directory, started = false, port, backfilledMember;
 const rootUser = process.platform !== 'win32' && process.getuid?.() === 0;
 const command = (name, args) => {
   const program = join(binaries, name + (process.platform === 'win32' ? '.exe' : ''));
@@ -39,8 +40,22 @@ before(async () => {
     CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY);
     CREATE SCHEMA supabase_migrations; CREATE TABLE supabase_migrations.schema_migrations(version text PRIMARY KEY);`);
   for (const filename of readdirSync('supabase/migrations').filter(name => name.endsWith('.sql')).sort()) {
+    const version = filename.slice(0, 14);
+    if (version === memberNumberMigration) {
+      await sql.unsafe(`
+        INSERT INTO app.organizations(id,name,slug,status) VALUES ('${id(990)}','Backfill','backfill', 'active');
+        INSERT INTO app.sites(id,organization_id,name) VALUES ('${id(991)}','${id(990)}','Backfill');
+        INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name)
+          VALUES ('${id(992)}','${id(990)}','${id(991)}','Before','Migration');
+      `);
+    }
     await sql.unsafe(readFileSync(`supabase/migrations/${filename}`, 'utf8'));
-    await sql`INSERT INTO supabase_migrations.schema_migrations VALUES (${filename.slice(0, 14)})`;
+    await sql`INSERT INTO supabase_migrations.schema_migrations VALUES (${version})`;
+    if (version === memberNumberMigration) {
+      [backfilledMember] = await sql`SELECT id,first_name,last_name,member_number::text AS number FROM app.customers WHERE id=${id(992)}`;
+      await sql`DELETE FROM app.customers WHERE id=${id(992)}`;
+      await sql`DELETE FROM app.organizations WHERE id=${id(990)}`;
+    }
   }
   await sql.unsafe(`INSERT INTO auth.users VALUES ('${id(10)}'),('${id(11)}'),('${id(12)}'),('${id(13)}'),('${id(14)}');
     INSERT INTO app.organizations(id,name,slug,status) VALUES ('${id(1)}','Atlas','atlas','active'),('${id(2)}','Rif','rif','active');
@@ -73,6 +88,12 @@ const asUser = (user, action) => runtime.begin(async tx => {
   return action(tx);
 });
 const check = (name, fn) => test(name, { skip: !enabled }, fn);
+
+check('existing members receive a number while retaining their record', () => {
+  assert.deepEqual({ id: backfilledMember?.id, firstName: backfilledMember?.first_name, lastName: backfilledMember?.last_name },
+    { id: id(992), firstName: 'Before', lastName: 'Migration' });
+  assert.match(backfilledMember?.number ?? '', /^[1-9][0-9]*$/);
+});
 
 check('catalog preserves customer policies and restricts credential-gated access', async () => {
   const snapshot = await sql.begin('read only', tx => inspectCatalog(tx, pg17CreatorFixture));
