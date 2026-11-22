@@ -14,9 +14,9 @@ test('Owner plan edits persist and deactivation preserves history while removing
   const fallbackPlanId = randomUUID();
   const membershipId = randomUUID();
   const stamp = randomUUID();
-  const planName = `Lifecycle ${stamp}`;
-  const updatedName = `Updated ${stamp}`;
-  const fallbackName = `Available ${stamp}`;
+  const planName = `${stamp} Lifecycle`;
+  const updatedName = `${stamp} Updated`;
+  const fallbackName = `${stamp} Available`;
   const description = `Edited description ${stamp}`;
   const startDate = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
   const endDate = new Date(Date.now() + 300 * 86_400_000).toISOString().slice(0, 10);
@@ -77,7 +77,10 @@ test('Owner plan edits persist and deactivation preserves history while removing
 
     await test.step('filter the plan list by name and status as each field changes', async () => {
       await page.goto(`${LOCAL_WEB_URL}/dashboard/plans?organization=${owner.organizationId}`);
-      await page.getByLabel('Search plans').fill(stamp);
+      const search = page.getByLabel('Search plans');
+      await search.fill(stamp.slice(1));
+      await expect(page.getByText('No matching plans', { exact: true })).toBeVisible();
+      await search.fill(stamp);
       const results = page.getByRole('link', { name: 'View plan', exact: true });
       await expect(results).toHaveCount(2);
       await page.getByLabel('Status', { exact: true }).selectOption('inactive');

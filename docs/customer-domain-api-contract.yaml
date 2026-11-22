@@ -387,7 +387,7 @@ components:
       description: >-
         Optional search term owned by GYM-40. Trimmed before validation, maximum
         100 characters after trim; blank or omitted means no search and omits the
-        filter. Search is a case-insensitive literal substring over firstName,
+        filter. Search is a case-insensitive literal prefix over firstName,
         lastName and the stored normalized phone, combined with OR inside the
         authorized organization/site predicate. Email and notes are never
         searched, and the term is not phone-normalized. The SQL implementation
@@ -400,7 +400,7 @@ components:
       description: >-
         Optional search term owned by GYM-42. Trimmed before validation, maximum
         100 characters after trim; blank or omitted means no search and omits the
-        filter. Search is a case-insensitive literal substring over plan name
+        filter. Search is a case-insensitive literal prefix over plan name
         only. The SQL implementation must treat % and _ as literal user
         characters by escaping LIKE wildcards and must use parameterized
         statements only. Repeated q is 400.

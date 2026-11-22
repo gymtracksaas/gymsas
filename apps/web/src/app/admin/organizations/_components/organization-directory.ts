@@ -92,7 +92,6 @@ export function normalizeDirectoryQuery(value: unknown): string {
   return typeof value === "string" ? value.trim().toLowerCase() : "";
 }
 
-/** Name or slug contains the query. An empty query matches everything. */
 export function matchesOrganizationQuery(
   row: OrganizationDirectoryRow,
   query: string,
@@ -100,8 +99,8 @@ export function matchesOrganizationQuery(
   const needle = normalizeDirectoryQuery(query);
   if (needle.length === 0) return true;
   return (
-    normalizeDirectoryQuery(row.name).includes(needle) ||
-    normalizeDirectoryQuery(row.slug).includes(needle)
+    normalizeDirectoryQuery(row.name).startsWith(needle) ||
+    normalizeDirectoryQuery(row.slug).startsWith(needle)
   );
 }
 

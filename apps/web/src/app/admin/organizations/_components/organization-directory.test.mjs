@@ -249,7 +249,7 @@ test("search matches the organization name, case-insensitively", () => {
   );
 });
 
-test("search matches the slug as well as the name, and ignores surrounding space", () => {
+test("search matches the start of the name or slug and ignores surrounding space", () => {
   const rows = [row(), row({ id: "org-2", name: "Rabat Fitness", slug: "rabat-fitness" })];
 
   assert.deepEqual(
@@ -258,7 +258,7 @@ test("search matches the slug as well as the name, and ignores surrounding space
   );
   assert.deepEqual(
     filterOrganizationDirectoryRows(rows, filters("fitness")).map((entry) => entry.id),
-    ["org-2"],
+    [],
   );
 });
 

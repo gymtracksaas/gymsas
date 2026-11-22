@@ -8,7 +8,7 @@ import type { MembershipPlanQuery } from '../customer-domain/contracts/requests.
 import { type MembershipPlan, type Page, toMembershipPlan } from '../customer-domain/contracts/resources.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { customerPredicate, withCustomerRead } from '../customer-domain/scope/customer-scope.js';
-import { literalSearchPattern } from '../customer-domain/validation/query.js';
+import { literalPrefixPattern } from '../customer-domain/validation/query.js';
 
 /**
  * `plans.read` is the GYM-91 binding for membership plans. Both Plan reads are
@@ -41,7 +41,7 @@ export class MembershipPlansReadService {
       const predicates: SQL[] = [customerPredicate(scope, membershipPlans)];
       if (query.isActive !== undefined) predicates.push(eq(membershipPlans.isActive, query.isActive));
       if (query.q !== undefined) {
-        const pattern = literalSearchPattern(query.q);
+        const pattern = literalPrefixPattern(query.q);
         predicates.push(sql`${membershipPlans.name} ILIKE ${pattern} ESCAPE '!'`);
       }
       const rows = await tx.select().from(membershipPlans).where(and(...predicates))
