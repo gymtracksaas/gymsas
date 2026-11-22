@@ -4866,6 +4866,17 @@
     },
     {
       "tablename": "staff_memberships",
+      "policyname": "admin_directory_owner_readiness_select",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "SELECT",
+      "qual": "((role = 'owner'::text) AND (revoked_at IS NULL) AND (jsonb_typeof((NULLIF(current_setting('gymtrack.admin_directory_organization_ids'::text, true), ''::text))::jsonb) = 'array'::text) AND (jsonb_array_length((NULLIF(current_setting('gymtrack.admin_directory_organization_ids'::text, true), ''::text))::jsonb) <= 100) AND ((NULLIF(current_setting('gymtrack.admin_directory_organization_ids'::text, true), ''::text))::jsonb ? (organization_id)::text) AND (EXISTS ( SELECT 1\n   FROM private.platform_admins pa\n  WHERE ((pa.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (pa.revoked_at IS NULL)))))",
+      "with_check": null
+    },
+    {
+      "tablename": "staff_memberships",
       "policyname": "admin_staff_operation_membership_select",
       "permissive": "PERMISSIVE",
       "roles": [

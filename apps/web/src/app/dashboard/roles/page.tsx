@@ -2,7 +2,7 @@ import Link from "next/link";
 
 import { ActionLink } from "@/components/actions";
 import { Card } from "@/components/ui/card";
-import { requestCustomerApi } from "@/lib/api/customer-api";
+import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { RolesFailure } from "./_components/role-state";
 import {
@@ -38,9 +38,11 @@ export default async function RolesPage({
   searchParams: Promise<SearchParams>;
 }) {
   const params = await searchParams;
+  const request = createCustomerApiRequester();
   const selection = await selectedRolesOrganization(
     params.organization,
     "/dashboard/roles",
+    request,
   );
   if ("failure" in selection) return <RolesFailure failure={selection.failure} />;
 
@@ -56,7 +58,7 @@ export default async function RolesPage({
   }
 
   const [roles, catalog] = await Promise.all([
-    requestCustomerApi<StaffRolePage>({
+    request<StaffRolePage>({
       path: `/staff-roles?limit=${LIMIT}&offset=${offset}`,
       organizationId: selection.organizationId,
       validateResponse: staffRolePageResponseValidator(
@@ -65,7 +67,7 @@ export default async function RolesPage({
         offset,
       ),
     }),
-    loadRoleCatalog(selection.organizationId),
+    loadRoleCatalog(selection.organizationId, request),
   ]);
   if (!roles.ok) return <RolesFailure failure={roles.failure} />;
   if (!catalog.ok) return <RolesFailure failure={catalog.failure} />;

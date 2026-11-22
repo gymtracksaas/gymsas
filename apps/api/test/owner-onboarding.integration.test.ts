@@ -301,6 +301,7 @@ describe('restricted-runtime Owner first-site command', () => {
     const admin = new AdminProvisioningService(
       harness.database,
       new AdminAuditService(),
+      new PlatformAdminService(),
     );
     const site = await admin.createSite(
       customerFixture.platformOnly,

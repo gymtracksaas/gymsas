@@ -39,6 +39,27 @@ describe('MeService', () => {
     });
   });
 
+  it('batches site reads across memberships and keeps their sites separate', async () => {
+    const memberships = Array.from({ length: 10 }, (_, index) => ({
+      membership_id: `membership-${index}`,
+      organization_id: `org-${index}`,
+      role: index % 2 === 0 ? 'owner' : 'manager',
+      organization_name: `Gym ${index}`,
+      organization_status: 'active',
+    }));
+    const execute = vi.fn()
+      .mockResolvedValueOnce(memberships)
+      .mockResolvedValueOnce([{ organization_id: 'org-0', id: 'owner-site', name: 'Owner site', timezone: 'UTC' }])
+      .mockResolvedValueOnce([{ membership_id: 'membership-1', id: 'staff-site', name: 'Staff site', timezone: 'UTC' }]);
+
+    const result = await createService(execute).getContext({ id: 'user-1' });
+
+    expect(execute).toHaveBeenCalledTimes(3);
+    expect(result.organizations[0]?.sites).toEqual([{ id: 'owner-site', name: 'Owner site', timezone: 'UTC' }]);
+    expect(result.organizations[1]?.sites).toEqual([{ id: 'staff-site', name: 'Staff site', timezone: 'UTC' }]);
+    expect(result.organizations[2]?.sites).toEqual([]);
+  });
+
   it('gives owners all org sites and managers only assigned sites', async () => {
     const execute = vi
       .fn()
@@ -61,12 +82,12 @@ describe('MeService', () => {
       ])
       // Owner org sites.
       .mockResolvedValueOnce([
-        { id: 'site-a1', name: 'Atlas One', timezone: 'Africa/Casablanca' },
-        { id: 'site-a2', name: 'Atlas Two', timezone: 'Africa/Casablanca' },
+        { organization_id: 'org-atlas', id: 'site-a1', name: 'Atlas One', timezone: 'Africa/Casablanca' },
+        { organization_id: 'org-atlas', id: 'site-a2', name: 'Atlas Two', timezone: 'Africa/Casablanca' },
       ])
       // Manager assigned sites.
       .mockResolvedValueOnce([
-        { id: 'site-r1', name: 'Rif One', timezone: 'Africa/Casablanca' },
+        { membership_id: 'm-manager', id: 'site-r1', name: 'Rif One', timezone: 'Africa/Casablanca' },
       ]);
     const service = createService(execute);
 
@@ -209,7 +230,7 @@ describe('MeService', () => {
         },
       ])
       .mockResolvedValueOnce([
-        { id: 'site-old', name: 'Old Site', timezone: 'UTC' },
+        { organization_id: 'org-paused', id: 'site-old', name: 'Old Site', timezone: 'UTC' },
       ]);
     const service = createService(execute);
 
@@ -292,7 +313,7 @@ describe('MeService custom roles (GYM-81 additive context)', () => {
       .fn()
       .mockResolvedValueOnce([customMembership])
       .mockResolvedValueOnce([
-        { id: 'site-a1', name: 'Atlas One', timezone: 'UTC' },
+        { membership_id: 'm-custom', id: 'site-a1', name: 'Atlas One', timezone: 'UTC' },
       ]);
     // Includes an Owner-locked key: it must never surface as a capability.
     const where = vi.fn().mockResolvedValue([
@@ -350,7 +371,7 @@ describe('MeService custom roles (GYM-81 additive context)', () => {
       .fn()
       .mockResolvedValueOnce([customMembership])
       .mockResolvedValueOnce([
-        { id: 'site-a1', name: 'Atlas One', timezone: 'UTC' },
+        { membership_id: 'm-custom', id: 'site-a1', name: 'Atlas One', timezone: 'UTC' },
       ]);
     const where = vi.fn().mockResolvedValue([
       { staffRoleId: 'role-1', key: 'members.read' },

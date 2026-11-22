@@ -66,12 +66,12 @@ export default defineConfig({
     {
       name: "chromium-member-permissions",
       testMatch:
-        /(?:member-(?:permissions|rollout|lifecycle|list)|plan-(?:permissions|lifecycle)|owner-journey|membership-(?:journey|permissions|validity|recovery)|session-scope|validation-layers|admin-onboarding|roles-staff|site-management|authenticated-interactions|theme)\.spec\.ts/,
+        /(?:member-(?:permissions|rollout|lifecycle|list)|plan-(?:permissions|lifecycle)|owner-journey|membership-(?:journey|permissions|validity|recovery)|session-scope|validation-layers|admin-(?:directory|onboarding)|roles-staff|site-management|authenticated-interactions|theme)\.spec\.ts/,
       use: { ...devices["Desktop Chrome"], ...journeyEvidence },
     },
     {
       name: "chromium-journey-mobile",
-      testMatch: /(?:owner-journey|authenticated-interactions)\.spec\.ts/,
+      testMatch: /(?:owner-journey|authenticated-interactions|admin-directory)\.spec\.ts/,
       use: { ...devices["Pixel 7"], defaultBrowserType: "chromium", ...journeyEvidence },
     },
     ...(["Firefox", "Safari"] as const).map((device) => ({
