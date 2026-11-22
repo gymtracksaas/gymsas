@@ -10,6 +10,7 @@ import {
   getMeContextForAuth,
   type MeContextOrganization,
   type MeContextRequestAuth,
+  type MeContextResult,
 } from "./me-context.ts";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -68,9 +69,10 @@ export interface CustomerApiDependencies {
   fetcher?: GymtrackApiFetcher;
 }
 
-export type CustomerApiRequester = <T>(
-  request: CustomerApiRequest<T>,
-) => Promise<CustomerApiResult<T>>;
+export type CustomerApiRequester = {
+  <T>(request: CustomerApiRequest<T>): Promise<CustomerApiResult<T>>;
+  getContext(): Promise<MeContextResult>;
+};
 
 export interface CurrentCustomerRequest {
   identityId: string | null;
@@ -180,7 +182,7 @@ export function createCustomerApiRequester(
     return verifiedContextPromise;
   };
 
-  return async function requestCustomerApiWithVerifiedContext<T>(
+  async function requestCustomerApiWithVerifiedContext<T>(
     request: CustomerApiRequest<T>,
   ): Promise<CustomerApiResult<T>> {
     const method = request.method ?? "GET";
@@ -273,7 +275,13 @@ export function createCustomerApiRequester(
         ...(mutation ? { mutationOutcome: "uncertain" } : {}),
       });
     }
-  };
+  }
+  return Object.assign(requestCustomerApiWithVerifiedContext, {
+    async getContext(): Promise<MeContextResult> {
+      const verified = await getVerifiedContext();
+      return verified.ok ? { ok: true, context: verified.context } : verified;
+    },
+  });
 }
 
 /** Validate fresh staff context before dispatch, then use that exact auth snapshot. */

@@ -1,21 +1,19 @@
-"use client";
-
+import Form from "next/form";
 import Link from "next/link";
-import { useState } from "react";
 
 import {
   DIRECTORY_CELL_UNAVAILABLE,
   DIRECTORY_CLEAR_FILTERS_LABEL,
   DIRECTORY_RETRY_LABEL,
   DIRECTORY_TABLE_REGION_LABEL,
-  EMPTY_ORGANIZATION_DIRECTORY_FILTERS,
+  DIRECTORY_SEARCH_MAX_LENGTH,
+  ORGANIZATION_DETAIL_PATH_PREFIX,
   describeDirectoryResultCount,
   describeDirectoryStateCopy,
   hasActiveDirectoryFilters,
-  isLifecycleStatusFilter,
+  organizationDirectoryHref,
   organizationDetailHref,
   resolveOrganizationDirectory,
-  shouldOfferDirectoryFilters,
   type LifecycleStatusFilter,
   type OrganizationDirectoryFilters,
   type OrganizationDirectoryLoad,
@@ -24,23 +22,6 @@ import {
 } from "./organization-directory.ts";
 import { LifecycleStatusBadge } from "../../_components/admin-badge";
 
-/**
- * Organization directory table (GYM-32).
- *
- * A Client Component for one reason: the Admin can search and filter the rows
- * Gymtrack already returned. No query is sent, no page of results is requested
- * and no total comes from the server — both run over the loaded array in
- * `organization-directory.ts`, which is sized for Wave 1.
- *
- * The component receives the load outcome as data and never decides whether an
- * outage is an empty workspace: `resolveOrganizationDirectory()` makes that
- * call, and the copy for each state is looked up by `kind`.
- *
- * The badge it draws is the segment-wide one from `_components/admin-badge.tsx`,
- * so a lifecycle status looks the same here as it does on the organization page
- * this row links to. That module's only dependency on the Admin API is a type,
- * which is what keeps this file out of the server transport.
- */
 const STATUS_OPTIONS: readonly {
   readonly value: LifecycleStatusFilter;
   readonly label: string;
@@ -67,21 +48,21 @@ const linkClass = `rounded-sm text-primary transition hover:text-success-foregro
 
 type NonResultView = Exclude<OrganizationDirectoryView, { kind: "results" }>;
 
-export function OrganizationDirectory({ load }: { load: OrganizationDirectoryLoad }) {
-  const [filters, setFilters] = useState<OrganizationDirectoryFilters>(
-    EMPTY_ORGANIZATION_DIRECTORY_FILTERS,
-  );
-
+export function OrganizationDirectory({
+  load,
+  filters,
+  retryHref,
+}: {
+  load: OrganizationDirectoryLoad;
+  filters: OrganizationDirectoryFilters;
+  retryHref: string;
+}) {
   const view = resolveOrganizationDirectory(load, filters);
 
   return (
     <div className="mt-6 space-y-4">
-      {shouldOfferDirectoryFilters(load, view) ? (
-        <DirectoryFilters
-          filters={filters}
-          onChange={setFilters}
-          onClear={() => setFilters(EMPTY_ORGANIZATION_DIRECTORY_FILTERS)}
-        />
+      {view.kind !== "unavailable" && view.kind !== "empty" ? (
+        <DirectoryFilters key={organizationDirectoryHref({ ...filters, page: 1 })} filters={filters} />
       ) : null}
 
       <div className="flex items-center gap-2">
@@ -94,23 +75,16 @@ export function OrganizationDirectory({ load }: { load: OrganizationDirectoryLoa
       {view.kind === "results" ? (
         <OrganizationTable rows={view.rows} />
       ) : (
-        <DirectoryStatePanel view={view} />
+        <DirectoryStatePanel view={view} retryHref={retryHref} />
       )}
     </div>
   );
 }
 
-function DirectoryFilters({
-  filters,
-  onChange,
-  onClear,
-}: {
-  filters: OrganizationDirectoryFilters;
-  onChange: (next: OrganizationDirectoryFilters) => void;
-  onClear: () => void;
-}) {
+function DirectoryFilters({ filters }: { filters: OrganizationDirectoryFilters }) {
   return (
-    <section
+    <Form
+      action={ORGANIZATION_DETAIL_PATH_PREFIX}
       aria-label="Filter organizations"
       className="rounded-2xl border border-border bg-card p-5"
     >
@@ -123,18 +97,14 @@ function DirectoryFilters({
             Search organizations
           </label>
           <input
-            aria-describedby="organization-search-help"
             className={controlClass}
             id="organization-search"
-            onChange={(event) => onChange({ ...filters, query: event.target.value })}
+            defaultValue={filters.query}
+            maxLength={DIRECTORY_SEARCH_MAX_LENGTH}
+            name="query"
             placeholder="Name or slug"
             type="search"
-            value={filters.query}
           />
-          <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground" id="organization-search-help">
-            Matches the name or the slug of the organizations already loaded on
-            this page. Nothing is sent to Gymtrack.
-          </p>
         </div>
         <div>
           <label
@@ -146,14 +116,8 @@ function DirectoryFilters({
           <select
             className={`${controlClass} cursor-pointer`}
             id="organization-status"
-            onChange={(event) => {
-              const next: unknown = event.target.value;
-              onChange({
-                ...filters,
-                status: isLifecycleStatusFilter(next) ? next : "all",
-              });
-            }}
-            value={filters.status}
+            defaultValue={filters.status}
+            name="status"
           >
             {STATUS_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>
@@ -161,22 +125,19 @@ function DirectoryFilters({
               </option>
             ))}
           </select>
-          <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-            Gymtrack owns every transition between these statuses.
-          </p>
         </div>
-        <div className="sm:pt-[1.625rem]">
-          <button
-            className={secondaryButtonClass}
-            disabled={!hasActiveDirectoryFilters(filters)}
-            onClick={onClear}
-            type="button"
-          >
-            {DIRECTORY_CLEAR_FILTERS_LABEL}
+        <div className="flex flex-wrap items-center gap-3 sm:pt-[1.625rem]">
+          <button className={secondaryButtonClass} type="submit">
+            Apply filters
           </button>
+          {hasActiveDirectoryFilters(filters) && (
+            <Link className={linkClass} href={ORGANIZATION_DETAIL_PATH_PREFIX}>
+              {DIRECTORY_CLEAR_FILTERS_LABEL}
+            </Link>
+          )}
         </div>
       </div>
-    </section>
+    </Form>
   );
 }
 
@@ -184,7 +145,7 @@ function DirectoryFilters({
  * Non-result states. The heading and body come from the state `kind`, so the
  * empty-state copy is unreachable while the load is unavailable.
  */
-function DirectoryStatePanel({ view }: { view: NonResultView }) {
+function DirectoryStatePanel({ view, retryHref }: { view: NonResultView; retryHref: string }) {
   const copy = describeDirectoryStateCopy(view);
   const unavailable = view.kind === "unavailable";
 
@@ -210,7 +171,7 @@ function DirectoryStatePanel({ view }: { view: NonResultView }) {
           </Link>
         ) : null}
         {unavailable ? (
-          <Link className={`text-sm font-semibold ${linkClass}`} href="/admin/organizations">
+          <Link className={`text-sm font-semibold ${linkClass}`} href={retryHref}>
             {DIRECTORY_RETRY_LABEL}
           </Link>
         ) : null}

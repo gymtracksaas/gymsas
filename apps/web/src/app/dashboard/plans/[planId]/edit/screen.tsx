@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 
 import { ActionLink } from "@/components/actions";
 import { Card } from "@/components/ui/card";
-import { requestCustomerApi } from "@/lib/api/customer-api";
+import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { WorkspaceShell } from "../../../_components/workspace-shell";
 import { updatePlanAction } from "../../actions";
@@ -39,7 +39,8 @@ export async function EditPlanScreen({ params, searchParams, inDialog = false }:
   // fresh context BEFORE the Plan read, so a non-Owner is told the truth
   // ("only an Owner can manage plans") instead of a Plan-read denial, and is
   // never handed the edit form. The API enforces the same rule again.
-  const workspace = await planWorkspace(query.organization);
+  const request = createCustomerApiRequester();
+  const workspace = await planWorkspace(query.organization, request);
   if ("failure" in workspace) return <PlanFailure failure={workspace.failure} />;
   const organization = workspace.organization;
   if (organization.role !== "owner") return <FormWorkspace organization={organization} trail={planTrail(organization.id, planId)}>
@@ -54,7 +55,7 @@ export async function EditPlanScreen({ params, searchParams, inDialog = false }:
   </FormWorkspace>;
   if (organization.status !== "active") redirect(`/dashboard/plans/${encodeURIComponent(planId)}?organization=${encodeURIComponent(organization.id)}`);
 
-  const result = await requestCustomerApi({
+  const result = await request({
     path: `/membership-plans/${planId}`,
     organizationId: query.organization,
     validateResponse: validateMembershipPlan,

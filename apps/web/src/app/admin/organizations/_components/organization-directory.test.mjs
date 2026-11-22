@@ -14,26 +14,12 @@ import {
   EMPTY_ORGANIZATION_DIRECTORY_FILTERS,
   describeDirectoryResultCount,
   describeDirectoryStateCopy,
-  filterOrganizationDirectoryRows,
   hasActiveDirectoryFilters,
-  isLifecycleStatusFilter,
+  organizationDirectoryHref,
+  parseOrganizationDirectoryRequest,
   organizationDetailHref,
   resolveOrganizationDirectory,
-  shouldOfferDirectoryFilters,
 } from "./organization-directory.ts";
-
-/**
- * Organization directory: the load states and the client-side search/status
- * filter.
- *
- * No network, no React: the table's decisions live in the module above so they
- * can be asserted directly. What is left in the component is rendering, and the
- * boundary rules that only a source scan can see are asserted at the bottom.
- *
- * The lifecycle badge is not described here any more: it is the segment-wide
- * badge, held in `_components/admin-badge.test.mjs`. The two assertions below
- * are only about how *this* screen reaches it.
- */
 
 const UNSAFE_MESSAGE = "Gymtrack is temporarily unavailable. Try again shortly.";
 
@@ -53,7 +39,7 @@ function row(overrides = {}) {
 }
 
 function loaded(...rows) {
-  return { kind: "loaded", rows };
+  return { kind: "loaded", rows, page: 1, hasMore: false };
 }
 
 function noFilters() {
@@ -68,7 +54,7 @@ function filters(query, status = "all") {
 // Populated
 // ---------------------------------------------------------------------------
 
-test("a populated load renders every row and reports the total", () => {
+test("a populated load shows the rows and count for that page", () => {
   const rows = [
     row(),
     row({ id: "org-2", name: "Rabat Fitness", slug: "rabat-fitness", status: "active" }),
@@ -77,14 +63,12 @@ test("a populated load renders every row and reports the total", () => {
   const view = resolveOrganizationDirectory(loaded(...rows), noFilters());
 
   assert.equal(view.kind, "results");
-  assert.equal(view.kind === "results" && view.total, 3);
-  assert.equal(view.kind === "results" && view.matched, 3);
   assert.deepEqual(
     view.kind === "results" ? view.rows.map((entry) => entry.id) : [],
     ["org-1", "org-2", "org-3"],
   );
   assert.equal(describeDirectoryStateCopy(view), null, "rows mean no state copy");
-  assert.equal(describeDirectoryResultCount(view), "Showing all 3 organizations.");
+  assert.equal(describeDirectoryResultCount(view), "Showing 3 organizations on this page.");
 });
 
 test("a row keeps the timezone, slug and setup summary the API reported", () => {
@@ -145,12 +129,7 @@ test("a successful empty response is the empty state, with a create action offer
   });
   assert.match(DIRECTORY_EMPTY_BODY, /empty organization list/);
   assert.equal(describeDirectoryResultCount(view), "Gymtrack returned 0 organizations.");
-  assert.equal(
-    shouldOfferDirectoryFilters(loaded(), view),
-    false,
-    "filtering zero organizations would imply there is something to narrow",
-  );
-  // The empty panel's own Create action is asserted in the source scan below.
+
 });
 
 // ---------------------------------------------------------------------------
@@ -236,111 +215,61 @@ test("this screen shows the lifecycle status through the segment-wide badge", ()
 // Search and lifecycle filter
 // ---------------------------------------------------------------------------
 
-test("search matches the organization name, case-insensitively", () => {
-  const rows = [row(), row({ id: "org-2", name: "Rabat Fitness", slug: "rabat-fitness" })];
-
+test("directory links retain both filters and encode search text across pages", () => {
+  const request = parseOrganizationDirectoryRequest({
+    page: "2",
+    query: "  Rabat & Co + 100%  ",
+    status: "active",
+  });
+  assert.deepEqual(request, { page: 2, query: "Rabat & Co + 100%", status: "active" });
+  const href = organizationDirectoryHref({ ...request, page: 3 });
+  const url = new URL(href, "https://gymtrack.example");
+  assert.equal(url.pathname, "/admin/organizations");
   assert.deepEqual(
-    filterOrganizationDirectoryRows(rows, filters("casablanca")).map((entry) => entry.id),
-    ["org-1"],
+    parseOrganizationDirectoryRequest(Object.fromEntries(url.searchParams)),
+    { ...request, page: 3 },
   );
+  assert.equal(organizationDirectoryHref({ ...request, page: 1 }), "/admin/organizations?query=Rabat+%26+Co+%2B+100%25&status=active");
+  assert.deepEqual(parseOrganizationDirectoryRequest({}), { page: 1, ...noFilters() });
   assert.deepEqual(
-    filterOrganizationDirectoryRows(rows, filters("RABAT")).map((entry) => entry.id),
-    ["org-2"],
+    parseOrganizationDirectoryRequest({ page: "5001" }),
+    { page: 5001, ...noFilters() },
+    "the last API page must stay reachable from a directory link",
   );
 });
 
-test("search matches the slug as well as the name, and ignores surrounding space", () => {
-  const rows = [row(), row({ id: "org-2", name: "Rabat Fitness", slug: "rabat-fitness" })];
-
-  assert.deepEqual(
-    filterOrganizationDirectoryRows(rows, filters("  rabat-fitness  ")).map((entry) => entry.id),
-    ["org-2"],
-  );
-  assert.deepEqual(
-    filterOrganizationDirectoryRows(rows, filters("fitness")).map((entry) => entry.id),
-    ["org-2"],
-  );
+test("invalid and duplicate URL inputs are rejected before making an API call", () => {
+  for (const params of [
+    { page: "0" }, { page: "5002" }, { page: ["1", "2"] }, { status: "unknown" },
+    { status: ["active", "suspended"] }, { query: ["one", "two"] },
+    { query: "x".repeat(151) }, { query: "x\0y" },
+  ]) {
+    assert.equal(parseOrganizationDirectoryRequest(params), null);
+  }
 });
 
-test("an empty query keeps every row", () => {
-  const rows = [row(), row({ id: "org-2", name: "Rabat Fitness", slug: "rabat-fitness" })];
-  assert.equal(filterOrganizationDirectoryRows(rows, filters("")).length, 2);
-  assert.equal(filterOrganizationDirectoryRows(rows, filters("   ")).length, 2);
-});
-
-test("a search that matches nothing is the no-match state, not the empty state", () => {
-  const rows = [row(), row({ id: "org-2", name: "Rabat Fitness", slug: "rabat-fitness" })];
-  const view = resolveOrganizationDirectory(loaded(...rows), filters("marrakech"));
-
-  assert.equal(view.kind, "no_match");
-  assert.equal(view.kind === "no_match" && view.total, 2, "the loaded total is preserved");
-  assert.equal(describeDirectoryStateCopy(view)?.heading, DIRECTORY_NO_MATCH_HEADING);
-  assert.match(String(describeDirectoryStateCopy(view)?.body), /loaded 2/);
-  assert.equal(describeDirectoryResultCount(view), "Showing 0 of 2 organizations.");
-  assert.equal(
-    shouldOfferDirectoryFilters(loaded(...rows), view),
-    true,
-    "the Admin must still be able to clear their own filters",
-  );
-});
-
-test("the lifecycle filter keeps only the selected status, and 'all' keeps everything", () => {
-  const rows = [
-    row({ id: "org-1", status: "provisioning" }),
-    row({ id: "org-2", status: "active" }),
-    row({ id: "org-3", status: "active" }),
-    row({ id: "org-4", status: "suspended" }),
-  ];
-
-  assert.deepEqual(
-    filterOrganizationDirectoryRows(rows, filters("", "active")).map((entry) => entry.id),
-    ["org-2", "org-3"],
-  );
-  assert.deepEqual(
-    filterOrganizationDirectoryRows(rows, filters("", "suspended")).map((entry) => entry.id),
-    ["org-4"],
-  );
-  assert.deepEqual(
-    filterOrganizationDirectoryRows(rows, filters("", "provisioning")).map((entry) => entry.id),
-    ["org-1"],
-  );
-  assert.equal(filterOrganizationDirectoryRows(rows, filters("", "all")).length, 4);
-});
-
-test("search and lifecycle filter combine", () => {
-  const rows = [
-    row({ id: "org-1", name: "Casablanca Gym", status: "provisioning" }),
-    row({ id: "org-2", name: "Casablanca Combat", slug: "casablanca-combat", status: "active" }),
-    row({ id: "org-3", name: "Rabat Fitness", slug: "rabat-fitness", status: "active" }),
-  ];
-
-  assert.deepEqual(
-    filterOrganizationDirectoryRows(rows, filters("casablanca", "active")).map(
-      (entry) => entry.id,
-    ),
-    ["org-2"],
-  );
-});
-
-test("an unrecognised status filter degrades to 'all' rather than hiding data", () => {
-  const rows = [row({ id: "org-1" }), row({ id: "org-2", status: "active" })];
-  const forged = { query: "", status: "retired" };
-
-  assert.equal(isLifecycleStatusFilter("retired"), false);
-  assert.equal(filterOrganizationDirectoryRows(rows, forged).length, 2);
-  assert.equal(hasActiveDirectoryFilters(forged), false);
-});
-
-test("active filters are reported so the clear action can be enabled", () => {
+test("the table displays the API's filtered rows without applying another local filter", () => {
+  const matched = row({ name: "Rabat Gym", status: "suspended" });
+  const applied = filters("RABAT", "suspended");
+  assert.deepEqual(resolveOrganizationDirectory(loaded(matched), applied), {
+    kind: "results",
+    rows: [matched],
+  });
+  assert.equal(hasActiveDirectoryFilters(applied), true);
   assert.equal(hasActiveDirectoryFilters(noFilters()), false);
-  assert.equal(hasActiveDirectoryFilters(filters("  ")), false);
-  assert.equal(hasActiveDirectoryFilters(filters("casablanca")), true);
-  assert.equal(hasActiveDirectoryFilters(filters("", "active")), true);
 });
 
-// ---------------------------------------------------------------------------
-// Detail navigation
-// ---------------------------------------------------------------------------
+test("an empty filtered response and a page past the end have distinct empty states", () => {
+  const applied = filters("missing", "suspended");
+  const noMatch = resolveOrganizationDirectory(loaded(), applied);
+  assert.equal(noMatch.kind, "no_match");
+  assert.equal(describeDirectoryStateCopy(noMatch)?.heading, DIRECTORY_NO_MATCH_HEADING);
+  assert.equal(describeDirectoryResultCount(noMatch), "Showing 0 matching organizations.");
+
+  const emptyPage = resolveOrganizationDirectory({ ...loaded(), page: 2 }, applied);
+  assert.equal(emptyPage.kind, "empty_page");
+  assert.equal(describeDirectoryResultCount(emptyPage), "Showing 0 organizations on this page.");
+});
 
 test("every organization resolves the Admin-owned detail path, encoded", () => {
   assert.equal(organizationDetailHref("org-1"), "/admin/organizations/org-1");
@@ -420,33 +349,23 @@ test("the table renders a real anchor to the detail page for every row", () => {
   );
 });
 
-test("the table reaches no server-only module and never sends a query", () => {
-  const table = readSource("organization-directory-table.tsx");
-
-  assert.equal(/from "@\/lib\/api\//.test(table), false, "the table must not import the Admin API");
-  assert.equal(/from "@\/lib\/supabase/.test(table), false);
-  assert.equal(/NEXT_PUBLIC_API_URL/.test(table), false, "no server-side search or API call");
-  assert.equal(/Authorization\s*[:=]/.test(table), false);
-  assert.equal(/\.from\(/.test(table), false, "no Supabase query from the browser");
-  assert.equal(/^\s*["']use client["']/.test(table), true, "the table owns client state");
-});
-
-test("the table has no lifecycle input, so the browser cannot pick a status", () => {
+test("the filter form navigates to the directory without submitting a page or mutating lifecycle", () => {
   const table = stripComments(readSource("organization-directory-table.tsx"));
-  assert.equal(/name="status"/.test(table), false);
-  assert.equal(/<form/.test(table), false, "the filters are local state, never a submission");
-  assert.equal(
-    /row\.status/.test(table.replace(/<LifecycleStatusBadge status=\{row\.status\} \/>/, "")),
-    false,
-    "the status is only ever displayed, never read back as a control value",
-  );
+  assert.doesNotMatch(table, /^\s*["']use client["']/);
+  assert.doesNotMatch(table, /from "@\/lib\/(?:api|supabase)/);
+  assert.match(table, /<Form\s+action=\{ORGANIZATION_DETAIL_PATH_PREFIX\}/);
+  assert.match(table, /name="query"/);
+  assert.match(table, /name="status"/);
+  assert.doesNotMatch(table, /name="page"/);
+  assert.match(table, /type="submit"/);
+  assert.match(table, /<LifecycleStatusBadge status=\{row\.status\} \/>/);
 });
 
 test("the server projection forwards an unavailable load instead of an empty row set", () => {
   const load = stripComments(readSource("organization-directory-load.ts"));
 
   assert.match(load, /state\.kind === "unavailable"/);
-  assert.match(load, /kind: "unavailable", message: state\.message/);
+  assert.match(load, /state\.kind === "unavailable"\) return state/);
   assert.equal(
     /kind: "unavailable"[\s\S]{0,200}(rows:\s*\[\]|length === 0)/.test(load),
     false,
@@ -463,13 +382,21 @@ test("the server projection forwards an unavailable load instead of an empty row
   }
 });
 
-test("the list page stays a server component that only passes the load outcome", () => {
+test("the server page loads validated filters and preserves them in both pagination links", () => {
   const page = readSource("../page.tsx");
   const code = stripComments(page);
 
   assert.equal(/^\s*["']use client["']/.test(page), false);
-  assert.match(code, /loadOrganizationDirectory\(\)/);
-  assert.match(code, /<OrganizationDirectory load=\{load\} \/>/);
+  assert.match(code, /parseOrganizationDirectoryRequest\(await searchParams\)/);
+  assert.match(code, /loadOrganizationDirectory\(request\)/);
+  assert.match(code, /<OrganizationDirectory\s+load=\{load\}\s+filters=\{filters\}/);
+  assert.match(code, /organizationDirectoryHref\(\{ \.\.\.filters, page: load\.page - 1 \}\)/);
+  assert.match(code, /organizationDirectoryHref\(\{ \.\.\.filters, page: load\.page \+ 1 \}\)/);
+  assert.match(
+    code,
+    /\{load\.hasMore &&\s*<Link\s+href=\{organizationDirectoryHref\(\{\s*\.\.\.filters,\s*page: load\.page \+ 1\s*\}\)\}>Next page<\/Link>\}/,
+    "the Next link must be gated by the API's hasMore flag",
+  );
   // The empty-vs-unavailable decision cannot live here any more.
   assert.equal(/DIRECTORY_EMPTY_HEADING|No organizations yet/.test(code), false);
   assert.equal(/DIRECTORY_UNAVAILABLE_HEADING/.test(code), false);

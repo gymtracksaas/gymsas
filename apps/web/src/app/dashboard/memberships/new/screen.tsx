@@ -2,7 +2,6 @@ import { LiveFilterForm } from "@/app/dashboard/_components/live-filter-form";
 import type { ReactNode } from "react";
 import { FormCancelLink, FormDialogBody } from "@/app/dashboard/_components/dashboard-form-dialog";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
-import { getMeContext } from "@/lib/api/me-context";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { WorkspaceShell } from "../../_components/workspace-shell";
@@ -68,7 +67,8 @@ async function StandardCreation({ organizationId, filters, inDialog }: { organiz
   // unsupported write surface is refused without issuing a request the API
   // would deny. A custom role needs the live memberships.create grant plus the
   // read co-grants the API requires for the same operation.
-  const context = await getMeContext();
+  const request = createCustomerApiRequester();
+  const context = await request.getContext();
   if (!context.ok) {
     return <MembershipFailure failure={context.reason === "unauthenticated" ? "unauthenticated" : context.reason === "forbidden" ? "forbidden" : "unavailable"} />;
   }
@@ -83,7 +83,6 @@ async function StandardCreation({ organizationId, filters, inDialog }: { organiz
   if (filters.memberQ) membersQuery.set("q", filters.memberQ);
   const plansQuery = new URLSearchParams({ limit: String(LIMIT), offset: "0", isActive: "true" });
   if (filters.planQ) plansQuery.set("q", filters.planQ);
-  const request = createCustomerApiRequester();
   const [membersResult, plansResult] = await Promise.all([
     request({ path: `/members?${membersQuery}`, organizationId, validateResponse: (value) => validateMemberPage(value, { limit: LIMIT, offset: 0 }),
       authorizeOrganization: (organization) => !filters.siteId || organization.sites.some((site) => site.id.toLowerCase() === filters.siteId) }),
