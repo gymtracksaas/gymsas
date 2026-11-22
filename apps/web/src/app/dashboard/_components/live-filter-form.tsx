@@ -1,7 +1,11 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useTransition, type ComponentProps } from "react";
+import { useEffect, useRef, useSyncExternalStore, useTransition, type ComponentProps } from "react";
+
+function subscribeToHydration() {
+  return () => undefined;
+}
 
 function restoreFilters(form: HTMLFormElement, params: URLSearchParams) {
   for (const field of form.elements) {
@@ -11,10 +15,11 @@ function restoreFilters(form: HTMLFormElement, params: URLSearchParams) {
   }
 }
 
-export function LiveFilterForm({ refreshCurrentPage, ...props }: Pick<
+export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
   ComponentProps<"form">, "children" | "className" | "aria-labelledby"
 > & { refreshCurrentPage?: boolean }) {
   const router = useRouter();
+  const hydrated = useSyncExternalStore(subscribeToHydration, () => true, () => false);
   const pathname = usePathname();
   const formPathname = useRef(pathname);
   const query = useSearchParams().toString();
@@ -87,7 +92,11 @@ export function LiveFilterForm({ refreshCurrentPage, ...props }: Pick<
           event.preventDefault();
           apply();
         }}
-      />
+      >
+        <fieldset className="contents" disabled={!hydrated}>
+          {children}
+        </fieldset>
+      </form>
       <p className="mt-1 min-h-4 text-xs text-muted-foreground" role="status">
         {isPending ? "Updating results..." : null}
       </p>
