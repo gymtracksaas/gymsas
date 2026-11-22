@@ -28,8 +28,17 @@ export class AdminProvisioningController {
 
   @Get('summary')
   @Header('Cache-Control', 'private, no-store')
-  summary(@CurrentUser() user: AuthenticatedUser, @Query('page') page: unknown) {
-    return this.service.listOrganizationSummaries(user.id, page);
+  summary(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('page') page: unknown,
+    @Query('query') query: unknown,
+    @Query('status') status: unknown,
+  ) {
+    return this.service.listOrganizationSummaries(user.id, {
+      page,
+      query,
+      status,
+    });
   }
 
   @Post()

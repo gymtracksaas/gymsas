@@ -83,6 +83,7 @@ export class DatabaseService implements OnModuleDestroy {
   async withIdentity<T>(
     authUserId: string,
     work: (tx: DatabaseTransaction) => Promise<T>,
+    isolationLevel?: 'repeatable read',
   ): Promise<T> {
     return this.db.transaction(
       async (tx) => {
@@ -91,7 +92,7 @@ export class DatabaseService implements OnModuleDestroy {
         );
         return work(tx);
       },
-      { accessMode: 'read only' },
+      { accessMode: 'read only', isolationLevel },
     );
   }
 

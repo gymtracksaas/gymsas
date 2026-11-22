@@ -559,15 +559,15 @@ test("updating an organization patches the organization path only", async () => 
   });
 });
 
-test("directory summary loads each page with one request and preserves readiness", async () => {
+test("directory summary sends page and filters in one request and preserves readiness", async () => {
   await withEnv(API_ENV, async () => {
     const items = Array.from({ length: 20 }, (_, index) => ({
       organization: { ...ORGANIZATION, id: `org-${index}` }, readiness: READY, invitations: [],
     }));
     const { fetcher, calls } = recorder({
-      [`https://api.example.test${ADMIN_ORGANIZATIONS_PATH}/summary?page=2`]: json({ page: 2, hasMore: true, items }),
+      [`https://api.example.test${ADMIN_ORGANIZATIONS_PATH}/summary?page=2&query=Rabat+%26+Co&status=active`]: json({ page: 2, hasMore: true, items }),
     });
-    const state = await loadAdminOrganizationOverviews({ fetcher, resolveAuth: async () => authenticated }, 2);
+    const state = await loadAdminOrganizationOverviews({ fetcher, resolveAuth: async () => authenticated }, 2, { query: "Rabat & Co", status: "active" });
     assert.equal(state.kind, "loaded");
     assert.equal(state.overviews.length, 20);
     assert.equal(state.overviews[0].readiness.siteCount, READY.siteCount);

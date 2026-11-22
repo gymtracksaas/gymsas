@@ -105,5 +105,22 @@ describe('Admin provisioning routes (e2e)', () => {
     }
   });
 
+  it('passes directory filters from the URL to the summary service', async () => {
+    await request(app.getHttpServer())
+      .get('/v1/admin/organizations/summary')
+      .query({ page: '2', query: 'Rabat & Co', status: 'active' })
+      .set('Authorization', 'Bearer admin')
+      .expect(200)
+      .expect('Cache-Control', 'private, no-store');
+    expect(service.listOrganizationSummaries).toHaveBeenLastCalledWith(
+      'platform-admin',
+      {
+        page: '2',
+        query: 'Rabat & Co',
+        status: 'active',
+      },
+    );
+  });
+
   afterEach(async () => app.close());
 });

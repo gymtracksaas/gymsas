@@ -8,11 +8,17 @@ import {
 
 import type {
   OrganizationDirectoryLoad,
+  OrganizationDirectoryRequest,
   OrganizationDirectoryRow,
 } from "./organization-directory.ts";
 
-export async function loadOrganizationDirectory(page: number): Promise<OrganizationDirectoryLoad & ({ kind: "unavailable" } | { kind: "loaded"; page: number; hasMore: boolean })> {
-  const state = await loadAdminOrganizationOverviews({}, page);
+export async function loadOrganizationDirectory(
+  { page, query, status }: OrganizationDirectoryRequest,
+): Promise<OrganizationDirectoryLoad> {
+  const state = await loadAdminOrganizationOverviews({}, page, {
+    query,
+    status: status === "all" ? undefined : status,
+  });
   if (state.kind === "unavailable") return state;
   return { kind: "loaded", rows: state.overviews.map(toOrganizationDirectoryRow), page: state.page, hasMore: state.hasMore };
 }

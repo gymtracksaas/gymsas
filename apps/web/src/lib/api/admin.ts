@@ -1249,9 +1249,13 @@ async function capture<T>(run: () => Promise<T>): Promise<Captured<T>> {
 export async function loadAdminOrganizationOverviews(
   deps: AdminRequestDependencies = {},
   page = 1,
+  { query, status }: { query?: string; status?: OrganizationStatus } = {},
 ): Promise<AdminOverviewState> {
+  const params = new URLSearchParams({ page: String(page) });
+  if (query) params.set("query", query);
+  if (status) params.set("status", status);
   const response = await capture(async () => {
-    const data = contractObject(await requestAdminApi<unknown>(`${ADMIN_ORGANIZATIONS_PATH}/summary?page=${page}`, deps), "summary");
+    const data = contractObject(await requestAdminApi<unknown>(`${ADMIN_ORGANIZATIONS_PATH}/summary?${params}`, deps), "summary");
     const actualPage = contractCount(data["page"], "page", "summary");
     if (actualPage !== page || typeof data["hasMore"] !== "boolean") contractFail("summary pagination is invalid.");
     const overviews = contractArray(data["items"], "summary.items").map((item) => {
