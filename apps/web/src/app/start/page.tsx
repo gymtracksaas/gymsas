@@ -52,7 +52,7 @@ export default async function StartPage() {
         ) : (
           <div
             className={`rounded-2xl border bg-card p-5 sm:p-6 ${
-              state === "expired" ? "border-amber-900/70" : "border-rose-900/70"
+              state === "expired" ? "border-warning-border/70" : "border-danger-border/70"
             }`}
           >
             <p className="text-[15px] leading-relaxed text-muted-foreground">
@@ -77,7 +77,7 @@ export default async function StartPage() {
         lead="Gymtrack could not verify credential status."
         title="Workspace unavailable"
       >
-        <div className="rounded-2xl border border-amber-900/70 bg-card p-5 sm:p-6">
+        <div className="rounded-2xl border border-warning-border/70 bg-card p-5 sm:p-6">
           <p className="text-[15px] leading-relaxed text-muted-foreground">
             Try again in a moment. No workspace decision was made.
           </p>
@@ -126,14 +126,14 @@ function StartFrame({
   children: ReactNode;
 }) {
   return (
-    <main className="dark flex min-h-screen flex-col justify-center bg-background px-4 py-10 text-foreground sm:px-6 sm:py-14">
+    <main className="flex min-h-screen flex-col justify-center bg-background px-4 py-10 text-foreground sm:px-6 sm:py-14">
       <div className="mx-auto w-full max-w-2xl">
         <div className="flex items-center gap-3">
           <span
             aria-hidden="true"
-            className="h-px w-8 shrink-0 bg-emerald-400"
+            className="h-px w-8 shrink-0 bg-primary"
           />
-          <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">
+          <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">
             {eyebrow}
           </p>
         </div>

@@ -25,10 +25,10 @@ const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400";
 
 /** The primary command of this decision, once it is deliberate. */
-const PRIMARY = `inline-flex items-center justify-center rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 transition-colors hover:bg-emerald-400 disabled:cursor-wait disabled:opacity-60 ${FOCUS}`;
+const PRIMARY = `inline-flex items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-wait disabled:opacity-60 ${FOCUS}`;
 
 /** Leaving the confirmation changes nothing. */
-const SECONDARY = `inline-flex items-center justify-center rounded-lg border border-slate-700 bg-slate-900 px-4 py-2 text-sm font-semibold text-slate-200 transition-colors hover:border-slate-500 hover:text-white disabled:cursor-wait disabled:opacity-60 ${FOCUS}`;
+const SECONDARY = `inline-flex items-center justify-center rounded-lg border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground transition-colors hover:border-border hover:text-foreground disabled:cursor-wait disabled:opacity-60 ${FOCUS}`;
 
 /**
  * Approve one Book a Demo application (GYM-78).
@@ -92,7 +92,7 @@ export function ApproveApplicationForm({
       {state.error ? (
         <p
           role="alert"
-          className="rounded-xl border border-rose-900 bg-rose-950/40 px-4 py-3 text-sm leading-relaxed text-rose-100"
+          className="rounded-xl border border-danger-border bg-danger/40 px-4 py-3 text-sm leading-relaxed text-danger-foreground"
         >
           {state.error}
         </p>
@@ -102,10 +102,10 @@ export function ApproveApplicationForm({
         <div
           role="group"
           aria-label="Confirm approval"
-          className="space-y-3 rounded-xl border border-emerald-800/80 bg-emerald-950/30 p-4"
+          className="space-y-3 rounded-xl border border-success-border/80 bg-success/30 p-4"
         >
-          <p className="text-sm font-semibold text-emerald-100">Confirm approval</p>
-          <p className="text-sm leading-relaxed text-slate-200" id="approve-application-consequence">
+          <p className="text-sm font-semibold text-success-foreground">Confirm approval</p>
+          <p className="text-sm leading-relaxed text-foreground" id="approve-application-consequence">
             This records the Admin decision to approve the application. Gymtrack then provisions
             the gym and its protected Owner. The Owner will still need to set a password before
             signing in.

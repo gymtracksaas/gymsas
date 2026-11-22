@@ -18,14 +18,14 @@ import type { ActionCopy, ActionEmphasis } from "@/lib/ui/presentation";
  */
 
 const FOCUS_RING =
-  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950";
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
 const BUTTON_BASE =
   "inline-flex items-center justify-center rounded-lg px-4 py-2.5 text-center font-semibold transition disabled:cursor-wait disabled:opacity-60";
 
-const PRIMARY_SURFACE = "bg-emerald-500 text-slate-950 hover:bg-emerald-400";
+const PRIMARY_SURFACE = "bg-primary text-primary-foreground hover:bg-primary";
 const SECONDARY_SURFACE =
-  "border border-slate-600 text-white hover:border-slate-400 hover:bg-slate-800";
+  "border border-border text-foreground hover:border-border hover:bg-muted";
 
 /**
  * Card and page actions: full width on a narrow viewport, so a 375px screen never

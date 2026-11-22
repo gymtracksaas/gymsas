@@ -59,10 +59,11 @@ shadcn/ui copies component source into this repository; we own that source.
 - Use confirmation dialogs for consequential destructive actions. Use inline
   feedback or toasts where appropriate; do not add a toast dependency for every
   successful interaction. Add overlays, tables or form libraries only when needed.
-- Keep the existing font setup. Do not add another UI library or theme provider
-  as part of an unrelated screen change. Dark token values are available through
-  `.dark`; a theme selector, persistence and full-app dark-mode support require
-  their own implementation and verification.
+- Keep the existing font setup. The root layout restores the saved appearance
+  before paint, with dark as the initial default. `ThemeSwitch` offers light and
+  dark modes and stores the choice in browser local storage, synchronized across
+  tabs. Use the semantic surface, foreground and status tokens in
+  `globals.css` so forms, dialogs and feedback adapt to both modes.
 
 ## Verify and hand off
 
@@ -72,6 +73,3 @@ here. For a changed journey, verify narrow and wide layouts, keyboard operation,
 labels/focus, pending and failure behavior, and each theme the journey supports.
 Record checks not run, including browser or shared-DEV acceptance. A successful
 build does not prove accessibility or a working authenticated journey.
-
-This first setup adds reusable components and tokens. It does not migrate existing
-screens, change business behavior, or establish full-app theme support.

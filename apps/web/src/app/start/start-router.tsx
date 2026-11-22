@@ -140,11 +140,11 @@ export default function StartRouter({ context }: { context: StartRoutingContext 
             return (
               <Link
                 key={choice.id}
-                className="group flex flex-col rounded-2xl border border-border bg-card p-5 transition-colors hover:border-foreground/20 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
+                className="group flex flex-col rounded-2xl border border-border bg-card p-5 transition-colors hover:border-foreground/20 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
                 href={choice.href}
               >
                 <span className="flex items-start gap-3">
-                  <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-border bg-muted text-emerald-400">
+                  <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-border bg-muted text-primary">
                     <ChoiceIcon aria-hidden="true" className="size-5" />
                   </span>
                   <span className="min-w-0 text-lg font-semibold tracking-tight text-foreground">
@@ -155,12 +155,12 @@ export default function StartRouter({ context }: { context: StartRoutingContext 
                   {choice.description}
                 </span>
                 <span className="mt-auto flex items-center justify-between gap-3 pt-5">
-                  <span className="text-sm font-semibold text-emerald-400">
+                  <span className="text-sm font-semibold text-primary">
                     Open {choice.title.toLowerCase()}
                   </span>
                   <ChevronRight
                     aria-hidden="true"
-                    className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-emerald-400"
+                    className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary"
                   />
                 </span>
               </Link>

@@ -28,15 +28,15 @@ const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400";
 
 /** The dark card surface the whole Admin segment uses. */
-const PANEL = "rounded-2xl border border-slate-800 bg-slate-900";
+const PANEL = "rounded-2xl border border-border bg-card";
 
 /** One micro-label for a card's contents. */
 const CARD_LABEL =
-  "text-xs font-semibold uppercase tracking-[0.18em] text-slate-400";
+  "text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground";
 
 /** One field label and its value inside a definition list. */
-const FIELD_LABEL = "text-xs font-semibold uppercase tracking-wide text-slate-400";
-const FIELD_VALUE = "mt-1 text-sm text-slate-100";
+const FIELD_LABEL = "text-xs font-semibold uppercase tracking-wide text-muted-foreground";
+const FIELD_VALUE = "mt-1 text-sm text-foreground";
 
 /** The tone repeats the visible state word; it is never the only signal. */
 const STATUS_TONE: Readonly<Record<ApplicationStatus, AdminBadgeTone>> = {
@@ -82,7 +82,7 @@ function provisioningTone(state: StartedProvisioning): AdminBadgeTone {
 function BackToApplications() {
   return (
     <Link
-      className={`inline-flex items-center gap-2 rounded-lg text-sm font-medium text-slate-400 transition-colors hover:text-white ${FOCUS}`}
+      className={`inline-flex items-center gap-2 rounded-lg text-sm font-medium text-muted-foreground transition-colors hover:text-foreground ${FOCUS}`}
       href="/admin/applications"
     >
       <ArrowLeft aria-hidden="true" className="size-4 shrink-0" />
@@ -125,7 +125,7 @@ export default async function ApplicationDetailPage({
         <h1 className="mt-5 text-3xl font-semibold tracking-tight">Application</h1>
         <p
           role="alert"
-          className="mt-6 rounded-2xl border border-rose-900 bg-rose-950/40 p-5 text-sm leading-relaxed text-rose-100 sm:p-6"
+          className="mt-6 rounded-2xl border border-danger-border bg-danger/40 p-5 text-sm leading-relaxed text-danger-foreground sm:p-6"
         >
           {load.message}
         </p>
@@ -140,7 +140,7 @@ export default async function ApplicationDetailPage({
         <h1 className="mt-5 text-3xl font-semibold tracking-tight">Application</h1>
         <p
           role="alert"
-          className="mt-6 rounded-2xl border border-amber-900 bg-amber-950/30 p-5 text-sm leading-relaxed text-amber-100 sm:p-6"
+          className="mt-6 rounded-2xl border border-warning-border bg-warning/30 p-5 text-sm leading-relaxed text-warning-foreground sm:p-6"
         >
           {load.message}
         </p>
@@ -163,20 +163,20 @@ export default async function ApplicationDetailPage({
       <div className="mt-5 flex flex-wrap items-start justify-between gap-6">
         <div className="min-w-0">
           <div className="flex items-center gap-3">
-            <span aria-hidden="true" className="h-px w-8 shrink-0 bg-emerald-400" />
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-400">
+            <span aria-hidden="true" className="h-px w-8 shrink-0 bg-primary" />
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
               Application review
             </p>
           </div>
           <h1 className="mt-3 text-balance text-3xl font-semibold tracking-tight">
             Application
           </h1>
-          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-400">
+          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground">
             Book a Demo request from{" "}
-            <span className="font-medium text-slate-200">{application.fullName}</span>.
+            <span className="font-medium text-foreground">{application.fullName}</span>.
           </p>
         </div>
-        <div className="rounded-xl border border-slate-800 bg-slate-900 px-4 py-3">
+        <div className="rounded-xl border border-border bg-card px-4 py-3">
           <p className={CARD_LABEL}>State</p>
           <p className="mt-2">
             <AdminBadge tone={STATUS_TONE[application.status]}>
@@ -187,7 +187,7 @@ export default async function ApplicationDetailPage({
       </div>
 
       <section aria-labelledby="application-details-heading" className={`${PANEL} mt-6`}>
-        <div className="border-b border-slate-800 px-5 py-4 sm:px-6">
+        <div className="border-b border-border px-5 py-4 sm:px-6">
           <h2 className={CARD_LABEL} id="application-details-heading">
             Application details
           </h2>
@@ -195,7 +195,7 @@ export default async function ApplicationDetailPage({
         <dl className="grid gap-x-8 gap-y-6 p-5 text-sm sm:grid-cols-2 sm:p-6 lg:grid-cols-3">
           <div className="min-w-0">
             <dt className={FIELD_LABEL}>Full name</dt>
-            <dd className={`${FIELD_VALUE} font-semibold text-white`}>
+            <dd className={`${FIELD_VALUE} font-semibold text-foreground`}>
               {application.fullName}
             </dd>
           </div>
@@ -251,11 +251,11 @@ export default async function ApplicationDetailPage({
               {PROVISIONING_LABEL[provisioning.kind]}
             </AdminBadge>
           </div>
-          <p className="mt-3 text-sm leading-relaxed text-slate-200">
+          <p className="mt-3 text-sm leading-relaxed text-foreground">
             {provisioning.message}
           </p>
           {retryable ? (
-            <div className="mt-5 border-t border-slate-800/80 pt-5">
+            <div className="mt-5 border-t border-border/80 pt-5">
               <RetryProvisioningForm applicationId={application.id} />
             </div>
           ) : null}
@@ -295,7 +295,7 @@ export default async function ApplicationDetailPage({
             ) : null}
           </dl>
           {credentialDelivery.canReissue ? (
-            <div className="mt-5 border-t border-slate-800/80 pt-5">
+            <div className="mt-5 border-t border-border/80 pt-5">
               <ReissueCredentialForm applicationId={application.id} />
             </div>
           ) : null}
@@ -318,7 +318,7 @@ export default async function ApplicationDetailPage({
             />
           </div>
         ) : (
-          <p className="mt-3 text-sm leading-relaxed text-slate-400">
+          <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
             This application is already decided. Its decision state and audit trail are final.
           </p>
         )}

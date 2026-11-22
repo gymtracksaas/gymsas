@@ -42,14 +42,14 @@ export default function NewOrganizationPage() {
   return (
     <section aria-labelledby="create-organization-heading">
       <Link
-        className={`inline-flex rounded text-sm text-slate-400 transition hover:text-white ${FOCUS}`}
+        className={`inline-flex rounded text-sm text-muted-foreground transition hover:text-foreground ${FOCUS}`}
         href="/admin/organizations"
       >
         ← Organizations
       </Link>
 
       <div className="mt-4">
-        <p className="text-sm font-semibold uppercase tracking-widest text-emerald-400">
+        <p className="text-sm font-semibold uppercase tracking-widest text-primary">
           Organization onboarding
         </p>
         <h1
@@ -58,7 +58,7 @@ export default function NewOrganizationPage() {
         >
           Create organization
         </h1>
-        <p className="mt-2 max-w-3xl text-slate-300">
+        <p className="mt-2 max-w-3xl text-foreground/80">
           This adds the organization itself — its name, its permanent slug and how
           to reach the gym. Sites and the first Owner are added afterwards, from
           the organization&apos;s own page.
@@ -66,21 +66,21 @@ export default function NewOrganizationPage() {
       </div>
 
       <div className="mt-6 grid max-w-5xl gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(300px,0.7fr)] xl:items-start">
-        <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+        <div className="rounded-2xl border border-border bg-card p-6">
           <CreateOrganizationForm />
         </div>
 
         <aside
           aria-labelledby="create-organization-notes-heading"
-          className="rounded-2xl border border-slate-800 bg-slate-950/60 p-6"
+          className="rounded-2xl border border-border bg-background/60 p-6"
         >
           <h2
-            className="text-sm font-semibold uppercase tracking-widest text-slate-400"
+            className="text-sm font-semibold uppercase tracking-widest text-muted-foreground"
             id="create-organization-notes-heading"
           >
             Before you submit
           </h2>
-          <ul className="mt-3 list-inside list-disc space-y-2 text-sm leading-relaxed text-slate-400">
+          <ul className="mt-3 list-inside list-disc space-y-2 text-sm leading-relaxed text-muted-foreground">
             <li>
               The slug becomes the organization&apos;s permanent identifier and
               cannot be changed later.
@@ -88,7 +88,7 @@ export default function NewOrganizationPage() {
             <li>Gymtrack sets the currency; it is not chosen here.</li>
             <li>
               A new organization starts in{" "}
-              <span className="text-slate-200">provisioning</span> and becomes
+              <span className="text-foreground">provisioning</span> and becomes
               active once it has at least one site and exactly one active Owner.
             </li>
           </ul>

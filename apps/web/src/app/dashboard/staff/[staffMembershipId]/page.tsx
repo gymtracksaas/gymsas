@@ -53,7 +53,7 @@ export default async function StaffDetailPage({ params, searchParams }: {
       trail={[{ label: "Staff", href: listHref }, { label: "Staff member" }]}
     >
       <section aria-labelledby="staff-detail-heading" className="flex flex-col gap-3">
-        <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">
+        <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">
           {DASHBOARD_EYEBROW}
         </p>
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -89,7 +89,7 @@ export default async function StaffDetailPage({ params, searchParams }: {
 
         {deactivated ? (
           <p
-            className="rounded-lg border border-amber-800 bg-amber-950/40 p-4 text-sm text-amber-100"
+            className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground"
             role="status"
           >
             This staff account is deactivated. Its access to this gym is revoked
@@ -99,13 +99,13 @@ export default async function StaffDetailPage({ params, searchParams }: {
           </p>
         ) : null}
         {!deactivated && organization.status !== "active" ? (
-          <p className="rounded-lg border border-amber-800 bg-amber-950/40 p-4 text-sm text-amber-100" role="status">
+          <p className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground" role="status">
             This organization is inactive, so staff access cannot change right now.
           </p>
         ) : null}
 
         <div className="flex flex-wrap gap-3">
-          <Link className="inline-flex min-h-11 items-center rounded-lg border border-border px-4 font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={listHref}>
+          <Link className="inline-flex min-h-11 items-center rounded-lg border border-border px-4 font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={listHref}>
             Back to Staff
           </Link>
         </div>
@@ -122,7 +122,7 @@ export default async function StaffDetailPage({ params, searchParams }: {
             </p>
             <div>
               {rolesResult && !rolesResult.ok ? (
-                <p className="text-sm text-amber-200" role="status">Custom roles are unavailable right now; reload to edit this assignment.</p>
+                <p className="text-sm text-warning-foreground" role="status">Custom roles are unavailable right now; reload to edit this assignment.</p>
               ) : rolesResult?.ok ? (
                 <AssignStaffForm
                   currentRoleId={staff.customRoleId}

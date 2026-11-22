@@ -25,7 +25,7 @@ const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400";
 
 /** A secondary recovery command: available, but never the default action. */
-const SECONDARY = `inline-flex items-center justify-center rounded-lg border border-slate-600 bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition-colors hover:border-slate-400 hover:bg-slate-800 disabled:cursor-wait disabled:opacity-60 ${FOCUS}`;
+const SECONDARY = `inline-flex items-center justify-center rounded-lg border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground transition-colors hover:border-border hover:bg-muted disabled:cursor-wait disabled:opacity-60 ${FOCUS}`;
 
 /**
  * Resume a stalled provisioning operation (GYM-78).
@@ -48,7 +48,7 @@ export function RetryProvisioningForm({ applicationId }: { applicationId: string
       {state.error ? (
         <p
           role="alert"
-          className="rounded-xl border border-rose-900 bg-rose-950/40 px-4 py-3 text-sm leading-relaxed text-rose-100"
+          className="rounded-xl border border-danger-border bg-danger/40 px-4 py-3 text-sm leading-relaxed text-danger-foreground"
         >
           {state.error}
         </p>

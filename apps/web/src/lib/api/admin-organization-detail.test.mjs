@@ -407,7 +407,7 @@ test("the confirmation prompt is keyboard operable and never colour-only", () =>
   assert.match(prompt, /role="group"/);
   assert.match(prompt, /aria-label=\{title\}/);
   // Intent is a sentence, so it survives a monochrome rendering.
-  assert.match(prompt, /<p className="text-sm font-semibold text-rose-100">\{title\}<\/p>/);
+  assert.match(prompt, /<p className="text-sm font-semibold text-danger-foreground">\{title\}<\/p>/);
   assert.match(prompt, /\{consequence\}/);
 });
 

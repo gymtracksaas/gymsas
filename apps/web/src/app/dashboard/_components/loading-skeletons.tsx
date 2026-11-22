@@ -124,7 +124,7 @@ export function FormPageSkeleton({ label }: { label: string }) {
               <Skeleton className="h-11 w-full rounded-lg" />
             </div>
           ))}
-          <Skeleton className="h-11 w-full rounded-lg bg-emerald-500/20" />
+          <Skeleton className="h-11 w-full rounded-lg bg-primary/20" />
         </div>
       </div>
     </WorkspaceLoading>
@@ -213,21 +213,21 @@ export function AdminQueueSkeleton({ label }: { label: string }) {
       <div aria-hidden="true">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <div className="h-4 w-32 animate-pulse rounded bg-slate-800 motion-reduce:animate-none" />
-            <div className="mt-2 h-9 w-64 animate-pulse rounded bg-slate-800 motion-reduce:animate-none" />
-            <div className="mt-2 h-4 w-80 max-w-full animate-pulse rounded bg-slate-800 motion-reduce:animate-none" />
+            <div className="h-4 w-32 animate-pulse rounded bg-muted motion-reduce:animate-none" />
+            <div className="mt-2 h-9 w-64 animate-pulse rounded bg-muted motion-reduce:animate-none" />
+            <div className="mt-2 h-4 w-80 max-w-full animate-pulse rounded bg-muted motion-reduce:animate-none" />
           </div>
         </div>
         <div className="mt-6 flex flex-wrap gap-2">
           {Array.from({ length: 4 }, (_, index) => (
-            <div className="h-9 w-28 animate-pulse rounded-full bg-slate-900 motion-reduce:animate-none" key={index} />
+            <div className="h-9 w-28 animate-pulse rounded-full bg-card motion-reduce:animate-none" key={index} />
           ))}
         </div>
-        <div className="mt-6 divide-y divide-slate-800 rounded-2xl border border-slate-800 bg-slate-900">
+        <div className="mt-6 divide-y divide-border rounded-2xl border border-border bg-card">
           {Array.from({ length: 4 }, (_, index) => (
             <div className="flex flex-col gap-2 px-5 py-4" key={index}>
-              <div className="h-4 w-48 max-w-full animate-pulse rounded bg-slate-800 motion-reduce:animate-none" />
-              <div className="h-3 w-72 max-w-full animate-pulse rounded bg-slate-800 motion-reduce:animate-none" />
+              <div className="h-4 w-48 max-w-full animate-pulse rounded bg-muted motion-reduce:animate-none" />
+              <div className="h-3 w-72 max-w-full animate-pulse rounded bg-muted motion-reduce:animate-none" />
             </div>
           ))}
         </div>
@@ -243,21 +243,21 @@ export function AdminDetailSkeleton({ label }: { label: string }) {
         {label}
       </p>
       <div aria-hidden="true">
-        <div className="h-4 w-32 animate-pulse rounded bg-slate-800 motion-reduce:animate-none" />
-        <div className="mt-2 h-9 w-72 max-w-full animate-pulse rounded bg-slate-800 motion-reduce:animate-none" />
-        <div className="mt-6 rounded-2xl border border-slate-800 bg-slate-900 p-5">
+        <div className="h-4 w-32 animate-pulse rounded bg-muted motion-reduce:animate-none" />
+        <div className="mt-2 h-9 w-72 max-w-full animate-pulse rounded bg-muted motion-reduce:animate-none" />
+        <div className="mt-6 rounded-2xl border border-border bg-card p-5">
           <div className="grid gap-5 sm:grid-cols-2">
             {Array.from({ length: 6 }, (_, index) => (
               <div className="flex flex-col gap-2" key={index}>
-                <div className="h-3 w-20 animate-pulse rounded bg-slate-800 motion-reduce:animate-none" />
-                <div className="h-4 w-full animate-pulse rounded bg-slate-800 motion-reduce:animate-none" />
+                <div className="h-3 w-20 animate-pulse rounded bg-muted motion-reduce:animate-none" />
+                <div className="h-4 w-full animate-pulse rounded bg-muted motion-reduce:animate-none" />
               </div>
             ))}
           </div>
         </div>
-        <div className="mt-4 h-36 rounded-2xl border border-slate-800 bg-slate-900 p-5">
-          <div className="h-4 w-40 animate-pulse rounded bg-slate-800 motion-reduce:animate-none" />
-          <div className="mt-4 h-3 w-3/4 animate-pulse rounded bg-slate-800 motion-reduce:animate-none" />
+        <div className="mt-4 h-36 rounded-2xl border border-border bg-card p-5">
+          <div className="h-4 w-40 animate-pulse rounded bg-muted motion-reduce:animate-none" />
+          <div className="mt-4 h-3 w-3/4 animate-pulse rounded bg-muted motion-reduce:animate-none" />
         </div>
       </div>
     </section>

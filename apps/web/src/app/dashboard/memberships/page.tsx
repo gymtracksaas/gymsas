@@ -1,7 +1,7 @@
+import { LiveFilterForm } from "@/app/dashboard/_components/live-filter-form";
 import Link from "next/link";
 import { Suspense } from "react";
 import { ActionLink } from "@/components/actions";
-import { Button } from "@/components/ui/button";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
@@ -21,10 +21,10 @@ export const dynamic = "force-dynamic";
 const PATH = "/dashboard/memberships";
 
 const LINK_CLASS =
-  "inline-flex min-h-11 items-center text-sm font-semibold text-emerald-300 transition-colors hover:text-emerald-200 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
+  "inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
 const SELECT_CLASS =
-  "mt-1.5 block h-11 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground focus-visible:border-emerald-300 focus-visible:ring-3 focus-visible:ring-emerald-300/50 focus-visible:outline-none";
+  "mt-1.5 block h-11 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
 
 export default async function MembershipsPage({ searchParams }: { searchParams: Promise<SearchValues> }) {
   const params = await searchParams;
@@ -65,7 +65,7 @@ export default async function MembershipsPage({ searchParams }: { searchParams: 
   const canFilterByMember = canFilterMembershipsByMember(organization);
   return <WorkspaceShell organization={organization} trail={[{ label: "Memberships" }]}>
     <section aria-labelledby="memberships-heading" className="flex flex-col gap-3">
-      <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">
+      <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">
         {DASHBOARD_EYEBROW}
       </p>
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -76,12 +76,14 @@ export default async function MembershipsPage({ searchParams }: { searchParams: 
         {canWrite ? <ActionLink emphasis="primary" href={workspaceHref(`${PATH}/new`, organizationId)}>Add membership</ActionLink> : null}
       </div>
     </section>
-    <ListFilters organization={organization} filters={filters} />
-    <Suspense fallback={<MemberSearchCardSkeleton />}>
-      {canFilterByMember ? <MemberFilter organizationId={organizationId} filters={filters} request={request} /> :
-        <p className="rounded-2xl border border-border bg-card p-4 text-sm text-muted-foreground">{MEMBERSHIP_MEMBER_FILTER_UNAVAILABLE}</p>}
-    </Suspense>
-    {organization.status !== "active" ? <p className="rounded-lg border border-amber-800 bg-amber-950/40 p-4 text-sm text-amber-100">Membership changes are unavailable while this organization is in the {organization.status} state.</p> : null}
+    <LiveFilterForm key={organizationId} className="grid gap-4">
+      <ListFilters organization={organization} filters={filters} />
+      <Suspense fallback={<MemberSearchCardSkeleton />}>
+        {canFilterByMember ? <MemberFilter organizationId={organizationId} filters={filters} request={request} /> :
+          <p className="rounded-2xl border border-border bg-card p-4 text-sm text-muted-foreground">{MEMBERSHIP_MEMBER_FILTER_UNAVAILABLE}</p>}
+      </Suspense>
+    </LiveFilterForm>
+    {organization.status !== "active" ? <p className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground">Membership changes are unavailable while this organization is in the {organization.status} state.</p> : null}
     {data.items.length ? <MembershipList appearance="workspace" items={data.items} organizationId={organizationId} /> :
       <section className="rounded-2xl border border-border bg-card p-6"><h2 className="text-lg font-semibold">{status || siteId || memberId ? "No matching memberships" : "No memberships yet"}</h2><p className="mt-2 text-sm text-muted-foreground">Authorized memberships will appear here when available.</p></section>}
     <MembershipPagination appearance="workspace" count={data.items.length} hasMore={data.hasMore} limit={MEMBERSHIP_PAGE_SIZE} offset={offset}
@@ -89,7 +91,7 @@ export default async function MembershipsPage({ searchParams }: { searchParams: 
   </WorkspaceShell>;
 }
 function ListFilters({ organization, filters }: { organization: MeContextOrganization; filters: ReturnType<typeof membershipFilters> }) {
-  return <form className="flex flex-wrap items-end gap-4 rounded-2xl border border-border bg-card p-5" method="GET">
+  return <div className="flex flex-wrap items-end gap-4 rounded-2xl border border-border bg-card p-5">
     <input name="organization" type="hidden" value={organization.id} />
     <input name="memberId" type="hidden" value={filters.memberId} />
     {canFilterBySite(organization) ? (
@@ -108,7 +110,6 @@ function ListFilters({ organization, filters }: { organization: MeContextOrganiz
         {EFFECTIVE_MEMBERSHIP_STATUSES.map((value) => <option key={value} value={value}>{membershipStatusLabel(value)}</option>)}
       </select>
     </label>
-    <Button className="h-11 bg-emerald-500 px-4 text-slate-950 hover:bg-emerald-400 focus-visible:ring-emerald-300" type="submit">Apply</Button>
-    <Link className={LINK_CLASS} href={workspaceHref(PATH, organization.id)}>Clear filters</Link>
-  </form>;
+    <Link data-clear-filters className={LINK_CLASS} href={workspaceHref(PATH, organization.id)}>Clear filters</Link>
+  </div>;
 }

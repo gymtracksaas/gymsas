@@ -30,7 +30,7 @@ function itemClass(isCurrent: boolean): string {
   return [
     "flex items-center gap-2 rounded-lg border-l-4 px-3 py-2 text-sm transition",
     // The 4px rule is always present so the marker does not shift the label.
-    isCurrent ? "border-emerald-400 bg-slate-900 font-semibold text-white" : "border-transparent text-slate-300 hover:bg-slate-900 hover:text-white",
+    isCurrent ? "border-primary bg-card font-semibold text-foreground" : "border-transparent text-foreground/80 hover:bg-card hover:text-foreground",
     FOCUS,
   ].join(" ");
 }
@@ -44,7 +44,7 @@ export function AdminNavigation() {
       aria-label="Platform Admin"
       className="lg:sticky lg:top-8 lg:self-start"
     >
-      <p className="px-3 text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">
+      <p className="px-3 text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
         Organizations
       </p>
       <ul className="mt-2 flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:gap-1 lg:overflow-visible lg:pb-0">

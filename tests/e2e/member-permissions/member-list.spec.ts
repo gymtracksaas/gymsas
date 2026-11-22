@@ -37,7 +37,39 @@ test('member search, site and status filters survive pagination and can be clear
       await filters.getByLabel('Search members', { exact: true }).fill(prefix);
       await filters.getByLabel('Site', { exact: true }).selectOption({ label: primary.name });
       await filters.getByLabel('Status', { exact: true }).selectOption({ label: 'Active' });
-      await filters.getByRole('button', { name: 'Apply filters', exact: true }).click();
+      await expect(page).toHaveURL((url) => url.searchParams.get('q') === prefix && url.searchParams.get('status') === 'active');
+    });
+
+    await test.step('start searching on the first character and keep newer results when a request is slow', async () => {
+      const search = filters.getByLabel('Search members', { exact: true });
+      const firstQuery = (url: URL) => url.pathname === '/dashboard/members' && url.searchParams.get('q') === 'Z';
+      let releaseSlowRequest!: () => void;
+      const slowRequest = new Promise<void>((resolve) => { releaseSlowRequest = resolve; });
+      await page.route(firstQuery, async (route) => {
+        await slowRequest;
+        await route.continue();
+      });
+      try {
+        await search.evaluate((field) => field.addEventListener('input', () => performance.mark('member-search-input'), { once: true }));
+        await Promise.all([
+          page.waitForRequest((request) => firstQuery(new URL(request.url()))),
+          search.fill('Z'),
+        ]);
+        const observedDelay = await page.evaluate(() => performance.now() - performance.getEntriesByName('member-search-input')[0].startTime);
+        await test.info().attach('First-character request delay', {
+          body: JSON.stringify({ inputToRequestObservedMs: observedDelay }),
+          contentType: 'application/json',
+        });
+        await expect(page.getByRole('status').filter({ hasText: 'Updating results...' })).toBeVisible();
+        await search.fill(prefix);
+        await expect(page).toHaveURL((url) => url.searchParams.get('q') === prefix);
+        await expect(search).toHaveValue(prefix);
+        await expect(search).toBeFocused();
+        await expect(page.getByRole('status').filter({ hasText: 'Updating results...' })).toHaveCount(0);
+      } finally {
+        await page.unrouteAll({ behavior: "ignoreErrors" });
+        releaseSlowRequest();
+      }
     });
 
     await test.step('page through exactly the active primary-site matches', async () => {
@@ -64,22 +96,27 @@ test('member search, site and status filters survive pagination and can be clear
 
     await test.step('change status and site without leaking other records', async () => {
       await filters.getByLabel('Status', { exact: true }).selectOption({ label: 'Inactive' });
-      await filters.getByRole('button', { name: 'Apply filters', exact: true }).click();
       await expect(links, 'status filtering returns one inactive member').toHaveCount(1);
       await expect(links, 'the inactive result is the arranged primary-site member').toHaveAttribute('href', href(inactiveId));
       await filters.getByLabel('Site', { exact: true }).selectOption({ label: secondary.name });
       await filters.getByLabel('Status', { exact: true }).selectOption({ label: 'Active' });
-      await filters.getByRole('button', { name: 'Apply filters', exact: true }).click();
       await expect(links, 'site filtering returns one active secondary-site member').toHaveCount(1);
       await expect(links, 'the secondary result excludes the foreign organization').toHaveAttribute('href', href(secondaryId));
     });
 
     await test.step('recover from empty search results by clearing filters', async () => {
       await filters.getByLabel('Search members', { exact: true }).fill(`Missing${prefix}`);
-      await filters.getByRole('button', { name: 'Apply filters', exact: true }).click();
       await expect(page.getByRole('heading', { name: 'No matching members', exact: true }), 'empty search has an explicit result state').toBeVisible();
       await expect(links, 'empty search contains no member links').toHaveCount(0);
-      await filters.getByRole('link', { name: 'Clear filters', exact: true }).click();
+      await expect(filters.getByLabel('Search members', { exact: true })).toBeFocused();
+      const clearFilters = filters.getByRole('link', { name: 'Clear filters', exact: true });
+      const newTab = page.context().waitForEvent('page');
+      await clearFilters.click({ modifiers: ['ControlOrMeta'] });
+      const clearedTab = await newTab;
+      await expect(clearedTab).toHaveURL(membersUrl(owner.organizationId));
+      await expect(filters.getByLabel('Search members', { exact: true })).toHaveValue(`Missing${prefix}`);
+      await clearedTab.close();
+      await clearFilters.click();
       await expect(page, 'clearing retains organization scope').toHaveURL(membersUrl(owner.organizationId));
       await expect(filters.getByLabel('Search members', { exact: true }), 'search is cleared').toHaveValue('');
       await expect(filters.getByLabel('Site', { exact: true }), 'site is cleared').toHaveValue('');

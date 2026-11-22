@@ -42,9 +42,9 @@ export function StateCardView({
       >
         {state.title}
       </Heading>
-      <p className="mt-3 leading-relaxed text-slate-300">{state.description}</p>
+      <p className="mt-3 leading-relaxed text-foreground/80">{state.description}</p>
       {state.steps?.length ? (
-        <ol className="mt-4 list-decimal space-y-2 pl-5 text-sm leading-relaxed text-slate-300">
+        <ol className="mt-4 list-decimal space-y-2 pl-5 text-sm leading-relaxed text-foreground/80">
           {state.steps.map((step) => (
             <li key={step}>{step}</li>
           ))}

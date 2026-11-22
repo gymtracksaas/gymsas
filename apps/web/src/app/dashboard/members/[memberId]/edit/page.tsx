@@ -40,7 +40,7 @@ export default async function EditMemberPage({ params, searchParams }: {
 
   if (!canEdit) return <MembersWorkspace organization={organization} trail={trail}>
     <section aria-labelledby="edit-member-state-heading" className="flex flex-col gap-3">
-      <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">{DASHBOARD_EYEBROW}</p>
+      <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">{DASHBOARD_EYEBROW}</p>
       <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="edit-member-state-heading">Member is read-only</h1>
       <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Your current organization or site access does not allow editing this member.</p>
     </section>
@@ -53,14 +53,14 @@ export default async function EditMemberPage({ params, searchParams }: {
 
   return <MembersWorkspace organization={organization} trail={trail}>
     <section aria-labelledby="edit-member-heading" className="flex flex-col gap-3">
-      <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">{DASHBOARD_EYEBROW}</p>
+      <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">{DASHBOARD_EYEBROW}</p>
       <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="edit-member-heading">Edit member</h1>
       <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">The organization and site stay unchanged. Empty contact fields clear their saved values.</p>
     </section>
     <Card className="max-w-2xl gap-4 rounded-2xl p-5 sm:p-7">
       <MemberForm action={updateMemberAction} organizationId={current.organizationId} sites={sites.map(({ id, name }) => ({ id, name }))} member={member} />
       <div>
-        <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-emerald-300 transition-colors hover:text-emerald-200 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={memberHref}>Cancel</Link>
+        <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={memberHref}>Cancel</Link>
       </div>
     </Card>
   </MembersWorkspace>;
