@@ -211,6 +211,45 @@ describe('Admin provisioning routes (e2e)', () => {
     }
   });
 
+  it('authorizes the summary before validating the page query', async () => {
+    const withIdentity = vi.fn(
+      (_id: string, work: (tx: object) => unknown) => work({}),
+    );
+    const realService = (eligible: boolean) =>
+      new AdminProvisioningService(
+        { withIdentity } as unknown as DatabaseService,
+        {} as AdminAuditService,
+        {
+          isEligible: vi.fn(async () => eligible),
+        } as unknown as PlatformAdminService,
+      );
+    const unauthorized = await buildApp(
+      allowAllCredentialGate,
+      realService(false),
+    );
+    const authorized = await buildApp(
+      allowAllCredentialGate,
+      realService(true),
+    );
+    try {
+      const denied = await request(unauthorized.getHttpServer())
+        .get('/v1/admin/organizations/summary')
+        .query({ page: '0' })
+        .set('Authorization', 'Bearer owner')
+        .expect(403);
+      expect(denied.body.message).toBe('Platform Admin access required');
+      const invalid = await request(authorized.getHttpServer())
+        .get('/v1/admin/organizations/summary')
+        .query({ page: '0' })
+        .set('Authorization', 'Bearer admin')
+        .expect(400);
+      expect(invalid.body.message).toBe('Invalid page');
+    } finally {
+      await unauthorized.close();
+      await authorized.close();
+    }
+  });
+
   it('denies the summary and workspace at the credential gate before Admin authorization', async () => {
     const gated = await buildApp({
       evaluate: vi.fn(async () => ({

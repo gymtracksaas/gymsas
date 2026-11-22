@@ -157,35 +157,41 @@ export class AdminProvisioningService {
       status,
     }: { page?: unknown; query?: unknown; status?: unknown },
   ) {
-    const page =
-      pageInput === undefined
-        ? 1
-        : typeof pageInput === 'string' && /^[1-9][0-9]*$/.test(pageInput)
-          ? Number(pageInput)
-          : NaN;
-    if (!Number.isSafeInteger(page) || page < 1 || page > MAX_ORGANIZATION_PAGE)
-      throw new BadRequestException('Invalid page');
-    if (
-      query !== undefined &&
-      (typeof query !== 'string' || query.length > 150 || query.includes('\0'))
-    )
-      throw new BadRequestException('Invalid organization search');
-    if (
-      status !== undefined &&
-      status !== 'provisioning' &&
-      status !== 'active' &&
-      status !== 'suspended'
-    )
-      throw new BadRequestException('Invalid lifecycle status');
-
-    const search = query?.trim();
-    const limit = 20;
     return this.database.withIdentity(
       authUserId,
       async (tx) => {
         if (!(await this.platformAdmins.isEligible(tx, authUserId))) {
           throw new ForbiddenException('Platform Admin access required');
         }
+        const page =
+          pageInput === undefined
+            ? 1
+            : typeof pageInput === 'string' && /^[1-9][0-9]*$/.test(pageInput)
+              ? Number(pageInput)
+              : NaN;
+        if (
+          !Number.isSafeInteger(page) ||
+          page < 1 ||
+          page > MAX_ORGANIZATION_PAGE
+        )
+          throw new BadRequestException('Invalid page');
+        if (
+          query !== undefined &&
+          (typeof query !== 'string' ||
+            query.length > 150 ||
+            query.includes('\0'))
+        )
+          throw new BadRequestException('Invalid organization search');
+        if (
+          status !== undefined &&
+          status !== 'provisioning' &&
+          status !== 'active' &&
+          status !== 'suspended'
+        )
+          throw new BadRequestException('Invalid lifecycle status');
+
+        const search = query?.trim();
+        const limit = 20;
         const organizationsPage = await tx
           .select()
           .from(organizations)

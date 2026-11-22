@@ -118,13 +118,15 @@ describe('AdminProvisioningService organization summary pagination', () => {
     expect(chain.offset).toHaveBeenCalledWith(99980);
   });
 
-  it('rejects page 5002 without querying organizations', async () => {
-    const { service, withIdentity } = createService();
+  it('rejects page 5002 after authorizing without querying organizations', async () => {
+    const { service, chain, isEligible, withIdentity } = createService();
 
     await expect(
       service.listOrganizationSummaries('platform-admin', { page: '5002' }),
     ).rejects.toBeInstanceOf(BadRequestException);
-    expect(withIdentity).not.toHaveBeenCalled();
+    expect(withIdentity).toHaveBeenCalledTimes(1);
+    expect(isEligible).toHaveBeenCalledTimes(1);
+    expect(chain.offset).not.toHaveBeenCalled();
   });
 });
 
