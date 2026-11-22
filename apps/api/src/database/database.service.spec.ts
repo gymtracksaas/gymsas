@@ -32,13 +32,12 @@ describe('RUNTIME_DATABASE_CLIENT_OPTIONS', () => {
     expect(connectTimeout).toBeLessThanOrEqual(30);
   });
 
-  it('releases an idle session promptly so a warm instance does not pin the pool', () => {
+  it('reuses a warm session across a normal browsing pause', () => {
     const { idle_timeout: idleTimeout } = RUNTIME_DATABASE_CLIENT_OPTIONS;
 
-    expect(Number.isFinite(idleTimeout)).toBe(true);
-    expect(idleTimeout).toBeGreaterThan(0);
-    // Long enough not to thrash on a quick request sequence, short enough that a
-    // warm instance stops holding a pooled session between visits.
+    expect(idleTimeout).toBe(25);
+    // Long enough to avoid a TLS reconnect on the next click, still bounded so
+    // a warm instance does not pin a pooled session indefinitely.
     expect(idleTimeout).toBeLessThanOrEqual(30);
   });
 

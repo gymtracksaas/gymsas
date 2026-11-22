@@ -260,6 +260,7 @@ function OrganizationRow({ row }: { row: OrganizationDirectoryRow }) {
         <Link
           className={`font-semibold text-foreground underline-offset-4 transition hover:text-success-foreground hover:underline ${FOCUS}`}
           href={organizationDetailHref(row.id)}
+          prefetch={false}
         >
           {row.name}
         </Link>
@@ -314,7 +315,7 @@ function OrganizationRow({ row }: { row: OrganizationDirectoryRow }) {
         )}
       </td>
       <td className="whitespace-nowrap px-5 py-4 align-top text-right">
-        <Link className={`font-semibold ${linkClass}`} href={organizationDetailHref(row.id)}>
+        <Link className={`font-semibold ${linkClass}`} href={organizationDetailHref(row.id)} prefetch={false}>
           Manage →
         </Link>
       </td>

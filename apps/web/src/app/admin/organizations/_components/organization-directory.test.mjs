@@ -349,6 +349,23 @@ test("the table renders a real anchor to the detail page for every row", () => {
   );
 });
 
+test("row and pagination links never prefetch a dynamic detail render", () => {
+  const table = stripComments(readSource("organization-directory-table.tsx"));
+  const page = stripComments(readSource("../page.tsx"));
+
+  for (const source of [table, page]) {
+    for (const anchor of source.matchAll(/<Link[\s\S]*?>/g)) {
+      if (/href=\{organizationDetailHref|organizationDirectoryHref/.test(anchor[0])) {
+        assert.match(
+          anchor[0],
+          /prefetch=\{false\}/,
+          "a row or pagination link must not speculatively render across _rsc",
+        );
+      }
+    }
+  }
+});
+
 test("the filter form navigates to the directory without submitting a page or mutating lifecycle", () => {
   const table = stripComments(readSource("organization-directory-table.tsx"));
   assert.doesNotMatch(table, /^\s*["']use client["']/);
@@ -394,7 +411,7 @@ test("the server page loads validated filters and preserves them in both paginat
   assert.match(code, /organizationDirectoryHref\(\{ \.\.\.filters, page: load\.page \+ 1 \}\)/);
   assert.match(
     code,
-    /\{load\.hasMore &&\s*<Link\s+href=\{organizationDirectoryHref\(\{\s*\.\.\.filters,\s*page: load\.page \+ 1\s*\}\)\}>Next page<\/Link>\}/,
+    /\{load\.hasMore &&\s*<Link\s+href=\{organizationDirectoryHref\(\{\s*\.\.\.filters,\s*page: load\.page \+ 1\s*\}\)\}\s+prefetch=\{false\}>Next page<\/Link>\}/,
     "the Next link must be gated by the API's hasMore flag",
   );
   // The empty-vs-unavailable decision cannot live here any more.

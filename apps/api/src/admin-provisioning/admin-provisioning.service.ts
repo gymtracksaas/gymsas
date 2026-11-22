@@ -6,14 +6,18 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
-import { DatabaseService } from '../database/database.service.js';
+import { and, eq, gt, isNull, sql } from 'drizzle-orm';
+import {
+  DatabaseService,
+  type DatabaseTransaction,
+} from '../database/database.service.js';
 import { organizations } from '../database/schema/organizations.schema.js';
 import { sites } from '../database/schema/sites.schema.js';
 import { staffInvitations } from '../owner-invitations/owner-invitations.schema.js';
 import { PlatformAdminService } from '../platform-admin/platform-admin.service.js';
 import { AdminAuditService } from './admin-audit.service.js';
 import { lockOrganizationForAdminWrite } from './organization-write-lock.js';
+import { organizationReadiness } from './organization-readiness.js';
 
 const orgPatchFields = [
   'name',
@@ -131,6 +135,8 @@ function pgCode(error: unknown): string | undefined {
 
 @Injectable()
 export class AdminProvisioningService {
+  private directoryReadinessVerified = false;
+
   constructor(
     private readonly database: DatabaseService,
     private readonly audit: AdminAuditService,
@@ -202,15 +208,7 @@ export class AdminProvisioningService {
         const hasMore =
           page < MAX_ORGANIZATION_PAGE && organizationsPage.length > limit;
         const rows = organizationsPage.slice(0, limit);
-        const policy = await tx.execute(sql`
-        SELECT 1 FROM pg_catalog.pg_policies
-        WHERE schemaname = 'app' AND tablename = 'staff_memberships'
-          AND policyname = 'admin_directory_owner_readiness_select'
-      `);
-        if (policy.length !== 1)
-          throw new ServiceUnavailableException(
-            'Organization summary unavailable',
-          );
+        await this.ensureDirectoryReadiness(tx);
         if (rows.length === 0) return { page, hasMore, items: [] };
         const ids = rows.map((row) => row.id);
         await tx.execute(
@@ -220,18 +218,123 @@ export class AdminProvisioningService {
           ids.map((id) => sql`${id}`),
           sql`, `,
         );
-        const siteCounts = await tx.execute(sql`
-        SELECT organization_id, count(*)::int AS count FROM app.sites
-        WHERE organization_id IN (${idList}) GROUP BY organization_id
+        const directoryRows = await tx.execute<{
+          organizationId: string;
+          siteCount: number;
+          activeOwnerCount: number;
+          invitationId: string | null;
+          targetEmail: string | null;
+          targetRole: string | null;
+          expiresAt: string | Date | null;
+          createdAt: string | Date | null;
+        }>(sql`
+        WITH latest_invitation AS (
+          SELECT DISTINCT ON (organization_id)
+            organization_id, id, target_email, target_role, expires_at, created_at
+          FROM private.staff_invitations
+          WHERE organization_id IN (${idList})
+            AND target_role = 'owner'
+            AND consumed_at IS NULL
+            AND revoked_at IS NULL
+            AND expires_at > now()
+          ORDER BY organization_id, created_at DESC, id DESC
+        )
+        SELECT o.id AS "organizationId",
+          (SELECT count(*)::int FROM app.sites s
+            WHERE s.organization_id = o.id) AS "siteCount",
+          (SELECT count(*)::int FROM app.staff_memberships m
+            WHERE m.organization_id = o.id
+              AND m.role = 'owner' AND m.revoked_at IS NULL) AS "activeOwnerCount",
+          i.id AS "invitationId",
+          i.target_email AS "targetEmail",
+          i.target_role AS "targetRole",
+          i.expires_at AS "expiresAt",
+          i.created_at AS "createdAt"
+        FROM (SELECT unnest(ARRAY[${idList}]::uuid[]) AS id) o
+        LEFT JOIN latest_invitation i ON i.organization_id = o.id
       `);
-        const ownerCounts = await tx.execute(sql`
-        SELECT organization_id, count(*)::int AS count FROM app.staff_memberships
-        WHERE organization_id IN (${idList}) AND role = 'owner' AND revoked_at IS NULL
-        GROUP BY organization_id
-      `);
+        const directory = new Map(
+          directoryRows.map((item) => [item.organizationId, item]),
+        );
+        return {
+          page,
+          hasMore,
+          items: rows.map((organization) => {
+            const entry = directory.get(organization.id);
+            const invitation = entry?.invitationId
+              ? {
+                  id: entry.invitationId,
+                  targetEmail: entry.targetEmail as string,
+                  targetRole: entry.targetRole as string,
+                  expiresAt: new Date(entry.expiresAt as string | Date),
+                  createdAt: new Date(entry.createdAt as string | Date),
+                }
+              : null;
+            return {
+              organization,
+              readiness: organizationReadiness(
+                Number(entry?.siteCount ?? 0),
+                Number(entry?.activeOwnerCount ?? 0),
+              ),
+              invitations: invitation ? [invitation] : [],
+            };
+          }),
+        };
+      },
+      'repeatable read',
+    );
+  }
+
+  private async ensureDirectoryReadiness(tx: DatabaseTransaction) {
+    if (this.directoryReadinessVerified) return;
+    const policy = await tx.execute(sql`
+      SELECT 1 FROM pg_catalog.pg_policies
+      WHERE schemaname = 'app' AND tablename = 'staff_memberships'
+        AND policyname = 'admin_directory_owner_readiness_select'
+    `);
+    if (policy.length !== 1)
+      throw new ServiceUnavailableException(
+        'Organization summary unavailable',
+      );
+    this.directoryReadinessVerified = true;
+  }
+
+  async getOrganizationWorkspace(
+    authUserId: string,
+    organizationId: string,
+  ) {
+    validateUuid(organizationId);
+    return this.database.withIdentity(
+      authUserId,
+      async (tx) => {
+        if (!(await this.platformAdmins.isEligible(tx, authUserId))) {
+          throw new ForbiddenException('Platform Admin access required');
+        }
+        const [organization] = await tx
+          .select()
+          .from(organizations)
+          .where(eq(organizations.id, organizationId));
+        if (!organization) throw new NotFoundException('Organization not found');
+        const organizationSites = await tx
+          .select()
+          .from(sites)
+          .where(eq(sites.organizationId, organizationId))
+          .orderBy(sites.name);
+        await tx.execute(
+          sql`SELECT set_config('gymtrack.admin_readiness_organization_id', ${organizationId}, true)`,
+        );
+        const [readiness] = await tx.execute<{
+          siteCount: number;
+          activeOwnerCount: number;
+        }>(sql`
+          SELECT
+            (SELECT count(*)::int FROM app.sites WHERE organization_id = ${organizationId}) AS "siteCount",
+            (SELECT count(*)::int FROM app.staff_memberships
+              WHERE organization_id = ${organizationId}
+                AND role = 'owner' AND revoked_at IS NULL) AS "activeOwnerCount"
+        `);
         const invitations = await tx
-          .selectDistinctOn([staffInvitations.organizationId], {
-            organizationId: staffInvitations.organizationId,
+          .select({
             id: staffInvitations.id,
             targetEmail: staffInvitations.targetEmail,
             targetRole: staffInvitations.targetRole,
@@ -241,59 +344,22 @@ export class AdminProvisioningService {
           .from(staffInvitations)
           .where(
             and(
-              inArray(staffInvitations.organizationId, ids),
+              eq(staffInvitations.organizationId, organizationId),
               eq(staffInvitations.targetRole, 'owner'),
               isNull(staffInvitations.consumedAt),
               isNull(staffInvitations.revokedAt),
               gt(staffInvitations.expiresAt, sql`now()`),
             ),
           )
-          .orderBy(
-            staffInvitations.organizationId,
-            desc(staffInvitations.createdAt),
-            desc(staffInvitations.id),
-          );
+          .limit(1);
         return {
-          page,
-          hasMore,
-          items: rows.map((organization) => {
-            const siteCount = Number(
-              siteCounts.find(
-                (item) => item['organization_id'] === organization.id,
-              )?.['count'] ?? 0,
-            );
-            const activeOwnerCount = Number(
-              ownerCounts.find(
-                (item) => item['organization_id'] === organization.id,
-              )?.['count'] ?? 0,
-            );
-            const missing: string[] = [];
-            if (siteCount < 1) missing.push('site_required');
-            if (activeOwnerCount !== 1) missing.push('active_owner_required');
-            const invitation = invitations.find(
-              (item) => item.organizationId === organization.id,
-            );
-            return {
-              organization,
-              readiness: {
-                siteCount,
-                activeOwnerCount,
-                ready: missing.length === 0,
-                missing,
-              },
-              invitations: invitation
-                ? [
-                    {
-                      id: invitation.id,
-                      targetEmail: invitation.targetEmail,
-                      targetRole: invitation.targetRole,
-                      expiresAt: invitation.expiresAt,
-                      createdAt: invitation.createdAt,
-                    },
-                  ]
-                : [],
-            };
-          }),
+          organization,
+          sites: organizationSites,
+          readiness: organizationReadiness(
+            Number(readiness?.siteCount ?? 0),
+            Number(readiness?.activeOwnerCount ?? 0),
+          ),
+          invitations,
         };
       },
       'repeatable read',

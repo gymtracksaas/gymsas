@@ -132,8 +132,8 @@ test("the page names the organization in the title, from one shared load", () =>
     false,
     "the product suffix belongs to the layout template, not to this page",
   );
-  // Both callers must share one load: the loader fans out to several
-  // sub-resources, and `cache()` is what stops the title doubling every request.
+  // Both callers must share one load: `cache()` is what stops the title and the
+  // page from asking the API for the same workspace twice.
   assert.match(page, /const loadWorkspace = cache\(loadAdminOrganizationWorkspace\)/);
   assert.equal(
     (page.match(/\bloadAdminOrganizationWorkspace\b/g) ?? []).length,
