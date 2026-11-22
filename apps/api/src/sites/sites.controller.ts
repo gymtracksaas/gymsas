@@ -1,0 +1,40 @@
+import { BadRequestException, Body, Controller, Get, Headers, Param, Patch, Post, Req } from '@nestjs/common';
+import type { Request } from 'express';
+import type { AuthenticatedUser } from '../auth/auth-user.js';
+import { CurrentUser } from '../auth/current-user.decorator.js';
+import { validateSiteCreate } from '../admin-provisioning/admin-provisioning.service.js';
+import { CustomerDomainHttp, invalidRequest, queryRecord, rawCustomerQuery, uuid } from '../customer-domain/index.js';
+import { SitesService } from './sites.service.js';
+
+function siteInput(body: unknown) {
+  try {
+    const input = validateSiteCreate(body);
+    if (input.name.includes('\0')) invalidRequest();
+    return { ...input, name: input.name.trim() };
+  } catch (error) {
+    if (error instanceof BadRequestException) invalidRequest();
+    throw error;
+  }
+}
+
+@CustomerDomainHttp()
+@Controller('sites')
+export class SitesController {
+  constructor(private readonly sites: SitesService) {}
+
+  @Get()
+  list(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') organization: unknown, @Req() request: Request) {
+    queryRecord(rawCustomerQuery(request.originalUrl), []);
+    return this.sites.list(user, organization);
+  }
+
+  @Post()
+  create(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') organization: unknown, @Body() body: unknown) {
+    return this.sites.save(user, organization, null, siteInput(body));
+  }
+
+  @Patch(':siteId')
+  edit(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') organization: unknown, @Param('siteId') siteId: unknown, @Body() body: unknown) {
+    return this.sites.save(user, organization, uuid(siteId), siteInput(body));
+  }
+}
