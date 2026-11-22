@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { getMeContext } from "@/lib/api/me-context";
-import type { CustomerFailure } from "@/lib/api/customer-api";
+import type { CustomerFailure, CustomerApiRequester } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { validPlanUuid } from "./contracts";
 
@@ -23,9 +23,10 @@ export async function ensurePlanSelection(
 
 export async function planWorkspace(
   organizationId: string | string[] | undefined,
+  request?: CustomerApiRequester,
 ): Promise<{ organization: MeContextOrganization } | { failure: CustomerFailure }> {
   if (typeof organizationId !== "string" || !validPlanUuid(organizationId)) return { failure: "validation" };
-  const context = await getMeContext();
+  const context = await (request ? request.getContext() : getMeContext());
   if (!context.ok) {
     if (context.reason === "unauthenticated") redirect("/login");
     if (context.reason === "forbidden") redirect("/no-access");

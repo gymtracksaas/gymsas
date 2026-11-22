@@ -1,3 +1,4 @@
+import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { FormCancelLink, FormDialogBody } from "@/app/dashboard/_components/dashboard-form-dialog";
 
 import { ActionLink } from "@/components/actions";
@@ -23,9 +24,11 @@ export async function NewRoleScreen({
 }) {
   const FormWorkspace = inDialog ? FormDialogBody : WorkspaceShell;
   const params = await searchParams;
+  const request = createCustomerApiRequester();
   const selection = await selectedRolesOrganization(
     params.organization,
     "/dashboard/roles/new",
+    request,
   );
   if ("failure" in selection) return <RolesFailure failure={selection.failure} />;
 
@@ -74,7 +77,7 @@ export async function NewRoleScreen({
     );
   }
 
-  const catalog = await loadRoleCatalog(selection.organizationId);
+  const catalog = await loadRoleCatalog(selection.organizationId, request);
   if (!catalog.ok) return <RolesFailure failure={catalog.failure} />;
 
   return (

@@ -446,7 +446,7 @@ test("the server projection forwards an unavailable load instead of an empty row
   const load = stripComments(readSource("organization-directory-load.ts"));
 
   assert.match(load, /state\.kind === "unavailable"/);
-  assert.match(load, /kind: "unavailable", message: state\.message/);
+  assert.match(load, /state\.kind === "unavailable"\) return state/);
   assert.equal(
     /kind: "unavailable"[\s\S]{0,200}(rows:\s*\[\]|length === 0)/.test(load),
     false,
@@ -468,7 +468,7 @@ test("the list page stays a server component that only passes the load outcome",
   const code = stripComments(page);
 
   assert.equal(/^\s*["']use client["']/.test(page), false);
-  assert.match(code, /loadOrganizationDirectory\(\)/);
+  assert.match(code, /loadOrganizationDirectory\(page\)/);
   assert.match(code, /<OrganizationDirectory load=\{load\} \/>/);
   // The empty-vs-unavailable decision cannot live here any more.
   assert.equal(/DIRECTORY_EMPTY_HEADING|No organizations yet/.test(code), false);

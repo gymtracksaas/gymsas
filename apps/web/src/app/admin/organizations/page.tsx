@@ -31,8 +31,13 @@ const CREATE_ORGANIZATION_CLASS =
  */
 export const dynamic = "force-dynamic";
 
-export default async function OrganizationsPage() {
-  const load = await loadOrganizationDirectory();
+export default async function OrganizationsPage({ searchParams }: { searchParams: Promise<{ page?: string | string[] }> }) {
+  const query = await searchParams;
+  const rawPage = query.page;
+  const page = rawPage === undefined ? 1 : typeof rawPage === "string" && /^[1-9][0-9]*$/.test(rawPage) ? Number(rawPage) : NaN;
+  const load = Number.isSafeInteger(page) && page >= 1 && page <= 5001
+    ? await loadOrganizationDirectory(page)
+    : { kind: "unavailable" as const, message: "Invalid page. Return to the first page." };
 
   return (
     <section>
@@ -56,7 +61,16 @@ export default async function OrganizationsPage() {
         </Link>
       </div>
 
-      <OrganizationDirectory load={load} />
+      {load.kind === "loaded" && load.page > 1 && load.rows.length === 0
+        ? <p className="mt-6">There are no organizations on this page.</p>
+        : <OrganizationDirectory load={load} />}
+      {load.kind === "loaded" && (load.page > 1 || load.hasMore) && (
+        <nav aria-label="Organization pages" className="mt-6 flex items-center gap-4">
+          {load.page > 1 && <Link href={`/admin/organizations?page=${load.page - 1}`}>Previous page</Link>}
+          <span>Page {load.page}</span>
+          {load.hasMore && <Link href={`/admin/organizations?page=${load.page + 1}`}>Next page</Link>}
+        </nav>
+      )}
     </section>
   );
 }

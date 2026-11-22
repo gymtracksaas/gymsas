@@ -1,17 +1,18 @@
-import { requestCustomerApi } from "@/lib/api/customer-api";
+import type { CustomerApiRequester } from "@/lib/api/customer-api";
 import { membershipRelationsPageValidator } from "../../memberships/relations";
 import { membershipFailureMessage } from "../../memberships/contracts";
 import { MEMBERSHIP_PAGE_SIZE, pageOffset, workspaceHref } from "../../memberships/navigation";
 import { MembershipList, MembershipPagination } from "../../memberships/_components/membership-list";
 
-export async function MemberMemberships({ organizationId, memberId, offsetValue }: {
+export async function MemberMemberships({ request, organizationId, memberId, offsetValue }: {
+  request: CustomerApiRequester;
   organizationId: string; memberId: string; offsetValue?: string | string[];
 }) {
   let offset: number;
   try { offset = pageOffset(offsetValue); }
   catch { return <p role="alert">Invalid membership page. Open the member again to restart.</p>; }
   const query = new URLSearchParams({ memberId, limit: String(MEMBERSHIP_PAGE_SIZE), offset: String(offset), include: "relations" });
-  const result = await requestCustomerApi({
+  const result = await request({
     path: `/memberships?${query}`, organizationId,
     validateResponse: membershipRelationsPageValidator(organizationId, { memberId, limit: MEMBERSHIP_PAGE_SIZE, offset }),
   });

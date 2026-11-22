@@ -21,6 +21,7 @@ describe('Admin provisioning routes (e2e)', () => {
   };
   const service = {
     listOrganizations: vi.fn().mockResolvedValue([]),
+    listOrganizationSummaries: vi.fn().mockResolvedValue({ page: 1, hasMore: false, items: [] }),
     createOrganization: vi.fn().mockResolvedValue({ id: 'org' }),
     getOrganization: vi.fn().mockResolvedValue({ id: 'org' }),
     updateOrganization: vi.fn().mockResolvedValue({ id: 'org' }),
@@ -72,6 +73,7 @@ describe('Admin provisioning routes (e2e)', () => {
   it('protects Admin provisioning and lifecycle routes with verified identity and live Platform Admin eligibility', async () => {
     const cases: Array<[string, string, unknown?]> = [
       ['get', '/v1/admin/organizations'],
+      ['get', '/v1/admin/organizations/summary'],
       ['post', '/v1/admin/organizations', { name: 'A', slug: 'a' }],
       ['get', '/v1/admin/organizations/org'],
       ['patch', '/v1/admin/organizations/org', { name: 'B' }],

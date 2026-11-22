@@ -528,6 +528,48 @@ it('provisions organizations and sites with live RLS and atomic audit writes', a
   await admin`DELETE FROM app.organizations WHERE id = ${organization.id}`;
 });
 
+it('paginates Admin summaries and limits the readiness policy to an active Admin and selected organizations', async () => {
+  await database.withIdentity(platformAdmin, async (tx) => {
+    expect(await tx.execute(sql`SELECT id FROM app.staff_memberships WHERE organization_id = ${rif} AND role = 'owner'`)).toHaveLength(0);
+    await tx.execute(sql`SELECT set_config('gymtrack.admin_directory_organization_ids', ${JSON.stringify([atlas])}, true)`);
+    const owners = await tx.execute(sql`SELECT organization_id FROM app.staff_memberships WHERE role = 'owner' AND organization_id IN (${atlas}, ${rif})`);
+    expect(owners.map((row) => row['organization_id'])).toEqual([atlas]);
+  });
+  for (const identity of [manager, revokedPlatformAdmin]) {
+    await database.withIdentity(identity, async (tx) => {
+      await tx.execute(sql`SELECT set_config('gymtrack.admin_directory_organization_ids', ${JSON.stringify([rif])}, true)`);
+      expect(await tx.execute(sql`SELECT id FROM app.staff_memberships WHERE organization_id = ${rif} AND role = 'owner'`)).toHaveLength(0);
+    });
+  }
+  const first = await adminProvisioning.listOrganizationSummaries(platformAdmin, '1');
+  const atlasSummary = first.items.find((item) => item.organization.id === atlas);
+  expect(atlasSummary?.readiness).toEqual(await adminLifecycle.getReadiness(platformAdmin, atlas));
+  expect(atlasSummary?.invitations).toEqual(await ownerInvitations.listPending(platformAdmin, atlas));
+  await expect(adminProvisioning.listOrganizationSummaries(platformAdmin, '0')).rejects.toThrow('Invalid page');
+  await expect(adminProvisioning.listOrganizationSummaries(platformAdmin, '1.5')).rejects.toThrow('Invalid page');
+});
+
+it('returns every organization once across stable summary pages', async () => {
+  await admin`INSERT INTO app.organizations (name, slug)
+    SELECT 'Directory fixture ' || lpad(n::text, 3, '0'), 'directory-fixture-' || n
+    FROM generate_series(1, 100) n`;
+  try {
+    const expected = await admin`SELECT id FROM app.organizations ORDER BY name, id`;
+    const actual: string[] = [];
+    for (let page = 1; ; page++) {
+      const result = await adminProvisioning.listOrganizationSummaries(platformAdmin, String(page));
+      expect(result.items.length).toBeLessThanOrEqual(20);
+      actual.push(...result.items.map((item) => item.organization.id));
+      if (!result.hasMore) break;
+      expect(page).toBeLessThan(100);
+    }
+    expect(actual).toEqual(expected.map((row) => row.id));
+    expect(new Set(actual).size).toBe(actual.length);
+  } finally {
+    await admin`DELETE FROM app.organizations WHERE slug LIKE 'directory-fixture-%'`;
+  }
+});
+
 it('counts active Owners for readiness and commits lifecycle status with audit atomically', async () => {
   const organization = await adminProvisioning.createOrganization(platformAdmin, {
     name: 'Lifecycle readiness',

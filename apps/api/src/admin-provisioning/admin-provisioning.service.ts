@@ -3,8 +3,9 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service.js';
 import { organizations } from '../database/schema/organizations.schema.js';
 import { sites } from '../database/schema/sites.schema.js';
@@ -135,6 +136,57 @@ export class AdminProvisioningService {
     return this.database.withIdentity(authUserId, (tx) =>
       tx.select().from(organizations).orderBy(organizations.name),
     );
+  }
+
+  async listOrganizationSummaries(authUserId: string, pageInput: unknown) {
+    const page = pageInput === undefined ? 1 :
+      typeof pageInput === 'string' && /^[1-9][0-9]*$/.test(pageInput) ? Number(pageInput) : NaN;
+    if (!Number.isSafeInteger(page) || page < 1 || page > 5001)
+      throw new BadRequestException('Invalid page');
+    const limit = 20;
+    return this.database.withIdentity(authUserId, async (tx) => {
+      const organizationsPage = await tx.select().from(organizations)
+        .orderBy(organizations.name, organizations.id).limit(limit + 1).offset((page - 1) * limit);
+      const hasMore = organizationsPage.length > limit;
+      const rows = organizationsPage.slice(0, limit);
+      const policy = await tx.execute(sql`
+        SELECT 1 FROM pg_catalog.pg_policies
+        WHERE schemaname = 'app' AND tablename = 'staff_memberships'
+          AND policyname = 'admin_directory_owner_readiness_select'
+      `);
+      if (policy.length !== 1) throw new ServiceUnavailableException('Organization summary unavailable');
+      if (rows.length === 0) return { page, hasMore, items: [] };
+      const ids = rows.map((row) => row.id);
+      await tx.execute(sql`SELECT set_config('gymtrack.admin_directory_organization_ids', ${JSON.stringify(ids)}, true)`);
+      const idList = sql.join(ids.map((id) => sql`${id}`), sql`, `);
+      const siteCounts = await tx.execute(sql`
+        SELECT organization_id, count(*)::int AS count FROM app.sites
+        WHERE organization_id IN (${idList}) GROUP BY organization_id
+      `);
+      const ownerCounts = await tx.execute(sql`
+        SELECT organization_id, count(*)::int AS count FROM app.staff_memberships
+        WHERE organization_id IN (${idList}) AND role = 'owner' AND revoked_at IS NULL
+        GROUP BY organization_id
+      `);
+      const invitations = await tx.execute(sql`
+        SELECT DISTINCT ON (organization_id) organization_id, id, target_email AS "targetEmail",
+          target_role AS "targetRole", expires_at AS "expiresAt", created_at AS "createdAt"
+        FROM private.staff_invitations
+        WHERE organization_id IN (${idList}) AND target_role = 'owner'
+          AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > now()
+        ORDER BY organization_id, created_at DESC, id DESC
+      `);
+      return { page, hasMore, items: rows.map((organization) => {
+        const siteCount = Number(siteCounts.find((item) => item['organization_id'] === organization.id)?.['count'] ?? 0);
+        const activeOwnerCount = Number(ownerCounts.find((item) => item['organization_id'] === organization.id)?.['count'] ?? 0);
+        const missing: string[] = [];
+        if (siteCount < 1) missing.push('site_required');
+        if (activeOwnerCount !== 1) missing.push('active_owner_required');
+        const invitation = invitations.find((item) => item['organization_id'] === organization.id);
+        return { organization, readiness: { siteCount, activeOwnerCount, ready: missing.length === 0, missing },
+          invitations: invitation ? [{ id: invitation['id'], targetEmail: invitation['targetEmail'], targetRole: invitation['targetRole'], expiresAt: invitation['expiresAt'], createdAt: invitation['createdAt'] }] : [] };
+      }) };
+    });
   }
 
   async getOrganization(authUserId: string, organizationId: string) {

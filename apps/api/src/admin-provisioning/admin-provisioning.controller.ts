@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { CurrentUser } from '../auth/current-user.decorator.js';
@@ -23,6 +24,12 @@ export class AdminProvisioningController {
   @Header('Cache-Control', 'private, no-store')
   list(@CurrentUser() user: AuthenticatedUser) {
     return this.service.listOrganizations(user.id);
+  }
+
+  @Get('summary')
+  @Header('Cache-Control', 'private, no-store')
+  summary(@CurrentUser() user: AuthenticatedUser, @Query('page') page: unknown) {
+    return this.service.listOrganizationSummaries(user.id, page);
   }
 
   @Post()

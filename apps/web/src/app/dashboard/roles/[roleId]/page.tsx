@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 import { Card } from "@/components/ui/card";
-import { requestCustomerApi } from "@/lib/api/customer-api";
+import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { WorkspaceShell } from "../../_components/workspace-shell";
 import { RolesFailure } from "../_components/role-state";
@@ -30,20 +30,22 @@ export default async function RoleDetailPage({
   searchParams: Promise<{ organization?: string | string[] }>;
 }) {
   const [{ roleId }, query] = await Promise.all([params, searchParams]);
+  const request = createCustomerApiRequester();
   const selection = await selectedRolesOrganization(
     query.organization,
     `/dashboard/roles/${encodeURIComponent(roleId)}`,
+    request,
   );
   if ("failure" in selection) return <RolesFailure failure={selection.failure} />;
   if (!validUuid(roleId)) return <RolesFailure failure="not-found" />;
 
   const [role, catalog] = await Promise.all([
-    requestCustomerApi<StaffRoleDefinition>({
+    request<StaffRoleDefinition>({
       path: `/staff-roles/${roleId.toLowerCase()}`,
       organizationId: selection.organizationId,
       validateResponse: staffRoleResponseValidator(selection.organizationId, roleId),
     }),
-    loadRoleCatalog(selection.organizationId),
+    loadRoleCatalog(selection.organizationId, request),
   ]);
   if (!role.ok) return <RolesFailure failure={role.failure} />;
   if (!catalog.ok) return <RolesFailure failure={catalog.failure} />;
