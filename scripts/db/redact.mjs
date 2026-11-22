@@ -1,3 +1,5 @@
+import { stripVTControlCharacters } from 'node:util';
+
 const SENSITIVE_ENV_VARS = ['MIGRATION_DATABASE_URL', 'DATABASE_URL'];
 const DATABASE_URL_PATTERN = /postgres(?:ql)?:\/\/[^\s"'<>]+/gi;
 const JWT_PATTERN = /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g;
@@ -53,7 +55,7 @@ function secretValues(env) {
 }
 
 export function redactSecrets(value, env = process.env) {
-  let text = typeof value === 'string' ? value : String(value ?? '');
+  let text = stripVTControlCharacters(typeof value === 'string' ? value : String(value ?? ''));
   if (!text) return text;
   text = text.replace(DATABASE_URL_PATTERN, '[REDACTED_DATABASE_URL]');
   text = text.replace(BEARER_PATTERN, 'Bearer [REDACTED_TOKEN]');

@@ -51,6 +51,11 @@ test('redacts connection strings, raw and encoded credentials, usernames and tok
   assert.doesNotMatch(safe, /postgres(?:ql)?:\/\//);
 });
 
+test('redacts database URLs split by terminal color sequences', () => {
+  const coloredUrl = [...databaseUrl].map(char => `\x1b[32m${char}\x1b[39m`).join('');
+  assert.equal(redactSecrets(`connect ${coloredUrl} failed`, env), 'connect [REDACTED_DATABASE_URL] failed');
+});
+
 test('redacts key=value secret assignments while preserving schema identifiers', () => {
   const message = 'relation private.credential_gates failed on invitation_token_hash with password=raw_pw_99 and api_key: tok_123';
   const safe = redactSecrets(message, env);
