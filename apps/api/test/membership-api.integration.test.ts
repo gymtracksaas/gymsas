@@ -212,8 +212,6 @@ describe('Membership HTTP API through restricted PostgreSQL role', () => {
       const large = await api('manager').get('/memberships?include=relations&limit=100').expect(200);
       expect(small.body.items).toHaveLength(1);
       expect(large.body.items.length).toBeGreaterThan(1);
-      // One credential-gate statement plus four business selects for each page
-      // size; neither count scales with the number of returned rows.
       expect(statements).toEqual([
         { selects: 0, executes: 1 },
         { selects: 4, executes: 0 },
