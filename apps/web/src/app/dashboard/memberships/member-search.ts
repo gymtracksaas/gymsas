@@ -6,20 +6,11 @@ import {
   memberPageResponseValidator,
   validUuid,
 } from "../members/contracts";
+import type { MemberSearchOption, MemberSearchOutcome } from "./member-search-contract";
 
 const SEARCH_LIMIT = 10;
 const MAX_QUERY = 100;
 const MAX_OFFSET = 100_000;
-
-export interface MemberSearchOption {
-  value: string;
-  label: string;
-  detail: string;
-}
-
-export type MemberSearchOutcome =
-  | { ok: true; items: MemberSearchOption[]; hasMore: boolean }
-  | { ok: false; message: string };
 
 export async function searchMembers(input: {
   organizationId: string;
@@ -64,7 +55,7 @@ export async function searchMembers(input: {
   const siteNames = new Map(
     result.organization.sites.map((site) => [site.id.toLowerCase(), site.name]),
   );
-  const items = result.data.items
+  const items: MemberSearchOption[] = result.data.items
     .filter((member) => !siteId || member.siteId.toLowerCase() === siteId)
     .map((member) => ({
       value: member.id,

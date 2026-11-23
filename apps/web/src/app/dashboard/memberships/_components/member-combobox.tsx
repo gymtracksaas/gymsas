@@ -16,7 +16,8 @@ import {
   ComboboxTrigger,
 } from "@ui-sdk/react/combobox";
 
-import { searchMembers, type MemberSearchOption } from "../member-search";
+import { searchMembers } from "../member-search";
+import type { MemberSearchOption } from "../member-search-contract";
 
 const PAGE_SIZE = 10;
 
