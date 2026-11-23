@@ -44,6 +44,7 @@ choice; `color-scheme` follows the active theme.
 | `StatusPill`, `StatusMessage`, `SectionNote` | `components/status.tsx` | Tone-coded but text-labelled status; `role="alert"`/`status` |
 | `StateCardView` | `components/state-card.tsx` | Whole-screen denied/outage/empty states |
 | `ActionLink`, `ActionRow`, `LogoutForm` | `components/actions.tsx` | Navigation-as-link, mutation-as-button, POST sign-out |
+| `DESTRUCTIVE_ACTION_CLASS`, `WARNING_ACTION_CLASS` | `components/actions.tsx` | Confirmed destructive/recovery commands; danger/warning tokens |
 | `TextField` | `components/text-field.tsx` | Labelled auth fields with described-by hints/errors |
 | `ThemeSwitch` | `components/theme-switch.tsx` | Light/dark control |
 | Skeletons | `dashboard/_components/loading-skeletons.tsx` | Route-level loading geometry |

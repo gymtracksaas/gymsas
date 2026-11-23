@@ -59,7 +59,7 @@ export function MemberCombobox({
   });
 
   return (
-    <Combobox
+    <Combobox<string>
       autoHighlight="always"
       defaultQuery={defaultQuery}
       disabled={disabled}
