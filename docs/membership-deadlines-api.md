@@ -30,3 +30,22 @@ unique constraint, including existing members at migration time. The
 display value is GT- followed by the number padded to at least six digits.
 Names and site assignments do not affect the member number. The published
 member read and write contracts retain their existing shape.
+
+## Owner checkout and renewal
+
+The active Owner opens a period from its deadline row to confirm the amount and
+inclusive coverage dates. Cash actions use the [payment contract](payment-periods-api.yaml).
+Five wrong personal codes lock checkout for fifteen minutes across the owner's sites
+and organizations. Setting or replacing a code requires a fresh password grant for
+the same verified Supabase user. The API stores a salted scrypt verifier. Each
+collection or correction requires a new code entry. Failed guesses commit their
+counter separately from rejected financial operations. Receipt, settlement,
+idempotency record and audit event commit together on a successful collection.
+
+`GET /membership-deadlines/{membershipId}/renewal` supplies the next start date,
+current plan ID and active plan choices with exact prices and durations.
+`POST` at the same path accepts `planId`, `startDate`, inclusive `endDate` and the
+displayed decimal `price`. Under the organization write lock the API checks the
+original agreement, plan terms and same-plan coverage, then creates a successor
+and its first period. The source agreement ID identifies the renewal across
+retries. A positive-price successor has an outstanding period until cash is received.

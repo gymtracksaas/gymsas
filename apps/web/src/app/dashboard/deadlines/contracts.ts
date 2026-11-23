@@ -14,7 +14,7 @@ export const paymentLabels = {
   review: "À vérifier",
 } as const;
 
-type Deadline = {
+export type Deadline = {
   membershipId: string;
   periodId: string | null;
   name: string;

@@ -1,0 +1,87 @@
+import { randomUUID } from "node:crypto";
+import { expect, test } from "./journey-fixtures.ts";
+import { signIn } from "./browser-steps.ts";
+import { FIXTURE_PASSWORD } from "./local-auth-server.ts";
+import { JOURNEY_FIXTURES, LOCAL_API_URL } from "./local-harness.ts";
+
+test.use({ activatedActions: [] });
+test("Owner confirms cash with a personal code, corrects a receipt and renews once", async ({ page, request, acceptance }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  const { harness, auth } = acceptance;
+  const org = randomUUID(), site = randomUUID(), member = randomUUID(), plan = randomUUID(), membership = randomUUID(), period = randomUUID();
+  harness.adminSql(`
+    INSERT INTO app.organizations(id,name,slug,status) VALUES ('${org}','Cash test','cash-${org}','active');
+    INSERT INTO app.staff_memberships(organization_id,auth_user_id,role) VALUES ('${org}','${owner.userId}','owner');
+    INSERT INTO app.sites(id,organization_id,name,timezone) VALUES ('${site}','${org}','Cash site','Africa/Casablanca');
+    INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name) VALUES ('${member}','${org}','${site}','Cash','Member');
+    INSERT INTO app.membership_plans(id,organization_id,name,duration_months,price) VALUES ('${plan}','${org}','Mensuel',1,300);
+    INSERT INTO app.memberships(id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date)
+      VALUES ('${membership}','${org}','${site}','${member}','${plan}','2020-01-01','2020-01-31');
+    INSERT INTO app.membership_periods(id,organization_id,site_id,customer_id,membership_id,starts_on,ends_on_exclusive,due_date,price_minor)
+      VALUES ('${period}','${org}','${site}','${member}','${membership}','2020-01-01','2020-02-01','2020-01-01',30000);`);
+  const headers = { authorization: "Bearer " + auth.tokenFor(owner), "x-organization-id": org };
+  const post = (path: string, data: object, key = randomUUID(), scope = headers) =>
+    request.post(LOCAL_API_URL + path, { headers: { ...scope, "idempotency-key": key }, data });
+  const pin = "561429";
+  const sale = { periodId: period, amountMinor: "30000", pin };
+  try {
+    await signIn(page, owner);
+    await page.goto("/dashboard/deadlines?organization=" + org + "&view=overdue");
+    const row = page.getByRole("row").filter({ hasText: "01/01/2020" });
+    await expect(row).toBeVisible();
+    expect((await post("/payments/cash-code", { pin, password: "incorrect-password" })).status()).toBe(403);
+    expect((await post("/payments", sale)).status()).toBe(409);
+    await page.getByRole("button", { name: "Mon code de caisse" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Mot de passe Gymtrack").fill(FIXTURE_PASSWORD);
+    await dialog.getByLabel("Nouveau code à 6 chiffres").fill(pin);
+    await dialog.getByLabel("Confirmer le nouveau code").fill(pin);
+    await dialog.getByRole("button", { name: "Enregistrer mon code" }).click();
+    await expect(dialog.getByText("Votre code de caisse a été enregistré.")).toBeVisible();
+    await dialog.getByRole("button", { name: "Fermer" }).click();
+    expect((await post("/payments/cash-code", { pin: "111111", password: "incorrect-password" })).status()).toBe(403);
+    for (let i = 1; i <= 5; i++) {
+      expect((await post("/payments", { ...sale, pin: "000000" })).status()).toBe(i === 5 ? 429 : 403);
+    }
+    expect((await post("/payments", sale)).status()).toBe(429);
+    expect(harness.queryRows(`SELECT id FROM app.payments WHERE membership_period_id='${period}'`)).toHaveLength(0);
+    harness.adminSql(`UPDATE private.owner_cash_codes SET blocked_until=now()-interval '1 second' WHERE auth_user_id='${owner.userId}'`);
+    const manager = JOURNEY_FIXTURES.manager;
+    expect((await post("/payments", sale, randomUUID(), { authorization: "Bearer " + auth.tokenFor(manager), "x-organization-id": manager.organizationId })).status()).toBe(403);
+    expect((await post("/payments", sale, randomUUID(), { ...headers, "x-organization-id": owner.organizationId })).status()).toBe(404);
+    expect((await post("/payments", { ...sale, amountMinor: "100" })).status()).toBe(409);
+    await row.getByRole("button", { name: "Renouveler" }).click();
+    await expect(dialog.getByLabel("Date de début")).toHaveValue("2020-02-01");
+    await dialog.getByRole("button", { name: "Confirmer le renouvellement" }).click();
+    await expect(dialog.getByText(/Abonnement renouvelé du/)).toBeVisible();
+    await dialog.getByRole("button", { name: "Encaisser la nouvelle période" }).click();
+    await expect(dialog.getByText(/01\/02\/2020 au 29\/02\/2020/)).toBeVisible();
+    await dialog.getByRole("button", { name: "Annuler" }).click();
+    expect((await post("/membership-deadlines/" + membership + "/renewal",
+      { planId: plan, startDate: "2020-02-01", endDate: "2020-02-29", price: "300.00" })).status()).toBe(201);
+    expect(harness.queryRows(`SELECT id FROM app.memberships WHERE customer_id='${member}'`)).toHaveLength(2);
+    await row.getByRole("checkbox", { name: "Payé" }).click();
+    await dialog.getByLabel("Code de caisse", { exact: true }).fill(pin);
+    await dialog.getByRole("button", { name: "Confirmer les 300,00 MAD" }).click();
+    await expect(dialog.getByText("Paiement enregistré.")).toBeVisible();
+    const receipts = harness.queryRows(`SELECT id FROM app.payments WHERE membership_period_id='${period}'`);
+    expect(receipts).toHaveLength(1);
+    await dialog.getByRole("button", { name: "Fermer" }).click();
+    await expect(row).toHaveCount(0);
+    expect((await post("/payments", sale)).status()).toBe(409);
+    const correction = "/payments/" + receipts[0]!.id + "/reversals";
+    const retry = randomUUID();
+    for (const result of await Promise.all([post(correction, { pin, reason: "Correction test" }, retry), post(correction, { pin, reason: "Correction test" }, retry)])) {
+      expect(result.status()).toBe(201);
+    }
+    const key = randomUUID();
+    const [first, second] = await Promise.all([post("/payments", sale, key), post("/payments", sale, key)]);
+    expect(first.status()).toBe(201);
+    expect(second.status()).toBe(201);
+    expect((await first.json()).id).toBe((await second.json()).id);
+    expect(harness.queryRows(`SELECT id FROM app.period_settlements WHERE membership_period_id='${period}'`)).toHaveLength(1);
+  } finally {
+    harness.adminSql(`DELETE FROM private.owner_cash_codes WHERE auth_user_id='${owner.userId}';
+      UPDATE app.staff_memberships SET revoked_at=now() WHERE organization_id='${org}'`);
+  }
+});

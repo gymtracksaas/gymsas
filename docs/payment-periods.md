@@ -2,10 +2,9 @@
 
 [GYM-56](https://linear.app/egawilldoit/issue/GYM-56/payments-v1-add-membership-periods-cash-receipts-settlements-and)
 is complete for its narrowed, merged scope: agreement-currency snapshots, canonical
-calendar calculations and period generation/read APIs. Cash recording and
-reversal journeys remain separate work in [GYM-63](https://linear.app/egawilldoit/issue/GYM-63)
-and [GYM-64](https://linear.app/egawilldoit/issue/GYM-64); the complete cash-payment
-workflow is not implemented by this slice.
+calendar calculations and period generation/read APIs. The Owner checkout in
+[#34](https://gitlab.com/trackgym101/gymsas/-/work_items/34) adds full cash collection
+at the period's site and reasoned reversal using the owner's personal code.
 
 ## Current operations
 
@@ -25,6 +24,9 @@ no-store. Reuse the existing 400/401/403/404/409/503 error contract.
 | `GET /membership-periods/:id` | Read a period, price snapshot, site date and effective settlement. |
 | `GET /payments` | List existing immutable cash receipts in the permitted coverage scope. |
 | `GET /payments/:id` | Read a receipt, its reversal if any and the period's current state. |
+| `POST /payments/cash-code` | Create or replace the active Owner's code after fresh password verification. |
+| `POST /payments` | Confirm the displayed period and exact amount with the cash code and a retry key. |
+| `POST /payments/:id/reversals` | Correct the current settlement with a reason, cash code and retry key. |
 
 Creation body: `{ "membershipId": "<uuid>", "periodIndex": 0 }`. Index is a
 JSON integer from 0 through 10000. Add `exemptReason` (1–500 trimmed characters)
@@ -142,7 +144,7 @@ synthetic verified identities and run business queries as `gymtrack_runtime`.
 They cover snapshot preservation after plan edits, February, replay/conflict,
 overlap, partial legacy coverage, currency, Owner/Manager/site/tenant denials,
 suspension and both migration catalogues. They do not prove hosted DEV behavior
-or cash-receipt atomicity, which is still to be implemented.
+or cash-receipt atomicity. The checkout browser journey exercises the cash commands against isolated PostgreSQL.
 
 Manual API testing against shared DEV requires the applicable schema and a
 compatible local API, following the [migration runbook](database-migrations.md).
@@ -154,10 +156,7 @@ runbook; no fixture reset or migration-test command may target hosted DEV.
 
 ## Remaining work
 
-Confirm collection-site, interruption and site-move semantics recorded in Linear.
-Then implement cash payment + settlement + idempotency + audit atomically, and
-Owner-only reversal preserving the receipt. Test double submission, distinct-key
-concurrency, injected failures, exact amounts, seven-day reasoned backdating,
-live revocation and immutable paid coverage. Add their executable HTTP contract
-and run isolated PostgreSQL and the applicable owner-led hosted acceptance for
-GYM-63/GYM-64. GYM-56 completion certifies its narrowed scope only.
+Cross-site collection, backdated receipts and interruption/site-move semantics
+remain separate product decisions for GYM-63/GYM-64. Checkout records cash at
+the current instant and the period's own site. Shared DEV and hosted acceptance
+follow the migration and delivery runbooks.

@@ -177,7 +177,7 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3
 function requiresOrganization(path: string): boolean {
   const pathname = path.split(/[?#]/, 1)[0] ?? path;
   const normalized = pathname.startsWith("/") ? pathname : `/${pathname}`;
-  return ["/members", "/membership-plans", "/memberships", "/membership-deadlines"].some(
+  return ["/members", "/membership-plans", "/memberships", "/membership-deadlines", "/payments", "/membership-periods"].some(
     (prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`),
   );
 }

@@ -8,13 +8,15 @@ import {
 } from './financial.controller.js';
 import { FinancialReadService } from './financial-read.service.js';
 import { FinancialWriteService } from './financial-write.service.js';
+import { CashCommandController } from './cash-command.controller.js';
+import { CashCommandService } from './cash-command.service.js';
 
 @Module({
   // AuthorizationModule exports the rollout state the financial services
   // inject. Without it Nest cannot resolve the dependency and the API
   // refuses to start.
   imports: [DatabaseModule, AuthModule, AuthorizationModule],
-  controllers: [MembershipPeriodsController, PaymentsController],
-  providers: [FinancialReadService, FinancialWriteService],
+  controllers: [MembershipPeriodsController, PaymentsController, CashCommandController],
+  providers: [FinancialReadService, FinancialWriteService, CashCommandService],
 })
 export class PaymentsModule {}
