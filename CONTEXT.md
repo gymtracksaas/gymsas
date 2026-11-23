@@ -1,6 +1,6 @@
 # Gymtrack product and domain context
 
-Gymtrack helps Moroccan gym operators manage organizations, sites and gym members. Membership calendar periods, captured agreement terms and financial read APIs are implemented in source; cash recording/reversal commands, renewals and reminders are not certified complete. See [payment-period scope](docs/payment-periods.md) for the implemented slice and remaining decisions; source implementation is not hosted acceptance. The [root engineering guidance](AGENTS.md) covers how to build; this file owns business vocabulary and access intent. Setup belongs in [README](README.md), defect review in [REVIEW](REVIEW.md), and delivery coordination in the [agent delivery runbook](docs/agent-delivery-runbook.md).
+Gymtrack helps Moroccan gym operators manage organizations, sites and gym members. Membership calendar periods, captured agreement terms and financial read APIs are implemented. Owners can record full cash payments and reasoned corrections with a personal cash code, and renew from the deadlines list. See [payment-period scope](docs/payment-periods.md) for the implemented slice and remaining decisions; source implementation is not hosted acceptance. The [root engineering guidance](AGENTS.md) covers how to build; this file owns business vocabulary and access intent. Setup belongs in [README](README.md), defect review in [REVIEW](REVIEW.md), and delivery coordination in the [agent delivery runbook](docs/agent-delivery-runbook.md).
 
 ## People and scopes
 

@@ -11,6 +11,7 @@ import { LiveFilterForm } from "../_components/live-filter-form";
 import { WorkspaceShell } from "../_components/workspace-shell";
 import { selectedStaffOrganization } from "../staff/workspace";
 import { DeadlineExport } from "./deadline-export";
+import { CheckoutWorkspace, CodeButton, RowActions } from "./checkout-dialog";
 import { paymentLabels, views } from "./contracts";
 import { DEADLINE_PAGE_SIZE, DEADLINES_PATH, deadlineExportHref, deadlineFilters, deadlinesHref, listDeadlines, type DeadlineSearch } from "./data";
 
@@ -35,9 +36,11 @@ export default async function DeadlinesPage({ searchParams }: { searchParams: Pr
 
   return (
     <WorkspaceShell organization={organization} trail={[{ label: "Échéances" }]}>
+      <CheckoutWorkspace key={organizationId} org={organizationId}>
       <section aria-labelledby="deadlines-heading" className="flex flex-col gap-5">
         <PageHeader
-          actions={<DeadlineExport key={exportHref} href={exportHref} />}
+          actions={<div className="flex flex-wrap gap-2">{organization.status === "active" && <CodeButton />}
+            <DeadlineExport key={exportHref} href={exportHref} /></div>}
           eyebrow={DASHBOARD_EYEBROW}
           headingId="deadlines-heading"
           title="Échéances"
@@ -64,7 +67,7 @@ export default async function DeadlinesPage({ searchParams }: { searchParams: Pr
           <Card className="gap-0 overflow-x-auto rounded-2xl p-0">
             <table className="w-full min-w-[42rem] text-left text-sm">
               <thead className="border-b border-border bg-muted/50 text-muted-foreground">
-                <tr>{columns.map(column => <th key={column} scope="col" className="px-4 py-3 font-medium">{column}</th>)}</tr>
+                <tr>{[...columns, ...(organization.status === "active" ? ["Actions"] : [])].map(column => <th key={column} scope="col" className="px-4 py-3 font-medium">{column}</th>)}</tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {data.items.map(item => (
@@ -79,6 +82,7 @@ export default async function DeadlinesPage({ searchParams }: { searchParams: Pr
                     <td className="px-4 py-3">{item.plan}</td>
                     <td className="whitespace-nowrap px-4 py-3"><time dateTime={item.date}>{item.date.split("-").reverse().join("/")}</time></td>
                     <td className="whitespace-nowrap px-4 py-3">{paymentLabels[item.paymentState]}</td>
+                    {organization.status === "active" && <td className="px-4 py-3"><RowActions row={item} /></td>}
                   </tr>
                 ))}
               </tbody>
@@ -93,6 +97,7 @@ export default async function DeadlinesPage({ searchParams }: { searchParams: Pr
           </nav>
         ) : null}
       </section>
+      </CheckoutWorkspace>
     </WorkspaceShell>
   );
 }

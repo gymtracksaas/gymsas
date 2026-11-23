@@ -55,6 +55,101 @@ function canObserveMembershipCoverage(scope: CustomerScope): boolean {
   return scope.role !== 'custom';
 }
 
+export async function createScopedMembership(tx: DatabaseTransaction, scope: CustomerScope, input: CreateMembership) {
+  const [member] = await tx
+    .select({
+      id: customers.id,
+      siteId: customers.siteId,
+      status: customers.status,
+    })
+    .from(customers)
+    .where(
+      and(
+        customerPredicate(scope, customers),
+        eq(customers.id, input.memberId),
+      ),
+    );
+
+  if (!member) {
+    throw new CustomerDomainError('NOT_FOUND');
+  }
+
+  if (member.siteId !== input.siteId) {
+    throw new CustomerDomainError('BUSINESS_CONFLICT');
+  }
+
+  if (member.status !== 'active') {
+    throw new CustomerDomainError('BUSINESS_CONFLICT');
+  }
+
+  const [plan] = await tx
+    .select({
+      id: membershipPlans.id,
+      isActive: membershipPlans.isActive,
+    })
+    .from(membershipPlans)
+    .where(
+      and(
+        customerPredicate(scope, membershipPlans),
+        eq(membershipPlans.id, input.planId),
+      ),
+    );
+
+  if (!plan) {
+    throw new CustomerDomainError('NOT_FOUND');
+  }
+
+  if (!plan.isActive) {
+    throw new CustomerDomainError('BUSINESS_CONFLICT');
+  }
+
+  const values = membershipInsert(scope.organizationId, input);
+
+  const [inserted] = await tx.execute(sql`
+    INSERT INTO app.memberships (
+      organization_id,
+      site_id,
+      customer_id,
+      membership_plan_id,
+      start_date,
+      end_date,
+      status
+    )
+    VALUES (
+      ${values.organizationId},
+      ${values.siteId},
+      ${values.customerId},
+      ${values.membershipPlanId},
+      ${values.startDate},
+      ${values.endDate},
+      ${values.status}
+    )
+    RETURNING id
+  `);
+
+  const membershipId = inserted?.['id'];
+
+  if (typeof membershipId !== 'string') {
+    throw new CustomerDomainError('INTERNAL_ERROR');
+  }
+
+  const [row] = await tx
+    .select()
+    .from(memberships)
+    .where(
+      and(
+        customerPredicate(scope, memberships),
+        eq(memberships.id, membershipId),
+      ),
+    );
+
+  if (!row) {
+    throw new CustomerDomainError('INTERNAL_ERROR');
+  }
+
+  return toMembership(row);
+}
+
 async function assertAgreementCorrection(
   tx: DatabaseTransaction,
   scope: CustomerScope,
@@ -139,100 +234,7 @@ export class MembershipsWriteService {
           rbacRollout: this.rbacRollout,
           siteId: input.siteId,
         },
-        async (tx, scope) => {
-          const [member] = await tx
-            .select({
-              id: customers.id,
-              siteId: customers.siteId,
-              status: customers.status,
-            })
-            .from(customers)
-            .where(
-              and(
-                customerPredicate(scope, customers),
-                eq(customers.id, input.memberId),
-              ),
-            );
-
-          if (!member) {
-            throw new CustomerDomainError('NOT_FOUND');
-          }
-
-          if (member.siteId !== input.siteId) {
-            throw new CustomerDomainError('BUSINESS_CONFLICT');
-          }
-
-          if (member.status !== 'active') {
-            throw new CustomerDomainError('BUSINESS_CONFLICT');
-          }
-
-          const [plan] = await tx
-            .select({
-              id: membershipPlans.id,
-              isActive: membershipPlans.isActive,
-            })
-            .from(membershipPlans)
-            .where(
-              and(
-                customerPredicate(scope, membershipPlans),
-                eq(membershipPlans.id, input.planId),
-              ),
-            );
-
-          if (!plan) {
-            throw new CustomerDomainError('NOT_FOUND');
-          }
-
-          if (!plan.isActive) {
-            throw new CustomerDomainError('BUSINESS_CONFLICT');
-          }
-
-          const values = membershipInsert(scope.organizationId, input);
-
-          const [inserted] = await tx.execute(sql`
-            INSERT INTO app.memberships (
-              organization_id,
-              site_id,
-              customer_id,
-              membership_plan_id,
-              start_date,
-              end_date,
-              status
-            )
-            VALUES (
-              ${values.organizationId},
-              ${values.siteId},
-              ${values.customerId},
-              ${values.membershipPlanId},
-              ${values.startDate},
-              ${values.endDate},
-              ${values.status}
-            )
-            RETURNING id
-          `);
-
-          const membershipId = inserted?.['id'];
-
-          if (typeof membershipId !== 'string') {
-            throw new CustomerDomainError('INTERNAL_ERROR');
-          }
-
-          const [row] = await tx
-            .select()
-            .from(memberships)
-            .where(
-              and(
-                customerPredicate(scope, memberships),
-                eq(memberships.id, membershipId),
-              ),
-            );
-
-          if (!row) {
-            throw new CustomerDomainError('INTERNAL_ERROR');
-          }
-
-          return toMembership(row);
-        },
+        (tx, scope) => createScopedMembership(tx, scope, input),
       );
     } catch (error) {
       throw translateCustomerDatabaseError(error);
