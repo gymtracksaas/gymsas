@@ -2,6 +2,7 @@
 
 import {
   tryRequestGymtrackApi,
+  tryRequestGymtrackDeadlineCsv,
   type GymtrackApiAuth,
   type GymtrackApiFetcher,
 } from "./server-api.ts";
@@ -60,6 +61,7 @@ export interface CustomerApiRequest<T = unknown> {
   /** Stable key for an idempotent POST; arbitrary headers remain unavailable. */
   idempotencyKey?: string;
   validateResponse: ResponseValidator<T>;
+  deadlineCsvSignal?: AbortSignal;
   /** Feature rule on fresh context: a mutation awaits it before dispatch; a read races it and discards a refused payload. */
   authorizeOrganization?: (organization: MeContextOrganization) => boolean;
   requestGeneration?: string | number;
@@ -208,7 +210,8 @@ export function createCustomerApiRequester(
       ...(mutation ? { mutationOutcome: "not-dispatched" as const } : {}),
     });
     const selection = request.organizationId;
-    if (!isCustomerPath(request.path)) {
+    if (!isCustomerPath(request.path) || (request.deadlineCsvSignal &&
+      (method !== "GET" || request.path.split("?", 1)[0] !== "/membership-deadlines/export"))) {
       return preDispatchFailure("validation");
     }
     if (typeof selection !== "string" || !UUID_PATTERN.test(selection)) {
@@ -296,16 +299,19 @@ export function createCustomerApiRequester(
       }
     };
 
-    const dispatch = () => tryRequestGymtrackApi<unknown>(request.path, {
+    const transport = {
       method,
       ...(request.body !== undefined ? { body: request.body } : {}),
       ...(request.idempotencyKey ? { idempotencyKey: request.idempotencyKey } : {}),
       organizationId,
       resolveAuth: async () => auth,
       ...(deps.fetcher ? { fetcher: deps.fetcher } : {}),
-    });
+    };
+    const dispatch = () => request.deadlineCsvSignal
+      ? tryRequestGymtrackDeadlineCsv(request.path, transport, request.deadlineCsvSignal)
+      : tryRequestGymtrackApi<unknown>(request.path, transport);
 
-    if (mutation) {
+    if (mutation || request.deadlineCsvSignal) {
       const verified = await getVerifiedContext();
       const access = resolveOrganization(verified);
       if (!access.ok) return access.result;

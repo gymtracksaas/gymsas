@@ -45,9 +45,7 @@ function deadline(value: unknown): Deadline {
   return { membershipId, periodId, name, memberNumber, site, plan, date, paymentState: paymentState as keyof typeof paymentLabels };
 }
 
-export function deadlineExport(value: unknown): string {
-  if (!value || typeof value !== "object" || !("csv" in value) || typeof value.csv !== "string") {
-    throw new Error("Invalid deadline export");
-  }
-  return value.csv;
+export function deadlineExport(value: unknown): ReadableStream<Uint8Array> {
+  if (!(value instanceof ReadableStream)) throw new Error("Invalid deadline export");
+  return value;
 }

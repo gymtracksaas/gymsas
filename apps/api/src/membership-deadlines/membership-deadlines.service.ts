@@ -6,7 +6,6 @@ import { DatabaseService, type DatabaseTransaction } from '../database/database.
 import { customers, membershipPeriods, membershipPlans, memberships, periodSettlements, sites } from '../database/schema/index.js';
 import { periodState } from '../payments/financial-read.service.js';
 import type { PaymentState } from '../payments/validation.js';
-import { deadlinesCsv } from './deadlines-csv.js';
 
 export type DeadlineFilters = {
   view: 'today' | 'upcoming' | 'overdue';
@@ -86,9 +85,7 @@ export class MembershipDeadlinesService {
   }
 
   export(user: AuthenticatedUser, organizationHeader: unknown, filters: DeadlineFilters) {
-    return this.read(user, organizationHeader, filters, async (rows) => ({
-      csv: deadlinesCsv(await rows),
-    }));
+    return this.read(user, organizationHeader, filters, async (rows) => await rows);
   }
 
   private read<T>(

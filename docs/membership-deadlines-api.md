@@ -19,7 +19,7 @@ outstanding settlement whose due date precedes the site's current date.
 Its displayed date is the payment due date. The financial states reuse the
 payment-period contract.
 
-Export returns `{csv}` for the exact filtered row set in stable order.
+Export streams `text/csv; charset=utf-8` for the exact filtered row set in stable order.
 The web download route returns an attachment with six display columns,
 UTF-8 BOM and semicolon delimiters for Excel. Text cells that could start
 a spreadsheet formula are neutralized. API responses expose no contact

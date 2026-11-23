@@ -35,10 +35,11 @@ export function listDeadlines(organizationId: string, filters: Filters, offset: 
   });
 }
 
-export function exportDeadlines(organizationId: string, filters: Filters) {
+export function exportDeadlines(organizationId: string, filters: Filters, signal: AbortSignal) {
   return requestCustomerApi({
     path: `/membership-deadlines/export?${filterQuery(filters)}`,
     organizationId,
+    deadlineCsvSignal: signal,
     validateResponse: deadlineExport,
     authorizeOrganization: owner,
   });

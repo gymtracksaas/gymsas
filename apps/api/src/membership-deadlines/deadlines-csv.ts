@@ -13,10 +13,23 @@ function cell(value: string) {
   return '"' + safe.replaceAll('"', '""') + '"';
 }
 
-export function deadlinesCsv(rows: DeadlineRow[]) {
+export function* deadlinesCsvChunks(rows: Iterable<DeadlineRow>) {
   const columns = ['Nom complet', 'Matricule', 'Site', 'Formule', '\u00c9ch\u00e9ance', 'R\u00e8glement'];
-  const result = [columns, ...rows.map(row => [
-    row.name, row.memberNumber, row.site, row.plan, row.date, statusLabels[row.paymentState],
-  ])];
-  return '\uFEFF' + result.map(values => values.map(cell).join(';')).join('\r\n') + '\r\n';
+  yield '\uFEFF' + columns.map(cell).join(';') + '\r\n';
+  let chunk = '';
+  let bytes = 0;
+  for (const row of rows) {
+    const line = [
+      row.name, row.memberNumber, row.site, row.plan, row.date, statusLabels[row.paymentState],
+    ].map(cell).join(';') + '\r\n';
+    const size = Buffer.byteLength(line);
+    if (chunk && bytes + size > 64 * 1024) {
+      yield chunk;
+      chunk = '';
+      bytes = 0;
+    }
+    chunk += line;
+    bytes += size;
+  }
+  if (chunk) yield chunk;
 }

@@ -11,6 +11,7 @@ import {
   requestGymtrackPublicApi,
   sanitizeApiErrorCode,
   tryRequestGymtrackApi,
+  tryRequestGymtrackDeadlineCsv,
   VERCEL_PROTECTION_BYPASS_HEADER,
 } from "./server-api.ts";
 
@@ -489,5 +490,28 @@ test("invitation account eligibility uses only the anonymous allowlisted body tr
     assert.equal(seen.init.cache, "no-store");
     assert.equal(seen.init.headers.Authorization, undefined);
     assert.deepEqual(JSON.parse(seen.init.body), { token: TOKEN, email: "owner@example.test" });
+  });
+});
+
+test("deadline export forwards the unread body and propagates client abort", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    const client = new AbortController();
+    const body = new ReadableStream();
+    let upstreamSignal;
+    const result = await tryRequestGymtrackDeadlineCsv("/membership-deadlines/export", {
+      organizationId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      resolveAuth: authenticated,
+      fetcher: async (_url, init) => {
+        upstreamSignal = init.signal;
+        assert.equal(init.redirect, "error");
+        assert.equal(new Headers(init.headers).get("authorization"), `Bearer ${ACCESS_TOKEN}`);
+        return new Response(body, { headers: { "content-type": "text/csv; charset=utf-8" } });
+      },
+    }, client.signal);
+    assert.equal(result.ok, true);
+    assert.equal(result.data, body);
+    assert.equal(body.locked, false);
+    client.abort();
+    assert.equal(upstreamSignal.aborted, true);
   });
 });

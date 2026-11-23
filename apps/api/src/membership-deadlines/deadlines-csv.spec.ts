@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deadlinesCsv } from './deadlines-csv.js';
+import { deadlinesCsvChunks } from './deadlines-csv.js';
 import type { DeadlineRow } from './membership-deadlines.service.js';
 
 const row: DeadlineRow = {
@@ -12,6 +12,10 @@ const row: DeadlineRow = {
   date: '2026-11-23',
   paymentState: 'review',
 };
+
+function deadlinesCsv(rows: DeadlineRow[]) {
+  return [...deadlinesCsvChunks(rows)].join('');
+}
 
 describe('deadlines CSV', () => {
   it.each([' =1+2', '+1', '-1', '@SUM(A1)', '\ttext', '＝1'])(

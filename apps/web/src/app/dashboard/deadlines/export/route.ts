@@ -19,7 +19,7 @@ export async function GET(request: Request) {
     return new Response("Filtres d’export invalides.", { status: 400, headers });
   }
 
-  const result = await exportDeadlines(params.organization, filters);
+  const result = await exportDeadlines(params.organization, filters, request.signal);
   if (!result.ok) {
     const status = failureStatuses[result.failure] ?? 503;
     return new Response(status === 403 ? "Accès refusé." : "L’export des échéances est indisponible.", { status, headers });

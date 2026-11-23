@@ -202,6 +202,56 @@ test("Owner views local membership deadlines, exports all matching rows and sees
     await expect(page.getByText("Aucune échéance pour ces filtres.")).toBeVisible();
     await expect(page.getByRole("alert").filter({ hasText: "L’export des échéances est indisponible." })).toHaveCount(0);
 
+    harness.adminSql(`
+      UPDATE app.membership_plans SET name='Abonnement annuel standard pour les nouveaux adhérents' WHERE id='${planId}';
+      INSERT INTO app.customers(organization_id,site_id,first_name,last_name)
+        SELECT '${organizationId}','${otherSiteId}', '=1+2', 'Équipe Casablanca ' || item
+        FROM generate_series(1,50000) AS item;
+      ANALYZE app.customers;
+    `);
+    harness.adminSql(`
+      INSERT INTO app.memberships(organization_id,site_id,customer_id,membership_plan_id,start_date,end_date,status)
+        SELECT organization_id,site_id,id,'${planId}',
+          (now() AT TIME ZONE 'Etc/GMT+11')::date - 5, (now() AT TIME ZONE 'Etc/GMT+11')::date,'active'
+        FROM app.customers
+        WHERE organization_id='${organizationId}' AND site_id='${otherSiteId}' AND first_name='=1+2';
+    `);
+    const largeExport = `/dashboard/deadlines/export?organization=${organizationId}&siteId=${otherSiteId}&view=today`;
+    const large = await page.evaluate(async (url) => {
+      const response = await fetch(url);
+      const reader = response.body?.getReader();
+      if (!reader) throw new Error("Missing CSV stream");
+      const decoder = new TextDecoder("utf-8", { ignoreBOM: true, fatal: true });
+      let chunks = 0;
+      let bytes = 0;
+      let content = "";
+      for (let next = await reader.read(); !next.done; next = await reader.read()) {
+        chunks++;
+        bytes += next.value.byteLength;
+        content += decoder.decode(next.value, { stream: true });
+      }
+      content += decoder.decode();
+      const lines = content.trimEnd().split("\r\n");
+      return {
+        status: response.status,
+        type: response.headers.get("content-type"),
+        bytes,
+        chunks,
+        header: lines[0],
+        rows: lines.length - 1,
+        safeRows: lines.filter(line => line.startsWith("\"'=1+2 Équipe Casablanca ")).length,
+      };
+    }, largeExport);
+    expect(large).toMatchObject({
+      status: 200,
+      type: "text/csv; charset=utf-8",
+      header: '\uFEFF"Nom complet";"Matricule";"Site";"Formule";"Échéance";"Règlement"',
+      rows: 50_001,
+      safeRows: 50_000,
+    });
+    expect(large.bytes).toBeGreaterThan(4_500_000);
+    expect(large.chunks).toBeGreaterThan(1);
+
     harness.adminSql(`UPDATE app.staff_memberships SET revoked_at=now() WHERE organization_id='${organizationId}'`);
     expect((await request.get(api, { headers })).status()).toBe(403);
     expect((await request.get(api + "/export", { headers })).status()).toBe(403);

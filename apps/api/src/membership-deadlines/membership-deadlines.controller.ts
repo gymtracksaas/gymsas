@@ -1,4 +1,6 @@
-import { Controller, Get, Headers, Req } from '@nestjs/common';
+import { Readable } from 'node:stream';
+import { Controller, Get, Headers, Req, StreamableFile } from '@nestjs/common';
+import { deadlinesCsvChunks } from './deadlines-csv.js';
 import type { Request } from 'express';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
@@ -23,8 +25,12 @@ export class MembershipDeadlinesController {
   }
 
   @Get('export')
-  export(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') organization: unknown, @Req() request: Request) {
+  async export(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') organization: unknown, @Req() request: Request) {
     const query = queryRecord(rawCustomerQuery(request.originalUrl), ['view', 'siteId']);
-    return this.deadlines.export(user, organization, deadlineFilters(query));
+    const rows = await this.deadlines.export(user, organization, deadlineFilters(query));
+    return new StreamableFile(Readable.from(deadlinesCsvChunks(rows), { objectMode: false, highWaterMark: 64 * 1024 }), {
+      type: 'text/csv; charset=utf-8',
+      disposition: 'attachment; filename="gymtrack-echeances.csv"',
+    });
   }
 }
