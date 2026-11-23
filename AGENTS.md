@@ -5,7 +5,7 @@ Gymtrack helps Moroccan gym operators manage organizations, sites, members, plan
 ## Start here
 
 1. Inspect git status and the current branch/head; read the task's acceptance criteria, dependencies and blockers. For issue work, check readiness against the [unified issue-writing standard](docs/agents/gitlab-tasks.md#unified-issue-writing-standard); resolve blocking requirements without repeating authorization already given. Preserve unrelated edits. Resume the authorized branch or start new application work from updated `develop`.
-2. Read the relevant app's `AGENTS.md` before editing. Use the task map below to load further guidance only when needed.
+2. Read [CODE-STANDARDS.md](CODE-STANDARDS.md) and the relevant app's `AGENTS.md` before writing or editing code. Use the task map below to load further guidance only when needed.
 3. Trace the existing caller, contract, implementation and tests. Reuse the nearest established helper; when an example conflicts with a security boundary or explicit rule, report the conflict instead of copying it.
 4. Follow the [task workflow](docs/agents/task-workflow.md) through verification and handoff; use [REVIEW.md](REVIEW.md) for independent exact-revision review, [Git/CI shipping](docs/agents/git-ci-shipping.md) as the canonical merge gate and the [agent delivery runbook](docs/agent-delivery-runbook.md) to coordinate SQL, merge and owner delivery. For local execution, shell differences or long-running checks, follow [agent execution](docs/agents/agent-execution.md). Complete authorized work without repeated confirmation; stop for a missing product decision or authority that affects correctness. Merge readiness alone does not authorize a merge or release.
 
@@ -40,6 +40,7 @@ Inspect `node scripts/dev/checks-changed.mjs --plan` before expensive local comm
 
 | Change | Guidance / source |
 |---|---|
+| Writing or modifying any code | [Code standards](CODE-STANDARDS.md) |
 | Web journey, session or API caller | [Web rules](apps/web/AGENTS.md), `apps/web/src` |
 | UI components, styling or interaction design | [UI/UX guide](docs/UI-UX.md), `apps/web/components.json` |
 | API operation or authorization | [API rules](apps/api/AGENTS.md), `apps/api/src`, `apps/api/test` |
@@ -82,4 +83,4 @@ Branch convention: `<type>/<iid>-<description_with_underscores>`, using the real
 
 Use the [GitLab issue templates and authoring guide](docs/agents/gitlab-tasks.md) when drafting tasks. Every MR implementing an issue must include `Refs #<iid>` or the full cross-project issue URL, and the agent must add the MR URL to the issue. Record actual acceptance evidence and outstanding gaps there. Use `Closes` only when merge satisfies the full completion boundary; do not assume automatic closure for MRs targeting `develop`.
 
-README owns setup, CONTEXT owns domain meaning, AGENTS routes engineering work, REVIEW owns defect reporting, and the delivery runbook coordinates operational guides. Keep rules in their owning guide and dated evidence in the issue/MR. Update stale guidance instead of copying it. Identify conflicting instructions before the affected action. `CLAUDE.md` files import adjacent AGENTS files; do not duplicate policy. Preserve Next.js-managed markers. Markdown guides behavior; executable checks and service protections enforce gates.
+README owns setup, CONTEXT owns domain meaning, CODE-STANDARDS owns general coding standards, AGENTS routes engineering work, REVIEW owns defect reporting, and the delivery runbook coordinates operational guides. Keep rules in their owning guide and dated evidence in the issue/MR. Update stale guidance instead of copying it. Identify conflicting instructions before the affected action. `CLAUDE.md` files import adjacent AGENTS files; do not duplicate policy. Preserve Next.js-managed markers. Markdown guides behavior; executable checks and service protections enforce gates.

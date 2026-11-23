@@ -11,7 +11,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 ## Gymtrack web rules
 
-Read [root guidance](../../AGENTS.md), relevant [domain context](../../CONTEXT.md), and installed-version Next.js docs from the managed block above. Use [official references](../../docs/agents/official-documentation.md#nextjs-direct-official-urls) for discovery; current online examples may be newer than this app.
+Read [root guidance](../../AGENTS.md), [code standards](../../CODE-STANDARDS.md), relevant [domain context](../../CONTEXT.md), and installed-version Next.js docs from the managed block above. Use [official references](../../docs/agents/official-documentation.md#nextjs-direct-official-urls) for discovery; current online examples may be newer than this app.
 
 ## Follow the existing request path
 

@@ -1,0 +1,52 @@
+# Code standards
+
+Read this before writing or modifying code. These are baseline engineering rules that apply to every feature, fix and refactor across the repository. Deeper architecture, security and app-specific details live in [architecture and design](docs/agents/architecture-and-design.md), [web rules](apps/web/AGENTS.md), [API rules](apps/api/AGENTS.md) and [database security](docs/agents/database-security.md).
+
+## 1. Clarity and simplicity
+
+- Solve the accepted requirement with the smallest explicit flow (KISS, YAGNI). Avoid speculative abstractions, generic engines or unused extension points.
+- Share code only when it represents the same stable business meaning and changes for the same reason (DRY). Do not merge separate trust boundaries (request validation, persistence writes, response mapping) just because field names match.
+- Keep functions cohesive and easy to trace from entry point to persistence and response. Match local formatting and import conventions.
+- Express behavior with clear domain names, explicit types and focused functions. Do not add explanatory inline/block comments, JSDoc, TODO notes or commented-out code; keep rationale in Markdown docs or the issue/MR. Preserve required machine directives, licenses, generated markers and applied SQL history.
+- Remove dead or superseded code within the task's scope. Do not sweep unrelated files into a feature diff.
+
+## 2. Types, boundaries and contracts
+
+- Treat every external input (request body, query, path params, headers, cookies, environment variables, third-party responses) as untrusted `unknown`. Validate, normalize and narrow at the entry boundary.
+- Use explicit field allowlists for request validation, database writes and public responses. Never pass raw database records straight to clients or spread arbitrary request payloads into persistence calls.
+- Keep types honest: do not use `any`, unchecked type assertions or linter/compiler suppressions to silence contract mismatches.
+- Preserve exact domain types and precision: never use floating-point math for money or mix calendar dates with UTC timestamps.
+- Respect layer ownership: UI handles presentation and session integration; backend owns domain logic and authorization; the database enforces durable integrity and row-level boundaries.
+- Update contracts, validators, mappers, callers and tests together in the same change.
+
+## 3. Performance by default
+
+- **No N+1 loops:** Never issue per-item HTTP calls, SQL queries or sequential per-row writes inside loops. Batch reads (joins, CTEs, `IN` / `ANY` queries) and batch writes in a single statement.
+- **No unnecessary request waterfalls:** When a view needs multiple related pieces of data, parallelize independent calls or return one cohesive payload instead of chaining sequential round trips. Avoid network calls for static data that does not change at runtime.
+- **Bound every list:** Paginate or cap every collection query with deterministic ordering. Never fetch unbounded tables into memory to filter, count or slice in application code.
+- **No speculative background fetching:** Disable automatic prefetching on dynamic list rows, filter controls and pagination links so viewing a list does not trigger server renders or API calls for items the user never opens.
+- **Immediate UI feedback and minimal client code:** Every dynamic or async route and action must render an explicit loading state immediately on transition, plus clean empty, error and denied states. Keep non-interactive rendering on the server and place client boundaries only where interactivity or browser APIs are required.
+- **Keep database transactions short and minimal:** Do not open redundant transactions for the same request, avoid repeated metadata or catalog introspection on every request, and never perform remote HTTP or external provider I/O inside an open transaction.
+- **Index hot paths:** When adding or changing a query that filters, joins or sorts on a frequent path, verify index coverage and add an additive migration when needed.
+- **Safe caching only:** Never cache authorization decisions or tenant business data across users or requests. Only deduplicate identical reads within a single request when safe.
+
+## 4. Security and fail-closed defaults
+
+- **Authorize first:** Verify identity and live permissions before validating resource details or reading data so unauthorized callers receive an access denial rather than existence or validation hints.
+- **Fail closed:** Missing authentication, missing permissions, unexpected states or unavailable security dependencies must deny access or fail safely, never fall through to allow.
+- **Never trust client-supplied scope:** Submitted tenant, organization, site or role identifiers select intent only; always verify live entitlement on the server.
+- **Protect secrets and internal detail:** Never log, return or commit credentials, tokens, raw claims, full personal records or raw database/provider errors.
+
+## 5. Reliability and error handling
+
+- Model expected failure states explicitly (invalid input, unauthorized, forbidden, not found, conflict, unavailable). Never swallow errors with empty `catch` blocks or convert failures into fake success.
+- Keep multi-step mutations atomic and race-safe using database constraints, locking or affected-row checks; ensure retries and concurrent requests cannot create duplicate side effects.
+- Prevent stale UI state: ignore out-of-order async responses and clear user-scoped state whenever identity or active context changes.
+- Ship backward-compatible changes: new schema changes must not break currently deployed code, and new application code must fail closed if a required migration has not been applied yet.
+
+## 6. Testing and verification
+
+- Test observable behavior across four paths whenever applicable: happy path, invalid input, unauthorized or cross-tenant denial, and failure/recovery edge cases.
+- Use real integration or database tests for persistence, constraints and authorization policies; mocks alone cannot prove database security.
+- Add regression tests for fixed defects and structural assertions (such as fixed query/request counts or boundary checks) on performance-sensitive paths.
+- Never weaken tests, assertions, type checks, database constraints, grants or security policies to make a check pass.

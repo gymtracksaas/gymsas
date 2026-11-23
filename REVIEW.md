@@ -1,6 +1,6 @@
 # Review guidance
 
-Find defects that could break the change's intended behavior. Read the linked issue, relevant contracts and changed callers. [Git/CI shipping](docs/agents/git-ci-shipping.md) owns merge gates and approval policy; [agent delivery](docs/agent-delivery-runbook.md) owns delivery coordination. This guide does not authorize a merge, deployment or subagent.
+Find defects that could break the change's intended behavior. Read the linked issue, [CODE-STANDARDS.md](CODE-STANDARDS.md), relevant contracts and changed callers. [Git/CI shipping](docs/agents/git-ci-shipping.md) owns merge gates and approval policy; [agent delivery](docs/agent-delivery-runbook.md) owns delivery coordination. This guide does not authorize a merge, deployment or subagent.
 
 ## Review the exact change
 
