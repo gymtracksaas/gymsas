@@ -1142,3 +1142,77 @@ describe('GYM-92 optional relation projections follow the rollout', () => {
     expect(response.body).toEqual(forbiddenBody);
   });
 });
+
+describe('GYM-92 membership detail relation summaries follow the rollout', () => {
+  const detail = async (target: INestApplication, token: string, query = '?include=relations') => {
+    const response = await api(target, token)
+      .get(`/memberships/${id(70)}${query}`)
+      .expect(200);
+    return response.body as {
+      relations?: {
+        member: Record<string, unknown>;
+        plan: Record<string, unknown>;
+      };
+    };
+  };
+
+  it('returns both summaries when both reads are effective', async () => {
+    const body = await detail(membershipReadBothApp, 'full');
+    expect(body.relations).toEqual({
+      member: {
+        access: 'granted',
+        id: id(50),
+        organizationId: id(1),
+        siteId: id(20),
+        firstName: 'Atlas',
+        lastName: 'One',
+      },
+      plan: {
+        access: 'granted',
+        id: id(60),
+        organizationId: id(1),
+        name: 'Atlas Monthly',
+        price: expect.any(String),
+        currency: 'MAD',
+        durationMonths: expect.any(Number),
+      },
+    });
+  });
+
+  it('denies each relation independently without leaking its fields', async () => {
+    const memberOnly = await detail(membershipReadMemberApp, 'full');
+    expect(memberOnly.relations?.member).toMatchObject({
+      access: 'granted',
+      id: id(50),
+      firstName: 'Atlas',
+    });
+    expect(memberOnly.relations?.plan).toEqual({ access: 'denied' });
+
+    const planOnly = await detail(membershipReadPlanApp, 'full');
+    expect(planOnly.relations?.member).toEqual({ access: 'denied' });
+    expect(planOnly.relations?.plan).toMatchObject({
+      access: 'granted',
+      id: id(60),
+      name: 'Atlas Monthly',
+    });
+  });
+
+  it('denies both relations when neither grant is effective', async () => {
+    const notActivated = await detail(membershipOnlyApp, 'full');
+    expect(notActivated.relations).toEqual({
+      member: { access: 'denied' },
+      plan: { access: 'denied' },
+    });
+
+    const notStored = await detail(membershipReadBothApp, 'read');
+    expect(notStored.relations).toEqual({
+      member: { access: 'denied' },
+      plan: { access: 'denied' },
+    });
+  });
+
+  it('omits relation summaries unless they are requested', async () => {
+    const body = await detail(membershipReadBothApp, 'full', '');
+    expect(body).not.toHaveProperty('relations');
+  });
+});

@@ -314,13 +314,26 @@ paths:
         schema: { $ref: "#/components/schemas/Uuid" }
     get:
       operationId: getMembership
+      description: >-
+        include=relations resolves the Member and Plan summaries in the same
+        identity-bound transaction. Each relation reports access: granted,
+        denied (the caller lacks that resource's read grant) or missing (not
+        visible in the caller's scope). A denied relation carries no summary
+        fields.
+      parameters:
+        - name: include
+          in: query
+          schema: { type: string, enum: [relations] }
       responses:
         "200":
           description: Scoped membership with current site-date validity
           headers: *cache
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/MembershipRead" }
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/MembershipRead"
+                  - $ref: "#/components/schemas/MembershipDetailRead"
         "400": *bad
         "401": *unauth
         "403": *forbidden
@@ -717,6 +730,64 @@ components:
         limit: { type: integer, minimum: 1, maximum: 100 }
         offset: { type: integer, minimum: 0, maximum: 100000 }
         hasMore: { $ref: "#/components/schemas/HasMore" }
+    MembershipMemberRelation:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [access, id, organizationId, siteId, firstName, lastName]
+          properties:
+            access: { const: granted }
+            id: { $ref: "#/components/schemas/Uuid" }
+            organizationId: { $ref: "#/components/schemas/Uuid" }
+            siteId: { $ref: "#/components/schemas/Uuid" }
+            firstName: { $ref: "#/components/schemas/Name" }
+            lastName: { $ref: "#/components/schemas/Name" }
+        - type: object
+          additionalProperties: false
+          required: [access]
+          properties:
+            access: { const: denied }
+        - type: object
+          additionalProperties: false
+          required: [access]
+          properties:
+            access: { const: missing }
+    MembershipPlanRelation:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [access, id, organizationId, name, price, currency, durationMonths]
+          properties:
+            access: { const: granted }
+            id: { $ref: "#/components/schemas/Uuid" }
+            organizationId: { $ref: "#/components/schemas/Uuid" }
+            name: { type: string, minLength: 1, maxLength: 150 }
+            price: { $ref: "#/components/schemas/Price" }
+            currency: { type: string, pattern: "^[A-Z]{3}$" }
+            durationMonths: { type: integer, minimum: 1, maximum: 2147483647 }
+        - type: object
+          additionalProperties: false
+          required: [access]
+          properties:
+            access: { const: denied }
+        - type: object
+          additionalProperties: false
+          required: [access]
+          properties:
+            access: { const: missing }
+    MembershipDetailRead:
+      type: object
+      additionalProperties: false
+      required: [id, organizationId, siteId, memberId, planId, startDate, endDate, status, createdAt, updatedAt, validity, relations]
+      properties:
+        <<: *membershipReadProperties
+        relations:
+          type: object
+          additionalProperties: false
+          required: [member, plan]
+          properties:
+            member: { $ref: "#/components/schemas/MembershipMemberRelation" }
+            plan: { $ref: "#/components/schemas/MembershipPlanRelation" }
     HasMore:
       type: boolean
       description: >-

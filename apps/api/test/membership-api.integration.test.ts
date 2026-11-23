@@ -317,6 +317,61 @@ describe('Membership HTTP API through restricted PostgreSQL role', () => {
     expect(response.body).not.toHaveProperty('membershipPlanId');
   });
 
+  it('projects authorized member and plan summaries on the detail read', async () => {
+    const response = await api()
+      .get(`/memberships/${id(70)}?include=relations`)
+      .expect(200);
+
+    expect(response.body).toMatchObject({
+      id: id(70),
+      relations: {
+        member: {
+          access: 'granted',
+          id: id(50),
+          organizationId: atlas,
+          siteId: atlasOne,
+          firstName: 'Atlas',
+          lastName: 'One',
+        },
+        plan: {
+          access: 'granted',
+          id: id(60),
+          organizationId: atlas,
+          name: 'Atlas Monthly',
+          price: '250.00',
+          currency: 'MAD',
+          durationMonths: 1,
+        },
+      },
+    });
+    expect(Object.keys(response.body.relations.member).sort()).toEqual([
+      'access',
+      'firstName',
+      'id',
+      'lastName',
+      'organizationId',
+      'siteId',
+    ]);
+    expect(Object.keys(response.body.relations.plan).sort()).toEqual([
+      'access',
+      'currency',
+      'durationMonths',
+      'id',
+      'name',
+      'organizationId',
+      'price',
+    ]);
+  });
+
+  it('rejects an unsupported detail relation projection', async () => {
+    for (const query of ['?include=all', '?include=', '?include=relations&include=relations', '?unknown=1']) {
+      const response = await api()
+        .get(`/memberships/${id(70)}${query}`)
+        .expect(400);
+      expect(response.body).toEqual(validationErrorBody);
+    }
+  });
+
   it('limits Manager reads to assigned sites', async () => {
     const response = await api('manager')
       .get('/memberships')

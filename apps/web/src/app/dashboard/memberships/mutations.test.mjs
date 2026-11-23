@@ -330,10 +330,19 @@ test("a PATCH the API refuses is described by what the requester can account for
     const refused = await updateMembership(request, { organizationId, membershipId, fields: statusFields });
     assert.equal(refused.ok, false);
     assert.equal(refused.message, "Your role cannot edit memberships in this organization.");
-    assert.deepEqual(calls, [
-      `GET ${API_URL}/v1/me/context`,
-      `GET ${API_URL}/memberships/${membershipId}`,
-    ], "the write is never dispatched");
+    assert.deepEqual(
+      calls.filter((call) => call.startsWith("PATCH")),
+      [],
+      "the write is never dispatched",
+    );
+    assert.deepEqual(
+      [...calls].sort(),
+      [
+        `GET ${API_URL}/memberships/${membershipId}`,
+        `GET ${API_URL}/v1/me/context`,
+      ],
+      "the context and the read-back race; both are reads",
+    );
   });
 
   // The permission was revoked on the SERVER after the context snapshot the

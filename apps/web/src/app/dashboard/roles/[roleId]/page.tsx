@@ -11,11 +11,11 @@ import {
   permissionAvailabilityLabel,
   permissionRequirementLabel,
   roleListHref,
-  staffRoleResponseValidator,
+  staffRoleDetailResponseValidator,
   validUuid,
-  type StaffRoleDefinition,
+  type StaffRoleDetail,
 } from "../contracts";
-import { loadRoleCatalog, selectedRolesOrganization } from "../workspace";
+import { selectedRolesOrganization } from "../workspace";
 
 export const dynamic = "force-dynamic";
 
@@ -39,18 +39,14 @@ export default async function RoleDetailPage({
   if ("failure" in selection) return <RolesFailure failure={selection.failure} />;
   if (!validUuid(roleId)) return <RolesFailure failure="not-found" />;
 
-  const [role, catalog] = await Promise.all([
-    request<StaffRoleDefinition>({
-      path: `/staff-roles/${roleId.toLowerCase()}`,
-      organizationId: selection.organizationId,
-      validateResponse: staffRoleResponseValidator(selection.organizationId, roleId),
-    }),
-    loadRoleCatalog(selection.organizationId, request),
-  ]);
+  const role = await request<StaffRoleDetail>({
+    path: `/staff-roles/${roleId.toLowerCase()}`,
+    organizationId: selection.organizationId,
+    validateResponse: staffRoleDetailResponseValidator(selection.organizationId, roleId),
+  });
   if (!role.ok) return <RolesFailure failure={role.failure} />;
-  if (!catalog.ok) return <RolesFailure failure={catalog.failure} />;
 
-  const byKey = new Map(catalog.data.items.map((entry) => [entry.key, entry]));
+  const byKey = new Map(role.data.catalog.items.map((entry) => [entry.key, entry]));
   const rolesHref = roleListHref(role.data.organizationId);
 
   return (
@@ -155,7 +151,7 @@ export default async function RoleDetailPage({
         organizationId={role.data.organizationId}
         roleId={role.data.id}
         initialPermissions={role.data.permissions}
-        catalog={catalog.data}
+        catalog={role.data.catalog}
       />
     </WorkspaceShell>
   );

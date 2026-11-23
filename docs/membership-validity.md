@@ -27,7 +27,12 @@ and historical suspended reads retain their existing rules.
 The web's Current status filter uses `effectiveStatus`. Lists and member history
 show effective status. Detail/edit show both effective and recorded status so
 that editing does not silently overwrite a manual decision. The web validates
-the server's reported date/status without using its own current clock.
+the server's reported date/status without using its own current clock or its own
+timezone database: the reported site date must be a real calendar date,
+consistent with the recorded status, and within one calendar day of the
+evaluation instant, the widest span any site offset can produce. PostgreSQL and
+the Node runtime can carry different timezone-data revisions, and that difference
+must not reject a valid read.
 
 Reads never write `status`, dates or `updated_at`. Changing an active record's
 dates changes its next computed validity; changing dates alone cannot reactivate

@@ -151,6 +151,12 @@ export function planQuery(value: unknown) {
   };
 }
 // Relations are an opt-in read projection. Mutation contracts stay separate.
+export function membershipDetailQuery(value: unknown) {
+  const query = queryRecord(value, ['include']);
+  return query.include === undefined
+    ? {}
+    : { include: scalar.enumValue(['relations'] as const)(query.include) };
+}
 export function membershipQuery(value: unknown) {
   const query = queryRecord(value, [
     'limit',

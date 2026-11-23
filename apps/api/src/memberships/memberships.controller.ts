@@ -17,6 +17,7 @@ import { CurrentUser } from '../auth/current-user.decorator.js';
 import {
   createMembership,
   CustomerDomainHttp,
+  membershipDetailQuery,
   membershipQuery,
   organizationHeader,
   patchMembership,
@@ -25,6 +26,7 @@ import {
 } from '../customer-domain/index.js';
 import type {
   CreateMembership,
+  MembershipDetailQuery,
   MembershipQuery,
   PatchMembership,
 } from '../customer-domain/index.js';
@@ -51,6 +53,10 @@ export class MembershipsController {
     return membershipQuery(rawCustomerQuery(request.originalUrl));
   }
 
+  private detailQuery(request: Request): MembershipDetailQuery {
+    return membershipDetailQuery(rawCustomerQuery(request.originalUrl));
+  }
+
   @Get()
   list(
     @CurrentUser() user: AuthenticatedUser,
@@ -69,11 +75,13 @@ export class MembershipsController {
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') rawOrganizationId: unknown,
     @Param('membershipId') rawMembershipId: unknown,
+    @Req() request: Request,
   ) {
     return this.reads.get(
       user,
       this.organizationId(rawOrganizationId),
       this.membershipId(rawMembershipId),
+      this.detailQuery(request),
     );
   }
 
