@@ -4,7 +4,8 @@ info:
   version: 0.1.0
   description: |
     Implemented period generation and financial reads for GYM-56.
-    Cash recording and reversal commands are not implemented in this candidate.
+    Active Owners can configure a personal cash code with fresh password authentication,
+    collect a full cash payment and reverse a receipt with an audited reason.
     All responses use Cache-Control private, no-store. Money uses integer strings.
     List dates select intersecting coverage, including for receipt lists.
 
@@ -119,6 +120,70 @@ paths:
                   - {$ref: '#/components/schemas/Page'}
                   - {properties: {items: {type: array, items: {$ref: '#/components/schemas/Receipt'}}}}
         default: {$ref: '#/components/responses/Error'}
+    post:
+      operationId: collectCash
+      description: Confirms the full price of one period at its site and records one immutable cash receipt.
+      parameters: [{$ref: '#/components/parameters/RetryKey'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [periodId, amountMinor, pin]
+              properties:
+                periodId: {type: string, format: uuid}
+                amountMinor: {type: string, pattern: '^[1-9][0-9]{0,18}$'}
+                pin: {$ref: '#/components/schemas/CashCode'}
+      responses:
+        '201': &cashResult
+          description: Receipt after commit or a verified retry.
+          headers: *cacheHeaders
+          content: {application/json: {schema: {$ref: '#/components/schemas/Receipt'}}}
+        default: {$ref: '#/components/responses/Error'}
+  /payments/cash-code:
+    parameters: [{$ref: '#/components/parameters/Organization'}]
+    post:
+      operationId: configureCashCode
+      description: Verifies the signed-in owner's current password before creating or replacing their personal code.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [password, pin]
+              properties:
+                password: {type: string, format: password, writeOnly: true, minLength: 1, maxLength: 1024}
+                pin: {$ref: '#/components/schemas/CashCode'}
+      responses:
+        '201':
+          description: Personal code configured.
+          headers: *cacheHeaders
+          content: {application/json: {schema: {type: object, required: [configured], properties: {configured: {type: boolean, const: true}}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /payments/{id}/reversals:
+    parameters: *detailParameters
+    post:
+      operationId: correctCashReceipt
+      description: Preserves the original receipt and records a reasoned reversal for the current settlement.
+      parameters: [{$ref: '#/components/parameters/RetryKey'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason, pin]
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 500}
+                pin: {$ref: '#/components/schemas/CashCode'}
+      responses:
+        '201': *cashResult
+        default: {$ref: '#/components/responses/Error'}
   /payments/{id}:
     parameters: *detailParameters
     get:
@@ -145,10 +210,23 @@ components:
       description: |
         400 invalid input; 401 missing/invalid JWT; 403 no live staff rights;
         404 absent or inaccessible resource; 409 inactive organization or business conflict;
-        503 transient database failure; 500 unexpected failure. Unknown/repeated queries rejected.
+        429 temporarily locked cash code; 503 transient service failure; 500 unexpected failure.
       headers: *cacheHeaders
-      content: {application/json: {schema: {$ref: './customer-domain-api-contract.yaml#/components/schemas/Error'}}}
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - {$ref: './customer-domain-api-contract.yaml#/components/schemas/Error'}
+              - type: object
+                required: [statusCode, error, code, message]
+                additionalProperties: false
+                properties:
+                  statusCode: {type: integer, enum: [403, 409, 429]}
+                  error: {type: string}
+                  code: {type: string, enum: [CASH_CODE_REQUIRED, CASH_CODE_INVALID, CASH_CODE_LOCKED, REAUTH_REQUIRED]}
+                  message: {type: string}
   schemas:
+    CashCode: {type: string, format: password, writeOnly: true, pattern: '^[0-9]{6}$'}
     State: {type: string, enum: [paid, unpaid, overdue, exempt, cancelled]}
     MinorUnits: {type: string, pattern: '^(0|[1-9][0-9]{0,18})$'}
     Page:
