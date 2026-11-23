@@ -14,8 +14,8 @@ test('a stale plan selection shows a recoverable conflict and refreshed choices 
   const currentPlanId = randomUUID();
   const stamp = randomUUID();
   const memberName = `Recovery${stamp} Member`;
-  const stalePlanName = `Recovery stale ${stamp}`;
-  const currentPlanName = `Recovery current ${stamp}`;
+  const stalePlanName = `${stamp} Recovery stale`;
+  const currentPlanName = `${stamp} Recovery current`;
   const startDate = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
   const endDate = new Date(Date.now() + 300 * 86_400_000).toISOString().slice(0, 10);
   const rows = () => acceptance.harness.queryRows(`SELECT customer_id::text, membership_plan_id::text, start_date::text, end_date::text, status FROM app.memberships WHERE customer_id = '${memberId}'`);

@@ -192,24 +192,54 @@ export class CredentialGateService {
    */
   async evaluate(user: AuthenticatedUser): Promise<CredentialGateDecision> {
     return this.database.withIdentity(user.id, async (tx) => {
-      const gate = await this.read(tx, user.id);
+      const [row] = await tx.execute<{
+        authUserId: string | null;
+        generation: number | null;
+        state: string | null;
+        organizationId: string | null;
+        operationId: string | null;
+        staffOperationId: string | null;
+        issuedAt: Date | string | null;
+        expiresAt: Date | string | null;
+        invalidBefore: Date | string | null;
+        completedAt: Date | string | null;
+        revokedAt: Date | string | null;
+        mutationId: string | null;
+        mutationKind: string | null;
+        mutationStatus: string | null;
+        mutationGeneration: number | null;
+        allowed: boolean | null;
+        organizationStatus: string | null;
+      }>(sql`
+        SELECT
+          g.auth_user_id AS "authUserId",
+          g.generation,
+          g.state,
+          g.organization_id AS "organizationId",
+          g.operation_id AS "operationId",
+          g.staff_operation_id AS "staffOperationId",
+          g.issued_at AS "issuedAt",
+          g.expires_at AS "expiresAt",
+          g.invalid_before AS "invalidBefore",
+          g.completed_at AS "completedAt",
+          g.revoked_at AS "revokedAt",
+          g.mutation_id AS "mutationId",
+          g.mutation_kind AS "mutationKind",
+          g.mutation_status AS "mutationStatus",
+          g.mutation_generation AS "mutationGeneration",
+          private.credential_gate_allows_business_access() AS allowed,
+          private.credential_onboarding_organization_status() AS "organizationStatus"
+        FROM (SELECT 1) AS anchor
+        LEFT JOIN private.credential_gates g ON g.auth_user_id = ${user.id}
+        LIMIT 1
+      `);
       const decision = decideGateAccess(
-        gate,
+        gateFromQuery(row),
         user.issuedAt,
         user.credentialGeneration,
         new Date(),
       );
       if (decision.kind === 'deny') return decision;
-      // Completion unlocks credentials, not a provisioning organization's
-      // business routes. Use the restrictive RLS predicate and require the new
-      // status projection too: a pre-GYM-96 schema must fail closed.
-      const [row] = await tx.execute<{
-        allowed: boolean;
-        organizationStatus: string | null;
-      }>(sql`
-        SELECT private.credential_gate_allows_business_access() AS allowed,
-          private.credential_onboarding_organization_status() AS "organizationStatus"
-      `);
       return row?.allowed === true &&
         (row.organizationStatus === null ||
           row.organizationStatus === 'active' ||
@@ -218,4 +248,49 @@ export class CredentialGateService {
         : { kind: 'deny', status: 403, code: ORGANIZATION_SETUP_REQUIRED_CODE };
     });
   }
+}
+
+type GateQueryRow = {
+  readonly authUserId: string | null;
+  readonly generation: number | null;
+  readonly state: string | null;
+  readonly organizationId: string | null;
+  readonly operationId: string | null;
+  readonly staffOperationId: string | null;
+  readonly issuedAt: Date | string | null;
+  readonly expiresAt: Date | string | null;
+  readonly invalidBefore: Date | string | null;
+  readonly completedAt: Date | string | null;
+  readonly revokedAt: Date | string | null;
+  readonly mutationId: string | null;
+  readonly mutationKind: string | null;
+  readonly mutationStatus: string | null;
+  readonly mutationGeneration: number | null;
+};
+
+function gateFromQuery(row: GateQueryRow | undefined): CredentialGateRow | null {
+  if (!row?.authUserId) return null;
+  const state =
+    row.state === 'completed' || row.state === 'revoked'
+      ? row.state
+      : 'change_required';
+  return {
+    authUserId: row.authUserId,
+    generation: Number(row.generation ?? 0),
+    state,
+    organizationId: row.organizationId ?? '',
+    operationId: row.operationId,
+    staffOperationId: row.staffOperationId,
+    issuedAt: new Date(row.issuedAt as Date | string),
+    expiresAt: new Date(row.expiresAt as Date | string),
+    invalidBefore: new Date(row.invalidBefore as Date | string),
+    completedAt: row.completedAt
+      ? new Date(row.completedAt as Date | string)
+      : null,
+    revokedAt: row.revokedAt ? new Date(row.revokedAt as Date | string) : null,
+    mutationId: row.mutationId,
+    mutationKind: row.mutationKind,
+    mutationStatus: row.mutationStatus,
+    mutationGeneration: row.mutationGeneration,
+  };
 }

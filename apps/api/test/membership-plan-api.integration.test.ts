@@ -274,17 +274,22 @@ describe('Membership Plans HTTP API through restricted PostgreSQL role', () => {
   expect(noStaff.body).toEqual(forbiddenBody);
 });
 
-  it('supports literal q search including SQL wildcard characters', async () => {
+  it('searches case-insensitive plan prefixes and treats SQL wildcard characters literally', async () => {
     const normal = await api()
-      .get('/membership-plans?q=Annual')
+      .get('/membership-plans?q=aTlAs%20Ann')
       .expect(200);
 
     expect(
       normal.body.items.map((item: { id: string }) => item.id),
     ).toContain(id(63));
 
+    for (const term of ['Annual', '%25', '%5F']) {
+      const middleOfName = await api().get('/membership-plans?q=' + term).expect(200);
+      expect(middleOfName.body.items).toEqual([]);
+    }
+
     const percent = await api()
-      .get('/membership-plans?q=%25')
+      .get('/membership-plans?q=Percent%25')
       .expect(200);
 
     expect(
@@ -292,7 +297,7 @@ describe('Membership Plans HTTP API through restricted PostgreSQL role', () => {
     ).toEqual([id(64)]);
 
     const underscore = await api()
-      .get('/membership-plans?q=%5F')
+      .get('/membership-plans?q=Under%5F')
       .expect(200);
 
     expect(

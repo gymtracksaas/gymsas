@@ -24,7 +24,7 @@ test("Admin filters the full directory and keeps filters when paging", async ({ 
 
     await expect(first).toBeVisible();
     await expect(active).toHaveCount(0);
-    await search.fill("directory journey");
+    await search.fill("zz directory journey");
     await status.selectOption("suspended");
     await apply.click();
     await expect(page).toHaveURL((url) => url.searchParams.get("status") === "suspended");
@@ -32,7 +32,7 @@ test("Admin filters the full directory and keeps filters when paging", async ({ 
 
     await page.getByRole("link", { name: "Next page" }).click();
     await expect(page).toHaveURL((url) =>
-      url.searchParams.get("query") === "directory journey" &&
+      url.searchParams.get("query") === "zz directory journey" &&
       url.searchParams.get("status") === "suspended" &&
       url.searchParams.get("page") === "2",
     );
