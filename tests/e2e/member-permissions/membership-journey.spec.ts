@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { test, expect } from './journey-fixtures.ts';
-import { signIn } from './browser-steps.ts';
+import { signIn, chooseMembershipMember, expectNoMembershipMember } from './browser-steps.ts';
 import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_WEB_URL } from './local-harness.ts';
 
 test.setTimeout(120_000);
@@ -63,13 +63,11 @@ test('standard creation filters member choices by site and saves only the chosen
   await test.step('load choices for one site and confirm only its members are offered', async () => {
     await page.getByRole('combobox', { name: 'Site', exact: true }).selectOption({ label: primarySite.name });
     await expect(page, 'choice loading keeps the selected site').toHaveURL(new RegExp(`siteId=${primarySite.id}`));
-    const memberSelect = page.getByLabel('Active member', { exact: true });
-    await expect(memberSelect.locator('option', { hasText: memberName }), 'chosen site member is offered').toHaveCount(1);
-    await expect(memberSelect.locator('option', { hasText: otherMemberName }), 'other site member is not offered').toHaveCount(0);
+    await expectNoMembershipMember(page, otherMemberName);
   });
 
   await test.step('create the membership for the chosen member and plan', async () => {
-    await page.getByLabel('Active member', { exact: true }).selectOption({ label: memberName });
+    await chooseMembershipMember(page, memberName);
     await page.getByLabel('Plan', { exact: true }).selectOption({ label: `${planName} · 120.00 MAD` });
     await page.getByLabel('Start date', { exact: true }).fill(startDate);
     await page.getByLabel('End date', { exact: true }).fill(endDate);
@@ -209,8 +207,7 @@ test('cancelling an edit and leaving creation preserves the existing membership 
   await test.step('leave creation through Back to memberships without submitting', async () => {
     await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships/new?organization=${encodeURIComponent(organizationId)}`);
     await page.getByRole('combobox', { name: 'Site', exact: true }).selectOption({ label: site.name });
-    await expect(page.getByLabel('Active member', { exact: true }).locator('option', { hasText: memberName }), 'member choice loads before leaving').toHaveCount(1);
-    await page.getByLabel('Active member', { exact: true }).selectOption({ label: memberName });
+    await chooseMembershipMember(page, memberName);
     await page.getByLabel('Plan', { exact: true }).selectOption({ label: `${planName} · 200.00 MAD` });
     await page.getByLabel('Start date', { exact: true }).fill(startDate);
     await page.getByLabel('End date', { exact: true }).fill(endDate);

@@ -14,7 +14,7 @@ const blockedMessages = {
 };
 
 const LINK_CLASS =
-  "inline-flex items-center font-semibold text-primary underline decoration-emerald-400/40 underline-offset-4 transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
+  "inline-flex items-center font-semibold text-primary underline decoration-primary/40 underline-offset-4 transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
 export const dynamic = "force-dynamic";
 

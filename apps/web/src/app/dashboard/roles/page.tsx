@@ -1,6 +1,8 @@
 import Link from "next/link";
 
 import { ActionLink } from "@/components/actions";
+import { EmptyState } from "@/components/empty-state";
+import { PageHeader } from "@/components/page-header";
 import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
@@ -83,40 +85,29 @@ export default async function RolesPage({
       organization={selection.organization}
       trail={[{ label: "Roles" }]}
     >
-      <section aria-labelledby="roles-heading" className="flex flex-col gap-3">
-        <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">
-          {DASHBOARD_EYEBROW}
-        </p>
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex min-w-0 flex-col gap-2">
-            <h1
-              className="text-3xl font-semibold tracking-tight break-words sm:text-4xl"
-              id="roles-heading"
-            >
-              Roles
-            </h1>
-            <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">
-              {readOnly
-                ? "This organization is read-only, so roles cannot be created."
-                : "Custom roles you define for this gym. A role starts with no permission, and a stored permission only grants access once its operation is implemented and activated for this deployment."}
-            </p>
-          </div>
-          {readOnly ? null : (
+      <PageHeader
+        actions={
+          readOnly ? null : (
             <ActionLink emphasis="primary" href={roleCreateHref(selection.organizationId)} scroll={false}>
               Create role
             </ActionLink>
-          )}
-        </div>
-      </section>
+          )
+        }
+        description={
+          readOnly
+            ? "This organization is read-only, so roles cannot be created."
+            : "Custom roles you define for this gym. A role starts with no permission, and a stored permission only grants access once its operation is implemented and activated for this deployment."
+        }
+        eyebrow={DASHBOARD_EYEBROW}
+        headingId="roles-heading"
+        title="Roles"
+      />
 
       {roles.data.items.length === 0 ? (
-        <Card className="gap-2 rounded-2xl p-6">
-          <h2 className="text-lg font-semibold">No custom roles yet</h2>
-          <p className="text-sm leading-relaxed text-muted-foreground">
-            Roles you create for this gym appear here. Nothing is assigned to a staff
-            member by creating a role.
-          </p>
-        </Card>
+        <EmptyState
+          description="Roles you create for this gym appear here. Nothing is assigned to a staff member by creating a role."
+          title="No custom roles yet"
+        />
       ) : (
         <Card className="gap-0 overflow-hidden rounded-2xl p-0">
           <ul className="divide-y divide-border">

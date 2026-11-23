@@ -1,6 +1,8 @@
 import { LiveFilterForm } from "@/app/dashboard/_components/live-filter-form";
 import Link from "next/link";
 
+import { EmptyState } from "@/components/empty-state";
+import { PageHeader } from "@/components/page-header";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -73,25 +75,9 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
 
   return (
     <MembersWorkspace organization={organization}>
-      <section aria-labelledby="members-heading" className="flex flex-col gap-3">
-        <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">
-          {DASHBOARD_EYEBROW}
-        </p>
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex min-w-0 flex-col gap-2">
-            <h1
-              className="text-3xl font-semibold tracking-tight break-words sm:text-4xl"
-              id="members-heading"
-            >
-              Members
-            </h1>
-            <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">
-              {readOnly
-                ? "This organization is read-only. You can still view members allowed by your current access."
-                : "Find and manage gym members in the selected organization."}
-            </p>
-          </div>
-          {canCreate ? (
+      <PageHeader
+        actions={
+          canCreate ? (
             <AddMemberDialog organizationName={organization.name}>
               <MemberForm
                 action={createMemberAction}
@@ -99,9 +85,17 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                 sites={sites.map(({ id, name }) => ({ id, name }))}
               />
             </AddMemberDialog>
-          ) : null}
-        </div>
-      </section>
+          ) : null
+        }
+        description={
+          readOnly
+            ? "This organization is read-only. You can still view members allowed by your current access."
+            : "Find and manage gym members in the selected organization."
+        }
+        eyebrow={DASHBOARD_EYEBROW}
+        headingId="members-heading"
+        title="Members"
+      />
 
       {!readOnly && sites.length === 0 ? (
         <p className="rounded-xl border border-border bg-card px-4 py-3 text-sm leading-relaxed text-muted-foreground">
@@ -167,18 +161,16 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
       </Card>
 
       {result.data.items.length === 0 ? (
-        <Card className="gap-2 rounded-2xl p-6">
-          <h2 className="text-lg font-semibold">
-            {q || siteId || status ? "No matching members" : "No members yet"}
-          </h2>
-          <p className="text-sm leading-relaxed text-muted-foreground">
-            {q || siteId || status
+        <EmptyState
+          description={
+            q || siteId || status
               ? "Change or clear the filters to see other members."
               : canCreate
                 ? "Create a member to get started."
-                : "Authorized records will appear here when available."}
-          </p>
-        </Card>
+                : "Authorized records will appear here when available."
+          }
+          title={q || siteId || status ? "No matching members" : "No members yet"}
+        />
       ) : (
         <Card className="gap-0 overflow-hidden rounded-2xl p-0">
           <ul className="divide-y divide-border">

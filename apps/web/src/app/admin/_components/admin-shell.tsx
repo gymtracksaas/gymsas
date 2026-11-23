@@ -27,7 +27,7 @@ import {
 
 /** One focus treatment for every control in the shell. */
 const FOCUS =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400";
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
 /** Shared treatment for the low-emphasis header controls (link and button). */
 const secondaryControlClass = `rounded-lg border border-border px-3 py-2 text-sm font-semibold text-foreground transition hover:border-border hover:text-foreground ${FOCUS}`;

@@ -1,0 +1,80 @@
+"use server";
+
+import { createCustomerApiRequester } from "@/lib/api/customer-api";
+import {
+  memberFailureMessage,
+  memberPageResponseValidator,
+  validUuid,
+} from "../members/contracts";
+
+const SEARCH_LIMIT = 10;
+const MAX_QUERY = 100;
+const MAX_OFFSET = 100_000;
+
+export interface MemberSearchOption {
+  id: string;
+  label: string;
+  detail: string;
+}
+
+export type MemberSearchOutcome =
+  | { ok: true; items: MemberSearchOption[]; hasMore: boolean }
+  | { ok: false; message: string };
+
+export async function searchMembers(input: {
+  organizationId: string;
+  siteId: string;
+  query: string;
+  offset: number;
+}): Promise<MemberSearchOutcome> {
+  const organizationId = typeof input.organizationId === "string" ? input.organizationId.toLowerCase() : "";
+  const siteId = typeof input.siteId === "string" ? input.siteId.toLowerCase() : "";
+  const query = typeof input.query === "string" ? input.query.trim() : "";
+  const offset = input.offset;
+  if (
+    !validUuid(organizationId) ||
+    (siteId && !validUuid(siteId)) ||
+    query.length > MAX_QUERY ||
+    !Number.isSafeInteger(offset) ||
+    offset < 0 ||
+    offset > MAX_OFFSET
+  ) {
+    return { ok: false, message: "Check the member search and try again." };
+  }
+
+  const parameters = new URLSearchParams({
+    limit: String(SEARCH_LIMIT),
+    offset: String(offset),
+    status: "active",
+  });
+  if (query) parameters.set("q", query);
+  if (siteId) parameters.set("siteId", siteId);
+
+  const result = await createCustomerApiRequester()({
+    path: `/members?${parameters.toString()}`,
+    organizationId,
+    validateResponse: memberPageResponseValidator(organizationId, SEARCH_LIMIT, offset),
+    authorizeOrganization: (organization) =>
+      !siteId || organization.sites.some((site) => site.id.toLowerCase() === siteId),
+  });
+  if (!result.ok) {
+    return { ok: false, message: memberFailureMessage(result.failure) };
+  }
+
+  const siteNames = new Map(
+    result.organization.sites.map((site) => [site.id.toLowerCase(), site.name]),
+  );
+  const items = result.data.items
+    .filter((member) => !siteId || member.siteId.toLowerCase() === siteId)
+    .map((member) => ({
+      id: member.id,
+      label: `${member.firstName} ${member.lastName}`,
+      detail: [
+        siteNames.get(member.siteId.toLowerCase()),
+        member.email ?? member.phone ?? "No contact details",
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    }));
+  return { ok: true, items, hasMore: result.data.hasMore };
+}

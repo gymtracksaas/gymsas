@@ -6,6 +6,7 @@ import { FORM_SUBMIT_CLASS } from "@/components/actions";
 import Link from "next/link";
 import type { MembershipFormAction } from "../actions";
 import type { Membership } from "../contracts";
+import { MemberCombobox } from "./member-combobox";
 
 const INPUT = "mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-base text-foreground focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm";
 const STATUSES = ["active", "expired", "cancelled", "suspended"] as const;
@@ -22,19 +23,18 @@ function Submit({ editing }: { editing: boolean }) {
   return <button className={FORM_SUBMIT_CLASS} disabled={pending} type="submit">{pending ? "Saving…" : idleLabel}</button>;
 }
 
-export function MembershipForm({ action, organizationId, siteId, sites, members, plans, membership, selectedMember, agreementLocked }: {
+export function MembershipForm({ action, organizationId, siteId, sites, memberPicker, plans, membership, selectedMember, agreementLocked }: {
   action: MembershipFormAction;
   organizationId: string;
   siteId?: string;
   sites?: Array<{ id: string; name: string }>;
-  members?: Array<{ id: string; name: string }>;
+  memberPicker?: { siteId: string; defaultQuery?: string };
   plans: Array<{ id: string; name: string; price: string; currency: string; isActive: boolean }>;
   membership?: Membership;
   selectedMember?: { id: string; name: string };
   agreementLocked?: boolean;
 }) {
   const [state, formAction] = useActionState(action, { message: null });
-  const memberChoice = useAvailableChoice(members);
   const planChoice = useAvailableChoice(plans, membership?.planId);
   return <form action={formAction} className="space-y-5">
     {state.outcomeUnknown ? <p aria-live="polite" className="rounded-lg border border-warning-border bg-warning/50 px-4 py-3 text-sm text-warning-foreground" role="status">{state.message} Check the membership record before trying again.</p> : null}
@@ -43,7 +43,7 @@ export function MembershipForm({ action, organizationId, siteId, sites, members,
     {selectedMember ? <div><input name="memberId" type="hidden" value={selectedMember.id} /><p className="text-sm text-foreground">Member: {selectedMember.name}</p></div> : null}
     {membership ? <input name="membershipId" type="hidden" value={membership.id} /> : <input name="siteId" type="hidden" value={siteId ?? ""} />}
     {!membership && siteId && sites ? <p className="rounded-lg border border-border bg-card px-4 py-3 text-sm text-foreground/80">Site: {sites.find((site) => site.id === siteId)?.name ?? "Authorized site"}.</p> : null}
-    {!membership && members ? <div><label className="block text-sm font-medium text-foreground" htmlFor="memberId">Active member</label><select className={INPUT} {...memberChoice} id="memberId" name="memberId" required><option disabled value="">Choose a member</option>{members.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}</select></div> : null}
+    {!membership && memberPicker ? <MemberCombobox defaultQuery={memberPicker.defaultQuery} organizationId={organizationId} siteId={memberPicker.siteId} /> : null}
     {agreementLocked && membership ? <div><input name="planId" type="hidden" value={membership.planId} /><p className="text-sm text-foreground">Plan: {plans.find((plan) => plan.id.toLowerCase() === membership.planId.toLowerCase())?.name ?? "Current plan"}</p></div> :
       <div><label className="block text-sm font-medium text-foreground" htmlFor="planId">Plan</label><select className={INPUT} {...planChoice} id="planId" name="planId" required><option disabled value="">Choose a plan</option>{plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.name} · {plan.price} {plan.currency}{plan.isActive ? "" : " · inactive"}</option>)}</select></div>}
     <div><label className="block text-sm font-medium text-foreground" htmlFor="startDate">Start date</label><input className={INPUT} defaultValue={membership?.startDate ?? ""} id="startDate" name="startDate" readOnly={Boolean(agreementLocked)} required type="date" /></div>

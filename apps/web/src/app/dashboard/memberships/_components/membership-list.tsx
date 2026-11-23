@@ -3,7 +3,7 @@ import type { MembershipWithRelations } from "../relations";
 import { MAX_OFFSET, workspaceHref } from "../navigation";
 import { membershipStatusLabel } from "../validity";
 
-export const MEMBERSHIP_LINK = "text-sm font-semibold text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-300";
+export const MEMBERSHIP_LINK = "text-sm font-semibold text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring";
 
 const WORKSPACE_LINK = "inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 

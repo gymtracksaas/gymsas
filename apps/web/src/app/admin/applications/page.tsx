@@ -33,7 +33,7 @@ export const dynamic = "force-dynamic";
 
 /** One focus treatment for every control on the queue. */
 const FOCUS =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400";
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
 /** The dark card surface the whole Admin segment uses. */
 const PANEL = "rounded-2xl border border-border bg-card";

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { test, expect } from "./journey-fixtures.ts";
-import { signIn } from "./browser-steps.ts";
+import { signIn, chooseMembershipMember } from "./browser-steps.ts";
 import {
   JOURNEY_FIXTURES,
   JOURNEY_SITES,
@@ -94,7 +94,7 @@ test("custom role with all membership co-grants creates a membership", async ({ 
         await page.getByRole("link", { name: "Add membership", exact: true }).click();
         await expect(page, "membership list opens creation for the fully granted role").toHaveURL(/\/dashboard\/memberships\/new/);
         await page.getByRole("combobox", { name: "Site", exact: true }).selectOption({ label: site.name });
-        await page.getByLabel("Active member", { exact: true }).selectOption({ label: memberName });
+        await chooseMembershipMember(page, memberName);
         await page.getByLabel("Plan", { exact: true }).selectOption({ label: `${planName} · 120.00 MAD` });
         await page.getByLabel("Start date", { exact: true }).fill(start);
         await page.getByLabel("End date", { exact: true }).fill(end);

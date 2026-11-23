@@ -24,7 +24,7 @@ import { usePathname } from "next/navigation";
 import { ADMIN_SECTION_DESTINATIONS, resolveActiveAdminDestination } from "./admin-shell-model";
 
 /** Shared focus treatment: every shell control shows a visible focus ring. */
-const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400";
+const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
 function itemClass(isCurrent: boolean): string {
   return [

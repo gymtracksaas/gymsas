@@ -35,6 +35,15 @@ export const PRIMARY_ACTION_CLASS = `${BUTTON_BASE} w-full ${PRIMARY_SURFACE} sm
 
 export const SECONDARY_ACTION_CLASS = `${BUTTON_BASE} w-full ${SECONDARY_SURFACE} sm:w-auto ${FOCUS_RING}`;
 
+const DESTRUCTIVE_SURFACE = "bg-danger-foreground text-danger hover:bg-danger-foreground/90";
+const WARNING_SURFACE = "bg-warning-foreground text-warning hover:bg-warning-foreground/90";
+
+/** A confirmed, access-changing or irreversible command. */
+export const DESTRUCTIVE_ACTION_CLASS = `${BUTTON_BASE} w-full ${DESTRUCTIVE_SURFACE} ${FOCUS_RING} sm:w-auto`;
+
+/** A deliberate recovery or reissue command that needs attention, not alarm. */
+export const WARNING_ACTION_CLASS = `${BUTTON_BASE} w-full ${WARNING_SURFACE} ${FOCUS_RING} sm:w-auto`;
+
 /**
  * A form's submit button. Stays full width at every width, so it lines up with
  * the inputs above it, which is what a form is expected to look like.

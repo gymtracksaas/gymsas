@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { test, expect } from './journey-fixtures.ts';
-import { signIn } from './browser-steps.ts';
+import { signIn, chooseMembershipMember } from './browser-steps.ts';
 import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_WEB_URL } from './local-harness.ts';
 
 test.use({ activatedActions: [] });
@@ -35,7 +35,7 @@ test('a stale plan selection shows a recoverable conflict and refreshed choices 
       await page.getByLabel('Find member', { exact: true }).fill(`Recovery${stamp}`);
       await page.getByLabel('Find plan', { exact: true }).fill(stamp);
       await expect(page).toHaveURL((url) => url.searchParams.get('planQ') === stamp);
-      await page.getByLabel('Active member', { exact: true }).selectOption({ label: memberName });
+      await chooseMembershipMember(page, memberName);
       await page.getByLabel('Plan', { exact: true }).selectOption({ label: `${stalePlanName} · 300.00 MAD` });
       const planSearch = page.getByLabel('Find plan', { exact: true });
       const planChoice = page.getByLabel('Plan', { exact: true });
@@ -66,7 +66,7 @@ test('a stale plan selection shows a recoverable conflict and refreshed choices 
       const plans = page.getByLabel('Plan', { exact: true });
       await expect(plans.locator(`option[value="${currentPlanId}"]`), 'refresh retains the available plan').toHaveText(`${currentPlanName} · 200.00 MAD`);
       await expect(plans.locator(`option[value="${stalePlanId}"]`), 'refresh removes the inactive selection').toHaveCount(0);
-      await page.getByLabel('Active member', { exact: true }).selectOption({ label: memberName });
+      await chooseMembershipMember(page, memberName);
       await plans.selectOption({ label: `${currentPlanName} · 200.00 MAD` });
       await page.getByLabel('Start date', { exact: true }).fill(startDate);
       await page.getByLabel('End date', { exact: true }).fill(endDate);

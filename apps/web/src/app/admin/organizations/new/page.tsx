@@ -27,7 +27,7 @@ export const metadata: Metadata = {
 
 /** One focus treatment for the controls this page owns. */
 const FOCUS =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400";
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
 /**
  * Presentation only.

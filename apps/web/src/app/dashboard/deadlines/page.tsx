@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ActionLink } from "@/components/actions";
 import { AppScreen } from "@/components/app-screen";
+import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
@@ -35,13 +36,12 @@ export default async function DeadlinesPage({ searchParams }: { searchParams: Pr
   return (
     <WorkspaceShell organization={organization} trail={[{ label: "Échéances" }]}>
       <section aria-labelledby="deadlines-heading" className="flex flex-col gap-5">
-        <header className="flex flex-wrap items-end justify-between gap-4">
-          <div className="space-y-2">
-            <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">{DASHBOARD_EYEBROW}</p>
-            <h1 id="deadlines-heading" className="text-3xl font-semibold tracking-tight sm:text-4xl">Échéances</h1>
-          </div>
-          <DeadlineExport key={exportHref} href={exportHref} />
-        </header>
+        <PageHeader
+          actions={<DeadlineExport key={exportHref} href={exportHref} />}
+          eyebrow={DASHBOARD_EYEBROW}
+          headingId="deadlines-heading"
+          title="Échéances"
+        />
 
         <LiveFilterForm className="flex flex-wrap gap-4">
           <input type="hidden" name="organization" value={organizationId} />

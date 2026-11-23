@@ -209,6 +209,16 @@ credential, shared DEV database or service-role key: it starts its own disposabl
 built API and the built web application on loopback, and drives the real
 browser against the real sign-in form.
 
+`frontend-screens.spec.ts` is the route-level rendering smoke for this frontend
+refactor. It seeds one synthetic member, plan and membership, walks every staff
+page (list, create, detail and edit), signs in as the Platform Admin for the
+administration pages, checks the public screens, and repeats the narrow-viewport
+navigation dialog, Escape/focus return and theme persistence. It asserts one
+`h1`, a `main` landmark and no application-error surface per route; it does not
+replace the journey specs that prove mutations, permissions or recovery. The
+project match in `playwright.config.ts` includes it in both
+`chromium-member-permissions` and `chromium-journey-mobile`.
+
 ```sh
 bash tests/e2e/member-permissions/run.sh
 ```
