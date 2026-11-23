@@ -372,6 +372,56 @@ paths:
         "409": *conflict
         "500": *internal
         "503": *unavailable
+  /membership-deadlines:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    get:
+      operationId: listMembershipDeadlines
+      description: Owner-only deadlines in each site's local calendar.
+      parameters:
+        - &deadlineView
+          name: view
+          in: query
+          schema: { type: string, enum: [today, upcoming, overdue], default: today }
+        - $ref: "#/components/parameters/SiteFilter"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Page of deadlines
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MembershipDeadlinePage" }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "500": *internal
+        "503": *unavailable
+  /membership-deadlines/export:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    get:
+      operationId: exportMembershipDeadlines
+      description: Owner-only UTF-8 CSV attachment containing all matching rows in list order.
+      parameters:
+        - *deadlineView
+        - $ref: "#/components/parameters/SiteFilter"
+      responses:
+        "200":
+          description: Streamed, semicolon-delimited CSV with BOM
+          headers:
+            <<: *cache
+            Content-Disposition:
+              schema: { type: string }
+          content:
+            text/csv:
+              schema: { type: string }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "500": *internal
+        "503": *unavailable
 components:
   securitySchemes:
     SupabaseBearer: { type: http, scheme: bearer, bearerFormat: JWT }
@@ -465,6 +515,31 @@ components:
       headers: *cache
       content: *errorContent
   schemas:
+    MembershipDeadlinePage:
+      type: object
+      additionalProperties: false
+      required: [items, hasMore]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/MembershipDeadline" }
+        hasMore: { type: boolean }
+    MembershipDeadline:
+      type: object
+      additionalProperties: false
+      required: [membershipId, periodId, name, memberNumber, site, plan, date, paymentState]
+      properties:
+        membershipId: { $ref: "#/components/schemas/Uuid" }
+        periodId:
+          anyOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+        name: { type: string }
+        memberNumber: { type: string, pattern: '^GT-[0-9]{6,}$' }
+        site: { type: string }
+        plan: { type: string }
+        date: { type: string, format: date }
+        paymentState: { type: string, enum: [paid, unpaid, overdue, exempt, review] }
     Uuid:
       type: string
       format: uuid

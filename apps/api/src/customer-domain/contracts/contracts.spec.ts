@@ -42,6 +42,7 @@ const memberKeysAreExact: ExactKeys<Member, PublicMemberKey> = true;
 type CustomerRow = typeof customers.$inferSelect;
 
 const memberRow: CustomerRow = {
+  memberNumber: 1n,
   id: '00000000-0000-4000-8000-000000000001',
   organizationId: '00000000-0000-4000-8000-000000000002',
   siteId: '00000000-0000-4000-8000-000000000003',

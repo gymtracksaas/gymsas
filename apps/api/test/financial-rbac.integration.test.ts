@@ -522,22 +522,17 @@ async function visibleColumn(
     }
   });
 
-  it('keeps a reversal visible exactly when its receipt is', async () => {
-    for (const [identity, expected] of [
-      [atlasOwner, [paymentAtlasTwo]],
-      // The Manager's site holds a receipt, but not the reversed one.
-      [atlasManager, []],
-      [uPeriodsRead, []],
-      [uPaymentsRead, [paymentAtlasTwo]],
-      [uPaymentsOnly, []],
-      [uNoGrant, []],
-      [uForeign, []],
-      [uZeroSite, []],
-    ] as const) {
-      expect(
-        await visibleColumn(identity, 'app.payment_reversals', 'payment_id'),
-      ).toEqual([...expected]);
-    }
+  it.each([
+    ['owner', [paymentAtlasTwo]],
+    ['manager', []],
+    ['periodsRead', []],
+    ['paymentsRead', [paymentAtlasTwo]],
+    ['paymentsOnly', []],
+    ['noGrant', []],
+    ['foreign', []],
+    ['zeroSite', []],
+  ] as const)('keeps a reversal visible exactly when its receipt is for %s', async (principal, expected) => {
+    expect(await visibleColumn(jwtUsers[principal], 'app.payment_reversals', 'payment_id')).toEqual(expected);
   });
 
   it('keeps a receipt visible only with its period and payments.read', async () => {

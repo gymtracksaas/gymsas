@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  bigint,
   check,
   foreignKey,
   index,
@@ -34,6 +35,7 @@ export const customers = pgSchema('app').table(
     updatedAt: timestamp('updated_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
+    memberNumber: bigint('member_number', { mode: 'bigint' }).generatedAlwaysAsIdentity(),
   },
   (t) => [
     foreignKey({
@@ -41,6 +43,7 @@ export const customers = pgSchema('app').table(
       columns: [t.organizationId],
       foreignColumns: [organizations.id],
     }).onDelete('restrict'),
+    unique('customers_member_number_key').on(t.memberNumber),
     unique('customers_org_site_id_key').on(t.organizationId, t.siteId, t.id),
     foreignKey({
       name: 'customers_site_fkey',
