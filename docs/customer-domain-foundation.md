@@ -51,12 +51,12 @@ membership resource, `POST /memberships` and `PATCH /memberships/:membershipId`.
 trimming. Blank or whitespace-only means no search and the filter key is omitted
 from the validated query. A longer value, a non-string value, a repeated `q` or
 an unknown key is 400. The frozen contract records that search is a
-case-insensitive literal substring over the columns each issue owns — members:
+case-insensitive literal prefix over the columns each issue owns — members:
 `firstName`, `lastName` and the stored normalized phone; plans: `name` only —
 that `%` and `_` are literal user characters the query must escape, that
 email is never searched, that the term is not phone-normalized, and that all
-input is parameterized. Members and Plans implement that literal substring search
-with the shared `literalSearchPattern` helper from
+input is parameterized. Members and Plans implement that literal prefix search
+with the shared `literalPrefixPattern` helper from
 `src/customer-domain/validation/query.ts`, wrapped in `ILIKE ... ESCAPE '!'`;
 inspect `src/members/members-read.service.ts` and
 `src/membership-plans/membership-plans-read.service.ts`.

@@ -202,8 +202,8 @@ export class AdminProvisioningService {
                 : eq(organizations.status, status),
               search
                 ? sql`(
-            strpos(lower(${organizations.name}), lower(${search})) > 0
-            OR strpos(lower(${organizations.slug}), lower(${search})) > 0
+            strpos(lower(${organizations.name}), lower(${search})) = 1
+            OR strpos(lower(${organizations.slug}), lower(${search})) = 1
           )`
                 : undefined,
             ),

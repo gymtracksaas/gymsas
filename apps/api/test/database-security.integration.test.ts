@@ -812,7 +812,7 @@ it('returns every organization once across stable summary pages', async () => {
   }
 });
 
-it('filters Admin summaries before pagination by literal search and lifecycle', async () => {
+it('filters Admin summaries before pagination by literal prefix and lifecycle', async () => {
   await admin`INSERT INTO app.organizations (name, slug, status)
     SELECT 'ZZ Directory search ' || lpad(n::text, 3, '0'), 'filtered-directory-' || n,
       CASE WHEN n = 22 THEN 'suspended' ELSE 'active' END
@@ -833,7 +833,7 @@ it('filters Admin summaries before pagination by literal search and lifecycle', 
     const byName = await adminProvisioning.listOrganizationSummaries(
       platformAdmin,
       {
-        query: 'directory search 022',
+        query: 'zz directory search 022',
       },
     );
     expect(byName.items.map(({ organization }) => organization.slug)).toEqual([
@@ -865,7 +865,7 @@ it('filters Admin summaries before pagination by literal search and lifecycle', 
     ).toEqual(['filtered-directory-21']);
     expect(secondActivePage.hasMore).toBe(false);
 
-    for (const query of ['filtered-directory-%', 'filtered-directory-_']) {
+    for (const query of ['directory search 022', 'directory-22', 'filtered-directory-%', 'filtered-directory-_']) {
       const literal = await adminProvisioning.listOrganizationSummaries(
         platformAdmin,
         { query },
