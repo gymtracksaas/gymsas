@@ -191,15 +191,20 @@ afterAll(async () => {
 });
 
 describe('Membership HTTP API through restricted PostgreSQL role', () => {
-  it('uses a fixed number of selects for expanded pages regardless of their size', async () => {
+  it('uses a fixed number of statements for expanded pages regardless of their size', async () => {
     const original = database.withIdentity.bind(database);
-    const counts: number[] = [];
+    const statements: Array<{ selects: number; executes: number }> = [];
     const identity = vi.spyOn(database, 'withIdentity').mockImplementation(
       async <T>(authUserId: string, work: (tx: DatabaseTransaction) => Promise<T>): Promise<T> =>
         original(authUserId, async (tx) => {
           const select = vi.spyOn(tx, 'select');
+          const execute = vi.spyOn(tx, 'execute');
           try { return await work(tx); }
-          finally { counts.push(select.mock.calls.length); select.mockRestore(); }
+          finally {
+            statements.push({ selects: select.mock.calls.length, executes: execute.mock.calls.length });
+            select.mockRestore();
+            execute.mockRestore();
+          }
         }),
     );
     try {
@@ -207,9 +212,14 @@ describe('Membership HTTP API through restricted PostgreSQL role', () => {
       const large = await api('manager').get('/memberships?include=relations&limit=100').expect(200);
       expect(small.body.items).toHaveLength(1);
       expect(large.body.items.length).toBeGreaterThan(1);
-      // One credential-gate read plus four business reads for each page size;
-      // neither the gate nor expanded membership reads scale with returned rows.
-      expect(counts).toEqual([1, 4, 1, 4]);
+      // One credential-gate statement plus four business selects for each page
+      // size; neither count scales with the number of returned rows.
+      expect(statements).toEqual([
+        { selects: 0, executes: 1 },
+        { selects: 4, executes: 0 },
+        { selects: 0, executes: 1 },
+        { selects: 4, executes: 0 },
+      ]);
     } finally { identity.mockRestore(); }
   });
 
