@@ -1,6 +1,6 @@
 # API engineering guidance
 
-Read [root guidance](../../AGENTS.md), relevant [domain context](../../CONTEXT.md) and [official NestJS references](../../docs/agents/official-documentation.md#nestjs-direct-official-urls). Check online examples against installed exports/types. This is an ESM/NodeNext app: runtime relative imports use `.js`; decorator injection tokens must exist at runtime, not only as erased type imports.
+Read [root guidance](../../AGENTS.md), [code standards](../../CODE-STANDARDS.md), relevant [domain context](../../CONTEXT.md) and [official NestJS references](../../docs/agents/official-documentation.md#nestjs-direct-official-urls). Check online examples against installed exports/types. This is an ESM/NodeNext app: runtime relative imports use `.js`; decorator injection tokens must exist at runtime, not only as erased type imports.
 
 ## Start from the existing domain
 

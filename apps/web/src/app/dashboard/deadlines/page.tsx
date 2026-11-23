@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { ActionLink } from "@/components/actions";
 import { AppScreen } from "@/components/app-screen";
 import { Button } from "@/components/ui/button";
@@ -8,6 +9,7 @@ import { WorkspaceScopeClear } from "../_components/dashboard-shell";
 import { LiveFilterForm } from "../_components/live-filter-form";
 import { WorkspaceShell } from "../_components/workspace-shell";
 import { selectedStaffOrganization } from "../staff/workspace";
+import { DeadlineExport } from "./deadline-export";
 import { paymentLabels, views } from "./contracts";
 import { DEADLINE_PAGE_SIZE, DEADLINES_PATH, deadlineExportHref, deadlineFilters, deadlinesHref, listDeadlines, type DeadlineSearch } from "./data";
 
@@ -23,8 +25,12 @@ export default async function DeadlinesPage({ searchParams }: { searchParams: Pr
     !Number.isSafeInteger(offset) || offset < 0 || offset > 100000) return <Unavailable />;
 
   const result = await listDeadlines(selection.organizationId, filters, offset);
-  if (!result.ok) return <Unavailable denied={result.failure === "forbidden"} />;
+  if (!result.ok) {
+    if (result.failure === "unauthenticated") redirect("/login");
+    return <Unavailable denied={result.failure === "forbidden"} />;
+  }
   const { data, organization, organizationId } = result;
+  const exportHref = deadlineExportHref(organizationId, filters);
 
   return (
     <WorkspaceShell organization={organization} trail={[{ label: "Échéances" }]}>
@@ -34,9 +40,7 @@ export default async function DeadlinesPage({ searchParams }: { searchParams: Pr
             <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">{DASHBOARD_EYEBROW}</p>
             <h1 id="deadlines-heading" className="text-3xl font-semibold tracking-tight sm:text-4xl">Échéances</h1>
           </div>
-          <Button asChild className="h-11 px-4" variant="outline">
-            <a href={deadlineExportHref(organizationId, filters)} download>Exporter en CSV</a>
-          </Button>
+          <DeadlineExport key={exportHref} href={exportHref} />
         </header>
 
         <LiveFilterForm className="flex flex-wrap gap-4">
@@ -66,7 +70,7 @@ export default async function DeadlinesPage({ searchParams }: { searchParams: Pr
                 {data.items.map(item => (
                   <tr key={item.periodId ?? item.membershipId}>
                     <td className="px-4 py-3 font-medium">
-                      <Link className="text-primary underline-offset-4 hover:underline"
+                      <Link prefetch={false} className="text-primary underline-offset-4 hover:underline"
                         href={`/dashboard/memberships/${item.membershipId}?organization=${organizationId}`}
                       >{item.name}</Link>
                     </td>

@@ -595,12 +595,8 @@ test("the workspace reports not_found for a missing or malformed organization id
     [400, "Invalid identifier"],
   ]) {
     await withEnv(API_ENV, async () => {
-      const missing = () => json({ message }, status);
       const { fetcher } = recorder({
-        [`https://api.example.test${ORG_PATH}`]: missing,
-        [`https://api.example.test${ORG_PATH}/sites`]: missing,
-        [`https://api.example.test${ORG_PATH}/readiness`]: missing,
-        [`https://api.example.test${ORG_PATH}/owner-invitations`]: missing,
+        [`https://api.example.test${ORG_PATH}/workspace`]: json({ message }, status),
       });
       const state = await loadAdminOrganizationWorkspace("org-1", {
         fetcher,
@@ -611,16 +607,58 @@ test("the workspace reports not_found for a missing or malformed organization id
   }
 });
 
+test("the workspace loads organization, sites, readiness and invitations in one call", async () => {
+  await withEnv(API_ENV, async () => {
+    const { fetcher, calls } = recorder({
+      [`https://api.example.test${ORG_PATH}/workspace`]: json({
+        organization: ORGANIZATION,
+        sites: [SITE],
+        readiness: READY,
+        invitations: [INVITATION],
+      }),
+    });
+    const state = await loadAdminOrganizationWorkspace("org-1", {
+      fetcher,
+      resolveAuth: async () => authenticated,
+    });
+    assert.deepEqual(state, {
+      kind: "loaded",
+      workspace: {
+        organization: ORGANIZATION,
+        sites: [SITE],
+        readiness: READY,
+        invitations: [INVITATION],
+      },
+    });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, `https://api.example.test${ORG_PATH}/workspace`);
+  });
+});
+
+test("a malformed workspace response is unavailable instead of a partial workspace", async () => {
+  await withEnv(API_ENV, async () => {
+    const { fetcher } = recorder({
+      [`https://api.example.test${ORG_PATH}/workspace`]: json({
+        organization: ORGANIZATION,
+        sites: [SITE],
+        readiness: READY,
+      }),
+    });
+    const state = await loadAdminOrganizationWorkspace("org-1", {
+      fetcher,
+      resolveAuth: async () => authenticated,
+    });
+    assert.equal(state.kind, "unavailable");
+  });
+});
+
 test("the workspace reports unavailable for an infrastructure failure", async () => {
   await withEnv(API_ENV, async () => {
     const down = () => {
       throw new Error("ECONNREFUSED");
     };
     const { fetcher } = recorder({
-      [`https://api.example.test${ORG_PATH}`]: json(ORGANIZATION),
-      [`https://api.example.test${ORG_PATH}/sites`]: down,
-      [`https://api.example.test${ORG_PATH}/readiness`]: json(READY),
-      [`https://api.example.test${ORG_PATH}/owner-invitations`]: json([]),
+      [`https://api.example.test${ORG_PATH}/workspace`]: down,
     });
     const state = await loadAdminOrganizationWorkspace("org-1", {
       fetcher,

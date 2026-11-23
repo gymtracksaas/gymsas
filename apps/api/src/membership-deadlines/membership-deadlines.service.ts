@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, eq, gt, isNull, lte, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, isNull, lt, lte, ne, sql } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CustomerDomainError, withCustomerRead, type Pagination } from '../customer-domain/index.js';
 import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
@@ -67,7 +67,7 @@ function deadlineRows(tx: DatabaseTransaction, organizationId: string, filters: 
       eq(memberships.organizationId, organizationId),
       filters.siteId ? eq(memberships.siteId, filters.siteId) : undefined,
       overdue
-        ? and(eq(membershipPeriods.status, 'expected'), isNull(periodSettlements.id), eq(periodState(), 'overdue'))
+        ? and(eq(membershipPeriods.status, 'expected'), isNull(periodSettlements.id), lt(membershipPeriods.dueDate, today))
         : and(eq(memberships.status, 'active'), expiry),
     ))
     .orderBy(asc(date), asc(memberships.id), asc(membershipPeriods.id))

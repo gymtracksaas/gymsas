@@ -515,6 +515,26 @@ export function normalizeOwnerInvitations(value: unknown): OwnerInvitation[] {
   );
 }
 
+export interface AdminOrganizationWorkspace {
+  readonly organization: AdminOrganization;
+  readonly sites: readonly AdminSite[];
+  readonly readiness: OrganizationReadiness;
+  readonly invitations: readonly OwnerInvitation[];
+}
+
+export function normalizeAdminOrganizationWorkspace(
+  value: unknown,
+): AdminOrganizationWorkspace {
+  const context = "organization workspace";
+  const record = contractObject(value, context);
+  return {
+    organization: normalizeAdminOrganization(record["organization"]),
+    sites: normalizeAdminSites(record["sites"]),
+    readiness: normalizeOrganizationReadiness(record["readiness"]),
+    invitations: normalizeOwnerInvitations(record["invitations"]),
+  };
+}
+
 /**
  * A just-issued invitation carries the only copy of the raw token. It must be
  * a base64url string so it can never terminate the `#token=` fragment, and it
@@ -952,6 +972,18 @@ export async function getAdminOrganizationReadiness(
   );
 }
 
+export async function getAdminOrganizationWorkspace(
+  organizationId: string,
+  deps: AdminRequestDependencies = {},
+): Promise<AdminOrganizationWorkspace> {
+  return normalizeAdminOrganizationWorkspace(
+    await requestAdminApi<unknown>(
+      `${adminOrganizationPath(organizationId)}/workspace`,
+      deps,
+    ),
+  );
+}
+
 export async function activateAdminOrganization(
   organizationId: string,
   deps: AdminRequestDependencies = {},
@@ -1204,12 +1236,7 @@ export type AdminOverviewState =
 export type AdminWorkspaceState =
   | {
       readonly kind: "loaded";
-      readonly workspace: {
-        readonly organization: AdminOrganization;
-        readonly sites: readonly AdminSite[];
-        readonly readiness: OrganizationReadiness;
-        readonly invitations: readonly OwnerInvitation[];
-      };
+      readonly workspace: AdminOrganizationWorkspace;
     }
   | { readonly kind: "not_found" }
   | { readonly kind: "unavailable"; readonly message: string };
@@ -1225,14 +1252,6 @@ type CapturedFailure = {
 };
 
 type Captured<T> = { readonly ok: true; readonly value: T } | CapturedFailure;
-
-/**
- * Narrow a heterogeneous set of captured sub-requests down to their failures,
- * keeping each failure's preserved status alongside its safe message.
- */
-function capturedFailures(...results: readonly Captured<unknown>[]): CapturedFailure[] {
-  return results.filter((result) => !result.ok);
-}
 
 async function capture<T>(run: () => Promise<T>): Promise<Captured<T>> {
   try {
@@ -1280,33 +1299,18 @@ export async function loadAdminOrganizationWorkspace(
   organizationId: string,
   deps: AdminRequestDependencies = {},
 ): Promise<AdminWorkspaceState> {
-  const [organization, sites, readiness, invitations] = await Promise.all([
-    capture(() => getAdminOrganization(organizationId, deps)),
-    capture(() => listAdminSites(organizationId, deps)),
-    capture(() => getAdminOrganizationReadiness(organizationId, deps)),
-    capture(() => listPendingOwnerInvitations(organizationId, deps)),
-  ]);
+  const workspace = await capture(() =>
+    getAdminOrganizationWorkspace(organizationId, deps),
+  );
 
-  if (!organization.ok) {
-    if (isMissingOrganizationStatus(organization.status)) {
+  if (!workspace.ok) {
+    if (isMissingOrganizationStatus(workspace.status)) {
       return { kind: "not_found" };
     }
-    return { kind: "unavailable", message: organization.message };
-  }
-  if (!sites.ok || !readiness.ok || !invitations.ok) {
-    const failed = capturedFailures(sites, readiness, invitations)[0];
-    return { kind: "unavailable", message: failed?.message ?? UNAVAILABLE_MESSAGE };
+    return { kind: "unavailable", message: workspace.message };
   }
 
-  return {
-    kind: "loaded",
-    workspace: {
-      organization: organization.value,
-      sites: sites.value,
-      readiness: readiness.value,
-      invitations: invitations.value,
-    },
-  };
+  return { kind: "loaded", workspace: workspace.value };
 }
 
 /**

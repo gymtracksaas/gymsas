@@ -293,6 +293,22 @@ describe('Owner staff creation through real restricted-role PostgreSQL (GYM-83)'
     });
   });
 
+  it('assigns every requested site in one create', async () => {
+    const roleId = await createRole(['members.read', 'plans.read']);
+    const email = uniqueEmail();
+    await api().post(
+      '/staff',
+      key('multi-site'),
+      body(roleId, { siteIds: [id(20), id(21)], email }),
+    ).expect(200);
+
+    const [membership] = await admin`SELECT id FROM app.staff_memberships
+      WHERE organization_id = ${atlas} AND contact_email = ${email}`;
+    const assignments = await admin`SELECT site_id FROM app.site_assignments
+      WHERE staff_membership_id = ${membership?.id} ORDER BY site_id`;
+    expect(assignments.map((row) => row.site_id)).toEqual([id(20), id(21)]);
+  });
+
   it('allows zero sites while organization-wide plan reads still follow the role', async () => {
     const roleId = await createRole(['plans.read']);
     const email = uniqueEmail();

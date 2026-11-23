@@ -235,18 +235,22 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     }
   });
 
-  it('searches first name literally, including SQL wildcards, and never searches email', async () => {
-    const firstName = await api().get('/members?q=Atlas').expect(200);
+  it('searches case-insensitive prefixes in names and phone, with literal wildcards', async () => {
+    const firstName = await api().get('/members?q=aTl').expect(200);
     expect(firstName.body.items.map((item: { id: string }) => item.id)).toContain(id(50));
-    const percent = await api().get('/members?q=%25').expect(200);
+    const percent = await api().get('/members?q=Percent%25').expect(200);
     expect(percent.body.items.map((item: { id: string }) => item.id)).toEqual([id(55)]);
-    const underscore = await api().get('/members?q=%5F').expect(200);
+    const underscore = await api().get('/members?q=Under%5F').expect(200);
     expect(underscore.body.items.map((item: { id: string }) => item.id)).toEqual([id(56)]);
-    const storedPhone = await api().get('/members?q=600000001').expect(200);
+    const storedPhone = await api().get('/members?q=%2B212600000001').expect(200);
     expect(storedPhone.body.items.map((item: { id: string }) => item.id)).toContain(id(50));
     const unnormalizedPhone = await api().get('/members?q=0600000001').expect(200);
     expect(unnormalizedPhone.body.items).toEqual([]);
-    const lastName = await api().get('/members?q=Literal').expect(200);
+    for (const term of ['tlas', 'teral', '600000001', '%25', '%5F']) {
+      const middleOfField = await api().get('/members?q=' + term).expect(200);
+      expect(middleOfField.body.items).toEqual([]);
+    }
+    const lastName = await api().get('/members?q=Lit').expect(200);
     expect(lastName.body.items.map((item: { id: string }) => item.id)).toEqual([id(57), id(56), id(55)]);
     const blank = await api().get('/members?q=%20%20').expect(200);
     const unfiltered = await api().get('/members').expect(200);

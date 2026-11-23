@@ -7,6 +7,7 @@ import {
 } from "./server-api.ts";
 import {
   type MeContext,
+  getMeContext,
   getMeContextForAuth,
   type MeContextOrganization,
   type MeContextRequestAuth,
@@ -59,7 +60,7 @@ export interface CustomerApiRequest<T = unknown> {
   /** Stable key for an idempotent POST; arbitrary headers remain unavailable. */
   idempotencyKey?: string;
   validateResponse: ResponseValidator<T>;
-  /** Optional feature rule checked against fresh context before any dispatch. */
+  /** Feature rule on fresh context: a mutation awaits it before dispatch; a read races it and discards a refused payload. */
   authorizeOrganization?: (organization: MeContextOrganization) => boolean;
   requestGeneration?: string | number;
 }
@@ -158,16 +159,31 @@ type VerifiedRequestContext =
 export function createCustomerApiRequester(
   deps: CustomerApiDependencies = {},
 ): CustomerApiRequester {
+  let authPromise: Promise<GymtrackApiAuth | null> | undefined;
   let verifiedContextPromise: Promise<VerifiedRequestContext> | undefined;
+
+  const getVerifiedAuthSnapshot = (): Promise<GymtrackApiAuth | null> => {
+    if (!authPromise) {
+      authPromise = (async () => {
+        try {
+          return await (deps.resolveAuth ?? defaultResolveAuth)();
+        } catch {
+          return null;
+        }
+      })();
+    }
+    return authPromise;
+  };
 
   const getVerifiedContext = (): Promise<VerifiedRequestContext> => {
     if (!verifiedContextPromise) {
       verifiedContextPromise = (async (): Promise<VerifiedRequestContext> => {
-        let auth: GymtrackApiAuth;
-        try {
-          auth = await (deps.resolveAuth ?? defaultResolveAuth)();
-        } catch {
-          return { ok: false, reason: "unavailable" };
+        const auth = await getVerifiedAuthSnapshot();
+        if (!auth) return { ok: false, reason: "unavailable" };
+        if (!deps.resolveAuth && !deps.fetcher) {
+          const context = await getMeContext();
+          if (!context.ok) return context;
+          return { ok: true, auth, context: context.context };
         }
         const authForContext: MeContextRequestAuth = {
           user: auth.user,
@@ -199,29 +215,88 @@ export function createCustomerApiRequester(
       return preDispatchFailure("validation");
     }
 
-    const verified = await getVerifiedContext();
-    if (!verified.ok) return preDispatchFailure(verified.reason);
-    const { auth, context } = verified;
-    if (!auth.user) return preDispatchFailure("unauthenticated");
+    const auth = await getVerifiedAuthSnapshot();
+    if (!auth) return preDispatchFailure("unavailable");
+    if (auth.failure === "unavailable") return preDispatchFailure("unavailable");
+    if (!auth.user || !auth.accessToken) return preDispatchFailure("unauthenticated");
 
     const organizationId = selection.toLowerCase();
-    const organization = context.organizations.find(
-      (candidate) => candidate.id.toLowerCase() === organizationId,
-    );
-    if (!organization) {
-      return preDispatchFailure("forbidden");
-    }
-    if (request.authorizeOrganization) {
-      try {
-        if (!request.authorizeOrganization(organization)) {
-          return preDispatchFailure("forbidden");
+    const identityId = auth.user.id;
+    const correlationKey = `${identityId.toLowerCase()}:${organizationId}`;
+
+    const resolveOrganization = (
+      verified: VerifiedRequestContext,
+    ): { ok: true; organization: MeContextOrganization } | { ok: false; result: CustomerApiResult<never> } => {
+      if (!verified.ok) return { ok: false, result: preDispatchFailure(verified.reason) };
+      const organization = verified.context.organizations.find(
+        (candidate) => candidate.id.toLowerCase() === organizationId,
+      );
+      if (!organization) return { ok: false, result: preDispatchFailure("forbidden") };
+      if (request.authorizeOrganization) {
+        try {
+          if (!request.authorizeOrganization(organization)) {
+            return { ok: false, result: preDispatchFailure("forbidden") };
+          }
+        } catch {
+          return { ok: false, result: preDispatchFailure("unavailable") };
         }
-      } catch {
-        return preDispatchFailure("unavailable");
       }
-    }
-    const correlationKey = `${auth.user.id.toLowerCase()}:${organizationId}`;
-    const result = await tryRequestGymtrackApi<unknown>(request.path, {
+      return { ok: true, organization };
+    };
+
+    const complete = (
+      organization: MeContextOrganization,
+      result: Awaited<ReturnType<typeof tryRequestGymtrackApi<unknown>>>,
+    ): CustomerApiResult<T> => {
+      if (!result.ok) {
+        const { error } = result;
+        const isUncertainMutation = mutation && (
+          error.status >= 500 ||
+          error.code === "NETWORK_FAILURE" ||
+          error.code === "MALFORMED_RESPONSE"
+        );
+        const mapped = error.kind === "validation"
+          ? "validation"
+          : error.kind === "unconfigured"
+            ? "unavailable"
+            : mapHttpFailure(error.status, error.code);
+        return failure(isUncertainMutation ? "uncertain-mutation" : mapped, {
+          status: error.status,
+          ...(error.code ? { code: error.code } : {}),
+          correlationKey,
+          requestGeneration: request.requestGeneration,
+          ...(mutation ? {
+            mutationOutcome: isUncertainMutation
+              ? "uncertain"
+              : error.kind === "unconfigured" || error.code === "REQUEST_SERIALIZATION_FAILED"
+                ? "not-dispatched"
+                : "rejected",
+          } : {}),
+        });
+      }
+
+      try {
+        return {
+          ok: true,
+          data: request.validateResponse(result.data),
+          status: result.status,
+          identityId,
+          organizationId,
+          organization,
+          correlationKey,
+          requestGeneration: request.requestGeneration,
+        };
+      } catch {
+        return failure(mutation ? "uncertain-mutation" : "contract-error", {
+          status: result.status,
+          correlationKey,
+          requestGeneration: request.requestGeneration,
+          ...(mutation ? { mutationOutcome: "uncertain" } : {}),
+        });
+      }
+    };
+
+    const dispatch = () => tryRequestGymtrackApi<unknown>(request.path, {
       method,
       ...(request.body !== undefined ? { body: request.body } : {}),
       ...(request.idempotencyKey ? { idempotencyKey: request.idempotencyKey } : {}),
@@ -229,52 +304,18 @@ export function createCustomerApiRequester(
       resolveAuth: async () => auth,
       ...(deps.fetcher ? { fetcher: deps.fetcher } : {}),
     });
-    if (!result.ok) {
-      const { error } = result;
-      const isUncertainMutation = mutation && (
-        error.status >= 500 ||
-        error.code === "NETWORK_FAILURE" ||
-        error.code === "MALFORMED_RESPONSE"
-      );
-      const mapped = error.kind === "validation"
-        ? "validation"
-        : error.kind === "unconfigured"
-          ? "unavailable"
-          : mapHttpFailure(error.status, error.code);
-      return failure(isUncertainMutation ? "uncertain-mutation" : mapped, {
-        status: error.status,
-        ...(error.code ? { code: error.code } : {}),
-        correlationKey,
-        requestGeneration: request.requestGeneration,
-        ...(mutation ? {
-          mutationOutcome: isUncertainMutation
-            ? "uncertain"
-            : error.kind === "unconfigured" || error.code === "REQUEST_SERIALIZATION_FAILED"
-              ? "not-dispatched"
-              : "rejected",
-        } : {}),
-      });
+
+    if (mutation) {
+      const verified = await getVerifiedContext();
+      const access = resolveOrganization(verified);
+      if (!access.ok) return access.result;
+      return complete(access.organization, await dispatch());
     }
 
-    try {
-      return {
-        ok: true,
-        data: request.validateResponse(result.data),
-        status: result.status,
-        identityId: auth.user.id,
-        organizationId,
-        organization,
-        correlationKey,
-        requestGeneration: request.requestGeneration,
-      };
-    } catch {
-      return failure(mutation ? "uncertain-mutation" : "contract-error", {
-        status: result.status,
-        correlationKey,
-        requestGeneration: request.requestGeneration,
-        ...(mutation ? { mutationOutcome: "uncertain" } : {}),
-      });
-    }
+    const [verified, result] = await Promise.all([getVerifiedContext(), dispatch()]);
+    const access = resolveOrganization(verified);
+    if (!access.ok) return access.result;
+    return complete(access.organization, result);
   }
   return Object.assign(requestCustomerApiWithVerifiedContext, {
     async getContext(): Promise<MeContextResult> {

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { expectedValidityStatus, validateMembershipRead, membershipStatusLabel } from "./validity.ts";
+import { expectedValidityStatus, validateMembershipDetailRead, validateMembershipRead, membershipStatusLabel } from "./validity.ts";
 import { membershipFilters, workspaceHref } from "./navigation.ts";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -38,6 +38,61 @@ test("the same instant is evaluated in the site timezone, independent of the bro
   const evaluatedAt = "2024-02-29T12:00:00Z";
   assert.equal(validateMembershipRead({ ...membership, validity: { status: "expired", timezone: "Pacific/Kiritimati", localDate: "2024-03-01", evaluatedAt } }).validity.status, "expired");
   assert.equal(validateMembershipRead({ ...membership, validity: { status: "active", timezone: "Pacific/Honolulu", localDate: "2024-02-29", evaluatedAt } }).validity.status, "active");
+});
+
+test("a one-day timezone-data difference does not reject the server's site date", () => {
+  const evaluatedAt = "2026-11-22T23:54:08.216Z";
+  const dated = { ...membership, status: "active", startDate: "2026-01-01", endDate: "2026-02-01" };
+  for (const localDate of ["2026-11-22", "2026-11-23"]) {
+    assert.equal(
+      validateMembershipRead({ ...dated, validity: { status: "expired", timezone: "Africa/Casablanca", localDate, evaluatedAt } }).validity.localDate,
+      localDate,
+    );
+  }
+  assert.throws(() => validateMembershipRead({
+    ...dated,
+    validity: { status: "expired", timezone: "Africa/Casablanca", localDate: "2026-11-20", evaluatedAt },
+  }));
+});
+
+test("detail relations keep granted summaries and carry explicit denial or absence", () => {
+  const granted = {
+    member: {
+      access: "granted",
+      id: membership.memberId,
+      organizationId: membership.organizationId,
+      siteId: membership.siteId,
+      firstName: "Sam",
+      lastName: "Test",
+    },
+    plan: {
+      access: "granted",
+      id: membership.planId,
+      organizationId: membership.organizationId,
+      name: "Monthly",
+      price: "300.00",
+      currency: "MAD",
+      durationMonths: 1,
+    },
+  };
+  assert.deepEqual(validateMembershipDetailRead({ ...membership, validity, relations: granted }).relations, granted);
+  assert.deepEqual(
+    validateMembershipDetailRead({
+      ...membership,
+      validity,
+      relations: { member: { access: "denied" }, plan: { access: "missing" } },
+    }).relations,
+    { member: { access: "denied" }, plan: { access: "missing" } },
+  );
+  for (const relations of [
+    undefined,
+    {},
+    { member: { access: "granted" }, plan: granted.plan },
+    { member: { ...granted.member, id: "not-a-uuid" }, plan: granted.plan },
+    { member: granted.member, plan: { ...granted.plan, price: "free" } },
+  ]) {
+    assert.throws(() => validateMembershipDetailRead({ ...membership, validity, relations }));
+  }
 });
 
 test("effective status filters include upcoming and survive pagination", () => {

@@ -100,6 +100,7 @@ export default async function ApplicationsPage({
                 : `rounded-full border border-border px-4 py-1.5 text-sm text-foreground/80 transition hover:border-border hover:bg-card hover:text-foreground ${FOCUS}`
             }
             href={applicationQueueHref(filter, 0)}
+            prefetch={false}
           >
             {filter === "all" ? "All states" : describeApplicationStatus(filter)}
           </Link>
@@ -168,6 +169,7 @@ export default async function ApplicationsPage({
                       <Link
                         className={`inline-flex items-center gap-1 rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-primary transition hover:border-primary/60 hover:bg-primary/10 hover:text-success-foreground ${FOCUS}`}
                         href={`/admin/applications/${application.id}`}
+                        prefetch={false}
                       >
                         Review
                         <ArrowRight aria-hidden="true" className="size-3.5 shrink-0" />
@@ -228,6 +230,7 @@ function QueuePagination({
         <Link
           className={`font-semibold text-primary underline-offset-4 transition hover:text-success-foreground hover:underline ${FOCUS}`}
           href={applicationQueueHref(status, 0)}
+          prefetch={false}
         >
           Back to the first page
         </Link>
@@ -249,6 +252,7 @@ function QueuePagination({
         <Link
           className={pageControlClass}
           href={applicationQueueHref(status, pagination.offset - pagination.limit)}
+          prefetch={false}
         >
           Previous
         </Link>
@@ -265,6 +269,7 @@ function QueuePagination({
         <Link
           className={pageControlClass}
           href={applicationQueueHref(status, pagination.offset + pagination.limit)}
+          prefetch={false}
         >
           Next
         </Link>

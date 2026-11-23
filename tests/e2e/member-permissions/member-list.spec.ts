@@ -105,7 +105,7 @@ test('member search, site and status filters survive pagination and can be clear
     });
 
     await test.step('recover from empty search results by clearing filters', async () => {
-      await filters.getByLabel('Search members', { exact: true }).fill(`Missing${prefix}`);
+      await filters.getByLabel('Search members', { exact: true }).fill(prefix.slice(1));
       await expect(page.getByRole('heading', { name: 'No matching members', exact: true }), 'empty search has an explicit result state').toBeVisible();
       await expect(links, 'empty search contains no member links').toHaveCount(0);
       await expect(filters.getByLabel('Search members', { exact: true })).toBeFocused();
@@ -114,7 +114,7 @@ test('member search, site and status filters survive pagination and can be clear
       await clearFilters.click({ modifiers: ['ControlOrMeta'] });
       const clearedTab = await newTab;
       await expect(clearedTab).toHaveURL(membersUrl(owner.organizationId));
-      await expect(filters.getByLabel('Search members', { exact: true })).toHaveValue(`Missing${prefix}`);
+      await expect(filters.getByLabel('Search members', { exact: true })).toHaveValue(prefix.slice(1));
       await clearedTab.close();
       await clearFilters.click();
       await expect(page, 'clearing retains organization scope').toHaveURL(membersUrl(owner.organizationId));

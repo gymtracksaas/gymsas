@@ -72,9 +72,9 @@ export default async function OrganizationsPage({
       <OrganizationDirectory load={load} filters={filters} retryHref={organizationDirectoryHref({ ...filters, page: request?.page ?? 1 })} />
       {load.kind === "loaded" && (load.page > 1 || load.hasMore) && (
         <nav aria-label="Organization pages" className="mt-6 flex items-center gap-4">
-          {load.page > 1 && <Link href={organizationDirectoryHref({ ...filters, page: load.page - 1 })}>Previous page</Link>}
+          {load.page > 1 && <Link href={organizationDirectoryHref({ ...filters, page: load.page - 1 })} prefetch={false}>Previous page</Link>}
           <span>Page {load.page}</span>
-          {load.hasMore && <Link href={organizationDirectoryHref({ ...filters, page: load.page + 1 })}>Next page</Link>}
+          {load.hasMore && <Link href={organizationDirectoryHref({ ...filters, page: load.page + 1 })} prefetch={false}>Next page</Link>}
         </nav>
       )}
     </section>

@@ -15,7 +15,7 @@ import {
   staffRolePageResponseValidator,
   type StaffRolePage,
 } from "./contracts";
-import { loadRoleCatalog, selectedRolesOrganization } from "./workspace";
+import { selectedRolesOrganization } from "./workspace";
 import { WorkspaceShell } from "../_components/workspace-shell";
 
 export const dynamic = "force-dynamic";
@@ -57,22 +57,18 @@ export default async function RolesPage({
     return <RolesFailure failure="validation" />;
   }
 
-  const [roles, catalog] = await Promise.all([
-    request<StaffRolePage>({
-      path: `/staff-roles?limit=${LIMIT}&offset=${offset}`,
-      organizationId: selection.organizationId,
-      validateResponse: staffRolePageResponseValidator(
-        selection.organizationId,
-        LIMIT,
-        offset,
-      ),
-    }),
-    loadRoleCatalog(selection.organizationId, request),
-  ]);
+  const roles = await request<StaffRolePage>({
+    path: `/staff-roles?limit=${LIMIT}&offset=${offset}`,
+    organizationId: selection.organizationId,
+    validateResponse: staffRolePageResponseValidator(
+      selection.organizationId,
+      LIMIT,
+      offset,
+    ),
+  });
   if (!roles.ok) return <RolesFailure failure={roles.failure} />;
-  if (!catalog.ok) return <RolesFailure failure={catalog.failure} />;
 
-  const byKey = new Map(catalog.data.items.map((entry) => [entry.key, entry]));
+  const byKey = new Map(roles.data.catalog.items.map((entry) => [entry.key, entry]));
   const readOnly = !canCreateRole(selection.organization);
   const next = roles.data.hasMore
     ? `${roleListHref(selection.organizationId)}&offset=${offset + LIMIT}`

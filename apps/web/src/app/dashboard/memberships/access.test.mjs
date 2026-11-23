@@ -44,12 +44,18 @@ async function withApiEnv(fn) {
 }
 
 /** The request the membership list page dispatches, rule included. */
-function listRequest(request) {
+function listRequest(
+  request,
+  validateResponse = membershipRelationsPageValidator(
+    organizationId,
+    { limit: MEMBERSHIP_PAGE_SIZE, offset: 0 },
+  ),
+) {
   const query = new URLSearchParams({ limit: String(MEMBERSHIP_PAGE_SIZE), offset: "0", include: "relations" });
   return request({
     path: `/memberships?${query}`,
     organizationId,
-    validateResponse: membershipRelationsPageValidator(organizationId, { limit: MEMBERSHIP_PAGE_SIZE, offset: 0 }),
+    validateResponse,
     // The page's own rule: the list is a Membership read.
     authorizeOrganization: canReadMemberships,
   });
@@ -75,14 +81,19 @@ function api({ organization }) {
   return { request, calls };
 }
 
-test("the membership list is refused before dispatch for a role without the read grant", async () => {
+test("a membership list without the read grant fails closed even though the read races the context", async () => {
   await withApiEnv(async () => {
     const reader = custom(["members.read"]);
     const { request, calls } = api({ organization: reader });
-    const refused = await listRequest(request);
+    const refused = await listRequest(request, () => {
+      throw new Error("a refused response must never be validated");
+    });
     assert.equal(refused.ok, false);
     assert.equal(refused.failure, "forbidden");
-    assert.equal(calls.length, 1, "only the context is read; the list is never dispatched");
+    assert.equal("data" in refused, false, "the refused payload is never returned");
+    assert.equal(calls.filter((url) => url.endsWith("/v1/me/context")).length, 1);
+    assert.equal(calls.filter((url) => url.includes("/memberships?")).length, 1,
+      "the read is dispatched alongside the context; the refusal discards its payload");
 
     // The same rule lets a role that holds the grant reach the API.
     const granted = custom(["memberships.read"]);
