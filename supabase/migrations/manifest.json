@@ -31,5 +31,7 @@
   "20261023030000_staff_assignment_editing.sql": "212e18ae5a78e60f34e5942dd22faa6d009a39600ea836834c1d42ef0584e136",
   "20261023040000_staff_reissue_admin_read.sql": "7df998845d92ae79a07f74a8d0fe119df78d1908d9ee2c251c6ad2d1501e33cf",
   "20261024000000_provisioning_business_access.sql": "3ab9e2874937f87eec291f96b85a925db0bcc3b6c4b8d8c8157d83999ed308f6",
-  "20261029080543_owner_first_site_approval_version.sql": "672ec0098b24d53afb8fe3687dd84993d10961f5352c63cccf32e635ed972b2d"
+  "20261029080543_owner_first_site_approval_version.sql": "672ec0098b24d53afb8fe3687dd84993d10961f5352c63cccf32e635ed972b2d",
+  "20261122141115_admin_directory_readiness.sql": "c6c9e475d08c0658ed7cc37c4c705c7f65a7a723b227f21f367fafcd3ccb501f",
+  "20261122185855_owner_site_management.sql": "b3613a85271d9dc38b48b29d6eb5ab920c9705ee71a92b003f0135f31319d9ec"
 }

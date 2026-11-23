@@ -1,26 +1,3 @@
-/**
- * Organization directory model (GYM-32) — the part of the list screen that is
- * pure, and therefore the only part the unit-test runner can reach.
- *
- * Two rules shape this module.
- *
- * 1. **It depends on nothing but a type.** The table is a Client Component
- *    because search and status filtering are local to the already-loaded
- *    dataset, and `lib/api/admin.ts` transitively pulls the server-only
- *    transport into a client bundle. `lib/api/admin-invitation-link.ts` set the
- *    same precedent. The server-side projection that fills a row lives in
- *    `organization-directory-load.ts`.
- * 2. **"Unavailable" and "empty" are different answers.** The load/filter
- *    decision lives here so that the invariant "a failed load is never rendered
- *    as an empty list" is a tested function instead of an untestable Server
- *    Component branch.
- *
- * Nothing here searches, paginates or invents a rule the API owns: it filters an
- * array that Gymtrack already returned. Nothing here draws a badge either — the
- * lifecycle vocabulary is the shared `admin-badge-tone.ts`, so this screen and
- * the organization page cannot drift apart.
- */
-
 import type { OrganizationStatus } from "@/lib/api/admin";
 
 /** Route prefix of the Admin-owned detail page. Its page is owned separately. */
@@ -63,7 +40,7 @@ export interface OrganizationDirectoryRow {
 export const DIRECTORY_CELL_UNAVAILABLE = "Unavailable";
 
 // ---------------------------------------------------------------------------
-// Client-side search and status filtering
+// Directory URL
 // ---------------------------------------------------------------------------
 
 export type LifecycleStatusFilter = "all" | OrganizationStatus;
@@ -78,100 +55,71 @@ export const EMPTY_ORGANIZATION_DIRECTORY_FILTERS: OrganizationDirectoryFilters 
   status: "all",
 };
 
-/** Narrow an untrusted filter value; anything unknown is treated as "all". */
-export function isLifecycleStatusFilter(value: unknown): value is LifecycleStatusFilter {
-  return (
-    value === "all" ||
-    value === "provisioning" ||
-    value === "active" ||
-    value === "suspended"
-  );
+export const DIRECTORY_SEARCH_MAX_LENGTH = 150;
+
+export type OrganizationDirectoryRequest = OrganizationDirectoryFilters & {
+  readonly page: number;
+};
+
+export function parseOrganizationDirectoryRequest(
+  params: Record<string, string | string[] | undefined>,
+): OrganizationDirectoryRequest | null {
+  const { page: rawPage, query = "", status = "all" } = params;
+  const page = rawPage === undefined
+    ? 1
+    : typeof rawPage === "string" && /^[1-9][0-9]*$/.test(rawPage)
+      ? Number(rawPage)
+      : NaN;
+  if (!Number.isSafeInteger(page) || page < 1 || page > 5001) return null;
+  if (typeof query !== "string" || query.length > DIRECTORY_SEARCH_MAX_LENGTH || query.includes("\0")) {
+    return null;
+  }
+  if (status !== "all" && status !== "provisioning" && status !== "active" && status !== "suspended") {
+    return null;
+  }
+  return { page, query: query.trim(), status };
 }
 
-export function normalizeDirectoryQuery(value: unknown): string {
-  return typeof value === "string" ? value.trim().toLowerCase() : "";
+export function organizationDirectoryHref({ page, query, status }: OrganizationDirectoryRequest): string {
+  const params = new URLSearchParams();
+  if (page > 1) params.set("page", String(page));
+  if (query) params.set("query", query);
+  if (status !== "all") params.set("status", status);
+  return params.size ? `${ORGANIZATION_DETAIL_PATH_PREFIX}?${params}` : ORGANIZATION_DETAIL_PATH_PREFIX;
 }
 
-export function matchesOrganizationQuery(
-  row: OrganizationDirectoryRow,
-  query: string,
-): boolean {
-  const needle = normalizeDirectoryQuery(query);
-  if (needle.length === 0) return true;
-  return (
-    normalizeDirectoryQuery(row.name).startsWith(needle) ||
-    normalizeDirectoryQuery(row.slug).startsWith(needle)
-  );
-}
-
-export function matchesOrganizationStatus(
-  row: OrganizationDirectoryRow,
-  status: LifecycleStatusFilter,
-): boolean {
-  return status === "all" || row.status === status;
-}
-
-export function filterOrganizationDirectoryRows(
-  rows: readonly OrganizationDirectoryRow[],
-  filters: OrganizationDirectoryFilters,
-): readonly OrganizationDirectoryRow[] {
-  // An unrecognised status must not silently hide the whole workspace, so it
-  // degrades to "all" rather than matching nothing.
-  const status = isLifecycleStatusFilter(filters.status) ? filters.status : "all";
-  return rows.filter(
-    (row) =>
-      matchesOrganizationStatus(row, status) && matchesOrganizationQuery(row, filters.query),
-  );
-}
-
-export function hasActiveDirectoryFilters(
-  filters: OrganizationDirectoryFilters,
-): boolean {
-  return (
-    normalizeDirectoryQuery(filters.query).length > 0 ||
-    (isLifecycleStatusFilter(filters.status) && filters.status !== "all")
-  );
+export function hasActiveDirectoryFilters({ query, status }: OrganizationDirectoryFilters): boolean {
+  return query.length > 0 || status !== "all";
 }
 
 // ---------------------------------------------------------------------------
 // Load states
 // ---------------------------------------------------------------------------
 
-/** What the server render resolved: a usable row set, or a safe reason it has none. */
 export type OrganizationDirectoryLoad =
   | { readonly kind: "unavailable"; readonly message: string }
-  | { readonly kind: "loaded"; readonly rows: readonly OrganizationDirectoryRow[] };
+  | {
+      readonly kind: "loaded";
+      readonly rows: readonly OrganizationDirectoryRow[];
+      readonly page: number;
+      readonly hasMore: boolean;
+    };
 
-/**
- * The four states the screen can be in. `empty` means Gymtrack answered with
- * zero organizations; `no_match` means it answered with organizations and the
- * Admin's own filters hid them; `unavailable` means there is no answer at all.
- */
 export type OrganizationDirectoryView =
   | { readonly kind: "unavailable"; readonly message: string }
   | { readonly kind: "empty" }
-  | { readonly kind: "no_match"; readonly total: number }
-  | {
-      readonly kind: "results";
-      readonly total: number;
-      readonly matched: number;
-      readonly rows: readonly OrganizationDirectoryRow[];
-    };
+  | { readonly kind: "no_match" }
+  | { readonly kind: "empty_page" }
+  | { readonly kind: "results"; readonly rows: readonly OrganizationDirectoryRow[] };
 
 export function resolveOrganizationDirectory(
   load: OrganizationDirectoryLoad,
   filters: OrganizationDirectoryFilters,
 ): OrganizationDirectoryView {
-  // Checked first and returned unchanged: an outage is never downgraded to the
-  // empty state, whatever the filters say.
-  if (load.kind === "unavailable") {
-    return { kind: "unavailable", message: load.message };
-  }
-  if (load.rows.length === 0) return { kind: "empty" };
-
-  const rows = filterOrganizationDirectoryRows(load.rows, filters);
-  if (rows.length === 0) return { kind: "no_match", total: load.rows.length };
-  return { kind: "results", total: load.rows.length, matched: rows.length, rows };
+  if (load.kind === "unavailable") return load;
+  if (load.rows.length > 0) return { kind: "results", rows: load.rows };
+  if (load.page > 1) return { kind: "empty_page" };
+  return { kind: hasActiveDirectoryFilters(filters) ? "no_match" : "empty" };
 }
 
 // ---------------------------------------------------------------------------
@@ -191,7 +139,7 @@ export const DIRECTORY_UNAVAILABLE_BODY =
 
 export const DIRECTORY_NO_MATCH_HEADING = "No organizations match these filters";
 export const DIRECTORY_NO_MATCH_BODY =
-  "Clear the search or the lifecycle filter to see the loaded organizations again.";
+  "Clear the search or the lifecycle filter to broaden your results.";
 
 export const DIRECTORY_RETRY_LABEL = "Retry";
 export const DIRECTORY_CLEAR_FILTERS_LABEL = "Clear search and filter";
@@ -217,40 +165,21 @@ export function describeDirectoryStateCopy(
     return { heading: DIRECTORY_UNAVAILABLE_HEADING, body: DIRECTORY_UNAVAILABLE_BODY };
   }
   if (view.kind === "no_match") {
-    return {
-      heading: DIRECTORY_NO_MATCH_HEADING,
-      body: `${DIRECTORY_NO_MATCH_BODY} Gymtrack loaded ${view.total}.`,
-    };
+    return { heading: DIRECTORY_NO_MATCH_HEADING, body: DIRECTORY_NO_MATCH_BODY };
+  }
+  if (view.kind === "empty_page") {
+    return { heading: "No organizations on this page", body: "Go back to an earlier page." };
   }
   return null;
 }
 
-/**
- * Sentence for the live region. Every state has one, so the region is never
- * blank and the filter's effect is announced rather than only shown.
- */
 export function describeDirectoryResultCount(view: OrganizationDirectoryView): string {
   if (view.kind === "results") {
-    return view.matched === view.total
-      ? `Showing all ${view.total} organizations.`
-      : `Showing ${view.matched} of ${view.total} organizations.`;
+    const count = view.rows.length;
+    return `Showing ${count} ${count === 1 ? "organization" : "organizations"} on this page.`;
   }
-  if (view.kind === "no_match") {
-    return `Showing 0 of ${view.total} organizations.`;
-  }
+  if (view.kind === "no_match") return "Showing 0 matching organizations.";
   if (view.kind === "empty") return "Gymtrack returned 0 organizations.";
+  if (view.kind === "empty_page") return "Showing 0 organizations on this page.";
   return "Organizations could not be loaded.";
-}
-
-/**
- * Should the search and lifecycle filter be offered?
- *
- * Only when Gymtrack answered with at least one organization: filtering an
- * empty list would imply there is something to narrow down.
- */
-export function shouldOfferDirectoryFilters(
-  load: OrganizationDirectoryLoad,
-  view: OrganizationDirectoryView,
-): boolean {
-  return load.kind === "loaded" && view.kind !== "empty";
 }

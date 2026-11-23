@@ -569,6 +569,12 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND p.pronargs = 4 AND p.pronargdefaults = 2
             AND p.prorettype = 'jsonb'::regtype AND p.prosecdef
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261122185855')}
+            AND p.proname = 'owner_save_site'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_site_id uuid, p_name text, p_timezone text'
+            AND p.pronargs = 4 AND p.pronargdefaults = 0
+            AND p.prorettype = 'jsonb'::regtype AND p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
           AND NOT (${history.some(row => row.version === '20261020020000')}
             AND p.proname = 'legacy_invitation_account_eligible'
             AND pg_get_function_identity_arguments(p.oid) = 'p_token_hash text, p_email text'

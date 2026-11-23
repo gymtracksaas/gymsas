@@ -2,7 +2,7 @@ import Link from "next/link";
 import { randomUUID } from "node:crypto";
 
 import { Card } from "@/components/ui/card";
-import { requestCustomerApi } from "@/lib/api/customer-api";
+import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { StaffFailure } from "./_components/staff-state";
 import { CreateStaffForm } from "./_components/create-staff-form";
@@ -42,7 +42,8 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
     return <StaffFailure failure="validation" />;
   }
 
-  const result = await requestCustomerApi<StaffPage>({
+  const request = createCustomerApiRequester();
+  const result = await request<StaffPage>({
     path: `/staff?limit=${LIMIT}&offset=${offset}`,
     organizationId: selection.organizationId,
     validateResponse: staffPageResponseValidator(selection.organizationId, LIMIT, offset),
@@ -51,7 +52,7 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
 
   const readOnly = result.organization.status !== "active";
   const isOwner = result.organization.role === "owner";
-  const rolesResult = isOwner && !readOnly ? await requestCustomerApi<StaffRolePage>({
+  const rolesResult = isOwner && !readOnly ? await request<StaffRolePage>({
     path: "/staff-roles?limit=100&offset=0",
     organizationId: result.organizationId,
     validateResponse: staffRolePageResponseValidator(result.organizationId, 100, 0),
@@ -121,6 +122,7 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
                 <Link
                   className={LINK_CLASS}
                   href={`/dashboard/staff/${encodeURIComponent(staff.id)}?organization=${encodeURIComponent(result.organizationId)}`}
+                  prefetch={false}
                 >
                   View staff
                 </Link>
@@ -131,9 +133,9 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
       )}
 
       <nav aria-label="Staff pages" className="flex flex-wrap items-center justify-between gap-3">
-        {previous ? <Link className={PAGE_LINK_CLASS} href={previous}>Previous page</Link> : <span />}
+        {previous ? <Link className={PAGE_LINK_CLASS} href={previous} prefetch={false}>Previous page</Link> : <span />}
         <span className="text-sm text-muted-foreground">Showing {offset + (result.data.items.length ? 1 : 0)}–{offset + result.data.items.length}</span>
-        {next ? <Link className={PAGE_LINK_CLASS} href={next}>Next page</Link> : null}
+        {next ? <Link className={PAGE_LINK_CLASS} href={next} prefetch={false}>Next page</Link> : null}
       </nav>
     </WorkspaceShell>
   );

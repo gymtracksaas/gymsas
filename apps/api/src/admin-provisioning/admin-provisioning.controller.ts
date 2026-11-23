@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { CurrentUser } from '../auth/current-user.decorator.js';
@@ -14,24 +15,42 @@ import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { PlatformAdminGuard } from '../platform-admin/platform-admin.guard.js';
 import { AdminProvisioningService } from './admin-provisioning.service.js';
 
-@UseGuards(SupabaseJwtGuard, PlatformAdminGuard)
+@UseGuards(SupabaseJwtGuard)
 @Controller('v1/admin/organizations')
 export class AdminProvisioningController {
   constructor(private readonly service: AdminProvisioningService) {}
 
   @Get()
+  @UseGuards(PlatformAdminGuard)
   @Header('Cache-Control', 'private, no-store')
   list(@CurrentUser() user: AuthenticatedUser) {
     return this.service.listOrganizations(user.id);
   }
 
+  @Get('summary')
+  @Header('Cache-Control', 'private, no-store')
+  summary(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('page') page: unknown,
+    @Query('query') query: unknown,
+    @Query('status') status: unknown,
+  ) {
+    return this.service.listOrganizationSummaries(user.id, {
+      page,
+      query,
+      status,
+    });
+  }
+
   @Post()
+  @UseGuards(PlatformAdminGuard)
   @Header('Cache-Control', 'private, no-store')
   create(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
     return this.service.createOrganization(user.id, body);
   }
 
   @Get(':organizationId')
+  @UseGuards(PlatformAdminGuard)
   @Header('Cache-Control', 'private, no-store')
   get(
     @CurrentUser() user: AuthenticatedUser,
@@ -40,7 +59,17 @@ export class AdminProvisioningController {
     return this.service.getOrganization(user.id, organizationId);
   }
 
+  @Get(':organizationId/workspace')
+  @Header('Cache-Control', 'private, no-store')
+  workspace(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('organizationId') organizationId: string,
+  ) {
+    return this.service.getOrganizationWorkspace(user.id, organizationId);
+  }
+
   @Patch(':organizationId')
+  @UseGuards(PlatformAdminGuard)
   @Header('Cache-Control', 'private, no-store')
   update(
     @CurrentUser() user: AuthenticatedUser,
@@ -51,6 +80,7 @@ export class AdminProvisioningController {
   }
 
   @Get(':organizationId/sites')
+  @UseGuards(PlatformAdminGuard)
   @Header('Cache-Control', 'private, no-store')
   listSites(
     @CurrentUser() user: AuthenticatedUser,
@@ -60,6 +90,7 @@ export class AdminProvisioningController {
   }
 
   @Post(':organizationId/sites')
+  @UseGuards(PlatformAdminGuard)
   @Header('Cache-Control', 'private, no-store')
   createSite(
     @CurrentUser() user: AuthenticatedUser,
@@ -70,6 +101,7 @@ export class AdminProvisioningController {
   }
 
   @Get(':organizationId/sites/:siteId')
+  @UseGuards(PlatformAdminGuard)
   @Header('Cache-Control', 'private, no-store')
   getSite(
     @CurrentUser() user: AuthenticatedUser,
@@ -80,6 +112,7 @@ export class AdminProvisioningController {
   }
 
   @Patch(':organizationId/sites/:siteId')
+  @UseGuards(PlatformAdminGuard)
   @Header('Cache-Control', 'private, no-store')
   updateSite(
     @CurrentUser() user: AuthenticatedUser,

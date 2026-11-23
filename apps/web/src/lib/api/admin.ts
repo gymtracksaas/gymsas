@@ -280,31 +280,7 @@ export interface AdminCallOptions extends AdminRequestDependencies {
   readonly body?: unknown;
 }
 
-/**
- * How many organizations the Admin overview may hydrate at once.
- *
- * The DEV database sits behind the Supabase session-mode pooler with a project
- * pool of 15 sessions, and the API process now holds at most one session per
- * instance. The previous value of 5, combined with a three-way `Promise.all`
- * inside each worker, let one page load emit up to 15 simultaneous API requests.
- * That was enough on its own to consume the whole pool and return HTTP 500
- * (`EMAXCONNSESSION`) to `/v1/me/context` and the Admin routes alike.
- *
- * Bounding this to 2 keeps one Admin overview render from being able to starve
- * unrelated traffic. This is a capacity guard, not a correctness change: a real
- * database outage still surfaces as a real failure and is never swallowed.
- */
-const ADMIN_OVERVIEW_CONCURRENCY = 2;
 
-/**
- * Upper bound on Admin *detail* requests in flight from a single overview load.
- *
- * Each worker loads sites, readiness and invitations strictly one after another,
- * so the worker count is also the number of detail requests in flight. Asserted by
- * `loadAdminOrganizationOverviews issues at most this many concurrent detail
- * requests` in `admin.test.mjs`.
- */
-export const ADMIN_OVERVIEW_MAX_INFLIGHT_REQUESTS = ADMIN_OVERVIEW_CONCURRENCY;
 
 /**
  * Translate a transport failure into the Admin error vocabulary.
@@ -537,6 +513,26 @@ export function normalizeOwnerInvitations(value: unknown): OwnerInvitation[] {
   return contractArray(value, "owner invitations").map((item) =>
     normalizeOwnerInvitation(item),
   );
+}
+
+export interface AdminOrganizationWorkspace {
+  readonly organization: AdminOrganization;
+  readonly sites: readonly AdminSite[];
+  readonly readiness: OrganizationReadiness;
+  readonly invitations: readonly OwnerInvitation[];
+}
+
+export function normalizeAdminOrganizationWorkspace(
+  value: unknown,
+): AdminOrganizationWorkspace {
+  const context = "organization workspace";
+  const record = contractObject(value, context);
+  return {
+    organization: normalizeAdminOrganization(record["organization"]),
+    sites: normalizeAdminSites(record["sites"]),
+    readiness: normalizeOrganizationReadiness(record["readiness"]),
+    invitations: normalizeOwnerInvitations(record["invitations"]),
+  };
 }
 
 /**
@@ -976,6 +972,18 @@ export async function getAdminOrganizationReadiness(
   );
 }
 
+export async function getAdminOrganizationWorkspace(
+  organizationId: string,
+  deps: AdminRequestDependencies = {},
+): Promise<AdminOrganizationWorkspace> {
+  return normalizeAdminOrganizationWorkspace(
+    await requestAdminApi<unknown>(
+      `${adminOrganizationPath(organizationId)}/workspace`,
+      deps,
+    ),
+  );
+}
+
 export async function activateAdminOrganization(
   organizationId: string,
   deps: AdminRequestDependencies = {},
@@ -1034,14 +1042,6 @@ export async function revokeOwnerInvitation(
     { ...deps, method: "POST" },
   );
 }
-
-// ---------------------------------------------------------------------------
-// Server-side composition
-//
-// There is deliberately no aggregate `/v1/admin/organizations-summary`
-// endpoint. The small Wave-1 dataset is composed from the existing calls.
-// ---------------------------------------------------------------------------
-
 
 /**
  * One page of the application review queue.
@@ -1225,25 +1225,18 @@ export async function reissueAdminApplicationCredential(
 
 export interface AdminOrganizationOverview {
   readonly organization: AdminOrganization;
-  readonly sites: readonly AdminSite[] | null;
-  readonly readiness: OrganizationReadiness | null;
-  readonly invitations: readonly OwnerInvitation[] | null;
-  readonly partialFailureMessage: string | null;
+  readonly readiness: OrganizationReadiness;
+  readonly invitations: readonly OwnerInvitation[];
 }
 
 export type AdminOverviewState =
-  | { readonly kind: "loaded"; readonly overviews: readonly AdminOrganizationOverview[] }
+  | { readonly kind: "loaded"; readonly overviews: readonly AdminOrganizationOverview[]; readonly page: number; readonly hasMore: boolean }
   | { readonly kind: "unavailable"; readonly message: string };
 
 export type AdminWorkspaceState =
   | {
       readonly kind: "loaded";
-      readonly workspace: {
-        readonly organization: AdminOrganization;
-        readonly sites: readonly AdminSite[];
-        readonly readiness: OrganizationReadiness;
-        readonly invitations: readonly OwnerInvitation[];
-      };
+      readonly workspace: AdminOrganizationWorkspace;
     }
   | { readonly kind: "not_found" }
   | { readonly kind: "unavailable"; readonly message: string };
@@ -1260,14 +1253,6 @@ type CapturedFailure = {
 
 type Captured<T> = { readonly ok: true; readonly value: T } | CapturedFailure;
 
-/**
- * Narrow a heterogeneous set of captured sub-requests down to their failures,
- * keeping each failure's preserved status alongside its safe message.
- */
-function capturedFailures(...results: readonly Captured<unknown>[]): CapturedFailure[] {
-  return results.filter((result) => !result.ok);
-}
-
 async function capture<T>(run: () => Promise<T>): Promise<Captured<T>> {
   try {
     return { ok: true, value: await run() };
@@ -1280,71 +1265,29 @@ async function capture<T>(run: () => Promise<T>): Promise<Captured<T>> {
   }
 }
 
-async function mapWithConcurrency<TItem, TResult>(
-  items: readonly TItem[],
-  limit: number,
-  run: (item: TItem) => Promise<TResult>,
-): Promise<TResult[]> {
-  const results: TResult[] = new Array(items.length);
-  let cursor = 0;
-  const workerCount = Math.max(1, Math.min(limit, items.length));
-  const workers = Array.from({ length: workerCount }, async () => {
-    while (cursor < items.length) {
-      const index = cursor;
-      cursor += 1;
-      results[index] = await run(items[index] as TItem);
-    }
-  });
-  await Promise.all(workers);
-  return results;
-}
-
-/**
- * Compose the organization list with each organization's site count, Owner
- * state and readiness. A failure inside one row degrades that row only; a
- * failure of the organization list itself is reported as `unavailable` and is
- * never rendered as an empty list.
- */
 export async function loadAdminOrganizationOverviews(
   deps: AdminRequestDependencies = {},
+  page = 1,
+  { query, status }: { query?: string; status?: OrganizationStatus } = {},
 ): Promise<AdminOverviewState> {
-  const organizations = await capture(() => listAdminOrganizations(deps));
-  if (!organizations.ok) {
-    return { kind: "unavailable", message: organizations.message };
-  }
-
-  const overviews = await mapWithConcurrency(
-    organizations.value,
-    ADMIN_OVERVIEW_CONCURRENCY,
-    async (organization) => {
-      // Deliberately sequential, not Promise.all. Three concurrent requests per
-      // organization multiplied the worker bound by three and was the larger half
-      // of the DEV pool exhaustion. Running them in order keeps the in-flight
-      // count equal to ADMIN_OVERVIEW_CONCURRENCY while preserving the same
-      // per-call failure isolation: `capture` still turns one failed subrequest
-      // into a null field plus a partial message instead of failing the row.
-      const sites = await capture(() => listAdminSites(organization.id, deps));
-      const readiness = await capture(() =>
-        getAdminOrganizationReadiness(organization.id, deps),
-      );
-      const invitations = await capture(() =>
-        listPendingOwnerInvitations(organization.id, deps),
-      );
-      const failures = capturedFailures(sites, readiness, invitations).map(
-        (failure) => failure.message,
-      );
+  const params = new URLSearchParams({ page: String(page) });
+  if (query) params.set("query", query);
+  if (status) params.set("status", status);
+  const response = await capture(async () => {
+    const data = contractObject(await requestAdminApi<unknown>(`${ADMIN_ORGANIZATIONS_PATH}/summary?${params}`, deps), "summary");
+    const actualPage = contractCount(data["page"], "page", "summary");
+    if (actualPage !== page || typeof data["hasMore"] !== "boolean") contractFail("summary pagination is invalid.");
+    const overviews = contractArray(data["items"], "summary.items").map((item) => {
+      const row = contractObject(item, "summary row");
       return {
-        organization,
-        sites: sites.ok ? sites.value : null,
-        readiness: readiness.ok ? readiness.value : null,
-        invitations: invitations.ok ? invitations.value : null,
-        partialFailureMessage:
-          failures.length > 0 ? `Some details are unavailable: ${failures[0]}` : null,
-      } satisfies AdminOrganizationOverview;
-    },
-  );
-
-  return { kind: "loaded", overviews };
+        organization: normalizeAdminOrganization(row["organization"]),
+        readiness: normalizeOrganizationReadiness(row["readiness"]),
+        invitations: normalizeOwnerInvitations(row["invitations"]),
+      };
+    });
+    return { kind: "loaded" as const, page: actualPage, hasMore: data["hasMore"], overviews };
+  });
+  return response.ok ? response.value : { kind: "unavailable", message: response.message };
 }
 
 /**
@@ -1356,33 +1299,18 @@ export async function loadAdminOrganizationWorkspace(
   organizationId: string,
   deps: AdminRequestDependencies = {},
 ): Promise<AdminWorkspaceState> {
-  const [organization, sites, readiness, invitations] = await Promise.all([
-    capture(() => getAdminOrganization(organizationId, deps)),
-    capture(() => listAdminSites(organizationId, deps)),
-    capture(() => getAdminOrganizationReadiness(organizationId, deps)),
-    capture(() => listPendingOwnerInvitations(organizationId, deps)),
-  ]);
+  const workspace = await capture(() =>
+    getAdminOrganizationWorkspace(organizationId, deps),
+  );
 
-  if (!organization.ok) {
-    if (isMissingOrganizationStatus(organization.status)) {
+  if (!workspace.ok) {
+    if (isMissingOrganizationStatus(workspace.status)) {
       return { kind: "not_found" };
     }
-    return { kind: "unavailable", message: organization.message };
-  }
-  if (!sites.ok || !readiness.ok || !invitations.ok) {
-    const failed = capturedFailures(sites, readiness, invitations)[0];
-    return { kind: "unavailable", message: failed?.message ?? UNAVAILABLE_MESSAGE };
+    return { kind: "unavailable", message: workspace.message };
   }
 
-  return {
-    kind: "loaded",
-    workspace: {
-      organization: organization.value,
-      sites: sites.value,
-      readiness: readiness.value,
-      invitations: invitations.value,
-    },
-  };
+  return { kind: "loaded", workspace: workspace.value };
 }
 
 /**

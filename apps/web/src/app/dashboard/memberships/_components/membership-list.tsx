@@ -17,16 +17,16 @@ export function MembershipList({ items, organizationId, appearance = "legacy" }:
   return <ul className={workspace ? "divide-y divide-border rounded-2xl border border-border bg-card" : "divide-y divide-border rounded-2xl border border-border bg-card"}>
     {items.map((membership) => <li className={workspace ? "flex flex-wrap items-center justify-between gap-4 px-5 py-4" : "flex flex-wrap items-center justify-between gap-4 p-4"} key={membership.id}>
       <div className="min-w-0 space-y-2">
-        <p>{membership.member ? <Link className={linkClass} href={workspaceHref(`/dashboard/members/${membership.memberId}`, organizationId)}>
+        <p>{membership.member ? <Link className={linkClass} href={workspaceHref(`/dashboard/members/${membership.memberId}`, organizationId)} prefetch={false}>
           {membership.member.firstName} {membership.member.lastName}
         </Link> : <span className={workspace ? "text-muted-foreground" : "text-muted-foreground"}>Member unavailable</span>}</p>
-        <p>{membership.plan ? <Link className={linkClass} href={workspaceHref(`/dashboard/plans/${membership.planId}`, organizationId)}>
+        <p>{membership.plan ? <Link className={linkClass} href={workspaceHref(`/dashboard/plans/${membership.planId}`, organizationId)} prefetch={false}>
           {membership.plan.name}
         </Link> : <span className={workspace ? "text-muted-foreground" : "text-muted-foreground"}>Plan unavailable</span>}</p>
         <p className={workspace ? "text-sm text-muted-foreground" : "text-sm text-foreground/80"}>{membership.startDate} – {membership.endDate} · {membershipStatusLabel(membership.validity.status)}</p>
       </div>
       <Link aria-label={`View membership: ${membership.plan?.name ?? "unavailable plan"}, ${membership.startDate}`} className={linkClass}
-        href={workspaceHref(`/dashboard/memberships/${membership.id}`, organizationId)}>View membership</Link>
+        href={workspaceHref(`/dashboard/memberships/${membership.id}`, organizationId)} prefetch={false}>View membership</Link>
     </li>)}
   </ul>;
 }
@@ -38,8 +38,8 @@ export function MembershipPagination({ offset, limit, count, hasMore, href, labe
   const workspace = appearance === "workspace";
   const linkClass = workspace ? WORKSPACE_LINK : MEMBERSHIP_LINK;
   return <nav aria-label={label} className="flex flex-wrap justify-between gap-4">
-    {offset > 0 ? <Link className={linkClass} href={href(Math.max(0, offset - limit))}>Previous page</Link> : <span />}
+    {offset > 0 ? <Link className={linkClass} href={href(Math.max(0, offset - limit))} prefetch={false}>Previous page</Link> : <span />}
     <span className={workspace ? "text-sm text-muted-foreground" : "text-sm text-muted-foreground"}>Showing {offset + (count ? 1 : 0)}–{offset + count}</span>
-    {hasMore && offset + limit <= MAX_OFFSET ? <Link className={linkClass} href={href(offset + limit)}>Next page</Link> : null}
+    {hasMore && offset + limit <= MAX_OFFSET ? <Link className={linkClass} href={href(offset + limit)} prefetch={false}>Next page</Link> : null}
   </nav>;
 }

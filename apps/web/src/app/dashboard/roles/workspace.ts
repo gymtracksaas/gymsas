@@ -1,11 +1,11 @@
 import { redirect } from "next/navigation";
 
 import {
-  requestCustomerApi,
+  type CustomerApiRequester,
   type CustomerApiResult,
   type CustomerFailure,
 } from "@/lib/api/customer-api";
-import { getMeContext, type MeContextOrganization } from "@/lib/api/me-context";
+import { type MeContextOrganization } from "@/lib/api/me-context";
 import {
   validateStaffRolePermissionCatalog,
   type StaffRolePermissionCatalog,
@@ -31,8 +31,9 @@ export type RolesWorkspace =
 export async function selectedRolesOrganization(
   organization: string | string[] | undefined,
   currentPath: string,
+  request: CustomerApiRequester,
 ): Promise<RolesWorkspace> {
-  const context = await getMeContext();
+  const context = await request.getContext();
   if (!context.ok) {
     if (context.reason === "unauthenticated") redirect("/login");
     if (context.reason === "forbidden") redirect("/no-access");
@@ -59,8 +60,9 @@ export async function selectedRolesOrganization(
 /** Load the permission catalogue for the selected organization. */
 export async function loadRoleCatalog(
   organizationId: string,
+  request: CustomerApiRequester,
 ): Promise<CustomerApiResult<StaffRolePermissionCatalog>> {
-  return requestCustomerApi<StaffRolePermissionCatalog>({
+  return request<StaffRolePermissionCatalog>({
     path: "/staff-roles/permissions",
     organizationId,
     validateResponse: validateStaffRolePermissionCatalog,

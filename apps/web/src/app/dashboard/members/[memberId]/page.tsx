@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 
 import { Card } from "@/components/ui/card";
-import { requestCustomerApi } from "@/lib/api/customer-api";
+import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { canEditMemberSite, memberResponseValidator, memberEditHref, validUuid, type Member } from "../contracts";
 import { MemberFailure } from "../_components/member-state";
@@ -24,7 +24,8 @@ export default async function MemberDetailPage({ params, searchParams }: {
   if ("failure" in selection) return <MemberFailure failure={selection.failure} />;
   if (typeof selection.organizationId !== "string") return <MemberFailure failure="validation" />;
   if (!validUuid(memberId)) return <MemberFailure failure="not-found" />;
-  const result = await requestCustomerApi<Member>({
+  const request = createCustomerApiRequester();
+  const result = await request<Member>({
     path: `/members/${memberId.toLowerCase()}`,
     organizationId: selection.organizationId,
     validateResponse: memberResponseValidator(selection.organizationId, memberId),
@@ -88,7 +89,7 @@ export default async function MemberDetailPage({ params, searchParams }: {
       </div>
       <Suspense fallback={<MembershipRowsSkeleton />}>
         {canReadMembershipsForMember
-          ? <MemberMemberships organizationId={result.organizationId} memberId={member.id} offsetValue={query.membershipOffset} />
+          ? <MemberMemberships request={request} organizationId={result.organizationId} memberId={member.id} offsetValue={query.membershipOffset} />
           : <p className="text-sm text-muted-foreground">Your role cannot read memberships in this organization.</p>}
       </Suspense>
     </section>

@@ -24,8 +24,6 @@ import * as schema from './schema/index.js';
  *     instead of opening more sessions. This is the load-bearing limit.
  *   - `prepare: false` — unchanged. Required for a pooler, and it keeps
  *     session-level prepared statements off a shared session.
- *   - `idle_timeout: 5` — release an idle session after 5s so a warm instance
- *     does not pin a pooled session indefinitely between requests.
  *   - `connect_timeout: 10` — fail a connect attempt boundedly instead of
  *     hanging a request while the pooler refuses connections.
  *
@@ -43,7 +41,7 @@ import * as schema from './schema/index.js';
 export const RUNTIME_DATABASE_CLIENT_OPTIONS = Object.freeze({
   prepare: false,
   max: 1,
-  idle_timeout: 5,
+  idle_timeout: 25,
   connect_timeout: 10,
 } as const);
 
@@ -83,6 +81,7 @@ export class DatabaseService implements OnModuleDestroy {
   async withIdentity<T>(
     authUserId: string,
     work: (tx: DatabaseTransaction) => Promise<T>,
+    isolationLevel?: 'repeatable read',
   ): Promise<T> {
     return this.db.transaction(
       async (tx) => {
@@ -91,7 +90,7 @@ export class DatabaseService implements OnModuleDestroy {
         );
         return work(tx);
       },
-      { accessMode: 'read only' },
+      { accessMode: 'read only', isolationLevel },
     );
   }
 

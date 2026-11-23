@@ -1,0 +1,54 @@
+import { Injectable } from '@nestjs/common';
+import { asc, eq, sql } from 'drizzle-orm';
+import type { AuthenticatedUser } from '../auth/auth-user.js';
+import { CustomerDomainError, type CustomerErrorCode } from '../customer-domain/errors/customer-domain.error.js';
+import { withCustomerRead, withCustomerWrite } from '../customer-domain/scope/customer-scope.js';
+import { DatabaseService } from '../database/database.service.js';
+import { sites } from '../database/schema/sites.schema.js';
+
+const siteFields = {
+  id: sites.id,
+  organizationId: sites.organizationId,
+  name: sites.name,
+  timezone: sites.timezone,
+};
+
+type Site = Pick<typeof sites.$inferSelect, keyof typeof siteFields>;
+
+const saveErrors = {
+  denied: 'FORBIDDEN',
+  inactive: 'ORGANIZATION_NOT_ACTIVE',
+  limit: 'SITE_LIMIT_REACHED',
+  not_found: 'NOT_FOUND',
+  invalid: 'VALIDATION_ERROR',
+} as const satisfies Record<string, CustomerErrorCode>;
+
+type SaveResult = { state: 'saved'; site: Site } | { state: keyof typeof saveErrors };
+
+@Injectable()
+export class SitesService {
+  constructor(private readonly database: DatabaseService) {}
+
+  list(user: AuthenticatedUser, organizationHeader: unknown) {
+    return withCustomerRead(this.database, user, { organizationHeader, resource: 'sites' },
+      async (tx, scope) => {
+        const items = await tx.select(siteFields).from(sites)
+          .where(eq(sites.organizationId, scope.organizationId))
+          .orderBy(asc(sites.name), asc(sites.id));
+        return { items, siteLimit: 2 };
+      });
+  }
+
+  save(user: AuthenticatedUser, organizationHeader: unknown, siteId: string | null, input: { name: string; timezone?: string }) {
+    return withCustomerWrite(this.database, user, { organizationHeader, resource: 'sites' },
+      async (tx, scope) => {
+        const [row] = await tx.execute<{ result: SaveResult }>(sql`
+          SELECT private.owner_save_site(${scope.organizationId}::uuid, ${siteId}::uuid,
+            ${input.name}::text, ${input.timezone ?? null}::text) AS result
+        `);
+        if (!row?.result) throw new CustomerDomainError('INTERNAL_ERROR');
+        if (row.result.state === 'saved') return row.result.site;
+        throw new CustomerDomainError(saveErrors[row.result.state]);
+      });
+  }
+}

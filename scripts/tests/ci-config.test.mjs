@@ -57,6 +57,13 @@ test('Vercel web and API disable Git deployments from main while preserving othe
   }
 });
 
+test('Vercel functions run in Frankfurt next to the production Supabase project', () => {
+  for (const app of ['web', 'api']) {
+    const config = JSON.parse(readFileSync(new URL(`../../apps/${app}/vercel.json`, import.meta.url), 'utf8'));
+    assert.deepEqual(config.regions, ['fra1'], app);
+  }
+});
+
 test('actual CircleCI conditions select one full workflow per supported event', () => {
   for (const [event, branch, tag, expected] of [
     ['push', 'feat/123-example', '', ['pilot-validation']],

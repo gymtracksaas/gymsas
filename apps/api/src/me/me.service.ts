@@ -51,6 +51,17 @@ export class MeService {
       // enforcement is activated, produces an organization context. Unknown
       // role values grant nothing — the membership is skipped, never coerced
       // to manager.
+      const ownerOrganizations = memberships.filter((m) =>
+        isOrganizationStatus(m.organization_status) && m.role === 'owner' && m.organization_status !== 'provisioning',
+      );
+      const assignedMemberships = memberships.filter((m) =>
+        m.organization_status === 'active' &&
+        (m.role === 'manager' || (legacyRoleOf(m.role) === null &&
+          typeof m.custom_role_id === 'string' && typeof m.custom_role_name === 'string' &&
+          this.rbacRollout.customRolesEnabled)),
+      );
+      const ownerSites = await this.findOrganizationSites(tx, ownerOrganizations.map((m) => m.organization_id));
+      const assignedSites = await this.findAssignedSites(tx, assignedMemberships);
       const organizations: ContextOrganization[] = [];
       for (const membership of memberships) {
         if (!isOrganizationStatus(membership.organization_status)) continue;
@@ -70,7 +81,9 @@ export class MeService {
             name: membership.organization_name,
             role: legacyRole,
             status: membership.organization_status,
-            sites: await this.legacySites(tx, membership, legacyRole),
+            sites: legacyRole === 'owner'
+              ? ownerSites.get(membership.organization_id) ?? []
+              : assignedSites.get(membership.membership_id) ?? [],
           });
           continue;
         }
@@ -83,11 +96,7 @@ export class MeService {
           status: membership.organization_status,
           sites:
             membership.organization_status === 'active'
-              ? await this.findAssignedSites(
-                  tx,
-                  membership.membership_id,
-                  membership.organization_id,
-                )
+              ? assignedSites.get(membership.membership_id) ?? []
               : [],
           customRole: {
             id: customRoleId,
@@ -114,27 +123,6 @@ export class MeService {
         platformAdmin,
       };
     });
-  }
-
-  private async legacySites(
-    tx: DatabaseTransaction,
-    membership: MembershipRow,
-    role: 'owner' | 'manager',
-  ): Promise<ContextSite[]> {
-    if (role === 'owner') {
-      // Provisioning owners need the organization/status to render the
-      // awaiting-activation state, not operational site choices.
-      return membership.organization_status === 'provisioning'
-        ? []
-        : this.findOrganizationSites(tx, membership.organization_id);
-    }
-    return membership.organization_status === 'active'
-      ? this.findAssignedSites(
-          tx,
-          membership.membership_id,
-          membership.organization_id,
-        )
-      : [];
   }
 
   private async findActiveMemberships(
@@ -194,38 +182,44 @@ export class MeService {
 
   private async findOrganizationSites(
     tx: DatabaseTransaction,
-    organizationId: string,
-  ): Promise<ContextSite[]> {
-    const rows = await this.executeRows<SiteRow>(
-      tx,
-      sql`
-      SELECT s.id AS id, s.name AS name, s.timezone AS timezone
+    organizationIds: string[],
+  ): Promise<Map<string, ContextSite[]>> {
+    if (organizationIds.length === 0) return new Map();
+    const rows = await this.executeRows<SiteRow & { organization_id: string }>(tx, sql`
+      SELECT s.organization_id, s.id, s.name, s.timezone
       FROM app.sites AS s
-      WHERE s.organization_id = ${organizationId}
+      WHERE s.organization_id IN (${sql.join(organizationIds.map((id) => sql`${id}`), sql`, `)})
       ORDER BY s.name ASC
-    `,
-    );
-    return rows.map(toContextSite);
+    `);
+    const result = new Map<string, ContextSite[]>();
+    for (const row of rows) {
+      const sites = result.get(row.organization_id) ?? [];
+      sites.push(toContextSite(row));
+      result.set(row.organization_id, sites);
+    }
+    return result;
   }
 
   private async findAssignedSites(
     tx: DatabaseTransaction,
-    membershipId: string,
-    organizationId: string,
-  ): Promise<ContextSite[]> {
-    const rows = await this.executeRows<SiteRow>(
-      tx,
-      sql`
-      SELECT s.id AS id, s.name AS name, s.timezone AS timezone
+    memberships: MembershipRow[],
+  ): Promise<Map<string, ContextSite[]>> {
+    if (memberships.length === 0) return new Map();
+    const rows = await this.executeRows<SiteRow & { membership_id: string }>(tx, sql`
+      SELECT a.staff_membership_id AS membership_id, s.id, s.name, s.timezone
       FROM app.site_assignments AS a
       JOIN app.sites AS s ON s.id = a.site_id
-      WHERE a.staff_membership_id = ${membershipId}
-        AND a.revoked_at IS NULL
-        AND s.organization_id = ${organizationId}
+      WHERE a.revoked_at IS NULL
+        AND (${sql.join(memberships.map((m) => sql`(a.staff_membership_id = ${m.membership_id} AND s.organization_id = ${m.organization_id})`), sql` OR `)})
       ORDER BY s.name ASC
-    `,
-    );
-    return rows.map(toContextSite);
+    `);
+    const result = new Map<string, ContextSite[]>();
+    for (const row of rows) {
+      const sites = result.get(row.membership_id) ?? [];
+      sites.push(toContextSite(row));
+      result.set(row.membership_id, sites);
+    }
+    return result;
   }
 
   private async executeRows<T>(

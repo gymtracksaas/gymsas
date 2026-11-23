@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 import { Card } from "@/components/ui/card";
-import { requestCustomerApi } from "@/lib/api/customer-api";
+import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { WorkspaceShell } from "../../_components/workspace-shell";
 import { StaffFailure } from "../_components/staff-state";
@@ -24,7 +24,8 @@ export default async function StaffDetailPage({ params, searchParams }: {
   if (typeof selection.organizationId !== "string") return <StaffFailure failure="validation" />;
   if (!validUuid(staffMembershipId)) return <StaffFailure failure="not-found" />;
 
-  const result = await requestCustomerApi<StaffMember>({
+  const request = createCustomerApiRequester();
+  const result = await request<StaffMember>({
     path: `/staff/${staffMembershipId.toLowerCase()}`,
     organizationId: selection.organizationId,
     validateResponse: staffMemberResponseValidator(selection.organizationId, staffMembershipId),
@@ -35,7 +36,7 @@ export default async function StaffDetailPage({ params, searchParams }: {
   const organization = result.organization;
   const canReassign = organization.role === "owner" && organization.status === "active" &&
     staff.status === "active" && staff.role === null;
-  const rolesResult = canReassign ? await requestCustomerApi<StaffRolePage>({
+  const rolesResult = canReassign ? await request<StaffRolePage>({
     path: "/staff-roles?limit=100&offset=0",
     organizationId: result.organizationId,
     validateResponse: staffRolePageResponseValidator(result.organizationId, 100, 0),

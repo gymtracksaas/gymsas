@@ -170,6 +170,29 @@ test("request-local requester reduces context reads from four to three and six t
   });
 });
 
+test("selection and parallel resource reads share context, while a new invocation rechecks it", async () => {
+  await withApiEnv(async () => {
+    let contextCalls = 0;
+    const fetcher = async (url) => {
+      if (url.endsWith("/v1/me/context")) {
+        contextCalls += 1;
+        return context();
+      }
+      return customerResponse();
+    };
+    const makeRequester = () => createCustomerApiRequester({ resolveAuth: async () => auth, fetcher });
+    const request = makeRequester();
+    const resource = { path: "/members", organizationId: ORG_A, validateResponse: (value) => value };
+    const [selection, first, second] = await Promise.all([request.getContext(), request(resource), request(resource)]);
+    assert.equal(selection.ok, true);
+    assert.equal(first.ok, true);
+    assert.equal(second.ok, true);
+    assert.equal(contextCalls, 1);
+    await makeRequester().getContext();
+    assert.equal(contextCalls, 2);
+  });
+});
+
 test("a new requester observes revoked organization access", async () => {
   await withApiEnv(async () => {
     let permitted = true;
