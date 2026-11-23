@@ -47,6 +47,8 @@ choice; `color-scheme` follows the active theme.
 | `DESTRUCTIVE_ACTION_CLASS`, `WARNING_ACTION_CLASS` | `components/actions.tsx` | Confirmed destructive/recovery commands; danger/warning tokens |
 | `TextField` | `components/text-field.tsx` | Labelled auth fields with described-by hints/errors |
 | `ThemeSwitch` | `components/theme-switch.tsx` | Light/dark control |
+| `MemberCombobox` | `dashboard/memberships/_components/member-combobox.tsx` | Async, site-scoped member selection through the UI SDK |
+| `searchMembers` | `dashboard/memberships/member-search.ts` | Validated Server Action over the authorized `/members` search |
 | Skeletons | `dashboard/_components/loading-skeletons.tsx` | Route-level loading geometry |
 
 Feature components stay outside `components/ui/`. Only shared, repeated meaning

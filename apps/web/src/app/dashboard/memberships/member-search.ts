@@ -18,6 +18,9 @@ export async function searchMembers(input: {
   query: string;
   offset: number;
 }): Promise<MemberSearchOutcome> {
+  if (!input || typeof input !== "object") {
+    return { ok: false, message: "Check the member search and try again." };
+  }
   const organizationId = typeof input.organizationId === "string" ? input.organizationId.toLowerCase() : "";
   const siteId = typeof input.siteId === "string" ? input.siteId.toLowerCase() : "";
   const query = typeof input.query === "string" ? input.query.trim() : "";
