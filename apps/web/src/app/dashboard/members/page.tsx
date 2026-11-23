@@ -198,6 +198,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                 <Link
                   className={LINK_CLASS}
                   href={`/dashboard/members/${encodeURIComponent(member.id)}?organization=${encodeURIComponent(result.organizationId)}`}
+                  prefetch={false}
                 >
                   View member
                 </Link>
@@ -209,7 +210,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
 
       <nav aria-label="Member pages" className="flex flex-wrap items-center justify-between gap-3">
         {previous ? (
-          <Link className={PAGE_LINK_CLASS} href={previous}>
+          <Link className={PAGE_LINK_CLASS} href={previous} prefetch={false}>
             Previous page
           </Link>
         ) : (
@@ -219,7 +220,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
           Showing {offset + (result.data.items.length ? 1 : 0)}–{offset + result.data.items.length}
         </span>
         {next ? (
-          <Link className={PAGE_LINK_CLASS} href={next}>
+          <Link className={PAGE_LINK_CLASS} href={next} prefetch={false}>
             Next page
           </Link>
         ) : null}

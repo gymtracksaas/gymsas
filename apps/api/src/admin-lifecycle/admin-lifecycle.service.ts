@@ -10,18 +10,7 @@ import { DatabaseService, type DatabaseTransaction } from '../database/database.
 import { organizations } from '../database/schema/organizations.schema.js';
 import { AdminAuditService } from '../admin-provisioning/admin-audit.service.js';
 import { lockOrganizationForAdminWrite } from '../admin-provisioning/organization-write-lock.js';
-
-const missingReadiness = (siteCount: number, activeOwnerCount: number) => {
-  const missing: Array<'site_required' | 'active_owner_required'> = [];
-  if (siteCount < 1) missing.push('site_required');
-  if (activeOwnerCount !== 1) missing.push('active_owner_required');
-  return {
-    siteCount,
-    activeOwnerCount,
-    ready: missing.length === 0,
-    missing,
-  };
-};
+import { organizationReadiness } from '../admin-provisioning/organization-readiness.js';
 
 function validateUuid(value: string) {
   if (
@@ -58,7 +47,7 @@ export class AdminLifecycleService {
             WHERE organization_id = ${organizationId}
               AND role = 'owner' AND revoked_at IS NULL) AS "activeOwnerCount"
       `);
-      return missingReadiness(Number(row?.['siteCount'] ?? 0), Number(row?.['activeOwnerCount'] ?? 0));
+      return organizationReadiness(Number(row?.['siteCount'] ?? 0), Number(row?.['activeOwnerCount'] ?? 0));
     });
   }
 
