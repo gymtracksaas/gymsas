@@ -22,6 +22,16 @@ export function expectedValidityStatus(member: Pick<Membership, "status" | "star
   return localDate > member.endDate ? "expired" : "active";
 }
 
+function calendarDayGap(first: string, second: string): number {
+  const firstDay = Date.parse(`${first}T00:00:00Z`);
+  const secondDay = Date.parse(`${second}T00:00:00Z`);
+  return Math.abs(firstDay - secondDay) / 86_400_000;
+}
+
+function siteDateMatchesInstant(localDate: string, evaluatedAt: string): boolean {
+  return calendarDayGap(localDate, new Date(evaluatedAt).toISOString().slice(0, 10)) <= 1;
+}
+
 function parseValidity(value: unknown, member: Membership): MembershipValidity {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Missing membership validity");
   const row = value as Record<string, unknown>;
@@ -31,9 +41,7 @@ function parseValidity(value: unknown, member: Membership): MembershipValidity {
   }
   const status = expectedValidityStatus(member, row.localDate);
   if (row.status !== status) throw new Error("Inconsistent membership validity");
-  const dateParts = new Intl.DateTimeFormat("en-CA", { timeZone: row.timezone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(row.evaluatedAt));
-  const parts = Object.fromEntries(dateParts.map((part) => [part.type, part.value]));
-  if (`${parts.year}-${parts.month}-${parts.day}` !== row.localDate) throw new Error("Unexpected site date");
+  if (!siteDateMatchesInstant(row.localDate, row.evaluatedAt)) throw new Error("Unexpected site date");
   return { status, localDate: row.localDate, timezone: row.timezone, evaluatedAt: row.evaluatedAt };
 }
 
