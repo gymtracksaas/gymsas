@@ -41,7 +41,11 @@ export async function searchMembers(input: {
     offset: String(offset),
     status: "active",
   });
-  if (query) parameters.set("q", query);
+  // The authorized member search is a prefix match on a first or last name.
+  // Search the first word so a typed full name still finds its member, and let
+  // the row's full identity plus site distinguish the choice.
+  const searchTerm = query.split(/\s+/)[0] ?? "";
+  if (searchTerm) parameters.set("q", searchTerm);
   if (siteId) parameters.set("siteId", siteId);
 
   const result = await createCustomerApiRequester()({

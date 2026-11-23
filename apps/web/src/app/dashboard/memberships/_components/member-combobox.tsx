@@ -85,7 +85,7 @@ export function MemberCombobox({
           />
           <ComboboxInput
             className={INPUT_CLASS}
-            placeholder="Search by name or phone"
+            placeholder="Search by first or last name"
           />
           <ComboboxTrigger
             aria-label="Show members"
@@ -99,7 +99,8 @@ export function MemberCombobox({
           </ComboboxTrigger>
         </div>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          Only active members at the selected site are available.
+          Search matches the start of a first or last name. Only active members at the selected site
+          are available.
         </p>
       </div>
 
