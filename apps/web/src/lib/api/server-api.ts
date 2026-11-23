@@ -177,7 +177,7 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3
 function requiresOrganization(path: string): boolean {
   const pathname = path.split(/[?#]/, 1)[0] ?? path;
   const normalized = pathname.startsWith("/") ? pathname : `/${pathname}`;
-  return ["/members", "/membership-plans", "/memberships"].some(
+  return ["/members", "/membership-plans", "/memberships", "/membership-deadlines"].some(
     (prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`),
   );
 }
@@ -229,10 +229,11 @@ async function readErrorCode(response: Response): Promise<string | undefined> {
   return sanitizeApiErrorCode((payload as Record<string, unknown>).code);
 }
 
-async function performGymtrackApiRequest<T>(
+async function fetchGymtrackApi(
   path: string,
   init: GymtrackApiRequestInit,
-): Promise<{ status: number; data: T }> {
+  streamSignal?: AbortSignal,
+): Promise<Response> {
   const url = resolveApiUrl(path);
   if (!url) {
     throw new GymtrackApiError(
@@ -284,7 +285,8 @@ async function performGymtrackApiRequest<T>(
     method: init.method ?? "GET",
     headers,
     cache: "no-store",
-    signal: AbortSignal.timeout(10_000),
+    signal: streamSignal ?? AbortSignal.timeout(10_000),
+    ...(streamSignal ? { redirect: "error" } : {}),
   };
   if (init.body !== undefined) {
     headers["content-type"] = "application/json";
@@ -322,6 +324,14 @@ async function performGymtrackApiRequest<T>(
     );
   }
 
+  return response;
+}
+
+async function performGymtrackApiRequest<T>(
+  path: string,
+  init: GymtrackApiRequestInit,
+): Promise<{ status: number; data: T }> {
+  const response = await fetchGymtrackApi(path, init);
   let data: unknown;
   try {
     data = await response.json();
@@ -463,6 +473,28 @@ export async function tryRequestGymtrackApi<T = unknown>(
   try {
     const { status, data } = await performGymtrackApiRequest<T>(path, init);
     return { ok: true, status, data };
+  } catch (error) {
+    return { ok: false, error: toGymtrackApiError(error) };
+  }
+}
+
+
+export async function tryRequestGymtrackDeadlineCsv(
+  path: string,
+  init: Pick<GymtrackApiRequestInit, "organizationId" | "resolveAuth" | "fetcher">,
+  clientSignal: AbortSignal,
+): Promise<GymtrackApiResult<ReadableStream<Uint8Array>>> {
+  try {
+    const signal = AbortSignal.any([clientSignal, AbortSignal.timeout(120_000)]);
+    const response = await fetchGymtrackApi(path, init, signal);
+    const mediaType = response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
+    if (response.status !== 200 || mediaType !== "text/csv" || !response.body) {
+      await response.body?.cancel();
+      throw new GymtrackApiError("unavailable", "Gymtrack API returned an invalid CSV response.", {
+        status: MALFORMED_RESPONSE_STATUS, code: MALFORMED_RESPONSE_CODE,
+      });
+    }
+    return { ok: true, status: response.status, data: response.body };
   } catch (error) {
     return { ok: false, error: toGymtrackApiError(error) };
   }

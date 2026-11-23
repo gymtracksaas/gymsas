@@ -20,7 +20,7 @@ export const MAX_SEARCH_LENGTH = 100;
  * Bounded `q` search input for GET /members and GET /membership-plans.
  *
  * GYM-39 freezes only the executable input contract. GYM-40 and GYM-42 own the
- * SQL: a case-insensitive literal substring over the columns each issue owns
+ * SQL: a case-insensitive literal prefix over the columns each issue owns
  * (members: firstName, lastName and stored normalized phone; plans: name), where
  * `%` and `_` are literal user characters that the future query must escape and
  * every value must be passed as a bound parameter. Email is never searched, and

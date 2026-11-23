@@ -212,7 +212,6 @@ test.describe("session scope isolation", () => {
       });
       await test.step("switching the site filter swaps the visible records", async () => {
         await page.getByLabel("Site", { exact: true }).selectOption(JOURNEY_SITES.secondary.id);
-        await page.getByRole("button", { name: "Apply filters" }).click();
         await expect(
           memberRecord(page, secondaryFirst),
           "the secondary filter shows its record",
@@ -222,7 +221,6 @@ test.describe("session scope isolation", () => {
           "the secondary filter hides the primary record",
         ).toHaveCount(0);
         await page.getByLabel("Site", { exact: true }).selectOption(JOURNEY_SITES.primary.id);
-        await page.getByRole("button", { name: "Apply filters" }).click();
         await expect(
           memberRecord(page, primaryFirst),
           "the primary filter shows its record",

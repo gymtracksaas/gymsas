@@ -55,13 +55,13 @@ test('standard creation filters member choices by site and saves only the chosen
     await signIn(page, owner);
     await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships?organization=${encodeURIComponent(organizationId)}`);
     await page.getByRole('link', { name: 'Add membership', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Create membership' })).toBeVisible();
     await expect(page, 'memberships list opens the creation surface').toHaveURL(/\/dashboard\/memberships\/new/);
     expect(organizationOf(page.url()), 'creation stays scoped to the organization').toBe(organizationId);
   });
 
   await test.step('load choices for one site and confirm only its members are offered', async () => {
     await page.getByRole('combobox', { name: 'Site', exact: true }).selectOption({ label: primarySite.name });
-    await page.getByRole('button', { name: 'Load choices', exact: true }).click();
     await expect(page, 'choice loading keeps the selected site').toHaveURL(new RegExp(`siteId=${primarySite.id}`));
     const memberSelect = page.getByLabel('Active member', { exact: true });
     await expect(memberSelect.locator('option', { hasText: memberName }), 'chosen site member is offered').toHaveCount(1);
@@ -130,6 +130,7 @@ test('editing recorded status and dates persists on details and history after re
     await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships/${membershipId}?organization=${encodeURIComponent(organizationId)}`);
     await expect(page.getByText('Recorded status: Active.', { exact: true }), 'detail starts with the arranged recorded status').toBeVisible();
     await page.getByRole('link', { name: 'Edit membership', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Edit membership' })).toBeVisible();
     await expect(page, 'edit surface opens for the arranged membership').toHaveURL(new RegExp(`/dashboard/memberships/${membershipId}/edit`));
     await page.getByLabel('Recorded status', { exact: true }).selectOption('suspended');
     await page.getByLabel('End date', { exact: true }).fill(updatedEndDate);
@@ -208,7 +209,6 @@ test('cancelling an edit and leaving creation preserves the existing membership 
   await test.step('leave creation through Back to memberships without submitting', async () => {
     await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships/new?organization=${encodeURIComponent(organizationId)}`);
     await page.getByRole('combobox', { name: 'Site', exact: true }).selectOption({ label: site.name });
-    await page.getByRole('button', { name: 'Load choices', exact: true }).click();
     await expect(page.getByLabel('Active member', { exact: true }).locator('option', { hasText: memberName }), 'member choice loads before leaving').toHaveCount(1);
     await page.getByLabel('Active member', { exact: true }).selectOption({ label: memberName });
     await page.getByLabel('Plan', { exact: true }).selectOption({ label: `${planName} · 200.00 MAD` });

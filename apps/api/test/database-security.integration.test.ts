@@ -3,7 +3,8 @@ import { sql } from 'drizzle-orm';
 import postgres from 'postgres';
 import { readFileSync, readdirSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
-import { DatabaseService } from '../src/database/database.service.js';
+import { DatabaseService, type DatabaseTransaction } from '../src/database/database.service.js';
+import { CredentialGateService } from '../src/auth/credential-gate.service.js';
 import { MeService } from '../src/me/me.service.js';
 import { PlatformAdminService } from '../src/platform-admin/platform-admin.service.js';
 import { PlatformAdminGuard } from '../src/platform-admin/platform-admin.guard.js';
@@ -254,7 +255,11 @@ beforeAll(async () => {
     database,
     new PlatformAdminService(),
   );
-  adminProvisioning = new AdminProvisioningService(database, new AdminAuditService());
+  adminProvisioning = new AdminProvisioningService(
+    database,
+    new AdminAuditService(),
+    new PlatformAdminService(),
+  );
   adminLifecycle = new AdminLifecycleService(database, new AdminAuditService());
   ownerInvitations = new OwnerInvitationsService(database, new AdminAuditService());
   testAuthAccounts = new Map();
@@ -339,6 +344,59 @@ it('keeps active and expired credential-gated identities outside every business 
     // gates even when a table assertion fails so test order cannot hide bugs.
     await admin`DELETE FROM private.credential_gates
       WHERE auth_user_id IN (${owner}, ${provisioningOwner})`;
+  }
+});
+
+it('evaluates the live credential gate and provisioning business access in one real transaction', async () => {
+  const completedUser = id(1301);
+  const revokedUser = id(1302);
+  const issuedAt = new Date(Date.now() - 60_000);
+  const expiresAt = new Date(issuedAt.getTime() + 72 * 60 * 60 * 1000);
+  try {
+    await admin`INSERT INTO auth.users VALUES (${completedUser}), (${revokedUser})`;
+    await admin`INSERT INTO private.credential_gates
+      (auth_user_id,generation,state,organization_id,issued_at,expires_at,invalid_before,completed_at,revoked_at)
+      VALUES
+        (${completedUser},1,'completed',${atlas},${issuedAt},${expiresAt},${issuedAt},${issuedAt},NULL),
+        (${revokedUser},1,'revoked',${atlas},${issuedAt},${expiresAt},${issuedAt},NULL,${issuedAt})`;
+    const gates = new CredentialGateService(database);
+    const freshIssuedAt = Math.floor(Date.now() / 1000) + 5;
+    await expect(
+      gates.evaluate({
+        id: completedUser,
+        credentialGeneration: 1,
+        issuedAt: freshIssuedAt,
+      }),
+    ).resolves.toEqual({ kind: 'allow' });
+    await expect(
+      gates.evaluate({
+        id: completedUser,
+        credentialGeneration: 2,
+        issuedAt: freshIssuedAt,
+      }),
+    ).resolves.toEqual({
+      kind: 'deny',
+      status: 401,
+      code: 'SESSION_INVALIDATED',
+    });
+    await expect(
+      gates.evaluate({
+        id: revokedUser,
+        credentialGeneration: 1,
+        issuedAt: freshIssuedAt,
+      }),
+    ).resolves.toEqual({
+      kind: 'deny',
+      status: 403,
+      code: 'CREDENTIAL_REVOKED',
+    });
+    await expect(
+      gates.evaluate({ id: id(1303), issuedAt: freshIssuedAt }),
+    ).resolves.toEqual({ kind: 'allow' });
+  } finally {
+    await admin`DELETE FROM private.credential_gates
+      WHERE auth_user_id IN (${completedUser}, ${revokedUser})`;
+    await admin`DELETE FROM auth.users WHERE id IN (${completedUser}, ${revokedUser})`;
   }
 });
 
@@ -526,6 +584,350 @@ it('provisions organizations and sites with live RLS and atomic audit writes', a
   expect(rolledBack).toHaveLength(0);
   await admin`DELETE FROM private.audit_events WHERE organization_id = ${organization.id}`;
   await admin`DELETE FROM app.organizations WHERE id = ${organization.id}`;
+});
+
+it('paginates Admin summaries and limits the readiness policy to an active Admin and selected organizations', async () => {
+  await database.withIdentity(platformAdmin, async (tx) => {
+    expect(await tx.execute(sql`SELECT id FROM app.staff_memberships WHERE organization_id = ${rif} AND role = 'owner'`)).toHaveLength(0);
+    await tx.execute(sql`SELECT set_config('gymtrack.admin_directory_organization_ids', ${JSON.stringify([atlas])}, true)`);
+    const owners = await tx.execute(sql`SELECT organization_id FROM app.staff_memberships WHERE role = 'owner' AND organization_id IN (${atlas}, ${rif})`);
+    expect(owners.map((row) => row['organization_id'])).toEqual([atlas]);
+  });
+  for (const identity of [manager, revokedPlatformAdmin]) {
+    await database.withIdentity(identity, async (tx) => {
+      await tx.execute(sql`SELECT set_config('gymtrack.admin_directory_organization_ids', ${JSON.stringify([rif])}, true)`);
+      expect(await tx.execute(sql`SELECT id FROM app.staff_memberships WHERE organization_id = ${rif} AND role = 'owner'`)).toHaveLength(0);
+    });
+  }
+  const first = await adminProvisioning.listOrganizationSummaries(platformAdmin, { page: '1' });
+  const atlasSummary = first.items.find((item) => item.organization.id === atlas);
+  expect(atlasSummary?.readiness).toEqual(await adminLifecycle.getReadiness(platformAdmin, atlas));
+  await expect(adminProvisioning.listOrganizationSummaries(platformAdmin, { page: '0' })).rejects.toThrow('Invalid page');
+  await expect(adminProvisioning.listOrganizationSummaries(platformAdmin, { page: '1.5' })).rejects.toThrow('Invalid page');
+});
+
+it('returns the organization workspace with exact detail-read parity in one snapshot', async () => {
+  const workspace = await adminProvisioning.getOrganizationWorkspace(platformAdmin, atlas);
+  const [organization, sites, readiness, invitations] = await Promise.all([
+    adminProvisioning.getOrganization(platformAdmin, atlas),
+    adminProvisioning.listSites(platformAdmin, atlas),
+    adminLifecycle.getReadiness(platformAdmin, atlas),
+    ownerInvitations.listPending(platformAdmin, atlas),
+  ]);
+  expect(workspace).toEqual({ organization, sites, readiness, invitations });
+});
+
+it('rejects malformed and unknown workspace identifiers without leaking organization presence', async () => {
+  await expect(
+    adminProvisioning.getOrganizationWorkspace(platformAdmin, 'not-a-uuid'),
+  ).rejects.toThrow('Invalid identifier');
+  await expect(
+    adminProvisioning.getOrganizationWorkspace(platformAdmin, id(9999)),
+  ).rejects.toThrow('Organization not found');
+});
+
+it('denies the workspace and summary to non-admins and revoked Platform Admins', async () => {
+  for (const identity of [owner, manager, revokedPlatformAdmin]) {
+    await expect(
+      adminProvisioning.getOrganizationWorkspace(identity, atlas),
+    ).rejects.toThrow('Platform Admin access required');
+    await expect(
+      adminProvisioning.listOrganizationSummaries(identity, { page: '1' }),
+    ).rejects.toThrow('Platform Admin access required');
+  }
+});
+
+it('rejects the next workspace and summary request after a Platform Admin is revoked', async () => {
+  const temporaryAdmin = id(1300);
+  await admin`INSERT INTO auth.users VALUES (${temporaryAdmin})`;
+  await admin`INSERT INTO private.platform_admins (auth_user_id) VALUES (${temporaryAdmin})`;
+  try {
+    await expect(
+      adminProvisioning.getOrganizationWorkspace(temporaryAdmin, atlas),
+    ).resolves.toBeDefined();
+    await expect(
+      adminProvisioning.listOrganizationSummaries(temporaryAdmin, { page: '1' }),
+    ).resolves.toBeDefined();
+    await admin`UPDATE private.platform_admins SET revoked_at = now()
+      WHERE auth_user_id = ${temporaryAdmin}`;
+    await expect(
+      adminProvisioning.getOrganizationWorkspace(temporaryAdmin, atlas),
+    ).rejects.toThrow('Platform Admin access required');
+    await expect(
+      adminProvisioning.listOrganizationSummaries(temporaryAdmin, { page: '1' }),
+    ).rejects.toThrow('Platform Admin access required');
+  } finally {
+    await admin`DELETE FROM private.platform_admins WHERE auth_user_id = ${temporaryAdmin}`;
+    await admin`DELETE FROM auth.users WHERE id = ${temporaryAdmin}`;
+  }
+});
+
+it('keeps an in-flight summary snapshot consistent across a mid-read Platform Admin revocation', async () => {
+  const temporaryAdmin = id(1303);
+  await admin`INSERT INTO auth.users VALUES (${temporaryAdmin})`;
+  await admin`INSERT INTO private.platform_admins (auth_user_id) VALUES (${temporaryAdmin})`;
+  let release!: () => void;
+  let entered!: () => void;
+  const paused = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const reached = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const liveAdmins = new PlatformAdminService();
+  const pausingAdmins = {
+    isEligible: async (tx: DatabaseTransaction, authUserId: string) => {
+      const eligible = await liveAdmins.isEligible(tx, authUserId);
+      entered();
+      await paused;
+      return eligible;
+    },
+  } as unknown as PlatformAdminService;
+  const pausingService = new AdminProvisioningService(
+    database,
+    new AdminAuditService(),
+    pausingAdmins,
+  );
+  try {
+    const inFlight = pausingService.listOrganizationSummaries(temporaryAdmin, {
+      page: '1',
+    });
+    await reached;
+    await admin`UPDATE private.platform_admins SET revoked_at = now()
+      WHERE auth_user_id = ${temporaryAdmin}`;
+    release();
+    const duringRevocation = await inFlight;
+    expect(
+      duringRevocation.items.some((item) => item.organization.id === atlas),
+    ).toBe(true);
+    await expect(
+      pausingService.listOrganizationSummaries(temporaryAdmin, { page: '1' }),
+    ).rejects.toThrow('Platform Admin access required');
+    await expect(
+      adminProvisioning.getOrganizationWorkspace(temporaryAdmin, atlas),
+    ).rejects.toThrow('Platform Admin access required');
+  } finally {
+    release();
+    await admin`DELETE FROM private.platform_admins WHERE auth_user_id = ${temporaryAdmin}`;
+    await admin`DELETE FROM auth.users WHERE id = ${temporaryAdmin}`;
+  }
+});
+
+it('fails the summary closed when the Admin directory readiness policy is unavailable', async () => {
+  await admin`ALTER POLICY admin_directory_owner_readiness_select ON app.staff_memberships
+    RENAME TO admin_directory_owner_readiness_select_unavailable`;
+  try {
+    const uncached = new AdminProvisioningService(
+      database,
+      new AdminAuditService(),
+      new PlatformAdminService(),
+    );
+    await expect(
+      uncached.listOrganizationSummaries(platformAdmin, { page: '1' }),
+    ).rejects.toThrow('Organization summary unavailable');
+  } finally {
+    await admin`ALTER POLICY admin_directory_owner_readiness_select_unavailable
+      ON app.staff_memberships RENAME TO admin_directory_owner_readiness_select`;
+  }
+  await expect(
+    adminProvisioning.listOrganizationSummaries(platformAdmin, { page: '1' }),
+  ).resolves.toMatchObject({ page: 1 });
+});
+
+it('fails the workspace closed when the lifecycle readiness policy is unavailable', async () => {
+  await admin`ALTER POLICY admin_active_owner_readiness_select ON app.staff_memberships
+    RENAME TO admin_active_owner_readiness_select_unavailable`;
+  try {
+    const uncached = new AdminProvisioningService(
+      database,
+      new AdminAuditService(),
+      new PlatformAdminService(),
+    );
+    await expect(
+      uncached.getOrganizationWorkspace(platformAdmin, atlas),
+    ).rejects.toThrow('Organization workspace unavailable');
+  } finally {
+    await admin`ALTER POLICY admin_active_owner_readiness_select_unavailable
+      ON app.staff_memberships RENAME TO admin_active_owner_readiness_select`;
+  }
+  await expect(
+    adminProvisioning.getOrganizationWorkspace(platformAdmin, atlas),
+  ).resolves.toMatchObject({ organization: { id: atlas } });
+});
+
+it('returns the same pending Owner invitations as the detail read, scoped to each organization', async () => {
+  const atlasEmail = 'directory-atlas@example.test';
+  const rifEmail = 'directory-rif@example.test';
+  try {
+    const atlasInvite = await seedLegacyInvitation(platformAdmin, atlas, { email: atlasEmail });
+    const rifInvite = await seedLegacyInvitation(platformAdmin, rif, { email: rifEmail });
+
+    const readSummaries = async () => {
+      const { items } = await adminProvisioning.listOrganizationSummaries(platformAdmin, { page: '1' });
+      return {
+        atlas: items.find((item) => item.organization.id === atlas)?.invitations,
+        rif: items.find((item) => item.organization.id === rif)?.invitations,
+      };
+    };
+
+    const pending = await readSummaries();
+    expect(pending.atlas).toMatchObject([{ id: atlasInvite.id, targetEmail: atlasEmail }]);
+    expect(pending.rif).toMatchObject([{ id: rifInvite.id, targetEmail: rifEmail }]);
+    expect(pending.atlas).toEqual(await ownerInvitations.listPending(platformAdmin, atlas));
+    expect(pending.rif).toEqual(await ownerInvitations.listPending(platformAdmin, rif));
+
+    await admin`UPDATE private.staff_invitations SET expires_at = now() - interval '1 hour' WHERE id = ${rifInvite.id}`;
+    expect(await readSummaries()).toEqual({ atlas: pending.atlas, rif: [] });
+
+    await admin`UPDATE private.staff_invitations
+      SET expires_at = ${rifInvite.expiresAt}, consumed_at = now() WHERE id = ${rifInvite.id}`;
+    expect(await readSummaries()).toEqual({ atlas: pending.atlas, rif: [] });
+
+    await admin`UPDATE private.staff_invitations
+      SET consumed_at = NULL, revoked_at = now() WHERE id = ${rifInvite.id}`;
+    expect(await readSummaries()).toEqual({ atlas: pending.atlas, rif: [] });
+  } finally {
+    await admin`DELETE FROM private.staff_invitations WHERE target_email IN (${atlasEmail}, ${rifEmail})`;
+  }
+});
+
+it('returns every organization once across stable summary pages', async () => {
+  await admin`INSERT INTO app.organizations (name, slug)
+    SELECT 'Directory fixture ' || lpad(n::text, 3, '0'), 'directory-fixture-' || n
+    FROM generate_series(1, 100) n`;
+  try {
+    const expected = await admin`SELECT id FROM app.organizations ORDER BY name, id`;
+    const actual: string[] = [];
+    for (let page = 1; ; page++) {
+      const result = await adminProvisioning.listOrganizationSummaries(platformAdmin, { page: String(page) });
+      expect(result.items.length).toBeLessThanOrEqual(20);
+      actual.push(...result.items.map((item) => item.organization.id));
+      if (!result.hasMore) break;
+      expect(page).toBeLessThan(100);
+    }
+    expect(actual).toEqual(expected.map((row) => row.id));
+    expect(new Set(actual).size).toBe(actual.length);
+  } finally {
+    await admin`DELETE FROM app.organizations WHERE slug LIKE 'directory-fixture-%'`;
+  }
+});
+
+it('filters Admin summaries before pagination by literal prefix and lifecycle', async () => {
+  await admin`INSERT INTO app.organizations (name, slug, status)
+    SELECT 'ZZ Directory search ' || lpad(n::text, 3, '0'), 'filtered-directory-' || n,
+      CASE WHEN n = 22 THEN 'suspended' ELSE 'active' END
+    FROM generate_series(1, 22) n`;
+  try {
+    const all = await adminProvisioning.listOrganizationSummaries(
+      platformAdmin,
+      {
+        query: '  ZZ DIRECTORY SEARCH  ',
+      },
+    );
+    expect(all.items).toHaveLength(20);
+    expect(all.hasMore).toBe(true);
+    expect(
+      all.items.some(({ organization }) => organization.status === 'suspended'),
+    ).toBe(false);
+
+    const byName = await adminProvisioning.listOrganizationSummaries(
+      platformAdmin,
+      {
+        query: 'zz directory search 022',
+      },
+    );
+    expect(byName.items.map(({ organization }) => organization.slug)).toEqual([
+      'filtered-directory-22',
+    ]);
+
+    const byStatusAndSlug = await adminProvisioning.listOrganizationSummaries(
+      platformAdmin,
+      {
+        query: 'FILTERED-DIRECTORY-',
+        status: 'suspended',
+      },
+    );
+    expect(
+      byStatusAndSlug.items.map(({ organization }) => organization.slug),
+    ).toEqual(['filtered-directory-22']);
+    expect(byStatusAndSlug.hasMore).toBe(false);
+
+    const secondActivePage = await adminProvisioning.listOrganizationSummaries(
+      platformAdmin,
+      {
+        page: '2',
+        query: 'filtered-directory-',
+        status: 'active',
+      },
+    );
+    expect(
+      secondActivePage.items.map(({ organization }) => organization.slug),
+    ).toEqual(['filtered-directory-21']);
+    expect(secondActivePage.hasMore).toBe(false);
+
+    for (const query of ['directory search 022', 'directory-22', 'filtered-directory-%', 'filtered-directory-_']) {
+      const literal = await adminProvisioning.listOrganizationSummaries(
+        platformAdmin,
+        { query },
+      );
+      expect(literal.items).toEqual([]);
+    }
+    await expect(
+      adminProvisioning.listOrganizationSummaries(platformAdmin, {
+        query: ['duplicate', 'query'],
+      }),
+    ).rejects.toThrow('Invalid organization search');
+    await expect(
+      adminProvisioning.listOrganizationSummaries(platformAdmin, {
+        status: 'unknown',
+      }),
+    ).rejects.toThrow('Invalid lifecycle status');
+  } finally {
+    await admin`DELETE FROM app.organizations WHERE slug LIKE 'filtered-directory-%'`;
+  }
+});
+
+it('uses one snapshot for Admin summary authorization and readiness reads', async () => {
+  const platformAdmins = new PlatformAdminService();
+  const summaryService = new AdminProvisioningService(
+    database,
+    new AdminAuditService(),
+    platformAdmins,
+  );
+  const baseline = await summaryService.listOrganizationSummaries(
+    platformAdmin,
+    {},
+  );
+  expect(
+    baseline.items.find(({ organization }) => organization.id === atlas)
+      ?.readiness,
+  ).toMatchObject(await adminLifecycle.getReadiness(platformAdmin, atlas));
+  expect(
+    baseline.items.find(({ organization }) => organization.id === atlas)
+      ?.readiness.activeOwnerCount,
+  ).toBe(1);
+
+  const isEligible = platformAdmins.isEligible.bind(platformAdmins);
+  const revokeDuringRead = vi
+    .spyOn(platformAdmins, 'isEligible')
+    .mockImplementationOnce(async (tx, authUserId) => {
+      const eligible = await isEligible(tx, authUserId);
+      // Commit the revocation on a second connection while the read is open.
+      await admin`UPDATE private.platform_admins SET revoked_at = now() WHERE auth_user_id = ${authUserId}`;
+      return eligible;
+    });
+  try {
+    await expect(
+      summaryService.listOrganizationSummaries(platformAdmin, {}),
+    ).resolves.toEqual(baseline);
+    expect(revokeDuringRead).toHaveBeenCalledOnce();
+    await expect(
+      summaryService.listOrganizationSummaries(platformAdmin, {}),
+    ).rejects.toMatchObject({ status: 403 });
+  } finally {
+    revokeDuringRead.mockRestore();
+    await admin`UPDATE private.platform_admins SET revoked_at = NULL WHERE auth_user_id = ${platformAdmin}`;
+  }
 });
 
 it('counts active Owners for readiness and commits lifecycle status with audit atomically', async () => {

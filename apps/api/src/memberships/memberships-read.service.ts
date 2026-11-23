@@ -3,7 +3,10 @@ import { and, desc, eq, sql, type SQL } from 'drizzle-orm';
 
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
-import type { MembershipQuery } from '../customer-domain/contracts/requests.js';
+import type {
+  MembershipDetailQuery,
+  MembershipQuery,
+} from '../customer-domain/contracts/requests.js';
 import {
   type MembershipWithRelations,
   type Page,
@@ -22,7 +25,12 @@ import {
   memberships,
   sites,
 } from '../database/schema/index.js';
-import type { MembershipRead, MembershipListRead } from '../customer-domain/contracts/membership-validity.js';
+import type {
+  MembershipDetailRead,
+  MembershipListRead,
+  MembershipRead,
+  MembershipRelationsRead,
+} from '../customer-domain/contracts/membership-validity.js';
 import { membershipValiditySelection, toMembershipRead } from './membership-validity.js';
 
 /**
@@ -208,7 +216,8 @@ export class MembershipsReadService {
     user: AuthenticatedUser,
     organizationId: string,
     membershipId: string,
-  ): Promise<MembershipRead> {
+    query: MembershipDetailQuery = {},
+  ): Promise<MembershipRead | MembershipDetailRead> {
     const evaluatedAt = new Date();
     return withCustomerRead(
       this.database,
@@ -235,8 +244,75 @@ export class MembershipsReadService {
           throw new CustomerDomainError('NOT_FOUND');
         }
 
-        return toMembershipRead(row.membership, row.validity, evaluatedAt);
+        const membership = toMembershipRead(row.membership, row.validity, evaluatedAt);
+        if (query.include !== 'relations') return membership;
+
+        const relations = await this.loadRelations(tx, scope, row.membership);
+        return { ...membership, relations };
       },
     );
+  }
+
+  private async loadRelations(
+    tx: DatabaseTransaction,
+    scope: Parameters<typeof customerPredicate>[0],
+    membership: typeof memberships.$inferSelect,
+  ): Promise<MembershipRelationsRead> {
+    const memberEffective = isCustomerPermissionEffective(
+      scope,
+      { resource: 'members', permission: 'members.read' },
+      this.rbacRollout,
+    );
+    const planEffective = isCustomerPermissionEffective(
+      scope,
+      { resource: 'membership-plans', permission: 'plans.read' },
+      this.rbacRollout,
+    );
+
+    let member: MembershipRelationsRead['member'] = { access: 'denied' };
+    if (memberEffective) {
+      const [row] = await tx
+        .select({
+          id: customers.id,
+          organizationId: customers.organizationId,
+          siteId: customers.siteId,
+          firstName: customers.firstName,
+          lastName: customers.lastName,
+        })
+        .from(customers)
+        .where(
+          and(
+            customerPredicate(scope, customers),
+            eq(customers.id, membership.customerId),
+            eq(customers.organizationId, membership.organizationId),
+            eq(customers.siteId, membership.siteId),
+          ),
+        );
+      member = row ? { access: 'granted', ...row } : { access: 'missing' };
+    }
+
+    let plan: MembershipRelationsRead['plan'] = { access: 'denied' };
+    if (planEffective) {
+      const [row] = await tx
+        .select({
+          id: membershipPlans.id,
+          organizationId: membershipPlans.organizationId,
+          name: membershipPlans.name,
+          price: membershipPlans.price,
+          currency: membershipPlans.currency,
+          durationMonths: membershipPlans.durationMonths,
+        })
+        .from(membershipPlans)
+        .where(
+          and(
+            customerPredicate(scope, membershipPlans),
+            eq(membershipPlans.id, membership.membershipPlanId),
+            eq(membershipPlans.organizationId, membership.organizationId),
+          ),
+        );
+      plan = row ? { access: 'granted', ...row } : { access: 'missing' };
+    }
+
+    return { member, plan };
   }
 }

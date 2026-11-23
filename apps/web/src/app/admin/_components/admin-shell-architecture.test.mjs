@@ -173,7 +173,7 @@ test("the active destination is exposed programmatically, not by colour alone", 
   );
   assert.match(navigation, /\(current page\)/, "the active item also says so in text");
   // A visible cue that survives a monochrome display: a rule, a fill and a weight.
-  assert.match(navigation, /border-emerald-400/);
+  assert.match(navigation, /isCurrent \? "border-primary bg-card font-semibold/);
   assert.match(navigation, /border-transparent/, "the inactive rule must not shift the label");
   assert.match(navigation, /font-semibold/);
 });

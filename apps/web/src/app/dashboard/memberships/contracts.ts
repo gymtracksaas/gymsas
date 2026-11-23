@@ -41,6 +41,31 @@ export interface Plan {
   isActive: boolean;
 }
 
+export type MembershipMemberSummary = Pick<
+  Member,
+  "id" | "organizationId" | "siteId" | "firstName" | "lastName"
+>;
+
+export type MembershipPlanSummary = Pick<
+  Plan,
+  "id" | "organizationId" | "name" | "price" | "currency" | "durationMonths"
+>;
+
+export type MembershipMemberRelation =
+  | ({ access: "granted" } & MembershipMemberSummary)
+  | { access: "denied" }
+  | { access: "missing" };
+
+export type MembershipPlanRelation =
+  | ({ access: "granted" } & MembershipPlanSummary)
+  | { access: "denied" }
+  | { access: "missing" };
+
+export interface MembershipRelations {
+  member: MembershipMemberRelation;
+  plan: MembershipPlanRelation;
+}
+
 export interface Page<T> {
   items: T[];
   limit: number;
@@ -79,6 +104,50 @@ export const validateMembership: ResponseValidator<Membership> = (value) => {
     createdAt: item.createdAt, updatedAt: item.updatedAt,
   };
 };
+
+function membershipMemberRelation(value: unknown): MembershipMemberRelation {
+  const item = record(value);
+  if (item.access === "denied" || item.access === "missing") return { access: item.access };
+  if (item.access !== "granted" || !uuid(item.id) || !uuid(item.organizationId) || !uuid(item.siteId) ||
+      !text(item.firstName) || !text(item.lastName)) {
+    throw new Error("Invalid membership member relation");
+  }
+  return {
+    access: "granted",
+    id: item.id,
+    organizationId: item.organizationId,
+    siteId: item.siteId,
+    firstName: item.firstName,
+    lastName: item.lastName,
+  };
+}
+
+function membershipPlanRelation(value: unknown): MembershipPlanRelation {
+  const item = record(value);
+  if (item.access === "denied" || item.access === "missing") return { access: item.access };
+  if (item.access !== "granted" || !uuid(item.id) || !uuid(item.organizationId) || !text(item.name) ||
+      !text(item.price) || !/^(0|[1-9]\d{0,9})\.\d{2}$/.test(item.price) || !text(item.currency) ||
+      !/^[A-Z]{3}$/.test(item.currency) || !Number.isInteger(item.durationMonths) || (item.durationMonths as number) < 1) {
+    throw new Error("Invalid membership plan relation");
+  }
+  return {
+    access: "granted",
+    id: item.id,
+    organizationId: item.organizationId,
+    name: item.name,
+    price: item.price,
+    currency: item.currency,
+    durationMonths: item.durationMonths as number,
+  };
+}
+
+export function validateMembershipDetailRelations(value: unknown): MembershipRelations {
+  const item = record(value);
+  return {
+    member: membershipMemberRelation(item.member),
+    plan: membershipPlanRelation(item.plan),
+  };
+}
 
 function page<T>(value: unknown, validateItem: ResponseValidator<T>, expected: { limit: number; offset: number }): Page<T> {
   const result = record(value);
@@ -312,7 +381,7 @@ export function canDisplayMembershipSite(organization: MeContextOrganization, si
  * Membership's Member, or that belongs to another organization or another
  * site, is a contract error even when the Plan was denied or is missing.
  */
-export function membershipMemberMatches(membership: Membership, member: Member): boolean {
+export function membershipMemberMatches(membership: Membership, member: Pick<Member, "id" | "organizationId" | "siteId">): boolean {
   return member.id.toLowerCase() === membership.memberId.toLowerCase() &&
     member.organizationId.toLowerCase() === membership.organizationId.toLowerCase() &&
     member.siteId.toLowerCase() === membership.siteId.toLowerCase();
@@ -325,7 +394,7 @@ export function membershipMemberMatches(membership: Membership, member: Member):
  * the Membership's Plan, or that belongs to another organization, is a
  * contract error even when the Member was denied or is missing.
  */
-export function membershipPlanMatches(membership: Membership, plan: Plan): boolean {
+export function membershipPlanMatches(membership: Membership, plan: Pick<Plan, "id" | "organizationId">): boolean {
   return plan.id.toLowerCase() === membership.planId.toLowerCase() &&
     plan.organizationId.toLowerCase() === membership.organizationId.toLowerCase();
 }
@@ -352,10 +421,13 @@ export type MembershipRelationsVerdict =
   | { kind: "failed"; failure: CustomerFailure }
   | { kind: "contract-error" };
 
-export function membershipRelationsVerdict(input: {
+export function membershipRelationsVerdict<
+  M extends Pick<Member, "id" | "organizationId" | "siteId">,
+  P extends Pick<Plan, "id" | "organizationId">,
+>(input: {
   membership: Membership;
-  member: MembershipRelationResult<Member>;
-  plan: MembershipRelationResult<Plan>;
+  member: MembershipRelationResult<M>;
+  plan: MembershipRelationResult<P>;
   organizationId: string;
 }): MembershipRelationsVerdict {
   const { membership, member, plan, organizationId } = input;

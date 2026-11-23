@@ -36,13 +36,13 @@ const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400";
 
 /** The dark card surface the whole Admin segment uses. */
-const PANEL = "rounded-2xl border border-slate-800 bg-slate-900";
+const PANEL = "rounded-2xl border border-border bg-card";
 
 /** A status tone repeats the visible state word; it is never the only signal. */
 const STATUS_BADGE_CLASS: Readonly<Record<ApplicationStatus, string>> = {
-  pending: "border-amber-800 bg-amber-950 text-amber-200",
-  rejected: "border-rose-800 bg-rose-950 text-rose-200",
-  approved: "border-emerald-800 bg-emerald-950 text-emerald-200",
+  pending: "border-warning-border bg-warning text-warning-foreground",
+  rejected: "border-danger-border bg-danger text-danger-foreground",
+  approved: "border-success-border bg-success text-success-foreground",
 };
 
 export default async function ApplicationsPage({
@@ -61,7 +61,7 @@ export default async function ApplicationsPage({
         <QueueHeading status={status} />
         <p
           role="alert"
-          className="mt-6 rounded-2xl border border-rose-900 bg-rose-950/40 px-4 py-3 text-sm leading-relaxed text-rose-100 sm:px-5 sm:py-4"
+          className="mt-6 rounded-2xl border border-danger-border bg-danger/40 px-4 py-3 text-sm leading-relaxed text-danger-foreground sm:px-5 sm:py-4"
         >
           {load.message}
         </p>
@@ -75,7 +75,7 @@ export default async function ApplicationsPage({
         <QueueHeading status={status} />
         <p
           role="alert"
-          className="mt-6 rounded-2xl border border-amber-900 bg-amber-950/30 px-4 py-3 text-sm leading-relaxed text-amber-100 sm:px-5 sm:py-4"
+          className="mt-6 rounded-2xl border border-warning-border bg-warning/30 px-4 py-3 text-sm leading-relaxed text-warning-foreground sm:px-5 sm:py-4"
         >
           {load.message}
         </p>
@@ -96,10 +96,11 @@ export default async function ApplicationsPage({
             aria-current={filter === status ? "page" : undefined}
             className={
               filter === status
-                ? `rounded-full border border-emerald-400/70 bg-emerald-500/10 px-4 py-1.5 text-sm font-semibold text-emerald-200 ${FOCUS}`
-                : `rounded-full border border-slate-700 px-4 py-1.5 text-sm text-slate-300 transition hover:border-slate-500 hover:bg-slate-900 hover:text-white ${FOCUS}`
+                ? `rounded-full border border-primary/70 bg-primary/10 px-4 py-1.5 text-sm font-semibold text-success-foreground ${FOCUS}`
+                : `rounded-full border border-border px-4 py-1.5 text-sm text-foreground/80 transition hover:border-border hover:bg-card hover:text-foreground ${FOCUS}`
             }
             href={applicationQueueHref(filter, 0)}
+            prefetch={false}
           >
             {filter === "all" ? "All states" : describeApplicationStatus(filter)}
           </Link>
@@ -107,7 +108,7 @@ export default async function ApplicationsPage({
       </nav>
 
       {load.rows.length === 0 ? (
-        <p className={`${PANEL} mt-6 px-5 py-8 text-center text-sm text-slate-300 sm:px-6`}>
+        <p className={`${PANEL} mt-6 px-5 py-8 text-center text-sm text-foreground/80 sm:px-6`}>
           {load.total === 0
             ? "No applications in this state."
             : "No applications on this page."}
@@ -118,7 +119,7 @@ export default async function ApplicationsPage({
               without adding a dead tab stop. Row links are the keyboard path. */}
           <div aria-label="Applications" className="overflow-x-auto" role="region">
             <table className="w-full min-w-[880px] text-left text-sm">
-              <thead className="border-b border-slate-800 bg-slate-950/60 text-xs uppercase tracking-wide text-slate-400">
+              <thead className="border-b border-border bg-background/60 text-xs uppercase tracking-wide text-muted-foreground">
                 <tr>
                   <th className="px-5 py-3.5 font-semibold" scope="col">
                     Name
@@ -143,18 +144,18 @@ export default async function ApplicationsPage({
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800">
+              <tbody className="divide-y divide-border">
                 {load.rows.map((application) => (
-                  <tr key={application.id} className="transition-colors hover:bg-slate-800/40">
-                    <td className="px-5 py-3.5 font-semibold text-white">
+                  <tr key={application.id} className="transition-colors hover:bg-muted/40">
+                    <td className="px-5 py-3.5 font-semibold text-foreground">
                       {application.fullName}
                     </td>
-                    <td className="px-5 py-3.5 text-slate-300">{application.email}</td>
-                    <td className="px-5 py-3.5 font-mono text-xs text-slate-400">
+                    <td className="px-5 py-3.5 text-foreground/80">{application.email}</td>
+                    <td className="px-5 py-3.5 font-mono text-xs text-muted-foreground">
                       {application.phone}
                     </td>
-                    <td className="px-5 py-3.5 text-slate-300">{application.gymName}</td>
-                    <td className="whitespace-nowrap px-5 py-3.5 font-mono text-xs text-slate-400">
+                    <td className="px-5 py-3.5 text-foreground/80">{application.gymName}</td>
+                    <td className="whitespace-nowrap px-5 py-3.5 font-mono text-xs text-muted-foreground">
                       {application.submittedAt}
                     </td>
                     <td className="px-5 py-3.5">
@@ -166,8 +167,9 @@ export default async function ApplicationsPage({
                     </td>
                     <td className="px-5 py-3.5 text-right">
                       <Link
-                        className={`inline-flex items-center gap-1 rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-semibold text-emerald-300 transition hover:border-emerald-400/60 hover:bg-emerald-500/10 hover:text-emerald-200 ${FOCUS}`}
+                        className={`inline-flex items-center gap-1 rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-primary transition hover:border-primary/60 hover:bg-primary/10 hover:text-success-foreground ${FOCUS}`}
                         href={`/admin/applications/${application.id}`}
+                        prefetch={false}
                       >
                         Review
                         <ArrowRight aria-hidden="true" className="size-3.5 shrink-0" />
@@ -194,19 +196,19 @@ function QueueHeading({ status }: { status: ApplicationStatusFilter }) {
     <div className="flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
         <div className="flex items-center gap-3">
-          <span aria-hidden="true" className="h-px w-8 shrink-0 bg-emerald-400" />
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-400">
+          <span aria-hidden="true" className="h-px w-8 shrink-0 bg-primary" />
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
             Admin review
           </p>
         </div>
         <h1 className="mt-4 text-3xl font-semibold tracking-tight text-balance">Applications</h1>
-        <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-slate-300">
+        <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-foreground/80">
           Review Book a Demo requests. Approve a pending application to provision its gym and protected Owner.
         </p>
       </div>
-      <p className="inline-flex items-center gap-1.5 rounded-full border border-slate-800 bg-slate-900 px-3 py-1 text-xs text-slate-400">
+      <p className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1 text-xs text-muted-foreground">
         Filter:
-        <span className="font-mono text-slate-200">{status}</span>
+        <span className="font-mono text-foreground">{status}</span>
       </p>
     </div>
   );
@@ -222,12 +224,13 @@ function QueuePagination({
   if (pagination.outOfRange) {
     return (
       <p
-        className={`${PANEL} mt-6 flex flex-wrap items-center gap-x-2 gap-y-1 px-5 py-4 text-sm text-slate-300`}
+        className={`${PANEL} mt-6 flex flex-wrap items-center gap-x-2 gap-y-1 px-5 py-4 text-sm text-foreground/80`}
       >
         This page is past the last application.{" "}
         <Link
-          className={`font-semibold text-emerald-300 underline-offset-4 transition hover:text-emerald-200 hover:underline ${FOCUS}`}
+          className={`font-semibold text-primary underline-offset-4 transition hover:text-success-foreground hover:underline ${FOCUS}`}
           href={applicationQueueHref(status, 0)}
+          prefetch={false}
         >
           Back to the first page
         </Link>
@@ -236,9 +239,9 @@ function QueuePagination({
   }
   if (pagination.pages <= 1) return null;
 
-  const pageControlClass = `inline-flex items-center rounded-lg border border-slate-700 px-3 py-1.5 font-semibold text-slate-200 transition hover:border-slate-500 hover:bg-slate-800 hover:text-white ${FOCUS}`;
+  const pageControlClass = `inline-flex items-center rounded-lg border border-border px-3 py-1.5 font-semibold text-foreground transition hover:border-border hover:bg-muted hover:text-foreground ${FOCUS}`;
   const disabledControlClass =
-    "inline-flex items-center rounded-lg border border-slate-800 px-3 py-1.5 font-semibold text-slate-600";
+    "inline-flex items-center rounded-lg border border-border px-3 py-1.5 font-semibold text-muted-foreground";
 
   return (
     <nav
@@ -249,6 +252,7 @@ function QueuePagination({
         <Link
           className={pageControlClass}
           href={applicationQueueHref(status, pagination.offset - pagination.limit)}
+          prefetch={false}
         >
           Previous
         </Link>
@@ -257,7 +261,7 @@ function QueuePagination({
           Previous
         </span>
       )}
-      <span className="text-slate-300">
+      <span className="text-foreground/80">
         Page {pagination.page} of {pagination.pages} ({pagination.from}–{pagination.to} of{" "}
         {pagination.total})
       </span>
@@ -265,6 +269,7 @@ function QueuePagination({
         <Link
           className={pageControlClass}
           href={applicationQueueHref(status, pagination.offset + pagination.limit)}
+          prefetch={false}
         >
           Next
         </Link>

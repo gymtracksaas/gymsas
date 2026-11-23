@@ -42,24 +42,24 @@ export function RolesShell({
   children: ReactNode;
 }) {
   return (
-    <main className="min-h-screen bg-slate-950 px-4 py-8 text-white sm:px-6">
+    <main className="min-h-screen bg-background px-4 py-8 text-foreground sm:px-6">
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-6">
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-5">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-5">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-400">
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
               Gymtrack Space
             </p>
             <h1 className="mt-2 text-2xl font-semibold tracking-tight">{title}</h1>
           </div>
           <nav aria-label="Role workspace" className="flex flex-wrap gap-2 text-sm">
             <Link
-              className="rounded-lg border border-slate-700 px-3 py-2 text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
+              className="rounded-lg border border-border px-3 py-2 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               href={`/dashboard?organization=${encodeURIComponent(organizationId)}`}
             >
               Dashboard
             </Link>
             <Link
-              className="rounded-lg border border-slate-700 px-3 py-2 text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
+              className="rounded-lg border border-border px-3 py-2 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               href="/select-organization"
             >
               Switch organization

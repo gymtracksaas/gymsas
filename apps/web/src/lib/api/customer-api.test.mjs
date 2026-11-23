@@ -71,15 +71,17 @@ test("uses one verified auth snapshot for fresh context proof and exact customer
     assert.equal(result.ok, true);
     assert.equal(authResolutions, 1);
     assert.equal(requests.length, 2);
-    assert.equal(requests[0].url, `${API_URL}/v1/me/context`);
-    assert.deepEqual(requests[0].init.headers, { Authorization: `Bearer ${TOKEN_A}` });
-    assert.equal(requests[1].url, `${API_URL}/members`);
-    assert.deepEqual(requests[1].init.headers, {
+    const contextRequest = requests.find(({ url }) => url.endsWith("/v1/me/context"));
+    const resourceRequest = requests.find(({ url }) => url === `${API_URL}/members`);
+    assert.ok(contextRequest);
+    assert.ok(resourceRequest);
+    assert.deepEqual(contextRequest.init.headers, { Authorization: `Bearer ${TOKEN_A}` });
+    assert.deepEqual(resourceRequest.init.headers, {
       Authorization: `Bearer ${TOKEN_A}`,
       "x-organization-id": ORG_B,
     });
-    assert.equal(requests[1].init.cache, "no-store");
-    assert.equal(requests[1].init.signal instanceof AbortSignal, true);
+    assert.equal(resourceRequest.init.cache, "no-store");
+    assert.equal(resourceRequest.init.signal instanceof AbortSignal, true);
     if (result.ok) {
       assert.equal(result.organizationId, ORG_B);
       assert.deepEqual(result.organization, {
@@ -91,6 +93,172 @@ test("uses one verified auth snapshot for fresh context proof and exact customer
       });
       assert.equal(result.correlationKey, `${USER_ID}:${ORG_B}`);
       assert.equal(result.requestGeneration, 7);
+    }
+  });
+});
+
+test("a validated read dispatches its resource alongside the context proof", async () => {
+  await withApiEnv(async () => {
+    let contextGate;
+    let resourceStarted;
+    const gate = new Promise((resolve) => { contextGate = resolve; });
+    const started = new Promise((resolve) => { resourceStarted = resolve; });
+    const fetcher = async (url) => {
+      if (url.endsWith("/v1/me/context")) {
+        await gate;
+        return context();
+      }
+      resourceStarted();
+      return customerResponse({ items: ["member"] });
+    };
+    const pending = requestCustomerApi({
+      path: "/members",
+      organizationId: ORG_A,
+      validateResponse: (value) => value,
+    }, { resolveAuth: async () => auth, fetcher });
+
+    await Promise.race([
+      started,
+      new Promise((_, reject) => setTimeout(() => reject(new Error("resource dispatch waited for context")), 1000)),
+    ]);
+    contextGate();
+    const result = await pending;
+    assert.equal(result.ok, true);
+    if (result.ok) assert.deepEqual(result.data, { items: ["member"] });
+  });
+});
+
+test("a mutation verifies context before dispatching the write", async () => {
+  await withApiEnv(async () => {
+    let contextStarted;
+    let releaseContext;
+    const started = new Promise((resolve) => { contextStarted = resolve; });
+    const gate = new Promise((resolve) => { releaseContext = resolve; });
+    let writeCalls = 0;
+    const fetcher = async (url) => {
+      if (url.endsWith("/v1/me/context")) {
+        contextStarted();
+        await gate;
+        return context();
+      }
+      writeCalls += 1;
+      return customerResponse({ id: "created" });
+    };
+    const pending = requestCustomerApi({
+      path: "/members",
+      method: "POST",
+      body: { firstName: "A" },
+      organizationId: ORG_A,
+      validateResponse: (value) => value,
+    }, { resolveAuth: async () => auth, fetcher });
+
+    await started;
+    assert.equal(writeCalls, 0, "a write never races its context proof");
+    releaseContext();
+    const result = await pending;
+    assert.equal(result.ok, true);
+    assert.equal(writeCalls, 1);
+  });
+});
+
+test("mutations stop before dispatch when organization access is missing or denied", async () => {
+  await withApiEnv(async () => {
+    const missingOrganization = "00000000-0000-4000-8000-000000000012";
+    const scenarios = [
+      {
+        name: "organization missing from fresh context",
+        organizationId: missingOrganization,
+        expectedFailure: "forbidden",
+      },
+      {
+        name: "feature authorization returns false",
+        organizationId: ORG_A,
+        authorizeOrganization: () => false,
+        expectedFailure: "forbidden",
+      },
+      {
+        name: "feature authorization throws",
+        organizationId: ORG_A,
+        authorizeOrganization: () => { throw new Error("callback detail"); },
+        expectedFailure: "unavailable",
+      },
+    ];
+
+    for (const method of ["POST", "PATCH"]) {
+      for (const scenario of scenarios) {
+        let resourceCalls = 0;
+        const result = await requestCustomerApi({
+          path: "/members",
+          method,
+          body: { firstName: "A" },
+          organizationId: scenario.organizationId,
+          validateResponse: (value) => value,
+          ...(scenario.authorizeOrganization
+            ? { authorizeOrganization: scenario.authorizeOrganization }
+            : {}),
+        }, {
+          resolveAuth: async () => auth,
+          fetcher: async (url) => {
+            if (url.endsWith("/v1/me/context")) return context();
+            resourceCalls += 1;
+            return customerResponse();
+          },
+        });
+
+        const label = `${method} ${scenario.name}`;
+        assert.equal(resourceCalls, 0, label);
+        assert.equal(result.ok, false, label);
+        if (!result.ok) {
+          assert.equal(result.failure, scenario.expectedFailure, label);
+          assert.equal(result.mutationOutcome, "not-dispatched", label);
+          assert.equal(JSON.stringify(result).includes("callback detail"), false, label);
+        }
+      }
+    }
+  });
+});
+
+test("a successful mutation verifies context and organization before its write", async () => {
+  await withApiEnv(async () => {
+    for (const method of ["POST", "PATCH"]) {
+      const events = [];
+      let contextStarted;
+      let releaseContext;
+      const started = new Promise((resolve) => { contextStarted = resolve; });
+      const gate = new Promise((resolve) => { releaseContext = resolve; });
+      const pending = requestCustomerApi({
+        path: "/members/00000000-0000-4000-8000-000000000011",
+        method,
+        body: { firstName: "Updated" },
+        organizationId: ORG_A,
+        validateResponse: (value) => value,
+        authorizeOrganization: (organization) => organization.id === ORG_A,
+      }, {
+        resolveAuth: async () => auth,
+        fetcher: async (url, init) => {
+          if (url.endsWith("/v1/me/context")) {
+            events.push("context:start");
+            contextStarted();
+            await gate;
+            events.push("context:end");
+            return context();
+          }
+          events.push("write");
+          assert.equal(init.headers["x-organization-id"], ORG_A);
+          return customerResponse({ id: "updated" });
+        },
+      });
+
+      await started;
+      assert.deepEqual(events, ["context:start"], method);
+      releaseContext();
+      const result = await pending;
+      assert.equal(result.ok, true, method);
+      assert.deepEqual(events, ["context:start", "context:end", "write"], method);
+      if (result.ok) {
+        assert.deepEqual(result.data, { id: "updated" });
+        assert.equal(result.organizationId, ORG_A);
+      }
     }
   });
 });
@@ -170,6 +338,29 @@ test("request-local requester reduces context reads from four to three and six t
   });
 });
 
+test("selection and parallel resource reads share context, while a new invocation rechecks it", async () => {
+  await withApiEnv(async () => {
+    let contextCalls = 0;
+    const fetcher = async (url) => {
+      if (url.endsWith("/v1/me/context")) {
+        contextCalls += 1;
+        return context();
+      }
+      return customerResponse();
+    };
+    const makeRequester = () => createCustomerApiRequester({ resolveAuth: async () => auth, fetcher });
+    const request = makeRequester();
+    const resource = { path: "/members", organizationId: ORG_A, validateResponse: (value) => value };
+    const [selection, first, second] = await Promise.all([request.getContext(), request(resource), request(resource)]);
+    assert.equal(selection.ok, true);
+    assert.equal(first.ok, true);
+    assert.equal(second.ok, true);
+    assert.equal(contextCalls, 1);
+    await makeRequester().getContext();
+    assert.equal(contextCalls, 2);
+  });
+});
+
 test("a new requester observes revoked organization access", async () => {
   await withApiEnv(async () => {
     let permitted = true;
@@ -193,7 +384,7 @@ test("a new requester observes revoked organization access", async () => {
     const revoked = await makeRequester()(request);
     assert.deepEqual(revoked, { ok: false, failure: "forbidden", requestGeneration: undefined });
     assert.equal(contextCalls, 2, "each page/action invocation verifies its own current context");
-    assert.equal(customerCalls, 1, "revoked access stops before resource dispatch");
+    assert.equal(customerCalls, 2, "the read is dispatched with the context and its payload is discarded");
   });
 });
 
@@ -259,7 +450,7 @@ test("factory rejects malformed identity and timezone proof before resource disp
       if (!first.ok) assert.equal(first.failure, expectedFailure);
       if (!second.ok) assert.equal(second.failure, expectedFailure);
       assert.equal(contextCalls, 1);
-      assert.equal(resourceCalls, 0);
+      assert.equal(resourceCalls, 2, "read-only resources may race the context, but their payloads are never returned");
     }
   });
 });
@@ -345,8 +536,9 @@ test("the role directory paths reach the API through the reviewed transport", as
         validateResponse: (value) => value,
       }, { resolveAuth: async () => auth, fetcher });
       assert.equal(result.ok, true, path);
-      assert.equal(requests.at(-1).url, `${API_URL}${path}`);
-      assert.deepEqual(requests.at(-1).init.headers, {
+      const resourceRequest = requests.find(({ url }) => url === `${API_URL}${path}`);
+      assert.ok(resourceRequest, path);
+      assert.deepEqual(resourceRequest.init.headers, {
         Authorization: "Bearer verified-token-a",
         "x-organization-id": ORG_A,
       });
@@ -391,7 +583,7 @@ test("the role directory path allowlist still rejects traversal and non-role tar
   });
 });
 
-test("explicit multi-organization selection changes per request and fresh revocation denies dispatch", async () => {
+test("explicit multi-organization selection changes per request and fresh revocation denies data", async () => {
   await withApiEnv(async () => {
     const sentOrganizations = [];
     let hasAccess = true;
@@ -416,7 +608,7 @@ test("explicit multi-organization selection changes per request and fresh revoca
     assert.equal((await perform(ORG_B)).ok, true);
     hasAccess = false;
     const revoked = await perform(ORG_B);
-    assert.deepEqual(sentOrganizations, [ORG_A, ORG_B]);
+    assert.deepEqual(sentOrganizations, [ORG_A, ORG_B, ORG_B]);
     assert.deepEqual(revoked, { ok: false, failure: "forbidden", requestGeneration: undefined });
   });
 });
@@ -467,7 +659,7 @@ test("late organization A results cannot commit after switching to B or logging 
   });
 });
 
-test("missing, repeated, whitespace, malformed and unauthorized selections never dispatch customer data", async () => {
+test("missing, repeated, whitespace, malformed and unauthorized selections never return customer data", async () => {
   await withApiEnv(async () => {
     let contextCalls = 0;
     let customerCalls = 0;
@@ -494,7 +686,7 @@ test("missing, repeated, whitespace, malformed and unauthorized selections never
     }, { resolveAuth: async () => auth, fetcher });
     assert.equal(unauthorized.ok, false);
     if (!unauthorized.ok) assert.equal(unauthorized.failure, "forbidden");
-    assert.equal(customerCalls, 0);
+    assert.equal(customerCalls, 1);
     assert.equal(contextCalls, 1);
   });
 });
@@ -517,7 +709,7 @@ test("suspended and provisioning organizations with no operational sites remain 
   });
 });
 
-test("feature authorization denial stops before customer dispatch", async () => {
+test("feature authorization denial discards the read payload", async () => {
   await withApiEnv(async () => {
     let customerCalls = 0;
     const result = await requestCustomerApi({
@@ -536,7 +728,7 @@ test("feature authorization denial stops before customer dispatch", async () => 
       },
     });
     assert.deepEqual(result, { ok: false, failure: "forbidden", requestGeneration: undefined });
-    assert.equal(customerCalls, 0);
+    assert.equal(customerCalls, 1, "the read races the context and the denied payload is discarded");
   });
 });
 
@@ -559,7 +751,7 @@ test("feature authorization accepts the canonical site shape without an isActive
   });
 });
 
-test("context denial, malformed proof, and unavailable context stop before customer dispatch", async () => {
+test("context denial, malformed proof, and unavailable context never return customer data", async () => {
   await withApiEnv(async () => {
     const invalidOrganization = { id: ORG_A, name: "A", role: "owner", status: "active", sites: [] };
     for (const [contextResponse, expectedFailure] of [
@@ -588,7 +780,7 @@ test("context denial, malformed proof, and unavailable context stop before custo
       });
       assert.equal(result.ok, false);
       if (!result.ok) assert.equal(result.failure, expectedFailure);
-      assert.equal(customerCalls, 0);
+      assert.equal(customerCalls, 1, "the denied context discards any raced resource payload");
     }
   });
 });

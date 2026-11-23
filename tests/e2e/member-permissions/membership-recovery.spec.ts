@@ -14,8 +14,8 @@ test('a stale plan selection shows a recoverable conflict and refreshed choices 
   const currentPlanId = randomUUID();
   const stamp = randomUUID();
   const memberName = `Recovery${stamp} Member`;
-  const stalePlanName = `Recovery stale ${stamp}`;
-  const currentPlanName = `Recovery current ${stamp}`;
+  const stalePlanName = `${stamp} Recovery stale`;
+  const currentPlanName = `${stamp} Recovery current`;
   const startDate = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
   const endDate = new Date(Date.now() + 300 * 86_400_000).toISOString().slice(0, 10);
   const rows = () => acceptance.harness.queryRows(`SELECT customer_id::text, membership_plan_id::text, start_date::text, end_date::text, status FROM app.memberships WHERE customer_id = '${memberId}'`);
@@ -34,9 +34,18 @@ test('a stale plan selection shows a recoverable conflict and refreshed choices 
       await page.getByRole('combobox', { name: 'Site', exact: true }).selectOption({ label: site.name });
       await page.getByLabel('Find member', { exact: true }).fill(`Recovery${stamp}`);
       await page.getByLabel('Find plan', { exact: true }).fill(stamp);
-      await page.getByRole('button', { name: 'Load choices', exact: true }).click();
+      await expect(page).toHaveURL((url) => url.searchParams.get('planQ') === stamp);
       await page.getByLabel('Active member', { exact: true }).selectOption({ label: memberName });
       await page.getByLabel('Plan', { exact: true }).selectOption({ label: `${stalePlanName} · 300.00 MAD` });
+      const planSearch = page.getByLabel('Find plan', { exact: true });
+      const planChoice = page.getByLabel('Plan', { exact: true });
+      await planSearch.fill(currentPlanName);
+      await expect(planChoice.locator(`option[value="${stalePlanId}"]`)).toHaveCount(0);
+      await expect(planChoice, 'filtering out the selected plan requires a new choice').toHaveValue('');
+      await planSearch.fill(stamp);
+      await expect(planChoice.locator(`option[value="${stalePlanId}"]`)).toHaveCount(1);
+      await expect(planChoice, 'broadening the filter keeps the choice empty').toHaveValue('');
+      await planChoice.selectOption(stalePlanId);
       await page.getByLabel('Start date', { exact: true }).fill(startDate);
       await page.getByLabel('End date', { exact: true }).fill(endDate);
       await page.getByLabel('Recorded status', { exact: true }).selectOption({ label: 'Active' });
@@ -53,7 +62,7 @@ test('a stale plan selection shows a recoverable conflict and refreshed choices 
     });
 
     await test.step('refresh choices and submit an available plan', async () => {
-      await page.getByRole('button', { name: 'Load choices', exact: true }).click();
+      await page.getByLabel('Find plan', { exact: true }).fill(currentPlanName);
       const plans = page.getByLabel('Plan', { exact: true });
       await expect(plans.locator(`option[value="${currentPlanId}"]`), 'refresh retains the available plan').toHaveText(`${currentPlanName} · 200.00 MAD`);
       await expect(plans.locator(`option[value="${stalePlanId}"]`), 'refresh removes the inactive selection').toHaveCount(0);

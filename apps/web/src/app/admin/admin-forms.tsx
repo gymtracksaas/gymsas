@@ -28,15 +28,15 @@ import type { IssuedOwnerInvitation } from "./action-state";
  */
 
 const inputClass =
-  "mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none";
-const labelClass = "block text-sm font-medium text-slate-200";
+  "mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none";
+const labelClass = "block text-sm font-medium text-foreground";
 const buttonClass =
-  "rounded-lg bg-emerald-500 px-4 py-2 font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:cursor-wait disabled:opacity-60";
+  "rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:cursor-wait disabled:opacity-60";
 const ghostButtonClass =
-  "rounded-lg border border-slate-600 px-4 py-2 font-semibold text-white transition hover:border-slate-400 disabled:cursor-wait disabled:opacity-60";
+  "rounded-lg border border-border px-4 py-2 font-semibold text-foreground transition hover:border-border disabled:cursor-wait disabled:opacity-60";
 
 const dangerButtonClass =
-  "rounded-lg border border-rose-700 px-4 py-2 font-semibold text-rose-200 transition hover:bg-rose-950 disabled:cursor-wait disabled:opacity-60";
+  "rounded-lg border border-danger-border px-4 py-2 font-semibold text-danger-foreground transition hover:bg-danger disabled:cursor-wait disabled:opacity-60";
 
 /**
  * The consequence sentence of a revealed destructive confirmation.
@@ -55,7 +55,7 @@ function ActionError({ message }: { message: string | null }) {
   return (
     <p
       role="alert"
-      className="rounded-lg border border-rose-800 bg-rose-950/60 px-3 py-2 text-sm text-rose-200"
+      className="rounded-lg border border-danger-border bg-danger/60 px-3 py-2 text-sm text-danger-foreground"
     >
       {message}
     </p>
@@ -151,10 +151,10 @@ function ConfirmationPrompt({
     <div
       role="group"
       aria-label={title}
-      className="space-y-2 rounded-lg border border-rose-800 bg-rose-950/40 p-3"
+      className="space-y-2 rounded-lg border border-danger-border bg-danger/40 p-3"
     >
-      <p className="text-sm font-semibold text-rose-100">{title}</p>
-      <p className="text-sm text-slate-200" id={DESTRUCTIVE_CONSEQUENCE_ID}>
+      <p className="text-sm font-semibold text-danger-foreground">{title}</p>
+      <p className="text-sm text-foreground" id={DESTRUCTIVE_CONSEQUENCE_ID}>
         {consequence}
       </p>
       <div className="flex flex-wrap items-center gap-2">
@@ -212,7 +212,7 @@ export function UpdateOrganizationForm({
       <div className="grid gap-4 sm:grid-cols-2">
         <label className={labelClass}>
           Contact phone{" "}
-          <span className="font-normal text-slate-400">(clear to remove)</span>
+          <span className="font-normal text-muted-foreground">(clear to remove)</span>
           <input
             className={inputClass}
             name="phone"
@@ -223,7 +223,7 @@ export function UpdateOrganizationForm({
         </label>
         <label className={labelClass}>
           Contact email{" "}
-          <span className="font-normal text-slate-400">(clear to remove)</span>
+          <span className="font-normal text-muted-foreground">(clear to remove)</span>
           <input
             className={inputClass}
             name="email"
@@ -273,7 +273,7 @@ export function CreateSiteForm({
   return (
     <form
       action={action}
-      className="grid gap-3 rounded-xl border border-slate-800 bg-slate-900 p-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end"
+      className="grid gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end"
     >
       <ActionError message={state.error} />
       <label className={labelClass}>
@@ -282,7 +282,7 @@ export function CreateSiteForm({
       </label>
       <label className={labelClass}>
         Timezone{" "}
-        <span className="font-normal text-slate-400">
+        <span className="font-normal text-muted-foreground">
           (blank uses {defaultTimezone})
         </span>
         <input
@@ -404,7 +404,7 @@ export function RevokeOwnerInvitationForm({
       <ActionError message={state.error} />
       {confirming ? (
         <ConfirmationPrompt
-          confirmButtonClass="rounded-lg border border-rose-700 px-3 py-1.5 text-sm font-semibold text-rose-200 transition hover:bg-rose-950 disabled:cursor-wait disabled:opacity-60"
+          confirmButtonClass="rounded-lg border border-danger-border px-3 py-1.5 text-sm font-semibold text-danger-foreground transition hover:bg-danger disabled:cursor-wait disabled:opacity-60"
           confirmLabel="Confirm revoke"
           confirmRef={confirmRef}
           consequence="The pending invitation stops working immediately and its link can no longer be used. Issue a replacement if the Owner still needs one."
@@ -415,7 +415,7 @@ export function RevokeOwnerInvitationForm({
         />
       ) : (
         <button
-          className="rounded-lg border border-rose-700 px-3 py-1.5 text-sm font-semibold text-rose-200 transition hover:bg-rose-950 disabled:cursor-wait disabled:opacity-60"
+          className="rounded-lg border border-danger-border px-3 py-1.5 text-sm font-semibold text-danger-foreground transition hover:bg-danger disabled:cursor-wait disabled:opacity-60"
           onClick={confirmation.request}
           ref={triggerRef}
           type="button"
@@ -450,7 +450,7 @@ export function OwnerInvitationForm({
         <input className={inputClass} name="email" required type="email" maxLength={255} />
       </label>
       {hasPendingInvitation ? (
-        <p className="text-sm text-amber-200" id="owner-invitation-replacement-note">
+        <p className="text-sm text-warning-foreground" id="owner-invitation-replacement-note">
           <strong className="font-semibold">Replacing stops the current
           invitation from working.</strong> Issuing this invitation revokes the
           pending one immediately and its link will no longer let the
@@ -458,7 +458,7 @@ export function OwnerInvitationForm({
           emailed, and Gymtrack cannot recover the raw link afterwards.
         </p>
       ) : (
-        <p className="text-sm text-slate-400" id="owner-invitation-note">
+        <p className="text-sm text-muted-foreground" id="owner-invitation-note">
           Gymtrack shows the invitation link for you to copy. Email delivery is
           not automatic.
         </p>
@@ -480,7 +480,7 @@ export function OwnerInvitationForm({
             : "Issue Owner invitation"}
       </button>
       {alreadyAccepted ? (
-        <p className="text-sm text-slate-300">
+        <p className="text-sm text-foreground/80">
           {hasActiveOwner
             ? "An active Owner is already assigned. Gymtrack will reject another first-Owner invitation."
             : "This organization is no longer provisioning, so Gymtrack will reject a first-Owner invitation."}
@@ -521,18 +521,18 @@ function OwnerInvitationResult({
 
   if (hidden) {
     return (
-      <div className="space-y-2 rounded-lg border border-emerald-800 bg-emerald-950/50 p-4">
-        <p className="font-semibold text-emerald-200">
+      <div className="space-y-2 rounded-lg border border-success-border bg-success/50 p-4">
+        <p className="font-semibold text-success-foreground">
           Invitation issued for {invitation.targetEmail}
         </p>
-        <p className="text-sm text-slate-300">
+        <p className="text-sm text-foreground/80">
           The invitation link is hidden from view. You can show it again while
           this page remains open. After you leave this page, Gymtrack cannot
           recover the raw link — revoke the invitation and issue a replacement
           if it is lost.
         </p>
         <button
-          className="rounded-lg border border-emerald-700 px-3 py-2 text-sm font-semibold text-emerald-100 hover:bg-emerald-900"
+          className="rounded-lg border border-success-border px-3 py-2 text-sm font-semibold text-success-foreground hover:bg-success"
           type="button"
           onClick={() => setHidden(false)}
         >
@@ -544,19 +544,19 @@ function OwnerInvitationResult({
 
   return (
     <div
-      className="space-y-2 rounded-lg border border-emerald-800 bg-emerald-950/50 p-4"
+      className="space-y-2 rounded-lg border border-success-border bg-success/50 p-4"
       role="status"
     >
-      <p className="font-semibold text-emerald-200">
+      <p className="font-semibold text-success-foreground">
         Invitation issued for {invitation.targetEmail}
       </p>
-      <p className="text-sm text-slate-300">
+      <p className="text-sm text-foreground/80">
         Copy this invitation link before leaving this page. Gymtrack does not
         store the raw link once this page state is gone. It expires{" "}
         {expiryLabel}.
       </p>
       <button
-        className="rounded-lg border border-emerald-700 px-3 py-2 text-sm font-semibold text-emerald-100 hover:bg-emerald-900"
+        className="rounded-lg border border-success-border px-3 py-2 text-sm font-semibold text-success-foreground hover:bg-success"
         type="button"
         onClick={async (event) => {
           event.currentTarget.blur();
@@ -586,7 +586,7 @@ function OwnerInvitationResult({
         Copy invitation link
       </button>
       {copied ? (
-        <p className="text-sm text-emerald-200" aria-live="polite">
+        <p className="text-sm text-success-foreground" aria-live="polite">
           Invitation link copied.
         </p>
       ) : null}
@@ -602,12 +602,12 @@ function OwnerInvitationResult({
           />
         </label>
       ) : null}
-      <p className="text-xs text-slate-400">
+      <p className="text-xs text-muted-foreground">
         Treat this link like a password: it carries the one-time invitation
         token. Do not post it publicly.
       </p>
       <button
-        className="text-xs font-semibold text-slate-300 underline hover:text-white"
+        className="text-xs font-semibold text-foreground/80 underline hover:text-foreground"
         type="button"
         onClick={() => {
           setHidden(true);

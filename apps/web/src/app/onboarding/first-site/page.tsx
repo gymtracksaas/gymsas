@@ -14,7 +14,7 @@ const blockedMessages = {
 };
 
 const LINK_CLASS =
-  "inline-flex items-center font-semibold text-emerald-400 underline decoration-emerald-400/40 underline-offset-4 transition-colors hover:text-emerald-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background";
+  "inline-flex items-center font-semibold text-primary underline decoration-emerald-400/40 underline-offset-4 transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
 export const dynamic = "force-dynamic";
 
@@ -91,11 +91,11 @@ function OnboardingFrame({
   children: ReactNode;
 }) {
   return (
-    <main className="dark flex min-h-screen flex-col justify-center bg-background px-4 py-10 text-foreground sm:px-6 sm:py-14">
+    <main className="flex min-h-screen flex-col justify-center bg-background px-4 py-10 text-foreground sm:px-6 sm:py-14">
       <div className="mx-auto w-full max-w-2xl">
         <div className="flex items-center gap-3">
-          <span aria-hidden="true" className="h-px w-8 shrink-0 bg-emerald-400" />
-          <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">
+          <span aria-hidden="true" className="h-px w-8 shrink-0 bg-primary" />
+          <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">
             {eyebrow}
           </p>
         </div>

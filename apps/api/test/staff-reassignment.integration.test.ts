@@ -372,6 +372,32 @@ describe('Owner reassigns staff through real restricted-role PostgreSQL (GYM-89)
     expect(await assignmentRevision()).toBe(before);
   });
 
+  it('applies multi-site additions and removals in one confirmation', async () => {
+    const current = (await admin`SELECT custom_role_id FROM app.staff_memberships
+      WHERE id = ${employeeMembership}`)[0]?.custom_role_id as string;
+
+    const added = await api().post(`/staff/${employeeMembership}/assignment-edits`, {
+      customRoleId: current,
+      siteIds: [id(20), id(21)],
+    }).expect(200);
+    await api().post(`/staff/${employeeMembership}/assignment-edits/confirm`, {
+      intent: added.body.intent,
+    }).expect(200);
+    expect(await activeSites()).toEqual([id(20), id(21)]);
+
+    const removed = await api().post(`/staff/${employeeMembership}/assignment-edits`, {
+      customRoleId: current,
+      siteIds: [],
+    }).expect(200);
+    await api().post(`/staff/${employeeMembership}/assignment-edits/confirm`, {
+      intent: removed.body.intent,
+    }).expect(200);
+    expect(await activeSites()).toEqual([]);
+    const rows = await admin`SELECT revoked_at FROM app.site_assignments
+      WHERE staff_membership_id = ${employeeMembership}`;
+    expect(rows.every((row) => row.revoked_at !== null)).toBe(true);
+  });
+
   it('refuses protected, revoked, legacy, foreign and non-Owner targets', async () => {
     const role = await createRole(['plans.read']);
     // Protected Owner.

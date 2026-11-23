@@ -12,9 +12,9 @@ export const metadata: Metadata = {
 
 /** One focus treatment for every control on the page. */
 const FOCUS =
-  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background";
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
-const NAV_LINK = `inline-flex min-h-11 items-center rounded-full px-3 text-sm font-medium text-foreground transition hover:bg-white/5 ${FOCUS}`;
+const NAV_LINK = `inline-flex min-h-11 items-center rounded-full px-3 text-sm font-medium text-foreground transition hover:bg-foreground/5 ${FOCUS}`;
 
 /**
  * Public "Demander une démo" page.
@@ -28,12 +28,12 @@ const NAV_LINK = `inline-flex min-h-11 items-center rounded-full px-3 text-sm fo
 export default function BookDemoPage() {
   return (
     <div
-      className="dark flex min-h-screen flex-col bg-background text-foreground"
+      className="flex min-h-screen flex-col bg-background text-foreground"
       id="top"
       lang="fr"
     >
       <a
-        className={`sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-50 focus:inline-flex focus:min-h-11 focus:items-center focus:rounded-full focus:bg-emerald-500 focus:px-5 focus:text-sm focus:font-semibold focus:text-slate-950 ${FOCUS}`}
+        className={`sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-50 focus:inline-flex focus:min-h-11 focus:items-center focus:rounded-full focus:bg-primary focus:px-5 focus:text-sm focus:font-semibold focus:text-primary-foreground ${FOCUS}`}
         href="#contenu"
       >
         Aller au contenu
@@ -46,7 +46,7 @@ export default function BookDemoPage() {
             href="/"
             aria-label="Gymtrack, accueil"
           >
-            Gymtrack<span className="text-emerald-400" aria-hidden="true">.</span>
+            Gymtrack<span className="text-primary" aria-hidden="true">.</span>
           </Link>
           <nav className="flex items-center gap-1" aria-label="Navigation">
             <Link className={NAV_LINK} href="/">
@@ -65,9 +65,9 @@ export default function BookDemoPage() {
             <div className="flex items-center gap-3">
               <span
                 aria-hidden="true"
-                className="h-px w-8 shrink-0 bg-emerald-400"
+                className="h-px w-8 shrink-0 bg-primary"
               />
-              <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">
+              <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">
                 {DEMO_REQUEST_PAGE_COPY.eyebrow}
               </p>
             </div>

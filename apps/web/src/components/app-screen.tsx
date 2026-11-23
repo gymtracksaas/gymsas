@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { ThemeSwitch } from "@/components/theme-switch";
 
 /**
  * Shared chrome for every non-dashboard Gymtrack screen.
@@ -36,17 +37,20 @@ export function AppScreen({
   children: ReactNode;
 }) {
   return (
-    <main className="flex min-h-screen flex-col justify-center bg-slate-950 px-4 py-10 text-white sm:px-6 sm:py-14">
+    <main className="flex min-h-screen flex-col justify-center bg-background px-4 py-10 text-foreground sm:px-6 sm:py-14">
       <div className={`mx-auto w-full ${WIDTH_CLASS[width]}`}>
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-400">
-          {eyebrow}
-        </p>
+        <div className="flex items-center justify-between gap-4">
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
+            {eyebrow}
+          </p>
+          <ThemeSwitch />
+        </div>
         {title ? (
           <h1 className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h1>
         ) : null}
-        {lead ? <p className="mt-3 leading-relaxed text-slate-300">{lead}</p> : null}
+        {lead ? <p className="mt-3 leading-relaxed text-foreground/80">{lead}</p> : null}
         {note ? (
-          <p className="mt-2 text-sm leading-relaxed text-slate-400">{note}</p>
+          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{note}</p>
         ) : null}
         <div className={title ? "mt-8" : "mt-6"}>{children}</div>
       </div>

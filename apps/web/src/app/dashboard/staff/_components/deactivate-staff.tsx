@@ -6,7 +6,7 @@ import { SECONDARY_ACTION_CLASS } from "@/components/actions";
 import type { DeactivateStaffAction } from "../actions";
 
 const DESTRUCTIVE_ACTION_CLASS =
-  "inline-flex w-full items-center justify-center rounded-lg bg-rose-600 px-4 py-2.5 text-center font-semibold text-white transition hover:bg-rose-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 disabled:cursor-wait disabled:opacity-60 sm:w-auto";
+  "inline-flex w-full items-center justify-center rounded-lg bg-rose-600 px-4 py-2.5 text-center font-semibold text-white transition hover:bg-rose-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-wait disabled:opacity-60 sm:w-auto";
 
 /**
  * Two-step deactivation: the destructive submit only exists after the Owner
@@ -32,7 +32,7 @@ export function DeactivateStaffForm({
       {confirming ? (
         <>
           <p
-            className="rounded-lg border border-rose-800 bg-rose-950/50 px-4 py-3 text-sm text-rose-100"
+            className="rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm text-danger-foreground"
             role="alert"
           >
             Deactivating revokes this account&apos;s access to this gym
@@ -68,7 +68,7 @@ export function DeactivateStaffForm({
       {state.message ? (
         <p
           aria-live="polite"
-          className="rounded-lg border border-slate-700 bg-slate-900 px-4 py-3 text-sm text-slate-200"
+          className="rounded-lg border border-border bg-card px-4 py-3 text-sm text-foreground"
           role="status"
         >
           {state.message}

@@ -7,6 +7,7 @@ import type {
   patchMembership,
   memberQuery,
   planQuery,
+  membershipDetailQuery,
   membershipQuery,
 } from '../validation/resources.js';
 
@@ -19,3 +20,4 @@ export type PatchMembership = ReturnType<typeof patchMembership>;
 export type MemberQuery = ReturnType<typeof memberQuery>;
 export type MembershipPlanQuery = ReturnType<typeof planQuery>;
 export type MembershipQuery = ReturnType<typeof membershipQuery>;
+export type MembershipDetailQuery = ReturnType<typeof membershipDetailQuery>;

@@ -14,9 +14,9 @@ test('Owner plan edits persist and deactivation preserves history while removing
   const fallbackPlanId = randomUUID();
   const membershipId = randomUUID();
   const stamp = randomUUID();
-  const planName = `Lifecycle ${stamp}`;
-  const updatedName = `Updated ${stamp}`;
-  const fallbackName = `Available ${stamp}`;
+  const planName = `${stamp} Lifecycle`;
+  const updatedName = `${stamp} Updated`;
+  const fallbackName = `${stamp} Available`;
   const description = `Edited description ${stamp}`;
   const startDate = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
   const endDate = new Date(Date.now() + 300 * 86_400_000).toISOString().slice(0, 10);
@@ -40,6 +40,7 @@ test('Owner plan edits persist and deactivation preserves history while removing
 
     await test.step('edit the plan through its real form and refresh the saved details', async () => {
       await page.getByRole('link', { name: 'Edit plan', exact: true }).click();
+      await expect(page.getByRole('dialog', { name: 'Edit membership plan' })).toBeVisible();
       await page.getByLabel('Plan name', { exact: true }).fill(updatedName);
       await page.getByLabel('Description', { exact: true }).fill(description);
       await page.getByLabel('Duration (months)', { exact: true }).fill('3');
@@ -74,12 +75,47 @@ test('Owner plan edits persist and deactivation preserves history while removing
         'plan edits preserve recorded membership dates and status').toEqual([{ membership_plan_id: planId, start_date: startDate, end_date: endDate, status: 'active' }]);
     });
 
+    await test.step('filter the plan list by name and status as each field changes', async () => {
+      await page.goto(`${LOCAL_WEB_URL}/dashboard/plans?organization=${owner.organizationId}`);
+      const search = page.getByLabel('Search plans');
+      await search.fill(stamp.slice(1));
+      await expect(page.getByText('No matching plans', { exact: true })).toBeVisible();
+      await search.fill(stamp);
+      const results = page.getByRole('link', { name: 'View plan', exact: true });
+      await expect(results).toHaveCount(2);
+      await page.getByLabel('Status', { exact: true }).selectOption('inactive');
+      await expect(results).toHaveCount(1);
+      await expect(page.getByText(updatedName, { exact: true })).toBeVisible();
+    });
+
     await test.step('offer active plans and exclude the inactive plan for new memberships', async () => {
-      await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships/new?organization=${owner.organizationId}`);
-      await page.getByRole('combobox', { name: 'Site', exact: true }).selectOption({ label: site.name });
-      await page.getByLabel('Find member', { exact: true }).fill(`Lifecycle${stamp}`);
-      await page.getByLabel('Find plan', { exact: true }).fill(stamp);
-      await page.getByRole('button', { name: 'Load choices', exact: true }).click();
+      let releaseScripts!: () => void;
+      const scripts = new Promise<void>((resolve) => { releaseScripts = resolve; });
+      const pattern = /\/_next\/static\/.*\.js(?:\?|$)/;
+      const siteFilter = page.getByRole('combobox', { name: 'Site', exact: true });
+      const memberFilter = page.getByLabel('Find member', { exact: true });
+      const planFilter = page.getByLabel('Find plan', { exact: true });
+      await page.route(pattern, async (route) => {
+        await scripts;
+        await route.continue();
+      });
+      try {
+        await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships/new?organization=${owner.organizationId}`, { waitUntil: 'commit' });
+        await expect(siteFilter, 'the site filter waits for client hydration').toBeDisabled();
+        await expect(memberFilter).toBeDisabled();
+        await expect(planFilter).toBeDisabled();
+      } finally {
+        releaseScripts();
+        await page.unrouteAll({ behavior: 'wait' });
+      }
+      await siteFilter.selectOption(site.id);
+      await memberFilter.fill(`Lifecycle${stamp}`);
+      await planFilter.fill(stamp);
+      await expect(page).toHaveURL(({ searchParams }) =>
+        searchParams.get('siteId') === site.id &&
+        searchParams.get('memberQ') === `Lifecycle${stamp}` &&
+        searchParams.get('planQ') === stamp);
+      await expect(siteFilter).toHaveValue(site.id);
       const plans = page.getByLabel('Plan', { exact: true });
       await expect(plans, 'the creation form loads usable plan choices').toBeVisible();
       await expect(plans.locator(`option[value="${fallbackPlanId}"]`), 'an active comparison plan remains selectable').toHaveText(`${fallbackName} · 200.00 MAD`);

@@ -29,6 +29,33 @@ import { id } from './support/customer-postgres-harness.js';
  */
 const organizationId = id(1);
 const roleId = id(80);
+const catalogue = {
+  catalogVersion: 1,
+  items: [
+    {
+      key: 'members.read',
+      label: 'View members',
+      group: 'Members',
+      boundary: 'site',
+      grantable: true,
+      implemented: true,
+      activated: false,
+      requires: [],
+      limitation: null,
+    },
+    {
+      key: 'members.create',
+      label: 'Add members',
+      group: 'Members',
+      boundary: 'site',
+      grantable: true,
+      implemented: true,
+      activated: false,
+      requires: ['members.read'],
+      limitation: null,
+    },
+  ],
+};
 
 describe('staff role directory HTTP contract (GYM-82)', () => {
   let app: INestApplication;
@@ -87,6 +114,7 @@ describe('staff role directory HTTP contract (GYM-82)', () => {
         limit: query.limit,
         offset: query.offset,
         hasMore: false,
+        catalog: catalogue,
       }),
     );
     get.mockImplementation(async (_user: unknown, organization: string, requested: string) => ({
@@ -96,34 +124,9 @@ describe('staff role directory HTTP contract (GYM-82)', () => {
       catalogVersion: 1,
       permissions: ['members.read'],
       createdAt: '2026-10-20T09:00:00.000Z',
+      catalog: catalogue,
     }));
-    permissionCatalogMetadata.mockImplementation(async () => ({
-      catalogVersion: 1,
-      items: [
-        {
-          key: 'members.read',
-          label: 'View members',
-          group: 'Members',
-          boundary: 'site',
-          grantable: true,
-          implemented: true,
-          activated: false,
-          requires: [],
-          limitation: null,
-        },
-        {
-          key: 'members.create',
-          label: 'Add members',
-          group: 'Members',
-          boundary: 'site',
-          grantable: true,
-          implemented: true,
-          activated: false,
-          requires: ['members.read'],
-          limitation: null,
-        },
-      ],
-    }));
+    permissionCatalogMetadata.mockImplementation(async () => catalogue);
     create.mockImplementation(
       async (_user: unknown, organization: string, input: { name: string; permissions: string[] }) => ({
         id: roleId,
@@ -157,6 +160,7 @@ describe('staff role directory HTTP contract (GYM-82)', () => {
       limit: 10,
       offset: 20,
       hasMore: false,
+      catalog: catalogue,
     });
     expect(list).toHaveBeenCalledTimes(1);
     expect(list.mock.calls[0]![1]).toBe(organizationId);
@@ -214,6 +218,7 @@ describe('staff role directory HTTP contract (GYM-82)', () => {
       id: roleId,
       organizationId,
       permissions: ['members.read'],
+      catalog: catalogue,
     });
     expect(get.mock.calls[0]![2]).toBe(roleId);
   });

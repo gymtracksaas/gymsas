@@ -8,6 +8,7 @@ export const customerErrorDefinitions = {
   FORBIDDEN: [403, 'Forbidden', 'Access denied'],
   NOT_FOUND: [404, 'Not Found', 'Resource not found'],
   ORGANIZATION_NOT_ACTIVE: [409, 'Conflict', 'Organization is not active'],
+  SITE_LIMIT_REACHED: [409, 'Conflict', 'Site limit reached'],
   BUSINESS_CONFLICT: [409, 'Conflict', 'Operation conflicts with current data'],
   SERVICE_UNAVAILABLE: [
     503,

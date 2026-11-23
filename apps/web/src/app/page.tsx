@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import styles from "./page.module.css";
+import { ThemeSwitch } from "@/components/theme-switch";
 
 export const metadata: Metadata = {
   title: "Gymtrack, la gestion de votre salle de sport au Maroc",
@@ -33,6 +34,7 @@ export default function Home() {
               <a href="#fonctionnement">Fonctionnement</a>
             </nav>
             <div className={styles.actions}>
+              <ThemeSwitch />
               <Link className={`${styles.btn} ${styles["btn-dark"]}`} href="/book-demo">Demander une démo</Link>
             </div>
           </div>

@@ -23,6 +23,7 @@ describe('canonical customer SQL mapping', () => {
         'status',
         'created_at',
         'updated_at',
+        'member_number',
       ],
       2,
       1,
@@ -96,6 +97,7 @@ describe('canonical customer SQL mapping', () => {
     expect(membershipPlans.price.mapFromDriverValue('9999999999.99')).toBe(
       '9999999999.99',
     );
+    expect(customers.memberNumber.generatedIdentity?.type).toBe('always');
     expect(customers.phone.notNull).toBe(false);
     expect(customers.email.notNull).toBe(false);
     expect(membershipPlans.description.notNull).toBe(false);
@@ -122,6 +124,7 @@ describe('canonical customer SQL mapping', () => {
     expect(
       toMember({
         ...base,
+        memberNumber: 1n,
         siteId: 'site',
         firstName: 'A',
         lastName: 'B',

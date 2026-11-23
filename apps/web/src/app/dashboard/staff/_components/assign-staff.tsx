@@ -94,7 +94,7 @@ export function AssignStaffForm({
       <label className="grid gap-1 text-sm">
         Replacement custom role
         <select
-          className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2"
+          className="rounded-lg border border-border bg-background px-3 py-2"
           disabled={pending || unknown}
           onChange={(event) => { setRoleId(event.target.value); setPreview(null); }}
           value={roleId}
@@ -107,7 +107,7 @@ export function AssignStaffForm({
       </label>
       <fieldset className="grid gap-2">
         <legend className="text-sm font-semibold">Complete site access</legend>
-        <p className="text-sm text-slate-400">
+        <p className="text-sm text-muted-foreground">
           The checked sites replace this employee&apos;s site access. Leaving all
           unchecked removes every site-scoped grant; organization-wide plan
           permissions still follow the selected role.
@@ -123,7 +123,7 @@ export function AssignStaffForm({
             {site.name}
           </label>
         ))}
-        {sites.length === 0 ? <p className="text-sm text-slate-400">There are no sites in this gym.</p> : null}
+        {sites.length === 0 ? <p className="text-sm text-muted-foreground">There are no sites in this gym.</p> : null}
       </fieldset>
       <div className="flex flex-wrap items-center gap-3">
         <button
@@ -136,12 +136,12 @@ export function AssignStaffForm({
         </button>
       </div>
       {preview ? (
-        <div className="grid gap-2 rounded-lg border border-slate-700 bg-slate-950 p-4 text-sm">
+        <div className="grid gap-2 rounded-lg border border-border bg-background p-4 text-sm">
           <p className="font-semibold">Review before confirming</p>
           <p>
-            Role: <span className="text-slate-300">{preview.currentRole.name ?? "Unavailable"}</span>
+            Role: <span className="text-foreground/80">{preview.currentRole.name ?? "Unavailable"}</span>
             {" → "}
-            <span className="text-emerald-200">{preview.proposedRole.name ?? "Unavailable"}</span>
+            <span className="text-success-foreground">{preview.proposedRole.name ?? "Unavailable"}</span>
           </p>
           <p>
             Sites added: {preview.addedSiteIds.length
@@ -159,10 +159,10 @@ export function AssignStaffForm({
           <p>
             Effective access removed: {preview.effectiveRemoved.length ? preview.effectiveRemoved.join(", ") : "none"}
           </p>
-          <p className="text-xs text-slate-400">Proposal {preview.intent} expires {preview.expiresAt}.</p>
+          <p className="text-xs text-muted-foreground">Proposal {preview.intent} expires {preview.expiresAt}.</p>
           <div className="mt-2 flex flex-wrap gap-3">
             <button
-              className="rounded-lg bg-emerald-600 px-4 py-2 font-medium text-white disabled:opacity-50"
+              className="rounded-lg bg-primary px-4 py-2 font-medium text-primary-foreground disabled:opacity-50"
               disabled={pending || unknown}
               onClick={confirm}
               type="button"
@@ -170,7 +170,7 @@ export function AssignStaffForm({
               {pending ? "Applying…" : "Confirm reassignment"}
             </button>
             <button
-              className="rounded-lg border border-slate-700 px-4 py-2"
+              className="rounded-lg border border-border px-4 py-2"
               disabled={pending}
               onClick={() => { setPreview(null); setMessage(null); }}
               type="button"
@@ -183,7 +183,7 @@ export function AssignStaffForm({
       {message ? (
         <p
           aria-live="polite"
-          className="rounded-lg border border-slate-700 bg-slate-900 p-3 text-sm"
+          className="rounded-lg border border-border bg-card p-3 text-sm"
           role={unknown ? "alert" : "status"}
         >
           {message}

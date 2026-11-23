@@ -28,27 +28,11 @@ import type { OrganizationStatus } from "@/lib/api/admin";
  */
 export type AdminBadgeTone = "positive" | "caution" | "critical" | "neutral";
 
-/**
- * Dark surfaces only (slate-950/900/800) with the existing emerald/amber/rose
- * accents, matching the palette already used across the Admin segment.
- *
- * The border is part of the tone, not of the shape: `ADMIN_BADGE_CLASS` draws a
- * `border` and this supplies the colour for it, so a lifecycle status keeps a
- * visible outline on every surface it is rendered on.
- *
- * Every value here is the same one the staff surfaces use for the same meaning
- * (`TONE_PILL_CLASS` in `components/status.tsx`). The two halves were built by
- * different agents and had drifted one shade apart on the border and the text —
- * `emerald-700`/`emerald-100` against `emerald-800`/`emerald-200` — so the same
- * word ("Active") read as two different pills depending on which workspace you
- * were in. These are now the identical triples, which makes "one product" a
- * property of the tokens rather than a coincidence of the palette.
- */
 export function badgeToneClassName(tone: AdminBadgeTone): string {
-  if (tone === "positive") return "border-emerald-800 bg-emerald-950 text-emerald-200";
-  if (tone === "caution") return "border-amber-800 bg-amber-950 text-amber-200";
-  if (tone === "critical") return "border-rose-800 bg-rose-950 text-rose-200";
-  return "border-slate-700 bg-slate-800 text-slate-200";
+  if (tone === "positive") return "border-success-border bg-success text-success-foreground";
+  if (tone === "caution") return "border-warning-border bg-warning text-warning-foreground";
+  if (tone === "critical") return "border-danger-border bg-danger text-danger-foreground";
+  return "border-border bg-muted text-foreground";
 }
 
 /**

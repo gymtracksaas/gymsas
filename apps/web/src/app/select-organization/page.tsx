@@ -55,17 +55,17 @@ export default async function SelectOrganizationPage() {
         {options.map((option) => (
           <li key={option.id}>
             <Link
-              className="group flex h-full flex-col rounded-2xl border border-slate-800 bg-slate-900 p-5 transition-colors hover:border-emerald-700 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950"
+              className="group flex h-full flex-col rounded-2xl border border-border bg-card p-5 transition-colors hover:border-success-border hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
               href={option.href}
             >
               <span className="flex items-center gap-3">
                 <span
                   aria-hidden="true"
-                  className="grid size-10 shrink-0 place-items-center rounded-xl border border-emerald-500/20 bg-emerald-500/10 text-sm font-semibold text-emerald-300 uppercase"
+                  className="grid size-10 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-sm font-semibold text-primary uppercase"
                 >
                   {option.name.trim().charAt(0)}
                 </span>
-                <span className="min-w-0 text-base font-semibold tracking-tight break-words text-white">
+                <span className="min-w-0 text-base font-semibold tracking-tight break-words text-foreground">
                   {option.name}
                 </span>
               </span>
@@ -73,14 +73,14 @@ export default async function SelectOrganizationPage() {
                 <StatusPill label={option.role.label} tone={option.role.tone} />
                 <StatusPill label={option.lifecycle.label} tone={option.lifecycle.tone} />
               </span>
-              <span className="mt-3 text-sm leading-relaxed text-slate-300">
+              <span className="mt-3 text-sm leading-relaxed text-foreground/80">
                 {option.siteSummary}
               </span>
               <span className="mt-auto flex items-center justify-between gap-3 pt-4">
-                <span className="text-sm font-semibold text-emerald-300">Open {option.name}</span>
+                <span className="text-sm font-semibold text-primary">Open {option.name}</span>
                 <ChevronRight
                   aria-hidden="true"
-                  className="size-4 shrink-0 text-emerald-400/60 transition-transform group-hover:translate-x-0.5 group-hover:text-emerald-300"
+                  className="size-4 shrink-0 text-primary/60 transition-transform group-hover:translate-x-0.5 group-hover:text-primary"
                 />
               </span>
             </Link>

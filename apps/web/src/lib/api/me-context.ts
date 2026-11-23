@@ -37,6 +37,8 @@
  *    layer out of bad data.
  */
 
+import { cache } from "react";
+
 import {
   buildApiHeaders,
   tryRequestGymtrackApi,
@@ -354,7 +356,7 @@ async function defaultResolveAuth(): Promise<MeContextRequestAuth> {
  * Fetch the signed-in staff member's Wave 1 role context.
  * Never throws: every failure mode maps to a discriminated `reason`.
  */
-export async function getMeContext(
+async function resolveMeContext(
   deps: MeContextDependencies = {},
 ): Promise<MeContextResult> {
   try {
@@ -364,3 +366,5 @@ export async function getMeContext(
     return { ok: false, reason: "unavailable" };
   }
 }
+
+export const getMeContext = cache(resolveMeContext);

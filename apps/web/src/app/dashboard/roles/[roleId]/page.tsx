@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 import { Card } from "@/components/ui/card";
-import { requestCustomerApi } from "@/lib/api/customer-api";
+import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { WorkspaceShell } from "../../_components/workspace-shell";
 import { RolesFailure } from "../_components/role-state";
@@ -11,16 +11,16 @@ import {
   permissionAvailabilityLabel,
   permissionRequirementLabel,
   roleListHref,
-  staffRoleResponseValidator,
+  staffRoleDetailResponseValidator,
   validUuid,
-  type StaffRoleDefinition,
+  type StaffRoleDetail,
 } from "../contracts";
-import { loadRoleCatalog, selectedRolesOrganization } from "../workspace";
+import { selectedRolesOrganization } from "../workspace";
 
 export const dynamic = "force-dynamic";
 
 const BACK_LINK_CLASS =
-  "inline-flex min-h-11 items-center rounded-lg border border-border px-4 text-sm font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
+  "inline-flex min-h-11 items-center rounded-lg border border-border px-4 text-sm font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
 export default async function RoleDetailPage({
   params,
@@ -30,25 +30,23 @@ export default async function RoleDetailPage({
   searchParams: Promise<{ organization?: string | string[] }>;
 }) {
   const [{ roleId }, query] = await Promise.all([params, searchParams]);
+  const request = createCustomerApiRequester();
   const selection = await selectedRolesOrganization(
     query.organization,
     `/dashboard/roles/${encodeURIComponent(roleId)}`,
+    request,
   );
   if ("failure" in selection) return <RolesFailure failure={selection.failure} />;
   if (!validUuid(roleId)) return <RolesFailure failure="not-found" />;
 
-  const [role, catalog] = await Promise.all([
-    requestCustomerApi<StaffRoleDefinition>({
-      path: `/staff-roles/${roleId.toLowerCase()}`,
-      organizationId: selection.organizationId,
-      validateResponse: staffRoleResponseValidator(selection.organizationId, roleId),
-    }),
-    loadRoleCatalog(selection.organizationId),
-  ]);
+  const role = await request<StaffRoleDetail>({
+    path: `/staff-roles/${roleId.toLowerCase()}`,
+    organizationId: selection.organizationId,
+    validateResponse: staffRoleDetailResponseValidator(selection.organizationId, roleId),
+  });
   if (!role.ok) return <RolesFailure failure={role.failure} />;
-  if (!catalog.ok) return <RolesFailure failure={catalog.failure} />;
 
-  const byKey = new Map(catalog.data.items.map((entry) => [entry.key, entry]));
+  const byKey = new Map(role.data.catalog.items.map((entry) => [entry.key, entry]));
   const rolesHref = roleListHref(role.data.organizationId);
 
   return (
@@ -57,7 +55,7 @@ export default async function RoleDetailPage({
       trail={[{ label: "Roles", href: rolesHref }, { label: "Role details" }]}
     >
       <section aria-labelledby="role-detail-heading" className="flex flex-col gap-3">
-        <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">
+        <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">
           {DASHBOARD_EYEBROW}
         </p>
         <h1
@@ -134,7 +132,7 @@ export default async function RoleDetailPage({
         </section>
 
         <p
-          className="rounded-lg border border-amber-800 bg-amber-950/40 p-4 text-sm text-amber-100"
+          className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground"
           role="status"
         >
           A stored permission is a definition, not an active access grant. It only
@@ -153,7 +151,7 @@ export default async function RoleDetailPage({
         organizationId={role.data.organizationId}
         roleId={role.data.id}
         initialPermissions={role.data.permissions}
-        catalog={catalog.data}
+        catalog={role.data.catalog}
       />
     </WorkspaceShell>
   );

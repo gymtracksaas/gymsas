@@ -31,7 +31,9 @@ export type CustomerResource =
   // resolution and the organization mutex, but is Owner-only for reads and
   // writes alike. It is not a customer resource; the staff module owns its
   // persistence, and it is never custom-role grantable.
-  | 'staff';
+  | 'staff'
+  | 'sites'
+  | 'membership-deadlines';
 
 /**
  * Effective access for one verified identity in one organization.
@@ -183,10 +185,10 @@ export function assertCustomerPermission(
   }
 
   // --- Legacy Owner / Manager behaviour, preserved exactly. ---
-  // Staff administration is Owner-only regardless of read or write (Round 1
-  // Q5/Q14). Managers, Platform Admins without an Owner membership, and
-  // deactivated staff never reach the staff directory or Deactivate path.
-  if (request.resource === 'staff' && scope.role !== 'owner')
+  if (
+    (request.resource === 'staff' || request.resource === 'sites' || request.resource === 'membership-deadlines') &&
+    scope.role !== 'owner'
+  )
     throw new CustomerDomainError('FORBIDDEN');
   if (write && request.resource === 'membership-plans' && scope.role !== 'owner')
     throw new CustomerDomainError('FORBIDDEN');

@@ -71,7 +71,7 @@ export function PasswordChangeForm({ mode = "change" }: { mode?: "change" | "res
   return (
     <form action={submit} className="space-y-4">
       {state !== null ? (
-        <p aria-live="polite" className="rounded-lg border border-slate-700 bg-slate-900 p-3 text-sm text-slate-200" role="status">
+        <p aria-live="polite" className="rounded-lg border border-border bg-card p-3 text-sm text-foreground" role="status">
           {state?.kind === "changed" ? "Password changed. Sign in again with your new password." : null}
           {state?.kind === "expired" ? "This temporary credential expired. Ask a Platform Admin to issue a new one." : null}
           {state?.kind === "rejected" ? "Check your current password and enter a matching new password of at least 8 characters." : null}
@@ -83,30 +83,30 @@ export function PasswordChangeForm({ mode = "change" }: { mode?: "change" | "res
         </p>
       ) : null}
       {state?.kind === "changed" ? (
-        <a className="inline-flex rounded-lg bg-emerald-700 px-4 py-2 font-semibold text-white" href="/login">Go to sign in</a>
+        <a className="inline-flex rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground" href="/login">Go to sign in</a>
       ) : state && state.kind !== "rejected" ? (
-        <a className="inline-flex rounded-lg border border-slate-600 px-4 py-2 font-semibold text-white" href={state.kind === "sign_in" ? "/login" : "/start"}>
+        <a className="inline-flex rounded-lg border border-border px-4 py-2 font-semibold text-foreground" href={state.kind === "sign_in" ? "/login" : "/start"}>
           {state.kind === "sign_in" ? "Go to sign in" : "Refresh credential status"}
         </a>
       ) : mode === "resume" ? (
-        <button className="rounded-lg bg-emerald-700 px-4 py-2 font-semibold text-white disabled:opacity-60" disabled={pending} type="submit">
+        <button className="rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground disabled:opacity-60" disabled={pending} type="submit">
           {pending ? "Confirming password change…" : "Confirm existing password change"}
         </button>
       ) : (
         <>
-          <label className="block space-y-2 text-sm font-medium text-slate-200">
+          <label className="block space-y-2 text-sm font-medium text-foreground">
             <span>Current temporary password</span>
-            <input autoComplete="current-password" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" disabled={pending} name="currentPassword" required type="password" />
+            <input autoComplete="current-password" className="w-full rounded-lg border border-border bg-background px-3 py-2" disabled={pending} name="currentPassword" required type="password" />
           </label>
-          <label className="block space-y-2 text-sm font-medium text-slate-200">
+          <label className="block space-y-2 text-sm font-medium text-foreground">
             <span>New password</span>
-            <input autoComplete="new-password" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" disabled={pending} maxLength={72} minLength={8} name="newPassword" required type="password" />
+            <input autoComplete="new-password" className="w-full rounded-lg border border-border bg-background px-3 py-2" disabled={pending} maxLength={72} minLength={8} name="newPassword" required type="password" />
           </label>
-          <label className="block space-y-2 text-sm font-medium text-slate-200">
+          <label className="block space-y-2 text-sm font-medium text-foreground">
             <span>Confirm new password</span>
-            <input autoComplete="new-password" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" disabled={pending} maxLength={72} minLength={8} name="confirmPassword" required type="password" />
+            <input autoComplete="new-password" className="w-full rounded-lg border border-border bg-background px-3 py-2" disabled={pending} maxLength={72} minLength={8} name="confirmPassword" required type="password" />
           </label>
-          <button className="rounded-lg bg-emerald-700 px-4 py-2 font-semibold text-white disabled:opacity-60" disabled={pending} type="submit">
+          <button className="rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground disabled:opacity-60" disabled={pending} type="submit">
             {pending ? "Changing password…" : "Change password"}
           </button>
         </>

@@ -176,6 +176,7 @@ test.describe("Owner role and staff journeys govern member access", () => {
             "roles directory heading renders",
           ).toBeVisible();
           await page.getByRole("link", { name: "Create role" }).click();
+          await expect(page.getByRole('dialog', { name: 'Create a role' })).toBeVisible();
           await expect(
             page.getByRole("heading", { name: "Create a role", exact: true }),
             "role creation heading renders",

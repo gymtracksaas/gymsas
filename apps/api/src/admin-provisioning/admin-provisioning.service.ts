@@ -1,15 +1,23 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
-import { and, eq } from 'drizzle-orm';
-import { DatabaseService } from '../database/database.service.js';
+import { and, eq, gt, isNull, sql } from 'drizzle-orm';
+import {
+  DatabaseService,
+  type DatabaseTransaction,
+} from '../database/database.service.js';
 import { organizations } from '../database/schema/organizations.schema.js';
 import { sites } from '../database/schema/sites.schema.js';
+import { staffInvitations } from '../owner-invitations/owner-invitations.schema.js';
+import { PlatformAdminService } from '../platform-admin/platform-admin.service.js';
 import { AdminAuditService } from './admin-audit.service.js';
 import { lockOrganizationForAdminWrite } from './organization-write-lock.js';
+import { organizationReadiness } from './organization-readiness.js';
 
 const orgPatchFields = [
   'name',
@@ -19,6 +27,7 @@ const orgPatchFields = [
   'timezone',
 ] as const;
 const sitePatchFields = ['name', 'timezone'] as const;
+const MAX_ORGANIZATION_PAGE = 5001;
 type OrgPatch = Partial<
   Pick<typeof organizations.$inferInsert, (typeof orgPatchFields)[number]>
 >;
@@ -126,14 +135,253 @@ function pgCode(error: unknown): string | undefined {
 
 @Injectable()
 export class AdminProvisioningService {
+  private directoryReadinessVerified = false;
+
   constructor(
     private readonly database: DatabaseService,
     private readonly audit: AdminAuditService,
+    private readonly platformAdmins: PlatformAdminService,
   ) {}
 
   listOrganizations(authUserId: string) {
     return this.database.withIdentity(authUserId, (tx) =>
       tx.select().from(organizations).orderBy(organizations.name),
+    );
+  }
+
+  async listOrganizationSummaries(
+    authUserId: string,
+    {
+      page: pageInput,
+      query,
+      status,
+    }: { page?: unknown; query?: unknown; status?: unknown },
+  ) {
+    return this.database.withIdentity(
+      authUserId,
+      async (tx) => {
+        if (!(await this.platformAdmins.isEligible(tx, authUserId))) {
+          throw new ForbiddenException('Platform Admin access required');
+        }
+        const page =
+          pageInput === undefined
+            ? 1
+            : typeof pageInput === 'string' && /^[1-9][0-9]*$/.test(pageInput)
+              ? Number(pageInput)
+              : NaN;
+        if (
+          !Number.isSafeInteger(page) ||
+          page < 1 ||
+          page > MAX_ORGANIZATION_PAGE
+        )
+          throw new BadRequestException('Invalid page');
+        if (
+          query !== undefined &&
+          (typeof query !== 'string' ||
+            query.length > 150 ||
+            query.includes('\0'))
+        )
+          throw new BadRequestException('Invalid organization search');
+        if (
+          status !== undefined &&
+          status !== 'provisioning' &&
+          status !== 'active' &&
+          status !== 'suspended'
+        )
+          throw new BadRequestException('Invalid lifecycle status');
+
+        const search = query?.trim();
+        const limit = 20;
+        const organizationsPage = await tx
+          .select()
+          .from(organizations)
+          .where(
+            and(
+              status === undefined
+                ? undefined
+                : eq(organizations.status, status),
+              search
+                ? sql`(
+            strpos(lower(${organizations.name}), lower(${search})) = 1
+            OR strpos(lower(${organizations.slug}), lower(${search})) = 1
+          )`
+                : undefined,
+            ),
+          )
+          .orderBy(organizations.name, organizations.id)
+          .limit(limit + 1)
+          .offset((page - 1) * limit);
+        const hasMore =
+          page < MAX_ORGANIZATION_PAGE && organizationsPage.length > limit;
+        const rows = organizationsPage.slice(0, limit);
+        await this.ensureDirectoryReadiness(tx);
+        if (rows.length === 0) return { page, hasMore, items: [] };
+        const ids = rows.map((row) => row.id);
+        await tx.execute(
+          sql`SELECT set_config('gymtrack.admin_directory_organization_ids', ${JSON.stringify(ids)}, true)`,
+        );
+        const idList = sql.join(
+          ids.map((id) => sql`${id}`),
+          sql`, `,
+        );
+        const directoryRows = await tx.execute<{
+          organizationId: string;
+          siteCount: number;
+          activeOwnerCount: number;
+          invitationId: string | null;
+          targetEmail: string | null;
+          targetRole: string | null;
+          expiresAt: string | Date | null;
+          createdAt: string | Date | null;
+        }>(sql`
+        WITH latest_invitation AS (
+          SELECT DISTINCT ON (organization_id)
+            organization_id, id, target_email, target_role, expires_at, created_at
+          FROM private.staff_invitations
+          WHERE organization_id IN (${idList})
+            AND target_role = 'owner'
+            AND consumed_at IS NULL
+            AND revoked_at IS NULL
+            AND expires_at > now()
+          ORDER BY organization_id, created_at DESC, id DESC
+        )
+        SELECT o.id AS "organizationId",
+          (SELECT count(*)::int FROM app.sites s
+            WHERE s.organization_id = o.id) AS "siteCount",
+          (SELECT count(*)::int FROM app.staff_memberships m
+            WHERE m.organization_id = o.id
+              AND m.role = 'owner' AND m.revoked_at IS NULL) AS "activeOwnerCount",
+          i.id AS "invitationId",
+          i.target_email AS "targetEmail",
+          i.target_role AS "targetRole",
+          i.expires_at AS "expiresAt",
+          i.created_at AS "createdAt"
+        FROM (SELECT unnest(ARRAY[${idList}]::uuid[]) AS id) o
+        LEFT JOIN latest_invitation i ON i.organization_id = o.id
+      `);
+        const directory = new Map(
+          directoryRows.map((item) => [item.organizationId, item]),
+        );
+        return {
+          page,
+          hasMore,
+          items: rows.map((organization) => {
+            const entry = directory.get(organization.id);
+            const invitation = entry?.invitationId
+              ? {
+                  id: entry.invitationId,
+                  targetEmail: entry.targetEmail as string,
+                  targetRole: entry.targetRole as string,
+                  expiresAt: new Date(entry.expiresAt as string | Date),
+                  createdAt: new Date(entry.createdAt as string | Date),
+                }
+              : null;
+            return {
+              organization,
+              readiness: organizationReadiness(
+                Number(entry?.siteCount ?? 0),
+                Number(entry?.activeOwnerCount ?? 0),
+              ),
+              invitations: invitation ? [invitation] : [],
+            };
+          }),
+        };
+      },
+      'repeatable read',
+    );
+  }
+
+  private async ensureDirectoryReadiness(tx: DatabaseTransaction) {
+    if (this.directoryReadinessVerified) return;
+    const policy = await tx.execute(sql`
+      SELECT 1 FROM pg_catalog.pg_policies
+      WHERE schemaname = 'app' AND tablename = 'staff_memberships'
+        AND policyname = 'admin_directory_owner_readiness_select'
+    `);
+    if (policy.length !== 1)
+      throw new ServiceUnavailableException(
+        'Organization summary unavailable',
+      );
+    this.directoryReadinessVerified = true;
+  }
+
+  private async ensureWorkspaceReadiness(tx: DatabaseTransaction) {
+    const policy = await tx.execute(sql`
+      SELECT 1 FROM pg_catalog.pg_policies
+      WHERE schemaname = 'app' AND tablename = 'staff_memberships'
+        AND policyname = 'admin_active_owner_readiness_select'
+    `);
+    if (policy.length !== 1)
+      throw new ServiceUnavailableException(
+        'Organization workspace unavailable',
+      );
+  }
+
+  async getOrganizationWorkspace(
+    authUserId: string,
+    organizationId: string,
+  ) {
+    return this.database.withIdentity(
+      authUserId,
+      async (tx) => {
+        if (!(await this.platformAdmins.isEligible(tx, authUserId))) {
+          throw new ForbiddenException('Platform Admin access required');
+        }
+        validateUuid(organizationId);
+        const [organization] = await tx
+          .select()
+          .from(organizations)
+          .where(eq(organizations.id, organizationId));
+        if (!organization) throw new NotFoundException('Organization not found');
+        const organizationSites = await tx
+          .select()
+          .from(sites)
+          .where(eq(sites.organizationId, organizationId))
+          .orderBy(sites.name);
+        await this.ensureWorkspaceReadiness(tx);
+        await tx.execute(
+          sql`SELECT set_config('gymtrack.admin_readiness_organization_id', ${organizationId}, true)`,
+        );
+        const [readiness] = await tx.execute<{
+          siteCount: number;
+          activeOwnerCount: number;
+        }>(sql`
+          SELECT
+            (SELECT count(*)::int FROM app.sites WHERE organization_id = ${organizationId}) AS "siteCount",
+            (SELECT count(*)::int FROM app.staff_memberships
+              WHERE organization_id = ${organizationId}
+                AND role = 'owner' AND revoked_at IS NULL) AS "activeOwnerCount"
+        `);
+        const invitations = await tx
+          .select({
+            id: staffInvitations.id,
+            targetEmail: staffInvitations.targetEmail,
+            targetRole: staffInvitations.targetRole,
+            expiresAt: staffInvitations.expiresAt,
+            createdAt: staffInvitations.createdAt,
+          })
+          .from(staffInvitations)
+          .where(
+            and(
+              eq(staffInvitations.organizationId, organizationId),
+              eq(staffInvitations.targetRole, 'owner'),
+              isNull(staffInvitations.consumedAt),
+              isNull(staffInvitations.revokedAt),
+              gt(staffInvitations.expiresAt, sql`now()`),
+            ),
+          )
+          .limit(1);
+        return {
+          organization,
+          sites: organizationSites,
+          readiness: organizationReadiness(
+            Number(readiness?.siteCount ?? 0),
+            Number(readiness?.activeOwnerCount ?? 0),
+          ),
+          invitations,
+        };
+      },
+      'repeatable read',
     );
   }
 

@@ -107,7 +107,7 @@ export function DashboardShellProvider({ children }: { children: ReactNode }) {
 
   return (
     <WorkspaceContext.Provider value={contextValue}>
-      <div className="dark min-h-screen bg-background text-foreground">
+      <div className="min-h-screen bg-background text-foreground">
         <div className="lg:flex">
           <DashboardFrame
             activeKey={activeKey}
@@ -153,6 +153,8 @@ function activeKeyFor(pathname: string): DashboardNavKey {
   if (pathname.startsWith("/dashboard/memberships")) return "memberships";
   if (pathname.startsWith("/dashboard/members")) return "members";
   if (pathname.startsWith("/dashboard/plans")) return "plans";
+  if (pathname.startsWith("/dashboard/deadlines")) return "deadlines";
+  if (pathname.startsWith("/dashboard/sites")) return "sites";
   if (pathname.startsWith("/dashboard/staff")) return "staff";
   if (pathname.startsWith("/dashboard/roles")) return "roles";
   return "dashboard";

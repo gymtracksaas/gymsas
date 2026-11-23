@@ -452,11 +452,12 @@ export class StaffWriteService {
           RETURNING id
         `)) as unknown as Array<{ id: string }>;
         if (!membership) throw new CustomerDomainError('INTERNAL_ERROR');
-        for (const siteId of current.siteIds)
-          await tx.execute(sql`
-            INSERT INTO app.site_assignments (organization_id, staff_membership_id, site_id)
-            VALUES (${scope.organizationId}, ${membership.id}, ${siteId})
-          `);
+        await this.insertSiteAssignments(
+          tx,
+          scope.organizationId,
+          membership.id,
+          current.siteIds,
+        );
         const now = new Date();
         await tx.execute(sql`
           INSERT INTO private.credential_gates
@@ -933,7 +934,7 @@ export class StaffWriteService {
           )
           .returning();
         if (!updated) throw new CustomerDomainError('BUSINESS_CONFLICT');
-        for (const siteId of removedSiteIds) {
+        if (removedSiteIds.length > 0) {
           await tx
             .update(siteAssignments)
             .set({ revokedAt: now })
@@ -941,17 +942,17 @@ export class StaffWriteService {
               and(
                 eq(siteAssignments.organizationId, scope.organizationId),
                 eq(siteAssignments.staffMembershipId, membership.id),
-                eq(siteAssignments.siteId, siteId),
+                inArray(siteAssignments.siteId, removedSiteIds),
                 isNull(siteAssignments.revokedAt),
               ),
             );
         }
-        for (const siteId of addedSiteIds) {
-          await tx.execute(sql`
-            INSERT INTO app.site_assignments (organization_id, staff_membership_id, site_id)
-            VALUES (${scope.organizationId}, ${membership.id}, ${siteId})
-          `);
-        }
+        await this.insertSiteAssignments(
+          tx,
+          scope.organizationId,
+          membership.id,
+          addedSiteIds,
+        );
         await tx
           .update(staffAssignmentEditIntents)
           .set({ consumedAt: now })
@@ -986,6 +987,24 @@ export class StaffWriteService {
       throw new CustomerDomainError('BUSINESS_CONFLICT');
     if (membership.customRoleId === null)
       throw new CustomerDomainError('BUSINESS_CONFLICT');
+  }
+
+  private async insertSiteAssignments(
+    tx: DatabaseTransaction,
+    organizationId: string,
+    staffMembershipId: string,
+    siteIds: readonly string[],
+  ): Promise<void> {
+    if (siteIds.length === 0) return;
+    await tx.execute(sql`
+      INSERT INTO app.site_assignments (organization_id, staff_membership_id, site_id)
+      VALUES ${sql.join(
+        siteIds.map(
+          (siteId) => sql`(${organizationId}, ${staffMembershipId}, ${siteId})`,
+        ),
+        sql`, `,
+      )}
+    `);
   }
 
   private async assertAssignmentSites(

@@ -28,9 +28,9 @@ import type {
  *
  * | Route | Request | Success | Errors |
  * | --- | --- | --- | --- |
- * | `GET /staff-roles` | `?limit=` (1-100, default 25) and `?offset=` (0-100000, default 0); unknown or repeated parameters are rejected | `200` role page | `400` invalid query, `401` no identity, `403` not an Owner of that organization |
+ * | `GET /staff-roles` | `?limit=` (1-100, default 25) and `?offset=` (0-100000, default 0); unknown or repeated parameters are rejected | `200` role page with the permission catalogue | `400` invalid query, `401` no identity, `403` not an Owner of that organization |
  * | `GET /staff-roles/permissions` | none | `200` permission catalogue metadata | `401`, `403` |
- * | `GET /staff-roles/{roleId}` | `roleId` is a canonical UUID | `200` one role definition | `400` malformed id, `401`, `403`, `404` unknown or foreign role |
+ * | `GET /staff-roles/{roleId}` | `roleId` is a canonical UUID | `200` one role definition with the permission catalogue | `400` malformed id, `401`, `403`, `404` unknown or foreign role |
  * | `POST /staff-roles` | body `{name, permissions}` exactly; unknown fields are rejected | `201` the created role definition with its stored keys | `400` invalid name/permissions/unknown field, `401`, `403`, `409` duplicate normalized name or inactive organization |
  *
  * A `403` is `FORBIDDEN`, a `400` is `VALIDATION_ERROR`, a `404` is
@@ -50,6 +50,14 @@ export type StaffRoleDefinition = {
 };
 
 export type StaffRolePage = Page<StaffRoleDefinition>;
+
+export type StaffRoleListResponse = StaffRolePage & {
+  catalog: StaffRolePermissionCatalog;
+};
+
+export type StaffRoleDetail = StaffRoleDefinition & {
+  catalog: StaffRolePermissionCatalog;
+};
 
 export type StaffRoleEditPreview = {
   roleId: string;

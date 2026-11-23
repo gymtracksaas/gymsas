@@ -1,7 +1,7 @@
+import { LiveFilterForm } from "@/app/dashboard/_components/live-filter-form";
 import Link from "next/link";
 
 import { Card } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { requestCustomerApi } from "@/lib/api/customer-api";
@@ -18,13 +18,13 @@ export const dynamic = "force-dynamic";
 const LIMIT = 25;
 
 const LINK_CLASS =
-  "inline-flex min-h-11 items-center text-sm font-semibold text-emerald-300 transition-colors hover:text-emerald-200 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
+  "inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
 const PAGE_LINK_CLASS =
-  "inline-flex min-h-11 items-center rounded-lg border border-border px-4 text-sm font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
+  "inline-flex min-h-11 items-center rounded-lg border border-border px-4 text-sm font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
 const SELECT_CLASS =
-  "h-11 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground focus-visible:border-emerald-300 focus-visible:ring-3 focus-visible:ring-emerald-300/50 focus-visible:outline-none";
+  "h-11 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
 
 interface SearchParams {
   organization?: string | string[];
@@ -74,7 +74,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   return (
     <MembersWorkspace organization={organization}>
       <section aria-labelledby="members-heading" className="flex flex-col gap-3">
-        <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">
+        <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">
           {DASHBOARD_EYEBROW}
         </p>
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -113,11 +113,10 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
         <h2 className="sr-only" id="member-filters-heading">
           Filter members
         </h2>
-        <form
-          key={JSON.stringify([result.organizationId, q, siteId, status])}
+        <LiveFilterForm
+          key={result.organizationId}
           aria-labelledby="member-filters-heading"
           className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
-          method="GET"
         >
           <input name="organization" type="hidden" value={result.organizationId} />
           <div className="flex flex-col gap-1.5 sm:col-span-2">
@@ -157,20 +156,14 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
             </select>
           </div>
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 sm:col-span-2 lg:col-span-4">
-            <Button
-              className="h-11 bg-emerald-500 px-4 text-slate-950 hover:bg-emerald-400 focus-visible:ring-emerald-300"
-              type="submit"
-            >
-              Apply filters
-            </Button>
-            <Link
+            <Link data-clear-filters
               className={LINK_CLASS}
               href={`/dashboard/members?organization=${encodeURIComponent(result.organizationId)}`}
             >
               Clear filters
             </Link>
           </div>
-        </form>
+        </LiveFilterForm>
       </Card>
 
       {result.data.items.length === 0 ? (
@@ -205,6 +198,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                 <Link
                   className={LINK_CLASS}
                   href={`/dashboard/members/${encodeURIComponent(member.id)}?organization=${encodeURIComponent(result.organizationId)}`}
+                  prefetch={false}
                 >
                   View member
                 </Link>
@@ -216,7 +210,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
 
       <nav aria-label="Member pages" className="flex flex-wrap items-center justify-between gap-3">
         {previous ? (
-          <Link className={PAGE_LINK_CLASS} href={previous}>
+          <Link className={PAGE_LINK_CLASS} href={previous} prefetch={false}>
             Previous page
           </Link>
         ) : (
@@ -226,7 +220,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
           Showing {offset + (result.data.items.length ? 1 : 0)}–{offset + result.data.items.length}
         </span>
         {next ? (
-          <Link className={PAGE_LINK_CLASS} href={next}>
+          <Link className={PAGE_LINK_CLASS} href={next} prefetch={false}>
             Next page
           </Link>
         ) : null}

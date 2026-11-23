@@ -189,7 +189,8 @@ test("sign-out stays a POST form on every surface that offers it", () => {
 
 test("the shared actions and fields carry a visible focus ring", () => {
   const actions = read("components/actions.tsx");
-  assert.match(actions, /focus-visible:ring-2 focus-visible:ring-emerald-300/);
+  assert.match(actions, /focus-visible:ring-2 focus-visible:ring-ring\b/);
+  assert.match(read("components/text-field.tsx"), /focus-visible:ring-2 focus-visible:ring-ring\b/);
   // Buttons say what they do, and a submit in flight is announced as busy.
   assert.match(read("app/login/login-form.tsx"), /aria-busy=\{pending\}/);
   assert.match(read("app/signup/signup-form.tsx"), /aria-busy=\{pending\}/);

@@ -21,25 +21,51 @@ import type { DatabaseService } from '../database/database.service.js';
 
 const NOW = new Date('2026-10-22T12:00:00.000Z');
 
+function queryRow(overrides: Record<string, unknown> = {}) {
+  return {
+    authUserId: 'user-1',
+    generation: 1,
+    state: 'change_required',
+    organizationId: 'org-1',
+    operationId: 'operation-1',
+    staffOperationId: null,
+    issuedAt: new Date('2026-10-20T12:00:00.000Z'),
+    expiresAt: new Date('2026-10-23T12:00:00.000Z'),
+    invalidBefore: new Date('2026-10-20T12:00:00.000Z'),
+    completedAt: null,
+    revokedAt: null,
+    mutationId: null,
+    mutationKind: null,
+    mutationStatus: null,
+    mutationGeneration: null,
+    allowed: true,
+    organizationStatus: null,
+    ...overrides,
+  };
+}
+
+function serviceWithRows(rows: unknown[]) {
+  const execute = vi.fn(async () => rows);
+  const database = {
+    withIdentity: async (_id: string, work: (tx: unknown) => unknown) =>
+      work({ execute }),
+  } as unknown as DatabaseService;
+  return { service: new CredentialGateService(database), execute };
+}
+
 describe('live provisioning business access', () => {
   it.each([false, true])(
     'uses the live database business gate after credential completion: %s',
     async (allowed) => {
-      const execute = vi.fn(async () => [
-        { allowed, organizationStatus: null },
-      ]);
-      const database = {
-        withIdentity: async (_id: string, work: (tx: unknown) => unknown) =>
-          work({ execute }),
-      } as unknown as DatabaseService;
-      const service = new CredentialGateService(database);
-      vi.spyOn(service, 'read').mockResolvedValue(
-        gate({
+      const { service, execute } = serviceWithRows([
+        queryRow({
           state: 'completed',
           completedAt: NOW,
           invalidBefore: NOW,
+          allowed,
+          organizationStatus: null,
         }),
-      );
+      ]);
       expect(
         await service.evaluate({
           id: 'user-1',
@@ -56,21 +82,26 @@ describe('live provisioning business access', () => {
   );
 
   it('denies provisioning even if the older business predicate allows it', async () => {
-    const database = {
-      withIdentity: async (_id: string, work: (tx: unknown) => unknown) =>
-        work({
-          execute: async () => [
-            { allowed: true, organizationStatus: 'provisioning' },
-          ],
-        }),
-    } as unknown as DatabaseService;
-    const service = new CredentialGateService(database);
-    vi.spyOn(service, 'read').mockResolvedValue(null);
+    const { service } = serviceWithRows([
+      queryRow({ authUserId: null, organizationStatus: 'provisioning' }),
+    ]);
     expect(await service.evaluate({ id: 'user-1' })).toEqual({
       kind: 'deny',
       status: 403,
       code: 'ORGANIZATION_SETUP_REQUIRED',
     });
+  });
+
+  it('denies a revoked gate in the same single query', async () => {
+    const { service, execute } = serviceWithRows([
+      queryRow({ state: 'revoked', revokedAt: NOW }),
+    ]);
+    expect(await service.evaluate({ id: 'user-1' })).toEqual({
+      kind: 'deny',
+      status: 403,
+      code: CREDENTIAL_REVOKED_CODE,
+    });
+    expect(execute).toHaveBeenCalledOnce();
   });
 
   it('propagates a missing lifecycle helper so the guard fails closed', async () => {
@@ -82,11 +113,10 @@ describe('live provisioning business access', () => {
           },
         }),
     } as unknown as DatabaseService;
-    const service = new CredentialGateService(database);
-    vi.spyOn(service, 'read').mockResolvedValue(null);
+    const failing = new CredentialGateService(database);
     const guard = guardWith({
       user: { id: 'legacy-user' },
-      evaluate: () => service.evaluate({ id: 'legacy-user' }),
+      evaluate: () => failing.evaluate({ id: 'legacy-user' }),
     });
     await expect(
       guard.canActivate(asContext(request('Bearer valid'))),
@@ -94,12 +124,7 @@ describe('live provisioning business access', () => {
   });
 
   it('fails closed when the business gate projection is absent', async () => {
-    const database = {
-      withIdentity: async (_id: string, work: (tx: unknown) => unknown) =>
-        work({ execute: async () => [] }),
-    } as unknown as DatabaseService;
-    const service = new CredentialGateService(database);
-    vi.spyOn(service, 'read').mockResolvedValue(null);
+    const { service } = serviceWithRows([]);
     expect(await service.evaluate({ id: 'legacy-user' })).toEqual({
       kind: 'deny',
       status: 403,

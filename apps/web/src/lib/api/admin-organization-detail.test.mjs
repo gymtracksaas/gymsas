@@ -132,8 +132,6 @@ test("the page names the organization in the title, from one shared load", () =>
     false,
     "the product suffix belongs to the layout template, not to this page",
   );
-  // Both callers must share one load: the loader fans out to several
-  // sub-resources, and `cache()` is what stops the title doubling every request.
   assert.match(page, /const loadWorkspace = cache\(loadAdminOrganizationWorkspace\)/);
   assert.equal(
     (page.match(/\bloadAdminOrganizationWorkspace\b/g) ?? []).length,
@@ -407,7 +405,7 @@ test("the confirmation prompt is keyboard operable and never colour-only", () =>
   assert.match(prompt, /role="group"/);
   assert.match(prompt, /aria-label=\{title\}/);
   // Intent is a sentence, so it survives a monochrome rendering.
-  assert.match(prompt, /<p className="text-sm font-semibold text-rose-100">\{title\}<\/p>/);
+  assert.match(prompt, /<p className="text-sm font-semibold text-danger-foreground">\{title\}<\/p>/);
   assert.match(prompt, /\{consequence\}/);
 });
 

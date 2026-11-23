@@ -5,6 +5,7 @@ import Link, { useLinkStatus } from "next/link";
 import { LogOut, Menu, PanelLeft, PanelLeftClose, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { ThemeSwitch } from "@/components/theme-switch";
 import { cn } from "@/lib/utils";
 import {
   DashboardNavIcon,
@@ -24,7 +25,7 @@ import {
  */
 
 const FOCUS_RING =
-  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background";
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
 const MOBILE_DIALOG_ID = "dashboard-navigation-dialog";
 const MOBILE_DIALOG_TITLE_ID = "dashboard-navigation-dialog-title";
@@ -54,18 +55,21 @@ export function DashboardFrame({
     <>
       <header className="sticky top-0 z-30 flex min-h-14 items-center justify-between gap-3 border-b border-border bg-background px-4 lg:hidden">
         <Brand />
-        <Button
-          aria-controls={MOBILE_DIALOG_ID}
-          aria-haspopup="dialog"
-          aria-label="Open navigation"
-          className={cn("size-11 focus-visible:ring-emerald-300", FOCUS_RING)}
-          onClick={() => dialogRef.current?.showModal()}
-          size="icon-lg"
-          type="button"
-          variant="outline"
-        >
-          <Menu aria-hidden="true" />
-        </Button>
+        <div className="ml-auto flex items-center gap-1">
+          <ThemeSwitch />
+          <Button
+            aria-controls={MOBILE_DIALOG_ID}
+            aria-haspopup="dialog"
+            aria-label="Open navigation"
+            className={cn("size-11 focus-visible:ring-ring", FOCUS_RING)}
+            onClick={() => dialogRef.current?.showModal()}
+            size="icon-lg"
+            type="button"
+            variant="outline"
+          >
+            <Menu aria-hidden="true" />
+          </Button>
+        </div>
       </header>
 
       <aside
@@ -141,13 +145,14 @@ function SidebarPanel({
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-6">
-      <div className={cn("flex items-center", collapsed ? "justify-center" : "justify-between gap-2")}>
-        {collapsed ? null : <Brand />}
+      <div className={cn("flex items-center", collapsed ? "flex-col gap-1" : "gap-1")}>
+        {collapsed ? null : <div className="mr-auto"><Brand /></div>}
+        {onToggleCollapse ? <ThemeSwitch /> : null}
         {onToggleCollapse ? (
           <Button
             aria-expanded={!collapsed}
             aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            className={cn("size-9 focus-visible:ring-emerald-300", FOCUS_RING)}
+            className={cn("size-9 focus-visible:ring-ring", FOCUS_RING)}
             onClick={onToggleCollapse}
             size="icon-lg"
             type="button"
@@ -163,7 +168,7 @@ function SidebarPanel({
         {onClose ? (
           <Button
             aria-label="Close navigation"
-            className={cn("size-11 focus-visible:ring-emerald-300", FOCUS_RING)}
+            className={cn("size-11 focus-visible:ring-ring", FOCUS_RING)}
             onClick={onClose}
             size="icon-lg"
             type="button"
@@ -262,7 +267,7 @@ function SidebarPanel({
           >
             <span
               aria-hidden="true"
-              className="flex size-[34px] shrink-0 items-center justify-center rounded-full bg-emerald-950 text-xs font-bold text-emerald-300"
+              className="flex size-[34px] shrink-0 items-center justify-center rounded-full bg-success text-xs font-bold text-primary"
             >
               {initials}
             </span>
@@ -312,7 +317,7 @@ function Brand() {
     <div className="flex min-w-0 items-center gap-2.5">
       <span
         aria-hidden="true"
-        className="flex size-[30px] shrink-0 items-center justify-center rounded-[9px] bg-emerald-500 text-[15px] font-extrabold text-slate-950"
+        className="flex size-[30px] shrink-0 items-center justify-center rounded-[9px] bg-primary text-[15px] font-extrabold text-primary-foreground"
       >
         G
       </span>
@@ -354,7 +359,7 @@ function LinkPendingIndicator() {
       aria-hidden="true"
       data-pending-indicator="true"
       className={cn(
-        "pointer-events-none absolute top-1/2 right-2 size-1.5 -translate-y-1/2 rounded-full bg-emerald-400 transition-opacity duration-150 motion-reduce:transition-none",
+        "pointer-events-none absolute top-1/2 right-2 size-1.5 -translate-y-1/2 rounded-full bg-primary transition-opacity duration-150 motion-reduce:transition-none",
         pending ? "opacity-100 delay-100" : "opacity-0 delay-0",
       )}
     />
@@ -390,11 +395,11 @@ function SidebarLink({
       {active ? (
         <span
           aria-hidden="true"
-          className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-emerald-400"
+          className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-primary"
         />
       ) : null}
       <DashboardNavIcon
-        className={cn("shrink-0", active ? "text-emerald-400" : undefined)}
+        className={cn("shrink-0", active ? "text-primary" : undefined)}
         navKey={item.key}
       />
       <span className={cn("truncate", collapsed && "sr-only")}>{item.label}</span>

@@ -55,7 +55,7 @@ const FIELD_CODES: readonly FieldCode[] = ["REQUIRED", "INVALID", "TOO_LONG"];
 
 /** Route-local control styling: the same dark field the other forms use. */
 const INPUT_CLASS =
-  "mt-2 h-11 w-full rounded-lg border border-border bg-background px-3 text-base text-foreground placeholder:text-muted-foreground focus:border-emerald-300 focus:outline-none focus-visible:ring-3 focus-visible:ring-emerald-300/50 disabled:cursor-wait disabled:opacity-60 sm:text-sm";
+  "mt-2 h-11 w-full rounded-lg border border-border bg-background px-3 text-base text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-wait disabled:opacity-60 sm:text-sm";
 
 const INPUT_ERROR_CLASS =
   "border-rose-500 focus:border-rose-400 focus-visible:ring-rose-400/40";
@@ -241,12 +241,12 @@ export default function BookDemoForm() {
     return (
       <section
         aria-labelledby="demo-success-title"
-        className="rounded-2xl border border-emerald-900 bg-emerald-950/30 p-5 sm:p-6"
+        className="rounded-2xl border border-success-border bg-success/30 p-5 sm:p-6"
         role="status"
       >
         <StatusPill tone="positive" label={DEMO_REQUEST_SUCCESS_COPY.status} />
         <h2
-          className="mt-4 text-xl font-semibold tracking-tight focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none sm:text-2xl"
+          className="mt-4 text-xl font-semibold tracking-tight focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none sm:text-2xl"
           id="demo-success-title"
           ref={successHeading}
           tabIndex={-1}
@@ -280,7 +280,7 @@ export default function BookDemoForm() {
 
       {formError ? (
         <p
-          className="rounded-lg border border-rose-800 bg-rose-950/50 px-4 py-3 text-sm leading-relaxed text-rose-100"
+          className="rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm leading-relaxed text-danger-foreground"
           role="alert"
         >
           {formError}
@@ -288,7 +288,7 @@ export default function BookDemoForm() {
       ) : null}
       {problem ? (
         <p
-          className="rounded-lg border border-rose-800 bg-rose-950/50 px-4 py-3 text-sm leading-relaxed text-rose-100"
+          className="rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm leading-relaxed text-danger-foreground"
           role="alert"
         >
           {problem}
@@ -333,7 +333,7 @@ export default function BookDemoForm() {
             ) : null}
             {error ? (
               <p
-                className="mt-1.5 text-sm font-medium text-rose-300"
+                className="mt-1.5 text-sm font-medium text-danger-foreground"
                 id={errorId}
                 role="alert"
               >

@@ -1,4 +1,5 @@
 import { ConflictException } from '@nestjs/common';
+import { PlatformAdminService } from '../src/platform-admin/platform-admin.service.js';
 import { sql } from 'drizzle-orm';
 import { AdminAuditService } from '../src/admin-provisioning/admin-audit.service.js';
 import { AdminProvisioningService } from '../src/admin-provisioning/admin-provisioning.service.js';
@@ -21,7 +22,7 @@ const owner = customerFixture.atlasOwner;
 beforeAll(async () => {
   harness = await startCustomerPostgres();
   const audit = new AdminAuditService();
-  provisioning = new AdminProvisioningService(harness.database, audit);
+  provisioning = new AdminProvisioningService(harness.database, audit, new PlatformAdminService());
   lifecycle = new AdminLifecycleService(harness.database, audit);
 }, 180000);
 

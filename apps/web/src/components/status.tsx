@@ -17,27 +17,27 @@ import type { StatusTone } from "@/lib/ui/presentation";
  */
 
 export const TONE_PILL_CLASS: Record<StatusTone, string> = {
-  neutral: "border-slate-700 bg-slate-800 text-slate-200",
-  info: "border-emerald-800 bg-emerald-950 text-emerald-200",
-  positive: "border-emerald-800 bg-emerald-950 text-emerald-200",
-  caution: "border-amber-800 bg-amber-950 text-amber-200",
-  critical: "border-rose-800 bg-rose-950 text-rose-200",
+  neutral: "border-border bg-muted text-foreground",
+  info: "border-success-border bg-success text-success-foreground",
+  positive: "border-success-border bg-success text-success-foreground",
+  caution: "border-warning-border bg-warning text-warning-foreground",
+  critical: "border-danger-border bg-danger text-danger-foreground",
 };
 
 export const TONE_SURFACE_CLASS: Record<StatusTone, string> = {
-  neutral: "border-slate-800 bg-slate-900",
-  info: "border-emerald-900 bg-slate-900",
-  positive: "border-emerald-900 bg-slate-900",
-  caution: "border-amber-900 bg-slate-900",
-  critical: "border-rose-900 bg-slate-900",
+  neutral: "border-border bg-card",
+  info: "border-success-border bg-card",
+  positive: "border-success-border bg-card",
+  caution: "border-warning-border bg-card",
+  critical: "border-danger-border bg-card",
 };
 
 export const TONE_TEXT_CLASS: Record<StatusTone, string> = {
-  neutral: "text-slate-400",
-  info: "text-emerald-300",
-  positive: "text-emerald-300",
-  caution: "text-amber-300",
-  critical: "text-rose-300",
+  neutral: "text-muted-foreground",
+  info: "text-primary",
+  positive: "text-primary",
+  caution: "text-warning-foreground",
+  critical: "text-danger-foreground",
 };
 
 const ALERT_TONES: readonly StatusTone[] = ["critical", "caution"];
@@ -85,5 +85,5 @@ export function StatusMessage({
 
 /** Muted supporting sentence under a section heading. */
 export function SectionNote({ children }: { children: ReactNode }) {
-  return <p className="mt-2 text-sm leading-relaxed text-slate-400">{children}</p>;
+  return <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{children}</p>;
 }

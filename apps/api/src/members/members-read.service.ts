@@ -9,7 +9,7 @@ import { type Member, type Page, toMember } from '../customer-domain/contracts/r
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { customerPredicate, withCustomerRead } from '../customer-domain/scope/customer-scope.js';
 import { requireMemberSite } from './member-site-access.js';
-import { literalSearchPattern } from '../customer-domain/validation/query.js';
+import { literalPrefixPattern } from '../customer-domain/validation/query.js';
 
 /**
  * `members.read` is the GYM-81 custom-role canary route binding, completed for
@@ -43,7 +43,7 @@ export class MembersReadService {
       if (query.siteId !== undefined) predicates.push(eq(customers.siteId, query.siteId));
       if (query.status !== undefined) predicates.push(eq(customers.status, query.status));
       if (query.q !== undefined) {
-        const pattern = literalSearchPattern(query.q);
+        const pattern = literalPrefixPattern(query.q);
         const search = or(
           sql`${customers.firstName} ILIKE ${pattern} ESCAPE '!'`,
           sql`${customers.lastName} ILIKE ${pattern} ESCAPE '!'`,

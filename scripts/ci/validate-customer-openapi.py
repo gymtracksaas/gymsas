@@ -207,6 +207,7 @@ def validate_customer():
         "/members", "/members/{memberId}",
         "/membership-plans", "/membership-plans/{planId}",
         "/memberships", "/memberships/{membershipId}",
+        "/membership-deadlines", "/membership-deadlines/export",
     ])
     check(paths == expected, f"path set mismatch: {paths}")
     check(not any(p.startswith("/v1") for p in paths), "/v1 prefix found")
@@ -240,7 +241,7 @@ def validate_customer():
                 check("409" in responses, f"{label}: missing 409")
                 check(op["requestBody"]["required"] is True,
                       f"{label}: requestBody not required")
-    check(ops == 12, f"expected 12 operations, found {ops}")
+    check(ops == 14, f"expected 14 operations, found {ops}")
 
     # --- query allowlists --------------------------------------------------------
     def params(path, method):
@@ -252,6 +253,14 @@ def validate_customer():
           f"plan list query keys: {params('/membership-plans', 'get')}")
     check(params("/memberships", "get") == ["effectiveStatus", "include", "limit", "memberId", "offset", "siteId", "status"],
           f"membership list query keys: {params('/memberships', 'get')}")
+    check(params("/membership-deadlines", "get") == ["limit", "offset", "siteId", "view"],
+          "deadline list query keys")
+    check(params("/membership-deadlines/export", "get") == ["siteId", "view"],
+          "deadline export query keys")
+    export_response = doc["paths"]["/membership-deadlines/export"]["get"]["responses"]["200"]
+    check(export_response["content"] == {"text/csv": {"schema": {"type": "string"}}},
+          "deadline export must return CSV")
+    check("Content-Disposition" in export_response["headers"], "deadline export attachment header")
     membership_params = doc["paths"]["/memberships"]["get"]["parameters"]
     include = next(resolve(item) for item in membership_params if resolve(item)["name"] == "include")
     check(include["schema"] == {"type": "string", "enum": ["relations"]},
@@ -286,7 +295,8 @@ def validate_customer():
     # --- envelope: hasMore, never total -----------------------------------------
     for name, item in doc["components"]["schemas"].items():
         if name.endswith("Page"):
-            check(item.get("required") == ["items", "limit", "offset", "hasMore"],
+            required = ["items", "hasMore"] if name == "MembershipDeadlinePage" else ["items", "limit", "offset", "hasMore"]
+            check(item.get("required") == required,
                   f"{name} required = {item.get('required')}")
             check("hasMore" in item["properties"], f"{name} missing hasMore")
             check("total" not in item["properties"], f"{name} still has total")

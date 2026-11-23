@@ -178,7 +178,7 @@ test("write-only roles receive no edit surface", () => {
   // read-only screen, never an unusable form.
   const detail = readFileSync(new URL("./[memberId]/page.tsx", import.meta.url), "utf8");
   assert.match(detail, /canEditMemberSite/);
-  const edit = readFileSync(new URL("./[memberId]/edit/page.tsx", import.meta.url), "utf8");
+  const edit = readFileSync(new URL("./[memberId]/edit/screen.tsx", import.meta.url), "utf8");
   assert.match(edit, /canEditMemberSite/);
 });
 

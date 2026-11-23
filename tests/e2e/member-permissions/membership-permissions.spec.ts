@@ -94,7 +94,6 @@ test("custom role with all membership co-grants creates a membership", async ({ 
         await page.getByRole("link", { name: "Add membership", exact: true }).click();
         await expect(page, "membership list opens creation for the fully granted role").toHaveURL(/\/dashboard\/memberships\/new/);
         await page.getByRole("combobox", { name: "Site", exact: true }).selectOption({ label: site.name });
-        await page.getByRole("button", { name: "Load choices", exact: true }).click();
         await page.getByLabel("Active member", { exact: true }).selectOption({ label: memberName });
         await page.getByLabel("Plan", { exact: true }).selectOption({ label: `${planName} · 120.00 MAD` });
         await page.getByLabel("Start date", { exact: true }).fill(start);
@@ -146,7 +145,7 @@ test("missing plan read co-grant hides creation and refuses its direct URL", asy
         await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships/new?organization=${encodeURIComponent(organizationId)}`);
         await expect(page.getByRole("heading", { name: "Create membership", exact: true }), "direct route remains on its refusal surface").toBeVisible();
         await expect(page.getByText("This role does not include membership creation.", { exact: true }), "direct creation navigation is refused").toBeVisible();
-        await expect(page.getByRole("button", { name: "Load choices", exact: true }), "refused creation offers no choice-loading form").toHaveCount(0);
+        await expect(page.getByLabel("Find member", { exact: true }), "refused creation offers no choice-loading form").toHaveCount(0);
         await expect(page.getByRole("button", { name: "Create membership", exact: true }), "refused creation offers no submit control").toHaveCount(0);
         expect(acceptance.harness.queryRows(`SELECT id::text AS id FROM app.memberships WHERE organization_id = '${organizationId}' AND customer_id = '${memberId}'`), "refused navigation creates no membership row").toHaveLength(0);
       });

@@ -314,13 +314,26 @@ paths:
         schema: { $ref: "#/components/schemas/Uuid" }
     get:
       operationId: getMembership
+      description: >-
+        include=relations resolves the Member and Plan summaries in the same
+        identity-bound transaction. Each relation reports access: granted,
+        denied (the caller lacks that resource's read grant) or missing (not
+        visible in the caller's scope). A denied relation carries no summary
+        fields.
+      parameters:
+        - name: include
+          in: query
+          schema: { type: string, enum: [relations] }
       responses:
         "200":
           description: Scoped membership with current site-date validity
           headers: *cache
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/MembershipRead" }
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/MembershipRead"
+                  - $ref: "#/components/schemas/MembershipDetailRead"
         "400": *bad
         "401": *unauth
         "403": *forbidden
@@ -359,6 +372,56 @@ paths:
         "409": *conflict
         "500": *internal
         "503": *unavailable
+  /membership-deadlines:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    get:
+      operationId: listMembershipDeadlines
+      description: Owner-only deadlines in each site's local calendar.
+      parameters:
+        - &deadlineView
+          name: view
+          in: query
+          schema: { type: string, enum: [today, upcoming, overdue], default: today }
+        - $ref: "#/components/parameters/SiteFilter"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Page of deadlines
+          headers: *cache
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MembershipDeadlinePage" }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "500": *internal
+        "503": *unavailable
+  /membership-deadlines/export:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    get:
+      operationId: exportMembershipDeadlines
+      description: Owner-only UTF-8 CSV attachment containing all matching rows in list order.
+      parameters:
+        - *deadlineView
+        - $ref: "#/components/parameters/SiteFilter"
+      responses:
+        "200":
+          description: Streamed, semicolon-delimited CSV with BOM
+          headers:
+            <<: *cache
+            Content-Disposition:
+              schema: { type: string }
+          content:
+            text/csv:
+              schema: { type: string }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "500": *internal
+        "503": *unavailable
 components:
   securitySchemes:
     SupabaseBearer: { type: http, scheme: bearer, bearerFormat: JWT }
@@ -387,7 +450,7 @@ components:
       description: >-
         Optional search term owned by GYM-40. Trimmed before validation, maximum
         100 characters after trim; blank or omitted means no search and omits the
-        filter. Search is a case-insensitive literal substring over firstName,
+        filter. Search is a case-insensitive literal prefix over firstName,
         lastName and the stored normalized phone, combined with OR inside the
         authorized organization/site predicate. Email and notes are never
         searched, and the term is not phone-normalized. The SQL implementation
@@ -400,7 +463,7 @@ components:
       description: >-
         Optional search term owned by GYM-42. Trimmed before validation, maximum
         100 characters after trim; blank or omitted means no search and omits the
-        filter. Search is a case-insensitive literal substring over plan name
+        filter. Search is a case-insensitive literal prefix over plan name
         only. The SQL implementation must treat % and _ as literal user
         characters by escaping LIKE wildcards and must use parameterized
         statements only. Repeated q is 400.
@@ -452,6 +515,31 @@ components:
       headers: *cache
       content: *errorContent
   schemas:
+    MembershipDeadlinePage:
+      type: object
+      additionalProperties: false
+      required: [items, hasMore]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/MembershipDeadline" }
+        hasMore: { type: boolean }
+    MembershipDeadline:
+      type: object
+      additionalProperties: false
+      required: [membershipId, periodId, name, memberNumber, site, plan, date, paymentState]
+      properties:
+        membershipId: { $ref: "#/components/schemas/Uuid" }
+        periodId:
+          anyOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+        name: { type: string }
+        memberNumber: { type: string, pattern: '^GT-[0-9]{6,}$' }
+        site: { type: string }
+        plan: { type: string }
+        date: { type: string, format: date }
+        paymentState: { type: string, enum: [paid, unpaid, overdue, exempt, review] }
     Uuid:
       type: string
       format: uuid
@@ -717,6 +805,64 @@ components:
         limit: { type: integer, minimum: 1, maximum: 100 }
         offset: { type: integer, minimum: 0, maximum: 100000 }
         hasMore: { $ref: "#/components/schemas/HasMore" }
+    MembershipMemberRelation:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [access, id, organizationId, siteId, firstName, lastName]
+          properties:
+            access: { const: granted }
+            id: { $ref: "#/components/schemas/Uuid" }
+            organizationId: { $ref: "#/components/schemas/Uuid" }
+            siteId: { $ref: "#/components/schemas/Uuid" }
+            firstName: { $ref: "#/components/schemas/Name" }
+            lastName: { $ref: "#/components/schemas/Name" }
+        - type: object
+          additionalProperties: false
+          required: [access]
+          properties:
+            access: { const: denied }
+        - type: object
+          additionalProperties: false
+          required: [access]
+          properties:
+            access: { const: missing }
+    MembershipPlanRelation:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [access, id, organizationId, name, price, currency, durationMonths]
+          properties:
+            access: { const: granted }
+            id: { $ref: "#/components/schemas/Uuid" }
+            organizationId: { $ref: "#/components/schemas/Uuid" }
+            name: { type: string, minLength: 1, maxLength: 150 }
+            price: { $ref: "#/components/schemas/Price" }
+            currency: { type: string, pattern: "^[A-Z]{3}$" }
+            durationMonths: { type: integer, minimum: 1, maximum: 2147483647 }
+        - type: object
+          additionalProperties: false
+          required: [access]
+          properties:
+            access: { const: denied }
+        - type: object
+          additionalProperties: false
+          required: [access]
+          properties:
+            access: { const: missing }
+    MembershipDetailRead:
+      type: object
+      additionalProperties: false
+      required: [id, organizationId, siteId, memberId, planId, startDate, endDate, status, createdAt, updatedAt, validity, relations]
+      properties:
+        <<: *membershipReadProperties
+        relations:
+          type: object
+          additionalProperties: false
+          required: [member, plan]
+          properties:
+            member: { $ref: "#/components/schemas/MembershipMemberRelation" }
+            plan: { $ref: "#/components/schemas/MembershipPlanRelation" }
     HasMore:
       type: boolean
       description: >-

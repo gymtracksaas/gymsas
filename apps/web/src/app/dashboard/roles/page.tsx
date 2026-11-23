@@ -2,7 +2,7 @@ import Link from "next/link";
 
 import { ActionLink } from "@/components/actions";
 import { Card } from "@/components/ui/card";
-import { requestCustomerApi } from "@/lib/api/customer-api";
+import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { RolesFailure } from "./_components/role-state";
 import {
@@ -15,17 +15,17 @@ import {
   staffRolePageResponseValidator,
   type StaffRolePage,
 } from "./contracts";
-import { loadRoleCatalog, selectedRolesOrganization } from "./workspace";
+import { selectedRolesOrganization } from "./workspace";
 import { WorkspaceShell } from "../_components/workspace-shell";
 
 export const dynamic = "force-dynamic";
 const LIMIT = 25;
 
 const LINK_CLASS =
-  "inline-flex min-h-11 items-center text-sm font-semibold text-emerald-300 transition-colors hover:text-emerald-200 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
+  "inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
 const PAGE_LINK_CLASS =
-  "inline-flex min-h-11 items-center rounded-lg border border-border px-4 text-sm font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
+  "inline-flex min-h-11 items-center rounded-lg border border-border px-4 text-sm font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
 interface SearchParams {
   organization?: string | string[];
@@ -38,9 +38,11 @@ export default async function RolesPage({
   searchParams: Promise<SearchParams>;
 }) {
   const params = await searchParams;
+  const request = createCustomerApiRequester();
   const selection = await selectedRolesOrganization(
     params.organization,
     "/dashboard/roles",
+    request,
   );
   if ("failure" in selection) return <RolesFailure failure={selection.failure} />;
 
@@ -55,22 +57,18 @@ export default async function RolesPage({
     return <RolesFailure failure="validation" />;
   }
 
-  const [roles, catalog] = await Promise.all([
-    requestCustomerApi<StaffRolePage>({
-      path: `/staff-roles?limit=${LIMIT}&offset=${offset}`,
-      organizationId: selection.organizationId,
-      validateResponse: staffRolePageResponseValidator(
-        selection.organizationId,
-        LIMIT,
-        offset,
-      ),
-    }),
-    loadRoleCatalog(selection.organizationId),
-  ]);
+  const roles = await request<StaffRolePage>({
+    path: `/staff-roles?limit=${LIMIT}&offset=${offset}`,
+    organizationId: selection.organizationId,
+    validateResponse: staffRolePageResponseValidator(
+      selection.organizationId,
+      LIMIT,
+      offset,
+    ),
+  });
   if (!roles.ok) return <RolesFailure failure={roles.failure} />;
-  if (!catalog.ok) return <RolesFailure failure={catalog.failure} />;
 
-  const byKey = new Map(catalog.data.items.map((entry) => [entry.key, entry]));
+  const byKey = new Map(roles.data.catalog.items.map((entry) => [entry.key, entry]));
   const readOnly = !canCreateRole(selection.organization);
   const next = roles.data.hasMore
     ? `${roleListHref(selection.organizationId)}&offset=${offset + LIMIT}`
@@ -86,7 +84,7 @@ export default async function RolesPage({
       trail={[{ label: "Roles" }]}
     >
       <section aria-labelledby="roles-heading" className="flex flex-col gap-3">
-        <p className="text-xs font-semibold tracking-[0.2em] text-emerald-400 uppercase">
+        <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">
           {DASHBOARD_EYEBROW}
         </p>
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -104,7 +102,7 @@ export default async function RolesPage({
             </p>
           </div>
           {readOnly ? null : (
-            <ActionLink emphasis="primary" href={roleCreateHref(selection.organizationId)}>
+            <ActionLink emphasis="primary" href={roleCreateHref(selection.organizationId)} scroll={false}>
               Create role
             </ActionLink>
           )}

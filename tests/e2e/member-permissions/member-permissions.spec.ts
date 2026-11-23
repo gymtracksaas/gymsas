@@ -136,6 +136,7 @@ test.describe("GYM-90 Member controls follow the effective custom-role grants", 
       ),
     );
     await page.getByRole("link", { name: "Edit member" }).click();
+    await expect(page.getByRole('dialog', { name: 'Edit member' })).toBeVisible();
     await expect(page).toHaveURL(/\/dashboard\/members\/[0-9a-f-]{36}\/edit/);
     const stamp = Date.now();
     await page.getByLabel("First name", { exact: true }).fill(`Patched${stamp}`);
