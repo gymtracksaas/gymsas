@@ -106,7 +106,6 @@ test('editing recorded status and dates persists on details and history after re
   const memberId = randomUUID();
   const planId = randomUUID();
   const membershipId = randomUUID();
-  const memberName = `Edit${stamp} Persist`;
   const planName = `Edit Plan ${stamp}`;
   const startDate = dayOffset(-30);
   const endDate = dayOffset(300);

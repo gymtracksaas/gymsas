@@ -56,10 +56,11 @@ is promoted; screen-specific layout stays with the screen.
 
 ## UI SDK pilot
 
-`@ui-sdk/react` + `@ui-sdk/core` are pinned at `0.1.0-beta.16` and used for
+`@ui-sdk/react` + `@ui-sdk/core` are pinned at `0.1.0-beta.14` and used for
 exactly one interaction: the asynchronous member picker on membership creation.
-The package is headless, ships `"use client"` entry points, requires React 19 and
-does not add a runtime dependency of its own.
+The version is the newest beta that clears the repository's minimum-release-age
+supply-chain policy. The package is headless, ships `"use client"` entry points,
+requires React 19 and does not add a runtime dependency of its own.
 
 - Why: the existing control rendered a bounded `<select>` of up to 100 members
   and required a separate search-refinement round trip. The SDK supplies a
