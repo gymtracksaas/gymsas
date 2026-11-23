@@ -62,6 +62,9 @@ does not add a runtime dependency of its own.
   and required a separate search-refinement round trip. The SDK supplies a
   WAI-ARIA combobox with keyboard selection, list autocomplete, form submission
   of the exact value, loading/error states and paging.
+- Styling: the headless parts use the app's tokens. `@ui-sdk/core/web.css` is
+  imported in `globals.css` under `layer(components)` for the SDK's layout,
+  hidden-state and positioning rules; utilities still win over it.
 - Server boundary: `searchMembers` is a Server Action that validates its input,
   calls the existing bearer-authenticated `GET /members` through
   `createCustomerApiRequester`, applies the live site authorization predicate

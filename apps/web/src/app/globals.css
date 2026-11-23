@@ -1,6 +1,9 @@
+@layer ui-sdk;
+
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+@import "@ui-sdk/core/web.css" layer(components);
 
 @custom-variant dark (&:is(.dark *));
 
