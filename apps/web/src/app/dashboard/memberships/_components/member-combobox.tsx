@@ -59,13 +59,11 @@ export function MemberCombobox({
   });
 
   return (
-    <Combobox<MemberSearchOption>
+    <Combobox
       autoHighlight="always"
       defaultQuery={defaultQuery}
       disabled={disabled}
       filter={false}
-      itemToLabel={(item) => item.label}
-      itemToValue={(item) => item.id}
       items={options.items}
       name="memberId"
       onLoadMore={options.loadMore}
@@ -129,9 +127,9 @@ export function MemberCombobox({
           {options.items.map((item) => (
             <ComboboxItem
               className="flex cursor-default items-start gap-3 rounded-lg px-2.5 py-2 text-sm outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-muted data-[selected]:bg-accent"
-              key={item.id}
+              key={item.value}
               label={item.label}
-              value={item}
+              value={item.value}
             >
               <span
                 aria-hidden="true"

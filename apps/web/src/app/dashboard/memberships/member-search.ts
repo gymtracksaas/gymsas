@@ -12,7 +12,7 @@ const MAX_QUERY = 100;
 const MAX_OFFSET = 100_000;
 
 export interface MemberSearchOption {
-  id: string;
+  value: string;
   label: string;
   detail: string;
 }
@@ -67,7 +67,7 @@ export async function searchMembers(input: {
   const items = result.data.items
     .filter((member) => !siteId || member.siteId.toLowerCase() === siteId)
     .map((member) => ({
-      id: member.id,
+      value: member.id,
       label: `${member.firstName} ${member.lastName}`,
       detail: [
         siteNames.get(member.siteId.toLowerCase()),
