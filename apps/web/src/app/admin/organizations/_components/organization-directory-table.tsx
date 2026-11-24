@@ -182,7 +182,7 @@ function DirectoryStatePanel({ view, retryHref }: { view: NonResultView; retryHr
 
 function OrganizationTable({ rows }: { rows: readonly OrganizationDirectoryRow[] }) {
   return (
-    <div className="overflow-hidden rounded-2xl border border-border bg-card">
+    <div className="relative overflow-hidden rounded-2xl border border-border bg-card">
       {/*
         The one horizontally scrollable region in the Admin segment.
 

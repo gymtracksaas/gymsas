@@ -47,7 +47,7 @@ export function AdminNavigation() {
       <p className="px-3 text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
         Organizations
       </p>
-      <ul className="mt-2 flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:gap-1 lg:overflow-visible lg:pb-0">
+      <ul className="relative mt-2 flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:gap-1 lg:overflow-visible lg:pb-0">
         {ADMIN_SECTION_DESTINATIONS.map((destination) => {
           const isCurrent = active !== null && active.id === destination.id;
           return (

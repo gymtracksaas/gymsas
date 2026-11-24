@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
 
 import { test, expect } from "./journey-fixtures.ts";
@@ -195,61 +195,89 @@ test("every staff page renders for an Owner with its own heading and control", a
   }
 });
 
-test("platform administration pages render for a Platform Admin", async ({ page }) => {
-  await signIn(page, JOURNEY_FIXTURES.platformAdmin);
+test("platform administration pages render for a Platform Admin", async ({ page, acceptance }) => {
+  const applicationId = randomUUID();
+  const applicantName = `Screen Applicant ${applicationId.slice(0, 8)}`;
+  const fixtureHash = createHash("sha256").update(applicationId).digest("hex");
 
-  const screens: ScreenExpectation[] = [
-    {
-      path: "/admin",
-      finalPath: "/admin/organizations",
-      heading: "Organizations",
-      organizationScoped: false,
-      probe: (p) => p.locator("#admin-content").getByRole("link", { name: "Create organization", exact: true }),
-    },
-    {
-      path: "/admin/organizations",
-      heading: "Organizations",
-      organizationScoped: false,
-      probe: (p) => p.locator("#admin-content").getByRole("link", { name: "Create organization", exact: true }),
-    },
-    {
-      path: "/admin/organizations/new",
-      heading: "Create organization",
-      organizationScoped: false,
-      probe: (p) => p.getByRole("textbox", { name: "Organization name", exact: true }),
-    },
-    {
-      path: "/admin/applications",
-      heading: "Applications",
-      organizationScoped: false,
-      probe: (p) => p.getByRole("navigation", { name: "Application filters" }),
-    },
-  ];
+  acceptance.harness.adminSql(`
+    INSERT INTO private.demo_requests (
+      id, full_name, email, phone, gym_name, idempotency_key_hash, request_fingerprint
+    )
+    VALUES (
+      '${applicationId}', '${applicantName}', 'screen-${applicationId}@example.test',
+      '+212600000000', 'Screen Gym', '${fixtureHash}', '${fixtureHash}'
+    );
+  `);
 
-  for (const screen of screens) {
-    await test.step(`render ${screen.path}`, async () => {
-      await expectScreen(page, screen);
-    });
-  }
+  try {
+    await signIn(page, JOURNEY_FIXTURES.platformAdmin);
 
-  await test.step("admin navigation stays clean and routes remain contained", async () => {
-    await page.goto(`${LOCAL_WEB_URL}/admin/organizations`);
-    await expect(
-      page.getByRole("navigation", { name: "Platform Admin" }).getByRole("link", { name: "Applications", exact: true }),
-    ).toHaveCSS("text-decoration-line", "none");
-    for (const width of [390, 1280]) {
-      await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
-      for (const path of ["/admin/organizations", "/admin/organizations/new", "/admin/applications"]) {
-        await page.goto(`${LOCAL_WEB_URL}${path}`);
-        await expect
-          .poll(
-            () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
-            { message: `${path} horizontal overflow at ${width}px` },
-          )
-          .toBeLessThanOrEqual(1);
-      }
+    const screens: ScreenExpectation[] = [
+      {
+        path: "/admin",
+        finalPath: "/admin/organizations",
+        heading: "Organizations",
+        organizationScoped: false,
+        probe: (p) => p.locator("#admin-content").getByRole("link", { name: "Create organization", exact: true }),
+      },
+      {
+        path: "/admin/organizations",
+        heading: "Organizations",
+        organizationScoped: false,
+        probe: (p) => p.locator("#admin-content").getByRole("link", { name: "Create organization", exact: true }),
+      },
+      {
+        path: "/admin/organizations/new",
+        heading: "Create organization",
+        organizationScoped: false,
+        probe: (p) => p.getByRole("textbox", { name: "Organization name", exact: true }),
+      },
+      {
+        path: "/admin/applications",
+        heading: "Applications",
+        organizationScoped: false,
+        probe: (p) => p.getByRole("navigation", { name: "Application filters" }),
+      },
+    ];
+
+    for (const screen of screens) {
+      await test.step(`render ${screen.path}`, async () => {
+        await expectScreen(page, screen);
+      });
     }
-  });
+
+    await test.step("admin navigation stays clean and routes remain contained", async () => {
+      await page.goto(`${LOCAL_WEB_URL}/admin/organizations`);
+      await expect(
+        page.getByRole("navigation", { name: "Platform Admin" }).getByRole("link", { name: "Applications", exact: true }),
+      ).toHaveCSS("text-decoration-line", "none");
+      for (const width of [390, 1280]) {
+        await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
+        for (const path of ["/admin/organizations", "/admin/organizations/new", "/admin/applications"]) {
+          await page.goto(`${LOCAL_WEB_URL}${path}`);
+          if (path === "/admin/applications") {
+            const region = page.getByRole("region", { name: "Applications", exact: true });
+            const table = region.getByRole("table");
+            await expect(table.getByRole("row").filter({ hasText: applicantName })).toBeVisible();
+            if (width === 390) {
+              await expect.poll(() => region.evaluate((element) =>
+                element.scrollWidth - element.clientWidth,
+              )).toBeGreaterThan(0);
+            }
+          }
+          await expect
+            .poll(
+              () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
+              { message: `${path} horizontal overflow at ${width}px` },
+            )
+            .toBeLessThanOrEqual(1);
+        }
+      }
+    });
+  } finally {
+    acceptance.harness.adminSql(`DELETE FROM private.demo_requests WHERE id = '${applicationId}'`);
+  }
 });
 
 test("public screens render without an authenticated workspace", async ({ page }) => {
