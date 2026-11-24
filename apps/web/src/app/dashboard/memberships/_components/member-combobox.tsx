@@ -19,8 +19,8 @@ import {
 import {
   MEMBER_SEARCH_LIMIT,
   MEMBER_SEARCH_MAX_QUERY,
+  parseMemberSearchOutcome,
   type MemberSearchOption,
-  type MemberSearchOutcome,
 } from "../member-search-contract";
 
 const SEARCH_BUTTON_CLASS = "min-h-10 rounded-md border border-current px-3 font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";
@@ -52,7 +52,9 @@ export function MemberCombobox({
         signal,
       });
       if (!response.ok) throw new Error("Member search is unavailable.");
-      const outcome: MemberSearchOutcome = await response.json();
+      const payload: unknown = await response.json();
+      const outcome = parseMemberSearchOutcome(payload);
+      if (!outcome) throw new Error("Member search is unavailable.");
       if (!outcome.ok) throw new Error(outcome.message);
       return { items: outcome.items.map((item) => ({ ...item, query })), hasMore: outcome.hasMore };
     },

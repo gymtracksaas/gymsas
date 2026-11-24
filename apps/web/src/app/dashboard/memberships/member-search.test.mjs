@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { MEMBER_SEARCH_LIMIT } from "./member-search-contract.ts";
+import { MEMBER_SEARCH_LIMIT, parseMemberSearchOutcome } from "./member-search-contract.ts";
 import { narrowMemberSearchInput } from "./member-search-input.ts";
 import { memberSearchPageValidator } from "./member-search-validation.ts";
 
@@ -61,4 +61,33 @@ test("accepts only active members at the requested site and organization", () =>
   assert.throws(() => validate(page([], { limit: 5 })), /page|bounds|limit|offset/i);
   assert.throws(() => validate(page([], { offset: 10 })), /page|bounds|limit|offset/i);
   assert.throws(() => validate(page(Array.from({ length: 11 }, () => member()))), /page|bounds|limit/i);
+});
+
+test("parses only valid member-search outcomes", () => {
+  const validItem = { value: "id-1", label: "Test Member", detail: "Site A · #id-1" };
+  assert.deepEqual(parseMemberSearchOutcome({ ok: true, items: [validItem], hasMore: false }), {
+    ok: true,
+    items: [validItem],
+    hasMore: false,
+  });
+  assert.deepEqual(parseMemberSearchOutcome({ ok: false, message: "Unavailable" }), {
+    ok: false,
+    message: "Unavailable",
+  });
+  for (const invalid of [
+    null,
+    undefined,
+    [],
+    "ok",
+    {},
+    { ok: true, items: "bad", hasMore: false },
+    { ok: true, items: [], hasMore: "no" },
+    { ok: true, items: Array.from({ length: MEMBER_SEARCH_LIMIT + 1 }, () => validItem), hasMore: true },
+    { ok: true, items: [{ value: "", label: "Test", detail: "Site" }], hasMore: false },
+    { ok: true, items: [{ value: "id-1", label: 42, detail: "Site" }], hasMore: false },
+    { ok: false, message: "" },
+    { ok: false, message: 123 },
+  ]) {
+    assert.equal(parseMemberSearchOutcome(invalid), null, JSON.stringify(invalid));
+  }
 });

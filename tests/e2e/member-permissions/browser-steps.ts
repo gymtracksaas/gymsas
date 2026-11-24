@@ -55,7 +55,6 @@ export function memberUrl(memberId: string, organizationId: string): string {
   return `${LOCAL_WEB_URL}/dashboard/members/${memberId}?organization=${organizationId}`;
 }
 
-/** The asynchronous member picker on membership creation. */
 export function membershipMemberPicker(page: Page) {
   return page.getByRole("combobox", { name: "Active member", exact: true });
 }
