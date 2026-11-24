@@ -86,6 +86,12 @@ export function MemberCombobox({
       name="memberId"
       onOpenChange={setOpen}
       onQueryChange={(query, details) => {
+        if (details.reason === "focus-out" || details.reason === "outside-press") {
+          // An empty reset would erase the search before pagination or retry runs.
+          // A nonempty reset restores the label of the member still selected.
+          if (query === "") details.cancel();
+          return;
+        }
         if (details.reason !== "item-press") options.setQuery(query);
       }}
       open={open}

@@ -290,6 +290,11 @@ test("multi-word queries are explicit, rapid typing and delayed responses stay s
       await page.keyboard.press("Escape");
       await expect(listbox).toBeHidden();
       await expect(picker).toBeFocused();
+
+      await picker.fill(`${firstName} Different`);
+      await picker.press("Tab");
+      await expect(picker).toHaveValue(`${firstName} Picker`);
+      await expect.poll(() => submittedMemberId(page)).toBe(memberId);
     });
 
     await test.step("the intercepted dialog keeps the popup inside the viewport", async () => {

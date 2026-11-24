@@ -242,10 +242,11 @@ test("platform administration pages render for a Platform Admin", async ({ page 
       for (const path of ["/admin/organizations", "/admin/organizations/new", "/admin/applications"]) {
         await page.goto(`${LOCAL_WEB_URL}${path}`);
         await expect
-          .poll(() =>
-            page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1),
+          .poll(
+            () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
+            { message: `${path} horizontal overflow at ${width}px` },
           )
-          .toBe(true);
+          .toBeLessThanOrEqual(1);
       }
     }
   });
