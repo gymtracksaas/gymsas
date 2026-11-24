@@ -34,7 +34,7 @@ export function SectionNav({
         {sections.map((section) => (
           <li key={section.id}>
             <a
-              className="rounded font-medium text-primary underline-offset-4 transition-colors hover:text-success-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400"
+              className="rounded font-medium text-primary underline-offset-4 transition-colors hover:text-success-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               href={workspaceSectionHref(section)}
             >
               {section.label}

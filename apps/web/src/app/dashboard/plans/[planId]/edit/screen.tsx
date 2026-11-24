@@ -4,7 +4,6 @@ import { redirect } from "next/navigation";
 import { ActionLink } from "@/components/actions";
 import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
-import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { WorkspaceShell } from "../../../_components/workspace-shell";
 import { updatePlanAction } from "../../actions";
 import { validateMembershipPlan, validPlanUuid } from "../../contracts";
@@ -45,7 +44,6 @@ export async function EditPlanScreen({ params, searchParams, inDialog = false }:
   const organization = workspace.organization;
   if (organization.role !== "owner") return <FormWorkspace organization={organization} trail={planTrail(organization.id, planId)}>
     <section aria-labelledby="edit-plan-state-heading" className="flex flex-col gap-3">
-      <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">{DASHBOARD_EYEBROW}</p>
       <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="edit-plan-state-heading">Plan editing is unavailable</h1>
       <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Only an Owner can manage membership plans.</p>
     </section>
@@ -67,7 +65,6 @@ export async function EditPlanScreen({ params, searchParams, inDialog = false }:
 
   return <FormWorkspace organization={result.organization} trail={planTrail(result.organizationId, planId)}>
     <section aria-labelledby="edit-plan-heading" className="flex flex-col gap-3">
-      <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">{DASHBOARD_EYEBROW}</p>
       <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="edit-plan-heading">Edit membership plan</h1>
     </section>
     <Card className="max-w-2xl gap-4 rounded-2xl p-5 sm:p-7">

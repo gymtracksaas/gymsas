@@ -58,7 +58,7 @@ const INPUT_CLASS =
   "mt-2 h-11 w-full rounded-lg border border-border bg-background px-3 text-base text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-wait disabled:opacity-60 sm:text-sm";
 
 const INPUT_ERROR_CLASS =
-  "border-rose-500 focus:border-rose-400 focus-visible:ring-rose-400/40";
+  "border-danger-foreground focus:border-danger-foreground focus-visible:ring-danger-foreground/40";
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value)

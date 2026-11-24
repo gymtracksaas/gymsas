@@ -32,7 +32,7 @@ export function DeadlineExport({ href }: { href: string }) {
 
   return (
     <div>
-      <Button type="button" className="h-11 px-4" variant="outline" disabled={pending} onClick={download}>
+      <Button type="button" className="h-10 px-4 max-sm:h-11" variant="outline" disabled={pending} onClick={download}>
         {pending ? "Export en cours…" : "Exporter en CSV"}
       </Button>
       {error && <p role="alert" className="mt-2 text-sm text-destructive">L’export des échéances est indisponible.</p>}

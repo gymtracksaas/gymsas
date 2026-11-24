@@ -34,7 +34,7 @@ const STATUS_OPTIONS: readonly {
 
 /** One focus treatment for every control on this screen. */
 const FOCUS =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400";
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
 const controlClass = `mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground transition focus-visible:border-primary ${FOCUS}`;
 
@@ -182,7 +182,7 @@ function DirectoryStatePanel({ view, retryHref }: { view: NonResultView; retryHr
 
 function OrganizationTable({ rows }: { rows: readonly OrganizationDirectoryRow[] }) {
   return (
-    <div className="overflow-hidden rounded-2xl border border-border bg-card">
+    <div className="relative overflow-hidden rounded-2xl border border-border bg-card">
       {/*
         The one horizontally scrollable region in the Admin segment.
 

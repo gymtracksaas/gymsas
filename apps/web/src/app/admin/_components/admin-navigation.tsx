@@ -24,11 +24,11 @@ import { usePathname } from "next/navigation";
 import { ADMIN_SECTION_DESTINATIONS, resolveActiveAdminDestination } from "./admin-shell-model";
 
 /** Shared focus treatment: every shell control shows a visible focus ring. */
-const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400";
+const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
 function itemClass(isCurrent: boolean): string {
   return [
-    "flex items-center gap-2 rounded-lg border-l-4 px-3 py-2 text-sm transition",
+    "flex items-center gap-2 rounded-lg border-l-4 px-3 py-2 text-sm no-underline transition",
     // The 4px rule is always present so the marker does not shift the label.
     isCurrent ? "border-primary bg-card font-semibold text-foreground" : "border-transparent text-foreground/80 hover:bg-card hover:text-foreground",
     FOCUS,
@@ -47,7 +47,7 @@ export function AdminNavigation() {
       <p className="px-3 text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
         Organizations
       </p>
-      <ul className="mt-2 flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:gap-1 lg:overflow-visible lg:pb-0">
+      <ul className="relative mt-2 flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:gap-1 lg:overflow-visible lg:pb-0">
         {ADMIN_SECTION_DESTINATIONS.map((destination) => {
           const isCurrent = active !== null && active.id === destination.id;
           return (

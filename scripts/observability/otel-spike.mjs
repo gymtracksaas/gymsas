@@ -17,6 +17,7 @@ const { values } = parseArgs({
     route: { type: 'string' },
     method: { type: 'string' },
     'status-class': { type: 'string' },
+    'writer-label': { type: 'string' },
     count: { type: 'string' },
     concurrency: { type: 'string' },
     'idle-ms': { type: 'string', default: '120000' },
@@ -34,6 +35,8 @@ if (values['print-queries']) {
   const printRoute = values.route ? normalizePath(values.route) : undefined;
   const printMethod = (values.method ?? 'GET').trim().toUpperCase();
   const printStatusClass = (values['status-class'] ?? '2xx').trim();
+  const printWriterLabel = (values['writer-label'] ?? 'service_instance_id').trim();
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(printWriterLabel)) fail('--writer-label must be a valid Prometheus label name');
   process.stdout.write(
     `${JSON.stringify(
       {
@@ -43,6 +46,7 @@ if (values['print-queries']) {
           route: printRoute ?? '/health',
           method: printMethod,
           statusClass: printStatusClass,
+          writerLabel: printWriterLabel,
         }),
         logql: logqlQueries({ window: printWindow, route: printRoute }),
       },
@@ -68,6 +72,8 @@ const writer = values.writer?.trim() || undefined;
 const queryRoute = normalizePath(values.route ?? path);
 const queryMethod = (values.method ?? 'GET').trim().toUpperCase();
 const queryStatusClass = (values['status-class'] ?? '2xx').trim();
+const writerLabel = (values['writer-label'] ?? 'service_instance_id').trim();
+if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(writerLabel)) fail('--writer-label must be a valid Prometheus label name');
 const count = positiveInt(values.count ?? plan.count, '--count');
 const concurrency = positiveInt(
   values.concurrency ?? plan.concurrency,
@@ -167,6 +173,7 @@ async function main() {
         route: queryRoute,
         method: queryMethod,
         statusClass: queryStatusClass,
+        writerLabel,
       }),
       logql: logqlQueries({ window: values.window, route: queryRoute }),
     },

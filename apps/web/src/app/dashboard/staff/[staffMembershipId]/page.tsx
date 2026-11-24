@@ -2,7 +2,6 @@ import Link from "next/link";
 
 import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
-import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { WorkspaceShell } from "../../_components/workspace-shell";
 import { StaffFailure } from "../_components/staff-state";
 import { DeactivateStaffForm } from "../_components/deactivate-staff";
@@ -54,9 +53,6 @@ export default async function StaffDetailPage({ params, searchParams }: {
       trail={[{ label: "Staff", href: listHref }, { label: "Staff member" }]}
     >
       <section aria-labelledby="staff-detail-heading" className="flex flex-col gap-3">
-        <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">
-          {DASHBOARD_EYEBROW}
-        </p>
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex min-w-0 flex-col gap-2">
             <h1
@@ -106,7 +102,7 @@ export default async function StaffDetailPage({ params, searchParams }: {
         ) : null}
 
         <div className="flex flex-wrap gap-3">
-          <Link className="inline-flex min-h-11 items-center rounded-lg border border-border px-4 font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={listHref}>
+          <Link className="inline-flex min-h-11 items-center rounded-lg border border-border px-4 no-underline font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={listHref}>
             Back to Staff
           </Link>
         </div>

@@ -23,12 +23,39 @@ test('covers every required hosted spike scenario', () => {
   ]);
 });
 
-test('withholds writer-specific cold queries until an identity is verified', () => {
-  const queries = promqlQueries({ window: '17m' });
+test('emits a discovery range vector before a writer is verified', () => {
+  const queries = promqlQueries({ window: '17m', route: '/health', method: 'GET', statusClass: '2xx' });
   const ids = queries.map((query) => query.id);
-  assert.ok(ids.includes('writer-identity-required'));
+  assert.ok(ids.includes('cold-writer-discovery'));
+  assert.ok(ids.includes('cold-writer-discovery-increase'));
   assert.ok(!ids.includes('cold-writer-raw-samples'));
-  assert.ok(!ids.some((id) => id.startsWith('cold-writer-')));
+  const discovery = queries.find((query) => query.id === 'cold-writer-discovery')?.query;
+  assert.match(discovery, /http_server_request_duration_seconds_count\{[^}]*http_route="\/health"/);
+  assert.match(discovery, /http_request_method="GET"/);
+  assert.match(discovery, /http_response_status_class="2xx"/);
+  assert.match(discovery, /\[17m\]$/);
+});
+
+test('uses one receiver writer label for discovery and verification', () => {
+  const discovery = promqlQueries({ window: '17m', route: '/health', writerLabel: 'instance' });
+  const verification = promqlQueries({ window: '17m', instance: 'writer-123', route: '/health', writerLabel: 'instance' });
+  const discoveryQuery = discovery.find((query) => query.id === 'cold-writer-discovery')?.query;
+  const verificationQuery = verification.find((query) => query.id === 'cold-writer-raw-samples')?.query;
+  assert.match(discoveryQuery, /\[17m\]$/);
+  assert.match(verificationQuery, /instance="writer-123"/);
+  assert.doesNotMatch(verificationQuery, /service_instance_id/);
+});
+
+test('discovery and verification share the same label and observation window', () => {
+  const window = '13m';
+  const discovery = promqlQueries({ window, route: '/health', method: 'GET', statusClass: '2xx', writerLabel: 'instance' });
+  const verification = promqlQueries({ window, instance: 'writer-123', route: '/health', method: 'GET', statusClass: '2xx', writerLabel: 'instance' });
+  const discoveryIncrease = discovery.find((query) => query.id === 'cold-writer-discovery-increase')?.query;
+  const rawSamples = verification.find((query) => query.id === 'cold-writer-raw-samples')?.query;
+  assert.match(discoveryIncrease, /sum by \(instance\)/);
+  assert.match(rawSamples, /instance="writer-123"/);
+  assert.match(rawSamples, /\[13m\]$/);
+  assert.match(discovery.find((query) => query.id === 'cold-writer-discovery')?.query ?? '', /\[13m\]$/);
 });
 
 test('scopes cold-start queries to a verified writer and request dimensions', () => {

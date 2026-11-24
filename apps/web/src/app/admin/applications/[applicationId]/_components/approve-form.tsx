@@ -22,7 +22,7 @@ const INITIAL_STATE: ApproveApplicationState = {
 
 /** One focus treatment for both steps of the confirmation. */
 const FOCUS =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400";
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
 /** The primary command of this decision, once it is deliberate. */
 const PRIMARY = `inline-flex items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-wait disabled:opacity-60 ${FOCUS}`;

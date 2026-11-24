@@ -225,9 +225,8 @@ still depends on the receiver promoting `service.name` to `service_name`.
 ## 4.1 Cold-start accounting procedure
 
 The cold scenario is deliberately restricted to exactly one request. The harness
-rejects any other count or concurrency, and refuses to run without `--writer`,
-because writer-specific acceptance queries must not be generated from an assumed
-identity.
+rejects any other count or concurrency. The first step does not require
+`--writer`; writer-specific queries are generated only after attribution.
 
 Owner recording steps:
 
@@ -240,55 +239,68 @@ Owner recording steps:
      node scripts/observability/otel-spike.mjs \
      --target https://<hosted-dev-api-origin> \
      --scenario cold-single-request \
-     --writer <verified-service.instance.id> \
      --route /health --method GET --status-class 2xx \
      --release <deployed-sha> \
      --out .factory/evidence/obs101-cold.json
    ```
 3. Record the receiver label mapping before interpreting any query: which
    resource attributes become `service_name`, `deployment_environment_name`,
-   `service_instance_id`, `http_route`, `http_request_method` and
-   `http_response_status_class`.
-4. Identify and positively attribute the writer before generating writer-scoped
-   queries:
-   - Query `writer-identity` for the exact UTC window and confirm exactly one
-     `instance` value for the request dimensions.
-   - Match that instance's first sample timestamp to the recorded request
-     timestamp.
-   - Confirm no unrelated traffic used the same route, method and status class
-     in the window.
-   - If attribution cannot be established, mark the scenario inconclusive and do
-     not use a global aggregate as a pass.
-5. Run `cold-writer-raw-samples` as a Prometheus range-vector selector at the
-   recorded window end. It returns sample timestamps and values for that writer
-   and request dimensions; use it to determine whether an initial zero sample is
-   present, whether OTLP start timestamps are retained, and whether the receiver
-   performs zero initialization.
-6. Record `cold-writer-increase` as the operational increase. A calibrated
-   `>= 1` result is valid only after the zero/start-timestamp behavior above is
-   documented; the harness and queries do not treat a global `sum(...) >= 1` as a
-   pass.
+   the verified writer label (default `service_instance_id`), `http_route`,
+   `http_request_method` and `http_response_status_class`.
+4. Run offline discovery, without sending another request:
+   ```sh
+   node scripts/observability/otel-spike.mjs --print-queries \
+     --scenario cold-single-request \
+     --route /health --method GET --status-class 2xx \
+     --writer-label service_instance_id \
+     --window <recorded-window-duration>
+   ```
+   This emits `cold-writer-discovery`, a range-vector selector of the form
+   `http_server_request_duration_seconds_count{service_name="gymtrack-api",
+   deployment_environment_name="development",http_route="/health",
+   http_request_method="GET",http_response_status_class="2xx"}[<window>]`.
+   Evaluate it as a Prometheus instant query at the recorded UTC window end;
+   the range vector returns the sample timestamps and values for every candidate
+   writer. Do not use a range query or a global aggregate as the pass condition.
+5. Attribute the writer:
+   - Confirm exactly one candidate writer label has a first sample timestamp
+     inside the recorded UTC window.
+   - Match that candidate's route, method and status class to the single
+     request.
+   - Confirm no unrelated traffic used those dimensions in the window.
+   - If the writer label is missing, shared by more than one series, or cannot
+     be correlated to the isolated request, mark the scenario inconclusive. Do
+     not infer a pass from a global aggregate or from one matching writer label
+     alone.
+6. After attribution, generate verification queries offline, without sending
+   another request:
+   ```sh
+   node scripts/observability/otel-spike.mjs --print-queries \
+     --scenario cold-single-request \
+     --writer <verified-writer-id> \
+     --writer-label service_instance_id \
+     --route /health --method GET --status-class 2xx \
+     --window <recorded-window-duration>
+   ```
+   This emits `cold-writer-raw-samples`, `cold-writer-last-value`,
+   `cold-writer-increase`, `cold-writer-presence` and `cold-writer-absence`
+   using the same verified writer label and request dimensions as discovery.
+   Evaluate `cold-writer-raw-samples` as a Prometheus instant query at the
+   recorded UTC window end to inspect the actual sample timestamps and values.
+   Record `cold-writer-increase` as the operational increase; a calibrated
+   `>= 1` result is valid only after the zero/start-timestamp behavior below is
+   documented.
 7. Run `cold-writer-presence` and `cold-writer-absence` separately. Unrelated
    traffic, duplicate observations and missing telemetry must remain
    distinguishable from this writer's series.
 8. Restore `GYMTRACK_TELEMETRY_TRACE_SAMPLE_RATIO=0.1` after the temporary
    full-sampling delivery check.
 
-Step 2 offline query generation, without sending another request:
-
-```sh
-node scripts/observability/otel-spike.mjs --print-queries \
-  --scenario cold-single-request \
-  --writer <verified-service.instance.id> \
-  --route /health --method GET --status-class 2xx \
-  --window 17m
-```
-
 Loki fallback verification for the same isolated request:
 
 ```sh
 node scripts/observability/otel-spike.mjs --print-queries \
-  --route /health --window 17m
+  --route /health --window <recorded-window-duration>
 ```
 
 Use `isolated-event-count`, `isolated-event-presence` and
@@ -297,6 +309,7 @@ event body is JSON, so `| json` can parse `event`, `route`, `status`,
 `status_class`, `outcome` and `duration_ms`; verify that exactly one
 `http.request.completed` event exists for the isolated route and window.
 
+## 4.2 Harness completion accounting
 ## 4.2 Harness completion accounting
 
 A response status received before a failed or timed-out body read is now an

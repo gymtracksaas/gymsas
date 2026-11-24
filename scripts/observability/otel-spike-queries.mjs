@@ -21,6 +21,7 @@ export function promqlQueries({
   route = '/health',
   method = 'GET',
   statusClass = '2xx',
+  writerLabel = 'service_instance_id',
 } = {}) {
   const queries = [
     {
@@ -71,7 +72,7 @@ export function promqlQueries({
   ];
 
   if (instance) {
-    const writerSelector = `${requestSelector},service_instance_id="${instance}",http_route="${route}",http_request_method="${method}",http_response_status_class="${statusClass}"`;
+    const writerSelector = `${requestSelector},${writerLabel}="${instance}",http_route="${route}",http_request_method="${method}",http_response_status_class="${statusClass}"`;
     const series = `http_server_request_duration_seconds_count{${writerSelector}}`;
     queries.push(
       {
@@ -106,10 +107,17 @@ export function promqlQueries({
       },
     );
   } else {
+    const discoverySelector = `${requestSelector},http_route="${route}",http_request_method="${method}",http_response_status_class="${statusClass}"`;
+    const discoverySeries = `http_server_request_duration_seconds_count{${discoverySelector}}`;
     queries.push({
-      id: 'writer-identity-required',
-      purpose: 'Writer-specific cold-start queries are withheld until an independently verified service.instance.id is supplied.',
-      query: `count by (instance, http_route) (http_server_request_duration_seconds_count{${requestSelector}})`,
+      id: 'cold-writer-discovery',
+      purpose: 'Discovery range vector for the recorded window. Returns candidate writer labels with sample timestamps and values; verify the receiver writer label and correlate before using any writer-scoped query.',
+      query: `${discoverySeries}[${window}]`,
+    });
+    queries.push({
+      id: 'cold-writer-discovery-increase',
+      purpose: 'Operational increase per candidate writer from the discovery range.',
+      query: `sum by (${writerLabel}) (increase(${discoverySeries}[${window}]))`,
     });
   }
 

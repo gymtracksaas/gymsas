@@ -196,3 +196,33 @@ test('offline query generation sends zero requests', async () => {
   assert.match(parsed.promql.find((query) => query.id === 'cold-writer-raw-samples').query, /\[17m\]$/);
   assert.ok(parsed.logql.some((query) => query.id === 'isolated-event-count'));
 });
+
+test('offline discovery sends zero requests and returns a range vector', async () => {
+  const child = spawn(process.execPath, [
+    script,
+    '--print-queries',
+    '--scenario',
+    'cold-single-request',
+    '--route',
+    '/health',
+    '--method',
+    'GET',
+    '--status-class',
+    '2xx',
+    '--window',
+    '17m',
+  ], { cwd: root });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (chunk) => { stdout += chunk; });
+  child.stderr.on('data', (chunk) => { stderr += chunk; });
+  const code = await new Promise((resolve) => child.on('close', resolve));
+  assert.equal(code, 0);
+  assert.equal(stderr, '');
+  const parsed = JSON.parse(stdout);
+  const discovery = parsed.promql.find((query) => query.id === 'cold-writer-discovery');
+  assert.ok(discovery);
+  assert.match(discovery.query, /http_server_request_duration_seconds_count\{[^}]*http_route="\/health"/);
+  assert.match(discovery.query, /\[17m\]$/);
+  assert.ok(parsed.logql.some((query) => query.id === 'isolated-event-count'));
+});
