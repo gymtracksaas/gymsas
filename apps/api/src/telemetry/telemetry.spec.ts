@@ -1,0 +1,645 @@
+import type { RequestHandler } from 'express';
+import {
+  AggregationTemporality,
+  InMemoryMetricExporter,
+} from '@opentelemetry/sdk-metrics';
+import { InMemoryLogRecordExporter } from '@opentelemetry/sdk-logs';
+import { InMemorySpanExporter } from '@opentelemetry/sdk-trace-node';
+
+import { readTelemetrySettings } from './telemetry.config.js';
+import { createAppTelemetry } from './telemetry.bootstrap.js';
+import {
+  createTelemetry,
+  durationHistogramBoundaries,
+  flushTelemetryProviders,
+  type Telemetry,
+} from './telemetry.js';
+
+type Settings = Parameters<typeof createTelemetry>[0];
+
+function settings(traceSampleRatio = 1): Settings {
+  const resolved = readTelemetrySettings({
+    GYMTRACK_TELEMETRY_MODE: 'grafana',
+    GRAFANA_LOCAL_OTLP_ENDPOINT:
+      'https://otlp-gateway-prod-eu-west-0.grafana.net/otlp',
+    GRAFANA_LOCAL_OTLP_HEADERS: 'Authorization=Basic synthetic-local',
+    GYMTRACK_TELEMETRY_TRACE_SAMPLE_RATIO: String(traceSampleRatio),
+  });
+  if (!resolved.enabled) throw new Error('expected enabled telemetry settings');
+  return resolved;
+}
+
+type Harness = {
+  telemetry: Telemetry;
+  spans: InMemorySpanExporter;
+  metrics: InMemoryMetricExporter;
+  logs: InMemoryLogRecordExporter;
+  scheduled: Promise<unknown>[];
+};
+
+const harnesses: Harness[] = [];
+
+function harness(traceSampleRatio = 1): Harness {
+  const spans = new InMemorySpanExporter();
+  const metrics = new InMemoryMetricExporter(AggregationTemporality.CUMULATIVE);
+  const logs = new InMemoryLogRecordExporter();
+  const scheduled: Promise<unknown>[] = [];
+  const telemetry = createTelemetry(settings(traceSampleRatio), {
+    exporters: { trace: spans, metric: metrics, log: logs },
+    waitUntil: (promise) => scheduled.push(promise),
+  });
+  const created = { telemetry, spans, metrics, logs, scheduled };
+  harnesses.push(created);
+  return created;
+}
+
+afterEach(async () => {
+  await Promise.allSettled(harnesses.splice(0).map((item) => item.telemetry.shutdown()));
+});
+
+type FakeResponse = {
+  statusCode: number;
+  writableEnded: boolean;
+  once(event: 'finish' | 'close', listener: () => void): FakeResponse;
+  finish(): void;
+  close(): void;
+};
+
+function fakeResponse(statusCode = 200): FakeResponse {
+  const listeners = new Map<string, Array<() => void>>();
+  const response: FakeResponse = {
+    statusCode,
+    writableEnded: false,
+    once(event, listener) {
+      const existing = listeners.get(event) ?? [];
+      existing.push(listener);
+      listeners.set(event, existing);
+      return response;
+    },
+    finish() {
+      response.writableEnded = true;
+      for (const listener of listeners.get('finish') ?? []) listener();
+    },
+    close() {
+      for (const listener of listeners.get('close') ?? []) listener();
+    },
+  };
+  return response;
+}
+
+type FakeRequest = {
+  method: string;
+  baseUrl: string;
+  path: string;
+  route?: { path: unknown };
+  headers: Record<string, string>;
+  query: Record<string, string>;
+  body: Record<string, unknown>;
+};
+
+function fakeRequest(overrides: Partial<FakeRequest> = {}): FakeRequest {
+  return {
+    method: 'GET',
+    baseUrl: '',
+    path: '/',
+    headers: {},
+    query: {},
+    body: {},
+    ...overrides,
+  };
+}
+
+function invoke(
+  telemetry: Telemetry,
+  request: FakeRequest,
+  response: FakeResponse,
+): void {
+  const middleware = telemetry.middleware as RequestHandler;
+  middleware(request as never, response as never, () => {});
+}
+
+function exportedPayload(item: Harness): string {
+  const spanData = item.spans.getFinishedSpans().map((span) => ({
+    name: span.name,
+    traceId: span.spanContext().traceId,
+    parentSpanId: span.parentSpanContext?.spanId,
+    attributes: span.attributes,
+    status: span.status,
+    resource: span.resource.attributes,
+  }));
+  const logData = item.logs.getFinishedLogRecords().map((record) => ({
+    body: record.body,
+    severityText: record.severityText,
+    attributes: record.attributes,
+    resource: record.resource.attributes,
+  }));
+  const metricData = item.metrics.getMetrics().flatMap((resource) =>
+    resource.scopeMetrics.flatMap((scope) =>
+      scope.metrics.map((metric) => ({
+        name: metric.descriptor.name,
+        dataPoints: metric.dataPoints.map((point) => ({
+          attributes: point.attributes,
+          value: 'value' in point ? point.value : undefined,
+          count: 'count' in point ? point.count : undefined,
+        })),
+      })),
+    ),
+  );
+  return JSON.stringify({ spanData, logData, metricData });
+}
+
+describe('telemetry disabled mode', () => {
+  it('constructs no middleware or exporters and flushes as a no-op', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const telemetry = await createAppTelemetry({
+      OTEL_EXPORTER_OTLP_ENDPOINT: 'https://attacker.example.test',
+      OTEL_TRACES_SAMPLER: 'always_on',
+    });
+    expect(telemetry).toBeUndefined();
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('reports a bounded diagnostic for an explicitly requested but unusable mode', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const telemetry = await createAppTelemetry({
+      GYMTRACK_TELEMETRY_MODE: 'grafana',
+      GRAFANA_LOCAL_OTLP_HEADERS: 'Authorization=Basic synthetic-secret',
+    });
+    expect(telemetry).toBeUndefined();
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      '[telemetry] disabled: missing-credentials',
+    );
+    expect(warn.mock.calls.flat().join(' ')).not.toContain('synthetic-secret');
+    warn.mockRestore();
+  });
+});
+
+describe('telemetry request observations', () => {
+  it('records one request duration, one count, one completion event and one root span', async () => {
+    const item = harness();
+    const response = fakeResponse(200);
+    invoke(
+      item.telemetry,
+      fakeRequest({ baseUrl: '/v1', route: { path: '/memberships/:id' } }),
+      response,
+    );
+    response.finish();
+    expect(await item.telemetry.flush()).toBe(true);
+
+    const spans = item.spans.getFinishedSpans();
+    expect(spans).toHaveLength(1);
+    expect(spans[0]?.name).toBe('/v1/memberships/:id');
+    expect(spans[0]?.parentSpanContext).toBeUndefined();
+    expect(spans[0]?.attributes).toMatchObject({
+      'http.request.method': 'GET',
+      'http.route': '/v1/memberships/:id',
+      'http.response.status_class': '2xx',
+      'http.response.status_code': 200,
+    });
+    expect(spans[0]?.resource.attributes).toMatchObject({
+      'service.name': 'gymtrack-api',
+      'deployment.environment.name': 'development',
+      'service.version': 'local-dev',
+    });
+    expect(spans[0]?.resource.attributes['service.instance.id']).toBeUndefined();
+
+    const records = item.logs.getFinishedLogRecords();
+    expect(records).toHaveLength(1);
+    expect(JSON.parse(records[0]?.body as string)).toMatchObject({
+      event: 'http.request.completed',
+      service: 'gymtrack-api',
+      environment: 'development',
+      route: '/v1/memberships/:id',
+      method: 'GET',
+      status: 200,
+      status_class: '2xx',
+      outcome: 'completed',
+    });
+
+    const metrics = item.metrics.getMetrics();
+    const histogram = metrics
+      .flatMap((resource) => resource.scopeMetrics)
+      .flatMap((scope) => scope.metrics)
+      .find((metric) => metric.descriptor.name === 'http.server.request.duration');
+    const histogramPoint = histogram?.dataPoints[0] as
+      | {
+          attributes: unknown;
+          value: { count: number; buckets: { boundaries: number[] } };
+        }
+      | undefined;
+    expect(histogramPoint?.attributes).toEqual({
+      'http.request.method': 'GET',
+      'http.route': '/v1/memberships/:id',
+      'http.response.status_class': '2xx',
+    });
+    expect(histogramPoint?.value.count).toBe(1);
+    expect(histogramPoint?.value.buckets.boundaries).toEqual(
+      durationHistogramBoundaries,
+    );
+
+    expect(item.scheduled).toHaveLength(1);
+    expect(item.scheduled[0]).toBeInstanceOf(Promise);
+  });
+
+  it('uses a distinct per-process metric writer identity without release churn', async () => {
+    const first = harness();
+    const second = harness();
+    for (const item of [first, second]) {
+      const response = fakeResponse(200);
+      invoke(item.telemetry, fakeRequest({ route: { path: '/health' } }), response);
+      response.finish();
+      await item.telemetry.flush();
+    }
+    const ids = [first, second].map((item) => {
+      const resource = item.metrics.getMetrics()[0]?.resource.attributes;
+      expect(resource?.['service.version']).toBeUndefined();
+      return resource?.['service.instance.id'];
+    });
+    expect(ids[0]).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+    );
+    expect(ids[0]).not.toBe(ids[1]);
+  });
+
+  it('finalizes exactly once when finish and close both fire', async () => {
+    const item = harness();
+    const response = fakeResponse(201);
+    invoke(item.telemetry, fakeRequest({ route: { path: '/members' } }), response);
+    response.finish();
+    response.close();
+    response.finish();
+    await item.telemetry.flush();
+
+    expect(item.spans.getFinishedSpans()).toHaveLength(1);
+    expect(item.logs.getFinishedLogRecords()).toHaveLength(1);
+    expect(item.scheduled).toHaveLength(1);
+  });
+
+  it('classifies an aborted connection once and never as a completed 2xx', async () => {
+    const item = harness();
+    const response = fakeResponse(200);
+    invoke(item.telemetry, fakeRequest({ route: { path: '/members' } }), response);
+    response.close();
+    response.finish();
+    await item.telemetry.flush();
+
+    expect(item.spans.getFinishedSpans()).toHaveLength(1);
+    expect(item.spans.getFinishedSpans()[0]?.attributes).toMatchObject({
+      'http.response.status_class': 'aborted',
+    });
+    expect(item.spans.getFinishedSpans()[0]?.status.code).toBe(2);
+    const records = item.logs.getFinishedLogRecords();
+    expect(records).toHaveLength(1);
+    expect(JSON.parse(records[0]?.body as string)).toMatchObject({
+      outcome: 'aborted',
+      status_class: 'aborted',
+      status: 0,
+    });
+    const histogram = item.metrics
+      .getMetrics()
+      .flatMap((resource) => resource.scopeMetrics)
+      .flatMap((scope) => scope.metrics)
+      .find((metric) => metric.descriptor.name === 'http.server.request.duration');
+    const point = histogram?.dataPoints[0] as
+      | { attributes: Record<string, unknown> }
+      | undefined;
+    expect(point?.attributes['http.response.status_class']).toBe('aborted');
+  });
+
+  it('does not emit an error event for an expected 4xx response', async () => {
+    const item = harness();
+    const response = fakeResponse(404);
+    invoke(
+      item.telemetry,
+      fakeRequest({ route: { path: '/members/:id' } }),
+      response,
+    );
+    response.finish();
+    await item.telemetry.flush();
+
+    const records = item.logs.getFinishedLogRecords();
+    expect(records).toHaveLength(1);
+    expect(JSON.parse(records[0]?.body as string)).toMatchObject({
+      event: 'http.request.completed',
+      status: 404,
+      status_class: '4xx',
+    });
+  });
+
+  it('uses the unmatched fallback instead of a raw path', async () => {
+    const item = harness();
+    const response = fakeResponse(200);
+    invoke(
+      item.telemetry,
+      fakeRequest({
+        path: '/members/synthetic-canary-member?email=canary@example.test',
+      }),
+      response,
+    );
+    response.finish();
+    await item.telemetry.flush();
+
+    expect(item.spans.getFinishedSpans()[0]?.name).toBe('unmatched');
+    expect(exportedPayload(item)).not.toContain('synthetic-canary-member');
+    expect(exportedPayload(item)).not.toContain('canary@example.test');
+  });
+
+  it('emits one sanitized error event for a 5xx response', async () => {
+    const item = harness();
+    const response = fakeResponse(503);
+    invoke(
+      item.telemetry,
+      fakeRequest({
+        baseUrl: '/v1',
+        route: { path: '/members/:id' },
+        headers: {
+          authorization: 'Bearer canary-jwt-token',
+          baggage: 'synthetic-secret=canary-baggage',
+        },
+        body: { email: 'canary@example.test' },
+      }),
+      response,
+    );
+    response.finish();
+    await item.telemetry.flush();
+
+    const records = item.logs.getFinishedLogRecords();
+    expect(
+      records.map((record) => JSON.parse(record.body as string).event),
+    ).toEqual(['http.request.completed', 'http.server.error']);
+    expect(records[1]?.severityText).toBe('ERROR');
+    expect(JSON.parse(records[1]?.body as string)).toEqual({
+      event: 'http.server.error',
+      service: 'gymtrack-api',
+      environment: 'development',
+      release: 'local-dev',
+      route: '/v1/members/:id',
+      method: 'GET',
+      status: 503,
+      status_class: '5xx',
+      error_category: 'unexpected_5xx',
+      trace_id: expect.stringMatching(/^[0-9a-f]{32}$/),
+    });
+    const payload = exportedPayload(item);
+    for (const canary of [
+      'canary-jwt-token',
+      'canary-baggage',
+      'canary@example.test',
+    ]) {
+      expect(payload, canary).not.toContain(canary);
+    }
+  });
+});
+
+describe('telemetry trace trust boundary', () => {
+  it('ignores inbound trace and baggage context and generates a local root trace', async () => {
+    const item = harness(1);
+    const attackerTraceId = '11111111111111111111111111111111';
+    const response = fakeResponse(200);
+    invoke(
+      item.telemetry,
+      fakeRequest({
+        route: { path: '/health' },
+        headers: {
+          traceparent: `00-${attackerTraceId}-2222222222222222-01`,
+          tracestate: 'vendor=canary-tracestate',
+          baggage: 'synthetic-secret=canary-baggage',
+        },
+      }),
+      response,
+    );
+    response.finish();
+    await item.telemetry.flush();
+
+    const span = item.spans.getFinishedSpans()[0];
+    expect(span?.spanContext().traceId).not.toBe(attackerTraceId);
+    expect(span?.parentSpanContext).toBeUndefined();
+    const payload = exportedPayload(item);
+    expect(payload).not.toContain('canary-tracestate');
+    expect(payload).not.toContain('canary-baggage');
+    expect(payload).not.toContain(attackerTraceId);
+  });
+
+  it('does not let an inbound sampled flag force collection', async () => {
+    const item = harness(0);
+    const response = fakeResponse(200);
+    invoke(
+      item.telemetry,
+      fakeRequest({
+        route: { path: '/health' },
+        headers: {
+          traceparent:
+            '00-11111111111111111111111111111111-2222222222222222-01',
+        },
+      }),
+      response,
+    );
+    response.finish();
+    await item.telemetry.flush();
+
+    expect(item.spans.getFinishedSpans()).toHaveLength(0);
+    expect(item.logs.getFinishedLogRecords()).toHaveLength(1);
+    const histogram = item.metrics
+      .getMetrics()
+      .flatMap((resource) => resource.scopeMetrics)
+      .flatMap((scope) => scope.metrics)
+      .find((metric) => metric.descriptor.name === 'http.server.request.duration');
+    const point = histogram?.dataPoints[0] as
+      | { value: { count: number } }
+      | undefined;
+    expect(point?.value.count).toBe(1);
+  });
+});
+
+describe('telemetry flushing', () => {
+  it('coalesces concurrent flushes without rejecting callers', async () => {
+    const item = harness();
+    const response = fakeResponse(200);
+    invoke(item.telemetry, fakeRequest({ route: { path: '/health' } }), response);
+    response.finish();
+    await item.telemetry.flush();
+
+    const results = await Promise.all([
+      item.telemetry.flush(),
+      item.telemetry.flush(),
+      item.telemetry.flush(),
+    ]);
+    expect(results).toEqual([true, true, true]);
+  });
+
+  it('bounds a hanging provider flush', async () => {
+    vi.useFakeTimers();
+    const hanging = flushTelemetryProviders(
+      [{ forceFlush: () => new Promise<void>(() => {}) }],
+      10,
+    );
+    await vi.advanceTimersByTimeAsync(10);
+    expect(await hanging).toEqual({ ok: false, failure: 'timeout' });
+    vi.useRealTimers();
+  });
+
+  it('reports a rejected provider flush without throwing', async () => {
+    await expect(
+      flushTelemetryProviders(
+        [
+          {
+            forceFlush: async () => {
+              throw new Error('canary export rejection');
+            },
+          },
+        ],
+        1000,
+      ),
+    ).resolves.toEqual({ ok: false, failure: 'rejected' });
+  });
+
+  it('stays fail-open when waitUntil is unavailable outside a Vercel request', async () => {
+    const spans = new InMemorySpanExporter();
+    const metrics = new InMemoryMetricExporter(AggregationTemporality.CUMULATIVE);
+    const logs = new InMemoryLogRecordExporter();
+    const telemetry = createTelemetry(settings(), {
+      exporters: { trace: spans, metric: metrics, log: logs },
+      waitUntil: () => {
+        throw new Error('waitUntil is only available in a request context');
+      },
+    });
+    harnesses.push({ telemetry, spans, metrics, logs, scheduled: [] });
+    const response = fakeResponse(200);
+    expect(() =>
+      invoke(telemetry, fakeRequest({ route: { path: '/health' } }), response),
+    ).not.toThrow();
+    response.finish();
+    expect(await telemetry.flush()).toBe(true);
+    expect(logs.getFinishedLogRecords()).toHaveLength(1);
+  });
+});
+describe('telemetry concurrent flush coverage', () => {
+  it('keeps B’s waitUntil promise pending until the export containing B settles', async () => {
+    const traceExporter = {
+      pending: [] as Array<(result: { code: number }) => void>,
+      batches: [] as string[][],
+      export(spans: Array<{ name: string }>, callback: (result: { code: number }) => void) {
+        this.batches.push(spans.map((span) => span.name));
+        this.pending.push(callback);
+      },
+      forceFlush() {
+        return Promise.resolve();
+      },
+      shutdown() {
+        return Promise.resolve();
+      },
+      releaseAll() {
+        while (this.pending.length > 0) this.pending.shift()?.({ code: 0 });
+      },
+    };
+    const logExporter = {
+      batches: [] as Array<Array<{ event: string; route: string }>>,
+      export(logs: Array<{ body: string }>, callback: (result: { code: number }) => void) {
+        this.batches.push(logs.map((log) => JSON.parse(log.body)));
+        callback({ code: 0 });
+      },
+      forceFlush() {
+        return Promise.resolve();
+      },
+      shutdown() {
+        return Promise.resolve();
+      },
+    };
+    const metricExporter = {
+      batches: [] as Array<Array<{ name: string; points: Array<{ attributes: Record<string, unknown>; count: number }> }>>,
+      export(
+        metrics: {
+          scopeMetrics: Array<{
+            metrics: Array<{ descriptor: { name: string }; dataPoints: Array<{ attributes?: Record<string, unknown>; value?: { count?: number } | number; count?: number }> }>;
+          }>;
+        },
+        callback: (result: { code: number }) => void,
+      ) {
+        this.batches.push(
+          metrics.scopeMetrics.flatMap((scope) =>
+            scope.metrics.map((metric) => ({
+              name: metric.descriptor.name,
+              points: metric.dataPoints.map((point) => ({
+                attributes: point.attributes ?? {},
+                count:
+                  typeof point.value === 'number'
+                    ? point.value
+                    : point.value?.count ?? point.count ?? 0,
+              })),
+            })),
+          ),
+        );
+        callback({ code: 0 });
+      },
+      forceFlush() {
+        return Promise.resolve();
+      },
+      shutdown() {
+        return Promise.resolve();
+      },
+    };
+
+    const scheduled: Promise<unknown>[] = [];
+    const second = createTelemetry(settings(), {
+      exporters: {
+        trace: traceExporter as never,
+        metric: metricExporter as never,
+        log: logExporter as never,
+      },
+      waitUntil: (promise) => scheduled.push(promise),
+    });
+    harnesses.push({ telemetry: second, spans: undefined as never, metrics: undefined as never, logs: undefined as never, scheduled });
+
+    const waitForPending = async (target: number) => {
+      const deadline = Date.now() + 1000;
+      while (traceExporter.pending.length < target && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+    };
+
+    const responseA = fakeResponse(200);
+    invoke(second, fakeRequest({ route: { path: '/health' } }), responseA);
+    responseA.finish();
+    await waitForPending(1);
+    expect(traceExporter.batches).toHaveLength(1);
+
+    const responseB = fakeResponse(200);
+    invoke(second, fakeRequest({ baseUrl: '/v1', route: { path: '/health' } }), responseB);
+    responseB.finish();
+    await waitForPending(1);
+
+    let resolvedB = false;
+    void scheduled[1]?.then(() => {
+      resolvedB = true;
+    });
+
+    traceExporter.releaseAll();
+    await waitForPending(1);
+    expect(resolvedB).toBe(false);
+
+    traceExporter.releaseAll();
+    const deadline = Date.now() + 1000;
+    while (!resolvedB && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    expect(resolvedB).toBe(true);
+
+    expect(traceExporter.batches[0]).toEqual(['/health']);
+    expect(traceExporter.batches[1]).toEqual(['/v1/health']);
+    expect(logExporter.batches[0].map((record) => record.event)).toEqual([
+      'http.request.completed',
+    ]);
+    expect(logExporter.batches[1].map((record) => record.event)).toEqual([
+      'http.request.completed',
+    ]);
+    expect(logExporter.batches[0][0]?.route).toBe('/health');
+    expect(logExporter.batches[1][0]?.route).toBe('/v1/health');
+    const counterMetric = metricExporter.batches[1]?.find(
+      (metric) => metric.name === 'gymtrack.http.server.request.count',
+    );
+    expect(counterMetric?.points.some((point) => point.attributes['http.route'] === '/v1/health' && point.count === 1)).toBe(true);
+
+    await second.shutdown();
+  });
+});
