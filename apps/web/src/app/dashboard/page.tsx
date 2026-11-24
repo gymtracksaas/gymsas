@@ -12,7 +12,7 @@ import { Card } from "@/components/ui/card";
 import { getCredentialOnboarding } from "@/lib/api/credential-onboarding";
 import { getMeContext } from "@/lib/api/me-context";
 import { APP_EYEBROW, serviceProblemState } from "@/lib/ui/presentation";
-import { DASHBOARD_EYEBROW, dashboardViewFor } from "@/lib/ui/staff-shell";
+import { dashboardViewFor } from "@/lib/ui/staff-shell";
 import { resolveStaffOrganization } from "@/lib/ui/staff-workspace-routing";
 import {
   DashboardNavIcon,
@@ -153,9 +153,6 @@ export default async function DashboardPage({
 
             <div className={`flex flex-col gap-4 pt-6 pb-10 ${DASHBOARD_PADDING}`}>
               <section aria-labelledby="dashboard-heading" className="flex flex-col gap-3">
-                <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">
-                  {DASHBOARD_EYEBROW}
-                </p>
                 <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
                   <h1
                     className="max-w-full text-3xl font-semibold tracking-tight break-words sm:text-4xl"

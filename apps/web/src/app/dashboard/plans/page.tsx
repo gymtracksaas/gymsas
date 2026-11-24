@@ -1,11 +1,12 @@
 import { LiveFilterForm } from "@/app/dashboard/_components/live-filter-form";
 import Link from "next/link";
 
+import { EmptyState } from "@/components/empty-state";
+import { PageHeader } from "@/components/page-header";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { requestCustomerApi } from "@/lib/api/customer-api";
-import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { planReadDeniedMessage, validateMembershipPlanPage, validPlanUuid, type MembershipPlanPage } from "./contracts";
 import { PlanFailure } from "./_components/plan-state";
 import { ensurePlanSelection, planWorkspace } from "./workspace";
@@ -22,7 +23,7 @@ const PRIMARY_LINK_CLASS =
   "inline-flex min-h-11 items-center rounded-lg bg-primary px-4 font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
 const PAGE_LINK_CLASS =
-  "inline-flex min-h-11 items-center rounded-lg border border-border px-4 text-sm font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
+  "inline-flex min-h-11 items-center rounded-lg border border-border px-4 no-underline text-sm font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
 const SELECT_CLASS =
   "h-11 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
@@ -81,29 +82,22 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
 
   return (
     <WorkspaceShell organization={result.organization} trail={[{ label: "Plans" }]}>
-      <section aria-labelledby="plans-heading" className="flex flex-col gap-3">
-        <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">
-          {DASHBOARD_EYEBROW}
-        </p>
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex min-w-0 flex-col gap-2">
-            <h1
-              className="text-3xl font-semibold tracking-tight break-words sm:text-4xl"
-              id="plans-heading"
-            >
-              Membership plans
-            </h1>
-            <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">
-              {result.organization.status === "active"
-                ? result.organization.role === "custom"
-                  ? "Your role can view the membership plans of this organization. Only an Owner can create or change them."
-                  : "Plans describe the available membership terms. Managers can view plans; Owners can manage them."
-                : "This organization is read-only. You can view plans allowed by your current access."}
-            </p>
-          </div>
-          {canWrite ? <Link className={PRIMARY_LINK_CLASS} href={`/dashboard/plans/new?organization=${encodeURIComponent(result.organizationId)}`} scroll={false}>Add plan</Link> : null}
-        </div>
-      </section>
+      <PageHeader
+        actions={
+          canWrite ? (
+            <Link className={PRIMARY_LINK_CLASS} href={`/dashboard/plans/new?organization=${encodeURIComponent(result.organizationId)}`} scroll={false}>Add plan</Link>
+          ) : null
+        }
+        description={
+          result.organization.status === "active"
+            ? result.organization.role === "custom"
+              ? "Your role can view the membership plans of this organization. Only an Owner can create or change them."
+              : "Plans describe the available membership terms. Managers can view plans; Owners can manage them."
+            : "This organization is read-only. You can view plans allowed by your current access."
+        }
+        headingId="plans-heading"
+        title="Membership plans"
+      />
 
       <Card className="gap-4 rounded-2xl p-5">
         <h2 className="sr-only" id="plan-filters-heading">
@@ -144,14 +138,10 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
       </Card>
 
       {result.data.items.length === 0 ? (
-        <Card className="gap-2 rounded-2xl p-6">
-          <h2 className="text-lg font-semibold">
-            {q || status ? "No matching plans" : "No plans yet"}
-          </h2>
-          <p className="text-sm leading-relaxed text-muted-foreground">
-            {q || status ? "Change or clear the filters to see other plans." : canWrite ? "Create a plan to get started." : "Plans will appear here when available."}
-          </p>
-        </Card>
+        <EmptyState
+          description={q || status ? "Change or clear the filters to see other plans." : canWrite ? "Create a plan to get started." : "Plans will appear here when available."}
+          title={q || status ? "No matching plans" : "No plans yet"}
+        />
       ) : (
         <Card className="gap-0 overflow-hidden rounded-2xl p-0">
           <ul className="divide-y divide-border">

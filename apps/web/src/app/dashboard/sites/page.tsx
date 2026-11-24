@@ -1,5 +1,6 @@
 import { ActionLink } from "@/components/actions";
 import { AppScreen } from "@/components/app-screen";
+import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { requestCustomerApi } from "@/lib/api/customer-api";
@@ -33,23 +34,21 @@ export default async function SitesPage({ searchParams }: {
   return (
     <WorkspaceShell organization={result.organization} trail={[{ label: "Sites" }]}>
       <section aria-labelledby="sites-heading" className="flex flex-col gap-5">
-        <header className="flex flex-wrap items-end justify-between gap-4">
-          <div className="space-y-2">
-            <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">{DASHBOARD_EYEBROW}</p>
-            <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl" id="sites-heading">Sites</h1>
-            <p className="text-sm text-muted-foreground">
-              {readOnly ? "This organization is read-only." : `${items.length} ${items.length === 1 ? "site" : "sites"} in this organization`}
-            </p>
-          </div>
-          {!readOnly ? (
-            atLimit ? (
-              <div className="flex items-center gap-2">
-                <Button className="h-11 px-4" disabled type="button">Add site</Button>
-                <SiteLimitDialog />
-              </div>
-            ) : <SiteFormDialog organizationId={result.organizationId} defaultTimezone={defaultTimezone} />
-          ) : null}
-        </header>
+        <PageHeader
+          actions={
+            !readOnly ? (
+              atLimit ? (
+                <div className="flex items-center gap-2">
+                  <Button className="h-11 px-4" disabled type="button">Add site</Button>
+                  <SiteLimitDialog />
+                </div>
+              ) : <SiteFormDialog organizationId={result.organizationId} defaultTimezone={defaultTimezone} />
+            ) : null
+          }
+          description={readOnly ? "This organization is read-only." : `${items.length} ${items.length === 1 ? "site" : "sites"} in this organization`}
+          headingId="sites-heading"
+          title="Sites"
+        />
 
         <Card className="gap-0 overflow-hidden rounded-2xl p-0">
           {items.length === 0 ? (

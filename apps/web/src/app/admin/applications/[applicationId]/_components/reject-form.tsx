@@ -2,6 +2,7 @@
 
 import { useActionState, useEffect, useRef, useState } from "react";
 
+import { DESTRUCTIVE_ACTION_CLASS, SECONDARY_ACTION_CLASS } from "@/components/actions";
 import {
   rejectApplicationAction,
   type RejectApplicationState,
@@ -21,14 +22,11 @@ const INITIAL_STATE: RejectApplicationState = {
 };
 
 /** One focus treatment for both steps of the confirmation. */
-const FOCUS =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400";
-
 /** The destructive command, once it is deliberate. */
-const PRIMARY = `inline-flex items-center justify-center rounded-lg bg-rose-500 px-4 py-2 text-sm font-semibold text-black transition-colors hover:bg-rose-400 disabled:cursor-wait disabled:opacity-60 ${FOCUS}`;
+const PRIMARY = DESTRUCTIVE_ACTION_CLASS;
 
 /** Leaving the confirmation changes nothing. */
-const SECONDARY = `inline-flex items-center justify-center rounded-lg border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground transition-colors hover:border-border hover:text-foreground disabled:cursor-wait disabled:opacity-60 ${FOCUS}`;
+const SECONDARY = SECONDARY_ACTION_CLASS;
 
 /**
  * Reject one Book a Demo application (GYM-77).

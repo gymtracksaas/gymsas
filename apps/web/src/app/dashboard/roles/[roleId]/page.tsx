@@ -2,7 +2,6 @@ import Link from "next/link";
 
 import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
-import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { WorkspaceShell } from "../../_components/workspace-shell";
 import { RolesFailure } from "../_components/role-state";
 import { RoleEditForm } from "../_components/role-edit-form";
@@ -20,7 +19,7 @@ import { selectedRolesOrganization } from "../workspace";
 export const dynamic = "force-dynamic";
 
 const BACK_LINK_CLASS =
-  "inline-flex min-h-11 items-center rounded-lg border border-border px-4 text-sm font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
+  "inline-flex min-h-11 items-center rounded-lg border border-border px-4 no-underline text-sm font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
 export default async function RoleDetailPage({
   params,
@@ -55,9 +54,6 @@ export default async function RoleDetailPage({
       trail={[{ label: "Roles", href: rolesHref }, { label: "Role details" }]}
     >
       <section aria-labelledby="role-detail-heading" className="flex flex-col gap-3">
-        <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">
-          {DASHBOARD_EYEBROW}
-        </p>
         <h1
           className="text-3xl font-semibold tracking-tight break-words sm:text-4xl"
           id="role-detail-heading"

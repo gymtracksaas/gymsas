@@ -43,9 +43,13 @@ shadcn/ui copies component source into this repository; we own that source.
 - Use semantic classes such as `bg-background`, `text-foreground`, `bg-primary`,
   `text-muted-foreground`, `border-border` and `ring-ring` for new or migrated UI.
   Change theme values in global CSS rather than scattering raw colors, inline
-  styles or `!important` overrides. Existing slate/emerald screens migrate in
-  later tasks; this setup does not redesign them.
+  styles or `!important` overrides. Do not reintroduce raw `slate-*`, `emerald-*`,
+  `gray-*` or hex values in components; the theme owns both light and dark.
 - Merge conditional or caller-supplied class names with `cn()` from `@/lib/utils`.
+- Use `PageHeader` (`components/page-header.tsx`) for a screen's eyebrow, `h1`,
+  description and primary actions, and `EmptyState` (`components/empty-state.tsx`)
+  for a heading-plus-description empty result. Keep screen-specific layout in the
+  screen; these components only encode the repeated, stable meaning.
 - Use mobile-first flex/grid layouts and consistent spacing. Keep the main action
   clear; use secondary variants for supporting actions and destructive styling
   for destructive actions. Navigation stays a link; mutation stays a button/form.
@@ -64,6 +68,18 @@ shadcn/ui copies component source into this repository; we own that source.
   dark modes and stores the choice in browser local storage, synchronized across
   tabs. Use the semantic surface, foreground and status tokens in
   `globals.css` so forms, dialogs and feedback adapt to both modes.
+
+## Vercel UI SDK pilot
+
+`@ui-sdk/react` and `@ui-sdk/core` are approved for behaviours that the installed
+shadcn/Radix controls do not provide cleanly. The first and currently only use is
+the asynchronous member picker on membership creation
+(`dashboard/memberships/_components/member-combobox.tsx`). It is headless, so
+style it with the same semantic tokens; do not add its CSS or a second component
+library. Compare any further proposed use against the installed shadcn/Radix
+component first, and keep server authorization and the Server Action contract in
+the existing request path. The evaluation and boundaries are recorded in
+[the frontend design system](implementation/frontend-design-system.md).
 
 ## Verify and hand off
 

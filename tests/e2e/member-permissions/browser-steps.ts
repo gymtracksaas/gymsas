@@ -55,6 +55,40 @@ export function memberUrl(memberId: string, organizationId: string): string {
   return `${LOCAL_WEB_URL}/dashboard/members/${memberId}?organization=${organizationId}`;
 }
 
+export function membershipMemberPicker(page: Page) {
+  return page.getByRole("combobox", { name: "Active member", exact: true });
+}
+
+export async function chooseMembershipMember(
+  page: Page,
+  query: string,
+  label: string,
+): Promise<void> {
+  const picker = membershipMemberPicker(page);
+  await picker.fill(query);
+  const option = page.getByRole("option", { name: label, exact: false });
+  await expect(option).toBeVisible();
+  await option.click();
+  await expect(picker).toHaveValue(label);
+}
+
+export async function expectNoMembershipMember(
+  page: Page,
+  query: string,
+  absentLabel: string,
+  presentLabel?: string,
+): Promise<void> {
+  const picker = membershipMemberPicker(page);
+  await picker.fill(query);
+  if (presentLabel) {
+    await expect(
+      page.getByRole("option", { name: presentLabel, exact: false }),
+      "the same-prefix member at the selected site settles the search",
+    ).toBeVisible();
+  }
+  await expect(page.getByRole("option", { name: absentLabel, exact: false })).toHaveCount(0);
+}
+
 /** The member creation page. */
 export function newMemberUrl(organizationId: string): string {
   return `${LOCAL_WEB_URL}/dashboard/members/new?organization=${organizationId}`;

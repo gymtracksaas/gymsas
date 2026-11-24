@@ -93,7 +93,6 @@ test('Owner plan edits persist and deactivation preserves history while removing
       const scripts = new Promise<void>((resolve) => { releaseScripts = resolve; });
       const pattern = /\/_next\/static\/.*\.js(?:\?|$)/;
       const siteFilter = page.getByRole('combobox', { name: 'Site', exact: true });
-      const memberFilter = page.getByLabel('Find member', { exact: true });
       const planFilter = page.getByLabel('Find plan', { exact: true });
       await page.route(pattern, async (route) => {
         await scripts;
@@ -102,18 +101,15 @@ test('Owner plan edits persist and deactivation preserves history while removing
       try {
         await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships/new?organization=${owner.organizationId}`, { waitUntil: 'commit' });
         await expect(siteFilter, 'the site filter waits for client hydration').toBeDisabled();
-        await expect(memberFilter).toBeDisabled();
         await expect(planFilter).toBeDisabled();
       } finally {
         releaseScripts();
         await page.unrouteAll({ behavior: 'wait' });
       }
       await siteFilter.selectOption(site.id);
-      await memberFilter.fill(`Lifecycle${stamp}`);
       await planFilter.fill(stamp);
       await expect(page).toHaveURL(({ searchParams }) =>
         searchParams.get('siteId') === site.id &&
-        searchParams.get('memberQ') === `Lifecycle${stamp}` &&
         searchParams.get('planQ') === stamp);
       await expect(siteFilter).toHaveValue(site.id);
       const plans = page.getByLabel('Plan', { exact: true });
