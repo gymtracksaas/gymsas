@@ -91,8 +91,12 @@ export function redactSecrets(text, secrets = []) {
   }
   output = output.replace(/([a-z][a-z\d+.-]*:\/\/)[^/\s:@]+:[^/\s:@]+@/gi, '$1[REDACTED]:[REDACTED]@');
   output = output.replace(
-    /("?(?:authorization|token|access_token|refresh_token|private[-_]?token|password|secret|api[-_]?key|circle[-_]?token)"?\s*[:=]\s*)(["'])([^"']*)\2/gi,
-    '$1$2[REDACTED]$2',
+    /("?(?:authorization|token|access_token|refresh_token|private[-_]?token|password|secret|api[-_]?key|circle[-_]?token)"?\s*[:=]\s*)"(?:\\.|[^"\\])*"/gi,
+    '$1"[REDACTED]"',
+  );
+  output = output.replace(
+    /('?(?:authorization|token|access_token|refresh_token|private[-_]?token|password|secret|api[-_]?key|circle[-_]?token)'?\s*[:=]\s*)'(?:\\.|[^'\\])*'/gi,
+    "$1'[REDACTED]'",
   );
   output = output.replace(/(authorization\s*:\s*)(?:[a-z]+\s+)?[^\s,;"'\r\n]+/gi, '$1[REDACTED]');
   output = output.replace(

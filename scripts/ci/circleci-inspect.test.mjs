@@ -146,6 +146,13 @@ test('redactSecrets redacts quoted Authorization and multiword secret values ful
   assert.equal(redactSecrets("token='a b c'", []), "token='[REDACTED]'");
 });
 
+test('redactSecrets handles apostrophes and escaped quotes inside quoted values', () => {
+  assert.equal(redactSecrets('{"password":"p\'ass word"}', []), '{"password":"[REDACTED]"}');
+  assert.equal(redactSecrets('{"password":"p\\"ass word"}', []), '{"password":"[REDACTED]"}');
+  assert.equal(redactSecrets('{"token":"a\'b\\"c"}', []), '{"token":"[REDACTED]"}');
+  assert.equal(redactSecrets("password='don\\'t leak \"this\"'", []), "password='[REDACTED]'");
+});
+
 test('evidence command rejects an unknown workflow name before formatting', async (t) => {
   const originalFetch = globalThis.fetch;
   const originalToken = process.env.CIRCLE_TOKEN;
