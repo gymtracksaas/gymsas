@@ -287,9 +287,12 @@ Owner recording steps:
    using the same verified writer label and request dimensions as discovery.
    Evaluate `cold-writer-raw-samples` as a Prometheus instant query at the
    recorded UTC window end to inspect the actual sample timestamps and values.
-   Record `cold-writer-increase` as the operational increase; a calibrated
-   `>= 1` result is valid only after the zero/start-timestamp behavior below is
-   documented.
+   Record `cold-writer-increase` as the operational increase. Treat it as a
+   calibrated signal, not as a pass by itself. Evidence of one logical request is
+   required: record whether an initial zero sample is present, whether OTLP
+   start timestamps are retained, and whether the receiver performs zero
+   initialization. Duplicate observations must be identified and excluded from
+   the calibrated result.
 7. Run `cold-writer-presence` and `cold-writer-absence` separately. Unrelated
    traffic, duplicate observations and missing telemetry must remain
    distinguishable from this writer's series.
@@ -309,7 +312,6 @@ event body is JSON, so `| json` can parse `event`, `route`, `status`,
 `status_class`, `outcome` and `duration_ms`; verify that exactly one
 `http.request.completed` event exists for the isolated route and window.
 
-## 4.2 Harness completion accounting
 ## 4.2 Harness completion accounting
 
 A response status received before a failed or timed-out body read is now an
