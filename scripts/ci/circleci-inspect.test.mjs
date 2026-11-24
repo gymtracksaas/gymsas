@@ -151,6 +151,8 @@ test('redactSecrets handles apostrophes and escaped quotes inside quoted values'
   assert.equal(redactSecrets('{"password":"p\\"ass word"}', []), '{"password":"[REDACTED]"}');
   assert.equal(redactSecrets('{"token":"a\'b\\"c"}', []), '{"token":"[REDACTED]"}');
   assert.equal(redactSecrets("password='don\\'t leak \"this\"'", []), "password='[REDACTED]'");
+  assert.equal(redactSecrets('"password": \'first second\'', []), '"password": \'[REDACTED]\'');
+  assert.equal(redactSecrets('\'password\': "first second"', []), '\'password\': "[REDACTED]"');
 });
 
 test('evidence command rejects an unknown workflow name before formatting', async (t) => {
