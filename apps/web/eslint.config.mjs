@@ -11,7 +11,13 @@ const eslintConfig = defineConfig([
         "error",
         {
           selector:
-            "VariableDeclarator[id.typeAnnotation.typeAnnotation.type!='TSUnknownKeyword'][init.type='AwaitExpression'][init.argument.type='CallExpression'][init.argument.callee.property.name='json']",
+            "VariableDeclarator[id.typeAnnotation][id.typeAnnotation.typeAnnotation.type!='TSUnknownKeyword'][init.type='AwaitExpression'][init.argument.type='CallExpression'][init.argument.callee.property.name='json']",
+          message:
+            "Do not annotate await response.json() with a non-unknown type; parse or validate the payload instead.",
+        },
+        {
+          selector:
+            "VariableDeclarator[id.typeAnnotation][id.typeAnnotation.typeAnnotation.type!='TSUnknownKeyword'][init.type='AwaitExpression'][init.argument.type='CallExpression'][init.argument.callee.property.value='json']",
           message:
             "Do not annotate await response.json() with a non-unknown type; parse or validate the payload instead.",
         },

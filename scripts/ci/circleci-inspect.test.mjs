@@ -11,6 +11,7 @@ import {
   parseActionOutput,
   pipelineSha,
   primaryCheckoutRoot,
+  redactSecrets,
   redactToken,
   shaMatchesPipeline,
 } from './circleci-inspect.mjs';
@@ -90,4 +91,25 @@ test('evidence markdown formatting includes required MR template fields', () => 
 test('primaryCheckoutRoot resolves a directory', () => {
   const root = primaryCheckoutRoot(process.cwd());
   assert.ok(typeof root === 'string' && root.length > 0);
+});
+
+test('redactSecrets redacts authorization headers and structured secrets', () => {
+  assert.equal(
+    redactSecrets('Authorization: Basic dXNlcjpwYXNz', []),
+    'Authorization: [REDACTED]',
+  );
+  assert.equal(
+    redactSecrets('Authorization: Bearer secret', []),
+    'Authorization: [REDACTED]',
+  );
+  assert.equal(
+    redactSecrets('{"token":"super-secret"}', []),
+    '{"token":"[REDACTED]"}',
+  );
+});
+
+test('redactSecrets redacts key=value and JSON secret fields', () => {
+  const output = redactSecrets('password=hunter2 "access_token": "abc" token=xyz', []);
+  assert.doesNotMatch(output, /hunter2|abc|xyz/);
+  assert.match(output, /\[REDACTED\]/);
 });

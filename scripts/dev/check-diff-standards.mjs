@@ -60,10 +60,16 @@ export function commentViolations(source, changedLines, file = 'input.ts') {
     if (!list) return;
     for (const range of list) ranges.set(`${range.pos}:${range.end}`, range);
   }
+  const visitedNodes = new WeakSet();
   function visit(node) {
+    if (!node || visitedNodes.has(node)) return;
+    visitedNodes.add(node);
     collectRanges(ts.getLeadingCommentRanges(text, node.pos));
     collectRanges(ts.getTrailingCommentRanges(text, node.end));
     ts.forEachChild(node, visit);
+    if (typeof node.getChildren === 'function') {
+      for (const child of node.getChildren(sourceFile)) visit(child);
+    }
   }
   visit(sourceFile);
   if (sourceFile.endOfFileToken) {
@@ -96,9 +102,10 @@ export function commentViolations(source, changedLines, file = 'input.ts') {
 export function cssImportViolations(source, file = 'apps/web/src/app/globals.css') {
   const violations = [];
   String(source ?? '')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
     .split(/\r?\n/)
     .forEach((line, index) => {
-      if (/@import\s+["']@ui-sdk/.test(line)) {
+      if (/@import\s+(?:url\(\s*["']?|["'])@ui-sdk/.test(line)) {
         violations.push(`${file}:${index + 1}: forbidden @import @ui-sdk`);
       }
     });
@@ -138,7 +145,7 @@ export function overflowViolations(source, file = 'input.tsx') {
   function visit(node, hasRelativeAncestor) {
     if (ts.isJsxElement(node)) {
       const classText = jsxClassNameText(node.openingElement.attributes, sourceFile);
-      const isRelative = hasRelativeAncestor || /\brelative\b/.test(classText);
+      const isRelative = hasRelativeAncestor || /(?:^|[\s"'`])relative(?=$|[\s"'`])/.test(classText);
       if (/\boverflow-x-auto\b/.test(classText) && !isRelative && subtreeContainsSrOnly(node, sourceFile)) {
         const line = sourceFile.getLineAndCharacterOfPosition(node.openingElement.getStart(sourceFile)).line + 1;
         violations.push(`${file}:${line}: overflow-x-auto without relative with sr-only descendant`);

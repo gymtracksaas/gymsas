@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint",
+    "lint": "node ../../scripts/dev/check-diff-standards.mjs && eslint",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "node ../../scripts/dev/require-test-files.mjs \"src/**/*.test.mjs\" && node --experimental-strip-types --import ./test-support/server-only-hook.mjs --test \"src/**/*.test.mjs\""
   },

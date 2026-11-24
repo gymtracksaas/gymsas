@@ -201,7 +201,8 @@ export async function main(argv) {
     for (const job of plan.jobs) console.log(JSON.stringify(job));
     for (const warning of plan.warnings) console.log(`NOTICE: ${warning}`);
   }
-  if (values.plan || !plan.jobs.length) return 0;
+  const lintCommands = [...new Set(plan.decisions.filter((decision) => decision.status === 'RUN').flatMap((decision) => decision.commands))];
+  if (values.plan || (!plan.jobs.length && !(values['with-lint'] && lintCommands.length))) return 0;
   if (!/^v24\.18\./.test(process.version)) throw new Error('Use the Node 24.18.x toolchain declared in package.json');
   const outputRoot = resolve(root, '.cache/focused-checks');
   mkdirSync(outputRoot, { recursive: true, mode: 0o700 });
@@ -217,7 +218,6 @@ export async function main(argv) {
     }
   }
   if (values['with-lint']) {
-    const lintCommands = [...new Set(plan.decisions.filter((decision) => decision.status === 'RUN').flatMap((decision) => decision.commands))];
     if (lintCommands.length) {
       if (!pnpm) pnpm = pnpmPath();
       for (const command of lintCommands) {

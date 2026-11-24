@@ -259,7 +259,7 @@ test("platform administration pages render for a Platform Admin", async ({ page,
             path: `${LOCAL_WEB_URL}${path}`,
             width,
             height,
-            requireSelector: path === "/admin/applications" ? "table" : undefined,
+            requireSelector: path === "/admin/applications" ? `tr:has-text("${applicantName}")` : undefined,
             scrollRegionName: path === "/admin/applications" && width === 390 ? "Applications" : undefined,
           });
           if (path === "/admin/applications") {

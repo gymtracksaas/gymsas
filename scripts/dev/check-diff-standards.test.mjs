@@ -47,3 +47,22 @@ test('overflow guard allows relative on the scroll container or an enclosing par
   assert.equal(overflowViolations(direct, 'test.tsx').length, 0);
   assert.equal(overflowViolations(wrapped, 'test.tsx').length, 0);
 });
+
+
+test('comment guard detects comments inside empty blocks via getChildren', () => {
+  const source = 'function f() { // TODO }';
+  assert.deepEqual(commentViolations(source, new Set([1]), 'c.ts'), ['c.ts:1: TODO/FIXME comment']);
+});
+
+test('overflow guard does not treat hover:relative or sm:relative as containment', () => {
+  const source = 'export function T() { return <div className="hover:relative overflow-x-auto"><span className="sr-only">x</span></div>; }';
+  assert.equal(overflowViolations(source, 'test.tsx').length, 1);
+  const source2 = 'export function T() { return <div className="sm:relative overflow-x-auto"><span className="sr-only">x</span></div>; }';
+  assert.equal(overflowViolations(source2, 'test.tsx').length, 1);
+});
+
+test('css import guard strips comments and matches url variants', () => {
+  const source = '/* @import "@ui-sdk/styles"; */\n@import url("@ui-sdk/styles");\n@import url(\'@ui-sdk/styles\');\n@import url(@ui-sdk/styles);\n';
+  const violations = cssImportViolations(source, 'globals.css');
+  assert.equal(violations.length, 3);
+});
