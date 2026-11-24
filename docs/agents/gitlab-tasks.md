@@ -108,6 +108,10 @@ Proposed weekly milestones use ISO week titles such as `2026-W46`, starting
 Monday and due Friday. Keep `1.0` as historical release tracking. No weekly
 milestone or board reconfiguration is authorized by MR 01.
 
+## Single-outcome MR slicing
+
+Large initiatives (such as umbrella UI refactors) should split into bounded, independently verifiable MRs, each with its own acceptance evidence and merge gate.
+
 ## Issue identity and completion
 
 Use the per-project issue number, `iid`, in links and branches. A global GitLab

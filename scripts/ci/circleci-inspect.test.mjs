@@ -1,0 +1,93 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  discoverCircleConfig,
+  discoverCircleToken,
+  encodeProjectSlugPath,
+  formatEvidenceMarkdown,
+  parseActionOutput,
+  pipelineSha,
+  primaryCheckoutRoot,
+  redactToken,
+  shaMatchesPipeline,
+} from './circleci-inspect.mjs';
+
+test('token discovery prefers process.env.CIRCLE_TOKEN', () => {
+  const result = discoverCircleToken({ CIRCLE_TOKEN: 'secret-token' }, { cwd: process.cwd() });
+  assert.equal(result.token, 'secret-token');
+  assert.equal(result.source, 'env');
+});
+
+test('token and project slug discovery reads .env.dev from primary checkout root', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'circleci-inspect-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, '.env.dev'), 'CIRCLE_TOKEN=file-token\nCIRCLE_PROJECT_SLUG=circleci/org1/proj1\n');
+  const result = discoverCircleConfig({}, { cwd: dir });
+  assert.equal(result.token, 'file-token');
+  assert.equal(result.source, 'env-file');
+  assert.equal(result.projectSlug, 'circleci/org1/proj1');
+});
+
+test('token discovery supports --env-file path', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'circleci-inspect-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const envFile = join(dir, 'custom.env');
+  writeFileSync(envFile, 'CIRCLE_TOKEN=custom-token\n');
+  const result = discoverCircleToken({}, { cwd: dir, envFile });
+  assert.equal(result.token, 'custom-token');
+});
+
+test('SHA matching covers vcs and GitLab trigger_parameters', () => {
+  const pipeline = {
+    vcs: { revision: 'abc123' },
+    trigger_parameters: { gitlab: { checkout_sha: 'def456', commit_sha: 'ghi789' } },
+  };
+  assert.equal(shaMatchesPipeline(pipeline, 'abc123'), true);
+  assert.equal(shaMatchesPipeline(pipeline, 'def456'), true);
+  assert.equal(shaMatchesPipeline(pipeline, 'ghi789'), true);
+  assert.equal(shaMatchesPipeline(pipeline, 'zzz'), false);
+  assert.equal(pipelineSha(pipeline), 'abc123');
+});
+
+test('project slug encoding preserves path separators and rejects invalid slugs', () => {
+  assert.equal(encodeProjectSlugPath('circleci/org1/proj1'), 'circleci/org1/proj1');
+  assert.throws(() => encodeProjectSlugPath('only-two/parts'), /Invalid CircleCI project slug/);
+});
+
+test('action output parser joins CircleCI v1.1 JSON message arrays and preserves plain text', () => {
+  assert.equal(
+    parseActionOutput(JSON.stringify([{ message: 'line 1\n' }, { message: 'line 2\n' }])),
+    'line 1\nline 2\n',
+  );
+  assert.equal(parseActionOutput('plain log output'), 'plain log output');
+});
+
+test('log redaction removes token', () => {
+  const output = redactToken('token=super-secret-value', 'super-secret-value');
+  assert.doesNotMatch(output, /super-secret-value/);
+  assert.match(output, /\[REDACTED\]/);
+});
+
+test('evidence markdown formatting includes required MR template fields', () => {
+  const markdown = formatEvidenceMarkdown({
+    sha: 'a'.repeat(40),
+    pipelineNumber: 42,
+    configMatchStatus: 'match',
+    workflowUrl: 'https://example.test/workflow',
+    jobs: [{ name: 'web-validation', jobNumber: 101, url: 'https://example.test/job/101' }],
+    gitlabPipelineId: '99',
+  });
+  assert.match(markdown, /Final source SHA:/);
+  assert.match(markdown, /pipeline `42` \(config: match\)/);
+  assert.match(markdown, /\[workflow\]\(https:\/\/example\.test\/workflow\)/);
+  assert.match(markdown, /\[`web-validation` \(#101\)\]\(https:\/\/example\.test\/job\/101\)/);
+  assert.match(markdown, /pipeline `99`/);
+});
+
+test('primaryCheckoutRoot resolves a directory', () => {
+  const root = primaryCheckoutRoot(process.cwd());
+  assert.ok(typeof root === 'string' && root.length > 0);
+});

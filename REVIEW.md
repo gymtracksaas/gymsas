@@ -16,6 +16,13 @@ Start with the number of substantive findings, or say "No substantive findings f
 
 Report the whole bug class and affected instances together. Exclude style preferences, speculative machinery and unrelated pre-existing defects from the blocking list. Track unrelated defects separately when authorized. Missing CI, approval or provider evidence belongs in a separate readiness list, not disguised as a code defect.
 
+## Required review output format
+
+Every review must emit two blocks:
+
+1. **Code Verdict (`PASS` / `HOLD`):** `HOLD` strictly for P0–P2 defects; P3 items are non-blocking follow-ups. Re-reviews inspect only the delta plus previously open findings.
+2. **Merge Checklist (`READY` / `BLOCKED`):** exact-head CI green (`pnpm ci:status`), MR evidence complete (`pnpm ci:evidence`), and independent human approval or explicit owner exception.
+
 ## Fix and converge
 
 Authors fix each substantive finding or record why it does not apply. Recheck the reproduction and affected callers after a fix. Later passes review the changed diff, unresolved findings and regressions caused by the fix; do not restart an unrelated whole-repository audit.

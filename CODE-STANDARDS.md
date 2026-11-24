@@ -7,7 +7,7 @@ Read this before writing or modifying code. These are baseline engineering rules
 - Solve the accepted requirement with the smallest explicit flow (KISS, YAGNI). Avoid speculative abstractions, generic engines or unused extension points.
 - Share code only when it represents the same stable business meaning and changes for the same reason (DRY). Do not merge separate trust boundaries (request validation, persistence writes, response mapping) just because field names match.
 - Keep functions cohesive and easy to trace from entry point to persistence and response. Match local formatting and import conventions.
-- Express behavior with clear domain names, explicit types and focused functions. Do not add explanatory inline/block comments, JSDoc, TODO notes or commented-out code; keep rationale in Markdown docs or the issue/MR. Preserve required machine directives, licenses, generated markers and applied SQL history.
+- Express behavior with clear domain names, explicit types and focused functions. Mechanical comment/JSDoc/TODO and HTTP-boundary/CSS guards are enforced by `pnpm lint:standards` (`scripts/dev/check-diff-standards.mjs`) and `pnpm lint:web`; do not duplicate their rules here. Keep rationale in Markdown docs or the issue/MR. Preserve required machine directives, licenses, generated markers and applied SQL history.
 - Remove dead or superseded code within the task's scope. Do not sweep unrelated files into a feature diff.
 
 ## 2. Types, boundaries and contracts

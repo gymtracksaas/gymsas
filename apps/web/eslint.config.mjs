@@ -5,6 +5,19 @@ import nextTs from "eslint-config-next/typescript";
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
+  {
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "VariableDeclarator[id.typeAnnotation.typeAnnotation.type!='TSUnknownKeyword'][init.type='AwaitExpression'][init.argument.type='CallExpression'][init.argument.callee.property.name='json']",
+          message:
+            "Do not annotate await response.json() with a non-unknown type; parse or validate the payload instead.",
+        },
+      ],
+    },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:
