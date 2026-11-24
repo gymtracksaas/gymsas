@@ -67,7 +67,7 @@ test("search reaches a member beyond the former first page and submits the exact
     await expect(listbox.getByRole("option"), "the first page is bounded to ten rows").toHaveCount(10);
 
     await chooseMembershipMember(page, `${target.firstName} Picker`);
-    await expect(page.locator('input[name="memberId"]')).toHaveValue(target.id);
+    await expect(page.locator('textarea[name="memberId"]')).toHaveValue(target.id);
     await fillMembership(page, planName);
     await page.getByRole("button", { name: "Create membership", exact: true }).click();
     await expect(page).toHaveURL(/\/dashboard\/memberships\/[0-9a-f-]{36}/, { timeout: 30_000 });
@@ -111,10 +111,10 @@ test("changing site clears the selected member and scopes duplicate names to the
     const site = page.getByRole("combobox", { name: "Site", exact: true });
     await site.selectOption({ label: primary.name });
     await chooseMembershipMember(page, label);
-    await expect(page.locator('input[name="memberId"]')).toHaveValue(primaryMember);
+    await expect(page.locator('textarea[name="memberId"]')).toHaveValue(primaryMember);
 
     await site.selectOption({ label: secondary.name });
-    await expect(page.locator('input[name="memberId"]'), "a scope change clears the old member id").toHaveValue("");
+    await expect(page.locator('textarea[name="memberId"]'), "a scope change clears the old member id").toHaveValue("");
     expect(await pickerValue(page), "a scope change clears the old label").toBe("");
 
     const submit = page.getByRole("button", { name: "Create membership", exact: true });
@@ -148,9 +148,12 @@ test("changing site clears the selected member and scopes duplicate names to the
 test("keyboard selection, retry and narrow viewport keep the picker usable", async ({ page, acceptance }) => {
   const stamp = randomUUID().slice(0, 8);
   const memberId = randomUUID();
+  const planId = randomUUID();
   const firstName = `Keyboard${stamp}`;
 
   acceptance.harness.adminSql(`
+    INSERT INTO app.membership_plans(id, organization_id, name, duration_months, price, currency, is_active)
+      VALUES ('${planId}', '${owner.organizationId}', 'Keyboard Plan ${stamp}', 1, 80.00, 'MAD', true);
     INSERT INTO app.customers(id, organization_id, site_id, first_name, last_name, status)
       VALUES ('${memberId}', '${owner.organizationId}', '${primary.id}', '${firstName}', 'Picker', 'active');
   `);
@@ -209,6 +212,9 @@ test("keyboard selection, retry and narrow viewport keep the picker usable", asy
       expect(box!.y + box!.height).toBeLessThanOrEqual(844);
     });
   } finally {
-    acceptance.harness.adminSql(`DELETE FROM app.customers WHERE id = '${memberId}';`);
+    acceptance.harness.adminSql(`
+      DELETE FROM app.customers WHERE id = '${memberId}';
+      DELETE FROM app.membership_plans WHERE id = '${planId}';
+    `);
   }
 });

@@ -18,7 +18,7 @@ const site = JOURNEY_SITES.primary;
 const organizationQuery = `organization=${encodeURIComponent(owner.organizationId)}`;
 
 function dashboard(path: string): string {
-  return `${LOCAL_WEB_URL}${path}?${organizationQuery}`;
+  return `${LOCAL_WEB_URL}${path}${path.includes("?") ? "&" : "?"}${organizationQuery}`;
 }
 
 interface ScreenExpectation {
@@ -204,13 +204,13 @@ test("platform administration pages render for a Platform Admin", async ({ page 
       finalPath: "/admin/organizations",
       heading: "Organizations",
       organizationScoped: false,
-      probe: (p) => p.getByRole("link", { name: "Create organization", exact: true }),
+      probe: (p) => p.locator("#admin-content").getByRole("link", { name: "Create organization", exact: true }),
     },
     {
       path: "/admin/organizations",
       heading: "Organizations",
       organizationScoped: false,
-      probe: (p) => p.getByRole("link", { name: "Create organization", exact: true }),
+      probe: (p) => p.locator("#admin-content").getByRole("link", { name: "Create organization", exact: true }),
     },
     {
       path: "/admin/organizations/new",
@@ -310,7 +310,7 @@ test("intercepted member edit keeps the record, restores focus and falls back to
   try {
     await signIn(page, owner);
     await page.goto(dashboard(`/dashboard/members?q=${encodeURIComponent(firstName)}`));
-    await page.getByRole("link", { name: "View member", exact: true }).click();
+    await page.getByRole("link", { name: "View member", exact: true }).first().click();
     const edit = page.getByRole("link", { name: "Edit member", exact: true });
     await edit.click();
 
