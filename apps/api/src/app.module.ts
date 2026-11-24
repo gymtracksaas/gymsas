@@ -25,9 +25,11 @@ import { AdminApplicationsModule } from './admin-applications/admin-applications
 import { AdminApprovalModule } from './admin-approval/admin-approval.module.js';
 import { CredentialsModule } from './credentials/credentials.module.js';
 import { DemoRequestScopedExceptionFilter } from './demo-requests/demo-requests.global-filter.js';
+import { telemetrySpikeImports } from './telemetry/telemetry-spike.module.js';
 @Module({
   imports: [
     ...observeImports,
+    ...telemetrySpikeImports,
     ConfigModule.forRoot({ isGlobal: true, validate: validateRuntimeConfig }),
     DatabaseModule,
     AuthModule,

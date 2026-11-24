@@ -1,0 +1,362 @@
+import { randomUUID } from 'node:crypto';
+
+import { SpanKind, SpanStatusCode, type Attributes } from '@opentelemetry/api';
+import { OTLPLogExporter } from '@opentelemetry/exporter-logs-otlp-proto';
+import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-proto';
+import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto';
+import { resourceFromAttributes } from '@opentelemetry/resources';
+import {
+  BatchLogRecordProcessor,
+  LoggerProvider,
+  type LogRecordExporter,
+} from '@opentelemetry/sdk-logs';
+import {
+  AggregationType,
+  MeterProvider,
+  PeriodicExportingMetricReader,
+  type PushMetricExporter,
+} from '@opentelemetry/sdk-metrics';
+import {
+  BatchSpanProcessor,
+  NodeTracerProvider,
+  ParentBasedSampler,
+  TraceIdRatioBasedSampler,
+  type SpanExporter,
+} from '@opentelemetry/sdk-trace-node';
+import { waitUntil as vercelWaitUntil } from '@vercel/functions';
+import type { RequestHandler } from 'express';
+
+import {
+  otlpSignalUrl,
+  type TelemetrySettings,
+} from './telemetry.config.js';
+import {
+  httpMethodFor,
+  routeTemplateFor,
+  statusClassFor,
+} from './telemetry.request.js';
+
+export const telemetryServiceName = 'gymtrack-api';
+export const durationHistogramBoundaries = [0.05, 0.1, 0.25, 0.5, 1, 2.5, 5];
+
+const meterName = 'gymtrack-api';
+const exportTimeoutMillis = 5000;
+const metricExportIntervalMillis = 60_000;
+const batchScheduledDelayMillis = 2000;
+const batchMaxQueueSize = 256;
+const batchMaxExportBatchSize = 64;
+
+const durationInstrument = 'http.server.request.duration';
+const countInstrument = 'gymtrack.http.server.request.count';
+const completionEvent = 'http.request.completed';
+const errorEvent = 'http.server.error';
+
+export type TelemetryExporters = {
+  trace?: SpanExporter;
+  metric?: PushMetricExporter;
+  log?: LogRecordExporter;
+};
+
+export type TelemetryOptions = {
+  exporters?: TelemetryExporters;
+  waitUntil?: (promise: Promise<unknown>) => void;
+};
+
+export type Telemetry = {
+  readonly enabled: boolean;
+  readonly middleware: RequestHandler | undefined;
+  flush(): Promise<boolean>;
+  shutdown(): Promise<void>;
+};
+
+type TelemetryResponseShape = {
+  statusCode?: number;
+  writableEnded?: boolean;
+  once(event: 'finish' | 'close', listener: () => void): unknown;
+};
+
+type ActiveTelemetry = {
+  middleware: RequestHandler;
+  flush: () => Promise<boolean>;
+  shutdown: () => Promise<void>;
+};
+
+export function createTelemetry(
+  settings: Extract<TelemetrySettings, { enabled: true }>,
+  options: TelemetryOptions = {},
+): Telemetry {
+  const active = buildTelemetry(settings, options);
+  return {
+    enabled: true,
+    middleware: active.middleware,
+    flush: active.flush,
+    shutdown: active.shutdown,
+  };
+}
+
+function buildTelemetry(
+  settings: Extract<TelemetrySettings, { enabled: true }>,
+  options: TelemetryOptions,
+): ActiveTelemetry {
+  const baseResourceAttributes = {
+    'service.name': telemetryServiceName,
+    'deployment.environment.name': settings.environment,
+    'gymtrack.telemetry.prototype': 'obs-101',
+  };
+  const metricResource = resourceFromAttributes({
+    ...baseResourceAttributes,
+    'service.instance.id': randomUUID(),
+  });
+  const signalResource = resourceFromAttributes({
+    ...baseResourceAttributes,
+    'service.version': settings.release,
+  });
+
+  const traceExporter =
+    options.exporters?.trace ??
+    new OTLPTraceExporter({
+      url: otlpSignalUrl(settings.endpoint, 'traces'),
+      headers: settings.headers,
+      timeoutMillis: exportTimeoutMillis,
+    });
+  const metricExporter =
+    options.exporters?.metric ??
+    new OTLPMetricExporter({
+      url: otlpSignalUrl(settings.endpoint, 'metrics'),
+      headers: settings.headers,
+      timeoutMillis: exportTimeoutMillis,
+    });
+  const logExporter =
+    options.exporters?.log ??
+    new OTLPLogExporter({
+      url: otlpSignalUrl(settings.endpoint, 'logs'),
+      headers: settings.headers,
+      timeoutMillis: exportTimeoutMillis,
+    });
+
+  const tracerProvider = new NodeTracerProvider({
+    resource: signalResource,
+    sampler: new ParentBasedSampler({
+      root: new TraceIdRatioBasedSampler(settings.traceSampleRatio),
+    }),
+    spanProcessors: [
+      new BatchSpanProcessor(traceExporter, {
+        maxQueueSize: batchMaxQueueSize,
+        maxExportBatchSize: batchMaxExportBatchSize,
+        scheduledDelayMillis: batchScheduledDelayMillis,
+        exportTimeoutMillis,
+      }),
+    ],
+  });
+
+  const meterProvider = new MeterProvider({
+    resource: metricResource,
+    views: [
+      {
+        instrumentName: durationInstrument,
+        aggregation: {
+          type: AggregationType.EXPLICIT_BUCKET_HISTOGRAM,
+          options: { boundaries: durationHistogramBoundaries },
+        },
+      },
+    ],
+    readers: [
+      new PeriodicExportingMetricReader({
+        exporter: metricExporter,
+        exportIntervalMillis: metricExportIntervalMillis,
+        exportTimeoutMillis,
+      }),
+    ],
+  });
+
+  const loggerProvider = new LoggerProvider({
+    resource: signalResource,
+    processors: [
+      new BatchLogRecordProcessor({
+        exporter: logExporter,
+        maxQueueSize: batchMaxQueueSize,
+        maxExportBatchSize: batchMaxExportBatchSize,
+        scheduledDelayMillis: batchScheduledDelayMillis,
+        exportTimeoutMillis,
+      }),
+    ],
+  });
+
+  const tracer = tracerProvider.getTracer(meterName);
+  const meter = meterProvider.getMeter(meterName);
+  const duration = meter.createHistogram(durationInstrument, {
+    unit: 's',
+    description: 'Completed HTTP server request duration',
+  });
+  const count = meter.createCounter(countInstrument, {
+    unit: '{request}',
+    description: 'Completed HTTP server requests',
+  });
+  const logger = loggerProvider.getLogger(meterName);
+
+  let flushFailureReported = false;
+  const flushQueue: Array<{ resolve: (value: boolean) => void }> = [];
+  let flushWorkerRunning = false;
+
+  const runFlushWorker = async (): Promise<void> => {
+    if (flushWorkerRunning) return;
+    flushWorkerRunning = true;
+    try {
+      while (flushQueue.length > 0) {
+        const jobs = flushQueue.splice(0, flushQueue.length);
+        const result = await flushTelemetryProviders(
+          [tracerProvider, meterProvider, loggerProvider],
+          exportTimeoutMillis,
+        );
+        const ok = result.ok;
+        if (!ok && !flushFailureReported) {
+          flushFailureReported = true;
+          console.warn(`[telemetry] export failed: ${result.failure}`);
+        }
+        for (const job of jobs) job.resolve(ok);
+      }
+    } finally {
+      flushWorkerRunning = false;
+      if (flushQueue.length > 0) void runFlushWorker();
+    }
+  };
+
+  const flush = (): Promise<boolean> => {
+    return new Promise<boolean>((resolve) => {
+      flushQueue.push({ resolve });
+      void runFlushWorker();
+    });
+  };
+
+  const shutdown = async (): Promise<void> => {
+    await Promise.allSettled([
+      tracerProvider.shutdown(),
+      meterProvider.shutdown(),
+      loggerProvider.shutdown(),
+    ]);
+  };
+
+  const scheduleFlush = (): void => {
+    const pending = flush();
+    try {
+      (options.waitUntil ?? vercelWaitUntil)(pending);
+    } catch {
+      void pending;
+    }
+  };
+
+  const middleware: RequestHandler = (request, response, next) => {
+    const shape: TelemetryResponseShape = response;
+    const startedAt = process.hrtime.bigint();
+    const method = httpMethodFor(request.method);
+    const span = tracer.startSpan('http.server.request', {
+      kind: SpanKind.SERVER,
+      root: true,
+      attributes: { 'http.request.method': method },
+    });
+    let finalized = false;
+
+    const finalize = (aborted: boolean): void => {
+      if (finalized) return;
+      finalized = true;
+
+      const route = routeTemplateFor(request);
+      const status = aborted ? undefined : shape.statusCode;
+      const statusClass = aborted ? 'aborted' : statusClassFor(status);
+      const durationSeconds =
+        Number(process.hrtime.bigint() - startedAt) / 1_000_000_000;
+      const metricAttributes: Attributes = {
+        'http.request.method': method,
+        'http.route': route,
+        'http.response.status_class': statusClass,
+      };
+
+      span.updateName(route);
+      span.setAttributes({
+        'http.route': route,
+        'http.response.status_class': statusClass,
+        ...(status === undefined ? {} : { 'http.response.status_code': status }),
+      });
+      if (aborted || statusClass === '5xx') {
+        span.setStatus({
+          code: SpanStatusCode.ERROR,
+          ...(aborted ? { message: 'aborted' } : {}),
+        });
+      }
+      span.end();
+
+      duration.record(durationSeconds, metricAttributes);
+      count.add(1, metricAttributes);
+
+      logger.emit({
+        severityNumber: 9,
+        severityText: 'INFO',
+        body: JSON.stringify({
+          event: completionEvent,
+          service: telemetryServiceName,
+          environment: settings.environment,
+          release: settings.release,
+          route,
+          method,
+          status: status ?? 0,
+          status_class: statusClass,
+          outcome: aborted ? 'aborted' : 'completed',
+          duration_ms: Math.round(durationSeconds * 1000),
+        }),
+      });
+
+      if (!aborted && (status ?? 0) >= 500) {
+        logger.emit({
+          severityNumber: 17,
+          severityText: 'ERROR',
+          body: JSON.stringify({
+            event: errorEvent,
+            service: telemetryServiceName,
+            environment: settings.environment,
+            release: settings.release,
+            route,
+            method,
+            status: status ?? 0,
+            status_class: statusClass,
+            error_category: 'unexpected_5xx',
+            trace_id: span.spanContext().traceId,
+          }),
+        });
+      }
+
+      scheduleFlush();
+    };
+
+    shape.once('finish', () => finalize(false));
+    shape.once('close', () => finalize(!shape.writableEnded));
+    next();
+  };
+
+  return { middleware, flush, shutdown };
+}
+
+export async function flushTelemetryProviders(
+  providers: Array<{
+    forceFlush(options?: { timeoutMillis?: number }): Promise<void>;
+  }>,
+  timeoutMillis: number,
+): Promise<{ ok: true } | { ok: false; failure: 'timeout' | 'rejected' }> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const flushed = Promise.allSettled(
+      providers.map((provider) => provider.forceFlush({ timeoutMillis })),
+    );
+    const timeout = new Promise<'timeout'>((resolve) => {
+      timer = setTimeout(() => resolve('timeout'), timeoutMillis);
+    });
+    const outcome = await Promise.race([flushed, timeout]);
+    if (outcome === 'timeout') return { ok: false, failure: 'timeout' };
+    return outcome.every((result) => result.status === 'fulfilled')
+      ? { ok: true }
+      : { ok: false, failure: 'rejected' };
+  } catch {
+    return { ok: false, failure: 'rejected' };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
