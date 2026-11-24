@@ -87,8 +87,6 @@ export function MemberCombobox({
       onOpenChange={setOpen}
       onQueryChange={(query, details) => {
         if (details.reason === "focus-out" || details.reason === "outside-press") {
-          // An empty reset would erase the search before pagination or retry runs.
-          // A nonempty reset restores the label of the member still selected.
           if (query === "") details.cancel();
           return;
         }
@@ -128,7 +126,7 @@ export function MemberCombobox({
             className={INPUT_CLASS}
             maxLength={MEMBER_SEARCH_MAX_QUERY}
             ref={input}
-            placeholder="Search by first or last name"
+            placeholder="Search by name or phone"
           />
           <ComboboxTrigger
             aria-label="Show members"
@@ -142,7 +140,7 @@ export function MemberCombobox({
           </ComboboxTrigger>
         </div>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          Search matches the start of a first or last name. Search one name at a time. Only active
+          Search matches the start of a first name, last name, or phone number. Search one term at a time. Only active
           members at the selected site are available.
         </p>
       </div>

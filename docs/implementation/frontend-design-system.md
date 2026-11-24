@@ -81,7 +81,7 @@ requires React 19 and does not add a runtime dependency of its own.
   rejects any wrong-site or inactive member instead of silently filtering.
 - Search semantics: the existing API matches the **start** of a first or last
   name (and phone); the picker sends the query as typed and tells the user to
-  search one name at a time. It does not claim full-name matching or fetch every
+  search one term at a time. It does not claim full-name matching or fetch every
   page to simulate it. The `memberQ` deep-link value is preserved through the
   site/plan filter form.
 - Identity: every option carries a stable `#` reference derived from the member
