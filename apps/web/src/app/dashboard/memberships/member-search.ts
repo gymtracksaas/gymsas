@@ -1,13 +1,11 @@
-"use server";
+import "server-only";
 
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { memberFailureMessage } from "../members/contracts";
-import {
-  MEMBER_SEARCH_LIMIT,
-  narrowMemberSearchInput,
-} from "./member-search-input";
+import { canCreateMembershipAtSite } from "./contracts";
+import { narrowMemberSearchInput } from "./member-search-input";
 import { memberSearchPageValidator } from "./member-search-validation";
-import type { MemberSearchOption, MemberSearchOutcome } from "./member-search-contract";
+import { MEMBER_SEARCH_LIMIT, type MemberSearchOption, type MemberSearchOutcome } from "./member-search-contract";
 
 export async function searchMembers(input: unknown): Promise<MemberSearchOutcome> {
   const narrowed = narrowMemberSearchInput(input);
@@ -34,7 +32,7 @@ export async function searchMembers(input: unknown): Promise<MemberSearchOutcome
       offset,
     ),
     authorizeOrganization: (organization) =>
-      organization.sites.some((site) => site.id.toLowerCase() === siteId),
+      canCreateMembershipAtSite(organization, siteId),
   });
   if (!result.ok) {
     return { ok: false, message: memberFailureMessage(result.failure) };

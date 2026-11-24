@@ -11,6 +11,7 @@ test.setTimeout(240_000);
 const owner = JOURNEY_FIXTURES.owner;
 const primary = JOURNEY_SITES.primary;
 const secondary = JOURNEY_SITES.secondary;
+const memberSearchRoute = "**/dashboard/memberships/member-search";
 
 function creationUrl(): string {
   return `${LOCAL_WEB_URL}/dashboard/memberships/new?organization=${encodeURIComponent(owner.organizationId)}`;
@@ -48,7 +49,7 @@ function memberOption(page: Page, label: string) {
 }
 
 async function loadMore(page: Page, expected: number) {
-  for (let index = 0; index < 12; index += 1) await page.keyboard.press("ArrowDown");
+  await page.getByRole("button", { name: "Load more members", exact: true }).click();
   await expect
     .poll(
       () => page.getByRole("listbox", { name: "Active member" }).getByRole("option").count(),
@@ -226,33 +227,37 @@ test("multi-word queries are explicit, rapid typing and delayed responses stay s
     });
 
     await test.step("rapid typing and a delayed stale response keep the newest query", async () => {
-      let holdNext = false;
       let held: import("@playwright/test").Route | undefined;
-      await page.route("**/dashboard/memberships**", async (route) => {
-        if (route.request().method() === "POST" && holdNext) {
-          holdNext = false;
+      await page.route(memberSearchRoute, async (route) => {
+        if (route.request().method() === "POST" && route.request().postDataJSON()?.query === `Delay${stamp}`) {
           held = route;
           return;
         }
         await route.continue();
       });
       try {
-        holdNext = true;
+        await picker.fill("");
         await picker.pressSequentially(`Delay${stamp}`, { delay: 20 });
         await expect.poll(() => Boolean(held), { timeout: 10_000 }).toBe(true);
+        const delayedRequest = held?.request();
+        const canceled = page.waitForEvent("requestfailed", {
+          predicate: (request) => request === delayedRequest,
+        });
         await picker.fill(firstName);
         await expect(memberOption(page, `${firstName} Picker`)).toBeVisible();
-        await held!.continue().catch(() => undefined);
-        await expect(memberOption(page, `${firstName} Picker`)).toBeVisible();
+        await held?.continue().catch(() => undefined);
+        held = undefined;
+        await canceled;
         await expect(memberOption(page, `Delay${stamp}`)).toHaveCount(0);
       } finally {
-        await page.unroute("**/dashboard/memberships**");
+        await held?.continue().catch(() => undefined);
+        await page.unroute(memberSearchRoute);
       }
     });
 
     await test.step("retry is reachable and activatable from the keyboard", async () => {
       let failNext = true;
-      await page.route("**/dashboard/memberships**", async (route) => {
+      await page.route(memberSearchRoute, async (route) => {
         if (route.request().method() === "POST" && failNext) {
           failNext = false;
           await route.abort();
@@ -265,11 +270,12 @@ test("multi-word queries are explicit, rapid typing and delayed responses stay s
         const alert = page.getByRole("alert").filter({ hasText: "Member search is unavailable." });
         await expect(alert).toBeVisible();
         const retry = alert.getByRole("button", { name: "Retry", exact: true });
-        await retry.focus();
+        await picker.press("Shift+Tab");
+        await expect(retry).toBeFocused();
         await page.keyboard.press("Enter");
         await expect(memberOption(page, `${firstName} Picker`)).toBeVisible();
       } finally {
-        await page.unroute("**/dashboard/memberships**");
+        await page.unroute(memberSearchRoute);
       }
     });
 
@@ -333,11 +339,19 @@ test("memberQ deep links survive plan filtering, refresh and back navigation", a
     await expect(picker, "the deep-link query seeds the picker").toHaveValue(firstName);
 
     await page.getByLabel("Find plan", { exact: true }).fill("Deep");
-    await expect(page).toHaveURL((target) => target.searchParams.get("memberQ") === firstName);
+    const matchesFilteredCreation = (target: URL) =>
+      target.pathname === "/dashboard/memberships/new" &&
+      target.searchParams.get("planQ") === "Deep" &&
+      target.searchParams.get("memberQ") === firstName;
+    await expect(page).toHaveURL(matchesFilteredCreation);
+    await expect(page.getByLabel("Plan", { exact: true }).locator("option"))
+      .toHaveText(["Choose a plan", `Deep Plan ${stamp} · 60.00 MAD`]);
     await page.reload();
     await expect(picker).toHaveValue(firstName);
+    await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships?organization=${owner.organizationId}`);
     await page.goBack();
-    await expect(page).toHaveURL((target) => target.pathname === "/dashboard/memberships/new");
+    await expect(page).toHaveURL(matchesFilteredCreation);
+    await expect(picker).toHaveValue(firstName);
   } finally {
     acceptance.harness.adminSql(`
       DELETE FROM app.customers WHERE id = '${memberId}';

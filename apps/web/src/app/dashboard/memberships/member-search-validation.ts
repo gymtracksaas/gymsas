@@ -1,5 +1,5 @@
 import type { ResponseValidator } from "@/lib/api/customer-api";
-import { memberPageResponseValidator, type MemberPage } from "../members/contracts";
+import { memberPageResponseValidator, type MemberPage } from "../members/contracts.ts";
 
 export function memberSearchPageValidator(
   organizationId: string,

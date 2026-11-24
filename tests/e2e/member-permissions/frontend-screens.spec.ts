@@ -216,7 +216,7 @@ test("platform administration pages render for a Platform Admin", async ({ page 
       path: "/admin/organizations/new",
       heading: "Create organization",
       organizationScoped: false,
-      probe: (p) => p.getByLabel("Organization name", { exact: true }),
+      probe: (p) => p.getByRole("textbox", { name: "Organization name", exact: true }),
     },
     {
       path: "/admin/applications",
@@ -364,10 +364,6 @@ test("navigation and button-style links stay un-underlined in both themes", asyn
   await page.getByRole("button", { name: "Collapse sidebar", exact: true }).click();
   await expect(manage.getByRole("link", { name: "Members", exact: true })).toHaveCSS("text-decoration-line", "none");
 });
-
-function typeSwitch(_light: boolean) {
-  return undefined;
-}
 
 test("staff routes do not overflow the document at mobile and desktop widths", async ({ page }) => {
   await signIn(page, owner);

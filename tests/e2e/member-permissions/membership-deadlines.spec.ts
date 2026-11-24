@@ -199,7 +199,7 @@ test("Owner views local membership deadlines, exports all matching rows and sees
     expect(after[0]?.number).toBe(numbers[0]?.number);
 
     await site.selectOption(otherSiteId);
-    await expect(page.getByText("Aucune échéance pour ces filtres.")).toBeVisible();
+    await expect(page.getByText("Aucune échéance", { exact: true })).toBeVisible();
     await expect(page.getByRole("alert").filter({ hasText: "L’export des échéances est indisponible." })).toHaveCount(0);
 
     harness.adminSql(`

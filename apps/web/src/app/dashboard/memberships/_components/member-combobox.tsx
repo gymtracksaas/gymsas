@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Check, ChevronDown, Loader2, Search, UserRound } from "lucide-react";
 import { useAsyncOptions } from "@ui-sdk/react/async-options";
 import {
@@ -16,10 +16,14 @@ import {
   ComboboxTrigger,
 } from "@ui-sdk/react/combobox";
 
-import { searchMembers } from "../member-search";
-import type { MemberSearchOption } from "../member-search-contract";
+import {
+  MEMBER_SEARCH_LIMIT,
+  MEMBER_SEARCH_MAX_QUERY,
+  type MemberSearchOption,
+  type MemberSearchOutcome,
+} from "../member-search-contract";
 
-const PAGE_SIZE = 10;
+const SEARCH_BUTTON_CLASS = "min-h-10 rounded-md border border-current px-3 font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";
 
 const INPUT_CLASS =
   "h-11 w-full rounded-lg border border-border bg-background py-2 pr-10 pl-9 text-base text-foreground shadow-xs transition-colors placeholder:text-muted-foreground focus:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60 sm:text-sm";
@@ -37,27 +41,40 @@ export function MemberCombobox({
   disabled?: boolean;
   required?: boolean;
 }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [open, setOpen] = useState(false);
   const load = useCallback(
     async (query: string, { signal, page }: { signal: AbortSignal; page: number }) => {
-      const outcome = await searchMembers({
-        organizationId,
-        siteId,
-        query,
-        offset: page * PAGE_SIZE,
+      const response = await fetch("/dashboard/memberships/member-search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ organizationId, siteId, query, offset: page * MEMBER_SEARCH_LIMIT }),
+        signal,
       });
-      if (signal.aborted) throw new DOMException("Aborted", "AbortError");
+      if (!response.ok) throw new Error("Member search is unavailable.");
+      const outcome: MemberSearchOutcome = await response.json();
       if (!outcome.ok) throw new Error(outcome.message);
-      return { items: outcome.items, hasMore: outcome.hasMore };
+      return { items: outcome.items.map((item) => ({ ...item, query })), hasMore: outcome.hasMore };
     },
     [organizationId, siteId],
   );
 
-  const options = useAsyncOptions<MemberSearchOption>(load, {
+  const options = useAsyncOptions<MemberSearchOption & { query: string }>(load, {
     debounce: 250,
     minLength: 0,
     query: defaultQuery,
     immediate: true,
   });
+
+  const items = options.status === "error"
+    ? []
+    : options.items.filter((item) => item.query === options.query);
+
+  function resumeSearch(loadPage: () => void) {
+    input.current?.focus();
+    setOpen(true);
+    loadPage();
+  }
 
   return (
     <Combobox<string>
@@ -65,12 +82,13 @@ export function MemberCombobox({
       defaultQuery={defaultQuery}
       disabled={disabled}
       filter={false}
-      items={options.items}
+      items={items}
       name="memberId"
-      onLoadMore={options.loadMore}
+      onOpenChange={setOpen}
       onQueryChange={(query, details) => {
         if (details.reason !== "item-press") options.setQuery(query);
       }}
+      open={open}
       required={required}
       status={options.status}
     >
@@ -78,6 +96,23 @@ export function MemberCombobox({
         <ComboboxLabel className="text-sm font-medium text-foreground">
           Active member
         </ComboboxLabel>
+        {options.status === "error" ? (
+          <div className="flex items-center gap-3 text-sm text-danger-foreground" role="alert">
+            <span>Member search is unavailable.</span>
+            <button className={SEARCH_BUTTON_CLASS} disabled={disabled} type="button" onClick={() => resumeSearch(options.reload)}>
+              Retry
+            </button>
+          </div>
+        ) : options.hasMore && items.length > 0 ? (
+          <button
+            className={`self-start text-sm ${SEARCH_BUTTON_CLASS}`}
+            disabled={disabled || options.status === "loading"}
+            type="button"
+            onClick={() => resumeSearch(options.loadMore)}
+          >
+            Load more members
+          </button>
+        ) : null}
         <div className="relative">
           <Search
             aria-hidden="true"
@@ -85,6 +120,8 @@ export function MemberCombobox({
           />
           <ComboboxInput
             className={INPUT_CLASS}
+            maxLength={MEMBER_SEARCH_MAX_QUERY}
+            ref={input}
             placeholder="Search by first or last name"
           />
           <ComboboxTrigger
@@ -119,33 +156,17 @@ export function MemberCombobox({
                   : `${state.count} members`
           }
         </ComboboxStatus>
-        {options.status === "error" ? (
-          <div
-            className="m-1 flex items-center justify-between gap-3 rounded-lg border border-danger-border bg-danger px-3 py-2 text-sm text-danger-foreground"
-            role="alert"
-          >
-            <span>Member search is unavailable.</span>
-            <button
-              className="min-h-10 rounded-md border border-current px-3 font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-              onClick={() => options.reload()}
-              type="button"
-            >
-              Retry
-            </button>
-          </div>
-        ) : (
-          <ComboboxEmpty className="px-3 py-6 text-center text-sm text-muted-foreground">
-            {(state) =>
-              state.empty && !state.loading
-                ? state.query
-                  ? `No active members match “${state.query}”.`
-                  : "No active members are available at this site."
-                : null
-            }
-          </ComboboxEmpty>
-        )}
+        <ComboboxEmpty className="px-3 py-6 text-center text-sm text-muted-foreground">
+          {(state) =>
+            options.status === "idle" && state.empty
+              ? state.query
+                ? `No active members match “${state.query}”.`
+                : "No active members are available at this site."
+              : null
+          }
+        </ComboboxEmpty>
         <ComboboxList className="max-h-72 overflow-y-auto overscroll-contain">
-          {options.items.map((item) => (
+          {items.map((item) => (
             <ComboboxItem
               className="flex cursor-default items-start gap-3 rounded-lg px-2.5 py-2 text-sm outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-muted data-[selected]:bg-accent"
               key={item.value}

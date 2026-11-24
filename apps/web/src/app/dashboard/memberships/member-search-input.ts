@@ -1,7 +1,6 @@
-import { validUuid } from "../members/contracts";
+import { validUuid } from "../members/contracts.ts";
 
-export const MEMBER_SEARCH_LIMIT = 10;
-export const MEMBER_SEARCH_MAX_QUERY = 100;
+import { MEMBER_SEARCH_MAX_QUERY } from "./member-search-contract.ts";
 export const MEMBER_SEARCH_MAX_OFFSET = 100_000;
 
 export interface MemberSearchInput {
@@ -17,17 +16,19 @@ export function narrowMemberSearchInput(input: unknown): MemberSearchInput | nul
   const organizationId =
     typeof record.organizationId === "string" ? record.organizationId.toLowerCase() : "";
   const siteId = typeof record.siteId === "string" ? record.siteId.toLowerCase() : "";
-  const query = typeof record.query === "string" ? record.query.trim() : "";
+  const query = record.query;
   const offset = record.offset;
   if (
     !validUuid(organizationId) ||
     !validUuid(siteId) ||
-    query.length > MEMBER_SEARCH_MAX_QUERY ||
+    typeof query !== "string" ||
+    query.trim().length > MEMBER_SEARCH_MAX_QUERY ||
+    typeof offset !== "number" ||
     !Number.isSafeInteger(offset) ||
-    (offset as number) < 0 ||
-    (offset as number) > MEMBER_SEARCH_MAX_OFFSET
+    offset < 0 ||
+    offset > MEMBER_SEARCH_MAX_OFFSET
   ) {
     return null;
   }
-  return { organizationId, siteId, query, offset: offset as number };
+  return { organizationId, siteId, query: query.trim(), offset };
 }

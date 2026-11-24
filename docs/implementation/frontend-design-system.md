@@ -48,7 +48,7 @@ choice; `color-scheme` follows the active theme.
 | `TextField` | `components/text-field.tsx` | Labelled auth fields with described-by hints/errors |
 | `ThemeSwitch` | `components/theme-switch.tsx` | Light/dark control |
 | `MemberCombobox` | `dashboard/memberships/_components/member-combobox.tsx` | Async, site-scoped member selection through the UI SDK |
-| `searchMembers` | `dashboard/memberships/member-search.ts` | Validated Server Action over the authorized `/members` search |
+| `searchMembers` | `dashboard/memberships/member-search.ts` | Private read endpoint over the authorized `/members` search |
 | Skeletons | `dashboard/_components/loading-skeletons.tsx` | Route-level loading geometry |
 
 Feature components stay outside `components/ui/`. Only shared, repeated meaning
@@ -72,10 +72,10 @@ requires React 19 and does not add a runtime dependency of its own.
   used. The picker's popup, trigger, items and error row are styled explicitly
   with Gymtrack tokens. The SDK is imported only by the membership creation
   route, not by the shared shell.
-- Server boundary: `searchMembers` is a Server Action that accepts `unknown`,
-  validates the organization, site, query and offset, calls the existing
-  bearer-authenticated `GET /members` through `createCustomerApiRequester`, and
-  returns at most 10 items per page. The browser never receives an API token.
+- Server boundary: the private, non-cacheable `POST /dashboard/memberships/member-search`
+  endpoint validates the organization, site, query and offset. It calls the existing
+  bearer-authenticated `GET /members` through `createCustomerApiRequester` and returns
+  at most 10 items per page. The request body keeps search text out of the URL.
 - Scope: a valid `siteId` is mandatory; the request always carries it and the
   live authorization predicate requires that site. The response validator
   rejects any wrong-site or inactive member instead of silently filtering.
@@ -90,10 +90,11 @@ requires React 19 and does not add a runtime dependency of its own.
 - Scope changes: the picker is keyed by `organizationId:siteId`, so changing the
   scope remounts it, clears the selected value and any pending results, and
   prevents submitting a stale member id.
-- Staleness: the hook debounces and discards replaced requests; the loader also
-  throws once its `AbortSignal` is aborted.
-- Failure: a failed search renders an inline alert with a Retry button outside
-  the listbox; the empty message is shown only after a successful search. The
+- Staleness: the hook debounces and aborts replaced browser requests. Options
+  only appear for the current query and disappear after a failed request.
+- Paging and retry: native buttons sit before the combobox input in tab order.
+  Both return focus to the input and open the results. The empty message is
+  shown only after a successful search. The
   form still submits through the existing Server Action and preserves
   uncertain-mutation recovery.
 - Rejected alternative: a hand-built Radix Popover combobox would duplicate the

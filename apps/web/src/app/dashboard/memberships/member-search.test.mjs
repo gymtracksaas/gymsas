@@ -1,10 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import {
-  MEMBER_SEARCH_LIMIT,
-  narrowMemberSearchInput,
-} from "./member-search-input.ts";
+import { MEMBER_SEARCH_LIMIT } from "./member-search-contract.ts";
+import { narrowMemberSearchInput } from "./member-search-input.ts";
 import { memberSearchPageValidator } from "./member-search-validation.ts";
 
 const ORGANIZATION = "00000000-0000-4000-8000-000000000011";
