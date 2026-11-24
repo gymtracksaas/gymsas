@@ -60,29 +60,34 @@ export function membershipMemberPicker(page: Page) {
   return page.getByRole("combobox", { name: "Active member", exact: true });
 }
 
-export async function chooseMembershipMember(page: Page, name: string): Promise<void> {
+export async function chooseMembershipMember(
+  page: Page,
+  query: string,
+  label: string,
+): Promise<void> {
   const picker = membershipMemberPicker(page);
-  await picker.fill(name.split(/\s+/)[0] ?? name);
-  const option = page.getByRole("option", { name, exact: false });
+  await picker.fill(query);
+  const option = page.getByRole("option", { name: label, exact: false });
   await expect(option).toBeVisible();
   await option.click();
-  await expect(picker).toHaveValue(name);
+  await expect(picker).toHaveValue(label);
 }
 
 export async function expectNoMembershipMember(
   page: Page,
-  absentName: string,
-  presentName?: string,
+  query: string,
+  absentLabel: string,
+  presentLabel?: string,
 ): Promise<void> {
   const picker = membershipMemberPicker(page);
-  await picker.fill(absentName.split(/\s+/)[0] ?? absentName);
-  if (presentName) {
+  await picker.fill(query);
+  if (presentLabel) {
     await expect(
-      page.getByRole("option", { name: presentName, exact: false }),
+      page.getByRole("option", { name: presentLabel, exact: false }),
       "the same-prefix member at the selected site settles the search",
     ).toBeVisible();
   }
-  await expect(page.getByRole("option", { name: absentName, exact: false })).toHaveCount(0);
+  await expect(page.getByRole("option", { name: absentLabel, exact: false })).toHaveCount(0);
 }
 
 /** The member creation page. */

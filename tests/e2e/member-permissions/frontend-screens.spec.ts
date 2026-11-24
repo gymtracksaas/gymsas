@@ -231,6 +231,24 @@ test("platform administration pages render for a Platform Admin", async ({ page 
       await expectScreen(page, screen);
     });
   }
+
+  await test.step("admin navigation stays clean and routes remain contained", async () => {
+    await page.goto(`${LOCAL_WEB_URL}/admin/organizations`);
+    await expect(
+      page.getByRole("navigation", { name: "Platform Admin" }).getByRole("link", { name: "Applications", exact: true }),
+    ).toHaveCSS("text-decoration-line", "none");
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
+      for (const path of ["/admin/organizations", "/admin/organizations/new", "/admin/applications"]) {
+        await page.goto(`${LOCAL_WEB_URL}${path}`);
+        await expect
+          .poll(() =>
+            page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1),
+          )
+          .toBe(true);
+      }
+    }
+  });
 });
 
 test("public screens render without an authenticated workspace", async ({ page }) => {
@@ -259,6 +277,18 @@ test("public screens render without an authenticated workspace", async ({ page }
     await test.step(`render ${screen.path}`, async () => {
       await expectScreen(page, screen);
     });
+  }
+
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
+    for (const path of ["/", "/book-demo", "/login"]) {
+      await page.goto(`${LOCAL_WEB_URL}${path}`);
+      await expect
+        .poll(() =>
+          page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1),
+        )
+        .toBe(true);
+    }
   }
 });
 
@@ -295,6 +325,120 @@ test("narrow viewport navigation, dialog focus and theme switching", async ({ pa
     await page.getByRole("button", { name: "Dark mode", exact: true }).click();
     await expect(page.locator("html")).toHaveClass(/dark/);
   });
+});
+
+test("navigation and button-style links stay un-underlined in both themes", async ({ page }) => {
+  await signIn(page, owner);
+  await page.goto(dashboard("/dashboard"));
+
+  const manage = page.getByRole("navigation", { name: "Manage", exact: true });
+  const membersLink = manage.getByRole("link", { name: "Members", exact: true });
+  await expect(membersLink).toHaveCSS("text-decoration-line", "none");
+  await membersLink.hover();
+  await expect(membersLink).toHaveCSS("text-decoration-line", "none");
+
+  const active = page.getByRole("navigation", { name: "Workspace", exact: true }).getByRole("link", { name: "Dashboard", exact: true });
+  await expect(active).toHaveCSS("text-decoration-line", "none");
+  const account = page.getByRole("navigation", { name: "Account", exact: true });
+  const switchOrganization = account.getByRole("link", { name: /Switch organization/ });
+  if (await switchOrganization.count()) {
+    await expect(switchOrganization).toHaveCSS("text-decoration-line", "none");
+  }
+
+  await page.goto(dashboard("/dashboard/memberships"));
+  const addMembership = page.getByRole("link", { name: "Add membership", exact: true });
+  await expect(addMembership).toHaveCSS("text-decoration-line", "none");
+
+  await page.getByRole("button", { name: "Light mode", exact: true }).click();
+  await expect(addMembership).toHaveCSS("text-decoration-line", "none");
+  await expect(manage.getByRole("link", { name: "Members", exact: true })).toHaveCSS("text-decoration-line", "none");
+  await page.getByRole("button", { name: "Dark mode", exact: true }).click();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Open navigation", exact: true }).click();
+  const mobileMembers = page.getByRole("dialog", { name: "Navigation", exact: true }).getByRole("link", { name: "Members", exact: true });
+  await expect(mobileMembers).toHaveCSS("text-decoration-line", "none");
+  await page.keyboard.press("Escape");
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByRole("button", { name: "Collapse sidebar", exact: true }).click();
+  await expect(manage.getByRole("link", { name: "Members", exact: true })).toHaveCSS("text-decoration-line", "none");
+});
+
+function typeSwitch(_light: boolean) {
+  return undefined;
+}
+
+test("staff routes do not overflow the document at mobile and desktop widths", async ({ page }) => {
+  await signIn(page, owner);
+  const routes = [
+    "/dashboard",
+    "/dashboard/members",
+    "/dashboard/plans",
+    "/dashboard/memberships",
+    "/dashboard/staff",
+    "/dashboard/roles",
+    "/dashboard/sites",
+    "/dashboard/deadlines",
+  ];
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
+    for (const route of routes) {
+      await test.step(`${route} at ${width}px`, async () => {
+        await page.goto(dashboard(route));
+        await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+        await expect
+          .poll(
+            () =>
+              page.evaluate(
+                () => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1,
+              ),
+            { message: `${route} must not overflow at ${width}px` },
+          )
+          .toBe(true);
+      });
+    }
+  }
+});
+
+test("semantic text keeps WCAG AA contrast in both themes", async ({ page }) => {
+  await signIn(page, owner);
+  await page.goto(dashboard("/dashboard"));
+
+  async function ratio(foreground: string, background: string): Promise<number> {
+    return page.evaluate(
+      ({ foreground, background }) => {
+        const probe = document.createElement("div");
+        probe.style.color = `var(${foreground})`;
+        probe.style.backgroundColor = `var(${background})`;
+        document.body.append(probe);
+        const style = getComputedStyle(probe);
+        const parse = (value: string) => (value.match(/\d+(?:\.\d+)?/g) ?? []).slice(0, 3).map(Number);
+        const luminance = ([r, g, b]: number[]) => {
+          const channel = (value: number) => {
+            const normalized = value / 255;
+            return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
+          };
+          return 0.2126 * channel(r!) + 0.7152 * channel(g!) + 0.0722 * channel(b!);
+        };
+        const one = luminance(parse(style.color));
+        const two = luminance(parse(style.backgroundColor));
+        probe.remove();
+        return (Math.max(one, two) + 0.05) / (Math.min(one, two) + 0.05);
+      },
+      { foreground, background },
+    );
+  }
+
+  for (const theme of ["dark", "light"] as const) {
+    if (theme === "light") await page.getByRole("button", { name: "Light mode", exact: true }).click();
+    await test.step(`${theme} theme contrast`, async () => {
+      expect(await ratio("--foreground", "--background"), `${theme} body text`).toBeGreaterThanOrEqual(4.5);
+      expect(await ratio("--muted-foreground", "--card"), `${theme} muted text`).toBeGreaterThanOrEqual(4.5);
+      expect(await ratio("--primary", "--background"), `${theme} primary link`).toBeGreaterThanOrEqual(4.5);
+      expect(await ratio("--primary-foreground", "--primary"), `${theme} primary button`).toBeGreaterThanOrEqual(4.5);
+    });
+  }
 });
 
 test("intercepted member edit keeps the record, restores focus and falls back to a page", async ({ page, acceptance }) => {

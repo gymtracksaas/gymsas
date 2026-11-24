@@ -99,8 +99,8 @@ export function MemberCombobox({
           </ComboboxTrigger>
         </div>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          Search matches the start of a first or last name. Only active members at the selected site
-          are available.
+          Search matches the start of a first or last name. Search one name at a time. Only active
+          members at the selected site are available.
         </p>
       </div>
 

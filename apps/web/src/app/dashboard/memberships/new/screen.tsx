@@ -100,6 +100,7 @@ async function StandardCreation({ organizationId, filters, inDialog }: { organiz
 function ChoiceFilters({ organization, filters, inDialog }: { organization: MeContextOrganization; filters: CreationFilters; inDialog: boolean }) {
   return <LiveFilterForm refreshCurrentPage={!inDialog} className="grid gap-4 rounded-2xl border border-border bg-card p-5 sm:grid-cols-2 sm:p-6">
     <input name="organization" type="hidden" value={organization.id} />
+    <input name="memberQ" type="hidden" value={filters.memberQ} />
     <label className="flex flex-col gap-1.5 text-sm font-medium text-foreground" htmlFor="membership-create-siteId">Site<select className={FIELD} defaultValue={filters.siteId} id="membership-create-siteId" name="siteId"><option value="">Choose a site</option>{organization.sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}</select></label>
     <label className="flex flex-col gap-1.5 text-sm font-medium text-foreground" htmlFor="membership-create-planQ">Find plan<input className={FIELD} defaultValue={filters.planQ} id="membership-create-planQ" maxLength={100} name="planQ" /></label>
   </LiveFilterForm>;

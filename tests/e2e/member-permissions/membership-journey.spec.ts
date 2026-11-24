@@ -63,11 +63,11 @@ test('standard creation filters member choices by site and saves only the chosen
   await test.step('load choices for one site and confirm only its members are offered', async () => {
     await page.getByRole('combobox', { name: 'Site', exact: true }).selectOption({ label: primarySite.name });
     await expect(page, 'choice loading keeps the selected site').toHaveURL(new RegExp(`siteId=${primarySite.id}`));
-    await expectNoMembershipMember(page, otherMemberName, memberName);
+    await expectNoMembershipMember(page, `Choice${stamp}`, otherMemberName, memberName);
   });
 
   await test.step('create the membership for the chosen member and plan', async () => {
-    await chooseMembershipMember(page, memberName);
+    await chooseMembershipMember(page, `Choice${stamp}`, memberName);
     await page.getByLabel('Plan', { exact: true }).selectOption({ label: `${planName} · 120.00 MAD` });
     await page.getByLabel('Start date', { exact: true }).fill(startDate);
     await page.getByLabel('End date', { exact: true }).fill(endDate);
@@ -206,7 +206,7 @@ test('cancelling an edit and leaving creation preserves the existing membership 
   await test.step('leave creation through Back to memberships without submitting', async () => {
     await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships/new?organization=${encodeURIComponent(organizationId)}`);
     await page.getByRole('combobox', { name: 'Site', exact: true }).selectOption({ label: site.name });
-    await chooseMembershipMember(page, memberName);
+    await chooseMembershipMember(page, `Cancel${stamp}`, memberName);
     await page.getByLabel('Plan', { exact: true }).selectOption({ label: `${planName} · 200.00 MAD` });
     await page.getByLabel('Start date', { exact: true }).fill(startDate);
     await page.getByLabel('End date', { exact: true }).fill(endDate);
