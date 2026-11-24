@@ -63,7 +63,7 @@ test('standard creation filters member choices by site and saves only the chosen
   await test.step('load choices for one site and confirm only its members are offered', async () => {
     await page.getByRole('combobox', { name: 'Site', exact: true }).selectOption({ label: primarySite.name });
     await expect(page, 'choice loading keeps the selected site').toHaveURL(new RegExp(`siteId=${primarySite.id}`));
-    await expectNoMembershipMember(page, otherMemberName);
+    await expectNoMembershipMember(page, otherMemberName, memberName);
   });
 
   await test.step('create the membership for the chosen member and plan', async () => {

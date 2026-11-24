@@ -69,11 +69,20 @@ export async function chooseMembershipMember(page: Page, name: string): Promise<
   await expect(picker).toHaveValue(name);
 }
 
-export async function expectNoMembershipMember(page: Page, name: string): Promise<void> {
+export async function expectNoMembershipMember(
+  page: Page,
+  absentName: string,
+  presentName?: string,
+): Promise<void> {
   const picker = membershipMemberPicker(page);
-  await picker.fill(name);
-  await expect(page.getByText("0 members", { exact: true })).toBeVisible();
-  await expect(page.getByRole("option", { name, exact: false })).toHaveCount(0);
+  await picker.fill(absentName);
+  if (presentName) {
+    await expect(
+      page.getByRole("option", { name: presentName, exact: false }),
+      "the same-prefix member at the selected site settles the search",
+    ).toBeVisible();
+  }
+  await expect(page.getByRole("option", { name: absentName, exact: false })).toHaveCount(0);
 }
 
 /** The member creation page. */
