@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
+import type { Locator, Page } from "@playwright/test";
 
 import { test, expect } from "./journey-fixtures.ts";
 import { signIn } from "./browser-steps.ts";
 import {
   JOURNEY_FIXTURES,
+  JOURNEY_ORGANIZATIONS,
   JOURNEY_SITES,
   LOCAL_WEB_URL,
 } from "./local-harness.ts";
@@ -11,6 +13,7 @@ import {
 test.setTimeout(240_000);
 
 const owner = JOURNEY_FIXTURES.owner;
+const staff = JOURNEY_FIXTURES.scopedStaff;
 const site = JOURNEY_SITES.primary;
 const organizationQuery = `organization=${encodeURIComponent(owner.organizationId)}`;
 
@@ -18,15 +21,35 @@ function dashboard(path: string): string {
   return `${LOCAL_WEB_URL}${path}?${organizationQuery}`;
 }
 
-async function expectRendered(page: import("@playwright/test").Page, label: string) {
-  await expect(page.getByRole("heading", { level: 1 }), `${label} renders one page heading`).toBeVisible();
-  await expect(page.locator("body"), `${label} does not render an application error`).not.toContainText(
-    "Application error",
-  );
-  await expect(page.locator("main"), `${label} renders a main landmark`).not.toHaveCount(0);
+interface ScreenExpectation {
+  readonly path: string;
+  readonly heading: string | RegExp;
+  readonly probe: (page: Page) => Locator;
+  readonly finalPath?: string;
+  readonly organizationScoped?: boolean;
 }
 
-test("every staff page renders for an Owner across desktop routes", async ({ page, acceptance }) => {
+async function expectScreen(page: Page, screen: ScreenExpectation): Promise<void> {
+  const response = await page.goto(
+    screen.organizationScoped === false
+      ? `${LOCAL_WEB_URL}${screen.path}`
+      : dashboard(screen.path),
+  );
+  expect(response?.status(), `${screen.path} responds successfully`).toBeLessThan(400);
+  const expectedPath = screen.finalPath ?? screen.path;
+  await expect(page).toHaveURL((url) =>
+    url.pathname === expectedPath &&
+    (screen.organizationScoped === false || url.searchParams.get("organization") === owner.organizationId),
+  );
+  await expect(page.getByRole("main"), `${screen.path} renders a main landmark`).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: screen.heading, exact: true }),
+    `${screen.path} renders its expected page heading`,
+  ).toBeVisible();
+  await expect(screen.probe(page), `${screen.path} renders a screen-specific control`).toBeVisible();
+}
+
+test("every staff page renders for an Owner with its own heading and control", async ({ page, acceptance }) => {
   const stamp = randomUUID().slice(0, 8);
   const memberId = randomUUID();
   const planId = randomUUID();
@@ -44,34 +67,112 @@ test("every staff page renders for an Owner across desktop routes", async ({ pag
   try {
     await signIn(page, owner);
 
-    const routes: Array<{ path: string; label: string }> = [
-      { path: "/dashboard", label: "Dashboard" },
-      { path: "/dashboard/members", label: "Members" },
-      { path: `/dashboard/members/${memberId}`, label: "Member detail" },
-      { path: `/dashboard/members/${memberId}/edit`, label: "Member edit" },
-      { path: "/dashboard/members/new", label: "Member creation" },
-      { path: "/dashboard/plans", label: "Plans" },
-      { path: `/dashboard/plans/${planId}`, label: "Plan detail" },
-      { path: `/dashboard/plans/${planId}/edit`, label: "Plan edit" },
-      { path: "/dashboard/plans/new", label: "Plan creation" },
-      { path: "/dashboard/memberships", label: "Memberships" },
-      { path: `/dashboard/memberships/${membershipId}`, label: "Membership detail" },
-      { path: `/dashboard/memberships/${membershipId}/edit`, label: "Membership edit" },
-      { path: "/dashboard/memberships/new", label: "Membership creation" },
-      { path: "/dashboard/staff", label: "Staff" },
-      { path: `/dashboard/staff/${JOURNEY_FIXTURES.scopedStaff.staffMembershipId}`, label: "Staff detail" },
-      { path: "/dashboard/roles", label: "Roles" },
-      { path: `/dashboard/roles/${JOURNEY_FIXTURES.scopedStaff.customRoleId}`, label: "Role detail" },
-      { path: "/dashboard/roles/new", label: "Role creation" },
-      { path: "/dashboard/sites", label: "Sites" },
-      { path: "/dashboard/deadlines", label: "Deadlines" },
+    const screens: ScreenExpectation[] = [
+      {
+        path: "/dashboard",
+        heading: JOURNEY_ORGANIZATIONS.primary.name,
+        probe: (p) => p.getByRole("navigation", { name: "Quick access" }),
+      },
+      {
+        path: "/dashboard/members",
+        heading: "Members",
+        probe: (p) => p.getByRole("button", { name: "Add member", exact: true }),
+      },
+      {
+        path: `/dashboard/members/${memberId}`,
+        heading: `Screen${stamp} Member`,
+        probe: (p) => p.getByRole("link", { name: "Edit member", exact: true }),
+      },
+      {
+        path: `/dashboard/members/${memberId}/edit`,
+        heading: "Edit member",
+        probe: (p) => p.getByRole("button", { name: "Save member", exact: true }),
+      },
+      {
+        path: "/dashboard/members/new",
+        heading: "Add a member",
+        probe: (p) => p.getByRole("button", { name: "Create member", exact: true }),
+      },
+      {
+        path: "/dashboard/plans",
+        heading: "Membership plans",
+        probe: (p) => p.getByRole("link", { name: "Add plan", exact: true }),
+      },
+      {
+        path: `/dashboard/plans/${planId}`,
+        heading: `Screen ${stamp}`,
+        probe: (p) => p.getByRole("link", { name: "Edit plan", exact: true }),
+      },
+      {
+        path: `/dashboard/plans/${planId}/edit`,
+        heading: "Edit membership plan",
+        probe: (p) => p.getByLabel("Plan name", { exact: true }),
+      },
+      {
+        path: "/dashboard/plans/new",
+        heading: "Add plan",
+        probe: (p) => p.getByLabel("Plan name", { exact: true }),
+      },
+      {
+        path: "/dashboard/memberships",
+        heading: "Memberships",
+        probe: (p) => p.getByRole("link", { name: "Add membership", exact: true }),
+      },
+      {
+        path: `/dashboard/memberships/${membershipId}`,
+        heading: "Membership details",
+        probe: (p) => p.getByRole("link", { name: "Edit membership", exact: true }),
+      },
+      {
+        path: `/dashboard/memberships/${membershipId}/edit`,
+        heading: "Edit membership",
+        probe: (p) => p.getByLabel("Recorded status", { exact: true }),
+      },
+      {
+        path: "/dashboard/memberships/new",
+        heading: "Create membership",
+        probe: (p) => p.getByRole("combobox", { name: "Site", exact: true }),
+      },
+      {
+        path: "/dashboard/staff",
+        heading: "Staff",
+        probe: (p) => p.getByRole("heading", { name: "Create staff account", exact: true }),
+      },
+      {
+        path: `/dashboard/staff/${staff.staffMembershipId}`,
+        heading: /journey-frontdesk@example\.test|Custom role account|Journey Front Desk/,
+        probe: (p) => p.getByRole("heading", { name: "Staff details", exact: true }),
+      },
+      {
+        path: "/dashboard/roles",
+        heading: "Roles",
+        probe: (p) => p.getByRole("link", { name: "Create role", exact: true }),
+      },
+      {
+        path: `/dashboard/roles/${staff.customRoleId}`,
+        heading: "Journey Front Desk",
+        probe: (p) => p.getByRole("heading", { name: "Stored permissions", exact: true }),
+      },
+      {
+        path: "/dashboard/roles/new",
+        heading: "Create a role",
+        probe: (p) => p.getByLabel("Role name", { exact: true }),
+      },
+      {
+        path: "/dashboard/sites",
+        heading: "Sites",
+        probe: (p) => p.getByRole("button", { name: "Add site", exact: true }),
+      },
+      {
+        path: "/dashboard/deadlines",
+        heading: "Échéances",
+        probe: (p) => p.getByRole("button", { name: "Exporter en CSV", exact: true }),
+      },
     ];
 
-    for (const route of routes) {
-      await test.step(`render ${route.label}`, async () => {
-        const response = await page.goto(dashboard(route.path));
-        expect(response?.status(), `${route.label} responds successfully`).toBeLessThan(400);
-        await expectRendered(page, route.label);
+    for (const screen of screens) {
+      await test.step(`render ${screen.path}`, async () => {
+        await expectScreen(page, screen);
       });
     }
 
@@ -85,13 +186,6 @@ test("every staff page renders for an Owner across desktop routes", async ({ pag
       await page.getByRole("button", { name: "Dark mode", exact: true }).click();
       await expect(page.locator("html")).toHaveClass(/dark/);
     });
-
-    await test.step("open the intercepted member edit route through client navigation", async () => {
-      await page.goto(dashboard("/dashboard/members"));
-      await page.getByRole("link", { name: "View member" }).first().click();
-      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-      await expect(page.getByRole("link", { name: "Edit member" })).toBeVisible();
-    });
   } finally {
     acceptance.harness.adminSql(`
       DELETE FROM app.memberships WHERE id = '${membershipId}';
@@ -104,32 +198,66 @@ test("every staff page renders for an Owner across desktop routes", async ({ pag
 test("platform administration pages render for a Platform Admin", async ({ page }) => {
   await signIn(page, JOURNEY_FIXTURES.platformAdmin);
 
-  const routes: Array<{ path: string; label: string }> = [
-    { path: "/admin", label: "Admin entry" },
-    { path: "/admin/organizations", label: "Organization directory" },
-    { path: "/admin/organizations/new", label: "Organization provisioning" },
-    { path: "/admin/applications", label: "Application queue" },
+  const screens: ScreenExpectation[] = [
+    {
+      path: "/admin",
+      finalPath: "/admin/organizations",
+      heading: "Organizations",
+      organizationScoped: false,
+      probe: (p) => p.getByRole("link", { name: "Create organization", exact: true }),
+    },
+    {
+      path: "/admin/organizations",
+      heading: "Organizations",
+      organizationScoped: false,
+      probe: (p) => p.getByRole("link", { name: "Create organization", exact: true }),
+    },
+    {
+      path: "/admin/organizations/new",
+      heading: "Create organization",
+      organizationScoped: false,
+      probe: (p) => p.getByLabel("Organization name", { exact: true }),
+    },
+    {
+      path: "/admin/applications",
+      heading: "Applications",
+      organizationScoped: false,
+      probe: (p) => p.getByRole("navigation", { name: "Application filters" }),
+    },
   ];
 
-  for (const route of routes) {
-    await test.step(`render ${route.label}`, async () => {
-      const response = await page.goto(`${LOCAL_WEB_URL}${route.path}`);
-      expect(response?.status(), `${route.label} responds successfully`).toBeLessThan(400);
-      await expectRendered(page, route.label);
+  for (const screen of screens) {
+    await test.step(`render ${screen.path}`, async () => {
+      await expectScreen(page, screen);
     });
   }
 });
 
 test("public screens render without an authenticated workspace", async ({ page }) => {
-  for (const route of [
-    { path: "/", label: "Landing page" },
-    { path: "/book-demo", label: "Demo request" },
-    { path: "/login", label: "Sign in" },
-  ]) {
-    await test.step(`render ${route.label}`, async () => {
-      const response = await page.goto(`${LOCAL_WEB_URL}${route.path}`);
-      expect(response?.status(), `${route.label} responds successfully`).toBeLessThan(400);
-      await expectRendered(page, route.label);
+  const screens: ScreenExpectation[] = [
+    {
+      path: "/",
+      heading: /Votre salle, sous contrôle\./,
+      organizationScoped: false,
+      probe: (p) => p.getByRole("link", { name: "Demander une démo" }).first(),
+    },
+    {
+      path: "/book-demo",
+      heading: "Demander une démo",
+      organizationScoped: false,
+      probe: (p) => p.getByRole("button", { name: "Envoyer ma demande", exact: true }),
+    },
+    {
+      path: "/login",
+      heading: "Sign in",
+      organizationScoped: false,
+      probe: (p) => p.getByLabel("Email", { exact: true }),
+    },
+  ];
+
+  for (const screen of screens) {
+    await test.step(`render ${screen.path}`, async () => {
+      await expectScreen(page, screen);
     });
   }
 });
@@ -138,7 +266,6 @@ test("narrow viewport navigation, dialog focus and theme switching", async ({ pa
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, owner);
   await page.goto(dashboard("/dashboard"));
-  await expectRendered(page, "Dashboard at a narrow width");
 
   await test.step("open and dismiss the navigation dialog with the keyboard", async () => {
     const open = page.getByRole("button", { name: "Open navigation", exact: true });
@@ -158,7 +285,7 @@ test("narrow viewport navigation, dialog focus and theme switching", async ({ pa
       url.pathname === "/dashboard/members" && url.searchParams.get("organization") === owner.organizationId,
     );
     await expect(page.getByRole("dialog", { name: "Navigation", exact: true })).toBeHidden();
-    await expectRendered(page, "Members at a narrow width");
+    await expect(page.getByRole("heading", { level: 1, name: "Members", exact: true })).toBeVisible();
   });
 
   await test.step("switch themes from the narrow header", async () => {
@@ -168,4 +295,57 @@ test("narrow viewport navigation, dialog focus and theme switching", async ({ pa
     await page.getByRole("button", { name: "Dark mode", exact: true }).click();
     await expect(page.locator("html")).toHaveClass(/dark/);
   });
+});
+
+test("intercepted member edit keeps the record, restores focus and falls back to a page", async ({ page, acceptance }) => {
+  const stamp = randomUUID().slice(0, 8);
+  const memberId = randomUUID();
+  const firstName = `Intercept${stamp}`;
+
+  acceptance.harness.adminSql(`
+    INSERT INTO app.customers (id, organization_id, site_id, first_name, last_name, status)
+    VALUES ('${memberId}', '${owner.organizationId}', '${site.id}', '${firstName}', 'Dialog', 'active');
+  `);
+
+  try {
+    await signIn(page, owner);
+    await page.goto(dashboard(`/dashboard/members?q=${encodeURIComponent(firstName)}`));
+    await page.getByRole("link", { name: "View member", exact: true }).click();
+    const edit = page.getByRole("link", { name: "Edit member", exact: true });
+    await edit.click();
+
+    const dialog = page.getByRole("dialog", { name: "Edit member", exact: true });
+    await expect(dialog).toBeVisible();
+    const firstNameField = dialog.getByLabel("First name", { exact: true });
+    await expect(firstNameField).toHaveValue(firstName);
+    await expect(page.locator("main"), "the background detail stays mounted").toBeVisible();
+
+    await firstNameField.fill(`Changed${stamp}`);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(page).toHaveURL((url) => url.pathname === `/dashboard/members/${memberId}`);
+    await expect(edit).toBeFocused();
+    expect(
+      acceptance.harness.queryRows(`SELECT first_name FROM app.customers WHERE id = '${memberId}'`),
+      "cancelling leaves the record unchanged",
+    ).toEqual([{ first_name: firstName }]);
+
+    await edit.click();
+    const reopened = page.getByRole("dialog", { name: "Edit member", exact: true });
+    await expect(reopened).toBeVisible();
+    await reopened.getByLabel("First name", { exact: true }).fill(`Saved${stamp}`);
+    await reopened.getByRole("button", { name: "Save member", exact: true }).click();
+    await expect(dialog).toBeHidden({ timeout: 30_000 });
+    await expect(page.getByRole("heading", { level: 1, name: `Saved${stamp} Dialog`, exact: true })).toBeVisible();
+    expect(
+      acceptance.harness.queryRows(`SELECT first_name FROM app.customers WHERE id = '${memberId}'`),
+      "saving the intercepted edit persists",
+    ).toEqual([{ first_name: `Saved${stamp}` }]);
+
+    await page.goto(dashboard(`/dashboard/members/${memberId}/edit`));
+    await expect(page.getByRole("heading", { level: 1, name: "Edit member", exact: true })).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  } finally {
+    acceptance.harness.adminSql(`DELETE FROM app.customers WHERE id = '${memberId}';`);
+  }
 });

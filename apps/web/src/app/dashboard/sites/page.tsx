@@ -46,7 +46,6 @@ export default async function SitesPage({ searchParams }: {
             ) : null
           }
           description={readOnly ? "This organization is read-only." : `${items.length} ${items.length === 1 ? "site" : "sites"} in this organization`}
-          eyebrow={DASHBOARD_EYEBROW}
           headingId="sites-heading"
           title="Sites"
         />

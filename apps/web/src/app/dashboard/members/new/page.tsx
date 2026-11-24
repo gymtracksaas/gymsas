@@ -4,7 +4,6 @@ import { redirect } from "next/navigation";
 import { ActionLink } from "@/components/actions";
 import { Card } from "@/components/ui/card";
 import { getMeContext } from "@/lib/api/me-context";
-import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { createMemberAction } from "../actions";
 import { canCreateMember, customRoleAllows } from "../contracts";
 import { MemberForm } from "../_components/member-form";
@@ -54,9 +53,6 @@ export default async function NewMemberPage({ searchParams }: { searchParams: Pr
     return (
       <MembersWorkspace organization={organization} trail={trail}>
         <section aria-labelledby="new-member-state-heading" className="flex flex-col gap-3">
-          <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">
-            {DASHBOARD_EYEBROW}
-          </p>
           <h1
             className="text-3xl font-semibold tracking-tight break-words sm:text-4xl"
             id="new-member-state-heading"
@@ -79,9 +75,6 @@ export default async function NewMemberPage({ searchParams }: { searchParams: Pr
   return (
     <MembersWorkspace organization={organization} trail={trail}>
       <section aria-labelledby="new-member-heading" className="flex flex-col gap-3">
-        <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">
-          {DASHBOARD_EYEBROW}
-        </p>
         <h1
           className="text-3xl font-semibold tracking-tight break-words sm:text-4xl"
           id="new-member-heading"

@@ -6,7 +6,6 @@ import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
-import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { MemberSearchCardSkeleton } from "@/app/dashboard/_components/loading-skeletons";
 import { WorkspaceShell } from "../_components/workspace-shell";
 import { MembershipFailure } from "./_components/membership-state";
@@ -69,7 +68,6 @@ export default async function MembershipsPage({ searchParams }: { searchParams: 
     <PageHeader
       actions={canWrite ? <ActionLink emphasis="primary" href={workspaceHref(`${PATH}/new`, organizationId)} scroll={false}>Add membership</ActionLink> : null}
       description="Find a member and review their memberships, plans and dates."
-      eyebrow={DASHBOARD_EYEBROW}
       headingId="memberships-heading"
       title="Memberships"
     />

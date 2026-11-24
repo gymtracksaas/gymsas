@@ -12,67 +12,88 @@ const SEARCH_LIMIT = 10;
 const MAX_QUERY = 100;
 const MAX_OFFSET = 100_000;
 
-export async function searchMembers(input: {
+interface MemberSearchInput {
   organizationId: string;
   siteId: string;
   query: string;
   offset: number;
-}): Promise<MemberSearchOutcome> {
-  if (!input || typeof input !== "object") {
-    return { ok: false, message: "Check the member search and try again." };
-  }
-  const organizationId = typeof input.organizationId === "string" ? input.organizationId.toLowerCase() : "";
-  const siteId = typeof input.siteId === "string" ? input.siteId.toLowerCase() : "";
-  const query = typeof input.query === "string" ? input.query.trim() : "";
-  const offset = input.offset;
+}
+
+function narrowInput(input: unknown): MemberSearchInput | null {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
+  const record = input as Record<string, unknown>;
+  const organizationId =
+    typeof record.organizationId === "string" ? record.organizationId.toLowerCase() : "";
+  const siteId = typeof record.siteId === "string" ? record.siteId.toLowerCase() : "";
+  const query = typeof record.query === "string" ? record.query.trim() : "";
+  const offset = record.offset;
   if (
     !validUuid(organizationId) ||
-    (siteId && !validUuid(siteId)) ||
+    !validUuid(siteId) ||
     query.length > MAX_QUERY ||
     !Number.isSafeInteger(offset) ||
-    offset < 0 ||
-    offset > MAX_OFFSET
+    (offset as number) < 0 ||
+    (offset as number) > MAX_OFFSET
   ) {
+    return null;
+  }
+  return { organizationId, siteId, query, offset: offset as number };
+}
+
+export async function searchMembers(input: unknown): Promise<MemberSearchOutcome> {
+  const narrowed = narrowInput(input);
+  if (!narrowed) {
     return { ok: false, message: "Check the member search and try again." };
   }
+  const { organizationId, siteId, query, offset } = narrowed;
 
   const parameters = new URLSearchParams({
     limit: String(SEARCH_LIMIT),
     offset: String(offset),
     status: "active",
+    siteId,
   });
-  // The authorized member search is a prefix match on a first or last name.
-  // Search the first word so a typed full name still finds its member, and let
-  // the row's full identity plus site distinguish the choice.
-  const searchTerm = query.split(/\s+/)[0] ?? "";
-  if (searchTerm) parameters.set("q", searchTerm);
-  if (siteId) parameters.set("siteId", siteId);
+  if (query) parameters.set("q", query);
 
   const result = await createCustomerApiRequester()({
     path: `/members?${parameters.toString()}`,
     organizationId,
-    validateResponse: memberPageResponseValidator(organizationId, SEARCH_LIMIT, offset),
+    validateResponse: (value) => {
+      const page = memberPageResponseValidator(organizationId, SEARCH_LIMIT, offset)(value);
+      if (
+        page.items.some(
+          (member) =>
+            member.siteId.toLowerCase() !== siteId || member.status !== "active",
+        )
+      ) {
+        throw new Error("Invalid member search response scope");
+      }
+      return page;
+    },
     authorizeOrganization: (organization) =>
-      !siteId || organization.sites.some((site) => site.id.toLowerCase() === siteId),
+      organization.sites.some((site) => site.id.toLowerCase() === siteId),
   });
   if (!result.ok) {
     return { ok: false, message: memberFailureMessage(result.failure) };
   }
 
-  const siteNames = new Map(
-    result.organization.sites.map((site) => [site.id.toLowerCase(), site.name]),
+  const siteName = result.organization.sites.find(
+    (site) => site.id.toLowerCase() === siteId,
+  )?.name;
+  const labels = result.data.items.map(
+    (member) => `${member.firstName} ${member.lastName}`,
   );
-  const items: MemberSearchOption[] = result.data.items
-    .filter((member) => !siteId || member.siteId.toLowerCase() === siteId)
-    .map((member) => ({
+  const duplicateLabels = new Set(
+    labels.filter((label, index) => labels.indexOf(label) !== index),
+  );
+  const items: MemberSearchOption[] = result.data.items.map((member, index) => {
+    const label = labels[index] ?? `${member.firstName} ${member.lastName}`;
+    const reference = duplicateLabels.has(label) ? `#${member.id.slice(0, 6)}` : null;
+    return {
       value: member.id,
-      label: `${member.firstName} ${member.lastName}`,
-      detail: [
-        siteNames.get(member.siteId.toLowerCase()),
-        member.email ?? member.phone ?? "No contact details",
-      ]
-        .filter(Boolean)
-        .join(" · "),
-    }));
+      label,
+      detail: [siteName, reference].filter(Boolean).join(" · "),
+    };
+  });
   return { ok: true, items, hasMore: result.data.hasMore };
 }

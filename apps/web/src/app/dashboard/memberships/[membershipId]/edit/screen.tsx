@@ -4,7 +4,6 @@ import { FormCancelLink, FormDialogBody } from "@/app/dashboard/_components/dash
 import { ActionLink } from "@/components/actions";
 import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
-import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { WorkspaceShell } from "../../../_components/workspace-shell";
 import { MembershipFailure } from "../../_components/membership-state";
 import { MembershipForm } from "../../_components/membership-form";
@@ -49,7 +48,6 @@ export async function EditMembershipScreen({ params, searchParams, inDialog = fa
   if (!canUpdateMembershipAtSite(membershipResult.organization, membership.siteId)) {
     return <FormWorkspace organization={membershipResult.organization} trail={trail}>
       <section aria-labelledby="edit-membership-state-heading" className="flex flex-col gap-3">
-        <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">{DASHBOARD_EYEBROW}</p>
         <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="edit-membership-state-heading">Edit membership</h1>
         <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Memberships at this organization or site are read-only.</p>
       </section>
@@ -93,7 +91,6 @@ export async function EditMembershipScreen({ params, searchParams, inDialog = fa
   plans = membershipPlanOptions(plans, membership.planId);
   return <FormWorkspace organization={membershipResult.organization} trail={trail}>
     <section aria-labelledby="edit-membership-heading" className="flex flex-col gap-3">
-      <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">{DASHBOARD_EYEBROW}</p>
       <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="edit-membership-heading">Edit membership</h1>
       <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Member, site, and organization are fixed. Dates remain exact calendar dates, and plan duration does not change them.</p>
       {agreementLocked ? <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">This role can change the recorded status only. The plan and the dates of an existing membership are fixed for it, because the billing coverage behind them is not readable for this role.</p> : null}

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ActionLink } from "@/components/actions";
 import { AppScreen } from "@/components/app-screen";
+import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -41,22 +42,21 @@ export default async function DeadlinesPage({ searchParams }: { searchParams: Pr
         <PageHeader
           actions={<div className="flex flex-wrap gap-2">{organization.status === "active" && <CodeButton />}
             <DeadlineExport key={exportHref} href={exportHref} /></div>}
-          eyebrow={DASHBOARD_EYEBROW}
           headingId="deadlines-heading"
           title="Échéances"
         />
 
-        <LiveFilterForm className="flex flex-wrap gap-4">
+        <LiveFilterForm className="flex flex-wrap items-end gap-3 rounded-2xl border border-border bg-card p-4 sm:p-5">
           <input type="hidden" name="organization" value={organizationId} />
-          <label className="flex flex-col gap-1.5 text-sm font-medium">
+          <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="deadline-view">
             Afficher
-            <select name="view" data-default-filter-value="today" defaultValue={filters.view} className="h-11 rounded-lg border border-border bg-background px-3">
+            <select id="deadline-view" name="view" data-default-filter-value="today" defaultValue={filters.view} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
               {views.map(view => <option key={view.key} value={view.key}>{view.label}</option>)}
             </select>
           </label>
-          <label className="flex flex-col gap-1.5 text-sm font-medium">
+          <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="deadline-site">
             Site
-            <select name="siteId" defaultValue={filters.siteId ?? ""} className="h-11 rounded-lg border border-border bg-background px-3">
+            <select id="deadline-site" name="siteId" defaultValue={filters.siteId ?? ""} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
               <option value="">Tous les sites</option>
               {organization.sites.map(site => <option key={site.id} value={site.id}>{site.name}</option>)}
             </select>
@@ -88,7 +88,7 @@ export default async function DeadlinesPage({ searchParams }: { searchParams: Pr
               </tbody>
             </table>
           </Card>
-        ) : <Card className="p-5 text-sm text-muted-foreground">Aucune échéance pour ces filtres.</Card>}
+        ) : <EmptyState title="Aucune échéance" description="Aucun résultat ne correspond aux filtres sélectionnés." />}
 
         {offset || data.hasMore ? (
           <nav aria-label="Pages des échéances" className="flex flex-wrap gap-3">

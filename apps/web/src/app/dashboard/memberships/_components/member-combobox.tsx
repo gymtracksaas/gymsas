@@ -104,11 +104,14 @@ export function MemberCombobox({
         </p>
       </div>
 
-      <ComboboxContent className="z-50 w-(--anchor-width) min-w-[18rem] overflow-hidden rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-xl transition-opacity duration-150 data-[ending-style]:opacity-0 data-[starting-style]:opacity-0">
+      <ComboboxContent
+        className="z-50 max-h-(--available-height) w-(--anchor-width) min-w-[18rem] overflow-y-auto overscroll-contain rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-xl transition-opacity duration-150 data-[ending-style]:opacity-0 data-[starting-style]:opacity-0"
+        data-gymtrack-member-picker=""
+      >
         <ComboboxStatus className="px-3 py-2 text-xs font-medium text-muted-foreground">
           {(state) =>
             state.status === "error"
-              ? "Member search is unavailable. Try again."
+              ? null
               : state.loading
                 ? "Searching members…"
                 : state.count === 1
@@ -116,15 +119,31 @@ export function MemberCombobox({
                   : `${state.count} members`
           }
         </ComboboxStatus>
-        <ComboboxEmpty className="px-3 py-6 text-center text-sm text-muted-foreground">
-          {(state) =>
-            state.empty && !state.loading
-              ? state.query
-                ? `No active members match “${state.query}”.`
-                : "No active members are available at this site."
-              : null
-          }
-        </ComboboxEmpty>
+        {options.status === "error" ? (
+          <div
+            className="m-1 flex items-center justify-between gap-3 rounded-lg border border-danger-border bg-danger px-3 py-2 text-sm text-danger-foreground"
+            role="alert"
+          >
+            <span>Member search is unavailable.</span>
+            <button
+              className="min-h-10 rounded-md border border-current px-3 font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              onClick={() => options.reload()}
+              type="button"
+            >
+              Retry
+            </button>
+          </div>
+        ) : (
+          <ComboboxEmpty className="px-3 py-6 text-center text-sm text-muted-foreground">
+            {(state) =>
+              state.empty && !state.loading
+                ? state.query
+                  ? `No active members match “${state.query}”.`
+                  : "No active members are available at this site."
+                : null
+            }
+          </ComboboxEmpty>
+        )}
         <ComboboxList className="max-h-72 overflow-y-auto overscroll-contain">
           {options.items.map((item) => (
             <ComboboxItem

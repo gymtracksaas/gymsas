@@ -62,7 +62,7 @@ export function membershipMemberPicker(page: Page) {
 
 export async function chooseMembershipMember(page: Page, name: string): Promise<void> {
   const picker = membershipMemberPicker(page);
-  await picker.fill(name);
+  await picker.fill(name.split(/\s+/)[0] ?? name);
   const option = page.getByRole("option", { name, exact: false });
   await expect(option).toBeVisible();
   await option.click();
@@ -75,7 +75,7 @@ export async function expectNoMembershipMember(
   presentName?: string,
 ): Promise<void> {
   const picker = membershipMemberPicker(page);
-  await picker.fill(absentName);
+  await picker.fill(absentName.split(/\s+/)[0] ?? absentName);
   if (presentName) {
     await expect(
       page.getByRole("option", { name: presentName, exact: false }),

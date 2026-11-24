@@ -32,7 +32,6 @@ test('a stale plan selection shows a recoverable conflict and refreshed choices 
       await signIn(page, owner);
       await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships/new?organization=${owner.organizationId}`);
       await page.getByRole('combobox', { name: 'Site', exact: true }).selectOption({ label: site.name });
-      await page.getByLabel('Find member', { exact: true }).fill(`Recovery${stamp}`);
       await page.getByLabel('Find plan', { exact: true }).fill(stamp);
       await expect(page).toHaveURL((url) => url.searchParams.get('planQ') === stamp);
       await chooseMembershipMember(page, memberName);

@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 import { FormCancelLink, FormDialogBody } from "@/app/dashboard/_components/dashboard-form-dialog";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
-import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { WorkspaceShell } from "../../_components/workspace-shell";
 import { MembershipFailure } from "../_components/membership-state";
 import { MembershipForm } from "../_components/membership-form";
@@ -55,7 +54,6 @@ function CreationWorkspace({ organization, organizationId, children, inDialog }:
     trail={[{ label: "Memberships", href: workspaceHref("/dashboard/memberships", organizationId) }, { label: "Create membership" }]}
   >
     <section aria-labelledby="membership-creation-heading" className="flex flex-col gap-3">
-      <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">{DASHBOARD_EYEBROW}</p>
       <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="membership-creation-heading">Create membership</h1>
     </section>
     {children}
@@ -100,10 +98,9 @@ async function StandardCreation({ organizationId, filters, inDialog }: { organiz
 }
 
 function ChoiceFilters({ organization, filters, inDialog }: { organization: MeContextOrganization; filters: CreationFilters; inDialog: boolean }) {
-  return <LiveFilterForm refreshCurrentPage={!inDialog} className="grid gap-4 rounded-2xl border border-border bg-card p-5 sm:grid-cols-3 sm:p-6">
+  return <LiveFilterForm refreshCurrentPage={!inDialog} className="grid gap-4 rounded-2xl border border-border bg-card p-5 sm:grid-cols-2 sm:p-6">
     <input name="organization" type="hidden" value={organization.id} />
     <label className="flex flex-col gap-1.5 text-sm font-medium text-foreground" htmlFor="membership-create-siteId">Site<select className={FIELD} defaultValue={filters.siteId} id="membership-create-siteId" name="siteId"><option value="">Choose a site</option>{organization.sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}</select></label>
-    <label className="flex flex-col gap-1.5 text-sm font-medium text-foreground" htmlFor="membership-create-memberQ">Find member<input className={FIELD} defaultValue={filters.memberQ} id="membership-create-memberQ" maxLength={100} name="memberQ" /></label>
     <label className="flex flex-col gap-1.5 text-sm font-medium text-foreground" htmlFor="membership-create-planQ">Find plan<input className={FIELD} defaultValue={filters.planQ} id="membership-create-planQ" maxLength={100} name="planQ" /></label>
   </LiveFilterForm>;
 }

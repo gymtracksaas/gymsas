@@ -28,7 +28,7 @@ const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visi
 
 function itemClass(isCurrent: boolean): string {
   return [
-    "flex items-center gap-2 rounded-lg border-l-4 px-3 py-2 text-sm transition",
+    "flex items-center gap-2 rounded-lg border-l-4 px-3 py-2 text-sm no-underline transition",
     // The 4px rule is always present so the marker does not shift the label.
     isCurrent ? "border-primary bg-card font-semibold text-foreground" : "border-transparent text-foreground/80 hover:bg-card hover:text-foreground",
     FOCUS,

@@ -38,7 +38,7 @@ export function CheckoutWorkspace({ org, children }: { org: string; children: Re
 
 export function CodeButton() {
   const open = useContext(Open);
-  return <Button type="button" variant="outline" onClick={() => open?.({ kind: "code" })}>Mon code de caisse</Button>;
+  return <Button className="h-10 px-4 max-sm:h-11" type="button" variant="outline" onClick={() => open?.({ kind: "code" })}>Mon code de caisse</Button>;
 }
 
 export function RowActions({ row }: { row: Deadline }) {
