@@ -66,19 +66,35 @@ requires React 19 and does not add a runtime dependency of its own.
   and required a separate search-refinement round trip. The SDK supplies a
   WAI-ARIA combobox with keyboard selection, list autocomplete, form submission
   of the exact value, loading/error states and paging.
-- Styling: the headless parts use the app's tokens. `@ui-sdk/core/web.css` is
-  imported in `globals.css` under `layer(components)` for the SDK's layout,
-  hidden-state and positioning rules; utilities still win over it.
-- Server boundary: `searchMembers` is a Server Action that validates its input,
-  calls the existing bearer-authenticated `GET /members` through
-  `createCustomerApiRequester`, applies the live site authorization predicate
-  and returns at most 10 items per page. The browser never receives an API token.
-- Scope: every search carries the verified `organizationId` and the selected
-  `siteId`; results are filtered again to that site before rendering.
+- Styling: the headless parts use the app's tokens. The SDK's global
+  presentation stylesheet is deliberately **not** imported, because it styles
+  every anchor and generic `data-slot`; only the SDK's runtime popover reset is
+  used. The picker's popup, trigger, items and error row are styled explicitly
+  with Gymtrack tokens. The SDK is imported only by the membership creation
+  route, not by the shared shell.
+- Server boundary: `searchMembers` is a Server Action that accepts `unknown`,
+  validates the organization, site, query and offset, calls the existing
+  bearer-authenticated `GET /members` through `createCustomerApiRequester`, and
+  returns at most 10 items per page. The browser never receives an API token.
+- Scope: a valid `siteId` is mandatory; the request always carries it and the
+  live authorization predicate requires that site. The response validator
+  rejects any wrong-site or inactive member instead of silently filtering.
+- Search semantics: the existing API matches the **start** of a first or last
+  name (and phone); the picker sends the query as typed and tells the user to
+  search one name at a time. It does not claim full-name matching or fetch every
+  page to simulate it. The `memberQ` deep-link value is preserved through the
+  site/plan filter form.
+- Identity: every option carries a stable `#` reference derived from the member
+  id, so duplicate names remain distinguishable across result pages. Each item
+  also names its site; contact details are not added to the selector payload.
+- Scope changes: the picker is keyed by `organizationId:siteId`, so changing the
+  scope remounts it, clears the selected value and any pending results, and
+  prevents submitting a stale member id.
 - Staleness: the hook debounces and discards replaced requests; the loader also
   throws once its `AbortSignal` is aborted.
-- Failure: failed searches render an inline status and keep the previous choice;
-  the form still submits through the existing Server Action and preserves
+- Failure: a failed search renders an inline alert with a Retry button outside
+  the listbox; the empty message is shown only after a successful search. The
+  form still submits through the existing Server Action and preserves
   uncertain-mutation recovery.
 - Rejected alternative: a hand-built Radix Popover combobox would duplicate the
   SDK's tested keyboard/ARIA behaviour; a shadcn `Command` dialog would add a

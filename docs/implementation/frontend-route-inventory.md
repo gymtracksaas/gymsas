@@ -61,10 +61,10 @@ and was verified for this refactor; it does not mean the screen was skipped.
 | Route | User | Existing experience | Target | States | Dependencies | Automated coverage | Visual evidence | Result |
 |---|---|---|---|---|---|---|---|---|
 | `/dashboard/memberships` | Owner/Manager | Filters, member search refinement, list, export | Keep filters; consistent list/status presentation | loading, empty, denied, outage, member-filter errors | memberships contracts, deadline export | `membership-journey.spec.ts`, `membership-permissions.spec.ts` | Pending (disposable harness) | Reviewed |
-| `/dashboard/memberships/new` | Owner/Manager | Bounded member `<select>` (100), plan select | **UI SDK async member combobox** over authorized search, exact `memberId`, paging, keyboard | loading, empty, failed search, validation, pending, uncertain | `@ui-sdk/react` combobox/async-options, `searchMembers` action | `membership-journey.spec.ts`, `membership-recovery.spec.ts`, `membership-permissions.spec.ts` | Pending (disposable harness) | Passed desktop and mobile route smoke; picker journeys pass |
+| `/dashboard/memberships/new` | Owner/Manager | Bounded member `<select>` (100), plan select | **UI SDK async member combobox** over authorized search, exact `memberId`, paging, keyboard, stable references, retry and scope reset | loading, empty, failed search, validation, pending, uncertain | `@ui-sdk/react` combobox/async-options, `searchMembers` action | `member-picker.spec.ts`, `membership-journey.spec.ts`, `membership-recovery.spec.ts`, `membership-permissions.spec.ts` | Pending (disposable harness; CI) | Implemented; corrected acceptance awaiting CI |
 | `/dashboard/memberships/[membershipId]` | Owner/Manager | Membership detail and validity | Consistent detail hierarchy | loaded, not-found, denied | membership validity | `membership-validity.spec.ts` | Pending (disposable harness) | Reviewed |
 | `/dashboard/memberships/[membershipId]/edit` | Owner/Manager | Edit dates/status/plan | Form parity with creation | validation, pending, uncertain | membership form/actions | `membership-validity.spec.ts`, `membership-recovery.spec.ts` | Pending (disposable harness) | Reviewed |
-| `/dashboard/deadlines` | Owner/Manager | Upcoming/expired deadlines, cash checkout/renewal and CSV export | Consistent page header, filters, table and export/checkout actions | loading, empty, denied, export, checkout validation | deadline export route, cash checkout actions | `membership-deadlines.spec.ts`, `cash-checkout.spec.ts` | Pending (disposable harness) | Reviewed; develop's cash-checkout addition preserved |
+| `/dashboard/deadlines` | Owner/Manager | Upcoming/expired deadlines, cash checkout/renewal and CSV export | Grouped filter card, shared EmptyState, aligned action heights, French copy | loading, empty, denied, export, checkout validation | deadline export route, cash checkout actions | `membership-deadlines.spec.ts`, `cash-checkout.spec.ts`, `frontend-screens.spec.ts` | Pending (disposable harness) | Updated; acceptance awaiting CI |
 
 ## Slice 6 — Staff, roles and sites
 
@@ -118,18 +118,38 @@ and was verified for this refactor; it does not mean the screen was skipped.
 | `@formDialog` parallel routes | Present; accounted for above |
 | Any additional “45 page files” | The baseline has exactly 45 `page.tsx` files; all are listed |
 
-## Latest local evidence (2026-11-24)
+## Second-review corrections (candidate `eab9f39`)
 
-- Shared-heavy check job: `pnpm install` (lockfile passes the supply-chain
-  policy), `pnpm lint:web`, `pnpm typecheck:web`, `pnpm lint:e2e`,
-  `pnpm typecheck:e2e` — exit 0.
-- Desktop disposable lane, four changed specs: **11/11 passed** in 4.4 min,
-  evidence `.cache/journeys/2026-11-24T00-06-03.589Z`.
-- Mobile project (`chromium-journey-mobile`) route smoke: **4/4 passed** in
-  43 s, evidence `.cache/journeys/2026-11-24T00-10-52.916Z`.
-- Before/after screenshots were **not** captured. The visual evidence column
-  stays pending; functional route and journey evidence above does not substitute
-  for it.
+| Finding | Implementation | Verification |
+|---|---|---|
+| F01 pagination only searched | `member-picker.spec.ts` loads pages 2/3 with ArrowDown, checks unique options, resets on a new query and still reaches the 101st member | Local run interrupted by owner halt; CI runs it |
+| F02 duplicate names per page | Every option carries a stable `#<id-prefix>` reference across pages; options also show the site | Cross-page duplicate test; CI |
+| F03 `memberQ` lost on filters | Hidden `memberQ` field preserves the deep-link value through site/plan filters; deep-link test covers refresh and back | CI |
+| F04 full-name search hidden in helper | The action sends the typed query; UI says to search one name at a time; tests exercise a genuine multi-word no-result and a prefix result | CI |
+| F05 underline regressions | Computed-style `text-decoration-line: none` checks for dashboard/Admin/account/action links in both themes, mobile and collapsed sidebar | CI |
+| F06 picker edge cases | Delayed stale response, rapid typing, keyboard retry, revoked site access, intercepted-dialog layering and mobile bounds; pure input/response validator unit matrix | CI |
+| F07/F08 visual completion | SDK global CSS removed; underlines corrected; Échéances filter card, EmptyState and action heights; dashboard/detail eyebrows removed | Needs the internal visual review and CI |
+| F09 responsive/accessibility | Route overflow checks at 390/1280 and WCAG AA token-contrast checks in both themes | CI |
+| F10 performance | Baseline static build recorded at 2,316,204 bytes / 46 JS files on `08c11f0`; final build comparison pending the halted local build | Blocked locally |
+| F11 documentation | This inventory and the design-system guide describe the final picker, search and styling behavior | Updated |
+| F12 MR description | Updated with the corrected SHA and current evidence state | Updated |
+
+## Latest local evidence
+
+- Historical candidate `08c11f0`: full Member project **82/82 passed** (12.2
+  min), mobile route smoke **4/4 passed**, web unit suite **799/799**, lint and
+  typecheck green, CircleCI success. This is historical evidence only.
+- Correction candidate: the first affected-spec run reported **12 passed / 5
+  failed**; every failure was a test-harness mismatch (admin duplicate link,
+  malformed smoke URL, SDK hidden `<textarea>`, missing plan in the keyboard
+  case), not a product behavior. Those were corrected in `1195c1d` and
+  `eab9f39`.
+- The owner halted local heavy execution before the corrected candidate's
+  affected/full browser runs and final local lint/typecheck could complete.
+  **No local pass is claimed for `eab9f39`.** The exact-head CircleCI workflow
+  is the current verification gate.
+- Before/after screenshots were **not** captured and the complete internal
+  visual review is not established. The visual evidence column stays pending.
 
 ## Evidence limits
 
