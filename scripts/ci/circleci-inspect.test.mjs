@@ -12,7 +12,9 @@ import {
   pipelineSha,
   primaryCheckoutRoot,
   redactSecrets,
+  main,
   redactToken,
+  resolvePipelineAndWorkflow,
   shaMatchesPipeline,
 } from './circleci-inspect.mjs';
 
@@ -112,4 +114,65 @@ test('redactSecrets redacts key=value and JSON secret fields', () => {
   const output = redactSecrets('password=hunter2 "access_token": "abc" token=xyz', []);
   assert.doesNotMatch(output, /hunter2|abc|xyz/);
   assert.match(output, /\[REDACTED\]/);
+});
+
+test('resolvePipelineAndWorkflow rejects a workflow whose pipeline_id differs from pipeline.id', async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+  globalThis.fetch = async (url) => {
+    const value = String(url);
+    if (value.includes('/pipeline/pipe-1')) {
+      return { ok: true, json: async () => ({ id: 'pipe-1', number: 1 }) };
+    }
+    if (value.includes('/workflow/wf-1')) {
+      return { ok: true, json: async () => ({ id: 'wf-1', pipeline_id: 'other-pipe' }) };
+    }
+    throw new Error(`unexpected url ${value}`);
+  };
+  await assert.rejects(
+    () => resolvePipelineAndWorkflow({ pipeline: 'pipe-1', workflow: 'wf-1' }, 'token', process.cwd(), null),
+    /does not belong to the supplied pipeline/,
+  );
+});
+
+test('redactSecrets redacts quoted Authorization and multiword secret values fully', () => {
+  assert.equal(redactSecrets('{"Authorization":"Basic dXNlcjpwYXNz"}', []), '{"Authorization":"[REDACTED]"}');
+  assert.equal(redactSecrets('{"password":"two words secret"}', []), '{"password":"[REDACTED]"}');
+  assert.equal(redactSecrets('password="multi word value"', []), 'password="[REDACTED]"');
+  assert.equal(redactSecrets('Authorization: Basic dXNlcjpwYXNz', []), 'Authorization: [REDACTED]');
+  assert.equal(redactSecrets('{"authorization": "Bearer abc def"}', []), '{"authorization": "[REDACTED]"}');
+  assert.equal(redactSecrets("token='a b c'", []), "token='[REDACTED]'");
+});
+
+test('evidence command rejects an unknown workflow name before formatting', async (t) => {
+  const originalFetch = globalThis.fetch;
+  const originalToken = process.env.CIRCLE_TOKEN;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    if (originalToken === undefined) delete process.env.CIRCLE_TOKEN;
+    else process.env.CIRCLE_TOKEN = originalToken;
+  });
+  process.env.CIRCLE_TOKEN = 'test-token';
+  globalThis.fetch = async (url) => {
+    const value = String(url);
+    if (value.includes('/workflow/wf-1/job')) {
+      return { ok: true, json: async () => ({ items: [] }) };
+    }
+    if (value.includes('/workflow/wf-1')) {
+      return { ok: true, json: async () => ({ id: 'wf-1', pipeline_id: 'pipe-1', name: 'unknown-workflow', status: 'success' }) };
+    }
+    if (value.includes('/pipeline/pipe-1/config')) {
+      return { ok: true, json: async () => ({}) };
+    }
+    if (value.includes('/pipeline/pipe-1')) {
+      return { ok: true, json: async () => ({ id: 'pipe-1', number: 1, project_slug: 'gh/o/r', vcs: { revision: 'a'.repeat(40), branch: 'main' } }) };
+    }
+    throw new Error(`unexpected url ${value}`);
+  };
+  await assert.rejects(
+    () => main(['evidence', '--pipeline', 'pipe-1', '--workflow', 'wf-1'], { env: process.env }),
+    /Unknown CircleCI workflow|no required job set/,
+  );
 });
