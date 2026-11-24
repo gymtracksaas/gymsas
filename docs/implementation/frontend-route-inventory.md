@@ -61,7 +61,7 @@ and was verified for this refactor; it does not mean the screen was skipped.
 | Route | User | Existing experience | Target | States | Dependencies | Automated coverage | Visual evidence | Result |
 |---|---|---|---|---|---|---|---|---|
 | `/dashboard/memberships` | Owner/Manager | Filters, member search refinement, list, export | Keep filters; consistent list/status presentation | loading, empty, denied, outage, member-filter errors | memberships contracts, deadline export | `membership-journey.spec.ts`, `membership-permissions.spec.ts` | Pending (disposable harness) | Reviewed |
-| `/dashboard/memberships/new` | Owner/Manager | Bounded member `<select>` (100), plan select | **UI SDK async member combobox** over authorized search, exact `memberId`, paging, keyboard | loading, empty, failed search, validation, pending, uncertain | `@ui-sdk/react` combobox/async-options, `searchMembers` action | `membership-journey.spec.ts`, `membership-recovery.spec.ts`, `membership-permissions.spec.ts` | Pending (disposable harness) | Implemented; focused browser acceptance pending |
+| `/dashboard/memberships/new` | Owner/Manager | Bounded member `<select>` (100), plan select | **UI SDK async member combobox** over authorized search, exact `memberId`, paging, keyboard | loading, empty, failed search, validation, pending, uncertain | `@ui-sdk/react` combobox/async-options, `searchMembers` action | `membership-journey.spec.ts`, `membership-recovery.spec.ts`, `membership-permissions.spec.ts` | Pending (disposable harness) | Passed desktop and mobile route smoke; picker journeys pass |
 | `/dashboard/memberships/[membershipId]` | Owner/Manager | Membership detail and validity | Consistent detail hierarchy | loaded, not-found, denied | membership validity | `membership-validity.spec.ts` | Pending (disposable harness) | Reviewed |
 | `/dashboard/memberships/[membershipId]/edit` | Owner/Manager | Edit dates/status/plan | Form parity with creation | validation, pending, uncertain | membership form/actions | `membership-validity.spec.ts`, `membership-recovery.spec.ts` | Pending (disposable harness) | Reviewed |
 | `/dashboard/deadlines` | Owner/Manager | Upcoming/expired deadlines, cash checkout/renewal and CSV export | Consistent page header, filters, table and export/checkout actions | loading, empty, denied, export, checkout validation | deadline export route, cash checkout actions | `membership-deadlines.spec.ts`, `cash-checkout.spec.ts` | Pending (disposable harness) | Reviewed; develop's cash-checkout addition preserved |
@@ -93,7 +93,7 @@ and was verified for this refactor; it does not mean the screen was skipped.
 | Route | User | Existing experience | Target | States | Dependencies | Automated coverage | Visual evidence | Result |
 |---|---|---|---|---|---|---|---|---|
 | `@formDialog/(.)members/[memberId]/edit` | Owner/Manager | Intercepted member edit | Dialog/page parity, focus restore | open, cancel, submit, denied | `dashboard-form-dialog` | `authenticated-interactions.spec.ts` | Pending (disposable harness) | Reviewed |
-| `@formDialog/(.)memberships/new` | Owner/Manager | Intercepted membership creation with the async picker | Dialog parity and keyboard | open, cancel, submit | picker, form dialog | `membership-journey.spec.ts` | Pending (disposable harness) | Implemented; focused acceptance pending |
+| `@formDialog/(.)memberships/new` | Owner/Manager | Intercepted membership creation with the async picker | Dialog parity and keyboard | open, cancel, submit | picker, form dialog | `membership-journey.spec.ts` | Pending (disposable harness) | Passed in the desktop membership journey |
 | `@formDialog/(.)memberships/[membershipId]/edit` | Owner/Manager | Intercepted membership edit | Dialog parity | open, cancel, submit | form dialog | `membership-validity.spec.ts` | Pending (disposable harness) | Reviewed |
 | `@formDialog/(.)plans/new`, `(.)plans/[planId]/edit` | Owner | Intercepted plan forms | Dialog parity | open, cancel, submit | form dialog | `plan-lifecycle.spec.ts` | Pending (disposable harness) | Reviewed |
 | `@formDialog/(.)roles/new` | Owner | Intercepted role creation | Dialog parity | open, cancel, submit | form dialog | `roles-staff.spec.ts` | Pending (disposable harness) | Reviewed |
@@ -117,6 +117,19 @@ and was verified for this refactor; it does not mean the screen was skipped.
 | `/dashboard/sites` | Present as a page; accounted for above |
 | `@formDialog` parallel routes | Present; accounted for above |
 | Any additional “45 page files” | The baseline has exactly 45 `page.tsx` files; all are listed |
+
+## Latest local evidence (2026-11-24)
+
+- Shared-heavy check job: `pnpm install` (lockfile passes the supply-chain
+  policy), `pnpm lint:web`, `pnpm typecheck:web`, `pnpm lint:e2e`,
+  `pnpm typecheck:e2e` — exit 0.
+- Desktop disposable lane, four changed specs: **11/11 passed** in 4.4 min,
+  evidence `.cache/journeys/2026-11-24T00-06-03.589Z`.
+- Mobile project (`chromium-journey-mobile`) route smoke: **4/4 passed** in
+  43 s, evidence `.cache/journeys/2026-11-24T00-10-52.916Z`.
+- Before/after screenshots were **not** captured. The visual evidence column
+  stays pending; functional route and journey evidence above does not substitute
+  for it.
 
 ## Evidence limits
 
