@@ -253,3 +253,25 @@ test('Vitest evidence requires a passing case in every selected file', () => {
   report.testResults.pop();
   assert.throws(() => assertVitestSelection(report, files, cwd), /b.spec/);
 });
+
+test('coupled manifest, CI config and theme changes auto-select their guard tests unless --test overrides', t => {
+  const f = fixture(t);
+  f.put('scripts/delivery/policy-installation.test.mjs', "import test from 'node:test'; test('p', () => {});");
+  f.put('scripts/tests/ci-config.test.mjs', "import test from 'node:test'; test('c', () => {});");
+  f.put('tests/e2e/member-permissions/theme.spec.ts', "test('t', () => {});");
+  f.put('scripts/dev/only-me.test.mjs', "import test from 'node:test'; test('o', () => {});");
+  f.git('add', '.');
+  f.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'guards');
+  const base = f.git('rev-parse', 'HEAD');
+  f.put('pnpm-lock.yaml', 'lockfileVersion: 9\n');
+  f.put('.circleci/config.yml', 'version: 2.1\n');
+  f.put('apps/web/src/app/globals.css', ':root {}\n');
+  const autoPlan = makePlan(f.root, options(base));
+  assert.deepEqual(autoPlan.files, [
+    'scripts/delivery/policy-installation.test.mjs',
+    'scripts/tests/ci-config.test.mjs',
+    'tests/e2e/member-permissions/theme.spec.ts',
+  ]);
+  const explicitPlan = makePlan(f.root, { ...options(base), test: ['scripts/dev/only-me.test.mjs'] });
+  assert.deepEqual(explicitPlan.files, ['scripts/dev/only-me.test.mjs']);
+});

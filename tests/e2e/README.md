@@ -436,3 +436,5 @@ pnpm qa:journeys --record --project=chromium-journey-mobile owner-journey.spec.t
 ```
 
 Hosted telemetry privacy, revision attribution, serverless delivery and event usage require the separate [DEV trial checklist](../../docs/observe-dev-trial.md).
+
+`expectContainedViewport` requires a populated row before asserting overflow, preventing empty-table false greens.

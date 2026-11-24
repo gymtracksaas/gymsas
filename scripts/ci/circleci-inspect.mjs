@@ -1,0 +1,495 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs, parseEnv } from 'node:util';
+import {
+  assertCircleCiEvidence,
+  requiredJobsByWorkflow,
+  requiredJobsForWorkflow,
+} from './circleci-evidence.mjs';
+
+const CIRCLE_API_V2 = 'https://circleci.com/api/v2/';
+const CIRCLE_API_V1 = 'https://circleci.com/api/v1.1/';
+const REQUEST_TIMEOUT_MS = 15000;
+
+function git(cwd, args) {
+  return execFileSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    maxBuffer: 32 * 1024 * 1024,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
+}
+
+export function primaryCheckoutRoot(cwd = process.cwd()) {
+  try {
+    const commonDir = git(cwd, ['rev-parse', '--git-common-dir']);
+    return resolve(cwd, commonDir, '..');
+  } catch {
+    return resolve(cwd);
+  }
+}
+
+export function loadEnvFile(path) {
+  return parseEnv(readFileSync(path, 'utf8'));
+}
+
+export function discoverCircleConfig(env = process.env, options = {}) {
+  const cwd = options.cwd || process.cwd();
+  const envFilePath = options.envFile
+    ? resolve(cwd, options.envFile)
+    : join(primaryCheckoutRoot(cwd), '.env.dev');
+  let fileValues = null;
+  try {
+    if (existsSync(envFilePath)) fileValues = loadEnvFile(envFilePath);
+  } catch {
+    fileValues = null;
+  }
+  const token = env?.CIRCLE_TOKEN || fileValues?.CIRCLE_TOKEN || null;
+  const source = env?.CIRCLE_TOKEN ? 'env' : fileValues?.CIRCLE_TOKEN ? 'env-file' : null;
+  const projectSlug =
+    options.projectSlug || env?.CIRCLE_PROJECT_SLUG || fileValues?.CIRCLE_PROJECT_SLUG || null;
+  return { token, source, path: envFilePath, projectSlug };
+}
+
+export function discoverCircleToken(env = process.env, options = {}) {
+  const { token, source, path } = discoverCircleConfig(env, options);
+  return { token, source, path };
+}
+
+export function pipelineSha(pipeline) {
+  if (!pipeline || typeof pipeline !== 'object') return null;
+  return (
+    pipeline.vcs?.revision ??
+    pipeline.trigger_parameters?.gitlab?.checkout_sha ??
+    pipeline.trigger_parameters?.gitlab?.commit_sha ??
+    null
+  );
+}
+
+export function pipelineRef(pipeline) {
+  if (!pipeline || typeof pipeline !== 'object') return null;
+  return pipeline.vcs?.branch ?? pipeline.trigger_parameters?.gitlab?.ref ?? null;
+}
+
+export function shaMatchesPipeline(pipeline, sha) {
+  if (!pipeline || !sha) return false;
+  const candidates = [
+    pipeline.vcs?.revision,
+    pipeline.trigger_parameters?.gitlab?.checkout_sha,
+    pipeline.trigger_parameters?.gitlab?.commit_sha,
+  ];
+  const needle = String(sha).toLowerCase();
+  return candidates.some((value) => typeof value === 'string' && value.toLowerCase() === needle);
+}
+
+export function redactSecrets(text, secrets = []) {
+  let output = String(text ?? '');
+  for (const secret of secrets) {
+    if (secret) output = output.split(String(secret)).join('[REDACTED]');
+  }
+  output = output.replace(/([a-z][a-z\d+.-]*:\/\/)[^/\s:@]+:[^/\s:@]+@/gi, '$1[REDACTED]:[REDACTED]@');
+  output = output.replace(
+    /(["']?(?:authorization|token|access_token|refresh_token|private[-_]?token|password|secret|api[-_]?key|circle[-_]?token)["']?\s*[:=]\s*)"(?:\\.|[^"\\])*"/gi,
+    '$1"[REDACTED]"',
+  );
+  output = output.replace(
+    /(["']?(?:authorization|token|access_token|refresh_token|private[-_]?token|password|secret|api[-_]?key|circle[-_]?token)["']?\s*[:=]\s*)'(?:\\.|[^'\\])*'/gi,
+    "$1'[REDACTED]'",
+  );
+  output = output.replace(/(["']?authorization["']?\s*:\s*)(?:[a-z]+\s+)?[^\s,;"'\r\n]+/gi, '$1[REDACTED]');
+  output = output.replace(
+    /(["']?(?:token|access_token|refresh_token|private[-_]?token|password|secret|api[-_]?key|circle[-_]?token)["']?\s*[:=]\s*["']?)([^"'\s,&}\r\n]+)/gi,
+    '$1[REDACTED]',
+  );
+  return output;
+}
+
+export function redactToken(text, token) {
+  return redactSecrets(text, [token]);
+}
+
+export function encodeProjectSlugPath(slug) {
+  const segments = String(slug ?? '')
+    .split('/')
+    .filter(Boolean);
+  if (segments.length !== 3) throw new Error(`Invalid CircleCI project slug: ${slug}`);
+  return segments.map((segment) => encodeURIComponent(segment)).join('/');
+}
+
+export function parseActionOutput(rawText) {
+  const text = String(rawText ?? '');
+  try {
+    const parsed = JSON.parse(text);
+    if (Array.isArray(parsed)) {
+      return parsed.map((entry) => (typeof entry?.message === 'string' ? entry.message : '')).join('');
+    }
+  } catch {
+  }
+  return text;
+}
+
+async function fetchWithTimeout(url, token) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: token ? { 'Circle-Token': token } : {},
+      redirect: 'error',
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error(`CircleCI API returned HTTP ${response.status}.`);
+    return response;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchJson(url, token) {
+  const response = await fetchWithTimeout(url, token);
+  return response.json();
+}
+
+async function fetchText(url, token) {
+  const response = await fetchWithTimeout(url, token);
+  return response.text();
+}
+
+async function fetchAllWorkflowJobs(workflowId, token) {
+  const jobs = [];
+  let pageToken = null;
+  do {
+    const query = pageToken ? `?page-token=${encodeURIComponent(pageToken)}` : '';
+    const page = await fetchJson(`${CIRCLE_API_V2}workflow/${encodeURIComponent(workflowId)}/job${query}`, token);
+    if (Array.isArray(page?.items)) jobs.push(...page.items);
+    pageToken = page?.next_page_token || null;
+  } while (pageToken);
+  return jobs;
+}
+
+function projectSlugFromGit(cwd) {
+  try {
+    const remote = git(cwd, ['config', '--get', 'remote.origin.url']);
+    const match = /[:/]([^/]+)\/([^/]+?)(?:\.git)?$/.exec(remote);
+    if (!match) return null;
+    if (/github\.com/i.test(remote)) return `gh/${match[1]}/${match[2]}`;
+    if (/bitbucket\.org/i.test(remote)) return `bb/${match[1]}/${match[2]}`;
+  } catch {
+  }
+  return null;
+}
+
+export async function resolvePipelineAndWorkflow(options, token, cwd, configuredSlug) {
+  if (options.pipeline) {
+    const pipeline = await fetchJson(`${CIRCLE_API_V2}pipeline/${encodeURIComponent(options.pipeline)}`, token);
+    let workflow = null;
+    if (options.workflow) {
+      workflow = await fetchJson(`${CIRCLE_API_V2}workflow/${encodeURIComponent(options.workflow)}`, token);
+    } else {
+      const workflows = await fetchJson(`${CIRCLE_API_V2}pipeline/${encodeURIComponent(pipeline.id)}/workflow`, token);
+      workflow = Array.isArray(workflows?.items) ? workflows.items[0] : null;
+    }
+    if (!workflow) throw new Error('No workflow found for the selected pipeline.');
+    if (workflow.pipeline_id !== pipeline.id) {
+      throw new Error('CircleCI workflow does not belong to the supplied pipeline.');
+    }
+    return { pipeline, workflow, sha: pipelineSha(pipeline) };
+  }
+  if (options.workflow) {
+    const workflow = await fetchJson(`${CIRCLE_API_V2}workflow/${encodeURIComponent(options.workflow)}`, token);
+    const pipeline = await fetchJson(`${CIRCLE_API_V2}pipeline/${encodeURIComponent(workflow.pipeline_id)}`, token);
+    if (workflow.pipeline_id !== pipeline.id) {
+      throw new Error('CircleCI workflow does not belong to the supplied pipeline.');
+    }
+    return { pipeline, workflow, sha: pipelineSha(pipeline) };
+  }
+  const slug = configuredSlug || projectSlugFromGit(cwd);
+  if (!slug) {
+    throw new Error(
+      'Set CIRCLE_PROJECT_SLUG (or pass --project-slug, --pipeline, or --workflow) to query CircleCI for this repository.',
+    );
+  }
+  const sha = options.sha || git(cwd, ['rev-parse', 'HEAD']);
+  const slugPath = encodeProjectSlugPath(slug);
+  const query = options.branch ? `?branch=${encodeURIComponent(options.branch)}` : '';
+  const list = await fetchJson(`${CIRCLE_API_V2}project/${slugPath}/pipeline${query}`, token);
+  const items = Array.isArray(list?.items) ? list.items : [];
+  const matching = items.filter((pipeline) => shaMatchesPipeline(pipeline, sha));
+  if (matching.length === 0) throw new Error(`No CircleCI pipeline matches SHA ${sha}.`);
+  const pipeline = matching.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
+  const workflows = await fetchJson(`${CIRCLE_API_V2}pipeline/${encodeURIComponent(pipeline.id)}/workflow`, token);
+  const workflow = Array.isArray(workflows?.items) ? workflows.items[0] : null;
+  if (!workflow) throw new Error('No workflow found for the selected pipeline.');
+  if (workflow.pipeline_id !== pipeline.id) {
+    throw new Error('CircleCI workflow does not belong to the supplied pipeline.');
+  }
+  return { pipeline, workflow, sha };
+}
+
+function formatJobTable(jobs) {
+  return jobs.map((job) => `${job.name}\t${job.status}\t${job.job_number ?? ''}`).join('\n');
+}
+
+export function formatEvidenceMarkdown(input = {}) {
+  const lines = [];
+  const sha = input.sha ?? input.finalSha ?? input.sourceSha ?? '';
+  const pipelineNumber = input.pipelineNumber ?? input.pipeline?.number ?? '';
+  const configMatch = input.configMatchStatus ?? input.configMatch ?? 'unknown';
+  const workflowUrl = input.workflowUrl ?? '';
+  lines.push(`- Final source SHA: \`${sha}\``);
+  lines.push(
+    `- CircleCI workflow/config revision and application/database job links: pipeline \`${pipelineNumber}\` (config: ${configMatch}), [workflow](${workflowUrl})`,
+  );
+  const jobs = Array.isArray(input.jobs) ? input.jobs : [];
+  for (const job of jobs) {
+    if (typeof job === 'string') {
+      lines.push(`  - ${job}`);
+    } else {
+      const name = job?.name ?? '';
+      const url = job?.url ?? '';
+      const jobNumber = job?.jobNumber ? ` (#${job.jobNumber})` : '';
+      lines.push(url ? `  - [\`${name}\`${jobNumber}](${url})` : `  - \`${name}\`${jobNumber}`);
+    }
+  }
+  if (input.gitlabPipelineId) {
+    lines.push(`- GitLab pipeline \`${input.gitlabPipelineId}\` (caller-supplied, unverified SHA/ref association)`);
+  }
+  return lines.join('\n');
+}
+
+function parseCliArgs(argv) {
+  const { values, positionals } = parseArgs({
+    args: argv,
+    options: {
+      sha: { type: 'string' },
+      branch: { type: 'string' },
+      pipeline: { type: 'string' },
+      workflow: { type: 'string' },
+      'project-slug': { type: 'string' },
+      job: { type: 'string' },
+      tail: { type: 'string', default: '120' },
+      'all-steps': { type: 'boolean', default: false },
+      'env-file': { type: 'string' },
+      'gitlab-pipeline': { type: 'string' },
+      help: { type: 'boolean', default: false },
+    },
+    allowPositionals: true,
+  });
+  return { values, command: positionals[0] || 'status' };
+}
+
+export async function main(argv = process.argv.slice(2), overrides = {}) {
+  const { values, command } = parseCliArgs(Array.isArray(argv) ? argv : process.argv.slice(2));
+  if (overrides.fetchImpl) globalThis.fetch = overrides.fetchImpl;
+  if (values.help) {
+    console.log(
+      'node scripts/ci/circleci-inspect.mjs <status|logs|evidence> [--sha <sha>] [--branch <name>] [--pipeline <uuid>] [--workflow <uuid>] [--project-slug <vcs/org/repo>] [--job <name>] [--tail 120] [--env-file <path>] [--gitlab-pipeline <id>]',
+    );
+    return 0;
+  }
+  const cwd = (overrides && overrides.cwd) ? overrides.cwd : process.cwd();
+  const env = (overrides && overrides.env) ? overrides.env : process.env;
+  const config = discoverCircleConfig(env, {
+    cwd,
+    envFile: values['env-file'],
+    projectSlug: values['project-slug'],
+  });
+  if (!config.token) throw new Error('CIRCLE_TOKEN is missing from process environment and .env.dev.');
+  const { pipeline, workflow, sha } = await resolvePipelineAndWorkflow(
+    {
+      sha: values.sha,
+      branch: values.branch,
+      pipeline: values.pipeline,
+      workflow: values.workflow,
+    },
+    config.token,
+    cwd,
+    config.projectSlug,
+  );
+  const resolvedSha = sha || values.sha || pipelineSha(pipeline);
+  if (values.sha && !shaMatchesPipeline(pipeline, values.sha)) {
+    throw new Error('Pipeline SHA does not match requested SHA.');
+  }
+
+  const jobs = await fetchAllWorkflowJobs(workflow.id, config.token);
+
+  if (command === 'status') {
+    console.log(`Pipeline: ${pipeline.number}`);
+    console.log(`Workflow: ${workflow.name} (${workflow.status})`);
+    console.log(`SHA: ${pipelineSha(pipeline)}`);
+    console.log(`Ref: ${pipelineRef(pipeline)}`);
+    console.log('Jobs:');
+    console.log(formatJobTable(jobs));
+    const expectedWorkflow = workflow.name;
+    const expectedRef = values.branch
+      ? values.branch.startsWith('refs/')
+        ? values.branch
+        : `refs/heads/${values.branch}`
+      : pipelineRef(pipeline);
+    const evidence = {
+      sha: pipelineSha(pipeline),
+      ref: pipelineRef(pipeline),
+      pipelineId: pipeline.id,
+      projectId: pipeline.project_slug,
+      workflow: workflow.name,
+      jobs: jobs.map((job) => ({
+        name: job.name,
+        status: job.status,
+        pipelineId: pipeline.id,
+        projectId: job.project_slug || pipeline.project_slug,
+      })),
+    };
+    try {
+      if (Object.hasOwn(requiredJobsByWorkflow, expectedWorkflow)) {
+        if (workflow.status !== 'success') {
+          throw new Error(`CircleCI workflow status is ${workflow.status}, not success.`);
+        }
+        assertCircleCiEvidence({
+          expectedSha: resolvedSha,
+          expectedRef,
+          expectedPipelineId: pipeline.id,
+          expectedProjectId: pipeline.project_slug,
+          expectedWorkflow,
+          evidence,
+        });
+        console.log('CircleCI evidence: PASS');
+      } else {
+        console.log('CircleCI evidence: workflow has no canonical job set');
+      }
+    } catch (error) {
+      console.log(`CircleCI evidence: FAIL - ${error.message}`);
+      const required = Object.hasOwn(requiredJobsByWorkflow, expectedWorkflow)
+        ? requiredJobsForWorkflow(expectedWorkflow)
+        : [];
+      const present = new Set(jobs.map((job) => job.name));
+      const missing = required.filter((name) => !present.has(name));
+      const failed = jobs
+        .filter((job) => required.includes(job.name) && job.status !== 'success')
+        .map((job) => job.name);
+      if (missing.length) console.log(`Missing canonical jobs: ${missing.join(', ')}`);
+      if (failed.length) console.log(`Failed canonical jobs: ${failed.join(', ')}`);
+      return 1;
+    }
+    return 0;
+  }
+
+  if (command === 'logs') {
+    const tailCount = Number(values.tail) || 120;
+    const targetJobs = values.job
+      ? jobs.filter((job) => job.name === values.job)
+      : jobs.filter((job) => job.status && job.status !== 'success');
+    for (const job of targetJobs) {
+      let output = '';
+      const slugPath = encodeProjectSlugPath(job.project_slug || pipeline.project_slug);
+      const detail = await fetchJson(`${CIRCLE_API_V1}project/${slugPath}/${job.job_number}`, config.token);
+      const actions = (detail?.steps || []).flatMap((step) => step?.actions || []);
+      const selectedActions = values['all-steps']
+        ? actions
+        : actions.filter((action) => action?.failed);
+      const chosen = selectedActions.length > 0 ? selectedActions : actions.slice(-1);
+      for (const action of chosen) {
+        if (!action?.output_url || !action.output_url.startsWith('https://')) continue;
+        output += parseActionOutput(await fetchText(action.output_url, null));
+      }
+      const lines = redactToken(output, config.token).split(/\r?\n/);
+      console.log(`===== ${job.name} (#${job.job_number}) =====`);
+      console.log(lines.slice(-tailCount).join('\n'));
+    }
+    return 0;
+  }
+
+  if (command === 'evidence') {
+    const configResponse = await fetchJson(
+      `${CIRCLE_API_V2}pipeline/${encodeURIComponent(pipeline.id)}/config`,
+      config.token,
+    ).catch(() => null);
+    let configMatch = 'unknown';
+    if (configResponse?.source) {
+      try {
+        const committedConfig = git(cwd, ['show', `${resolvedSha}:.circleci/config.yml`]);
+        configMatch =
+          configResponse.source.replace(/\r\n/g, '\n').trim() ===
+          committedConfig.replace(/\r\n/g, '\n').trim()
+            ? 'match'
+            : 'mismatch';
+      } catch {
+        configMatch = 'unknown';
+      }
+    }
+    const expectedWorkflow = workflow.name;
+    const expectedRef = values.branch
+      ? values.branch.startsWith('refs/')
+        ? values.branch
+        : `refs/heads/${values.branch}`
+      : pipelineRef(pipeline);
+    const evidenceJobs = jobs.map((job) => ({
+      name: job.name,
+      status: job.status,
+      pipelineId: pipeline.id,
+      projectId: job.project_slug || pipeline.project_slug,
+    }));
+    const evidence = {
+      sha: pipelineSha(pipeline),
+      ref: pipelineRef(pipeline),
+      pipelineId: pipeline.id,
+      projectId: pipeline.project_slug,
+      workflow: workflow.name,
+      jobs: evidenceJobs,
+    };
+    if (workflow.status !== 'success') {
+      throw new Error(`CircleCI workflow status is ${workflow.status}, not success.`);
+    }
+    if (!Object.hasOwn(requiredJobsByWorkflow, expectedWorkflow)) {
+      throw new Error(`Unknown CircleCI workflow "${expectedWorkflow}"; no required job set is defined.`);
+    }
+    assertCircleCiEvidence({
+      expectedSha: resolvedSha,
+      expectedRef,
+      expectedPipelineId: pipeline.id,
+      expectedProjectId: pipeline.project_slug,
+      expectedWorkflow,
+      evidence,
+    });
+    if (configMatch !== 'match') {
+      throw new Error(`CircleCI config comparison is ${configMatch}, not match.`);
+    }
+    const workflowUrl = `https://app.circleci.com/pipelines/${pipeline.project_slug}/${pipeline.number}/workflows/${workflow.id}`;
+    const required = requiredJobsForWorkflow(workflow.name);
+    const jobLinks = required.map((name) => {
+      const job = jobs.find((item) => item.name === name);
+      const url = job
+        ? `https://app.circleci.com/pipelines/${pipeline.project_slug}/${pipeline.number}/workflows/${workflow.id}/jobs/${job.job_number}`
+        : '';
+      return { name, jobNumber: job?.job_number, url };
+    });
+    console.log(
+      formatEvidenceMarkdown({
+        sha: pipelineSha(pipeline),
+        pipelineNumber: pipeline.number,
+        configMatchStatus: configMatch,
+        workflowUrl,
+        jobs: jobLinks,
+        gitlabPipelineId: values['gitlab-pipeline'],
+      }),
+    );
+    return 0;
+  }
+
+  throw new Error(`Unknown command: ${command}`);
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main()
+    .then((code) => {
+      process.exitCode = code ?? 0;
+    })
+    .catch((error) => {
+      const envFlagIndex = process.argv.indexOf('--env-file');
+      const envFile = envFlagIndex !== -1 ? process.argv[envFlagIndex + 1] : undefined;
+      const { token } = discoverCircleToken(process.env, { cwd: process.cwd(), envFile });
+      console.error(redactToken(error.message, token));
+      process.exitCode = 1;
+    });
+}

@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
 
 import { test, expect } from "./journey-fixtures.ts";
-import { signIn } from "./browser-steps.ts";
+import { expectContainedViewport, signIn } from "./browser-steps.ts";
 import {
   JOURNEY_FIXTURES,
   JOURNEY_ORGANIZATIONS,
@@ -253,9 +253,15 @@ test("platform administration pages render for a Platform Admin", async ({ page,
         page.getByRole("navigation", { name: "Platform Admin" }).getByRole("link", { name: "Applications", exact: true }),
       ).toHaveCSS("text-decoration-line", "none");
       for (const width of [390, 1280]) {
-        await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
+        const height = width === 390 ? 844 : 800;
         for (const path of ["/admin/organizations", "/admin/organizations/new", "/admin/applications"]) {
-          await page.goto(`${LOCAL_WEB_URL}${path}`);
+          await expectContainedViewport(page, {
+            path: `${LOCAL_WEB_URL}${path}`,
+            width,
+            height,
+            requireSelector: path === "/admin/applications" ? `tr:has-text("${applicantName}")` : undefined,
+            scrollRegionName: path === "/admin/applications" && width === 390 ? "Applications" : undefined,
+          });
           if (path === "/admin/applications") {
             const region = page.getByRole("region", { name: "Applications", exact: true });
             const table = region.getByRole("table");
@@ -266,12 +272,6 @@ test("platform administration pages render for a Platform Admin", async ({ page,
               )).toBeGreaterThan(0);
             }
           }
-          await expect
-            .poll(
-              () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
-              { message: `${path} horizontal overflow at ${width}px` },
-            )
-            .toBeLessThanOrEqual(1);
         }
       }
     });

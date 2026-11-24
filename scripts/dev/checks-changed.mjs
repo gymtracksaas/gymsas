@@ -8,7 +8,7 @@ import { bashPath } from '../db/bash-path.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
 const usage = `node scripts/dev/checks-changed.mjs [--plan] [--json] [--base origin/develop]
-  [--test repo/relative/test-file]... [--name test-name-regex]
+  [--with-lint] [--test repo/relative/test-file]... [--name test-name-regex]
   [--project playwright-project] [--reuse-build | --rebuild] [--timeout-ms 600000]
 Runs only added/modified test files, or explicit --test selections. Full suites stay in CI.
 --name narrows cases within the selected files. --plan never installs or runs checks.`;
@@ -53,6 +53,15 @@ export function explicitPath(cwd, input) {
 export function makePlan(cwd, options) {
   const changes = changedPaths(cwd, options.base);
   const candidates = (options.test.length ? options.test : changes.paths.filter(path => testKind(path) && existsSync(resolve(cwd, path)))).map(path => explicitPath(cwd, path));
+  if (!options.test.length) {
+    const autoTests = [];
+    if (changes.paths.some((path) => path === 'pnpm-lock.yaml' || path === 'package.json' || path === 'pnpm-workspace.yaml')) autoTests.push('scripts/delivery/policy-installation.test.mjs');
+    if (changes.paths.some((path) => path === '.circleci/config.yml' || path === 'scripts/delivery/policy-installation.manifest.json')) autoTests.push('scripts/tests/ci-config.test.mjs');
+    if (changes.paths.includes('apps/web/src/app/globals.css')) autoTests.push('tests/e2e/member-permissions/theme.spec.ts');
+    for (const file of autoTests) {
+      if (existsSync(resolve(cwd, file))) candidates.push(file);
+    }
+  }
   const files = [...new Set(candidates)].sort();
   const groups = new Map();
   for (const file of files) {
@@ -173,6 +182,7 @@ export function runCommand(command, args, { cwd, timeout = 600000, env = process
 export async function main(argv) {
   const { values } = parseArgs({ args: argv, options: {
     plan: { type: 'boolean' }, json: { type: 'boolean' }, help: { type: 'boolean' },
+    'with-lint': { type: 'boolean' },
     base: { type: 'string', default: 'origin/develop' }, test: { type: 'string', multiple: true, default: [] },
     name: { type: 'string' }, project: { type: 'string' }, 'reuse-build': { type: 'boolean' }, rebuild: { type: 'boolean' },
     'timeout-ms': { type: 'string', default: '600000' },
@@ -191,7 +201,8 @@ export async function main(argv) {
     for (const job of plan.jobs) console.log(JSON.stringify(job));
     for (const warning of plan.warnings) console.log(`NOTICE: ${warning}`);
   }
-  if (values.plan || !plan.jobs.length) return 0;
+  const lintCommands = [...new Set(plan.decisions.filter((decision) => decision.status === 'RUN').flatMap((decision) => decision.commands))];
+  if (values.plan || (!plan.jobs.length && !(values['with-lint'] && lintCommands.length))) return 0;
   if (!/^v24\.18\./.test(process.version)) throw new Error('Use the Node 24.18.x toolchain declared in package.json');
   const outputRoot = resolve(root, '.cache/focused-checks');
   mkdirSync(outputRoot, { recursive: true, mode: 0o700 });
@@ -204,6 +215,16 @@ export async function main(argv) {
     if (code) {
       console.error(`Dependency preflight failed (${code}). Diagnose first; install explicitly with pnpm install --frozen-lockfile only if required.`);
       return code;
+    }
+  }
+  if (values['with-lint']) {
+    if (lintCommands.length) {
+      if (!pnpm) pnpm = pnpmPath();
+      for (const command of lintCommands) {
+        const parts = command.trim().split(/\s+/);
+        const code = await runCommand(process.execPath, [pnpm, ...parts.slice(1)], { cwd: root, timeout, log: resolve(output, 'with-lint.log') });
+        if (code) return code;
+      }
     }
   }
   for (const job of plan.jobs) {

@@ -41,43 +41,7 @@ For this optimization's rollback, restore `.circleci/config.yml`, `.gitlab-ci.ym
 3. Fetch `GET /workflow/{id}`, `GET /workflow/{id}/job` and `GET /pipeline/{pipeline-id}`. Read every job page. Require the successful workflow and all jobs in the [canonical job set](../../scripts/ci/circleci-evidence.mjs) exactly once from the same project and workflow. `pilot-validation` has eight jobs. `protected-branch-validation` has seven because it omits `candidate-catalog`.
 4. Match `trigger_parameters.gitlab.checkout_sha` and `trigger_parameters.gitlab.ref` to the GitLab source SHA and full branch ref. CircleCI may expose those fields even when its v2 pipeline response has no `vcs` object. Fetch `GET /pipeline/{pipeline-id}/config` and check that its source matches `.circleci/config.yml` at that SHA. The compiled config shows which executable jobs run the checkout guard. Each passing guard checks the actual checkout against `CIRCLE_SHA1`. Use the job log to confirm the checkout SHA if the compiled config and job status cannot establish it. Verify the no-op `validation-gate` in the workflow job list. Record the workflow link, CI job results, SHA and GitLab pipeline ID in the MR evidence.
 
-The Bash example below retrieves the workflow, pipeline identity and all job pages. Run it from a checkout and pass the workflow UUID and the path to the ignored env file. Compare its output and the pipeline config with the GitLab MR as described above.
-
-```bash
-node --input-type=module - WORKFLOW_UUID "/path/to/.env.dev" <<'JS'
-import { readFile } from 'node:fs/promises';
-import { parseEnv } from 'node:util';
-
-const [, , workflowId, envPath] = process.argv;
-if (!/^[a-f0-9-]{36}$/i.test(workflowId ?? '')) throw new Error('Enter the CircleCI workflow UUID.');
-const token = parseEnv(await readFile(envPath, 'utf8')).CIRCLE_TOKEN;
-if (!token) throw new Error('CIRCLE_TOKEN is missing from the env file.');
-
-async function get(path) {
-  const response = await fetch(new URL(path, 'https://circleci.com/api/v2/'), {
-    headers: { 'Circle-Token': token },
-    redirect: 'error',
-    signal: AbortSignal.timeout(15000),
-  });
-  if (!response.ok) throw new Error(`CircleCI API returned HTTP ${response.status}.`);
-  return response.json();
-}
-
-const workflow = await get(`workflow/${workflowId}`);
-const pipeline = await get(`pipeline/${workflow.pipeline_id}`);
-const gitlab = pipeline.trigger_parameters?.gitlab;
-console.log({ workflow: workflow.name, status: workflow.status, pipeline: pipeline.id,
-  project: pipeline.project_slug, sha: gitlab?.checkout_sha, ref: gitlab?.ref });
-let pageToken;
-do {
-  const query = pageToken ? `?page-token=${encodeURIComponent(pageToken)}` : '';
-  const page = await get(`workflow/${workflowId}/job${query}`);
-  console.table(page.items.map(({ name, status, job_number, project_slug }) =>
-    ({ name, status, job_number, project_slug })));
-  pageToken = page.next_page_token;
-} while (pageToken);
-JS
-```
+Use `pnpm ci:status`, `pnpm ci:logs` and `pnpm ci:evidence` (implemented by `scripts/ci/circleci-inspect.mjs`) instead of the manual snippet above; they handle token discovery, SHA matching and evidence formatting.
 
 [CircleCI v2 API reference](https://circleci.com/docs/api/v2/) · [GitLab pipeline trigger parameters](https://circleci.com/docs/guides/orchestrate/pipeline-variables/#trigger-and-event-information) · [CircleCI checkout SHA variable](https://circleci.com/docs/reference/variables/)
 
