@@ -25,6 +25,7 @@ export class DemoRequestExceptionFilter implements ExceptionFilter {
         status: error.status,
         errorCategory: 'demo_request_unexpected',
         errorCode: error.code,
+        exception,
       });
     }
     if (error.code === 'RATE_LIMITED' && error.body.retryAfterSeconds !== undefined) {

@@ -85,7 +85,7 @@ export class DatabaseService implements OnModuleDestroy {
     work: (tx: DatabaseTransaction) => Promise<T>,
     isolationLevel?: 'repeatable read',
   ): Promise<T> {
-    return runObservedDatabaseTransaction('withIdentity', () =>
+    return runObservedDatabaseTransaction('identity_read', () =>
       this.db.transaction(
         async (tx) => {
           await tx.execute(
@@ -104,7 +104,7 @@ export class DatabaseService implements OnModuleDestroy {
     authUserId: string,
     work: (tx: DatabaseTransaction) => Promise<T>,
   ): Promise<T> {
-    return runObservedDatabaseTransaction('withIdentityWrite', () =>
+    return runObservedDatabaseTransaction('identity_write', () =>
       this.db.transaction(async (tx) => {
         await tx.execute(
           sql`SELECT set_config('gymtrack.auth_user_id', ${authUserId}, true)`,
@@ -125,7 +125,7 @@ export class DatabaseService implements OnModuleDestroy {
   async withAnonymousWrite<T>(
     work: (tx: DatabaseTransaction) => Promise<T>,
   ): Promise<T> {
-    return runObservedDatabaseTransaction('withAnonymousWrite', () =>
+    return runObservedDatabaseTransaction('anonymous_write', () =>
       this.db.transaction(async (tx) => {
         await tx.execute(sql`SET LOCAL statement_timeout = '5s'`);
         await tx.execute(sql`SET LOCAL lock_timeout = '2s'`);

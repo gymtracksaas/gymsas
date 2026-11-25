@@ -1,4 +1,5 @@
 import { CustomerDomainError } from './customer-domain.error.js';
+import { attachSanitizedErrorMetadata } from '../../telemetry/telemetry.errors.js';
 
 export type CustomerDatabaseFailure =
   | 'business-conflict'
@@ -115,9 +116,15 @@ export function translateCustomerDatabaseError(
       return new CustomerDomainError('BUSINESS_CONFLICT');
     case 'forbidden':
       return new CustomerDomainError('FORBIDDEN');
-    case 'transient':
-      return new CustomerDomainError('SERVICE_UNAVAILABLE');
-    case 'internal':
-      return new CustomerDomainError('INTERNAL_ERROR');
+    case 'transient': {
+      const translated = new CustomerDomainError('SERVICE_UNAVAILABLE');
+      attachSanitizedErrorMetadata(translated, error);
+      return translated;
+    }
+    case 'internal': {
+      const translated = new CustomerDomainError('INTERNAL_ERROR');
+      attachSanitizedErrorMetadata(translated, error);
+      return translated;
+    }
   }
 }

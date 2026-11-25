@@ -350,24 +350,23 @@ after Supabase metrics on the hosted stack.
 
 - References closed Issue `#36` and merged MR `!178`.
 - Live DEV verification: `GET /health` -> `200`, matching trace and request counter `1`.
-- Cold-start attribution is deferred/skipped for `#37` (Option A only).
+- Cold-start attribution is deferred/skipped for `#37`; full hosted acceptance evidence (budget, cold/warm overhead, and dashboard cutover) remains tracked separately under Issue `#38`.
 - The standalone read-only transaction in
   `apps/api/src/owner-invitations/owner-invitation-account.service.ts:29`
   (`private.legacy_invitation_account_eligible`, with `SET LOCAL statement_timeout`)
   is intentionally left outside the three `#37` DB helper boundaries
-  (`withIdentity`, `withIdentityWrite`, `withAnonymousWrite`) and is documented
-  as a known gap.
+  (`identity_read`, `identity_write`, `anonymous_write`) and is documented as a
+  known gap.
 
-**No GO/NO-GO is issued in this report.** OBS-001 §7.9 requires hosted export,
+### Historical #36 spike-time note (superseded by the #37 GO decision above)
+
+At the time `#36` was drafted before the live DEV check, hosted export,
 cold-instance accounting, multi-instance aggregation, histogram usefulness,
-budget fit, acceptable overhead and privacy proof. Those hosted items are
-NOT VERIFIED.
-
-Provisional engineering position: Option A (direct OTLP metrics) remains the
-leading candidate because the prototype emits bounded histograms, coalesces
-flushes and passes local privacy and trust-boundary tests. Option B remains the
-fallback and already emits the unsampled completion event needed to evaluate
-LogQL. Select one transport only after the owner returns hosted evidence.
+budget fit, acceptable overhead and full hosted privacy proof were unverified,
+and Option A was listed provisionally with Option B as fallback. That spike-time
+gate is now superseded by the `#37` **GO — Option A** decision above; hosted
+observation items remain distinct from the transport decision and belong to
+`#38`.
 
 ## Owner handoff
 

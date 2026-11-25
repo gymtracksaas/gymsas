@@ -360,6 +360,7 @@ describe('telemetry request observations', () => {
       status: 503,
       status_class: '5xx',
       error_category: 'unexpected_5xx',
+      error_name: 'UnexpectedServerError',
       trace_id: expect.stringMatching(/^[0-9a-f]{32}$/),
     });
     const payload = exportedPayload(item);
@@ -620,7 +621,12 @@ describe('telemetry concurrent flush coverage', () => {
 });
 
 describe('telemetry middleware context propagation, dedupe and canary matrix', () => {
-  it('links DB child spans and filter error logs to the active HTTP trace without duplicates or canary leaks', async () => {
+  afterEach(() => {
+    setActiveTelemetryRuntime(undefined);
+    vi.restoreAllMocks();
+  });
+
+  it('links DB child spans and real filter error logs to the active HTTP trace without duplicates or canary leaks', async () => {
     const item = harness();
     setActiveTelemetryRuntime(item.telemetry);
     const request = fakeRequest({
@@ -630,29 +636,47 @@ describe('telemetry middleware context propagation, dedupe and canary matrix', (
       headers: {
         authorization: 'Bearer canary-jwt-token',
         cookie: 'session=canary-cookie-val',
+        'x-vercel-protection-bypass': 'canary-vercel-bypass-secret',
       },
     });
-    const response = fakeResponse(500);
+    const response = fakeResponse(503);
+    const filterResponse = {
+      setHeader: vi.fn(),
+      status: vi.fn().mockReturnThis(),
+      json: vi.fn(),
+    };
+    const host = {
+      switchToHttp: () => ({
+        getRequest: () => request,
+        getResponse: () => filterResponse,
+      }),
+    };
 
-    const { reportFilterUnexpectedError } = await import('./telemetry.errors.js');
+    const { CustomerDomainExceptionFilter } = await import(
+      '../customer-domain/errors/customer-domain.filter.js'
+    );
     const { runObservedDatabaseTransaction } = await import('./telemetry.database.js');
 
     let handlerPromise: Promise<void> | undefined;
     item.telemetry.middleware?.(request, response as never, () => {
       handlerPromise = (async () => {
         try {
-          await runObservedDatabaseTransaction('withIdentityWrite', async () => {
-            throw new Error(
-              'canary-raw-sql-error SELECT * FROM members WHERE email=canary@example.com phone=+212612345678 user=11111111-2222-3333-4444-555555555555',
+          await runObservedDatabaseTransaction('identity_write', async () => {
+            const inner = Object.assign(
+              new Error(
+                'canary-nested-cause Youssef Canary SELECT * FROM members WHERE email=canary@example.com phone=+212612345678',
+              ),
+              { code: '53300' },
             );
+            const outer = new Error(
+              'canary-raw-sql-error user=11111111-2222-3333-4444-555555555555',
+              { cause: inner },
+            );
+            outer.stack = 'Error: canary-raw-sql-error\n    at /canary-stack-frame/service.ts:42:9';
+            throw outer;
           });
-        } catch {
-          reportFilterUnexpectedError({
-            request,
-            status: 500,
-            errorCategory: 'customer_domain_unexpected',
-            errorCode: 'INTERNAL_ERROR',
-          });
+        } catch (error) {
+          new CustomerDomainExceptionFilter().catch(error, host as never);
           response.finish();
         }
       })();
@@ -660,18 +684,30 @@ describe('telemetry middleware context propagation, dedupe and canary matrix', (
 
     await handlerPromise;
     await item.telemetry.flush();
-    setActiveTelemetryRuntime(undefined);
+
+    expect(filterResponse.setHeader).toHaveBeenCalledWith(
+      'Cache-Control',
+      'private, no-store',
+    );
+    expect(filterResponse.status).toHaveBeenCalledWith(503);
 
     const spans = item.spans.getFinishedSpans();
     const httpSpan = spans.find((span) => span.name === '/members');
-    const dbSpan = spans.find((span) => span.name === 'db.transaction.withIdentityWrite');
+    const dbSpan = spans.find((span) => span.name === 'db.transaction.identity_write');
     expect(httpSpan).toBeDefined();
     expect(dbSpan).toBeDefined();
     expect(dbSpan?.spanContext().traceId).toBe(httpSpan?.spanContext().traceId);
     expect(dbSpan?.parentSpanContext?.spanId).toBe(httpSpan?.spanContext().spanId);
     expect(dbSpan?.attributes['db.system']).toBe('postgresql');
-    expect(dbSpan?.attributes['db.operation.name']).toBe('withIdentityWrite');
+    expect(dbSpan?.attributes['db.operation.name']).toBe('identity_write');
     expect(dbSpan?.attributes['gymtrack.db.outcome']).toBe('error');
+
+    const dbCountMetric = item.metrics
+      .getMetrics()
+      .flatMap((resource) => resource.scopeMetrics)
+      .flatMap((scope) => scope.metrics)
+      .find((metric) => metric.descriptor.name === 'gymtrack.db.transaction.count');
+    expect(dbCountMetric?.dataPoints[0]?.attributes['db.operation.name']).toBe('identity_write');
 
     const logs = item.logs.getFinishedLogRecords();
     expect(logs).toHaveLength(1);
@@ -679,7 +715,9 @@ describe('telemetry middleware context propagation, dedupe and canary matrix', (
     const errorPayload = JSON.parse(rawBody) as Record<string, unknown>;
     expect(errorPayload.event).toBe('http.server.error');
     expect(errorPayload.error_category).toBe('customer_domain_unexpected');
-    expect(errorPayload.error_code).toBe('INTERNAL_ERROR');
+    expect(errorPayload.error_code).toBe('SERVICE_UNAVAILABLE');
+    expect(errorPayload.error_name).toBe('PostgresError');
+    expect(errorPayload.pg_code).toBe('53300');
     expect(errorPayload.trace_id).toBe(httpSpan?.spanContext().traceId);
 
     const serialized = JSON.stringify({
@@ -701,6 +739,10 @@ describe('telemetry middleware context propagation, dedupe and canary matrix', (
       'canary-query-token',
       'canary-jwt-token',
       'canary-cookie-val',
+      'canary-vercel-bypass-secret',
+      'Youssef Canary',
+      'canary-nested-cause',
+      'canary-stack-frame',
       'canary-raw-sql-error',
       'SELECT * FROM members',
       'canary@example.com',
@@ -710,5 +752,70 @@ describe('telemetry middleware context propagation, dedupe and canary matrix', (
     ]) {
       expect(serialized).not.toContain(canary);
     }
+  });
+
+  it('emits middleware fallback 5xx when filter reporter throws', async () => {
+    const item = harness();
+    setActiveTelemetryRuntime({
+      reportUnexpectedError: () => {
+        throw new Error('reporter boom');
+      },
+      traceDatabaseOperation: async (_operation, work) => work(),
+    });
+    const { reportFilterUnexpectedError } = await import('./telemetry.errors.js');
+    const request = fakeRequest({ method: 'GET', route: { path: '/members' } });
+    const response = fakeResponse(500);
+
+    item.telemetry.middleware?.(request, response as never, () => {
+      reportFilterUnexpectedError({
+        request,
+        status: 500,
+        errorCategory: 'customer_domain_unexpected',
+        errorCode: 'INTERNAL_ERROR',
+      });
+      response.finish();
+    });
+
+    await item.telemetry.flush();
+    const logs = item.logs.getFinishedLogRecords();
+    expect(logs).toHaveLength(1);
+    const rawBody = typeof logs[0]?.body === 'string' ? logs[0].body : '';
+    expect(JSON.parse(rawBody)).toMatchObject({
+      event: 'http.server.error',
+      error_category: 'unexpected_5xx',
+      error_name: 'UnexpectedServerError',
+    });
+  });
+
+  it('calls next once if middleware setup throws and tolerates finish/close instrumentation errors', async () => {
+    const item = harness();
+    const { trace } = await import('@opentelemetry/api');
+    vi.spyOn(trace, 'setSpan').mockImplementationOnce(() => {
+      throw new Error('setup boom');
+    });
+
+    const next = vi.fn();
+    const response = fakeResponse(200);
+    expect(() =>
+      item.telemetry.middleware?.(
+        fakeRequest({ route: { path: '/health' } }),
+        response as never,
+        next,
+      ),
+    ).not.toThrow();
+    expect(next).toHaveBeenCalledOnce();
+
+    vi.restoreAllMocks();
+    const response2 = fakeResponse(200);
+    item.telemetry.middleware?.(
+      fakeRequest({ route: { path: '/health' } }),
+      response2 as never,
+      () => {},
+    );
+    vi.spyOn(process.hrtime, 'bigint').mockImplementationOnce(() => {
+      throw new Error('finalize boom');
+    });
+    expect(() => response2.finish()).not.toThrow();
+    expect(item.scheduled.length).toBeGreaterThanOrEqual(1);
   });
 });

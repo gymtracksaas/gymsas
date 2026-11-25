@@ -1,7 +1,10 @@
 import { ForbiddenException, HttpStatus } from '@nestjs/common';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { setActiveTelemetryRuntime } from '../telemetry/telemetry.runtime.js';
+import {
+  setActiveTelemetryRuntime,
+  type TelemetryRuntime,
+} from '../telemetry/telemetry.runtime.js';
 
 import { DemoRequestError } from './demo-requests.contract.js';
 import { DemoRequestScopedExceptionFilter } from './demo-requests.global-filter.js';
@@ -85,13 +88,67 @@ describe('DemoRequestScopedExceptionFilter', () => {
 });
 
 describe('DemoRequestScopedExceptionFilter telemetry', () => {
-  it('preserves 5xx path without weakening responses', () => {
-    const runtime = { reportUnexpectedError: vi.fn() };
-    setActiveTelemetryRuntime(runtime as never);
+  afterEach(() => {
+    setActiveTelemetryRuntime(undefined);
+  });
+
+  function runtimeStub(
+    reportUnexpectedError: TelemetryRuntime['reportUnexpectedError'] = vi.fn(),
+  ): TelemetryRuntime {
+    return {
+      reportUnexpectedError,
+      traceDatabaseOperation: async (_operation, work) => work(),
+    };
+  }
+
+  it('reports sanitized public demo 5xx once and preserves response and headers', () => {
+    const spy = vi.fn();
+    setActiveTelemetryRuntime(runtimeStub(spy));
     const harness = filterHarness();
-    Object.assign(harness.request, { method: 'POST', path: '/demo-requests' });
-    harness.catch(new Error('boom'));
+    Object.assign(harness.request, {
+      method: 'POST',
+      path: '/demo-requests',
+      route: { path: '/demo-requests' },
+    });
+    const pgError = Object.assign(new Error('deadlock raw details'), { code: '40P01' });
+    harness.catch(pgError);
     expect(harness.response.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
-    setActiveTelemetryRuntime(undefined as never);
+    expect(harness.response.status).toHaveBeenCalledWith(503);
+    expect(harness.replies[0]?.body).toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+    expect(spy).toHaveBeenCalledOnce();
+    expect(spy).toHaveBeenCalledWith({
+      route: '/demo-requests',
+      method: 'POST',
+      status: 503,
+      errorCategory: 'demo_request_unexpected',
+      errorCode: 'SERVICE_UNAVAILABLE',
+      errorName: 'PostgresError',
+      pgCode: '40P01',
+    });
+  });
+
+  it('reports delegated non-demo 5xx while preserving stock Nest delegation', () => {
+    const spy = vi.fn();
+    setActiveTelemetryRuntime(runtimeStub(spy));
+    const harness = filterHarness();
+    Object.assign(harness.request, {
+      method: 'GET',
+      path: '/admin/applications',
+      route: { path: '/admin/applications' },
+    });
+    const pgError = Object.assign(new Error('pool exhausted'), { code: '53300' });
+    harness.catch(pgError);
+    expect(harness.replies).toHaveLength(1);
+    expect(harness.replies[0]?.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+    expect(harness.response.status).not.toHaveBeenCalled();
+    expect(spy).toHaveBeenCalledOnce();
+    expect(spy).toHaveBeenCalledWith({
+      route: '/admin/applications',
+      method: 'GET',
+      status: 500,
+      errorCategory: 'unhandled_unexpected',
+      errorName: 'PostgresError',
+      pgCode: '53300',
+    });
   });
 });

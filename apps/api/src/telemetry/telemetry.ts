@@ -211,9 +211,7 @@ function buildTelemetry(
 
   try {
     tracerProvider.register();
-  } catch {
-    undefined;
-  }
+  } catch {}
   const tracer = tracerProvider.getTracer(meterName);
   const meter = meterProvider.getMeter(meterName);
   const duration = meter.createHistogram(durationInstrument, {
@@ -305,6 +303,12 @@ function buildTelemetry(
     if (typeof input.errorCode === 'string' && input.errorCode.length > 0) {
       payload.error_code = input.errorCode;
     }
+    if (typeof input.errorName === 'string' && input.errorName.length > 0) {
+      payload.error_name = input.errorName;
+    }
+    if (typeof input.pgCode === 'string' && input.pgCode.length > 0) {
+      payload.pg_code = input.pgCode;
+    }
     if (traceId) payload.trace_id = traceId;
     logger.emit({
       severityNumber: 17,
@@ -317,125 +321,155 @@ function buildTelemetry(
     operation: DatabaseOperationName,
     work: () => Promise<T>,
   ): Promise<T> => {
-    const dbSpan = tracer.startSpan(
-      `db.transaction.${operation}`,
-      {
-        kind: SpanKind.CLIENT,
-        attributes: {
-          'db.system': 'postgresql',
-          'db.operation.name': operation,
-        },
-      },
-      context.active(),
-    );
-    const startedAt = process.hrtime.bigint();
+    let dbSpan: ReturnType<typeof tracer.startSpan> | undefined;
+    let spanContext: ReturnType<typeof trace.setSpan> | undefined;
+    let startedAt = 0n;
     try {
-      const result = await context.with(
-        trace.setSpan(context.active(), dbSpan),
-        work,
+      dbSpan = tracer.startSpan(
+        `db.transaction.${operation}`,
+        {
+          kind: SpanKind.CLIENT,
+          attributes: {
+            'db.system': 'postgresql',
+            'db.operation.name': operation,
+          },
+        },
+        context.active(),
       );
-      const durationSeconds =
-        Number(process.hrtime.bigint() - startedAt) / 1_000_000_000;
-      dbSpan.setAttribute('gymtrack.db.outcome', 'ok');
-      dbDuration.record(durationSeconds, {
-        'db.operation.name': operation,
-        'gymtrack.db.outcome': 'ok',
-      });
-      dbCount.add(1, {
-        'db.operation.name': operation,
-        'gymtrack.db.outcome': 'ok',
-      });
-      dbSpan.end();
-      return result;
-    } catch (error) {
-      const durationSeconds =
-        Number(process.hrtime.bigint() - startedAt) / 1_000_000_000;
-      dbSpan.setAttribute('gymtrack.db.outcome', 'error');
-      dbSpan.setStatus({ code: SpanStatusCode.ERROR });
-      dbDuration.record(durationSeconds, {
-        'db.operation.name': operation,
-        'gymtrack.db.outcome': 'error',
-      });
-      dbCount.add(1, {
-        'db.operation.name': operation,
-        'gymtrack.db.outcome': 'error',
-      });
-      dbSpan.end();
-      throw error;
+      spanContext = trace.setSpan(context.active(), dbSpan);
+      startedAt = process.hrtime.bigint();
+    } catch {
+      try {
+        dbSpan?.end();
+      } catch {}
+      return work();
     }
+
+    let result!: T;
+    let failed = false;
+    let workError: unknown;
+    try {
+      result = await context.with(spanContext, work);
+    } catch (error) {
+      failed = true;
+      workError = error;
+    }
+
+    try {
+      const durationSeconds =
+        Number(process.hrtime.bigint() - startedAt) / 1_000_000_000;
+      const outcome = failed ? 'error' : 'ok';
+      dbSpan.setAttribute('gymtrack.db.outcome', outcome);
+      if (failed) {
+        dbSpan.setStatus({ code: SpanStatusCode.ERROR });
+      }
+      dbDuration.record(durationSeconds, {
+        'db.operation.name': operation,
+        'gymtrack.db.outcome': outcome,
+      });
+      dbCount.add(1, {
+        'db.operation.name': operation,
+        'gymtrack.db.outcome': outcome,
+      });
+    } catch {} finally {
+      try {
+        dbSpan.end();
+      } catch {}
+    }
+
+    if (failed) throw workError;
+    return result;
   };
 
   const middleware: RequestHandler = (request, response, next) => {
     const shape: TelemetryResponseShape = response;
-    const startedAt = process.hrtime.bigint();
-    const method = httpMethodFor(request.method);
-    const span = tracer.startSpan('http.server.request', {
-      kind: SpanKind.SERVER,
-      root: true,
-      attributes: { 'http.request.method': method },
-    });
-    let finalized = false;
+    let spanContext: ReturnType<typeof trace.setSpan> | undefined;
+    let setupSucceeded = false;
 
-    const finalize = (aborted: boolean): void => {
-      if (finalized) return;
-      finalized = true;
+    try {
+      const startedAt = process.hrtime.bigint();
+      const method = httpMethodFor(request.method);
+      const span = tracer.startSpan('http.server.request', {
+        kind: SpanKind.SERVER,
+        root: true,
+        attributes: { 'http.request.method': method },
+      });
+      let finalized = false;
 
-      const route = routeTemplateFor(request);
-      const status = aborted ? undefined : shape.statusCode;
-      const statusClass = aborted ? 'aborted' : statusClassFor(status);
-      const durationSeconds =
-        Number(process.hrtime.bigint() - startedAt) / 1_000_000_000;
-      const metricAttributes: Attributes = {
-        'http.request.method': method,
-        'http.route': route,
-        'http.response.status_class': statusClass,
+      const finalize = (aborted: boolean): void => {
+        if (finalized) return;
+        finalized = true;
+        try {
+          const route = routeTemplateFor(request);
+          const status = aborted ? undefined : shape.statusCode;
+          const statusClass = aborted ? 'aborted' : statusClassFor(status);
+          const durationSeconds =
+            Number(process.hrtime.bigint() - startedAt) / 1_000_000_000;
+          const metricAttributes: Attributes = {
+            'http.request.method': method,
+            'http.route': route,
+            'http.response.status_class': statusClass,
+          };
+
+          span.updateName(route);
+          span.setAttributes({
+            'http.route': route,
+            'http.response.status_class': statusClass,
+            ...(status === undefined ? {} : { 'http.response.status_code': status }),
+          });
+          if (aborted || statusClass === '5xx') {
+            span.setStatus({
+              code: SpanStatusCode.ERROR,
+              ...(aborted ? { message: 'aborted' } : {}),
+            });
+          }
+          span.end();
+
+          duration.record(durationSeconds, metricAttributes);
+          count.add(1, metricAttributes);
+
+          if (!aborted && (status ?? 0) >= 500 && !isRequestErrorReported(request)) {
+            logger.emit({
+              severityNumber: 17,
+              severityText: 'ERROR',
+              body: JSON.stringify({
+                event: errorEvent,
+                service: telemetryServiceName,
+                environment: settings.environment,
+                release: settings.release,
+                route,
+                method,
+                status: status ?? 0,
+                status_class: statusClass,
+                error_category: 'unexpected_5xx',
+                error_name: 'UnexpectedServerError',
+                trace_id: span.spanContext().traceId,
+              }),
+            });
+            markRequestErrorReported(request);
+          }
+        } catch {} finally {
+          try {
+            scheduleFlush();
+          } catch {}
+        }
       };
 
-      span.updateName(route);
-      span.setAttributes({
-        'http.route': route,
-        'http.response.status_class': statusClass,
-        ...(status === undefined ? {} : { 'http.response.status_code': status }),
+      shape.once('finish', () => finalize(false));
+      shape.once('close', () => finalize(!shape.writableEnded));
+      spanContext = trace.setSpan(context.active(), span);
+      setupSucceeded = true;
+    } catch {
+      setupSucceeded = false;
+    }
+
+    if (setupSucceeded && spanContext) {
+      context.with(spanContext, () => {
+        next();
       });
-      if (aborted || statusClass === '5xx') {
-        span.setStatus({
-          code: SpanStatusCode.ERROR,
-          ...(aborted ? { message: 'aborted' } : {}),
-        });
-      }
-      span.end();
-
-      duration.record(durationSeconds, metricAttributes);
-      count.add(1, metricAttributes);
-
-      if (!aborted && (status ?? 0) >= 500 && !isRequestErrorReported(request)) {
-        markRequestErrorReported(request);
-        logger.emit({
-          severityNumber: 17,
-          severityText: 'ERROR',
-          body: JSON.stringify({
-            event: errorEvent,
-            service: telemetryServiceName,
-            environment: settings.environment,
-            release: settings.release,
-            route,
-            method,
-            status: status ?? 0,
-            status_class: statusClass,
-            error_category: 'unexpected_5xx',
-            trace_id: span.spanContext().traceId,
-          }),
-        });
-      }
-
-      scheduleFlush();
-    };
-
-    shape.once('finish', () => finalize(false));
-    shape.once('close', () => finalize(!shape.writableEnded));
-    context.with(trace.setSpan(context.active(), span), () => {
-      next();
-    });
+      return;
+    }
+    next();
   };
 
   const telemetryInstance: ActiveTelemetry = {

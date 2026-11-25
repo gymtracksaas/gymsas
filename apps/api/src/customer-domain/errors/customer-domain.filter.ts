@@ -60,6 +60,7 @@ export class CustomerDomainExceptionFilter implements ExceptionFilter {
         status: safe.getStatus(),
         errorCategory: 'customer_domain_unexpected',
         errorCode: code,
+        exception: error,
       });
     }
     response.status(safe.getStatus()).json(safe.getResponse());

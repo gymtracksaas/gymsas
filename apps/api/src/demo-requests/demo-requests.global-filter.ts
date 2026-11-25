@@ -19,6 +19,16 @@ export class DemoRequestScopedExceptionFilter extends BaseExceptionFilter {
   catch(exception: unknown, host: ArgumentsHost): void {
     const request = host.switchToHttp().getRequest<Request>();
     if (!isPublicDemoIntakeRequest(request)) {
+      const delegatedStatus =
+        exception instanceof HttpException ? exception.getStatus() : 500;
+      if (delegatedStatus >= 500) {
+        reportFilterUnexpectedError({
+          request,
+          status: delegatedStatus,
+          errorCategory: 'unhandled_unexpected',
+          exception,
+        });
+      }
       super.catch(exception, host);
       return;
     }
@@ -39,6 +49,7 @@ export class DemoRequestScopedExceptionFilter extends BaseExceptionFilter {
         status: error.status,
         errorCategory: 'demo_request_unexpected',
         errorCode: error.code,
+        exception,
       });
     }
     if (error.code === 'RATE_LIMITED' && error.body.retryAfterSeconds !== undefined) {

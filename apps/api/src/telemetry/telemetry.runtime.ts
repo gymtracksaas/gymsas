@@ -4,12 +4,14 @@ export type UnexpectedErrorInput = {
   status: number;
   errorCategory: string;
   errorCode?: string;
+  errorName?: string;
+  pgCode?: string;
 };
 
 export type DatabaseOperationName =
-  | 'withIdentity'
-  | 'withIdentityWrite'
-  | 'withAnonymousWrite';
+  | 'identity_read'
+  | 'identity_write'
+  | 'anonymous_write';
 
 export type TelemetryRuntime = {
   reportUnexpectedError(input: UnexpectedErrorInput): void;
