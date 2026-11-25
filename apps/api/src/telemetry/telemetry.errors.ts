@@ -58,7 +58,9 @@ export function attachSanitizedErrorMetadata(
   target: object,
   source: unknown,
 ): void {
-  translatedMetadata.set(target, classifyUnexpectedException(source));
+  try {
+    translatedMetadata.set(target, classifyUnexpectedException(source));
+  } catch {}
 }
 
 export function extractRecognizedPgCode(exception: unknown): string | undefined {

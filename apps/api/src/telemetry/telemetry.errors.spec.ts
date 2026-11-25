@@ -6,6 +6,7 @@ import {
   type TelemetryRuntime,
 } from './telemetry.runtime.js';
 import {
+  attachSanitizedErrorMetadata,
   classifyUnexpectedException,
   reportFilterUnexpectedError,
 } from './telemetry.errors.js';
@@ -152,5 +153,16 @@ describe('reportFilterUnexpectedError', () => {
     expect(classifyUnexpectedException(bogus)).toEqual({
       errorName: 'Error',
     });
+  });
+
+  it('fails open when attachSanitizedErrorMetadata inspects a throwing getter', () => {
+    const hostile = new Error('db failure');
+    Object.defineProperty(hostile, 'cause', {
+      get() {
+        throw new Error('hostile getter');
+      },
+    });
+    const target = new Error('translated');
+    expect(() => attachSanitizedErrorMetadata(target, hostile)).not.toThrow();
   });
 });

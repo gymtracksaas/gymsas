@@ -395,15 +395,19 @@ this task:
    validation and bounded timeout against the public website and externally
    accessible `/health` only. Never probe `/health/database`; never send a
    Vercel bypass secret to Grafana; stay within 30,000 executions/month.
-6. **Run the 11 hosted scenarios.** Use the harness with the owner-supplied
-   bypass secret, record every UTC window and revision, and return the evidence
-   JSON plus the PromQL/LogQL results, active-series/DPM measurements and export
-   frequency. Fault scenarios (timeout, invalid credentials, rejection, missing
+6. **Hosted verification for `#38`.** The `#36` spike-only route
+   `GET /telemetry-spike/failure` was removed in `#37`, so the historical `#36`
+   11-scenario harness's controlled-5xx probe against `/telemetry-spike/failure`
+   no longer applies. For `#38` hosted observation, run the non-spike scenarios
+   with the owner-supplied bypass secret, record every UTC window and revision,
+   and verify 5xx error reporting through real filter/runtime fault paths
+   (returning PromQL/LogQL results, active-series/DPM measurements and export
+   frequency). Fault scenarios (timeout, invalid credentials, rejection, missing
    telemetry) require the owner to apply the provider-side condition first. For
-   the isolated cold-start and multi-instance delivery checks, temporarily set
-   `GYMTRACK_TELEMETRY_TRACE_SAMPLE_RATIO=1` through the approved configuration
-   path, then restore `0.1`; this is environment-controlled and never available
-   through a request parameter or header.
+   trace verification, temporarily set `GYMTRACK_TELEMETRY_TRACE_SAMPLE_RATIO=1`
+   through the approved configuration path, then restore `0.1`; this is
+   environment-controlled and never available through a request parameter or
+   header.
 
 After that hosted evidence is recorded, update the `#38` hosted observation
 record (Option A is already selected for `#37` above; hosted acceptance and

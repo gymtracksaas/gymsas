@@ -152,16 +152,34 @@ describe('DemoRequestScopedExceptionFilter telemetry', () => {
     });
   });
 
-  it('does not report delegated plain 4xx http-error objects', () => {
+  it('does not report delegated plain 4xx http-error objects and matches Nest status on status-only objects', () => {
     const spy = vi.fn();
     setActiveTelemetryRuntime(runtimeStub(spy));
-    const harness = filterHarness();
-    Object.assign(harness.request, {
+    const harness4xx = filterHarness();
+    Object.assign(harness4xx.request, {
       method: 'POST',
       path: '/members',
       route: { path: '/members' },
     });
-    harness.catch({ statusCode: 413, message: 'Payload Too Large' });
+    harness4xx.catch({ statusCode: 413, message: 'Payload Too Large' });
+    expect(harness4xx.replies[0]?.status).toBe(413);
     expect(spy).not.toHaveBeenCalled();
+
+    const harnessStatusOnly = filterHarness();
+    Object.assign(harnessStatusOnly.request, {
+      method: 'POST',
+      path: '/members',
+      route: { path: '/members' },
+    });
+    harnessStatusOnly.catch({ status: 503, message: 'Unavailable' });
+    expect(harnessStatusOnly.replies[0]?.status).toBe(500);
+    expect(spy).toHaveBeenCalledOnce();
+    expect(spy).toHaveBeenCalledWith({
+      route: '/members',
+      method: 'POST',
+      status: 500,
+      errorCategory: 'unhandled_unexpected',
+      errorName: 'UnknownError',
+    });
   });
 });
