@@ -9,6 +9,30 @@ import {
 import { isPublicDemoIntakeRequest } from './demo-request-route.js';
 import { reportFilterUnexpectedError } from '../telemetry/telemetry.errors.js';
 
+function resolveDelegatedStatus(exception: unknown): number {
+  if (exception instanceof HttpException) return exception.getStatus();
+  if (exception && typeof exception === 'object') {
+    const candidate = exception as { statusCode?: unknown; status?: unknown };
+    if (
+      typeof candidate.statusCode === 'number' &&
+      Number.isInteger(candidate.statusCode) &&
+      candidate.statusCode >= 400 &&
+      candidate.statusCode <= 599
+    ) {
+      return candidate.statusCode;
+    }
+    if (
+      typeof candidate.status === 'number' &&
+      Number.isInteger(candidate.status) &&
+      candidate.status >= 400 &&
+      candidate.status <= 599
+    ) {
+      return candidate.status;
+    }
+  }
+  return 500;
+}
+
 @Injectable()
 @Catch()
 export class DemoRequestScopedExceptionFilter extends BaseExceptionFilter {
@@ -19,8 +43,7 @@ export class DemoRequestScopedExceptionFilter extends BaseExceptionFilter {
   catch(exception: unknown, host: ArgumentsHost): void {
     const request = host.switchToHttp().getRequest<Request>();
     if (!isPublicDemoIntakeRequest(request)) {
-      const delegatedStatus =
-        exception instanceof HttpException ? exception.getStatus() : 500;
+      const delegatedStatus = resolveDelegatedStatus(exception);
       if (delegatedStatus >= 500) {
         reportFilterUnexpectedError({
           request,

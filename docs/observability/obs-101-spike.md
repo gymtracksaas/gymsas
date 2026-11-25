@@ -405,5 +405,6 @@ this task:
    path, then restore `0.1`; this is environment-controlled and never available
    through a request parameter or header.
 
-After that evidence is recorded here, the report can be finalized with PASS/FAIL
-per scenario and an explicit **GO (Option A or Option B)** or **NO-GO**.
+After that hosted evidence is recorded, update the `#38` hosted observation
+record (Option A is already selected for `#37` above; hosted acceptance and
+dashboard rollout remain tracked in `#38`).

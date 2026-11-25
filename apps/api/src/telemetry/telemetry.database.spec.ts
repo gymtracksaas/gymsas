@@ -5,7 +5,7 @@ import {
 } from '@opentelemetry/sdk-metrics';
 import { InMemoryLogRecordExporter } from '@opentelemetry/sdk-logs';
 import { InMemorySpanExporter } from '@opentelemetry/sdk-trace-node';
-import { trace } from '@opentelemetry/api';
+import { context, trace } from '@opentelemetry/api';
 
 import {
   setActiveTelemetryRuntime,
@@ -78,6 +78,15 @@ describe('runObservedDatabaseTransaction', () => {
       'committed',
     );
     expect(work).toHaveBeenCalledOnce();
+
+    vi.spyOn(context, 'with').mockImplementationOnce(() => {
+      throw new Error('context entry boom');
+    });
+    const work2 = vi.fn(async () => 'committed-after-context-fail');
+    await expect(runObservedDatabaseTransaction('identity_read', work2)).resolves.toBe(
+      'committed-after-context-fail',
+    );
+    expect(work2).toHaveBeenCalledOnce();
     await telemetry.shutdown();
   });
 
@@ -99,7 +108,7 @@ describe('runObservedDatabaseTransaction', () => {
     setActiveTelemetryRuntime(telemetry);
 
     let call = 0;
-    const origHrtime = process.hrtime.bigint;
+    const origHrtime = () => BigInt(Date.now()) * 1_000_000n;
     vi.spyOn(process.hrtime, 'bigint').mockImplementation(() => {
       call += 1;
       if (call === 2 || call === 4) {

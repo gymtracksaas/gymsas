@@ -690,6 +690,12 @@ describe('telemetry middleware context propagation, dedupe and canary matrix', (
       'private, no-store',
     );
     expect(filterResponse.status).toHaveBeenCalledWith(503);
+    expect(filterResponse.json).toHaveBeenCalledWith({
+      statusCode: 503,
+      error: 'Service Unavailable',
+      code: 'SERVICE_UNAVAILABLE',
+      message: 'Service temporarily unavailable',
+    });
 
     const spans = item.spans.getFinishedSpans();
     const httpSpan = spans.find((span) => span.name === '/members');
@@ -787,9 +793,9 @@ describe('telemetry middleware context propagation, dedupe and canary matrix', (
     });
   });
 
-  it('calls next once if middleware setup throws and tolerates finish/close instrumentation errors', async () => {
+  it('calls next once if middleware setup or context entry throws and tolerates finish/close instrumentation errors', async () => {
     const item = harness();
-    const { trace } = await import('@opentelemetry/api');
+    const { context, trace } = await import('@opentelemetry/api');
     vi.spyOn(trace, 'setSpan').mockImplementationOnce(() => {
       throw new Error('setup boom');
     });
@@ -806,6 +812,20 @@ describe('telemetry middleware context propagation, dedupe and canary matrix', (
     expect(next).toHaveBeenCalledOnce();
 
     vi.restoreAllMocks();
+    vi.spyOn(context, 'with').mockImplementationOnce(() => {
+      throw new Error('context entry boom');
+    });
+    const next2 = vi.fn();
+    expect(() =>
+      item.telemetry.middleware?.(
+        fakeRequest({ route: { path: '/health' } }),
+        fakeResponse(200) as never,
+        next2,
+      ),
+    ).not.toThrow();
+    expect(next2).toHaveBeenCalledOnce();
+
+    vi.restoreAllMocks();
     const response2 = fakeResponse(200);
     item.telemetry.middleware?.(
       fakeRequest({ route: { path: '/health' } }),
@@ -817,5 +837,61 @@ describe('telemetry middleware context propagation, dedupe and canary matrix', (
     });
     expect(() => response2.finish()).not.toThrow();
     expect(item.scheduled.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('exercises real DemoRequestScopedExceptionFilter with in-memory exporters and preserves headers and body', async () => {
+    const item = harness();
+    setActiveTelemetryRuntime(item.telemetry);
+    const { DemoRequestScopedExceptionFilter } = await import(
+      '../demo-requests/demo-requests.global-filter.js'
+    );
+    const filter = new DemoRequestScopedExceptionFilter({
+      httpAdapter: {
+        reply: vi.fn(),
+        isHeadersSent: () => false,
+        end: () => undefined,
+      },
+    } as never);
+    const request = fakeRequest({
+      method: 'POST',
+      path: '/demo-requests',
+      route: { path: '/demo-requests' },
+    });
+    const response = fakeResponse(503);
+    const filterResponse = {
+      setHeader: vi.fn(),
+      status: vi.fn().mockReturnThis(),
+      json: vi.fn(),
+    };
+    const host = {
+      switchToHttp: () => ({
+        getRequest: () => request,
+        getResponse: () => filterResponse,
+      }),
+    };
+
+    item.telemetry.middleware?.(request, response as never, () => {
+      const pgError = Object.assign(new Error('canary demo sql error'), { code: '40P01' });
+      filter.catch(pgError, host as never);
+      response.finish();
+    });
+
+    await item.telemetry.flush();
+    expect(filterResponse.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
+    expect(filterResponse.status).toHaveBeenCalledWith(503);
+    expect(filterResponse.json).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'SERVICE_UNAVAILABLE' }),
+    );
+    const logs = item.logs.getFinishedLogRecords();
+    expect(logs).toHaveLength(1);
+    const rawBody = typeof logs[0]?.body === 'string' ? logs[0].body : '';
+    expect(JSON.parse(rawBody)).toMatchObject({
+      event: 'http.server.error',
+      error_category: 'demo_request_unexpected',
+      error_code: 'SERVICE_UNAVAILABLE',
+      error_name: 'PostgresError',
+      pg_code: '40P01',
+    });
+    expect(rawBody).not.toContain('canary demo sql error');
   });
 });

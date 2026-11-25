@@ -348,9 +348,19 @@ function buildTelemetry(
     let result!: T;
     let failed = false;
     let workError: unknown;
+    let invoked = false;
     try {
-      result = await context.with(spanContext, work);
+      result = await context.with(spanContext, () => {
+        invoked = true;
+        return work();
+      });
     } catch (error) {
+      if (!invoked) {
+        try {
+          dbSpan.end();
+        } catch {}
+        return work();
+      }
       failed = true;
       workError = error;
     }
@@ -464,10 +474,16 @@ function buildTelemetry(
     }
 
     if (setupSucceeded && spanContext) {
-      context.with(spanContext, () => {
-        next();
-      });
-      return;
+      let invoked = false;
+      try {
+        context.with(spanContext, () => {
+          invoked = true;
+          next();
+        });
+        return;
+      } catch (error) {
+        if (invoked) throw error;
+      }
     }
     next();
   };

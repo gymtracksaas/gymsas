@@ -151,4 +151,17 @@ describe('DemoRequestScopedExceptionFilter telemetry', () => {
       pgCode: '53300',
     });
   });
+
+  it('does not report delegated plain 4xx http-error objects', () => {
+    const spy = vi.fn();
+    setActiveTelemetryRuntime(runtimeStub(spy));
+    const harness = filterHarness();
+    Object.assign(harness.request, {
+      method: 'POST',
+      path: '/members',
+      route: { path: '/members' },
+    });
+    harness.catch({ statusCode: 413, message: 'Payload Too Large' });
+    expect(spy).not.toHaveBeenCalled();
+  });
 });
