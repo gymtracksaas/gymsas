@@ -632,7 +632,7 @@ describe('telemetry middleware context propagation, dedupe and canary matrix', (
     const request = fakeRequest({
       method: 'POST',
       route: { path: '/members' },
-      url: '/members?secret=canary-query-token',
+      path: '/members?secret=canary-query-token',
       headers: {
         authorization: 'Bearer canary-jwt-token',
         cookie: 'session=canary-cookie-val',
@@ -658,7 +658,7 @@ describe('telemetry middleware context propagation, dedupe and canary matrix', (
     const { runObservedDatabaseTransaction } = await import('./telemetry.database.js');
 
     let handlerPromise: Promise<void> | undefined;
-    item.telemetry.middleware?.(request, response as never, () => {
+    item.telemetry.middleware?.(request as never, response as never, () => {
       handlerPromise = (async () => {
         try {
           await runObservedDatabaseTransaction('identity_write', async () => {
@@ -772,7 +772,7 @@ describe('telemetry middleware context propagation, dedupe and canary matrix', (
     const request = fakeRequest({ method: 'GET', route: { path: '/members' } });
     const response = fakeResponse(500);
 
-    item.telemetry.middleware?.(request, response as never, () => {
+    item.telemetry.middleware?.(request as never, response as never, () => {
       reportFilterUnexpectedError({
         request,
         status: 500,
@@ -804,7 +804,7 @@ describe('telemetry middleware context propagation, dedupe and canary matrix', (
     const response = fakeResponse(200);
     expect(() =>
       item.telemetry.middleware?.(
-        fakeRequest({ route: { path: '/health' } }),
+        fakeRequest({ route: { path: '/health' } }) as never,
         response as never,
         next,
       ),
@@ -818,7 +818,7 @@ describe('telemetry middleware context propagation, dedupe and canary matrix', (
     const next2 = vi.fn();
     expect(() =>
       item.telemetry.middleware?.(
-        fakeRequest({ route: { path: '/health' } }),
+        fakeRequest({ route: { path: '/health' } }) as never,
         fakeResponse(200) as never,
         next2,
       ),
@@ -828,7 +828,7 @@ describe('telemetry middleware context propagation, dedupe and canary matrix', (
     vi.restoreAllMocks();
     const response2 = fakeResponse(200);
     item.telemetry.middleware?.(
-      fakeRequest({ route: { path: '/health' } }),
+      fakeRequest({ route: { path: '/health' } }) as never,
       response2 as never,
       () => {},
     );
@@ -870,7 +870,7 @@ describe('telemetry middleware context propagation, dedupe and canary matrix', (
       }),
     };
 
-    item.telemetry.middleware?.(request, response as never, () => {
+    item.telemetry.middleware?.(request as never, response as never, () => {
       const pgError = Object.assign(new Error('canary demo sql error'), { code: '40P01' });
       filter.catch(pgError, host as never);
       response.finish();

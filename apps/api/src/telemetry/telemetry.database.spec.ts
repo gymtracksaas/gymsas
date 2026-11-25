@@ -43,10 +43,13 @@ describe('runObservedDatabaseTransaction', () => {
     'identity_write',
     'anonymous_write',
   ])('delegates %s to runtime.traceDatabaseOperation when enabled', async (operation) => {
-    const spy = vi.fn(
-      async <T>(_op: DatabaseOperationName, work: () => Promise<T>) => work(),
+    const spy = vi.fn();
+    setActiveTelemetryRuntime(
+      runtimeStub(async (op, work) => {
+        spy(op, work);
+        return work();
+      }),
     );
-    setActiveTelemetryRuntime(runtimeStub(spy));
     const work = vi.fn(async () => 42);
     const result = await runObservedDatabaseTransaction(operation, work);
     expect(result).toBe(42);
