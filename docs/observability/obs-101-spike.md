@@ -1,6 +1,6 @@
 # OBS-101 compatibility spike evidence (Issue #36)
 
-Status: **prototype complete; hosted evidence NOT VERIFIED; decision gate open**.
+Status: **GO — Option A (direct OTLP metrics)**. Closed `#36` / merged `!178`; live DEV trace + metric verification (`GET /health` -> `200`, matching trace and request counter `1`). Cold-start attribution deferred/skipped for `#37`.
 
 This report covers the disposable OpenTelemetry prototype and preflight for
 OBS-001 v1.2. It does not replace hosted DEV acceptance, which only the owner can
@@ -346,16 +346,27 @@ after Supabase metrics on the hosted stack.
 
 ## 6. Decision gate
 
-**No GO/NO-GO is issued in this report.** OBS-001 §7.9 requires hosted export,
-cold-instance accounting, multi-instance aggregation, histogram usefulness,
-budget fit, acceptable overhead and privacy proof. Those hosted items are
-NOT VERIFIED.
+**Decision: GO — Option A (direct OTLP metrics)**, recorded for Issue `#37`.
 
-Provisional engineering position: Option A (direct OTLP metrics) remains the
-leading candidate because the prototype emits bounded histograms, coalesces
-flushes and passes local privacy and trust-boundary tests. Option B remains the
-fallback and already emits the unsampled completion event needed to evaluate
-LogQL. Select one transport only after the owner returns hosted evidence.
+- References closed Issue `#36` and merged MR `!178`.
+- Live DEV verification: `GET /health` -> `200`, matching trace and request counter `1`.
+- Cold-start attribution is deferred/skipped for `#37`; full hosted acceptance evidence (budget, cold/warm overhead, and dashboard cutover) remains tracked separately under Issue `#38`.
+- The standalone read-only transaction in
+  `apps/api/src/owner-invitations/owner-invitation-account.service.ts:29`
+  (`private.legacy_invitation_account_eligible`, with `SET LOCAL statement_timeout`)
+  is intentionally left outside the three `#37` DB helper boundaries
+  (`identity_read`, `identity_write`, `anonymous_write`) and is documented as a
+  known gap.
+
+### Historical #36 spike-time note (superseded by the #37 GO decision above)
+
+At the time `#36` was drafted before the live DEV check, hosted export,
+cold-instance accounting, multi-instance aggregation, histogram usefulness,
+budget fit, acceptable overhead and full hosted privacy proof were unverified,
+and Option A was listed provisionally with Option B as fallback. That spike-time
+gate is now superseded by the `#37` **GO — Option A** decision above; hosted
+observation items remain distinct from the transport decision and belong to
+`#38`.
 
 ## Owner handoff
 
@@ -384,15 +395,20 @@ this task:
    validation and bounded timeout against the public website and externally
    accessible `/health` only. Never probe `/health/database`; never send a
    Vercel bypass secret to Grafana; stay within 30,000 executions/month.
-6. **Run the 11 hosted scenarios.** Use the harness with the owner-supplied
-   bypass secret, record every UTC window and revision, and return the evidence
-   JSON plus the PromQL/LogQL results, active-series/DPM measurements and export
-   frequency. Fault scenarios (timeout, invalid credentials, rejection, missing
+6. **Hosted verification for `#38`.** The `#36` spike-only route
+   `GET /telemetry-spike/failure` was removed in `#37`, so the historical `#36`
+   11-scenario harness's controlled-5xx probe against `/telemetry-spike/failure`
+   no longer applies. For `#38` hosted observation, run the non-spike scenarios
+   with the owner-supplied bypass secret, record every UTC window and revision,
+   and verify 5xx error reporting through real filter/runtime fault paths
+   (returning PromQL/LogQL results, active-series/DPM measurements and export
+   frequency). Fault scenarios (timeout, invalid credentials, rejection, missing
    telemetry) require the owner to apply the provider-side condition first. For
-   the isolated cold-start and multi-instance delivery checks, temporarily set
-   `GYMTRACK_TELEMETRY_TRACE_SAMPLE_RATIO=1` through the approved configuration
-   path, then restore `0.1`; this is environment-controlled and never available
-   through a request parameter or header.
+   trace verification, temporarily set `GYMTRACK_TELEMETRY_TRACE_SAMPLE_RATIO=1`
+   through the approved configuration path, then restore `0.1`; this is
+   environment-controlled and never available through a request parameter or
+   header.
 
-After that evidence is recorded here, the report can be finalized with PASS/FAIL
-per scenario and an explicit **GO (Option A or Option B)** or **NO-GO**.
+After that hosted evidence is recorded, update the `#38` hosted observation
+record (Option A is already selected for `#37` above; hosted acceptance and
+dashboard rollout remain tracked in `#38`).

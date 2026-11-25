@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 
 import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
+import { attachSanitizedErrorMetadata } from '../telemetry/telemetry.errors.js';
 import {
   DEMO_REQUEST_RATE_LIMITS,
   DemoRequestError,
@@ -135,8 +136,9 @@ export class DemoRequestsService {
       });
     } catch (error) {
       if (error instanceof DemoRequestError) throw error;
-      // Never surface a database or driver message; never report success.
-      throw new DemoRequestError('SERVICE_UNAVAILABLE');
+      const translated = new DemoRequestError('SERVICE_UNAVAILABLE');
+      attachSanitizedErrorMetadata(translated, error);
+      throw translated;
     }
   }
 

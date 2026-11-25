@@ -1,8 +1,9 @@
 import { BadRequestException, PayloadTooLargeException } from '@nestjs/common';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { DemoRequestError } from './demo-requests.contract.js';
-import { translateDemoRequestError } from './demo-requests.filter.js';
+import { DemoRequestExceptionFilter, translateDemoRequestError } from './demo-requests.filter.js';
+import { setActiveTelemetryRuntime } from '../telemetry/telemetry.runtime.js';
 
 describe('translateDemoRequestError', () => {
   it('preserves a typed submission error unchanged', () => {
@@ -27,5 +28,29 @@ describe('translateDemoRequestError', () => {
     const error = translateDemoRequestError(exception);
     expect(error.code).toBe('SERVICE_UNAVAILABLE');
     expect(error.message).toBe('Service temporarily unavailable');
+  });
+});
+
+import { HttpException } from '@nestjs/common';
+
+describe('DemoRequestExceptionFilter telemetry', () => {
+  it('does not report on 4xx and preserves headers', () => {
+    const runtime = { reportUnexpectedError: vi.fn() };
+    setActiveTelemetryRuntime(runtime as never);
+    const response = {
+      setHeader: vi.fn(),
+      status: vi.fn().mockReturnThis(),
+      json: vi.fn(),
+    };
+    const host = {
+      switchToHttp: () => ({
+        getResponse: () => response,
+        getRequest: () => ({ method: 'POST', path: '/demo-requests' }),
+      }),
+    } as never;
+    new DemoRequestExceptionFilter().catch(new HttpException('x', 400), host);
+    expect(runtime.reportUnexpectedError).not.toHaveBeenCalled();
+    expect(response.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
+    setActiveTelemetryRuntime(undefined as never);
   });
 });

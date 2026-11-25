@@ -4,24 +4,30 @@ import {
   type ArgumentsHost,
   type ExceptionFilter,
 } from '@nestjs/common';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 
 import { DemoRequestError } from './demo-requests.contract.js';
+import { reportFilterUnexpectedError } from '../telemetry/telemetry.errors.js';
 
 export const DEMO_REQUEST_CACHE_CONTROL = 'no-store';
 
-/**
- * Translate every failure on the public route to the documented, fixed error
- * vocabulary. Provider, SQL, body-parser and stack details are discarded, and
- * the response is always uncached. A failure can never be rendered as success.
- */
 @Catch()
 export class DemoRequestExceptionFilter implements ExceptionFilter {
   catch(exception: unknown, host: ArgumentsHost): void {
+    const request = host.switchToHttp().getRequest<Request>();
     const response = host.switchToHttp().getResponse<Response>();
     response.setHeader('Cache-Control', DEMO_REQUEST_CACHE_CONTROL);
 
     const error = translateDemoRequestError(exception);
+    if (error.status >= 500) {
+      reportFilterUnexpectedError({
+        request,
+        status: error.status,
+        errorCategory: 'demo_request_unexpected',
+        errorCode: error.code,
+        exception,
+      });
+    }
     if (error.code === 'RATE_LIMITED' && error.body.retryAfterSeconds !== undefined) {
       response.setHeader('Retry-After', String(error.body.retryAfterSeconds));
     }
@@ -32,9 +38,6 @@ export class DemoRequestExceptionFilter implements ExceptionFilter {
 export function translateDemoRequestError(exception: unknown): DemoRequestError {
   if (exception instanceof DemoRequestError) return exception;
 
-  // Express body-parser failures happen before the route handler and are not
-  // HttpExceptions. Their default message can echo raw input, so they are
-  // mapped here to fixed codes instead of being forwarded.
   const candidate = exception as { type?: unknown; status?: unknown } | null;
   if (candidate && typeof candidate === 'object') {
     if (candidate.type === 'entity.parse.failed') {
