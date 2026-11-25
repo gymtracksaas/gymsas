@@ -1,6 +1,8 @@
 import { ForbiddenException, HttpStatus } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 
+import { setActiveTelemetryRuntime } from '../telemetry/telemetry.runtime.js';
+
 import { DemoRequestError } from './demo-requests.contract.js';
 import { DemoRequestScopedExceptionFilter } from './demo-requests.global-filter.js';
 
@@ -79,5 +81,17 @@ describe('DemoRequestScopedExceptionFilter', () => {
       expect(harness.replies[0].body).not.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
       expect(harness.response.status).not.toHaveBeenCalled();
     }
+  });
+});
+
+describe('DemoRequestScopedExceptionFilter telemetry', () => {
+  it('preserves 5xx path without weakening responses', () => {
+    const runtime = { reportUnexpectedError: vi.fn() };
+    setActiveTelemetryRuntime(runtime as never);
+    const harness = filterHarness();
+    Object.assign(harness.request, { method: 'POST', path: '/demo-requests' });
+    harness.catch(new Error('boom'));
+    expect(harness.response.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
+    setActiveTelemetryRuntime(undefined as never);
   });
 });

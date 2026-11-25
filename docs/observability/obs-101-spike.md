@@ -1,6 +1,6 @@
 # OBS-101 compatibility spike evidence (Issue #36)
 
-Status: **prototype complete; hosted evidence NOT VERIFIED; decision gate open**.
+Status: **GO — Option A (direct OTLP metrics)**. Closed `#36` / merged `!178`; live DEV trace + metric verification (`GET /health` -> `200`, matching trace and request counter `1`). Cold-start attribution deferred/skipped for `#37`.
 
 This report covers the disposable OpenTelemetry prototype and preflight for
 OBS-001 v1.2. It does not replace hosted DEV acceptance, which only the owner can
@@ -345,6 +345,18 @@ itself. Measure active series, DPM and export requests per minute before and
 after Supabase metrics on the hosted stack.
 
 ## 6. Decision gate
+
+**Decision: GO — Option A (direct OTLP metrics)**, recorded for Issue `#37`.
+
+- References closed Issue `#36` and merged MR `!178`.
+- Live DEV verification: `GET /health` -> `200`, matching trace and request counter `1`.
+- Cold-start attribution is deferred/skipped for `#37` (Option A only).
+- The standalone read-only transaction in
+  `apps/api/src/owner-invitations/owner-invitation-account.service.ts:29`
+  (`private.legacy_invitation_account_eligible`, with `SET LOCAL statement_timeout`)
+  is intentionally left outside the three `#37` DB helper boundaries
+  (`withIdentity`, `withIdentityWrite`, `withAnonymousWrite`) and is documented
+  as a known gap.
 
 **No GO/NO-GO is issued in this report.** OBS-001 §7.9 requires hosted export,
 cold-instance accounting, multi-instance aggregation, histogram usefulness,

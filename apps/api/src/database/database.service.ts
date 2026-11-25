@@ -5,6 +5,8 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import * as schema from './schema/index.js';
 
+import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
+
 /**
  * Postgres.js runtime connection options for the API process.
  *
@@ -83,14 +85,16 @@ export class DatabaseService implements OnModuleDestroy {
     work: (tx: DatabaseTransaction) => Promise<T>,
     isolationLevel?: 'repeatable read',
   ): Promise<T> {
-    return this.db.transaction(
-      async (tx) => {
-        await tx.execute(
-          sql`SELECT set_config('gymtrack.auth_user_id', ${authUserId}, true)`,
-        );
-        return work(tx);
-      },
-      { accessMode: 'read only', isolationLevel },
+    return runObservedDatabaseTransaction('withIdentity', () =>
+      this.db.transaction(
+        async (tx) => {
+          await tx.execute(
+            sql`SELECT set_config('gymtrack.auth_user_id', ${authUserId}, true)`,
+          );
+          return work(tx);
+        },
+        { accessMode: 'read only', isolationLevel },
+      ),
     );
   }
 
@@ -100,12 +104,14 @@ export class DatabaseService implements OnModuleDestroy {
     authUserId: string,
     work: (tx: DatabaseTransaction) => Promise<T>,
   ): Promise<T> {
-    return this.db.transaction(async (tx) => {
-      await tx.execute(
-        sql`SELECT set_config('gymtrack.auth_user_id', ${authUserId}, true)`,
-      );
-      return work(tx);
-    });
+    return runObservedDatabaseTransaction('withIdentityWrite', () =>
+      this.db.transaction(async (tx) => {
+        await tx.execute(
+          sql`SELECT set_config('gymtrack.auth_user_id', ${authUserId}, true)`,
+        );
+        return work(tx);
+      }),
+    );
   }
 
   /**
@@ -119,11 +125,13 @@ export class DatabaseService implements OnModuleDestroy {
   async withAnonymousWrite<T>(
     work: (tx: DatabaseTransaction) => Promise<T>,
   ): Promise<T> {
-    return this.db.transaction(async (tx) => {
-      await tx.execute(sql`SET LOCAL statement_timeout = '5s'`);
-      await tx.execute(sql`SET LOCAL lock_timeout = '2s'`);
-      return work(tx);
-    });
+    return runObservedDatabaseTransaction('withAnonymousWrite', () =>
+      this.db.transaction(async (tx) => {
+        await tx.execute(sql`SET LOCAL statement_timeout = '5s'`);
+        await tx.execute(sql`SET LOCAL lock_timeout = '2s'`);
+        return work(tx);
+      }),
+    );
   }
 
   async checkReadiness(): Promise<DatabaseReadiness> {

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { SpanKind, SpanStatusCode, type Attributes } from '@opentelemetry/api';
+import { context, SpanKind, SpanStatusCode, trace, type Attributes } from '@opentelemetry/api';
 import { OTLPLogExporter } from '@opentelemetry/exporter-logs-otlp-proto';
 import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-proto';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto';
@@ -35,6 +35,14 @@ import {
   routeTemplateFor,
   statusClassFor,
 } from './telemetry.request.js';
+import {
+  getActiveTelemetryRuntime,
+  isRequestErrorReported,
+  markRequestErrorReported,
+  setActiveTelemetryRuntime,
+  type DatabaseOperationName,
+  type UnexpectedErrorInput,
+} from './telemetry.runtime.js';
 
 export const telemetryServiceName = 'gymtrack-api';
 export const durationHistogramBoundaries = [0.05, 0.1, 0.25, 0.5, 1, 2.5, 5];
@@ -48,8 +56,9 @@ const batchMaxExportBatchSize = 64;
 
 const durationInstrument = 'http.server.request.duration';
 const countInstrument = 'gymtrack.http.server.request.count';
-const completionEvent = 'http.request.completed';
 const errorEvent = 'http.server.error';
+const dbDurationInstrument = 'gymtrack.db.transaction.duration';
+const dbCountInstrument = 'gymtrack.db.transaction.count';
 
 export type TelemetryExporters = {
   trace?: SpanExporter;
@@ -65,6 +74,11 @@ export type TelemetryOptions = {
 export type Telemetry = {
   readonly enabled: boolean;
   readonly middleware: RequestHandler | undefined;
+  reportUnexpectedError(input: UnexpectedErrorInput): void;
+  traceDatabaseOperation<T>(
+    operation: DatabaseOperationName,
+    work: () => Promise<T>,
+  ): Promise<T>;
   flush(): Promise<boolean>;
   shutdown(): Promise<void>;
 };
@@ -77,6 +91,11 @@ type TelemetryResponseShape = {
 
 type ActiveTelemetry = {
   middleware: RequestHandler;
+  reportUnexpectedError: (input: UnexpectedErrorInput) => void;
+  traceDatabaseOperation: <T>(
+    operation: DatabaseOperationName,
+    work: () => Promise<T>,
+  ) => Promise<T>;
   flush: () => Promise<boolean>;
   shutdown: () => Promise<void>;
 };
@@ -89,6 +108,8 @@ export function createTelemetry(
   return {
     enabled: true,
     middleware: active.middleware,
+    reportUnexpectedError: active.reportUnexpectedError,
+    traceDatabaseOperation: active.traceDatabaseOperation,
     flush: active.flush,
     shutdown: active.shutdown,
   };
@@ -101,7 +122,6 @@ function buildTelemetry(
   const baseResourceAttributes = {
     'service.name': telemetryServiceName,
     'deployment.environment.name': settings.environment,
-    'gymtrack.telemetry.prototype': 'obs-101',
   };
   const metricResource = resourceFromAttributes({
     ...baseResourceAttributes,
@@ -159,6 +179,13 @@ function buildTelemetry(
           options: { boundaries: durationHistogramBoundaries },
         },
       },
+      {
+        instrumentName: dbDurationInstrument,
+        aggregation: {
+          type: AggregationType.EXPLICIT_BUCKET_HISTOGRAM,
+          options: { boundaries: durationHistogramBoundaries },
+        },
+      },
     ],
     readers: [
       new PeriodicExportingMetricReader({
@@ -182,6 +209,11 @@ function buildTelemetry(
     ],
   });
 
+  try {
+    tracerProvider.register();
+  } catch {
+    undefined;
+  }
   const tracer = tracerProvider.getTracer(meterName);
   const meter = meterProvider.getMeter(meterName);
   const duration = meter.createHistogram(durationInstrument, {
@@ -191,6 +223,14 @@ function buildTelemetry(
   const count = meter.createCounter(countInstrument, {
     unit: '{request}',
     description: 'Completed HTTP server requests',
+  });
+  const dbDuration = meter.createHistogram(dbDurationInstrument, {
+    unit: 's',
+    description: 'Database transaction duration',
+  });
+  const dbCount = meter.createCounter(dbCountInstrument, {
+    unit: '{transaction}',
+    description: 'Database transactions',
   });
   const logger = loggerProvider.getLogger(meterName);
 
@@ -234,6 +274,10 @@ function buildTelemetry(
       meterProvider.shutdown(),
       loggerProvider.shutdown(),
     ]);
+    const activeRuntime = getActiveTelemetryRuntime();
+    if (activeRuntime?.traceDatabaseOperation === traceDatabaseOperation) {
+      setActiveTelemetryRuntime(undefined);
+    }
   };
 
   const scheduleFlush = (): void => {
@@ -242,6 +286,82 @@ function buildTelemetry(
       (options.waitUntil ?? vercelWaitUntil)(pending);
     } catch {
       void pending;
+    }
+  };
+
+  const reportUnexpectedError = (input: UnexpectedErrorInput): void => {
+    const traceId = trace.getActiveSpan()?.spanContext().traceId;
+    const payload: Record<string, unknown> = {
+      event: errorEvent,
+      service: telemetryServiceName,
+      environment: settings.environment,
+      release: settings.release,
+      route: input.route,
+      method: input.method,
+      status: input.status,
+      status_class: statusClassFor(input.status),
+      error_category: input.errorCategory,
+    };
+    if (typeof input.errorCode === 'string' && input.errorCode.length > 0) {
+      payload.error_code = input.errorCode;
+    }
+    if (traceId) payload.trace_id = traceId;
+    logger.emit({
+      severityNumber: 17,
+      severityText: 'ERROR',
+      body: JSON.stringify(payload),
+    });
+  };
+
+  const traceDatabaseOperation = async <T>(
+    operation: DatabaseOperationName,
+    work: () => Promise<T>,
+  ): Promise<T> => {
+    const dbSpan = tracer.startSpan(
+      `db.transaction.${operation}`,
+      {
+        kind: SpanKind.CLIENT,
+        attributes: {
+          'db.system': 'postgresql',
+          'db.operation.name': operation,
+        },
+      },
+      context.active(),
+    );
+    const startedAt = process.hrtime.bigint();
+    try {
+      const result = await context.with(
+        trace.setSpan(context.active(), dbSpan),
+        work,
+      );
+      const durationSeconds =
+        Number(process.hrtime.bigint() - startedAt) / 1_000_000_000;
+      dbSpan.setAttribute('gymtrack.db.outcome', 'ok');
+      dbDuration.record(durationSeconds, {
+        'db.operation.name': operation,
+        'gymtrack.db.outcome': 'ok',
+      });
+      dbCount.add(1, {
+        'db.operation.name': operation,
+        'gymtrack.db.outcome': 'ok',
+      });
+      dbSpan.end();
+      return result;
+    } catch (error) {
+      const durationSeconds =
+        Number(process.hrtime.bigint() - startedAt) / 1_000_000_000;
+      dbSpan.setAttribute('gymtrack.db.outcome', 'error');
+      dbSpan.setStatus({ code: SpanStatusCode.ERROR });
+      dbDuration.record(durationSeconds, {
+        'db.operation.name': operation,
+        'gymtrack.db.outcome': 'error',
+      });
+      dbCount.add(1, {
+        'db.operation.name': operation,
+        'gymtrack.db.outcome': 'error',
+      });
+      dbSpan.end();
+      throw error;
     }
   };
 
@@ -288,24 +408,8 @@ function buildTelemetry(
       duration.record(durationSeconds, metricAttributes);
       count.add(1, metricAttributes);
 
-      logger.emit({
-        severityNumber: 9,
-        severityText: 'INFO',
-        body: JSON.stringify({
-          event: completionEvent,
-          service: telemetryServiceName,
-          environment: settings.environment,
-          release: settings.release,
-          route,
-          method,
-          status: status ?? 0,
-          status_class: statusClass,
-          outcome: aborted ? 'aborted' : 'completed',
-          duration_ms: Math.round(durationSeconds * 1000),
-        }),
-      });
-
-      if (!aborted && (status ?? 0) >= 500) {
+      if (!aborted && (status ?? 0) >= 500 && !isRequestErrorReported(request)) {
+        markRequestErrorReported(request);
         logger.emit({
           severityNumber: 17,
           severityText: 'ERROR',
@@ -329,10 +433,19 @@ function buildTelemetry(
 
     shape.once('finish', () => finalize(false));
     shape.once('close', () => finalize(!shape.writableEnded));
-    next();
+    context.with(trace.setSpan(context.active(), span), () => {
+      next();
+    });
   };
 
-  return { middleware, flush, shutdown };
+  const telemetryInstance: ActiveTelemetry = {
+    middleware,
+    reportUnexpectedError,
+    traceDatabaseOperation,
+    flush,
+    shutdown,
+  };
+  return telemetryInstance;
 }
 
 export async function flushTelemetryProviders(

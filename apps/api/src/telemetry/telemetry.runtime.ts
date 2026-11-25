@@ -1,0 +1,39 @@
+export type UnexpectedErrorInput = {
+  route: string;
+  method: string;
+  status: number;
+  errorCategory: string;
+  errorCode?: string;
+};
+
+export type DatabaseOperationName =
+  | 'withIdentity'
+  | 'withIdentityWrite'
+  | 'withAnonymousWrite';
+
+export type TelemetryRuntime = {
+  reportUnexpectedError(input: UnexpectedErrorInput): void;
+  traceDatabaseOperation<T>(
+    operation: DatabaseOperationName,
+    work: () => Promise<T>,
+  ): Promise<T>;
+};
+
+const reportedRequests = new WeakSet<object>();
+let activeRuntime: TelemetryRuntime | undefined;
+
+export function setActiveTelemetryRuntime(runtime: TelemetryRuntime | undefined): void {
+  activeRuntime = runtime;
+}
+
+export function getActiveTelemetryRuntime(): TelemetryRuntime | undefined {
+  return activeRuntime;
+}
+
+export function markRequestErrorReported(request: object): void {
+  reportedRequests.add(request);
+}
+
+export function isRequestErrorReported(request: object): boolean {
+  return reportedRequests.has(request);
+}
