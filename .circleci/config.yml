@@ -2,10 +2,37 @@ version: 2.1
 
 # Validation uses GitLab branch pushes. MR-only trigger filtering is deferred;
 # preserve protected push coverage. See docs/agents/circleci-cutover.md.
+commands:
+  checkout-verified:
+    steps:
+      - checkout
+      - run:
+          name: Verify checkout revision
+          command: |
+            set -eu
+            actual="$(git rev-parse HEAD)"
+            test -n "${CIRCLE_SHA1:-}"
+            test "$actual" = "$CIRCLE_SHA1"
+            printf 'CircleCI checkout verified: %s\n' "$actual"
+  install-frozen-dependencies:
+    parameters:
+      use_feature_cache:
+        type: boolean
+    steps:
+      - when:
+          condition: << parameters.use_feature_cache >>
+          steps:
+            - restore_cache:
+                name: Restore pnpm store
+                keys:
+                  - pnpm-v2-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+      - run:
+          name: Install frozen application dependencies
+          command: pnpm install --frozen-lockfile
+
 jobs:
   # The application checks are split into independent jobs so the serial
-  # `pnpm check` chain no longer determines the workflow wall time. Every job
-  # repeats the checkout, toolchain and install guards, and only
+  # `pnpm check` chain no longer determines the workflow wall time. Only
   # `web-validation` writes the pnpm store cache.
   web-validation:
     parameters:
@@ -20,15 +47,7 @@ jobs:
     retention:
       caches: 7d
     steps:
-      - checkout
-      - run:
-          name: Verify checkout revision
-          command: |
-            set -eu
-            actual="$(git rev-parse HEAD)"
-            test -n "${CIRCLE_SHA1:-}"
-            test "$actual" = "$CIRCLE_SHA1"
-            printf 'CircleCI checkout verified: %s\n' "$actual"
+      - checkout-verified
       - run:
           name: Install pinned application toolchain
           command: |
@@ -37,16 +56,8 @@ jobs:
             corepack enable
             test "$(pnpm --version)" = "11.15.0"
             pnpm config set store-dir /tmp/pnpm-store
-      - when:
-          condition: << parameters.use_feature_cache >>
-          steps:
-            - restore_cache:
-                name: Restore pnpm store
-                keys:
-                  - pnpm-v2-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
-      - run:
-          name: Install frozen application dependencies
-          command: pnpm install --frozen-lockfile
+      - install-frozen-dependencies:
+          use_feature_cache: << parameters.use_feature_cache >>
       - when:
           condition: << parameters.use_feature_cache >>
           steps:
@@ -77,15 +88,7 @@ jobs:
       - image: node:24.18.0-bookworm
     resource_class: small
     steps:
-      - checkout
-      - run:
-          name: Verify checkout revision
-          command: |
-            set -eu
-            actual="$(git rev-parse HEAD)"
-            test -n "${CIRCLE_SHA1:-}"
-            test "$actual" = "$CIRCLE_SHA1"
-            printf 'CircleCI checkout verified: %s\n' "$actual"
+      - checkout-verified
       - run:
           name: Install pinned application toolchain
           command: |
@@ -94,16 +97,8 @@ jobs:
             corepack enable
             test "$(pnpm --version)" = "11.15.0"
             pnpm config set store-dir /tmp/pnpm-store
-      - when:
-          condition: << parameters.use_feature_cache >>
-          steps:
-            - restore_cache:
-                name: Restore pnpm store
-                keys:
-                  - pnpm-v2-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
-      - run:
-          name: Install frozen application dependencies
-          command: pnpm install --frozen-lockfile
+      - install-frozen-dependencies:
+          use_feature_cache: << parameters.use_feature_cache >>
       - run:
           name: Lint API
           command: pnpm --filter api lint
@@ -126,15 +121,7 @@ jobs:
       - image: node:24.18.0-bookworm
     resource_class: small
     steps:
-      - checkout
-      - run:
-          name: Verify checkout revision
-          command: |
-            set -eu
-            actual="$(git rev-parse HEAD)"
-            test -n "${CIRCLE_SHA1:-}"
-            test "$actual" = "$CIRCLE_SHA1"
-            printf 'CircleCI checkout verified: %s\n' "$actual"
+      - checkout-verified
       - run:
           name: Install pinned application toolchain
           command: |
@@ -143,16 +130,8 @@ jobs:
             corepack enable
             test "$(pnpm --version)" = "11.15.0"
             pnpm config set store-dir /tmp/pnpm-store
-      - when:
-          condition: << parameters.use_feature_cache >>
-          steps:
-            - restore_cache:
-                name: Restore pnpm store
-                keys:
-                  - pnpm-v2-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
-      - run:
-          name: Install frozen application dependencies
-          command: pnpm install --frozen-lockfile
+      - install-frozen-dependencies:
+          use_feature_cache: << parameters.use_feature_cache >>
       - run:
           name: Test API HTTP
           command: pnpm --filter api test:e2e
@@ -166,15 +145,7 @@ jobs:
       - image: node:24.18.0-bookworm
     resource_class: small
     steps:
-      - checkout
-      - run:
-          name: Verify checkout revision
-          command: |
-            set -eu
-            actual="$(git rev-parse HEAD)"
-            test -n "${CIRCLE_SHA1:-}"
-            test "$actual" = "$CIRCLE_SHA1"
-            printf 'CircleCI checkout verified: %s\n' "$actual"
+      - checkout-verified
       - run:
           name: Install pinned application toolchain
           command: |
@@ -185,16 +156,8 @@ jobs:
             corepack prepare pnpm@11.15.0 --activate
             test "$(pnpm --version)" = "11.15.0"
             pnpm config set store-dir /tmp/pnpm-store
-      - when:
-          condition: << parameters.use_feature_cache >>
-          steps:
-            - restore_cache:
-                name: Restore pnpm store
-                keys:
-                  - pnpm-v2-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
-      - run:
-          name: Install frozen application dependencies
-          command: pnpm install --frozen-lockfile
+      - install-frozen-dependencies:
+          use_feature_cache: << parameters.use_feature_cache >>
       - run:
           name: Install contract validator
           command: apt-get update -qq && apt-get install -y -qq python3-yaml
@@ -233,15 +196,7 @@ jobs:
             set -eu
             apt-get update -qq
             apt-get install -y -qq git openssh-client ca-certificates curl xz-utils openssl
-      - checkout
-      - run:
-          name: Verify checkout revision
-          command: |
-            set -eu
-            actual="$(git rev-parse HEAD)"
-            test -n "${CIRCLE_SHA1:-}"
-            test "$actual" = "$CIRCLE_SHA1"
-            printf 'CircleCI checkout verified: %s\n' "$actual"
+      - checkout-verified
       - run:
           name: Install pinned application toolchain
           command: |
@@ -251,16 +206,8 @@ jobs:
             corepack enable
             test "$(pnpm --version)" = "11.15.0"
             pnpm config set store-dir /tmp/pnpm-store
-      - when:
-          condition: << parameters.use_feature_cache >>
-          steps:
-            - restore_cache:
-                name: Restore pnpm store
-                keys:
-                  - pnpm-v2-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
-      - run:
-          name: Install frozen application dependencies
-          command: pnpm install --frozen-lockfile
+      - install-frozen-dependencies:
+          use_feature_cache: << parameters.use_feature_cache >>
       - run:
           name: Isolated PostgreSQL acceptance
           command: |
@@ -305,15 +252,7 @@ jobs:
             set -eu
             apt-get update -qq
             apt-get install -y -qq git openssh-client ca-certificates curl xz-utils
-      - checkout
-      - run:
-          name: Verify checkout revision
-          command: |
-            set -eu
-            actual="$(git rev-parse HEAD)"
-            test -n "${CIRCLE_SHA1:-}"
-            test "$actual" = "$CIRCLE_SHA1"
-            printf 'CircleCI checkout verified: %s\n' "$actual"
+      - checkout-verified
       - run:
           name: Install pinned application toolchain
           command: |
@@ -323,16 +262,8 @@ jobs:
             corepack enable
             test "$(pnpm --version)" = "11.15.0"
             pnpm config set store-dir /tmp/pnpm-store
-      - when:
-          condition: << parameters.use_feature_cache >>
-          steps:
-            - restore_cache:
-                name: Restore pnpm store
-                keys:
-                  - pnpm-v2-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
-      - run:
-          name: Install frozen application dependencies
-          command: pnpm install --frozen-lockfile
+      - install-frozen-dependencies:
+          use_feature_cache: << parameters.use_feature_cache >>
       - when:
           condition: << parameters.use_feature_cache >>
           steps:
@@ -429,15 +360,7 @@ jobs:
             set -eu
             apt-get update -qq
             apt-get install -y -qq git openssh-client ca-certificates curl xz-utils
-      - checkout
-      - run:
-          name: Verify checkout revision
-          command: |
-            set -eu
-            actual="$(git rev-parse HEAD)"
-            test -n "${CIRCLE_SHA1:-}"
-            test "$actual" = "$CIRCLE_SHA1"
-            printf 'CircleCI checkout verified: %s\n' "$actual"
+      - checkout-verified
       - run:
           name: Install pinned application toolchain
           command: |
@@ -447,16 +370,8 @@ jobs:
             corepack enable
             test "$(pnpm --version)" = "11.15.0"
             pnpm config set store-dir /tmp/pnpm-store
-      - when:
-          condition: << parameters.use_feature_cache >>
-          steps:
-            - restore_cache:
-                name: Restore pnpm store
-                keys:
-                  - pnpm-v2-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
-      - run:
-          name: Install frozen application dependencies
-          command: pnpm install --frozen-lockfile
+      - install-frozen-dependencies:
+          use_feature_cache: << parameters.use_feature_cache >>
       - run:
           name: Fetch the protected branch refs the frozen-catalog guard reads
           command: |

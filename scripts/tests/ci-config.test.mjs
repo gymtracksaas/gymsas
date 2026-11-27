@@ -36,7 +36,19 @@ function commandsOf(job) {
 }
 
 function stepsOf(job, useFeatureCache) {
-  return job.steps.flatMap(step => {
+  const expanded = job.steps.flatMap(step => {
+    if (step === 'checkout-verified') return circle.commands[step].steps;
+    if (step['install-frozen-dependencies']) {
+      assert.deepEqual(step['install-frozen-dependencies'], {
+        use_feature_cache: '<< parameters.use_feature_cache >>',
+      });
+      const command = circle.commands['install-frozen-dependencies'];
+      assert.deepEqual(command.parameters, { use_feature_cache: { type: 'boolean' } });
+      return command.steps;
+    }
+    return [step];
+  });
+  return expanded.flatMap(step => {
     if (!step.when) return [step];
     assert.equal(step.when.condition, '<< parameters.use_feature_cache >>');
     return useFeatureCache ? step.when.steps : [];
@@ -312,11 +324,15 @@ test('every build job preserves exact checkout, pins, frozen install and cache s
     assert.match(commands, /pnpm install --frozen-lockfile/, `${name} must install frozen`);
     assert.match(commands, /store-dir \/tmp\/pnpm-store/);
     assert.doesNotMatch(commands, /pnpm check(\s|$)/, `${name} must not run the serial aggregate`);
-    assert.doesNotMatch(JSON.stringify(job),
+    assert.doesNotMatch(JSON.stringify({ ...job, steps: stepsOf(job, true) }),
       /GITLAB_API_TOKEN|DATABASE_URL|MIGRATION_DATABASE_URL|SOPS_AGE_KEY|VERCEL_TOKEN|SUPABASE_SERVICE_ROLE_KEY|SUPABASE_ANON_KEY/,
       `${name} must not receive hosted credentials`);
 
     const steps = stepsOf(job, true);
+    const checkoutIndex = steps.indexOf('checkout');
+    assert.ok(checkoutIndex >= 0, `${name} must check out the revision`);
+    assert.equal(steps[checkoutIndex + 1]?.run?.name, 'Verify checkout revision');
+    assert.equal(steps[checkoutIndex + 2]?.run?.name, 'Install pinned application toolchain');
     const restoreIndex = steps.findIndex(step => step.restore_cache);
     const installIndex = steps.findIndex(step => step.run?.command === 'pnpm install --frozen-lockfile');
     assert.ok(restoreIndex >= 0 && restoreIndex < installIndex, `${name} must restore before install`);
@@ -332,7 +348,7 @@ test('every build job preserves exact checkout, pins, frozen install and cache s
     assert.match(keys[0], /\{\{ arch \}\}/);
     // The download store only: a cached node_modules would bypass the frozen
     // install and its integrity check.
-    assert.doesNotMatch(JSON.stringify(job), /node_modules/);
+    assert.doesNotMatch(JSON.stringify({ ...job, steps: stepsOf(job, true) }), /node_modules/);
   }
 
   for (const name of ['web-validation', 'api-unit-validation', 'api-e2e-validation', 'delivery-validation']) {
@@ -346,7 +362,8 @@ test('every build job preserves exact checkout, pins, frozen install and cache s
   const db = circle.jobs['database-validation'];
   assert.equal(db.docker[0].image, 'postgres:17.11-bookworm');
   assert.ok(db.steps.some(step => step.run?.command.includes('./scripts/db/test-isolated.sh')));
-  assert.ok(db.steps.findIndex(step => step.run?.command.includes('git openssh-client')) < db.steps.indexOf('checkout'));
+  const dbSteps = stepsOf(db, false);
+  assert.ok(dbSteps.findIndex(step => step.run?.command.includes('git openssh-client')) < dbSteps.indexOf('checkout'));
   // The acceptance output is stored, always: a failing job must stay
   // diagnosable from the artifact store, because the job log is not
   // retrievable with the project token.
@@ -463,7 +480,7 @@ test('member-browser-validation reuses the Member runner after the e2e checks', 
   assert.match(runnerStep.run.command, /bash tests\/e2e\/member-permissions\/run\.sh/);
   assert.equal(runnerStep.run.when, undefined);
   assert.equal(job.docker[0].user, undefined);
-  assert.doesNotMatch(JSON.stringify(job), /continue[-_]on[-_]error/,
+  assert.doesNotMatch(JSON.stringify({ ...job, steps: stepsOf(job, true) }), /continue[-_]on[-_]error/,
     'no success conversion for runner or prerequisite failure');
 
   // Diagnostics are stored even when the journey fails.
