@@ -9,8 +9,8 @@ import {
   requiredJobsForWorkflow,
 } from './circleci-evidence.mjs';
 
-const CIRCLE_API_V2 = 'https://circleci.com/api/v2/';
-const CIRCLE_API_V1 = 'https://circleci.com/api/v1.1/';
+export const CIRCLE_API_V2 = 'https://circleci.com/api/v2/';
+export const CIRCLE_API_V1 = 'https://circleci.com/api/v1.1/';
 const REQUEST_TIMEOUT_MS = 15000;
 
 function git(cwd, args) {
@@ -147,17 +147,17 @@ async function fetchWithTimeout(url, token) {
   }
 }
 
-async function fetchJson(url, token) {
+export async function fetchJson(url, token) {
   const response = await fetchWithTimeout(url, token);
   return response.json();
 }
 
-async function fetchText(url, token) {
+export async function fetchText(url, token) {
   const response = await fetchWithTimeout(url, token);
   return response.text();
 }
 
-async function fetchAllWorkflowJobs(workflowId, token) {
+export async function fetchAllWorkflowJobs(workflowId, token) {
   const jobs = [];
   let pageToken = null;
   do {
@@ -167,6 +167,51 @@ async function fetchAllWorkflowJobs(workflowId, token) {
     pageToken = page?.next_page_token || null;
   } while (pageToken);
   return jobs;
+}
+
+export async function fetchProjectPipelines(projectSlug, token, options = {}) {
+  const slugPath = encodeProjectSlugPath(projectSlug);
+  const limit = Number.isFinite(options?.limit) ? options.limit : 60;
+  const branch = options?.branch;
+  const pipelines = [];
+  let pageToken = options?.pageToken || null;
+  let pages = 0;
+  do {
+    const params = new URLSearchParams();
+    if (branch) params.set('branch', branch);
+    if (pageToken) params.set('page-token', pageToken);
+    const query = params.toString() ? `?${params.toString()}` : '';
+    const page = await fetchJson(`${CIRCLE_API_V2}project/${slugPath}/pipeline${query}`, token);
+    if (Array.isArray(page?.items)) pipelines.push(...page.items);
+    pageToken = page?.next_page_token || null;
+    pages += 1;
+    if (pages > 1000) throw new Error('CircleCI pipeline pagination exceeded the safety limit.');
+  } while (pageToken && pipelines.length < limit);
+  return pipelines.slice(0, limit);
+}
+
+export async function fetchWorkflowsForPipeline(pipelineId, token) {
+  const workflows = [];
+  let pageToken = null;
+  let pages = 0;
+  do {
+    const query = pageToken ? `?page-token=${encodeURIComponent(pageToken)}` : '';
+    const page = await fetchJson(`${CIRCLE_API_V2}pipeline/${encodeURIComponent(pipelineId)}/workflow${query}`, token);
+    if (Array.isArray(page?.items)) workflows.push(...page.items);
+    pageToken = page?.next_page_token || null;
+    pages += 1;
+    if (pages > 1000) throw new Error('CircleCI workflow pagination exceeded the safety limit.');
+  } while (pageToken);
+  return workflows;
+}
+
+export async function fetchJobDetail(projectSlug, jobNumber, token) {
+  const slugPath = encodeProjectSlugPath(projectSlug);
+  const numericJobNumber = Number(jobNumber);
+  if (!Number.isInteger(numericJobNumber) || numericJobNumber <= 0) {
+    throw new Error(`Invalid CircleCI job number: ${jobNumber}`);
+  }
+  return fetchJson(`${CIRCLE_API_V1}project/${slugPath}/${numericJobNumber}`, token);
 }
 
 function projectSlugFromGit(cwd) {

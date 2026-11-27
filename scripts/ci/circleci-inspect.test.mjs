@@ -7,6 +7,8 @@ import {
   discoverCircleConfig,
   discoverCircleToken,
   encodeProjectSlugPath,
+  fetchJobDetail,
+  fetchWorkflowsForPipeline,
   formatEvidenceMarkdown,
   parseActionOutput,
   pipelineSha,
@@ -153,6 +155,45 @@ test('redactSecrets handles apostrophes and escaped quotes inside quoted values'
   assert.equal(redactSecrets("password='don\\'t leak \"this\"'", []), "password='[REDACTED]'");
   assert.equal(redactSecrets('"password": \'first second\'', []), '"password": \'[REDACTED]\'');
   assert.equal(redactSecrets('\'password\': "first second"', []), '\'password\': "[REDACTED]"');
+});
+
+test('fetchWorkflowsForPipeline follows next_page_token', async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+  const requested = [];
+  globalThis.fetch = async (url) => {
+    requested.push(String(url));
+    if (requested.length === 1) {
+      return { ok: true, json: async () => ({ items: [{ id: 'w1' }], next_page_token: 'page-2' }) };
+    }
+    return { ok: true, json: async () => ({ items: [{ id: 'w2' }], next_page_token: null }) };
+  };
+  const workflows = await fetchWorkflowsForPipeline('pipe-1', 'token');
+  assert.deepEqual(
+    workflows.map((workflow) => workflow.id),
+    ['w1', 'w2'],
+  );
+  assert.match(requested[1], /page-token=page-2/);
+});
+
+test('fetchJobDetail validates project slug and positive integer job number', async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+  await assert.rejects(() => fetchJobDetail('only-two/parts', 1, 'token'), /Invalid CircleCI project slug/);
+  await assert.rejects(() => fetchJobDetail('circleci/org/repo', 0, 'token'), /Invalid CircleCI job number/);
+  await assert.rejects(() => fetchJobDetail('circleci/org/repo', 1.5, 'token'), /Invalid CircleCI job number/);
+  let requested = '';
+  globalThis.fetch = async (url) => {
+    requested = String(url);
+    return { ok: true, json: async () => ({ id: 7 }) };
+  };
+  const detail = await fetchJobDetail('circleci/org/repo', 7, 'token');
+  assert.equal(detail.id, 7);
+  assert.match(requested, /\/api\/v1\.1\/project\/circleci\/org\/repo\/7$/);
 });
 
 test('evidence command rejects an unknown workflow name before formatting', async (t) => {

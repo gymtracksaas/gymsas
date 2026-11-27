@@ -50,15 +50,52 @@ export function explicitPath(cwd, input) {
   return local.split(sep).join('/');
 }
 
+const scriptCompanionTests = {
+  'scripts/qa/build-provenance.mjs': ['scripts/tests/build-provenance.test.mjs'],
+  'scripts/qa/journey-environment.mjs': ['scripts/tests/journey-environment.test.mjs'],
+  'scripts/qa/journey-results.mjs': ['scripts/tests/journey-results.test.mjs'],
+  'scripts/qa/check-journey-rules.mjs': ['scripts/tests/journey-rules.test.mjs'],
+  'scripts/qa/public-receipt.mjs': ['scripts/tests/public-receipt.test.mjs'],
+  'scripts/delivery/install-tools.sh': ['scripts/delivery/policy-installation.test.mjs'],
+  'scripts/delivery/privileged-entry.mjs': ['scripts/delivery/privileged-entry.test.mjs', 'scripts/delivery/policy-installation.test.mjs'],
+  'scripts/delivery/state-store.mjs': ['scripts/delivery/state-store.test.mjs', 'scripts/delivery/state-store-review-regression.test.mjs'],
+  'scripts/delivery/evidence-collector.mjs': ['scripts/delivery/evidence-collection-integration.test.mjs'],
+  'scripts/delivery/circleci-collector.mjs': ['scripts/delivery/evidence-collection-integration.test.mjs'],
+  'scripts/delivery/gitlab-collector.mjs': ['scripts/delivery/evidence-collection-integration.test.mjs'],
+  'scripts/ci/install-node.sh': ['scripts/delivery/policy-installation.test.mjs', 'scripts/tests/ci-config.test.mjs'],
+  'scripts/ci/validate-customer-openapi.py': ['scripts/ci/openapi-validation.test.mjs'],
+  'scripts/db/test-isolated.sh': ['scripts/db/test-isolated.test.mjs'],
+  'scripts/db/manual-dev.mjs': ['scripts/db/manual-dev.test.mjs', 'scripts/db/manual-receipt.test.mjs'],
+  'scripts/db/manual-prod.mjs': ['scripts/db/manual-prod.test.mjs', 'scripts/db/manual-receipt.test.mjs'],
+  'scripts/db/catalog-guard.mjs': ['scripts/db/catalog-guard.test.mjs', 'scripts/db/catalog-selection.test.mjs'],
+  'scripts/db/catalog-version.mjs': ['scripts/db/catalog-guard.test.mjs', 'scripts/db/catalog-selection.test.mjs'],
+};
+
+function siblingTestPath(path) {
+  if (!/^scripts\/.+\/[^/]+\.(?:mjs|sh)$/.test(path)) return null;
+  return path.replace(/\.(?:mjs|sh)$/, '.test.mjs');
+}
+
+function autoSelectedTests(paths) {
+  const selected = [];
+  if (paths.some(path => /(^|\/)(?:package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$/.test(path))) selected.push('scripts/delivery/policy-installation.test.mjs');
+  if (paths.some(path => path === '.circleci/config.yml' || path === 'scripts/delivery/policy-installation.manifest.json')) selected.push('scripts/tests/ci-config.test.mjs');
+  if (paths.includes('apps/web/src/app/globals.css')) selected.push('tests/e2e/member-permissions/theme.spec.ts');
+  for (const path of paths) {
+    if (testKind(path)) continue;
+    const sibling = siblingTestPath(path);
+    if (sibling) selected.push(sibling);
+    selected.push(...(scriptCompanionTests[path] ?? []));
+    if (/^docs\/.*-api.*\.yaml$/.test(path)) selected.push('scripts/ci/openapi-validation.test.mjs');
+  }
+  return [...new Set(selected)];
+}
+
 export function makePlan(cwd, options) {
   const changes = changedPaths(cwd, options.base);
   const candidates = (options.test.length ? options.test : changes.paths.filter(path => testKind(path) && existsSync(resolve(cwd, path)))).map(path => explicitPath(cwd, path));
   if (!options.test.length) {
-    const autoTests = [];
-    if (changes.paths.some((path) => path === 'pnpm-lock.yaml' || path === 'package.json' || path === 'pnpm-workspace.yaml')) autoTests.push('scripts/delivery/policy-installation.test.mjs');
-    if (changes.paths.some((path) => path === '.circleci/config.yml' || path === 'scripts/delivery/policy-installation.manifest.json')) autoTests.push('scripts/tests/ci-config.test.mjs');
-    if (changes.paths.includes('apps/web/src/app/globals.css')) autoTests.push('tests/e2e/member-permissions/theme.spec.ts');
-    for (const file of autoTests) {
+    for (const file of autoSelectedTests(changes.paths)) {
       if (existsSync(resolve(cwd, file))) candidates.push(file);
     }
   }
@@ -105,7 +142,8 @@ export function commandDecisions(paths, files) {
   const decisions = [];
   const add = (scope, status, reason, commands = []) => decisions.push({ scope, status, reason, commands });
   add('tests', files.length ? 'RUN' : docsOnly ? 'SKIP' : 'REVIEW', files.length ? 'Run only selected files/cases, grouped by compatible runner.' : docsOnly ? 'Documentation only; review links and commands.' : 'No runnable tests selected. Choose an explicit regression if behavior changed.');
-  const shared = paths.some(path => /(^|\/)(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|tsconfig[^/]*\.json)$/.test(path));
+  const manifestInputs = paths.some(path => /(^|\/)(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$/.test(path));
+  const shared = manifestInputs || paths.some(path => /(^|\/)tsconfig[^/]*\.json$/.test(path));
   for (const [scope, prefix, commands] of [
     ['web lint/types', 'apps/web/', ['pnpm lint:web', 'pnpm typecheck:web']],
     ['api lint/types', 'apps/api/', ['pnpm lint:api', 'pnpm typecheck:api']],
@@ -125,7 +163,7 @@ export function commandDecisions(paths, files) {
   }
   const browser = files.some(file => testKind(file) === 'playwright');
   add('builds', browser ? 'RUN' : docsOnly || (files.length && paths.every(path => testKind(path))) ? 'SKIP' : 'REVIEW', browser ? 'Prepare production outputs once for the grouped journey; reuse verified outputs or build.' : docsOnly ? 'Documentation needs no application build.' : 'Unit/HTTP tests use source. Build only when compilation or runtime acceptance requires outputs.');
-  add('dependencies', shared ? 'REVIEW' : 'SKIP', shared ? 'Manifest/toolchain inputs changed. Diagnose dependency state; install only if required.' : 'Do not install routinely. Execution preflight blocks missing/stale dependencies without installing.');
+  add('dependencies', manifestInputs ? 'RUN' : shared ? 'REVIEW' : 'SKIP', manifestInputs ? 'Manifest or lockfile inputs changed; verify lockfile/manifest consistency without mutating tracked files before push.' : shared ? 'Compiler/toolchain inputs changed. Diagnose dependency state; install only if required.' : 'Do not install routinely. Execution preflight blocks missing/stale dependencies without installing.', manifestInputs ? ['pnpm install --frozen-lockfile --lockfile-only'] : []);
   add('full suites', 'SKIP', 'Run in required CI; broaden locally only for an explicit diagnostic reason.');
   if (!docsOnly && paths.some(path => /(?:auth|permission|supabase|migration|schema|sql|database)/i.test(path))) add('security/database acceptance', 'REVIEW', 'Select real isolated database and permission/browser proof for the changed boundary; focused tests cannot waive it.');
   return decisions;
@@ -201,16 +239,25 @@ export async function main(argv) {
     for (const job of plan.jobs) console.log(JSON.stringify(job));
     for (const warning of plan.warnings) console.log(`NOTICE: ${warning}`);
   }
-  const lintCommands = [...new Set(plan.decisions.filter((decision) => decision.status === 'RUN').flatMap((decision) => decision.commands))];
-  if (values.plan || (!plan.jobs.length && !(values['with-lint'] && lintCommands.length))) return 0;
+  const lintCommands = [...new Set(plan.decisions.filter((decision) => decision.status === 'RUN' && decision.scope !== 'dependencies').flatMap((decision) => decision.commands))];
+  const verifyManifests = !values.test.length && plan.decisions.some(decision => decision.scope === 'dependencies' && decision.status === 'RUN');
+  if (values.plan || (!plan.jobs.length && !(values['with-lint'] && lintCommands.length) && !verifyManifests)) return 0;
   if (!/^v24\.18\./.test(process.version)) throw new Error('Use the Node 24.18.x toolchain declared in package.json');
   const outputRoot = resolve(root, '.cache/focused-checks');
   mkdirSync(outputRoot, { recursive: true, mode: 0o700 });
   const output = mkdtempSync(resolve(outputRoot, 'run-'));
   console.log(`Private command logs: ${output}`);
   let pnpm;
-  if (plan.jobs.some(job => job.kind !== 'node')) {
+  if (verifyManifests) {
     pnpm = pnpmPath();
+    const code = await runCommand(process.execPath, [pnpm, 'install', '--frozen-lockfile', '--lockfile-only'], { cwd: root, timeout, log: resolve(output, 'manifest-lockfile.log') });
+    if (code) {
+      console.error(`Manifest/lockfile preflight failed (${code}). Resolve the mismatch without rewriting tracked files, then rerun.`);
+      return code;
+    }
+  }
+  if (plan.jobs.some(job => job.kind !== 'node')) {
+    if (!pnpm) pnpm = pnpmPath();
     const code = await runCommand(process.execPath, [pnpm, '--config.verifyDepsBeforeRun=error', 'exec', 'node', '-e', ''], { cwd: root, timeout, env: { ...process.env, pnpm_config_verify_deps_before_run: 'error' }, log: resolve(output, 'dependencies.log') });
     if (code) {
       console.error(`Dependency preflight failed (${code}). Diagnose first; install explicitly with pnpm install --frozen-lockfile only if required.`);
