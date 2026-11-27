@@ -182,16 +182,21 @@ test('dependency preflight blocks missing dependencies even inside a pnpm script
   for (const file of ['dev/checks-changed.mjs', 'qa/pnpm-path.mjs', 'db/bash-path.mjs']) {
     f.put(`scripts/${file}`, readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
   }
-  f.put('package.json', JSON.stringify({ name: 'focused-preflight-fixture', private: true, dependencies: { 'gymtrack-dependency-that-does-not-exist': '0.0.0' } }));
-  f.put('pnpm-workspace.yaml', 'verifyDepsBeforeRun: error\n');
+  f.put('package.json', JSON.stringify({ name: 'focused-preflight-fixture', private: true }, null, 2));
+  f.put('pnpm-workspace.yaml', 'packages:\n  - "apps/*"\n');
+  f.put('apps/api/package.json', JSON.stringify({ name: 'api', private: true }, null, 2));
   f.put('apps/api/src/missing.spec.ts', "throw new Error('Selected test must not execute');\n");
+  f.put('.gitignore', 'node_modules\n');
+  execFileSync(process.execPath, [pnpmPath(), 'install', '--lockfile-only'], { cwd: f.root, encoding: 'utf8', timeout: 60000 });
+  f.git('add', '.');
+  f.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'base');
+  const base = f.git('rev-parse', 'HEAD');
   const log = join(f.root, 'runner.log');
-  const code = await runCommand(process.execPath, [join(f.root, 'scripts/dev/checks-changed.mjs'), '--base', f.base, '--test', 'apps/api/src/missing.spec.ts', '--timeout-ms', '15000'], { cwd: f.root, timeout: 20000, env: { ...process.env, pnpm_config_verify_deps_before_run: 'false' }, log });
+  const code = await runCommand(process.execPath, [join(f.root, 'scripts/dev/checks-changed.mjs'), '--base', base, '--test', 'apps/api/src/missing.spec.ts', '--timeout-ms', '15000'], { cwd: f.root, timeout: 20000, env: { ...process.env, pnpm_config_verify_deps_before_run: 'false' }, log });
   assert.notEqual(code, 0);
   assert.match(readFileSync(log, 'utf8'), /Dependency preflight failed/);
   assert.doesNotMatch(readFileSync(log, 'utf8'), /Selected test must not execute|Starting api/);
   assert.equal(existsSync(join(f.root, 'node_modules')), false);
-  assert.equal(existsSync(join(f.root, 'pnpm-lock.yaml')), false);
 });
 
 test('compatible files share a sequential runner while separate configs stay separate', t => {
@@ -473,4 +478,67 @@ test('bash-path companion mapping selects checks-changed regression suite', t =>
   const base = f.git('rev-parse', 'HEAD');
   f.put('scripts/db/bash-path.mjs', 'export const bashPath = true;\n');
   assert.deepEqual(makePlan(f.root, options(base)).files, ['scripts/db/test-isolated.test.mjs', 'scripts/db/workflow.test.mjs', 'scripts/dev/bash-path.test.mjs', 'scripts/dev/checks-changed.test.mjs']);
+});
+
+test('explicit --test keeps manifest preflight on lockfile drift', async t => {
+  const f = fixture(t);
+  for (const file of ['dev/checks-changed.mjs', 'qa/pnpm-path.mjs', 'db/bash-path.mjs']) f.put(`scripts/${file}`, readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
+  const selected = 'scripts/dev/marker.test.mjs';
+  f.put(selected, "import test from 'node:test'; import { writeFileSync } from 'node:fs'; test('marker', () => writeFileSync('marker-ran', 'yes'));");
+  f.put('package.json', JSON.stringify({ name: 'explicit-preflight-fixture', private: true }, null, 2));
+  f.put('pnpm-workspace.yaml', 'packages:\n  - "apps/*"\n');
+  f.put('apps/web/package.json', JSON.stringify({ name: 'web', private: true }, null, 2));
+  f.put('apps/api/package.json', JSON.stringify({ name: 'api', private: true }, null, 2));
+  f.put('.gitignore', 'node_modules\n.cache\nmarker-ran\n');
+  execFileSync(process.execPath, [pnpmPath(), 'install', '--lockfile-only'], { cwd: f.root, encoding: 'utf8', timeout: 60000 });
+  f.git('add', '.');
+  f.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'manifests');
+  const base = f.git('rev-parse', 'HEAD');
+  const lockfileBefore = readFileSync(join(f.root, 'pnpm-lock.yaml'), 'utf8');
+  f.put('apps/web/package.json', JSON.stringify({ name: 'web', private: true, dependencies: { 'left-pad': '1.3.0' } }, null, 2));
+  const trackedBeforeRun = f.git('status', '--porcelain', '--untracked-files=no');
+
+  const planOutput = execFileSync(process.execPath, [join(f.root, 'scripts/dev/checks-changed.mjs'), '--plan', '--json', '--base', base, '--test', selected], { cwd: f.root, encoding: 'utf8' });
+  const plan = JSON.parse(planOutput);
+  assert.deepEqual(plan.files, [selected]);
+  const dependencies = plan.decisions.find(item => item.scope === 'dependencies');
+  assert.equal(dependencies.status, 'RUN');
+
+  const trackedAfterPlan = f.git('status', '--porcelain', '--untracked-files=no');
+  assert.equal(trackedAfterPlan, trackedBeforeRun);
+
+  const log = join(f.root, 'runner.log');
+  const code = await runCommand(process.execPath, [join(f.root, 'scripts/dev/checks-changed.mjs'), '--base', base, '--test', selected, '--timeout-ms', '60000'], { cwd: f.root, timeout: 90000, log });
+  assert.notEqual(code, 0);
+  assert.match(readFileSync(log, 'utf8'), /Manifest\/lockfile preflight failed/);
+  assert.equal(existsSync(join(f.root, 'marker-ran')), false);
+  assert.doesNotThrow(() => f.git('diff', '--quiet', '--', 'pnpm-lock.yaml'));
+  assert.equal(existsSync(join(f.root, 'node_modules')), false);
+  assert.equal(readFileSync(join(f.root, 'pnpm-lock.yaml'), 'utf8'), lockfileBefore);
+  assert.equal(f.git('status', '--porcelain', '--untracked-files=no'), trackedBeforeRun);
+});
+
+test('explicit --test runs after synchronized manifest preflight', async t => {
+  const f = fixture(t);
+  for (const file of ['dev/checks-changed.mjs', 'dev/focused-test-reporter.mjs', 'qa/pnpm-path.mjs', 'db/bash-path.mjs']) f.put(`scripts/${file}`, readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
+  const selected = 'scripts/dev/marker.test.mjs';
+  f.put(selected, "import test from 'node:test'; import { writeFileSync } from 'node:fs'; test('marker', () => writeFileSync('marker-ran', 'yes'));");
+  f.put('package.json', JSON.stringify({ name: 'explicit-preflight-fixture', private: true }, null, 2));
+  f.put('pnpm-workspace.yaml', 'packages:\n  - "apps/*"\n');
+  f.put('apps/web/package.json', JSON.stringify({ name: 'web', private: true }, null, 2));
+  f.put('apps/api/package.json', JSON.stringify({ name: 'api', private: true }, null, 2));
+  f.put('.gitignore', 'node_modules\n.cache\nmarker-ran\n');
+  execFileSync(process.execPath, [pnpmPath(), 'install', '--lockfile-only'], { cwd: f.root, encoding: 'utf8', timeout: 60000 });
+  f.git('add', '.');
+  f.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'manifests');
+  const base = f.git('rev-parse', 'HEAD');
+  f.put('apps/web/package.json', JSON.stringify({ name: 'web', private: true, description: 'changed' }, null, 2));
+  const trackedBeforeRun = f.git('status', '--porcelain', '--untracked-files=no');
+
+  const log = join(f.root, 'runner.log');
+  const code = await runCommand(process.execPath, [join(f.root, 'scripts/dev/checks-changed.mjs'), '--base', base, '--test', selected, '--timeout-ms', '60000'], { cwd: f.root, timeout: 90000, log });
+  assert.equal(code, 0);
+  assert.equal(readFileSync(join(f.root, 'marker-ran'), 'utf8'), 'yes');
+  assert.doesNotThrow(() => f.git('diff', '--quiet', '--', 'pnpm-lock.yaml'));
+  assert.equal(f.git('status', '--porcelain', '--untracked-files=no'), trackedBeforeRun);
 });

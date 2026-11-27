@@ -44,6 +44,63 @@ function pipeline(id, branch, createdAt, stoppedAt) {
   };
 }
 
+const INSIGHTS_ROOT = '/insights/circleci/org/repo/workflows';
+
+async function collectWithInsights(insightsHandler, options = {}) {
+  const pipelineEntry = {
+    id: 'p1',
+    number: 1,
+    created_at: '2026-01-01T00:00:00.000Z',
+    vcs: { revision: 'a'.repeat(40), branch: 'main' },
+  };
+  const workflows = [
+    {
+      id: 'wf-a',
+      name: 'pilot-validation',
+      status: 'success',
+      created_at: '2026-01-01T00:00:00.000Z',
+      stopped_at: '2026-01-01T00:01:00.000Z',
+      pipeline_id: 'p1',
+    },
+    {
+      id: 'wf-b',
+      name: 'protected-branch-validation',
+      status: 'success',
+      created_at: '2026-01-01T00:02:00.000Z',
+      stopped_at: '2026-01-01T00:03:00.000Z',
+      pipeline_id: 'p1',
+    },
+  ];
+  const fetchImpl = async (url) => {
+    const value = String(url);
+    if (value.endsWith('/pipeline')) return response(200, { items: [pipelineEntry], next_page_token: null });
+    if (value.includes('/pipeline/p1/workflow')) {
+      return response(200, { items: workflows, next_page_token: null });
+    }
+    if (value.includes('/workflow/wf-a/job') || value.includes('/workflow/wf-b/job')) {
+      return response(200, {
+        items: [
+          {
+            name: 'web-validation',
+            status: 'success',
+            started_at: '2026-01-01T00:00:10.000Z',
+            stopped_at: '2026-01-01T00:00:50.000Z',
+          },
+        ],
+        next_page_token: null,
+      });
+    }
+    if (value.includes('/insights/')) return insightsHandler(value);
+    throw new Error(`unexpected url ${value}`);
+  };
+  return collectTimings({
+    projectSlug: 'circleci/org/repo',
+    token: options.token ?? 'token',
+    limit: 1,
+    fetchImpl,
+  });
+}
+
 test('percentile calculations', () => {
   const values = [1, 2, 3, 4, 5];
   assert.equal(percentile(values, 0), 1);
@@ -1350,4 +1407,500 @@ test('cli prints help to stdout and errors to stderr once', (t) => {
   assert.notEqual(failure.status, 0);
   assert.equal(failure.stdout, '');
   assert.match(failure.stderr, /CIRCLE_TOKEN/);
+});
+
+test('insights valid records and empty arrays produce complete coverage', async () => {
+  const valid = await collectWithInsights((value) => {
+    if (value.includes(`${INSIGHTS_ROOT}/pilot-validation/jobs`)) {
+      return response(200, {
+        items: [
+          {
+            name: 'web-validation',
+            metrics: {
+              total_runs: 2,
+              failed_runs: 1,
+              total_credits_used: 10,
+              median_credits_used: 5,
+              duration_metrics: { min: 100, mean: 200, median: 200, p95: 300, max: 400 },
+            },
+          },
+        ],
+      });
+    }
+    if (value.includes(`${INSIGHTS_ROOT}/protected-branch-validation/jobs`)) {
+      return response(200, {
+        items: [{ name: 'web-validation', metrics: { total_runs: 3, failed_runs: 1, total_credits_used: 9 } }],
+      });
+    }
+    if (value.includes(`${INSIGHTS_ROOT}?`)) {
+      return response(200, {
+        items: [
+          {
+            name: 'pilot-validation',
+            metrics: { total_runs: 4, failed_runs: 1, total_credits_used: 100, median_credits_used: 25 },
+          },
+          {
+            name: 'protected-branch-validation',
+            metrics: { total_runs: 2, total_credits_used: 20, median_credits_used: 10 },
+          },
+        ],
+      });
+    }
+    throw new Error(`unexpected url ${value}`);
+  });
+  assert.equal(valid.insights.available, true);
+  assert.equal(valid.insights.coverage, 'complete');
+  assert.equal(valid.insights.jobsComplete, true);
+  assert.deepEqual(valid.insights.incompleteWorkflows, []);
+  assert.deepEqual(valid.insights.jobErrorsByWorkflow, {});
+  assert.equal(valid.insights.workflows['pilot-validation'].totalRuns, 4);
+  assert.equal(valid.insights.workflows['pilot-validation'].medianCredits, 25);
+  assert.equal(valid.insights.workflows['pilot-validation'].avgCreditsPerRun, 25);
+  assert.equal(valid.insights.jobsByWorkflow['pilot-validation']['web-validation'].totalCredits, 10);
+  assert.equal(valid.insights.jobsByWorkflow['protected-branch-validation']['web-validation'].totalCredits, 9);
+  assert.equal(valid.insights.jobsByWorkflow['pilot-validation']['web-validation'].durationSeconds.median, 200);
+  assert.equal(valid.insights.jobs['web-validation'].totalRuns, 5);
+  assert.equal(valid.insights.jobs['web-validation'].totalCredits, 19);
+  assert.equal(valid.jobMetrics['web-validation'].insightsTotalCredits, 19);
+  assert.equal(valid.jobMetrics['web-validation'].insightsAvgCreditsPerRun, 3.8);
+  assert.match(formatMarkdown(valid), /- Coverage: complete/);
+
+  const empty = await collectWithInsights(() => response(200, { items: [] }));
+  assert.equal(empty.insights.available, true);
+  assert.equal(empty.insights.coverage, 'complete');
+  assert.equal(empty.insights.jobsComplete, true);
+  assert.deepEqual(empty.insights.workflows, {});
+  assert.deepEqual(empty.insights.jobs, {});
+  assert.deepEqual(empty.insights.incompleteWorkflows, []);
+  assert.deepEqual(empty.insights.jobErrorsByWorkflow, {});
+  assert.equal(empty.jobMetrics['web-validation'].insightsTotalCredits, null);
+});
+
+test('nameless insight records fail closed without losing healthy workflow data', async () => {
+  const report = await collectWithInsights((value) => {
+    if (value.includes(`${INSIGHTS_ROOT}/pilot-validation/jobs`)) {
+      return response(200, {
+        items: [{ name: 'web-validation', metrics: { total_runs: 2, total_credits_used: 10 } }],
+      });
+    }
+    if (value.includes(`${INSIGHTS_ROOT}/protected-branch-validation/jobs`)) {
+      return response(200, { items: [{}] });
+    }
+    if (value.includes(`${INSIGHTS_ROOT}?`)) {
+      return response(200, {
+        items: [
+          { name: 'pilot-validation', metrics: { total_runs: 2, total_credits_used: 10 } },
+          { name: 'protected-branch-validation', metrics: { total_runs: 3, total_credits_used: 9 } },
+        ],
+      });
+    }
+    throw new Error(`unexpected url ${value}`);
+  });
+  assert.equal(report.insights.available, true);
+  assert.equal(report.insights.coverage, 'partial');
+  assert.equal(report.insights.jobsComplete, false);
+  assert.deepEqual(report.insights.incompleteWorkflows, ['protected-branch-validation']);
+  assert.match(report.insights.jobErrorsByWorkflow['protected-branch-validation'], /missing non-empty name/);
+  assert.equal(report.insights.jobsByWorkflow['pilot-validation']['web-validation'].totalCredits, 10);
+  assert.equal(report.insights.jobsByWorkflow['protected-branch-validation'], undefined);
+  assert.deepEqual(report.insights.jobs, {});
+  assert.equal(report.jobMetrics['web-validation'].insightsTotalCredits, null);
+  assert.match(formatMarkdown(report), /- Coverage: partial/);
+  assert.match(formatMarkdown(report), /Combined cross-workflow job credit totals: withheld/);
+
+  const unavailable = await collectWithInsights((value) => {
+    if (value.includes(`${INSIGHTS_ROOT}?`)) return response(200, { items: [{}] });
+    return response(200, { items: [] });
+  });
+  assert.equal(unavailable.insights.available, false);
+  assert.equal(unavailable.insights.coverage, 'unavailable');
+  assert.equal(unavailable.insights.jobsComplete, false);
+  assert.match(unavailable.insights.error, /missing non-empty name/);
+  assert.deepEqual(unavailable.insights.jobs, {});
+  assert.deepEqual(unavailable.insights.workflows, {});
+  assert.match(formatMarkdown(unavailable), /- Coverage: unavailable/);
+});
+
+test('invalid insight records, metrics, containers, and nested jobs fail closed', async () => {
+  assert.throws(() => parseInsights({ items: [{}] }), /missing non-empty name/);
+  assert.throws(() => parseInsights({ items: [{ name: '' }] }), /missing non-empty name/);
+  assert.throws(() => parseInsights({ items: [{ name: '   ' }] }), /missing non-empty name/);
+  assert.throws(() => parseInsights({ items: [{ name: 42 }] }), /missing non-empty name/);
+  assert.throws(() => parseInsights({ items: [null] }), /expected a plain object/);
+  assert.throws(() => parseInsights({ items: [{ name: 'wf', metrics: 'bad' }] }), /expected a plain object/);
+  assert.throws(() => parseInsights({ items: [{ name: 'wf', metrics: [] }] }), /expected a plain object/);
+  assert.throws(() => parseInsights({ items: [{ name: 'wf', metrics: 123 }] }), /expected a plain object/);
+  assert.throws(
+    () => parseInsights({ items: [{ name: 'wf', metrics: { duration_metrics: [] } }] }),
+    /duration metrics/,
+  );
+  for (const value of ['NaN', 'abc', {}, [], true, '', -1]) {
+    assert.throws(
+      () => parseInsights({ items: [{ name: 'wf', metrics: { total_credits_used: value } }] }),
+      /Invalid CircleCI Insights metric/,
+    );
+  }
+  assert.throws(() => parseInsights({ items: [{ name: 'wf', jobs: 'bad' }] }), /expected an array/);
+  assert.throws(() => parseInsights({ items: [{ name: 'wf', job_metrics: {} }] }), /expected an array/);
+  assert.throws(() => parseInsights({ items: [{ name: 'wf', jobs: [{}] }] }), /missing non-empty name/);
+  assert.throws(
+    () => parseInsights({ items: [{ name: 'wf', jobs: [{ name: 'job', metrics: { total_runs: 'bad' } }] }] }),
+    /Invalid CircleCI Insights metric/,
+  );
+  assert.throws(() => parseInsights({ items: 'bad' }), /must be an array/);
+  assert.equal(parseInsights({ workflows: [{ name: 'w', total_runs: 1 }] }).workflows.w.totalRuns, 1);
+  assert.equal(parseInsights({ data: [{ name: 'd', metrics: { total_runs: 2 } }] }).workflows.d.totalRuns, 2);
+
+  const report = await collectWithInsights((value) => {
+    if (value.includes(`${INSIGHTS_ROOT}/pilot-validation/jobs`)) {
+      return response(200, { items: [{ name: 'web-validation', metrics: { total_credits_used: 'bad' } }] });
+    }
+    if (value.includes(`${INSIGHTS_ROOT}/protected-branch-validation/jobs`)) {
+      return response(200, { items: [{ name: 'web-validation', metrics: { total_runs: 1, total_credits_used: 5 } }] });
+    }
+    if (value.includes(`${INSIGHTS_ROOT}?`)) {
+      return response(200, {
+        items: [
+          { name: 'pilot-validation', metrics: { total_runs: 2, total_credits_used: 6 } },
+          { name: 'protected-branch-validation', metrics: { total_runs: 3, total_credits_used: 9 } },
+        ],
+      });
+    }
+    throw new Error(`unexpected url ${value}`);
+  });
+  assert.equal(report.insights.available, true);
+  assert.equal(report.insights.coverage, 'partial');
+  assert.equal(report.insights.jobsComplete, false);
+  assert.deepEqual(report.insights.incompleteWorkflows, ['pilot-validation']);
+  assert.match(report.insights.jobErrorsByWorkflow['pilot-validation'], /Invalid CircleCI Insights metric/);
+  assert.equal(report.insights.jobsByWorkflow['protected-branch-validation']['web-validation'].totalCredits, 5);
+  assert.deepEqual(report.insights.jobs, {});
+  assert.equal(report.jobMetrics['web-validation'].insightsTotalCredits, null);
+  assert.equal(report.jobMetrics['web-validation'].insightsAvgCreditsPerRun, null);
+
+  const nestedReport = await collectWithInsights((value) => {
+    if (value.includes(`${INSIGHTS_ROOT}/pilot-validation/jobs`)) {
+      return response(200, {
+        items: [{ name: 'web-validation', metrics: { total_runs: 1 }, jobs: [{}] }],
+      });
+    }
+    if (value.includes(`${INSIGHTS_ROOT}/protected-branch-validation/jobs`)) {
+      return response(200, { items: [] });
+    }
+    if (value.includes(`${INSIGHTS_ROOT}?`)) {
+      return response(200, {
+        items: [
+          { name: 'pilot-validation', metrics: { total_runs: 2, total_credits_used: 6 } },
+          { name: 'protected-branch-validation', metrics: { total_runs: 3, total_credits_used: 9 } },
+        ],
+      });
+    }
+    throw new Error(`unexpected url ${value}`);
+  });
+  assert.equal(nestedReport.insights.available, true);
+  assert.equal(nestedReport.insights.coverage, 'partial');
+  assert.deepEqual(nestedReport.insights.incompleteWorkflows, ['pilot-validation']);
+  assert.match(nestedReport.insights.jobErrorsByWorkflow['pilot-validation'], /missing non-empty name/);
+  assert.deepEqual(nestedReport.insights.jobs, {});
+});
+
+test('duplicate insight identities fail closed across pages and records', async () => {
+  assert.throws(
+    () =>
+      parseInsights({
+        items: [{ name: 'wf', jobs: [{ name: 'web-validation' }, { name: ' web-validation ' }] }],
+      }),
+    /Duplicate CircleCI Insights entry: web-validation/,
+  );
+  assert.throws(
+    () =>
+      parseInsights({
+        items: [{ name: 'wf', job_metrics: [{ name: 'web-validation' }, { name: 'web-validation' }] }],
+      }),
+    /Duplicate CircleCI Insights entry: web-validation/,
+  );
+  assert.throws(
+    () =>
+      parseInsights({
+        items: [
+          { name: 'wf-a', jobs: [{ name: 'web-validation' }] },
+          { name: 'wf-b', jobs: [{ name: 'web-validation' }] },
+        ],
+      }),
+    /Duplicate CircleCI Insights entry: web-validation/,
+  );
+
+  const duplicatePage = await collectWithInsights((value) => {
+    if (value.includes(`${INSIGHTS_ROOT}/pilot-validation/jobs`)) {
+      return response(200, {
+        items: [
+          { name: 'web-validation', metrics: { total_runs: 1, total_credits_used: 5 } },
+          { name: 'web-validation', metrics: { total_runs: 2, total_credits_used: 6 } },
+        ],
+      });
+    }
+    if (value.includes(`${INSIGHTS_ROOT}/protected-branch-validation/jobs`)) {
+      return response(200, { items: [] });
+    }
+    if (value.includes(`${INSIGHTS_ROOT}?`)) {
+      return response(200, {
+        items: [
+          { name: 'pilot-validation', metrics: { total_runs: 2, total_credits_used: 6 } },
+          { name: 'protected-branch-validation', metrics: { total_runs: 3, total_credits_used: 9 } },
+        ],
+      });
+    }
+    throw new Error(`unexpected url ${value}`);
+  });
+  assert.equal(duplicatePage.insights.available, true);
+  assert.equal(duplicatePage.insights.coverage, 'partial');
+  assert.deepEqual(duplicatePage.insights.incompleteWorkflows, ['pilot-validation']);
+  assert.match(
+    duplicatePage.insights.jobErrorsByWorkflow['pilot-validation'],
+    /Duplicate CircleCI Insights entry: web-validation/,
+  );
+  assert.deepEqual(duplicatePage.insights.jobs, {});
+  assert.equal(duplicatePage.jobMetrics['web-validation'].insightsTotalCredits, null);
+
+  const duplicateAcrossPages = await collectWithInsights((value) => {
+    if (value.includes(`${INSIGHTS_ROOT}/pilot-validation/jobs`)) {
+      const pageToken = new URL(value).searchParams.get('page-token');
+      if (!pageToken) {
+        return response(200, {
+          items: [{ name: 'web-validation', metrics: { total_runs: 1, total_credits_used: 5 } }],
+          next_page_token: 'jobs-page-2',
+        });
+      }
+      return response(200, {
+        items: [{ name: 'web-validation', metrics: { total_runs: 2, total_credits_used: 6 } }],
+        next_page_token: null,
+      });
+    }
+    if (value.includes(`${INSIGHTS_ROOT}/protected-branch-validation/jobs`)) {
+      return response(200, { items: [] });
+    }
+    if (value.includes(`${INSIGHTS_ROOT}?`)) {
+      return response(200, {
+        items: [
+          { name: 'pilot-validation', metrics: { total_runs: 2, total_credits_used: 6 } },
+          { name: 'protected-branch-validation', metrics: { total_runs: 3, total_credits_used: 9 } },
+        ],
+      });
+    }
+    throw new Error(`unexpected url ${value}`);
+  });
+  assert.equal(duplicateAcrossPages.insights.coverage, 'partial');
+  assert.deepEqual(duplicateAcrossPages.insights.incompleteWorkflows, ['pilot-validation']);
+  assert.match(
+    duplicateAcrossPages.insights.jobErrorsByWorkflow['pilot-validation'],
+    /Duplicate CircleCI Insights entry: web-validation/,
+  );
+  assert.deepEqual(duplicateAcrossPages.insights.jobs, {});
+
+  const duplicateWorkflow = await collectWithInsights((value) => {
+    if (value.includes(`${INSIGHTS_ROOT}?`)) {
+      return response(200, {
+        items: [
+          { name: 'pilot-validation', metrics: { total_runs: 2, total_credits_used: 6 } },
+          { name: ' pilot-validation ', metrics: { total_runs: 3, total_credits_used: 9 } },
+        ],
+      });
+    }
+    return response(200, { items: [] });
+  });
+  assert.equal(duplicateWorkflow.insights.available, false);
+  assert.equal(duplicateWorkflow.insights.coverage, 'unavailable');
+  assert.match(duplicateWorkflow.insights.error, /Duplicate CircleCI Insights entry: pilot-validation/);
+  assert.deepEqual(duplicateWorkflow.insights.jobs, {});
+});
+
+test('missing credit metrics on any workflow withhold merged credit totals', async () => {
+  const build = (protectedMetrics) =>
+    collectWithInsights((value) => {
+      if (value.includes(`${INSIGHTS_ROOT}/pilot-validation/jobs`)) {
+        return response(200, {
+          items: [{ name: 'web-validation', metrics: { total_runs: 2, total_credits_used: 10 } }],
+        });
+      }
+      if (value.includes(`${INSIGHTS_ROOT}/protected-branch-validation/jobs`)) {
+        return response(200, { items: [{ name: 'web-validation', metrics: protectedMetrics }] });
+      }
+      if (value.includes(`${INSIGHTS_ROOT}?`)) {
+        return response(200, {
+          items: [
+            { name: 'pilot-validation', metrics: { total_runs: 2, total_credits_used: 10 } },
+            { name: 'protected-branch-validation', metrics: { total_runs: 3 } },
+          ],
+        });
+      }
+      throw new Error(`unexpected url ${value}`);
+    });
+  for (const protectedMetrics of [{ total_runs: 3 }, { total_runs: 3, total_credits_used: null }]) {
+    const report = await build(protectedMetrics);
+    assert.equal(report.insights.available, true);
+    assert.equal(report.insights.coverage, 'complete');
+    assert.equal(report.insights.jobsComplete, true);
+    assert.equal(report.insights.jobsByWorkflow['pilot-validation']['web-validation'].totalCredits, 10);
+    assert.equal(report.insights.jobsByWorkflow['protected-branch-validation']['web-validation'].totalCredits, null);
+    const merged = report.insights.jobs['web-validation'];
+    assert.equal(merged.totalRuns, 5);
+    assert.equal(merged.totalCredits, null);
+    assert.equal(merged.avgCreditsPerRun, null);
+    assert.equal(report.jobMetrics['web-validation'].insightsTotalCredits, null);
+    assert.equal(report.jobMetrics['web-validation'].insightsAvgCreditsPerRun, null);
+    assert.match(formatMarkdown(report), /- Coverage: complete/);
+  }
+});
+
+test('invalid later insight pages fail closed per endpoint', async () => {
+  const buildJobsReport = (secondPage) =>
+    collectWithInsights((value) => {
+      if (value.includes(`${INSIGHTS_ROOT}/pilot-validation/jobs`)) {
+        const pageToken = new URL(value).searchParams.get('page-token');
+        if (!pageToken) {
+          return response(200, {
+            items: [{ name: 'web-validation', metrics: { total_runs: 1, total_credits_used: 5 } }],
+            next_page_token: 'jobs-page-2',
+          });
+        }
+        return response(200, secondPage);
+      }
+      if (value.includes(`${INSIGHTS_ROOT}/protected-branch-validation/jobs`)) {
+        return response(200, { items: [] });
+      }
+      if (value.includes(`${INSIGHTS_ROOT}?`)) {
+        return response(200, {
+          items: [
+            { name: 'pilot-validation', metrics: { total_runs: 2, total_credits_used: 6 } },
+            { name: 'protected-branch-validation', metrics: { total_runs: 3, total_credits_used: 9 } },
+          ],
+        });
+      }
+      throw new Error(`unexpected url ${value}`);
+    });
+  for (const secondPage of [{ items: [{}] }, {}, { items: [], next_page_token: 123 }]) {
+    const report = await buildJobsReport(secondPage);
+    assert.equal(report.insights.available, true);
+    assert.equal(report.insights.coverage, 'partial');
+    assert.equal(report.insights.jobsComplete, false);
+    assert.deepEqual(report.insights.incompleteWorkflows, ['pilot-validation']);
+    assert.deepEqual(report.insights.jobs, {});
+    assert.equal(report.jobMetrics['web-validation'].insightsTotalCredits, null);
+  }
+
+  const workflowsReport = await collectWithInsights((value) => {
+    if (value.includes(`${INSIGHTS_ROOT}?`)) {
+      const pageToken = new URL(value).searchParams.get('page-token');
+      if (!pageToken) {
+        return response(200, {
+          items: [{ name: 'pilot-validation', metrics: { total_runs: 2, total_credits_used: 6 } }],
+          next_page_token: 'wf-page-2',
+        });
+      }
+      return response(200, { items: [{}] });
+    }
+    return response(200, { items: [] });
+  });
+  assert.equal(workflowsReport.insights.available, false);
+  assert.equal(workflowsReport.insights.coverage, 'unavailable');
+  assert.match(workflowsReport.insights.error, /missing non-empty name/);
+  assert.deepEqual(workflowsReport.insights.jobs, {});
+});
+
+test('insights http failures preserve healthy workflow data or fail closed', async () => {
+  const partial = await collectWithInsights((value) => {
+    if (value.includes(`${INSIGHTS_ROOT}/pilot-validation/jobs`)) {
+      return response(200, {
+        items: [{ name: 'web-validation', metrics: { total_runs: 2, total_credits_used: 10 } }],
+      });
+    }
+    if (value.includes(`${INSIGHTS_ROOT}/protected-branch-validation/jobs`)) {
+      return response(429, { message: 'rate limited' });
+    }
+    if (value.includes(`${INSIGHTS_ROOT}?`)) {
+      return response(200, {
+        items: [
+          { name: 'pilot-validation', metrics: { total_runs: 2, total_credits_used: 10 } },
+          { name: 'protected-branch-validation', metrics: { total_runs: 3, total_credits_used: 9 } },
+        ],
+      });
+    }
+    throw new Error(`unexpected url ${value}`);
+  });
+  assert.equal(partial.insights.available, true);
+  assert.equal(partial.insights.coverage, 'partial');
+  assert.equal(partial.insights.jobsComplete, false);
+  assert.deepEqual(partial.insights.incompleteWorkflows, ['protected-branch-validation']);
+  assert.match(partial.insights.jobErrorsByWorkflow['protected-branch-validation'], /HTTP 429/);
+  assert.equal(partial.insights.jobsByWorkflow['pilot-validation']['web-validation'].totalCredits, 10);
+  assert.deepEqual(partial.insights.jobs, {});
+  assert.equal(partial.jobMetrics['web-validation'].insightsTotalCredits, null);
+  assert.match(formatMarkdown(partial), /Combined cross-workflow job credit totals: withheld/);
+
+  const unavailable = await collectWithInsights((value) => {
+    if (value.includes(`${INSIGHTS_ROOT}?`)) return response(429, { message: 'rate limited' });
+    return response(200, { items: [] });
+  });
+  assert.equal(unavailable.insights.available, false);
+  assert.equal(unavailable.insights.coverage, 'unavailable');
+  assert.equal(unavailable.insights.jobsComplete, false);
+  assert.match(unavailable.insights.error, /HTTP 429/);
+  assert.deepEqual(unavailable.insights.jobs, {});
+  assert.equal(unavailable.jobMetrics['web-validation'].insightsTotalCredits, null);
+});
+
+test('insights validation errors redact credentials in json and markdown', async () => {
+  const token = 'super-secret-token-value';
+  const signedUrl =
+    'https://bucket.s3.amazonaws.com/obj?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAEXAMPLE&X-Amz-Signature=deadbeef&X-Amz-Security-Token=sectok';
+  const report = await collectWithInsights(
+    (value) => {
+      if (value.includes(`${INSIGHTS_ROOT}/pilot-validation/jobs`)) {
+        return response(200, {
+          items: [{ name: 'web-validation', metrics: { total_credits_used: `${signedUrl} ${token}` } }],
+        });
+      }
+      if (value.includes(`${INSIGHTS_ROOT}/protected-branch-validation/jobs`)) {
+        return response(200, { items: [] });
+      }
+      if (value.includes(`${INSIGHTS_ROOT}?`)) {
+        return response(200, {
+          items: [
+            { name: 'pilot-validation', metrics: { total_runs: 2, total_credits_used: 6 } },
+            { name: 'protected-branch-validation', metrics: { total_runs: 3, total_credits_used: 9 } },
+          ],
+        });
+      }
+      throw new Error(`unexpected url ${value}`);
+    },
+    { token },
+  );
+  assert.equal(report.insights.available, true);
+  assert.equal(report.insights.coverage, 'partial');
+  const jobError = report.insights.jobErrorsByWorkflow['pilot-validation'];
+  assert.match(jobError, /Invalid CircleCI Insights metric/);
+  assert.match(jobError, /\[REDACTED\]/);
+  const markdown = formatMarkdown(report);
+  const json = JSON.stringify(report);
+  for (const text of [jobError, markdown, json]) {
+    assert.doesNotMatch(text, /super-secret-token-value|deadbeef|AKIAEXAMPLE|sectok/);
+  }
+  assert.match(markdown, /\[REDACTED\]/);
+  assert.match(json, /\[REDACTED\]/);
+
+  const httpReport = await collectWithInsights(
+    (value) => {
+      if (value.includes(`${INSIGHTS_ROOT}?`)) {
+        throw new Error(`CircleCI API returned HTTP 503 for ${signedUrl} ${token}`);
+      }
+      return response(200, { items: [] });
+    },
+    { token },
+  );
+  assert.equal(httpReport.insights.available, false);
+  assert.equal(httpReport.insights.coverage, 'unavailable');
+  assert.match(httpReport.insights.error, /\[REDACTED\]/);
+  for (const text of [httpReport.insights.error, formatMarkdown(httpReport), JSON.stringify(httpReport)]) {
+    assert.doesNotMatch(text, /super-secret-token-value|deadbeef|AKIAEXAMPLE|sectok/);
+  }
 });
