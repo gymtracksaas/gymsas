@@ -7,7 +7,9 @@ import {
   discoverCircleConfig,
   encodeProjectSlugPath,
   pipelineRef,
+  pipelineSha,
   redactSecrets,
+  shaMatchesPipeline,
   fetchJson,
   fetchText,
   fetchAllWorkflowJobs,
@@ -233,9 +235,10 @@ export function classifyFailures(input) {
   const pipelines = normalizeFailureInput(input);
   const categories = {};
   for (const category of CATEGORIES) categories[category] = { uniquePipelines: 0, rawJobs: 0 };
-  let uniqueFailedPipelines = 0;
+  const byPipelineId = new Map();
+  const ordered = [];
+  let failedWorkflowRuns = 0;
   let rawFailedJobs = 0;
-  const failedPipelines = [];
   for (const pipeline of pipelines) {
     const jobs = Array.isArray(pipeline?.jobs)
       ? pipeline.jobs
@@ -244,10 +247,23 @@ export function classifyFailures(input) {
         : [];
     const failedJobs = jobs.filter(isFailedJob);
     if (failedJobs.length === 0) continue;
-    uniqueFailedPipelines += 1;
+    failedWorkflowRuns += 1;
     rawFailedJobs += failedJobs.length;
+    const id = pipeline?.id ?? pipeline?.pipelineId ?? pipeline?.pipeline_id ?? null;
+    let group = id === null ? null : byPipelineId.get(id);
+    if (!group) {
+      group = { id, workflowCount: 0, failedJobCount: 0, jobs: [] };
+      if (id !== null) byPipelineId.set(id, group);
+      ordered.push(group);
+    }
+    group.workflowCount += 1;
+    group.failedJobCount += failedJobs.length;
+    group.jobs.push(...failedJobs);
+  }
+  const failedPipelines = [];
+  for (const group of ordered) {
     const seen = new Set();
-    for (const job of failedJobs) {
+    for (const job of group.jobs) {
       const category = failureCategory(job);
       if (!categories[category]) categories[category] = { uniquePipelines: 0, rawJobs: 0 };
       categories[category].rawJobs += 1;
@@ -255,18 +271,32 @@ export function classifyFailures(input) {
     }
     for (const category of seen) categories[category].uniquePipelines += 1;
     failedPipelines.push({
-      id: pipeline?.id ?? pipeline?.pipelineId ?? pipeline?.pipeline_id ?? null,
+      id: group.id,
+      workflowCount: group.workflowCount,
       categories: [...seen],
-      failedJobCount: failedJobs.length,
+      failedJobCount: group.failedJobCount,
     });
   }
-  return { uniqueFailedPipelines, rawFailedJobs, failedPipelines, categories };
+  return {
+    uniqueFailedPipelines: ordered.length,
+    failedWorkflowRuns,
+    rawFailedJobs,
+    failedPipelines,
+    categories,
+  };
 }
 
 function numberValue(value) {
   if (Number.isFinite(value)) return value;
   if (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value))) return Number(value);
   return null;
+}
+
+function sumField(a, b) {
+  const left = numberValue(a);
+  const right = numberValue(b);
+  if (left === null && right === null) return null;
+  return (left ?? 0) + (right ?? 0);
 }
 
 function numberField(source, ...keys) {
@@ -347,6 +377,28 @@ function actionDurationSeconds(action) {
   return secondsBetween(action.start_time, action.end_time);
 }
 
+function stepDurationSeconds(step) {
+  if (!step || typeof step !== 'object') return null;
+  if (Number.isFinite(step.run_time_millis)) return step.run_time_millis / 1000;
+  return secondsBetween(step.start_time ?? step.started_at, step.end_time ?? step.stopped_at);
+}
+
+function stepDuration(step) {
+  if (!step || typeof step !== 'object') return null;
+  const actions = Array.isArray(step.actions) ? step.actions : [];
+  let total = 0;
+  let found = false;
+  for (const action of actions) {
+    const duration = actionDurationSeconds(action);
+    if (Number.isFinite(duration)) {
+      total += duration;
+      found = true;
+    }
+  }
+  if (found) return total;
+  return stepDurationSeconds(step);
+}
+
 function detailSteps(detail) {
   if (!detail || typeof detail !== 'object') return [];
   return Array.isArray(detail.steps) ? detail.steps : [];
@@ -401,6 +453,76 @@ function workflowDurationSeconds(workflow, jobs) {
   const stops = jobs.map((job) => toEpoch(job?.stopped_at ?? job?.updated_at)).filter((value) => value !== null);
   if (starts.length > 0 && stops.length > 0) return (Math.max(...stops) - Math.min(...starts)) / 1000;
   return null;
+}
+
+function aggregateStepMetrics(samples) {
+  const valuesByName = new Map();
+  for (const sample of samples) {
+    for (const step of detailSteps(sample?.job?._detail)) {
+      const name = typeof step?.name === 'string' && step.name.length > 0 ? step.name : null;
+      if (!name) continue;
+      const duration = stepDuration(step);
+      if (!Number.isFinite(duration)) continue;
+      if (!valuesByName.has(name)) valuesByName.set(name, []);
+      valuesByName.get(name).push(duration);
+    }
+  }
+  const steps = {};
+  for (const [name, values] of valuesByName) {
+    steps[name] = {
+      sampleCount: values.length,
+      minSeconds: min(values),
+      medianSeconds: median(values),
+      p95Seconds: p95(values),
+      maxSeconds: max(values),
+    };
+  }
+  return steps;
+}
+
+function sampledPipelineSummaries(pipelines) {
+  const seen = new Set();
+  const summaries = [];
+  for (const pipeline of Array.isArray(pipelines) ? pipelines : []) {
+    const id = pipeline?.id ?? null;
+    if (id !== null) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+    }
+    summaries.push({
+      id,
+      number: pipeline?.number ?? null,
+      sha: pipelineSha(pipeline),
+      ref: pipelineRef(pipeline),
+      createdAt: pipeline?.created_at ?? null,
+    });
+  }
+  return summaries;
+}
+
+function summarizePipelineRange(pipelines) {
+  const entries = (Array.isArray(pipelines) ? pipelines : []).map((pipeline) => ({
+    number: numberValue(pipeline?.number),
+    createdAt: typeof pipeline?.created_at === 'string' ? pipeline.created_at : null,
+    epoch: toEpoch(pipeline?.created_at),
+  }));
+  if (entries.length === 0) {
+    return { oldestNumber: null, newestNumber: null, oldestCreatedAt: null, newestCreatedAt: null };
+  }
+  const ordered = [...entries].sort((a, b) => {
+    const aEpoch = a.epoch ?? Number.POSITIVE_INFINITY;
+    const bEpoch = b.epoch ?? Number.POSITIVE_INFINITY;
+    if (aEpoch !== bEpoch) return aEpoch - bEpoch;
+    return (a.number ?? 0) - (b.number ?? 0);
+  });
+  const oldest = ordered[0];
+  const newest = ordered[ordered.length - 1];
+  return {
+    oldestNumber: oldest.number,
+    newestNumber: newest.number,
+    oldestCreatedAt: oldest.createdAt,
+    newestCreatedAt: newest.createdAt,
+  };
 }
 
 function classifyPipelineRunTemperature(jobs) {
@@ -511,13 +633,43 @@ async function hydrateCacheOutputs(jobs) {
   });
 }
 
+function mergeInsightsJobs(jobsByWorkflow) {
+  const merged = {};
+  for (const workflowName of Object.keys(jobsByWorkflow).sort()) {
+    const jobs = jobsByWorkflow[workflowName] ?? {};
+    for (const jobName of Object.keys(jobs)) {
+      const metrics = jobs[jobName];
+      const existing = merged[jobName];
+      if (!existing) {
+        merged[jobName] = { ...metrics };
+        continue;
+      }
+      const totalRuns = sumField(existing.totalRuns, metrics.totalRuns);
+      const failedRuns = sumField(existing.failedRuns, metrics.failedRuns);
+      const totalCredits = sumField(existing.totalCredits, metrics.totalCredits);
+      merged[jobName] = {
+        name: jobName,
+        totalRuns,
+        failedRuns,
+        successRatePct: null,
+        totalCredits,
+        medianCredits: null,
+        avgCreditsPerRun:
+          totalRuns !== null && totalRuns > 0 && totalCredits !== null ? totalCredits / totalRuns : null,
+        durationSeconds: { min: null, mean: null, median: null, p95: null, max: null },
+      };
+    }
+  }
+  return merged;
+}
+
 async function loadInsights(slugPath, token, branch, workflowNames) {
   const query = branch ? `?branch=${encodeURIComponent(branch)}` : '?all-branches=true';
   const allBranches = !branch;
   try {
     const payload = await fetchJson(`${CIRCLE_API_V2}insights/${slugPath}/workflows${query}`, token);
     const parsed = parseInsights(payload);
-    const jobMetrics = {};
+    const jobsByWorkflow = {};
     await Promise.all(
       workflowNames.map(async (name) => {
         try {
@@ -526,9 +678,8 @@ async function loadInsights(slugPath, token, branch, workflowNames) {
             token,
           );
           const jobParsed = parseInsights(jobPayload);
-          const endpointJobs =
+          jobsByWorkflow[name] =
             Object.keys(jobParsed.jobs).length > 0 ? jobParsed.jobs : jobParsed.workflows;
-          Object.assign(jobMetrics, endpointJobs);
         } catch {}
       }),
     );
@@ -537,14 +688,17 @@ async function loadInsights(slugPath, token, branch, workflowNames) {
       error: null,
       allBranches,
       workflows: parsed.workflows,
-      jobs: { ...parsed.jobs, ...jobMetrics },
+      jobsByWorkflow,
+      jobs: mergeInsightsJobs(jobsByWorkflow),
     };
   } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
     return {
       available: false,
-      error: error instanceof Error ? error.message : String(error),
+      error: redactSecrets(message, [token]),
       allBranches,
       workflows: {},
+      jobsByWorkflow: {},
       jobs: {},
     };
   }
@@ -575,13 +729,18 @@ export async function collectTimings(input = {}, ...rest) {
   const token = options.token;
   const limit = positiveLimit(options.limit, 60);
   const branch = typeof options.branch === 'string' && options.branch.length > 0 ? options.branch : null;
+  const sha = typeof options.sha === 'string' && options.sha.length > 0 ? options.sha : null;
   const includeSteps = Boolean(options.includeSteps ?? options.include_steps ?? false);
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const originalFetch = globalThis.fetch;
   globalThis.fetch = fetchImpl;
   try {
     const slugPath = encodeProjectSlugPath(slug);
-    const pipelines = await fetchProjectPipelines(slug, token, { branch: branch ?? undefined, limit });
+    const fetchedPipelines = await fetchProjectPipelines(slug, token, { branch: branch ?? undefined, limit });
+    const pipelines = sha ? fetchedPipelines.filter((pipeline) => shaMatchesPipeline(pipeline, sha)) : fetchedPipelines;
+    if (sha && pipelines.length === 0) {
+      throw new Error(`No CircleCI pipeline matches SHA ${sha} within the last ${limit} fetched pipelines.`);
+    }
     const pipelineRuns = [];
     for (const pipeline of pipelines) {
       const workflows = await fetchWorkflowsForPipeline(pipeline.id, token);
@@ -734,6 +893,7 @@ export async function collectTimings(input = {}, ...rest) {
         coldSampleCount: samples.filter((sample) => sample.temperature === 'cold').length,
         warmSampleCount: samples.filter((sample) => sample.temperature === 'warm').length,
         unknownSampleCount: samples.filter((sample) => sample.temperature === 'unknown').length,
+        steps: includeSteps ? aggregateStepMetrics(samples) : {},
       };
     }
 
@@ -750,8 +910,11 @@ export async function collectTimings(input = {}, ...rest) {
       branch,
       limit,
       includeSteps,
+      sha: sha ?? null,
       pipelinesScanned: pipelines.length,
       workflowsScanned: pipelineRuns.length,
+      sampledPipelines: sampledPipelineSummaries(pipelines),
+      pipelineRange: summarizePipelineRange(pipelines),
       workflowMetrics,
       jobMetrics,
       overlapping: overlappingSummary(pipelineRuns),
@@ -759,9 +922,38 @@ export async function collectTimings(input = {}, ...rest) {
       insights,
       generatedAt: new Date().toISOString(),
     };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(redactSecrets(message, [token]));
   } finally {
     globalThis.fetch = originalFetch;
   }
+}
+
+function formatPipelineRange(range) {
+  if (!range) return 'n/a';
+  if (
+    range.oldestNumber === null &&
+    range.newestNumber === null &&
+    range.oldestCreatedAt === null &&
+    range.newestCreatedAt === null
+  ) {
+    return 'n/a';
+  }
+  const oldest = range.oldestNumber ?? 'n/a';
+  const newest = range.newestNumber ?? 'n/a';
+  const oldestAt = range.oldestCreatedAt ?? 'n/a';
+  const newestAt = range.newestCreatedAt ?? 'n/a';
+  return `#${oldest} (${oldestAt}) .. #${newest} (${newestAt})`;
+}
+
+function distinctSampledShaCount(sampledPipelines) {
+  const shas = new Set(
+    (Array.isArray(sampledPipelines) ? sampledPipelines : [])
+      .map((pipeline) => pipeline?.sha)
+      .filter((sha) => typeof sha === 'string' && sha.length > 0),
+  );
+  return shas.size;
 }
 
 export function formatMarkdown(report) {
@@ -771,8 +963,11 @@ export function formatMarkdown(report) {
   lines.push('');
   lines.push(`- Project: ${report.projectSlug}`);
   lines.push(`- Branch: ${report.branch ?? 'all'}`);
+  if (report.sha) lines.push(`- SHA filter: \`${report.sha}\``);
   lines.push(`- Pipelines scanned: ${report.pipelinesScanned}`);
   lines.push(`- Workflows scanned: ${report.workflowsScanned}`);
+  lines.push(`- Pipelines range: ${formatPipelineRange(report.pipelineRange)}`);
+  lines.push(`- Distinct sampled SHAs: ${distinctSampledShaCount(report.sampledPipelines)}`);
   lines.push(`- Include steps: ${report.includeSteps}`);
   lines.push('');
   lines.push('## Workflows');
@@ -813,6 +1008,14 @@ export function formatMarkdown(report) {
     if (report.includeSteps) {
       lines.push(`- Median setup: ${job.setupSeconds.median ?? 'n/a'}s`);
       lines.push(`- Median work: ${job.workSeconds.median ?? 'n/a'}s`);
+      if (Object.keys(job.steps ?? {}).length > 0) {
+        lines.push('- Steps:');
+        for (const [stepName, step] of Object.entries(job.steps)) {
+          lines.push(
+            `  - \`${stepName}\`: samples ${step.sampleCount}, median ${step.medianSeconds ?? 'n/a'}s, p95 ${step.p95Seconds ?? 'n/a'}s`,
+          );
+        }
+      }
     }
     const jobAvg = job.insightsAvgCreditsPerRun;
     lines.push(
@@ -828,7 +1031,9 @@ export function formatMarkdown(report) {
   lines.push('');
   lines.push('## Failure classification');
   lines.push('');
-  lines.push(`- Unique failed pipelines: ${report.failureClassification.uniqueFailedPipelines}`);
+  lines.push(
+    `- Unique failed pipelines: ${report.failureClassification.uniqueFailedPipelines} (from ${report.failureClassification.failedWorkflowRuns} failed workflow runs)`,
+  );
   lines.push(`- Raw failed jobs: ${report.failureClassification.rawFailedJobs}`);
   for (const category of Object.keys(report.failureClassification.categories)) {
     const entry = report.failureClassification.categories[category];
@@ -854,6 +1059,7 @@ function parseCliArgs(argv) {
       'project-slug': { type: 'string' },
       limit: { type: 'string', default: '60' },
       branch: { type: 'string' },
+      sha: { type: 'string' },
       'env-file': { type: 'string' },
       json: { type: 'boolean', default: false },
       markdown: { type: 'boolean', default: false },
@@ -872,7 +1078,7 @@ export async function main(argv = process.argv.slice(2), overrides = {}) {
     return {
       exitCode: 0,
       output:
-        'node scripts/ci/collect-timings.mjs [--project-slug <slug>] [--limit <N>] [--branch <name>] [--env-file <path>] [--json] [--markdown] [--out <path>] [--include-steps] [--help]',
+        'node scripts/ci/collect-timings.mjs [--project-slug <slug>] [--limit <N>] [--branch <name>] [--sha <sha>] [--env-file <path>] [--json] [--markdown] [--out <path>] [--include-steps] [--help]',
       report: null,
     };
   }
@@ -901,6 +1107,7 @@ export async function main(argv = process.argv.slice(2), overrides = {}) {
       token: config.token,
       limit: positiveLimit(values.limit, 60),
       branch: values.branch ?? null,
+      sha: values.sha ?? null,
       includeSteps: Boolean(values['include-steps']),
       fetchImpl: overrides.fetchImpl ?? globalThis.fetch,
     });

@@ -89,6 +89,11 @@ export function redactSecrets(text, secrets = []) {
   for (const secret of secrets) {
     if (secret) output = output.split(String(secret)).join('[REDACTED]');
   }
+  output = output.replace(/(\/presigned\/[^\s?"'<>}]+\?)[^\s"'<>}]+/gi, '$1[REDACTED]');
+  output = output.replace(
+    /([?&](?:x-amz-signature|x-amz-credential|x-amz-security-token|x-amz-signedheaders|x-goog-signature|x-goog-credential|x-goog-signedheaders|awsaccesskeyid|key-pair-id|signature|sig|googleaccessid|token|access_token|refresh_token|api_key|apikey|policy|expires|key))=[^&\s"'<>}#]+/gi,
+    '$1=[REDACTED]',
+  );
   output = output.replace(/([a-z][a-z\d+.-]*:\/\/)[^/\s:@]+:[^/\s:@]+@/gi, '$1[REDACTED]:[REDACTED]@');
   output = output.replace(
     /(["']?(?:authorization|token|access_token|refresh_token|private[-_]?token|password|secret|api[-_]?key|circle[-_]?token)["']?\s*[:=]\s*)"(?:\\.|[^"\\])*"/gi,

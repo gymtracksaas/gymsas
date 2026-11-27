@@ -389,6 +389,30 @@ test('known non-colocated scripts map to their companion tests', t => {
   }
 });
 
+test('state-store, policy manifest and inspect scripts map to all companion test callers', t => {
+  const cases = [
+    ['scripts/delivery/state-store.mjs', ['scripts/delivery/state-store-cli.test.mjs', 'scripts/delivery/state-store-review-regression.test.mjs', 'scripts/delivery/state-store.test.mjs']],
+    ['scripts/delivery/policy-installation.manifest.json', ['scripts/delivery/policy-installation.test.mjs', 'scripts/tests/ci-config.test.mjs']],
+    ['scripts/ci/circleci-inspect.mjs', ['scripts/ci/circleci-inspect.test.mjs', 'scripts/ci/collect-timings.test.mjs']],
+  ];
+  for (const [script, expected] of cases) {
+    const f = fixture(t);
+    for (const file of expected) f.put(file, "import test from 'node:test'; test('mapped', () => {});");
+    f.git('add', '.');
+    f.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'mapped');
+    const base = f.git('rev-parse', 'HEAD');
+    f.put(script);
+    assert.deepEqual(makePlan(f.root, options(base)).files, [...expected].sort(), script);
+  }
+  const f = fixture(t);
+  f.put('scripts/delivery/guards.test.mjs', "import test from 'node:test'; test('mapped', () => {});");
+  f.git('add', '.');
+  f.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'mapped');
+  const base = f.git('rev-parse', 'HEAD');
+  f.put('scripts/delivery/guards.mjs', 'export const guards = true;\n');
+  assert.deepEqual(makePlan(f.root, options(base)).files, ['scripts/delivery/guards.test.mjs']);
+});
+
 test('frozen lockfile verification fails on a manifest mismatch without mutating tracked files', async t => {
   const f = fixture(t);
   f.put('package.json', JSON.stringify({ name: 'lockfile-fixture', private: true }, null, 2));

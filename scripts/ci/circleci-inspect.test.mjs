@@ -118,6 +118,30 @@ test('redactSecrets redacts key=value and JSON secret fields', () => {
   assert.match(output, /\[REDACTED\]/);
 });
 
+test('redactSecrets redacts signed url query parameters and presigned query strings', () => {
+  const signedUrl =
+    'https://bucket.s3.amazonaws.com/obj?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAEXAMPLE&X-Amz-Signature=deadbeef&X-Amz-Security-Token=sectok';
+  const output = redactSecrets(`fetch failed: ${signedUrl}`, []);
+  assert.doesNotMatch(output, /deadbeef|AKIAEXAMPLE|sectok/);
+  assert.match(output, /X-Amz-Signature=\[REDACTED\]/);
+  assert.match(output, /X-Amz-Credential=\[REDACTED\]/);
+  assert.equal(
+    redactSecrets('https://host/presigned/abc?foo=bar&baz=qux', []),
+    'https://host/presigned/abc?[REDACTED]',
+  );
+  const gcs = redactSecrets('https://storage.example.test/obj?GoogleAccessId=svc%40proj&sig=xyz&Expires=99', []);
+  assert.doesNotMatch(gcs, /svc%40proj|xyz/);
+  assert.match(gcs, /Expires=\[REDACTED\]/);
+  const signedProviders = redactSecrets(
+    'https://cdn.example.test/asset?X-Goog-Credential=googcred&X-Goog-Signature=googsig&AWSAccessKeyId=AKIAOLD&Key-Pair-Id=KPID1',
+    [],
+  );
+  assert.doesNotMatch(signedProviders, /googcred|googsig|AKIAOLD|KPID1/);
+  assert.match(signedProviders, /X-Goog-Signature=\[REDACTED\]/);
+  assert.match(signedProviders, /X-Goog-Credential=\[REDACTED\]/);
+  assert.match(signedProviders, /AWSAccessKeyId=\[REDACTED\]/);
+});
+
 test('resolvePipelineAndWorkflow rejects a workflow whose pipeline_id differs from pipeline.id', async (t) => {
   const originalFetch = globalThis.fetch;
   t.after(() => {
