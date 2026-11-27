@@ -32,15 +32,24 @@ function evaluate(condition, values) {
 }
 
 function commandsOf(job) {
-  return job.steps.filter(step => step.run).map(step => step.run.command).join('\n');
+  return stepsOf(job, true).filter(step => step.run).map(step => step.run.command).join('\n');
+}
+
+function stepsOf(job, useFeatureCache) {
+  return job.steps.flatMap(step => {
+    if (!step.when) return [step];
+    assert.equal(step.when.condition, '<< parameters.use_feature_cache >>');
+    return useFeatureCache ? step.when.steps : [];
+  });
 }
 
 function jobNamesOf(workflow) {
-  return workflow.jobs.map(job => Object.keys(job)[0]);
+  return workflow.jobs.map(job => typeof job === 'string' ? job : Object.keys(job)[0]);
 }
 
 function parametersOf(workflow, name) {
-  return workflow.jobs.find(job => Object.keys(job)[0] === name)[name];
+  const invocation = workflow.jobs.find(job => job === name || Object.keys(job)[0] === name);
+  return typeof invocation === 'string' ? {} : invocation?.[name];
 }
 
 test('native GitLab execution stays disabled for every event', () => {
@@ -157,10 +166,7 @@ test('validation-gate is a no-op job requiring exactly the six validation jobs',
   assert.deepEqual(gate, { type: 'no-op' },
     'the gate must consume no compute: no steps, resource class or cache parameters');
 
-  for (const [name, expectedScope] of [
-    ['pilot-validation', 'untrusted'],
-    ['protected-branch-validation', 'protected'],
-  ]) {
+  for (const name of ['pilot-validation', 'protected-branch-validation']) {
     const parameters = parametersOf(circle.workflows[name], 'validation-gate');
     assert.ok(parameters, `${name} must invoke the gate`);
     assert.deepEqual(Object.keys(parameters), ['requires'], 'the gate takes only a requires list');
@@ -179,7 +185,12 @@ test('validation-gate is a no-op job requiring exactly the six validation jobs',
       assert.equal(jobParameters.when, undefined, `${job} must stay mandatory`);
       assert.equal(jobParameters.context, undefined);
       if (job === 'validation-gate') continue;
-      assert.equal(jobParameters.cache_scope, expectedScope, `${job} must use the workflow cache scope`);
+      assert.deepEqual(jobParameters, name === 'pilot-validation' ? { use_feature_cache: true } : {});
+      if (name === 'protected-branch-validation') {
+        const steps = stepsOf(circle.jobs[job], false);
+        assert.ok(steps.every(step => !step.restore_cache && !step.save_cache),
+          `${job} must never consume or write protected caches`);
+      }
     }
   }
 });
@@ -201,6 +212,14 @@ test('the candidate catalog generator is separate from the validation of committ
   // It stores the generated catalog so a human can review and commit it.
   assert.ok(candidate.steps.some(step => step.store_artifacts));
   // The database validation keeps checking the COMMITTED catalog.
+  for (const name of ['database-validation', 'candidate-catalog']) {
+    const job = circle.jobs[name];
+    const commands = commandsOf(job);
+    assert.equal([...commands.matchAll(/apt-get update/g)].length, 1, name);
+    assert.equal([...commands.matchAll(/apt-get install/g)].length, 1, name);
+    assert.match(job.steps[0].run.command, /git openssh-client ca-certificates curl xz-utils/);
+  }
+
   const db = circle.jobs['database-validation'];
   assert.ok(db.steps.some(step => step.run?.command.includes('./scripts/db/test-isolated.sh')));
 });
@@ -280,14 +299,13 @@ test('every build job preserves exact checkout, pins, frozen install and cache s
   for (const [name, job] of buildJobs) {
     assert.equal(job.resource_class, expectedResourceClasses[name],
       `${name} must use its measured resource class`);
-    assert.deepEqual(job.parameters.cache_scope.enum, ['untrusted', 'protected']);
-    assert.equal(job.parameters.cache_scope.default, 'untrusted');
+    assert.deepEqual(job.parameters.use_feature_cache, { type: 'boolean', default: false });
 
     const commands = commandsOf(job);
     assert.match(commands, /test "\$actual" = "\$CIRCLE_SHA1"/, `${name} must verify the exact revision`);
     assert.match(commands, /git rev-parse HEAD/, `${name} must read the checked-out revision`);
     assert.match(commands, /test -n "\$\{CIRCLE_SHA1:-\}"/, `${name} must require CIRCLE_SHA1`);
-    assert.match(commands, /corepack prepare pnpm@11\.15\.0 --activate/, `${name} must pin pnpm`);
+    assert.match(commands, /test "\$\(node --version\)" = "v24\.18\.0"/, `${name} must assert Node`);
     assert.match(commands, /test "\$\(pnpm --version\)" = "11\.15\.0"/, `${name} must assert pnpm`);
     assert.match(commands, /pnpm install --frozen-lockfile/, `${name} must install frozen`);
     assert.match(commands, /store-dir \/tmp\/pnpm-store/);
@@ -296,12 +314,13 @@ test('every build job preserves exact checkout, pins, frozen install and cache s
       /GITLAB_API_TOKEN|DATABASE_URL|MIGRATION_DATABASE_URL|SOPS_AGE_KEY|VERCEL_TOKEN|SUPABASE_SERVICE_ROLE_KEY|SUPABASE_ANON_KEY/,
       `${name} must not receive hosted credentials`);
 
-    const restoreIndex = job.steps.findIndex(step => step.restore_cache);
-    const installIndex = job.steps.findIndex(step => step.run?.command === 'pnpm install --frozen-lockfile');
+    const steps = stepsOf(job, true);
+    const restoreIndex = steps.findIndex(step => step.restore_cache);
+    const installIndex = steps.findIndex(step => step.run?.command === 'pnpm install --frozen-lockfile');
     assert.ok(restoreIndex >= 0 && restoreIndex < installIndex, `${name} must restore before install`);
-    const keys = job.steps[restoreIndex].restore_cache.keys;
+    const keys = steps[restoreIndex].restore_cache.keys;
     assert.equal(keys.length, 1, `${name} has no cross-scope fallback`);
-    assert.match(keys[0], /pnpm-v2-<< parameters\.cache_scope >>-\{\{ \.Branch \}\}/);
+    assert.match(keys[0], /pnpm-v2-untrusted-\{\{ \.Branch \}\}/);
     assert.match(keys[0], /checksum "package\.json"/);
     assert.match(keys[0], /checksum "pnpm-lock\.yaml"/);
     // The pnpm workspace file carries the install policy (allowBuilds), so a
@@ -364,7 +383,7 @@ const permittedRunFields = new Set([
 
 test('every CircleCI run step declares only schema-permitted fields', () => {
   for (const [name, job] of Object.entries(circle.jobs)) {
-    for (const step of job.steps ?? []) {
+    for (const step of job.steps ? stepsOf(job, true) : []) {
       const run = step.run;
       if (run === undefined || typeof run !== 'object') continue;
       for (const field of Object.keys(run)) {
@@ -500,31 +519,32 @@ test('delivery-validation runs the contract, delivery suite and migration histor
 
 test('cache writers store only the pnpm store and versioned browser downloads', () => {
   const saves = Object.entries(circle.jobs)
-    .flatMap(([name, job]) => (job.steps ?? []).filter(step => step.save_cache).map(step => ({ name, step })));
+    .flatMap(([name, job]) => (job.steps ? stepsOf(job, true) : []).filter(step => step.save_cache).map(step => ({ name, step })));
   assert.equal(saves.length, 2);
   const { name, step } = saves.find(value => value.name === 'web-validation');
   assert.equal(name, 'web-validation');
 
-  const web = circle.jobs['web-validation'];
-  const installIndex = web.steps.findIndex(item => item.run?.command === 'pnpm install --frozen-lockfile');
-  const saveIndex = web.steps.findIndex(item => item.save_cache);
+  const web = stepsOf(circle.jobs['web-validation'], true);
+  const installIndex = web.findIndex(item => item.run?.command === 'pnpm install --frozen-lockfile');
+  const saveIndex = web.findIndex(item => item.save_cache);
   assert.ok(saveIndex > installIndex, 'the writer saves after a successful install');
   assert.deepEqual(step.save_cache.paths, ['/tmp/pnpm-store']);
 
-  const restoreKeys = web.steps.find(item => item.restore_cache).restore_cache.keys;
+  const restoreKeys = web.find(item => item.restore_cache).restore_cache.keys;
   assert.equal(step.save_cache.key, restoreKeys[0], 'the writer uses the restored key, not a new one');
   assert.deepEqual(circle.jobs['web-validation'].retention, { caches: '7d' },
     'the store writer declares job-level cache retention');
   const browser = circle.jobs['member-browser-validation'];
   const browserSave = saves.find(value => value.name === 'member-browser-validation').step.save_cache;
-  const browserRestore = browser.steps.find(item => item.restore_cache?.keys[0].startsWith('chromium-v1')).restore_cache;
+  const browserSteps = stepsOf(browser, true);
+  const browserRestore = browserSteps.find(item => item.restore_cache?.keys[0].startsWith('chromium-v1')).restore_cache;
   assert.deepEqual(browserSave.paths, ['/tmp/playwright-browsers']);
   assert.deepEqual(browserRestore.keys, [browserSave.key]);
-  assert.match(browserSave.key, /cache_scope.*\.Branch.*postgres17\.11-bookworm.*arch.*checksum "\/tmp\/member-playwright-version"/);
+  assert.match(browserSave.key, /chromium-v1-untrusted-.*\.Branch.*postgres17\.11-bookworm.*arch.*checksum "\/tmp\/member-playwright-version"/);
   assert.match(commandsOf(browser), /require\('@playwright\/test\/package.json'\).version/);
   assert.match(commandsOf(browser), /await chromium.launch\(\)/);
-  const readiness = browser.steps.findIndex(item => item.run?.command.includes('await chromium.launch()'));
-  assert.ok(browser.steps.findIndex(item => item.save_cache) > readiness);
+  const readiness = browserSteps.findIndex(item => item.run?.command.includes('await chromium.launch()'));
+  assert.ok(browserSteps.findIndex(item => item.save_cache) > readiness);
   assert.deepEqual(browser.retention, { caches: '7d' });
   for (const name of Object.keys(circle.jobs)) {
     if (['web-validation', 'member-browser-validation'].includes(name)) continue;
