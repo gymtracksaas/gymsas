@@ -55,7 +55,7 @@ For an MR into `develop`, the project owner can explicitly waive independent app
 
 This subsection is a narrowly scoped exception to the default independent human review above. It applies **only** to the CI-001 initiative (GitLab issue `#41`), its tasks `#42`–`#50`, and MRs targeting `develop` only; it never applies to `main` or to any other work.
 
-**Authorized autonomous reviewer gate.** For a qualifying MR, the independent technical approval may be performed by SOL 6.2 Low (`codex / gpt-6.2-sol`, `reasoningEffort: low`) in a fresh review context, recorded as `APPROVED` / `PASS` with zero unresolved P0/P1/P2 findings. SOL must never implement fixes, edit candidates, or merge MRs. This gate is valid only when all of the following also hold:
+**Authorized autonomous reviewer gate.** For a qualifying MR, the independent technical approval may be performed by SOL 6.2 Low (`codex / gpt-6.2-sol`, `reasoningEffort: low`) in a fresh review context, recorded as `APPROVED` / `PASS` with zero unresolved P0/P1/P2 findings and zero P3 findings violating a mandatory acceptance criterion. SOL must never implement fixes, edit candidates, or merge MRs. This gate is valid only when all of the following also hold:
 
 - Severity gating: P0/P1/P2 findings are merge-blocking; P3 findings are non-blocking unless they violate a mandatory acceptance criterion. Record non-blocking P3 items in GitLab without triggering an unnecessary correction cycle.
 - Complete exact-head CircleCI evidence: `pnpm ci:status` and `pnpm ci:evidence` pass, the complete canonical job set succeeds, the config revision matches, and the GitLab head-pipeline association is valid.

@@ -20,7 +20,7 @@ Report the whole bug class and affected instances together. Exclude style prefer
 
 Every review must emit two blocks:
 
-1. **Code Verdict (`PASS` / `HOLD`):** `HOLD` strictly for P0–P2 defects; P3 items are non-blocking follow-ups unless they violate a mandatory acceptance criterion. Re-reviews inspect only the delta plus previously open findings.
+1. **Code Verdict (`PASS` / `HOLD`):** `HOLD` for P0–P2 defects and any P3 finding that violates a mandatory acceptance criterion; record non-blocking P3 follow-ups in GitLab without triggering an unnecessary correction cycle. Re-reviews inspect only the delta plus previously open findings.
 2. **Merge Checklist (`READY` / `BLOCKED`):** exact-head CI green (`pnpm ci:status`), MR evidence complete (`pnpm ci:evidence`), and independent human approval or explicit owner exception.
 
 ## Fix and converge
