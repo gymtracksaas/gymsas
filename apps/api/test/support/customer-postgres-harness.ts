@@ -109,6 +109,7 @@ export async function startCustomerPostgres(
       '-A',
       'trust',
       '--no-locale',
+      '--no-sync',
       '-E',
       'UTF8',
     ]);
@@ -131,7 +132,7 @@ export async function startCustomerPostgres(
       '-l',
       join(directory, 'server.log'),
       '-o',
-      `-h 127.0.0.1 -p ${port} -k ${directory}`,
+      `-h 127.0.0.1 -p ${port} -c fsync=off -c synchronous_commit=off -k ${directory}`,
       '-w',
       'start',
     ]);

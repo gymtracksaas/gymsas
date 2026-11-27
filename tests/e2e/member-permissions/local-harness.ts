@@ -571,6 +571,7 @@ async function startDisposableCluster(
     '-A',
     'trust',
     '--no-locale',
+    '--no-sync',
     '-E',
     'UTF8',
   ], { stdio: 'ignore' });
@@ -580,7 +581,7 @@ async function startDisposableCluster(
     '-l',
     join(directory, 'server.log'),
     '-o',
-    `-h 127.0.0.1 -p ${port}${process.platform === 'win32' ? '' : ` -k "${directory}"`}`,
+    `-h 127.0.0.1 -p ${port} -c fsync=off -c synchronous_commit=off${process.platform === 'win32' ? '' : ` -k "${directory}"`}`,
     '-w',
     'start',
   ], { stdio: 'ignore' });

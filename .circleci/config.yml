@@ -9,10 +9,9 @@ jobs:
   # `web-validation` writes the pnpm store cache.
   web-validation:
     parameters:
-      cache_scope:
-        type: enum
-        enum: [untrusted, protected]
-        default: untrusted
+      use_feature_cache:
+        type: boolean
+        default: false
     docker:
       - image: node:24.18.0-bookworm
     resource_class: small
@@ -34,22 +33,28 @@ jobs:
           name: Install pinned application toolchain
           command: |
             set -eu
+            test "$(node --version)" = "v24.18.0"
             corepack enable
-            corepack prepare pnpm@11.15.0 --activate
             test "$(pnpm --version)" = "11.15.0"
             pnpm config set store-dir /tmp/pnpm-store
-      - restore_cache:
-          name: Restore pnpm store
-          keys:
-            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+      - when:
+          condition: << parameters.use_feature_cache >>
+          steps:
+            - restore_cache:
+                name: Restore pnpm store
+                keys:
+                  - pnpm-v2-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
       - run:
           name: Install frozen application dependencies
           command: pnpm install --frozen-lockfile
-      - save_cache:
-          name: Save pnpm store
-          key: pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
-          paths:
-            - /tmp/pnpm-store
+      - when:
+          condition: << parameters.use_feature_cache >>
+          steps:
+            - save_cache:
+                name: Save pnpm store
+                key: pnpm-v2-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+                paths:
+                  - /tmp/pnpm-store
       - run:
           name: Lint web
           command: pnpm --filter web lint
@@ -65,10 +70,9 @@ jobs:
 
   api-unit-validation:
     parameters:
-      cache_scope:
-        type: enum
-        enum: [untrusted, protected]
-        default: untrusted
+      use_feature_cache:
+        type: boolean
+        default: false
     docker:
       - image: node:24.18.0-bookworm
     resource_class: small
@@ -86,14 +90,17 @@ jobs:
           name: Install pinned application toolchain
           command: |
             set -eu
+            test "$(node --version)" = "v24.18.0"
             corepack enable
-            corepack prepare pnpm@11.15.0 --activate
             test "$(pnpm --version)" = "11.15.0"
             pnpm config set store-dir /tmp/pnpm-store
-      - restore_cache:
-          name: Restore pnpm store
-          keys:
-            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+      - when:
+          condition: << parameters.use_feature_cache >>
+          steps:
+            - restore_cache:
+                name: Restore pnpm store
+                keys:
+                  - pnpm-v2-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
       - run:
           name: Install frozen application dependencies
           command: pnpm install --frozen-lockfile
@@ -112,10 +119,9 @@ jobs:
 
   api-e2e-validation:
     parameters:
-      cache_scope:
-        type: enum
-        enum: [untrusted, protected]
-        default: untrusted
+      use_feature_cache:
+        type: boolean
+        default: false
     docker:
       - image: node:24.18.0-bookworm
     resource_class: small
@@ -133,14 +139,17 @@ jobs:
           name: Install pinned application toolchain
           command: |
             set -eu
+            test "$(node --version)" = "v24.18.0"
             corepack enable
-            corepack prepare pnpm@11.15.0 --activate
             test "$(pnpm --version)" = "11.15.0"
             pnpm config set store-dir /tmp/pnpm-store
-      - restore_cache:
-          name: Restore pnpm store
-          keys:
-            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+      - when:
+          condition: << parameters.use_feature_cache >>
+          steps:
+            - restore_cache:
+                name: Restore pnpm store
+                keys:
+                  - pnpm-v2-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
       - run:
           name: Install frozen application dependencies
           command: pnpm install --frozen-lockfile
@@ -150,10 +159,9 @@ jobs:
 
   delivery-validation:
     parameters:
-      cache_scope:
-        type: enum
-        enum: [untrusted, protected]
-        default: untrusted
+      use_feature_cache:
+        type: boolean
+        default: false
     docker:
       - image: node:24.18.0-bookworm
     resource_class: small
@@ -171,14 +179,19 @@ jobs:
           name: Install pinned application toolchain
           command: |
             set -eu
+            test "$(node --version)" = "v24.18.0"
             corepack enable
+            # Focused-check tests invoke pnpm from temporary projects without a packageManager pin.
             corepack prepare pnpm@11.15.0 --activate
             test "$(pnpm --version)" = "11.15.0"
             pnpm config set store-dir /tmp/pnpm-store
-      - restore_cache:
-          name: Restore pnpm store
-          keys:
-            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+      - when:
+          condition: << parameters.use_feature_cache >>
+          steps:
+            - restore_cache:
+                name: Restore pnpm store
+                keys:
+                  - pnpm-v2-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
       - run:
           name: Install frozen application dependencies
           command: pnpm install --frozen-lockfile
@@ -203,25 +216,23 @@ jobs:
 
   database-validation:
     parameters:
-      cache_scope:
-        type: enum
-        enum: [untrusted, protected]
-        default: untrusted
+      use_feature_cache:
+        type: boolean
+        default: false
     docker:
       - image: postgres:17.11-bookworm
     # Batch 3 measured this job on `medium` and rejected it: 220.6 s versus
     # 216.2-226.3 s on `small`, i.e. inside run-to-run variance, at twice the
-    # credit rate. Keep `small`; this job stays the measured critical path and a
-    # wall gain has not been demonstrated.
+    # credit rate. Keep `small`; a wall gain has not been demonstrated.
     resource_class: small
     working_directory: /workspace/gymtrack
     steps:
       - run:
-          name: Install checkout tools
+          name: Install checkout and toolchain prerequisites
           command: |
             set -eu
             apt-get update -qq
-            apt-get install -y -qq git openssh-client ca-certificates
+            apt-get install -y -qq git openssh-client ca-certificates curl xz-utils openssl
       - checkout
       - run:
           name: Verify checkout revision
@@ -235,17 +246,18 @@ jobs:
           name: Install pinned application toolchain
           command: |
             set -eu
-            apt-get update -qq
-            apt-get install -y -qq curl xz-utils ca-certificates openssl
             bash scripts/ci/install-node.sh
+            test "$(node --version)" = "v24.18.0"
             corepack enable
-            corepack prepare pnpm@11.15.0 --activate
             test "$(pnpm --version)" = "11.15.0"
             pnpm config set store-dir /tmp/pnpm-store
-      - restore_cache:
-          name: Restore pnpm store
-          keys:
-            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+      - when:
+          condition: << parameters.use_feature_cache >>
+          steps:
+            - restore_cache:
+                name: Restore pnpm store
+                keys:
+                  - pnpm-v2-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
       - run:
           name: Install frozen application dependencies
           command: pnpm install --frozen-lockfile
@@ -278,10 +290,9 @@ jobs:
     retention:
       caches: 7d
     parameters:
-      cache_scope:
-        type: enum
-        enum: [untrusted, protected]
-        default: untrusted
+      use_feature_cache:
+        type: boolean
+        default: false
     docker:
       - image: postgres:17.11-bookworm
     # The production-mode web build within browser acceptance exited 137 on small.
@@ -289,7 +300,7 @@ jobs:
     working_directory: /workspace/gymtrack
     steps:
       - run:
-          name: Install checkout tools
+          name: Install checkout and toolchain prerequisites
           command: |
             set -eu
             apt-get update -qq
@@ -308,23 +319,29 @@ jobs:
           command: |
             set -eu
             bash scripts/ci/install-node.sh
+            test "$(node --version)" = "v24.18.0"
             corepack enable
-            corepack prepare pnpm@11.15.0 --activate
             test "$(pnpm --version)" = "11.15.0"
             pnpm config set store-dir /tmp/pnpm-store
-      - restore_cache:
-          name: Restore pnpm store
-          keys:
-            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+      - when:
+          condition: << parameters.use_feature_cache >>
+          steps:
+            - restore_cache:
+                name: Restore pnpm store
+                keys:
+                  - pnpm-v2-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
       - run:
           name: Install frozen application dependencies
           command: pnpm install --frozen-lockfile
-      - run:
-          name: Identify browser cache version
-          command: node -p "require('@playwright/test/package.json').version" > /tmp/member-playwright-version
-      - restore_cache:
-          keys:
-            - chromium-v1-<< parameters.cache_scope >>-{{ .Branch }}-postgres17.11-bookworm-{{ arch }}-{{ checksum "/tmp/member-playwright-version" }}
+      - when:
+          condition: << parameters.use_feature_cache >>
+          steps:
+            - run:
+                name: Identify browser cache version
+                command: node -p "require('@playwright/test/package.json').version" > /tmp/member-playwright-version
+            - restore_cache:
+                keys:
+                  - chromium-v1-untrusted-{{ .Branch }}-postgres17.11-bookworm-{{ arch }}-{{ checksum "/tmp/member-playwright-version" }}
       - run:
           name: Install browser and PostgreSQL prerequisites
           command: |
@@ -338,10 +355,13 @@ jobs:
               pnpm exec playwright install --with-deps chromium </dev/null
             PLAYWRIGHT_BROWSERS_PATH=/tmp/playwright-browsers node -e "const {chromium}=require('@playwright/test'); (async()=>{const browser=await chromium.launch(); await browser.close();})().catch(error=>{console.error(error);process.exitCode=1;});"
           no_output_timeout: 20m
-      - save_cache:
-          key: chromium-v1-<< parameters.cache_scope >>-{{ .Branch }}-postgres17.11-bookworm-{{ arch }}-{{ checksum "/tmp/member-playwright-version" }}
-          paths:
-            - /tmp/playwright-browsers
+      - when:
+          condition: << parameters.use_feature_cache >>
+          steps:
+            - save_cache:
+                key: chromium-v1-untrusted-{{ .Branch }}-postgres17.11-bookworm-{{ arch }}-{{ checksum "/tmp/member-playwright-version" }}
+                paths:
+                  - /tmp/playwright-browsers
       - run:
           name: Prepare browser acceptance directories
           command: |
@@ -395,21 +415,20 @@ jobs:
   # validates them. It runs on unmerged branches only.
   candidate-catalog:
     parameters:
-      cache_scope:
-        type: enum
-        enum: [untrusted, protected]
-        default: untrusted
+      use_feature_cache:
+        type: boolean
+        default: false
     docker:
       - image: postgres:17.11-bookworm
     resource_class: small
     working_directory: /workspace/gymtrack
     steps:
       - run:
-          name: Install checkout tools
+          name: Install checkout and toolchain prerequisites
           command: |
             set -eu
             apt-get update -qq
-            apt-get install -y -qq git openssh-client ca-certificates
+            apt-get install -y -qq git openssh-client ca-certificates curl xz-utils
       - checkout
       - run:
           name: Verify checkout revision
@@ -423,17 +442,18 @@ jobs:
           name: Install pinned application toolchain
           command: |
             set -eu
-            apt-get update -qq
-            apt-get install -y -qq curl xz-utils ca-certificates
             bash scripts/ci/install-node.sh
+            test "$(node --version)" = "v24.18.0"
             corepack enable
-            corepack prepare pnpm@11.15.0 --activate
             test "$(pnpm --version)" = "11.15.0"
             pnpm config set store-dir /tmp/pnpm-store
-      - restore_cache:
-          name: Restore pnpm store
-          keys:
-            - pnpm-v2-<< parameters.cache_scope >>-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+      - when:
+          condition: << parameters.use_feature_cache >>
+          steps:
+            - restore_cache:
+                name: Restore pnpm store
+                keys:
+                  - pnpm-v2-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
       - run:
           name: Install frozen application dependencies
           command: pnpm install --frozen-lockfile
@@ -563,19 +583,19 @@ workflows:
               - equal: [ops/delivery-state, << pipeline.git.branch >>]
     jobs:
       - web-validation:
-          cache_scope: untrusted
+          use_feature_cache: true
       - api-unit-validation:
-          cache_scope: untrusted
+          use_feature_cache: true
       - api-e2e-validation:
-          cache_scope: untrusted
+          use_feature_cache: true
       - delivery-validation:
-          cache_scope: untrusted
+          use_feature_cache: true
       - database-validation:
-          cache_scope: untrusted
+          use_feature_cache: true
       - member-browser-validation:
-          cache_scope: untrusted
+          use_feature_cache: true
       - candidate-catalog:
-          cache_scope: untrusted
+          use_feature_cache: true
       - validation-gate:
           requires:
             - web-validation
@@ -594,18 +614,12 @@ workflows:
             - equal: [develop, << pipeline.git.branch >>]
             - equal: [main, << pipeline.git.branch >>]
     jobs:
-      - web-validation:
-          cache_scope: protected
-      - api-unit-validation:
-          cache_scope: protected
-      - api-e2e-validation:
-          cache_scope: protected
-      - delivery-validation:
-          cache_scope: protected
-      - database-validation:
-          cache_scope: protected
-      - member-browser-validation:
-          cache_scope: protected
+      - web-validation
+      - api-unit-validation
+      - api-e2e-validation
+      - delivery-validation
+      - database-validation
+      - member-browser-validation
       - validation-gate:
           requires:
             - web-validation
