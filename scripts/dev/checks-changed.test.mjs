@@ -413,6 +413,21 @@ test('state-store, policy manifest and inspect scripts map to all companion test
   assert.deepEqual(makePlan(f.root, options(base)).files, ['scripts/delivery/guards.test.mjs']);
 });
 
+test('state-store CLI companion mapping selects all three regression suites', t => {
+  const f = fixture(t);
+  for (const file of ['scripts/delivery/state-store-cli.test.mjs', 'scripts/delivery/state-store-review-regression.test.mjs', 'scripts/delivery/state-store.test.mjs', 'scripts/delivery/policy-installation.test.mjs', 'scripts/delivery/guards.test.mjs']) {
+    f.put(file, "import test from 'node:test'; test('mapped', () => {});");
+  }
+  f.git('add', '.');
+  f.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'mapped');
+  const base = f.git('rev-parse', 'HEAD');
+  f.put('scripts/delivery/state-store-cli.mjs', 'export const cli = true;\n');
+  assert.deepEqual(makePlan(f.root, options(base)).files, ['scripts/delivery/state-store-cli.test.mjs', 'scripts/delivery/state-store-review-regression.test.mjs', 'scripts/delivery/state-store.test.mjs']);
+  const selected = makePlan(f.root, options(base)).files;
+  assert.ok(!selected.includes('scripts/delivery/policy-installation.test.mjs'));
+  assert.ok(!selected.includes('scripts/delivery/guards.test.mjs'));
+});
+
 test('frozen lockfile verification fails on a manifest mismatch without mutating tracked files', async t => {
   const f = fixture(t);
   f.put('package.json', JSON.stringify({ name: 'lockfile-fixture', private: true }, null, 2));
@@ -434,4 +449,28 @@ test('frozen lockfile verification fails on a manifest mismatch without mutating
   assert.equal(readFileSync(join(f.root, 'pnpm-lock.yaml'), 'utf8'), lockfile);
   assert.doesNotThrow(() => f.git('diff', '--quiet', '--', 'pnpm-lock.yaml'));
   assert.equal(existsSync(join(f.root, 'node_modules')), false);
+});
+
+test('manual-prod companion mapping selects cutover-apply regression suite', t => {
+  const f = fixture(t);
+  for (const file of ['scripts/db/manual-prod.test.mjs', 'scripts/db/manual-receipt.test.mjs', 'scripts/db/cutover-apply.test.mjs']) {
+    f.put(file, "import test from 'node:test'; test('mapped', () => {});");
+  }
+  f.git('add', '.');
+  f.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'mapped');
+  const base = f.git('rev-parse', 'HEAD');
+  f.put('scripts/db/manual-prod.mjs', 'export const manualProd = true;\n');
+  assert.deepEqual(makePlan(f.root, options(base)).files, ['scripts/db/cutover-apply.test.mjs', 'scripts/db/manual-prod.test.mjs', 'scripts/db/manual-receipt.test.mjs']);
+});
+
+test('bash-path companion mapping selects checks-changed regression suite', t => {
+  const f = fixture(t);
+  for (const file of ['scripts/db/test-isolated.test.mjs', 'scripts/db/workflow.test.mjs', 'scripts/dev/bash-path.test.mjs', 'scripts/dev/checks-changed.test.mjs']) {
+    f.put(file, "import test from 'node:test'; test('mapped', () => {});");
+  }
+  f.git('add', '.');
+  f.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'mapped');
+  const base = f.git('rev-parse', 'HEAD');
+  f.put('scripts/db/bash-path.mjs', 'export const bashPath = true;\n');
+  assert.deepEqual(makePlan(f.root, options(base)).files, ['scripts/db/test-isolated.test.mjs', 'scripts/db/workflow.test.mjs', 'scripts/dev/bash-path.test.mjs', 'scripts/dev/checks-changed.test.mjs']);
 });

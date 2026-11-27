@@ -340,8 +340,13 @@ test('collectTimings requests all-branches insights and preserves long durations
   assert.equal(report.insights.workflows['protected-branch-validation'].durationSeconds.median, 400);
   assert.equal(report.insights.jobs['web-validation'].durationSeconds.median, 600);
   assert.equal(report.insights.jobs['web-validation'].avgCreditsPerRun, 4);
+  assert.equal(report.insights.coverage, 'complete');
+  assert.equal(report.insights.jobsComplete, true);
+  assert.deepEqual(report.insights.incompleteWorkflows, []);
+  assert.deepEqual(report.insights.jobErrorsByWorkflow, {});
   assert.equal(report.jobMetrics['web-validation'].insightsAvgCreditsPerRun, 4);
   assert.match(formatMarkdown(report), /Insights credits \(distinct from billing\)/);
+  assert.match(formatMarkdown(report), /- Coverage: complete/);
 });
 
 test('missing token fails cleanly', async () => {
@@ -560,8 +565,10 @@ test('sha filter selects exact revisions and reports sampled pipeline evidence',
       id: 'p-new',
       number: 11,
       created_at: '2026-01-02T00:00:00.000Z',
-      vcs: { revision: 'b'.repeat(40), branch: 'main' },
-      trigger_parameters: { gitlab: { checkout_sha: 'd'.repeat(40) } },
+      vcs: { branch: 'main' },
+      trigger_parameters: {
+        gitlab: { checkout_sha: 'd'.repeat(40), commit_sha: 'd'.repeat(40) },
+      },
     },
     workflow: {
       id: 'workflow-p-new',
@@ -600,7 +607,7 @@ test('sha filter selects exact revisions and reports sampled pipeline evidence',
   assert.equal(report.sha, target);
   assert.equal(report.pipelinesScanned, 1);
   assert.deepEqual(report.sampledPipelines, [
-    { id: 'p-new', number: 11, sha: 'b'.repeat(40), ref: 'main', createdAt: '2026-01-02T00:00:00.000Z' },
+    { id: 'p-new', number: 11, sha: target, ref: 'main', createdAt: '2026-01-02T00:00:00.000Z' },
   ]);
   assert.deepEqual(report.pipelineRange, {
     oldestNumber: 11,
@@ -623,6 +630,16 @@ test('sha filter selects exact revisions and reports sampled pipeline evidence',
   assert.equal(revisionMatch.pipelinesScanned, 1);
   assert.equal(revisionMatch.sampledPipelines[0].id, 'p-old');
 
+  const upperCaseMatch = await collectTimings({
+    projectSlug: 'circleci/org/repo',
+    token: 'token',
+    limit: 10,
+    sha: target.toUpperCase(),
+    fetchImpl,
+  });
+  assert.equal(upperCaseMatch.pipelinesScanned, 1);
+  assert.equal(upperCaseMatch.sampledPipelines[0].sha, target);
+
   await assert.rejects(
     () =>
       collectTimings({
@@ -634,6 +651,113 @@ test('sha filter selects exact revisions and reports sampled pipeline evidence',
       }),
     /No CircleCI pipeline matches SHA/,
   );
+});
+
+test('sha filter rejects pipelines with conflicting revision fields', async () => {
+  const vcsConflict = {
+    pipeline: {
+      id: 'p-vcs-conflict',
+      number: 20,
+      created_at: '2026-01-03T00:00:00.000Z',
+      vcs: { revision: 'b'.repeat(40), branch: 'main' },
+      trigger_parameters: { gitlab: { checkout_sha: 'a'.repeat(40) } },
+    },
+    workflow: {
+      id: 'workflow-p-vcs-conflict',
+      name: 'pilot-validation',
+      status: 'success',
+      created_at: '2026-01-03T00:00:00.000Z',
+      stopped_at: '2026-01-03T00:01:00.000Z',
+      pipeline_id: 'p-vcs-conflict',
+    },
+  };
+  const fallbackConflict = {
+    pipeline: {
+      id: 'p-fallback-conflict',
+      number: 21,
+      created_at: '2026-01-03T00:02:00.000Z',
+      vcs: { branch: 'main' },
+      trigger_parameters: {
+        gitlab: { checkout_sha: 'b'.repeat(40), commit_sha: 'a'.repeat(40) },
+      },
+    },
+    workflow: {
+      id: 'workflow-p-fallback-conflict',
+      name: 'pilot-validation',
+      status: 'success',
+      created_at: '2026-01-03T00:02:00.000Z',
+      stopped_at: '2026-01-03T00:03:00.000Z',
+      pipeline_id: 'p-fallback-conflict',
+    },
+  };
+  const healthy = {
+    pipeline: {
+      id: 'p-healthy',
+      number: 22,
+      created_at: '2026-01-03T00:04:00.000Z',
+      vcs: { branch: 'main' },
+      trigger_parameters: { gitlab: { checkout_sha: 'a'.repeat(40) } },
+    },
+    workflow: {
+      id: 'workflow-p-healthy',
+      name: 'pilot-validation',
+      status: 'success',
+      created_at: '2026-01-03T00:04:00.000Z',
+      stopped_at: '2026-01-03T00:05:00.000Z',
+      pipeline_id: 'p-healthy',
+    },
+  };
+  const fixtures = [vcsConflict, fallbackConflict, healthy];
+  const fetchImpl = async (url) => {
+    const value = String(url);
+    if (value.endsWith('/pipeline')) {
+      return response(200, { items: fixtures.map((fixture) => fixture.pipeline), next_page_token: null });
+    }
+    for (const fixture of fixtures) {
+      if (value.includes(`/pipeline/${fixture.pipeline.id}/workflow`)) {
+        return response(200, { items: [fixture.workflow], next_page_token: null });
+      }
+      if (value.includes(`/workflow/${fixture.workflow.id}/job`)) {
+        return response(200, { items: [], next_page_token: null });
+      }
+    }
+    if (value.includes('/insights/')) return response(200, { items: [] });
+    throw new Error(`unexpected url ${value}`);
+  };
+  const healthyMatch = await collectTimings({
+    projectSlug: 'circleci/org/repo',
+    token: 'token',
+    limit: 10,
+    sha: 'a'.repeat(40),
+    fetchImpl,
+  });
+  assert.equal(healthyMatch.pipelinesScanned, 1);
+  assert.deepEqual(healthyMatch.sampledPipelines, [
+    { id: 'p-healthy', number: 22, sha: 'a'.repeat(40), ref: 'main', createdAt: '2026-01-03T00:04:00.000Z' },
+  ]);
+  for (const sha of ['a'.repeat(40), 'b'.repeat(40)]) {
+    await assert.rejects(
+      () =>
+        collectTimings({
+          projectSlug: 'circleci/org/repo',
+          token: 'token',
+          limit: 10,
+          sha: sha.toUpperCase(),
+          fetchImpl: async (url) => {
+            const value = String(url);
+            if (value.endsWith('/pipeline')) {
+              return response(200, {
+                items: [vcsConflict.pipeline, fallbackConflict.pipeline],
+                next_page_token: null,
+              });
+            }
+            if (value.includes('/insights/')) return response(200, { items: [] });
+            throw new Error(`unexpected url ${value}`);
+          },
+        }),
+      /No CircleCI pipeline matches SHA/,
+    );
+  }
 });
 
 test('include steps reports named per-step timings', async () => {
@@ -781,6 +905,399 @@ test('insights jobs by workflow are preserved and merged deterministically', asy
   assert.deepEqual(merged.durationSeconds, { min: null, mean: null, median: null, p95: null, max: null });
 });
 
+test('insights job failures mark coverage partial and withhold combined totals', async () => {
+  const pipelineEntry = {
+    id: 'p1',
+    number: 1,
+    created_at: '2026-01-01T00:00:00.000Z',
+    vcs: { revision: 'a'.repeat(40), branch: 'main' },
+  };
+  const pilot = {
+    id: 'wf-a',
+    name: 'pilot-validation',
+    status: 'success',
+    created_at: '2026-01-01T00:00:00.000Z',
+    stopped_at: '2026-01-01T00:01:00.000Z',
+    pipeline_id: 'p1',
+  };
+  const protectedBranch = {
+    id: 'wf-b',
+    name: 'protected-branch-validation',
+    status: 'success',
+    created_at: '2026-01-01T00:02:00.000Z',
+    stopped_at: '2026-01-01T00:03:00.000Z',
+    pipeline_id: 'p1',
+  };
+  const token = 'super-secret-token-value';
+  const signedUrl =
+    'https://bucket.s3.amazonaws.com/obj?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAEXAMPLE&X-Amz-Signature=deadbeef&X-Amz-Security-Token=sectok';
+  const fetchImpl = async (url) => {
+    const value = String(url);
+    if (value.endsWith('/pipeline')) return response(200, { items: [pipelineEntry], next_page_token: null });
+    if (value.includes('/pipeline/p1/workflow')) {
+      return response(200, { items: [pilot, protectedBranch], next_page_token: null });
+    }
+    if (value.includes('/workflow/wf-a/job') || value.includes('/workflow/wf-b/job')) {
+      return response(200, {
+        items: [
+          {
+            name: 'web-validation',
+            status: 'success',
+            started_at: '2026-01-01T00:00:10.000Z',
+            stopped_at: '2026-01-01T00:00:50.000Z',
+          },
+        ],
+        next_page_token: null,
+      });
+    }
+    if (value.includes('/insights/circleci/org/repo/workflows/pilot-validation/jobs')) {
+      return response(200, {
+        items: [
+          {
+            name: 'web-validation',
+            metrics: { total_runs: 2, total_credits_used: 6, median_credits_used: 3 },
+          },
+        ],
+        next_page_token: null,
+      });
+    }
+    if (value.includes('/insights/circleci/org/repo/workflows/protected-branch-validation/jobs')) {
+      throw new Error(`CircleCI API returned HTTP 503 for ${signedUrl} ${token}`);
+    }
+    if (value.includes('/insights/circleci/org/repo/workflows?')) {
+      return response(200, {
+        items: [
+          { name: 'pilot-validation', metrics: { total_runs: 2, total_credits_used: 6 } },
+          { name: 'protected-branch-validation', metrics: { total_runs: 3, total_credits_used: 9 } },
+        ],
+        next_page_token: null,
+      });
+    }
+    throw new Error(`unexpected url ${value}`);
+  };
+  const report = await collectTimings({ projectSlug: 'circleci/org/repo', token, limit: 1, fetchImpl });
+  assert.equal(report.insights.available, true);
+  assert.equal(report.insights.coverage, 'partial');
+  assert.equal(report.insights.jobsComplete, false);
+  assert.deepEqual(report.insights.incompleteWorkflows, ['protected-branch-validation']);
+  const jobError = report.insights.jobErrorsByWorkflow['protected-branch-validation'];
+  assert.ok(jobError);
+  assert.match(jobError, /\[REDACTED\]/);
+  assert.doesNotMatch(jobError, /super-secret-token-value|deadbeef|AKIAEXAMPLE|sectok/);
+  assert.equal(report.insights.jobsByWorkflow['pilot-validation']['web-validation'].totalRuns, 2);
+  assert.equal(report.insights.jobsByWorkflow['protected-branch-validation'], undefined);
+  assert.deepEqual(report.insights.jobs, {});
+  assert.equal(report.insights.workflows['pilot-validation'].totalRuns, 2);
+  const job = report.jobMetrics['web-validation'];
+  assert.equal(job.insightsTotalCredits, null);
+  assert.equal(job.insightsAvgCreditsPerRun, null);
+  assert.equal(job.insightsMedianCredits, null);
+  const markdown = formatMarkdown(report);
+  assert.match(markdown, /- Coverage: partial/);
+  assert.match(markdown, /Combined cross-workflow job credit totals: withheld/);
+  assert.match(markdown, /Job errors by workflow:/);
+  assert.match(markdown, /n\/a \(incomplete Insights coverage\)/);
+  assert.doesNotMatch(markdown, /super-secret-token-value|deadbeef|AKIAEXAMPLE|sectok/);
+});
+
+test('insights sole workflow job failure reports partial coverage and withholds totals', async () => {
+  const fixture = pipeline('p1', 'main', '2026-01-01T00:00:00.000Z', '2026-01-01T00:01:00.000Z');
+  const fetchImpl = async (url) => {
+    const value = String(url);
+    if (value.endsWith('/pipeline')) return response(200, { items: [fixture.pipeline], next_page_token: null });
+    if (value.includes('/pipeline/p1/workflow')) {
+      return response(200, { items: [fixture.workflow], next_page_token: null });
+    }
+    if (value.includes('/workflow/workflow-p1/job')) return response(200, { items: [], next_page_token: null });
+    if (value.includes('/insights/circleci/org/repo/workflows/pilot-validation/jobs')) {
+      throw new Error('CircleCI API returned HTTP 503.');
+    }
+    if (value.includes('/insights/circleci/org/repo/workflows?')) {
+      return response(200, {
+        items: [{ name: 'pilot-validation', metrics: { total_runs: 4, total_credits_used: 20 } }],
+        next_page_token: null,
+      });
+    }
+    throw new Error(`unexpected url ${value}`);
+  };
+  const report = await collectTimings({ projectSlug: 'circleci/org/repo', token: 'token', limit: 1, fetchImpl });
+  assert.equal(report.insights.available, true);
+  assert.equal(report.insights.coverage, 'partial');
+  assert.deepEqual(report.insights.incompleteWorkflows, ['pilot-validation']);
+  assert.match(report.insights.jobErrorsByWorkflow['pilot-validation'], /HTTP 503/);
+  assert.deepEqual(report.insights.jobs, {});
+  assert.match(formatMarkdown(report), /- Coverage: partial/);
+});
+
+test('malformed workflow insights payload fails closed as unavailable', async () => {
+  const fixture = pipeline('p1', 'main', '2026-01-01T00:00:00.000Z', '2026-01-01T00:01:00.000Z');
+  const fetchImpl = async (url) => {
+    const value = String(url);
+    if (value.endsWith('/pipeline')) return response(200, { items: [fixture.pipeline], next_page_token: null });
+    if (value.includes('/pipeline/p1/workflow')) {
+      return response(200, { items: [fixture.workflow], next_page_token: null });
+    }
+    if (value.includes('/workflow/workflow-p1/job')) {
+      return response(200, {
+        items: [
+          {
+            name: 'web-validation',
+            status: 'success',
+            started_at: '2026-01-01T00:00:10.000Z',
+            stopped_at: '2026-01-01T00:00:50.000Z',
+          },
+        ],
+        next_page_token: null,
+      });
+    }
+    if (value.includes('/insights/')) return response(200, {});
+    throw new Error(`unexpected url ${value}`);
+  };
+  const report = await collectTimings({ projectSlug: 'circleci/org/repo', token: 'token', limit: 1, fetchImpl });
+  assert.equal(report.insights.available, false);
+  assert.equal(report.insights.coverage, 'unavailable');
+  assert.equal(report.insights.jobsComplete, false);
+  assert.match(report.insights.error, /missing items array/);
+  assert.deepEqual(report.insights.jobs, {});
+  assert.equal(report.jobMetrics['web-validation'].insightsTotalCredits, null);
+  assert.match(formatMarkdown(report), /- Coverage: unavailable/);
+});
+
+test('malformed per-workflow job insights fail closed as partial', async () => {
+  const pipelineEntry = {
+    id: 'p1',
+    number: 1,
+    created_at: '2026-01-01T00:00:00.000Z',
+    vcs: { revision: 'a'.repeat(40), branch: 'main' },
+  };
+  const pilot = {
+    id: 'wf-a',
+    name: 'pilot-validation',
+    status: 'success',
+    created_at: '2026-01-01T00:00:00.000Z',
+    stopped_at: '2026-01-01T00:01:00.000Z',
+    pipeline_id: 'p1',
+  };
+  const protectedBranch = {
+    id: 'wf-b',
+    name: 'protected-branch-validation',
+    status: 'success',
+    created_at: '2026-01-01T00:02:00.000Z',
+    stopped_at: '2026-01-01T00:03:00.000Z',
+    pipeline_id: 'p1',
+  };
+  const fetchImpl = async (url) => {
+    const value = String(url);
+    if (value.endsWith('/pipeline')) return response(200, { items: [pipelineEntry], next_page_token: null });
+    if (value.includes('/pipeline/p1/workflow')) {
+      return response(200, { items: [pilot, protectedBranch], next_page_token: null });
+    }
+    if (value.includes('/workflow/wf-a/job') || value.includes('/workflow/wf-b/job')) {
+      return response(200, {
+        items: [
+          {
+            name: 'web-validation',
+            status: 'success',
+            started_at: '2026-01-01T00:00:10.000Z',
+            stopped_at: '2026-01-01T00:00:50.000Z',
+          },
+        ],
+        next_page_token: null,
+      });
+    }
+    if (value.includes('/insights/circleci/org/repo/workflows/pilot-validation/jobs')) {
+      return response(200, {
+        items: [{ name: 'web-validation', metrics: { total_runs: 2, total_credits_used: 6 } }],
+        next_page_token: null,
+      });
+    }
+    if (value.includes('/insights/circleci/org/repo/workflows/protected-branch-validation/jobs')) {
+      return response(200, {});
+    }
+    if (value.includes('/insights/circleci/org/repo/workflows?')) {
+      return response(200, {
+        items: [
+          { name: 'pilot-validation', metrics: { total_runs: 2, total_credits_used: 6 } },
+          { name: 'protected-branch-validation', metrics: { total_runs: 3, total_credits_used: 9 } },
+        ],
+        next_page_token: null,
+      });
+    }
+    throw new Error(`unexpected url ${value}`);
+  };
+  const report = await collectTimings({ projectSlug: 'circleci/org/repo', token: 'token', limit: 1, fetchImpl });
+  assert.equal(report.insights.available, true);
+  assert.equal(report.insights.coverage, 'partial');
+  assert.equal(report.insights.jobsComplete, false);
+  assert.deepEqual(report.insights.incompleteWorkflows, ['protected-branch-validation']);
+  assert.match(report.insights.jobErrorsByWorkflow['protected-branch-validation'], /missing items array/);
+  assert.equal(report.insights.jobsByWorkflow['protected-branch-validation'], undefined);
+  assert.deepEqual(report.insights.jobs, {});
+  assert.equal(report.jobMetrics['web-validation'].insightsTotalCredits, null);
+  assert.equal(report.jobMetrics['web-validation'].insightsAvgCreditsPerRun, null);
+  assert.equal(report.jobMetrics['web-validation'].insightsMedianCredits, null);
+  assert.match(formatMarkdown(report), /- Coverage: partial/);
+});
+
+test('malformed sole workflow job insights fail closed as partial', async () => {
+  const fixture = pipeline('p1', 'main', '2026-01-01T00:00:00.000Z', '2026-01-01T00:01:00.000Z');
+  const fetchImpl = async (url) => {
+    const value = String(url);
+    if (value.endsWith('/pipeline')) return response(200, { items: [fixture.pipeline], next_page_token: null });
+    if (value.includes('/pipeline/p1/workflow')) {
+      return response(200, { items: [fixture.workflow], next_page_token: null });
+    }
+    if (value.includes('/workflow/workflow-p1/job')) {
+      return response(200, {
+        items: [
+          {
+            name: 'web-validation',
+            status: 'success',
+            started_at: '2026-01-01T00:00:10.000Z',
+            stopped_at: '2026-01-01T00:00:50.000Z',
+          },
+        ],
+        next_page_token: null,
+      });
+    }
+    if (value.includes('/insights/circleci/org/repo/workflows/pilot-validation/jobs')) {
+      return response(200, {});
+    }
+    if (value.includes('/insights/circleci/org/repo/workflows?')) {
+      return response(200, {
+        items: [{ name: 'pilot-validation', metrics: { total_runs: 4, total_credits_used: 20 } }],
+        next_page_token: null,
+      });
+    }
+    throw new Error(`unexpected url ${value}`);
+  };
+  const report = await collectTimings({ projectSlug: 'circleci/org/repo', token: 'token', limit: 1, fetchImpl });
+  assert.equal(report.insights.available, true);
+  assert.equal(report.insights.coverage, 'partial');
+  assert.equal(report.insights.jobsComplete, false);
+  assert.deepEqual(report.insights.incompleteWorkflows, ['pilot-validation']);
+  assert.match(report.insights.jobErrorsByWorkflow['pilot-validation'], /missing items array/);
+  assert.deepEqual(report.insights.jobs, {});
+  const job = report.jobMetrics['web-validation'];
+  assert.equal(job.insightsTotalCredits, null);
+  assert.equal(job.insightsAvgCreditsPerRun, null);
+  assert.equal(job.insightsMedianCredits, null);
+  assert.match(formatMarkdown(report), /- Coverage: partial/);
+});
+
+test('invalid insights next_page_token type fails closed', async () => {
+  const fixture = pipeline('p1', 'main', '2026-01-01T00:00:00.000Z', '2026-01-01T00:01:00.000Z');
+  const baseFetch = (handlers) => async (url) => {
+    const value = String(url);
+    if (value.includes('/insights/')) {
+      for (const [fragment, body] of handlers) {
+        if (value.includes(fragment)) return response(200, body);
+      }
+      throw new Error(`unexpected insights url ${value}`);
+    }
+    if (value.endsWith('/pipeline')) return response(200, { items: [fixture.pipeline], next_page_token: null });
+    if (value.includes('/pipeline/p1/workflow')) {
+      return response(200, { items: [fixture.workflow], next_page_token: null });
+    }
+    if (value.includes('/workflow/workflow-p1/job')) {
+      return response(200, { items: [], next_page_token: null });
+    }
+    throw new Error(`unexpected url ${value}`);
+  };
+
+  const workflowsFetch = baseFetch([['/workflows', { items: [], next_page_token: 123 }]]);
+  const workflowsReport = await collectTimings({
+    projectSlug: 'circleci/org/repo',
+    token: 'fake-insights-secret',
+    limit: 1,
+    fetchImpl: workflowsFetch,
+  });
+  assert.equal(workflowsReport.insights.available, false);
+  assert.equal(workflowsReport.insights.coverage, 'unavailable');
+  assert.equal(workflowsReport.insights.jobsComplete, false);
+  assert.match(workflowsReport.insights.error, /invalid next_page_token/);
+
+  const jobsFetch = baseFetch([
+    ['/workflows/pilot-validation/jobs', { items: [], next_page_token: 123 }],
+    [
+      '/workflows',
+      {
+        items: [{ name: 'pilot-validation', metrics: { total_runs: 2, total_credits_used: 6 } }],
+        next_page_token: null,
+      },
+    ],
+  ]);
+  const jobsReport = await collectTimings({
+    projectSlug: 'circleci/org/repo',
+    token: 'fake-insights-secret',
+    limit: 1,
+    fetchImpl: jobsFetch,
+  });
+  assert.equal(jobsReport.insights.available, true);
+  assert.equal(jobsReport.insights.coverage, 'partial');
+  assert.equal(jobsReport.insights.jobsComplete, false);
+  assert.deepEqual(jobsReport.insights.incompleteWorkflows, ['pilot-validation']);
+  assert.match(jobsReport.insights.jobErrorsByWorkflow['pilot-validation'], /invalid next_page_token/);
+  assert.deepEqual(jobsReport.insights.jobs, {});
+});
+
+test('insights fetches every workflows and workflow jobs page', async () => {
+  const fixture = pipeline('p1', 'main', '2026-01-01T00:00:00.000Z', '2026-01-01T00:01:00.000Z');
+  const requested = [];
+  const fetchImpl = async (url) => {
+    const value = String(url);
+    requested.push(value);
+    if (value.endsWith('/pipeline')) return response(200, { items: [fixture.pipeline], next_page_token: null });
+    if (value.includes('/pipeline/p1/workflow')) {
+      return response(200, { items: [fixture.workflow], next_page_token: null });
+    }
+    if (value.includes('/workflow/workflow-p1/job')) return response(200, { items: [], next_page_token: null });
+    if (value.includes('/insights/circleci/org/repo/workflows/pilot-validation/jobs')) {
+      const pageToken = new URL(value).searchParams.get('page-token');
+      if (!pageToken) {
+        return response(200, {
+          items: [{ name: 'web-validation', metrics: { total_runs: 2, total_credits_used: 6 } }],
+          next_page_token: 'jobs-page-2',
+        });
+      }
+      if (pageToken === 'jobs-page-2') {
+        return response(200, {
+          items: [{ name: 'api-unit-validation', metrics: { total_runs: 3, total_credits_used: 9 } }],
+          next_page_token: null,
+        });
+      }
+      throw new Error(`unexpected jobs page token ${pageToken}`);
+    }
+    if (value.includes('/insights/circleci/org/repo/workflows?')) {
+      const pageToken = new URL(value).searchParams.get('page-token');
+      if (!pageToken) {
+        return response(200, {
+          items: [{ name: 'pilot-validation', metrics: { total_runs: 2, total_credits_used: 6 } }],
+          next_page_token: 'wf-page-2',
+        });
+      }
+      if (pageToken === 'wf-page-2') {
+        return response(200, {
+          items: [{ name: 'protected-branch-validation', metrics: { total_runs: 3, total_credits_used: 9 } }],
+          next_page_token: null,
+        });
+      }
+      throw new Error(`unexpected workflows page token ${pageToken}`);
+    }
+    throw new Error(`unexpected url ${value}`);
+  };
+  const report = await collectTimings({ projectSlug: 'circleci/org/repo', token: 'token', limit: 1, fetchImpl });
+  assert.ok(requested.some((url) => url.includes('page-token=wf-page-2')));
+  assert.ok(requested.some((url) => url.includes('page-token=jobs-page-2')));
+  assert.equal(report.insights.coverage, 'complete');
+  assert.equal(report.insights.workflows['pilot-validation'].totalRuns, 2);
+  assert.equal(report.insights.workflows['protected-branch-validation'].totalRuns, 3);
+  assert.equal(report.insights.jobsByWorkflow['pilot-validation']['web-validation'].totalRuns, 2);
+  assert.equal(report.insights.jobsByWorkflow['pilot-validation']['api-unit-validation'].totalRuns, 3);
+  assert.equal(report.insights.jobs['web-validation'].totalRuns, 2);
+  assert.equal(report.insights.jobs['api-unit-validation'].totalRuns, 3);
+});
+
 test('insights transport errors redact signed url parameters from report and output', async () => {
   const fixture = pipeline('p1', 'main', '2026-01-01T00:00:00.000Z', '2026-01-01T00:01:00.000Z');
   const signedUrl =
@@ -799,6 +1316,10 @@ test('insights transport errors redact signed url parameters from report and out
   };
   const report = await collectTimings({ projectSlug: 'circleci/org/repo', token: 'token', limit: 1, fetchImpl });
   assert.equal(report.insights.available, false);
+  assert.equal(report.insights.coverage, 'unavailable');
+  assert.equal(report.insights.jobsComplete, false);
+  assert.deepEqual(report.insights.incompleteWorkflows, []);
+  assert.deepEqual(report.insights.jobErrorsByWorkflow, {});
   assert.doesNotMatch(report.insights.error, /deadbeef|AKIAEXAMPLE|sectok/);
   assert.match(report.insights.error, /\[REDACTED\]/);
 

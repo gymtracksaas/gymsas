@@ -9,7 +9,6 @@ import {
   pipelineRef,
   pipelineSha,
   redactSecrets,
-  shaMatchesPipeline,
   fetchJson,
   fetchText,
   fetchAllWorkflowJobs,
@@ -42,6 +41,7 @@ const EXCLUDED_OVERLAP_BRANCHES = new Set([
 ]);
 
 const CACHE_FETCH_CONCURRENCY = 6;
+const MAX_PAGES = 1000;
 
 function toEpoch(value) {
   if (value === null || value === undefined) return null;
@@ -480,6 +480,26 @@ function aggregateStepMetrics(samples) {
   return steps;
 }
 
+function pipelineRevisionValues(pipeline) {
+  return [
+    pipeline?.vcs?.revision,
+    pipeline?.trigger_parameters?.gitlab?.checkout_sha,
+    pipeline?.trigger_parameters?.gitlab?.commit_sha,
+  ].filter((value) => typeof value === 'string' && value.trim().length > 0);
+}
+
+function pipelineRevisionsConflict(pipeline) {
+  const values = pipelineRevisionValues(pipeline).map((value) => value.trim().toLowerCase());
+  return values.some((value) => value !== values[0]);
+}
+
+function pipelineMatchesCanonicalSha(pipeline, sha) {
+  const canonical = pipelineSha(pipeline);
+  if (typeof canonical !== 'string' || canonical.trim().length === 0) return false;
+  if (pipelineRevisionsConflict(pipeline)) return false;
+  return canonical.trim().toLowerCase() === String(sha).trim().toLowerCase();
+}
+
 function sampledPipelineSummaries(pipelines) {
   const seen = new Set();
   const summaries = [];
@@ -663,43 +683,83 @@ function mergeInsightsJobs(jobsByWorkflow) {
   return merged;
 }
 
+async function fetchInsightsItems(baseUrl, token, branch) {
+  const items = [];
+  let pageToken = null;
+  let pages = 0;
+  do {
+    const params = new URLSearchParams();
+    if (branch) params.set('branch', branch);
+    else params.set('all-branches', 'true');
+    if (pageToken) params.set('page-token', pageToken);
+    const page = await fetchJson(`${baseUrl}?${params.toString()}`, token);
+    if (!page || typeof page !== 'object' || Array.isArray(page) || !Array.isArray(page.items)) {
+      throw new Error('Unexpected CircleCI Insights response shape: missing items array.');
+    }
+    if (page.next_page_token !== undefined && page.next_page_token !== null && typeof page.next_page_token !== 'string') {
+      throw new Error('Unexpected CircleCI Insights response shape: invalid next_page_token.');
+    }
+    items.push(...page.items);
+    pageToken = page.next_page_token || null;
+    pages += 1;
+    if (pages > MAX_PAGES) throw new Error('CircleCI Insights pagination exceeded the safety limit.');
+  } while (pageToken);
+  return items;
+}
+
 async function loadInsights(slugPath, token, branch, workflowNames) {
-  const query = branch ? `?branch=${encodeURIComponent(branch)}` : '?all-branches=true';
   const allBranches = !branch;
   try {
-    const payload = await fetchJson(`${CIRCLE_API_V2}insights/${slugPath}/workflows${query}`, token);
-    const parsed = parseInsights(payload);
+    const workflowItems = await fetchInsightsItems(`${CIRCLE_API_V2}insights/${slugPath}/workflows`, token, branch);
+    const parsed = parseInsights({ items: workflowItems });
     const jobsByWorkflow = {};
+    const jobErrorsByWorkflow = {};
     await Promise.all(
       workflowNames.map(async (name) => {
         try {
-          const jobPayload = await fetchJson(
-            `${CIRCLE_API_V2}insights/${slugPath}/workflows/${encodeURIComponent(name)}/jobs${query}`,
+          const jobItems = await fetchInsightsItems(
+            `${CIRCLE_API_V2}insights/${slugPath}/workflows/${encodeURIComponent(name)}/jobs`,
             token,
+            branch,
           );
-          const jobParsed = parseInsights(jobPayload);
+          const jobParsed = parseInsights({ items: jobItems });
           jobsByWorkflow[name] =
             Object.keys(jobParsed.jobs).length > 0 ? jobParsed.jobs : jobParsed.workflows;
-        } catch {}
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          jobErrorsByWorkflow[name] = redactSecrets(message, [token]);
+        }
       }),
     );
+    const incompleteWorkflows = Object.keys(jobErrorsByWorkflow).sort();
+    const jobsComplete = incompleteWorkflows.length === 0;
     return {
       available: true,
+      coverage: jobsComplete ? 'complete' : 'partial',
+      jobsComplete,
       error: null,
       allBranches,
       workflows: parsed.workflows,
       jobsByWorkflow,
-      jobs: mergeInsightsJobs(jobsByWorkflow),
+      jobs: jobsComplete ? mergeInsightsJobs(jobsByWorkflow) : {},
+      incompleteWorkflows,
+      jobErrorsByWorkflow: Object.fromEntries(
+        incompleteWorkflows.map((name) => [name, jobErrorsByWorkflow[name]]),
+      ),
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return {
       available: false,
+      coverage: 'unavailable',
+      jobsComplete: false,
       error: redactSecrets(message, [token]),
       allBranches,
       workflows: {},
       jobsByWorkflow: {},
       jobs: {},
+      incompleteWorkflows: [],
+      jobErrorsByWorkflow: {},
     };
   }
 }
@@ -737,7 +797,9 @@ export async function collectTimings(input = {}, ...rest) {
   try {
     const slugPath = encodeProjectSlugPath(slug);
     const fetchedPipelines = await fetchProjectPipelines(slug, token, { branch: branch ?? undefined, limit });
-    const pipelines = sha ? fetchedPipelines.filter((pipeline) => shaMatchesPipeline(pipeline, sha)) : fetchedPipelines;
+    const pipelines = sha
+      ? fetchedPipelines.filter((pipeline) => pipelineMatchesCanonicalSha(pipeline, sha))
+      : fetchedPipelines;
     if (sha && pipelines.length === 0) {
       throw new Error(`No CircleCI pipeline matches SHA ${sha} within the last ${limit} fetched pipelines.`);
     }
@@ -852,6 +914,7 @@ export async function collectTimings(input = {}, ...rest) {
     }
 
     const jobMetrics = {};
+    const insightsJobsComplete = insights.coverage === 'complete';
     for (const [name, samples] of Object.entries(jobRunsByName)) {
       const durations = samples.map((sample) => sample.duration).filter((value) => Number.isFinite(value));
       const greenSamples = samples.filter((sample) => sample.green);
@@ -887,9 +950,9 @@ export async function collectTimings(input = {}, ...rest) {
         medianQueueWaitSeconds: median(queueValues),
         p95QueueWaitSeconds: p95(queueValues),
         queueSampleCount: queueValues.length,
-        insightsMedianCredits: insights.jobs?.[name]?.medianCredits ?? null,
-        insightsTotalCredits: insights.jobs?.[name]?.totalCredits ?? null,
-        insightsAvgCreditsPerRun: insights.jobs?.[name]?.avgCreditsPerRun ?? null,
+        insightsMedianCredits: insightsJobsComplete ? (insights.jobs?.[name]?.medianCredits ?? null) : null,
+        insightsTotalCredits: insightsJobsComplete ? (insights.jobs?.[name]?.totalCredits ?? null) : null,
+        insightsAvgCreditsPerRun: insightsJobsComplete ? (insights.jobs?.[name]?.avgCreditsPerRun ?? null) : null,
         coldSampleCount: samples.filter((sample) => sample.temperature === 'cold').length,
         warmSampleCount: samples.filter((sample) => sample.temperature === 'warm').length,
         unknownSampleCount: samples.filter((sample) => sample.temperature === 'unknown').length,
@@ -1018,9 +1081,13 @@ export function formatMarkdown(report) {
       }
     }
     const jobAvg = job.insightsAvgCreditsPerRun;
-    lines.push(
-      `- Insights credits (distinct from billing): total ${job.insightsTotalCredits ?? 'n/a'}, median ${job.insightsMedianCredits ?? 'n/a'}, avg/run ${Number.isFinite(jobAvg) ? jobAvg.toFixed(1) : 'n/a'}`,
-    );
+    if (report.insights?.coverage === 'partial') {
+      lines.push('- Insights credits (distinct from billing): n/a (incomplete Insights coverage)');
+    } else {
+      lines.push(
+        `- Insights credits (distinct from billing): total ${job.insightsTotalCredits ?? 'n/a'}, median ${job.insightsMedianCredits ?? 'n/a'}, avg/run ${Number.isFinite(jobAvg) ? jobAvg.toFixed(1) : 'n/a'}`,
+      );
+    }
     lines.push('');
   }
   lines.push('## Overlapping same-branch pipelines');
@@ -1043,10 +1110,27 @@ export function formatMarkdown(report) {
   lines.push('## Insights');
   lines.push('');
   lines.push(`- Available: ${report.insights.available}`);
+  lines.push(
+    `- Coverage: ${report.insights.coverage ?? (report.insights.available ? 'complete' : 'unavailable')}`,
+  );
   lines.push(`- All branches: ${report.insights.allBranches}`);
   lines.push('- Note: CircleCI Insights metrics are separate from authoritative CircleCI billing records.');
   if (!report.insights.available) {
     lines.push(`- Error: ${report.insights.error ?? 'unknown'}`);
+  }
+  if (report.insights.coverage === 'partial') {
+    lines.push('- Combined cross-workflow job credit totals: withheld (incomplete Insights coverage)');
+    if (Array.isArray(report.insights.incompleteWorkflows) && report.insights.incompleteWorkflows.length > 0) {
+      lines.push(`- Incomplete workflows: ${report.insights.incompleteWorkflows.join(', ')}`);
+    }
+    const jobErrors = report.insights.jobErrorsByWorkflow ?? {};
+    const errorWorkflows = Object.keys(jobErrors);
+    if (errorWorkflows.length > 0) {
+      lines.push('- Job errors by workflow:');
+      for (const name of errorWorkflows) {
+        lines.push(`  - ${name}: ${redactSecrets(jobErrors[name])}`);
+      }
+    }
   }
   lines.push('');
   return lines.join('\n');
