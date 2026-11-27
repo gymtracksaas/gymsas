@@ -7,6 +7,8 @@ import {
   discoverCircleConfig,
   discoverCircleToken,
   encodeProjectSlugPath,
+  fetchJobDetail,
+  fetchWorkflowsForPipeline,
   formatEvidenceMarkdown,
   parseActionOutput,
   pipelineSha,
@@ -116,6 +118,30 @@ test('redactSecrets redacts key=value and JSON secret fields', () => {
   assert.match(output, /\[REDACTED\]/);
 });
 
+test('redactSecrets redacts signed url query parameters and presigned query strings', () => {
+  const signedUrl =
+    'https://bucket.s3.amazonaws.com/obj?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAEXAMPLE&X-Amz-Signature=deadbeef&X-Amz-Security-Token=sectok';
+  const output = redactSecrets(`fetch failed: ${signedUrl}`, []);
+  assert.doesNotMatch(output, /deadbeef|AKIAEXAMPLE|sectok/);
+  assert.match(output, /X-Amz-Signature=\[REDACTED\]/);
+  assert.match(output, /X-Amz-Credential=\[REDACTED\]/);
+  assert.equal(
+    redactSecrets('https://host/presigned/abc?foo=bar&baz=qux', []),
+    'https://host/presigned/abc?[REDACTED]',
+  );
+  const gcs = redactSecrets('https://storage.example.test/obj?GoogleAccessId=svc%40proj&sig=xyz&Expires=99', []);
+  assert.doesNotMatch(gcs, /svc%40proj|xyz/);
+  assert.match(gcs, /Expires=\[REDACTED\]/);
+  const signedProviders = redactSecrets(
+    'https://cdn.example.test/asset?X-Goog-Credential=googcred&X-Goog-Signature=googsig&AWSAccessKeyId=AKIAOLD&Key-Pair-Id=KPID1',
+    [],
+  );
+  assert.doesNotMatch(signedProviders, /googcred|googsig|AKIAOLD|KPID1/);
+  assert.match(signedProviders, /X-Goog-Signature=\[REDACTED\]/);
+  assert.match(signedProviders, /X-Goog-Credential=\[REDACTED\]/);
+  assert.match(signedProviders, /AWSAccessKeyId=\[REDACTED\]/);
+});
+
 test('resolvePipelineAndWorkflow rejects a workflow whose pipeline_id differs from pipeline.id', async (t) => {
   const originalFetch = globalThis.fetch;
   t.after(() => {
@@ -153,6 +179,45 @@ test('redactSecrets handles apostrophes and escaped quotes inside quoted values'
   assert.equal(redactSecrets("password='don\\'t leak \"this\"'", []), "password='[REDACTED]'");
   assert.equal(redactSecrets('"password": \'first second\'', []), '"password": \'[REDACTED]\'');
   assert.equal(redactSecrets('\'password\': "first second"', []), '\'password\': "[REDACTED]"');
+});
+
+test('fetchWorkflowsForPipeline follows next_page_token', async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+  const requested = [];
+  globalThis.fetch = async (url) => {
+    requested.push(String(url));
+    if (requested.length === 1) {
+      return { ok: true, json: async () => ({ items: [{ id: 'w1' }], next_page_token: 'page-2' }) };
+    }
+    return { ok: true, json: async () => ({ items: [{ id: 'w2' }], next_page_token: null }) };
+  };
+  const workflows = await fetchWorkflowsForPipeline('pipe-1', 'token');
+  assert.deepEqual(
+    workflows.map((workflow) => workflow.id),
+    ['w1', 'w2'],
+  );
+  assert.match(requested[1], /page-token=page-2/);
+});
+
+test('fetchJobDetail validates project slug and positive integer job number', async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+  await assert.rejects(() => fetchJobDetail('only-two/parts', 1, 'token'), /Invalid CircleCI project slug/);
+  await assert.rejects(() => fetchJobDetail('circleci/org/repo', 0, 'token'), /Invalid CircleCI job number/);
+  await assert.rejects(() => fetchJobDetail('circleci/org/repo', 1.5, 'token'), /Invalid CircleCI job number/);
+  let requested = '';
+  globalThis.fetch = async (url) => {
+    requested = String(url);
+    return { ok: true, json: async () => ({ id: 7 }) };
+  };
+  const detail = await fetchJobDetail('circleci/org/repo', 7, 'token');
+  assert.equal(detail.id, 7);
+  assert.match(requested, /\/api\/v1\.1\/project\/circleci\/org\/repo\/7$/);
 });
 
 test('evidence command rejects an unknown workflow name before formatting', async (t) => {
