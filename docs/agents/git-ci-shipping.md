@@ -50,3 +50,18 @@ Use `pnpm ci:status`, `pnpm ci:logs` and `pnpm ci:evidence` (implemented by `scr
 Independent human review of the exact source SHA is the default team requirement. Record the non-author reviewer and reviewed SHA in the MR. Check that evidence even when GitLab requires zero approvals. A later push requires fresh CI and review of the new SHA.
 
 For an MR into `develop`, the project owner can explicitly waive independent approval for that MR. Record the MR number, exact source SHA and owner decision in the review evidence. General permission to merge still follows the default review rule. An exception covers the stated MR and SHA only. Complete the full CircleCI check before merging and check protected CI on the merged revision.
+
+### CI-001 initiative review policy
+
+This subsection is a narrowly scoped exception to the default independent human review above. It applies **only** to the CI-001 initiative (GitLab issue `#41`), its tasks `#42`–`#50`, and MRs targeting `develop` only; it never applies to `main` or to any other work.
+
+**Authorized autonomous reviewer gate.** For a qualifying MR, the independent technical approval may be performed by SOL 6.2 Low (`codex / gpt-6.2-sol`, `reasoningEffort: low`) in a fresh review context, recorded as `APPROVED` / `PASS` with zero unresolved P0/P1/P2 findings (non-blocking P3 observations recorded in GitLab). SOL must never implement fixes, edit candidates, or merge MRs. This gate is valid only when all of the following also hold:
+
+- Complete exact-head CircleCI evidence: `pnpm ci:status` and `pnpm ci:evidence` pass, the complete canonical job set succeeds, the config revision matches, and the GitLab head-pipeline association is valid.
+- SHA-protected merge via the GitLab API/UI: no force merge, no direct protected-branch push, and no bypassing GitLab settings or branch protections.
+- Mandatory post-merge `protected-branch-validation` verification on the actual merged `develop` SHA before closing the task or unblocking its successor.
+- Persistent rejection limits: at most 2 substantive SOL rejections per task (`#43`–`#50`; the preserved counter is 2, with one owner-authorized exceptional Round 3 on `#42`). The counter is never reset by restarting threads, replacing branches/MRs, or swapping reviewers. On hitting the limit, stop the initiative, update GitLab, and report blockers.
+
+**Boundaries and non-waivers.** Default independent human review remains mandatory for all non-CI-001 work and for any CI-001 MR that does not meet every condition above. Production delivery (`main`), hosted DEV/PROD migration, and provider-operation restrictions are unchanged. Never fabricate human approval; record the SOL 6.2 Low review identity, reviewed SHA, and verdict distinctly from human approval in MR evidence.
+
+**Adoption boundary.** This policy amendment cannot authorize its own merge and becomes effective only once validly adopted under the existing default review / owner-exception policy.
