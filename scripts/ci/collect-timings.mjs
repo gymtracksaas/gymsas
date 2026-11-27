@@ -154,6 +154,12 @@ function isFailedJob(job) {
   return true;
 }
 
+const WORKFLOW_FAILURE_STATUSES = new Set(['failed', 'failing', 'error', 'timed_out']);
+
+function isFailedWorkflowStatus(status) {
+  return WORKFLOW_FAILURE_STATUSES.has(String(status ?? '').trim().toLowerCase());
+}
+
 function failedStepText(job) {
   const steps = Array.isArray(job?._detail?.steps) ? job._detail.steps : [];
   return steps
@@ -212,7 +218,13 @@ function normalizeFailureInput(input) {
     const allPipelineLike =
       input.length > 0 &&
       input.every(
-        (item) => item && typeof item === 'object' && (Array.isArray(item.jobs) || Array.isArray(item.failedJobs)),
+        (item) =>
+          item &&
+          typeof item === 'object' &&
+          (Array.isArray(item.jobs) ||
+            Array.isArray(item.failedJobs) ||
+            typeof item.workflowStatus === 'string' ||
+            typeof item.workflow_status === 'string'),
       );
     if (allPipelineLike) return input;
     const groups = new Map();
@@ -246,19 +258,23 @@ export function classifyFailures(input) {
         ? pipeline.failedJobs
         : [];
     const failedJobs = jobs.filter(isFailedJob);
-    if (failedJobs.length === 0) continue;
+    const workflowFailed = isFailedWorkflowStatus(
+      pipeline?.workflowStatus ?? pipeline?.workflow_status ?? pipeline?.status ?? pipeline?.workflow?.status,
+    );
+    if (failedJobs.length === 0 && !workflowFailed) continue;
     failedWorkflowRuns += 1;
     rawFailedJobs += failedJobs.length;
     const id = pipeline?.id ?? pipeline?.pipelineId ?? pipeline?.pipeline_id ?? null;
     let group = id === null ? null : byPipelineId.get(id);
     if (!group) {
-      group = { id, workflowCount: 0, failedJobCount: 0, jobs: [] };
+      group = { id, workflowCount: 0, failedJobCount: 0, jobs: [], hasUnknownWorkflowFailure: false };
       if (id !== null) byPipelineId.set(id, group);
       ordered.push(group);
     }
     group.workflowCount += 1;
     group.failedJobCount += failedJobs.length;
-    group.jobs.push(...failedJobs);
+    if (failedJobs.length > 0) group.jobs.push(...failedJobs);
+    else group.hasUnknownWorkflowFailure = true;
   }
   const failedPipelines = [];
   for (const group of ordered) {
@@ -268,6 +284,10 @@ export function classifyFailures(input) {
       if (!categories[category]) categories[category] = { uniquePipelines: 0, rawJobs: 0 };
       categories[category].rawJobs += 1;
       seen.add(category);
+    }
+    if (group.hasUnknownWorkflowFailure) {
+      if (!categories.unknown) categories.unknown = { uniquePipelines: 0, rawJobs: 0 };
+      seen.add('unknown');
     }
     for (const category of seen) categories[category].uniquePipelines += 1;
     failedPipelines.push({
@@ -359,6 +379,11 @@ function validateInsightMetrics(item, label) {
     throw new Error(`Invalid CircleCI Insights metrics for "${label}": expected a plain object.`);
   }
   const metrics = item.metrics;
+  if (metrics.jobs !== undefined || metrics.job_metrics !== undefined) {
+    throw new Error(
+      `Unsupported CircleCI Insights entry format for "${label}": nested jobs/job_metrics are not supported.`,
+    );
+  }
   for (const key of INSIGHTS_METRIC_KEYS) strictMetricValue(metrics, key, `${label}.${key}`);
   if (Object.prototype.hasOwnProperty.call(metrics, 'duration_metrics') && metrics.duration_metrics !== undefined) {
     if (!isPlainRecord(metrics.duration_metrics)) {
@@ -878,7 +903,7 @@ export async function collectTimings(input = {}, ...rest) {
         .filter((value) => Number.isFinite(value));
       const status = String(run.workflow?.status ?? '').toLowerCase();
       const green = status === 'success';
-      const failed = ['failed', 'failing', 'error', 'timed_out'].includes(status);
+      const failed = isFailedWorkflowStatus(run.workflow?.status);
       const temperature = includeSteps ? classifyPipelineRunTemperature(run.jobs) : 'unknown';
       workflowRunsByName[name].push({
         pipeline: run.pipeline,
@@ -1012,12 +1037,12 @@ export async function collectTimings(input = {}, ...rest) {
     }
 
     const failedPipelines = pipelineRuns
-      .filter(
-        (run) =>
-          (run.workflow?.status && String(run.workflow.status).toLowerCase() !== 'success') ||
-          run.jobs.some(isFailedJob),
-      )
-      .map((run) => ({ id: run.pipeline?.id, jobs: run.jobs }));
+      .filter((run) => isFailedWorkflowStatus(run.workflow?.status) || run.jobs.some(isFailedJob))
+      .map((run) => ({
+        id: run.pipeline?.id,
+        workflowStatus: run.workflow?.status ?? null,
+        jobs: run.jobs,
+      }));
 
     return {
       projectSlug: slug,

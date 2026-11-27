@@ -2100,3 +2100,152 @@ test('mixed direct and nested job formats fail closed', async () => {
   assert.equal(unavailable.insights.coverage, 'unavailable');
   assert.deepEqual(unavailable.insights.jobs, {});
 });
+
+test('nested jobs and job_metrics inside insight metrics fail closed', async () => {
+  for (const container of ['jobs', 'job_metrics']) {
+    assert.throws(
+      () => parseInsights({ items: [{ name: 'web-validation', metrics: { total_runs: 2, [container]: [] } }] }),
+      /Unsupported CircleCI Insights entry format/,
+    );
+  }
+
+  const nestedJob = {
+    name: 'web-validation',
+    metrics: { total_runs: 2, total_credits_used: 6, jobs: [{ name: 'child' }] },
+  };
+  const partial = await collectWithInsights((value) => {
+    if (value.includes(`${INSIGHTS_ROOT}/pilot-validation/jobs`)) return response(200, { items: [nestedJob] });
+    if (value.includes(`${INSIGHTS_ROOT}/protected-branch-validation/jobs`)) return response(200, { items: [] });
+    if (value.includes(`${INSIGHTS_ROOT}?`)) {
+      return response(200, {
+        items: [
+          { name: 'pilot-validation', metrics: { total_runs: 2, total_credits_used: 6 } },
+          { name: 'protected-branch-validation', metrics: { total_runs: 3, total_credits_used: 9 } },
+        ],
+      });
+    }
+    throw new Error(`unexpected url ${value}`);
+  });
+  assert.equal(partial.insights.available, true);
+  assert.equal(partial.insights.coverage, 'partial');
+  assert.deepEqual(partial.insights.incompleteWorkflows, ['pilot-validation']);
+  assert.deepEqual(partial.insights.jobs, {});
+  const nestedJobMetrics = partial.jobMetrics['web-validation'];
+  assert.equal(nestedJobMetrics.insightsTotalCredits, null);
+  assert.equal(nestedJobMetrics.insightsMedianCredits, null);
+  assert.equal(nestedJobMetrics.insightsAvgCreditsPerRun, null);
+
+  const unavailable = await collectWithInsights((value) => {
+    if (value.includes(`${INSIGHTS_ROOT}?`)) {
+      return response(200, {
+        items: [{ name: 'pilot-validation', metrics: { total_runs: 2, job_metrics: [] } }],
+      });
+    }
+    return response(200, { items: [] });
+  });
+  assert.equal(unavailable.insights.available, false);
+  assert.equal(unavailable.insights.coverage, 'unavailable');
+  assert.deepEqual(unavailable.insights.jobs, {});
+  assert.equal(unavailable.jobMetrics['web-validation'].insightsTotalCredits, null);
+});
+
+test('failed and error workflows with zero failed jobs count as unknown failures', async () => {
+  for (const status of ['failed', 'error']) {
+    const result = classifyFailures([{ id: 'pipeline-1', workflowStatus: status, jobs: [] }]);
+    assert.equal(result.failedWorkflowRuns, 1);
+    assert.equal(result.uniqueFailedPipelines, 1);
+    assert.equal(result.rawFailedJobs, 0);
+    assert.deepEqual(result.categories.unknown, { uniquePipelines: 1, rawJobs: 0 });
+    assert.deepEqual(result.failedPipelines[0].categories, ['unknown']);
+  }
+
+  for (const status of ['failed', 'error']) {
+    const fixture = pipeline('p1', 'main', '2026-01-01T00:00:00.000Z', '2026-01-01T00:01:00.000Z');
+    const workflow = { ...fixture.workflow, status };
+    const fetchImpl = async (url) => {
+      const value = String(url);
+      if (value.endsWith('/pipeline')) return response(200, { items: [fixture.pipeline], next_page_token: null });
+      if (value.includes('/pipeline/p1/workflow')) return response(200, { items: [workflow], next_page_token: null });
+      if (value.includes('/workflow/workflow-p1/job')) return response(200, { items: [], next_page_token: null });
+      if (value.includes('/insights/')) return response(200, { items: [] });
+      throw new Error(`unexpected url ${value}`);
+    };
+    const report = await collectTimings({ projectSlug: 'circleci/org/repo', token: 'token', limit: 1, fetchImpl });
+    assert.equal(report.workflowMetrics['pilot-validation'].failedRuns, 1);
+    assert.equal(report.workflowMetrics['pilot-validation'].greenRuns, 0);
+    assert.equal(report.failureClassification.failedWorkflowRuns, 1);
+    assert.equal(report.failureClassification.uniqueFailedPipelines, 1);
+    assert.equal(report.failureClassification.rawFailedJobs, 0);
+    assert.deepEqual(report.failureClassification.categories.unknown, { uniquePipelines: 1, rawJobs: 0 });
+  }
+});
+
+test('shared pipeline workflow failures deduplicate zero-job and job evidence exactly', () => {
+  const zeroZero = classifyFailures([
+    { id: 'pipeline-1', workflowStatus: 'failed', jobs: [] },
+    { id: 'pipeline-1', workflowStatus: 'error', jobs: [] },
+  ]);
+  assert.equal(zeroZero.uniqueFailedPipelines, 1);
+  assert.equal(zeroZero.failedWorkflowRuns, 2);
+  assert.equal(zeroZero.rawFailedJobs, 0);
+  assert.equal(zeroZero.categories.unknown.uniquePipelines, 1);
+  assert.equal(zeroZero.categories.unknown.rawJobs, 0);
+  assert.equal(zeroZero.failedPipelines[0].workflowCount, 2);
+  assert.equal(zeroZero.failedPipelines[0].failedJobCount, 0);
+  assert.deepEqual(zeroZero.failedPipelines[0].categories, ['unknown']);
+
+  const mixed = classifyFailures([
+    { id: 'pipeline-1', workflowStatus: 'failed', jobs: [] },
+    { id: 'pipeline-1', workflowStatus: 'failed', jobs: [{ name: 'web-validation', status: 'failed' }] },
+  ]);
+  assert.equal(mixed.uniqueFailedPipelines, 1);
+  assert.equal(mixed.failedWorkflowRuns, 2);
+  assert.equal(mixed.rawFailedJobs, 1);
+  assert.equal(mixed.categories['web-unit'].uniquePipelines, 1);
+  assert.equal(mixed.categories['web-unit'].rawJobs, 1);
+  assert.equal(mixed.categories.unknown.uniquePipelines, 1);
+  assert.equal(mixed.categories.unknown.rawJobs, 0);
+  assert.deepEqual([...mixed.failedPipelines[0].categories].sort(), ['unknown', 'web-unit']);
+});
+
+test('non-failure workflow statuses with zero failed jobs are not failures', async () => {
+  const statuses = ['success', 'canceled', 'cancelled', 'skipped', 'pending', 'running', 'on_hold', 'not_run'];
+  const result = classifyFailures(
+    statuses.map((status) => ({ id: `pipeline-${status}`, workflowStatus: status, jobs: [] })),
+  );
+  assert.equal(result.failedWorkflowRuns, 0);
+  assert.equal(result.uniqueFailedPipelines, 0);
+  assert.equal(result.rawFailedJobs, 0);
+  assert.equal(result.categories.unknown.uniquePipelines, 0);
+
+  const pipelineEntry = {
+    id: 'p1',
+    number: 1,
+    created_at: '2026-01-01T00:00:00.000Z',
+    vcs: { revision: 'a'.repeat(40), branch: 'main' },
+  };
+  const workflows = statuses.map((status, index) => ({
+    id: `wf-${index}`,
+    name: `workflow-${status}`,
+    status,
+    created_at: '2026-01-01T00:00:00.000Z',
+    stopped_at: '2026-01-01T00:01:00.000Z',
+    pipeline_id: 'p1',
+  }));
+  const fetchImpl = async (url) => {
+    const value = String(url);
+    if (value.endsWith('/pipeline')) return response(200, { items: [pipelineEntry], next_page_token: null });
+    if (value.includes('/pipeline/p1/workflow')) return response(200, { items: workflows, next_page_token: null });
+    if (/\/workflow\/[^/]+\/job/.test(value)) return response(200, { items: [], next_page_token: null });
+    if (value.includes('/insights/')) return response(200, { items: [] });
+    throw new Error(`unexpected url ${value}`);
+  };
+  const report = await collectTimings({ projectSlug: 'circleci/org/repo', token: 'token', limit: 1, fetchImpl });
+  for (const status of statuses) {
+    assert.equal(report.workflowMetrics[`workflow-${status}`].failedRuns, 0);
+  }
+  assert.equal(report.failureClassification.failedWorkflowRuns, 0);
+  assert.equal(report.failureClassification.uniqueFailedPipelines, 0);
+  assert.equal(report.failureClassification.rawFailedJobs, 0);
+  assert.equal(report.failureClassification.categories.unknown.uniquePipelines, 0);
+});
