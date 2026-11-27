@@ -176,7 +176,7 @@ test('validation-gate is a no-op job requiring exactly the six validation jobs',
       `${name} gate must not repeat a requirement`);
     assert.equal(parameters.filters, undefined);
     assert.equal(parameters.when, undefined);
-    assert.equal(parameters.cache_scope, undefined, 'the gate is not a cache-aware build job');
+    assert.equal(parameters.use_feature_cache, undefined, 'the gate is not a cache-aware build job');
     assert.equal(parameters.context, undefined);
 
     for (const job of jobNamesOf(circle.workflows[name])) {
@@ -307,6 +307,8 @@ test('every build job preserves exact checkout, pins, frozen install and cache s
     assert.match(commands, /test -n "\$\{CIRCLE_SHA1:-\}"/, `${name} must require CIRCLE_SHA1`);
     assert.match(commands, /test "\$\(node --version\)" = "v24\.18\.0"/, `${name} must assert Node`);
     assert.match(commands, /test "\$\(pnpm --version\)" = "11\.15\.0"/, `${name} must assert pnpm`);
+    assert.equal([...commands.matchAll(/corepack prepare pnpm@11\.15\.0 --activate/g)].length,
+      name === 'delivery-validation' ? 1 : 0, `${name} must activate pnpm only for temporary delivery fixtures`);
     assert.match(commands, /pnpm install --frozen-lockfile/, `${name} must install frozen`);
     assert.match(commands, /store-dir \/tmp\/pnpm-store/);
     assert.doesNotMatch(commands, /pnpm check(\s|$)/, `${name} must not run the serial aggregate`);

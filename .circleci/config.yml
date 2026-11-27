@@ -181,6 +181,8 @@ jobs:
             set -eu
             test "$(node --version)" = "v24.18.0"
             corepack enable
+            # Focused-check tests invoke pnpm from temporary projects without a packageManager pin.
+            corepack prepare pnpm@11.15.0 --activate
             test "$(pnpm --version)" = "11.15.0"
             pnpm config set store-dir /tmp/pnpm-store
       - when:
