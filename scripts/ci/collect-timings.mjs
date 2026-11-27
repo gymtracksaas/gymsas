@@ -299,27 +299,14 @@ function sumField(a, b) {
   return left + right;
 }
 
-function numberField(source, ...keys) {
+function numberField(source, key) {
   if (!source || typeof source !== 'object') return null;
-  for (const key of keys) {
-    const value = numberValue(source[key]);
-    if (value !== null) return value;
-  }
-  return null;
+  return numberValue(source[key]);
 }
 
 function durationField(metrics, key) {
-  if (!metrics || typeof metrics !== 'object') return null;
-  const nested = metrics.duration_metrics;
-  if (nested && typeof nested === 'object') {
-    const value = numberValue(nested[key]);
-    if (value !== null) return value;
-  }
-  for (const name of [`${key}_duration`, `duration_${key}`]) {
-    const value = numberValue(metrics[name]);
-    if (value !== null) return value;
-  }
-  return null;
+  if (!isPlainRecord(metrics) || !isPlainRecord(metrics.duration_metrics)) return null;
+  return numberValue(metrics.duration_metrics[key]);
 }
 
 function isPlainRecord(value) {
@@ -363,111 +350,44 @@ function strictMetricValue(source, key, label) {
   return numeric;
 }
 
-const INSIGHTS_METRIC_ALIASES = [
-  ['total_runs', 'totalRuns'],
-  ['failed_runs', 'failedRuns'],
-  ['success_rate', 'successRate'],
-  ['total_credits_used', 'total_credits', 'totalCredits'],
-  ['median_credits_used', 'median_credits', 'medianCredits'],
-];
+const INSIGHTS_METRIC_KEYS = ['total_runs', 'failed_runs', 'success_rate', 'total_credits_used', 'median_credits_used'];
 
 const INSIGHTS_DURATION_KEYS = ['min', 'mean', 'median', 'p95', 'max'];
 
 function validateInsightMetrics(item, label) {
-  if (item.metrics !== undefined && item.metrics !== null && !isPlainRecord(item.metrics)) {
+  if (!isPlainRecord(item.metrics)) {
     throw new Error(`Invalid CircleCI Insights metrics for "${label}": expected a plain object.`);
   }
-  const metrics = isPlainRecord(item.metrics) ? item.metrics : item;
-  for (const aliases of INSIGHTS_METRIC_ALIASES) {
-    for (const key of aliases) strictMetricValue(metrics, key, `${label}.${key}`);
-  }
-  if (
-    metrics.duration_metrics !== undefined &&
-    metrics.duration_metrics !== null &&
-    !isPlainRecord(metrics.duration_metrics)
-  ) {
-    throw new Error(`Invalid CircleCI Insights duration metrics for "${label}": expected a plain object.`);
-  }
-  if (isPlainRecord(metrics.duration_metrics)) {
+  const metrics = item.metrics;
+  for (const key of INSIGHTS_METRIC_KEYS) strictMetricValue(metrics, key, `${label}.${key}`);
+  if (Object.prototype.hasOwnProperty.call(metrics, 'duration_metrics') && metrics.duration_metrics !== undefined) {
+    if (!isPlainRecord(metrics.duration_metrics)) {
+      throw new Error(`Invalid CircleCI Insights duration metrics for "${label}": expected a plain object.`);
+    }
     for (const key of INSIGHTS_DURATION_KEYS) {
       strictMetricValue(metrics.duration_metrics, key, `${label}.duration_metrics.${key}`);
     }
   }
-  for (const key of INSIGHTS_DURATION_KEYS) {
-    strictMetricValue(metrics, `${key}_duration`, `${label}.${key}_duration`);
-    strictMetricValue(metrics, `duration_${key}`, `${label}.duration_${key}`);
-  }
   return metrics;
 }
 
-function resolveInsightName(item, keys) {
-  let candidate;
-  for (const key of keys) {
-    if (item[key] !== undefined && item[key] !== null) {
-      candidate = item[key];
-      break;
-    }
-  }
-  if (typeof candidate !== 'string' || candidate.trim() === '') {
+function resolveInsightName(item) {
+  if (typeof item.name !== 'string' || item.name.trim() === '') {
     throw new Error('Invalid CircleCI Insights entry: missing non-empty name.');
   }
-  return candidate.trim();
+  return item.name.trim();
 }
 
-function validateInsightItem(item, keys) {
-  if (!isPlainRecord(item)) {
-    throw new Error('Invalid CircleCI Insights entry: expected a plain object.');
-  }
-  const name = resolveInsightName(item, keys);
-  const metrics = validateInsightMetrics(item, name);
-  return { name, metrics, item };
-}
-
-function validateInsightJobs(item, workflowName) {
-  const lists = [];
-  for (const key of ['jobs', 'job_metrics']) {
-    if (item[key] === undefined) continue;
-    if (!Array.isArray(item[key])) {
-      throw new Error(`Invalid CircleCI Insights jobs for "${workflowName}": expected an array.`);
-    }
-    lists.push(item[key]);
-  }
-  const validated = [];
-  const seen = new Set();
-  for (const list of lists) {
-    for (const job of list) {
-      const entry = validateInsightItem(job, ['name', 'job', 'job_name']);
-      if (seen.has(entry.name)) {
-        throw new Error(`Duplicate CircleCI Insights entry: ${entry.name}`);
-      }
-      seen.add(entry.name);
-      validated.push(entry);
-    }
-  }
-  return validated;
-}
-
-function selectInsightsItems(source) {
-  for (const key of ['items', 'workflows', 'data']) {
-    if (source[key] === undefined || source[key] === null) continue;
-    if (!Array.isArray(source[key])) {
-      throw new Error(`Unexpected CircleCI Insights response shape: ${key} must be an array.`);
-    }
-    return source[key];
-  }
-  return [];
-}
-
-function parseInsightsItem(item, metrics) {
-  const totalRuns = numberField(metrics, 'total_runs', 'totalRuns');
-  const totalCredits = numberField(metrics, 'total_credits_used', 'total_credits', 'totalCredits');
+function parseInsightsItem(name, metrics) {
+  const totalRuns = numberField(metrics, 'total_runs');
+  const totalCredits = numberField(metrics, 'total_credits_used');
   return {
-    name: item.name,
+    name,
     totalRuns,
-    failedRuns: numberField(metrics, 'failed_runs', 'failedRuns'),
-    successRatePct: numberField(metrics, 'success_rate', 'successRate'),
+    failedRuns: numberField(metrics, 'failed_runs'),
+    successRatePct: numberField(metrics, 'success_rate'),
     totalCredits,
-    medianCredits: numberField(metrics, 'median_credits_used', 'median_credits', 'medianCredits'),
+    medianCredits: numberField(metrics, 'median_credits_used'),
     avgCreditsPerRun: totalRuns !== null && totalRuns > 0 && totalCredits !== null ? totalCredits / totalRuns : null,
     durationSeconds: {
       min: durationField(metrics, 'min'),
@@ -480,30 +400,27 @@ function parseInsightsItem(item, metrics) {
 }
 
 export function parseInsights(input) {
-  const source = Array.isArray(input) ? { items: input } : isPlainRecord(input) ? input : {};
-  const items = selectInsightsItems(source);
-  const workflows = new Map();
-  const jobs = new Map();
-  for (const rawItem of items) {
-    const entry = validateInsightItem(rawItem, ['name', 'workflow', 'workflow_name', 'key']);
-    if (workflows.has(entry.name)) {
-      throw new Error(`Duplicate CircleCI Insights entry: ${entry.name}`);
-    }
-    workflows.set(entry.name, {
-      ...parseInsightsItem({ ...entry.item, name: entry.name }, entry.metrics),
-      name: entry.name,
-    });
-    for (const job of validateInsightJobs(rawItem, entry.name)) {
-      if (jobs.has(job.name)) {
-        throw new Error(`Duplicate CircleCI Insights entry: ${job.name}`);
-      }
-      jobs.set(job.name, {
-        ...parseInsightsItem({ ...job.item, name: job.name }, job.metrics),
-        name: job.name,
-      });
-    }
+  if (!isPlainRecord(input) || !Array.isArray(input.items)) {
+    throw new Error('Unexpected CircleCI Insights response shape: missing items array.');
   }
-  return { available: true, workflows: Object.fromEntries(workflows), jobs: Object.fromEntries(jobs) };
+  const entries = new Map();
+  for (const rawItem of input.items) {
+    if (!isPlainRecord(rawItem)) {
+      throw new Error('Invalid CircleCI Insights entry: expected a plain object.');
+    }
+    const name = resolveInsightName(rawItem);
+    if (rawItem.jobs !== undefined || rawItem.job_metrics !== undefined) {
+      throw new Error(
+        `Unsupported CircleCI Insights entry format for "${name}": nested jobs/job_metrics are not supported.`,
+      );
+    }
+    const metrics = validateInsightMetrics(rawItem, name);
+    if (entries.has(name)) {
+      throw new Error(`Duplicate CircleCI Insights entry: ${name}`);
+    }
+    entries.set(name, parseInsightsItem(name, metrics));
+  }
+  return { available: true, workflows: Object.fromEntries(entries), jobs: {} };
 }
 
 function actionDurationSeconds(action) {
@@ -858,8 +775,7 @@ async function loadInsights(slugPath, token, branch, workflowNames) {
             branch,
           );
           const jobParsed = parseInsights({ items: jobItems });
-          jobsByWorkflow[name] =
-            Object.keys(jobParsed.jobs).length > 0 ? jobParsed.jobs : jobParsed.workflows;
+          jobsByWorkflow[name] = jobParsed.workflows;
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           jobErrorsByWorkflow[name] = redactSecrets(message, [token]);
