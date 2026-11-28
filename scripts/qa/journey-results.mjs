@@ -65,9 +65,11 @@ export function failedJourneyExit(code) {
   return Number.isInteger(code) && code > 0 ? code : 1;
 }
 
-export function assertJourneyCleanup(jsonl) {
+export function assertJourneyCleanup(jsonl, options = {}) {
+  const { runnerPid, requireWorker = false } = options;
   const acquired = new Map();
   const released = new Set();
+  const workers = new Set();
   const counts = {};
   for (const row of jsonl.trim().split('\n')) {
     const event = JSON.parse(row);
@@ -82,9 +84,13 @@ export function assertJourneyCleanup(jsonl) {
       throw new Error('Journey cleanup has no matching resource acquisition.');
     }
     released.add(event.id);
+    workers.add(event.worker);
     counts[event.resource] = (counts[event.resource] ?? 0) + 1;
   }
   if (!acquired.size || released.size !== acquired.size) throw new Error('Journey cleanup evidence is incomplete.');
+  if (requireWorker && ![...workers].some(worker => worker !== runnerPid)) {
+    throw new Error('Journey worker cleanup evidence is missing.');
+  }
   return counts;
 }
 

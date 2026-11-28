@@ -16,6 +16,16 @@ test('journey acceptance requires one successful cleanup per actual resource, ex
   assert.throws(() => assertJourneyCleanup(encode(start, { ...finish, status: 'failed' })), /cleanup failed/);
   assert.throws(() => assertJourneyCleanup(encode(start, finish, finish)), /no matching/);
   assert.throws(() => assertJourneyCleanup('invalid'), SyntaxError);
+  const parentAcquire = { event: 'acquire', id: 'tpl', resource: 'template database check', worker: 10 };
+  const parentFinish = { ...parentAcquire, event: 'cleanup', status: 'passed' };
+  assert.throws(
+    () => assertJourneyCleanup(encode(parentAcquire, parentFinish), { runnerPid: 10, requireWorker: true }),
+    /worker cleanup evidence is missing/,
+  );
+  assert.deepEqual(
+    assertJourneyCleanup(encode(parentAcquire, start, finish, parentFinish), { runnerPid: 10, requireWorker: true }),
+    { 'journey database': 1, 'template database check': 1 },
+  );
 });
 
 function side(status = 'failed', overrides = {}) {

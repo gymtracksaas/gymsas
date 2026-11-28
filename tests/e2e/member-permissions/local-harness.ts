@@ -19,13 +19,9 @@ const APP_ROOT = process.env.GYMTRACK_E2E_APP_ROOT || process.cwd();
 
 function lifecycle(event: Record<string, unknown>, artifactRoot = process.env.E2E_ARTIFACT_ROOT): void {
   if (!artifactRoot) return;
-  try {
-    const root = resolve(artifactRoot);
-    mkdirSync(root, { recursive: true });
-    appendFileSync(join(root, 'lifecycle.jsonl'), JSON.stringify({ at: new Date().toISOString(), worker: process.pid, ...event }) + '\n');
-  } catch {
-    process.stderr.write('Could not save lifecycle evidence; cleanup still continues.\n');
-  }
+  const root = resolve(artifactRoot);
+  mkdirSync(root, { recursive: true });
+  appendFileSync(join(root, 'lifecycle.jsonl'), JSON.stringify({ at: new Date().toISOString(), worker: process.pid, ...event }) + '\n');
 }
 
 const PG_BIN = process.env.GYMTRACK_TEST_PG_BIN ?? (process.platform === 'win32'
@@ -76,7 +72,11 @@ export class OwnedResources {
         failures.push({ label: step.label, error });
         status = 'failed';
       }
-      record({ event: step.event, resource: step.label, id: step.id, status });
+      try {
+        record({ event: step.event, resource: step.label, id: step.id, status });
+      } catch (error) {
+        failures.push({ label: `${step.label} lifecycle evidence`, error });
+      }
     }
     return failures;
   }
