@@ -32,11 +32,11 @@ export type DemoRequestSubmitResult =
  * created rather than skipped by the unique key.
  */
 function affectedRows(result: unknown): number {
-  const count = (result as { count?: unknown } | null | undefined)?.count;
-  if (typeof count !== 'number') {
+  if (result === null || typeof result !== 'object' ||
+    !('count' in result) || typeof result.count !== 'number') {
     throw new Error('demo request insert returned no affected row count');
   }
-  return count;
+  return result.count;
 }
 
 @Injectable()

@@ -38,12 +38,11 @@ export class DemoRequestExceptionFilter implements ExceptionFilter {
 export function translateDemoRequestError(exception: unknown): DemoRequestError {
   if (exception instanceof DemoRequestError) return exception;
 
-  const candidate = exception as { type?: unknown; status?: unknown } | null;
-  if (candidate && typeof candidate === 'object') {
-    if (candidate.type === 'entity.parse.failed') {
+  if (exception !== null && typeof exception === 'object' && 'type' in exception) {
+    if (exception.type === 'entity.parse.failed') {
       return new DemoRequestError('VALIDATION_ERROR');
     }
-    if (candidate.type === 'entity.too.large') {
+    if (exception.type === 'entity.too.large') {
       return new DemoRequestError('PAYLOAD_TOO_LARGE');
     }
   }

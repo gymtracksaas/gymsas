@@ -96,6 +96,10 @@ export const AUTH_ADMIN_CREDENTIAL_MUTATION_METADATA_KEY = 'gymtrack_credential_
 
 const REQUEST_TIMEOUT_MS = 10_000;
 
+function isJsonRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
 @Injectable()
 export class AuthAdminService {
   constructor(private readonly config: ConfigService) {}
@@ -165,16 +169,15 @@ export class AuthAdminService {
       return { kind: 'rejected' };
     }
 
-    const body = await this.readJson(response);
-    if (!body) return { kind: 'unknown' };
-    const record = body as Record<string, unknown>;
+    const record = await this.readJson(response);
+    if (!record) return { kind: 'unknown' };
     const id = record['id'];
     if (typeof id !== 'string' || id.length === 0) return { kind: 'unknown' };
     const email = typeof record['email'] === 'string' ? record['email'] : '';
     const metadata = record['app_metadata'];
     const recordedOperationId =
-      metadata && typeof metadata === 'object' && !Array.isArray(metadata)
-        ? (metadata as Record<string, unknown>)[AUTH_ADMIN_OPERATION_METADATA_KEY]
+      isJsonRecord(metadata)
+        ? metadata[AUTH_ADMIN_OPERATION_METADATA_KEY]
         : undefined;
     if (
       id !== input.principalId ||
@@ -215,16 +218,15 @@ export class AuthAdminService {
     if (response.status === 404) return { kind: 'absent' };
     if (!response.ok) return { kind: 'unknown' };
 
-    const body = await this.readJson(response);
-    if (!body) return { kind: 'unknown' };
-    const record = body as Record<string, unknown>;
+    const record = await this.readJson(response);
+    if (!record) return { kind: 'unknown' };
     const id = record['id'];
     if (typeof id !== 'string' || id !== principalId) return { kind: 'unknown' };
     const email = typeof record['email'] === 'string' ? record['email'] : '';
     const metadata = record['app_metadata'];
     const operationId =
-      metadata && typeof metadata === 'object' && !Array.isArray(metadata)
-        ? (metadata as Record<string, unknown>)[AUTH_ADMIN_OPERATION_METADATA_KEY]
+      isJsonRecord(metadata)
+        ? metadata[AUTH_ADMIN_OPERATION_METADATA_KEY]
         : undefined;
     return {
       kind: 'found',
@@ -324,19 +326,11 @@ export class AuthAdminService {
     if (!response.ok) return { kind: 'rejected' };
 
     const body = await this.readJson(response);
-    const metadata = body?.['app_metadata'];
-    const recorded =
-      metadata && typeof metadata === 'object' && !Array.isArray(metadata)
-        ? (metadata as Record<string, unknown>)[AUTH_ADMIN_CREDENTIAL_GENERATION_METADATA_KEY]
-        : undefined;
-    const operation =
-      metadata && typeof metadata === 'object' && !Array.isArray(metadata)
-        ? (metadata as Record<string, unknown>)[AUTH_ADMIN_OPERATION_METADATA_KEY]
-        : undefined;
-    const mutation =
-      metadata && typeof metadata === 'object' && !Array.isArray(metadata)
-        ? (metadata as Record<string, unknown>)[AUTH_ADMIN_CREDENTIAL_MUTATION_METADATA_KEY]
-        : undefined;
+    const metadata = body?.app_metadata;
+    const receipt = isJsonRecord(metadata) ? metadata : undefined;
+    const recorded = receipt?.[AUTH_ADMIN_CREDENTIAL_GENERATION_METADATA_KEY];
+    const operation = receipt?.[AUTH_ADMIN_OPERATION_METADATA_KEY];
+    const mutation = receipt?.[AUTH_ADMIN_CREDENTIAL_MUTATION_METADATA_KEY];
     return body?.['id'] === principalId && recorded === generation && operation === operationId && mutation === mutationId
       ? { kind: 'updated' }
       : { kind: 'unknown' };
@@ -362,24 +356,16 @@ export class AuthAdminService {
     if (!response.ok) return { kind: 'unknown' };
     const body = await this.readJson(response);
     if (body?.['id'] !== principalId) return { kind: 'unknown' };
-    const metadata = body['app_metadata'];
-    const generation =
-      metadata && typeof metadata === 'object' && !Array.isArray(metadata)
-        ? (metadata as Record<string, unknown>)[AUTH_ADMIN_CREDENTIAL_GENERATION_METADATA_KEY]
-        : undefined;
+    const metadata = body.app_metadata;
+    if (!isJsonRecord(metadata)) return { kind: 'absent' };
+    const generation = metadata[AUTH_ADMIN_CREDENTIAL_GENERATION_METADATA_KEY];
     if (generation === undefined) return { kind: 'absent' };
-    const operationId =
-      metadata && typeof metadata === 'object' && !Array.isArray(metadata)
-        ? (metadata as Record<string, unknown>)[AUTH_ADMIN_OPERATION_METADATA_KEY]
-        : undefined;
-    const mutationId =
-      metadata && typeof metadata === 'object' && !Array.isArray(metadata)
-        ? (metadata as Record<string, unknown>)[AUTH_ADMIN_CREDENTIAL_MUTATION_METADATA_KEY]
-        : undefined;
-    return Number.isSafeInteger(generation) && (generation as number) > 0
+    const operationId = metadata[AUTH_ADMIN_OPERATION_METADATA_KEY];
+    const mutationId = metadata[AUTH_ADMIN_CREDENTIAL_MUTATION_METADATA_KEY];
+    return typeof generation === 'number' && Number.isSafeInteger(generation) && generation > 0
       ? {
           kind: 'found',
-          generation: generation as number,
+          generation,
           operationId: typeof operationId === 'string' ? operationId : null,
           mutationId: typeof mutationId === 'string' ? mutationId : null,
         }
@@ -464,8 +450,7 @@ export class AuthAdminService {
   private async readJson(response: Response): Promise<Record<string, unknown> | null> {
     try {
       const body: unknown = await response.json();
-      if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
-      return body as Record<string, unknown>;
+      return isJsonRecord(body) ? body : null;
     } catch {
       return null;
     }
