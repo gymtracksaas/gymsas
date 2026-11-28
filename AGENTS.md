@@ -28,7 +28,8 @@ Run from the repository root with the Node and pnpm versions declared in `packag
 | API lint / typecheck | `pnpm lint:api` / `pnpm typecheck:api` |
 | E2E lint / typecheck | `pnpm lint:e2e` / `pnpm typecheck:e2e` |
 | Disposable PostgreSQL 17 acceptance | `pnpm test:database` |
-| Disposable local browser journeys | `pnpm qa:journeys` / `pnpm qa:prove` |
+| Disposable local browser journeys | `pnpm qa:journeys` |
+| Base-vs-head browser regression proof | `pnpm qa:prove` with the [required arguments](tests/e2e/README.md#prove-an-application-regression) |
 | Local API / web dev servers | `pnpm dev:api` / `pnpm dev:web` |
 | Diagnose local prerequisites (offline) | `pnpm doctor` |
 | Full app or repo pipelines (CI or justified diagnosis) | `pnpm check:api` / `pnpm check:web` / `pnpm check` |
@@ -63,7 +64,7 @@ Pick your verification path from the [verification decision table](docs/agents/t
 
 - Agents may read and use local environment files, including `.env.dev`, as data via Node env-file support for authorized project work without asking again. Never source, print or commit credentials or env values.
 - Agents may apply task-required migrations to the designated DEV database without asking again after verifying the target and completing the [migration procedure](docs/database-migrations.md#author-and-apply), including interactive `APPLY DEV` confirmation. This does not cover shared DEV resets, provider configuration, merges or deployments.
-- Production migrations, production promotions/deployments and merges to `main` are never automatic. Only when the user explicitly authorizes a specific production release in the conversation may an agent read and use the approved local production env file as data (never sourcing, displaying or committing it), apply reviewed migrations to PROD in order after verifying target and checksums, and promote/deploy the approved revision on the provider.
+- PROD SQL migrations, provider operations, deployments and promotions, merges to `main`, and hosted acceptance are never automatic and remain owner-controlled by default. An agent may execute reviewed PROD steps only when the user explicitly authorizes the specific production release in the conversation and the agent satisfies every applicable [release gate](docs/production/main-release-gate.md), including the [database release requirements](docs/production/database-release.md) for verified target and creator, ordered SQL checksums, and receipts. Read the approved local PROD env file as data only. Never source, print or commit credentials or env values.
 - Continue reversible implementation, focused checks and authorized local acceptance without repeated confirmation. Stop only when a missing product decision, uncertain target, conflicting migration ownership or missing authority prevents safe progress.
 
 ## Boundaries

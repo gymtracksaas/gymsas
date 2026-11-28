@@ -122,7 +122,7 @@ unavailable** at that intermediate boundary. That window is expected and is not
 a failure of either step, and it is not a success gate for stage one. The
 public submit/replay/conflict path is unaffected there, because it never reads
 an applicant column back. The exact operator order is in the migration runbook:
-[Coordinated GYM-77 / GYM-90 / GYM-91 operator checklist](database-migrations.md#coordinated-gym-77-gym-90-gym-91-operator-checklist).
+[Coordinated GYM-77 / GYM-90 / GYM-91 operator checklist](database-migrations.md#coordinated-gym-77--gym-90--gym-91-operator-checklist).
 
 ### The cutover, and the race it has to close
 

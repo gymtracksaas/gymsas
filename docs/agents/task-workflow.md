@@ -13,7 +13,8 @@ Use [standing authorization](../../AGENTS.md#standing-authorization) throughout 
 | Product/domain | Organizations, staff/site access, custom roles, members, plans and memberships; inspect current implementation/tests | Undecided behavior must not be invented |
 | Focused validation | Unit, HTTP and contract checks via `pnpm checks:changed` plus lint/typecheck | Fast proof of changed logic and contracts |
 | Isolated DB acceptance | Disposable PostgreSQL 17 via `pnpm test:database` | Proves real SQL, constraints, grants and RLS under `gymtrack_runtime` |
-| Disposable browser acceptance | Local web + API + disposable PG via `pnpm qa:journeys` / `pnpm qa:prove` | Default local end-to-end proof while shared DEV auth is blocked |
+| Disposable browser acceptance | Local web + API + disposable PG via `pnpm qa:journeys` | Default local end-to-end proof while shared DEV auth is blocked |
+| Browser regression proof | `pnpm qa:prove` with the [required arguments](../../tests/e2e/README.md#prove-an-application-regression) | Shows the targeted assertion failing on base and passing on head |
 | Shared DEV schema / checks | Authorized pre-merge DEV migration under [migration procedure](../database-migrations.md#author-and-apply); shared DEV app checks only when unblocked and required | DEV writes affect others and DEV may temporarily be ahead of `develop` |
 | MR / integration | Exact-head CircleCI evidence and [review evidence](git-ci-shipping.md#record-review-or-an-owner-exception), then post-merge protected validation | Source checks do not prove the eventual merged revision |
 | Hosted acceptance | Owner verifies provider deployment, environment and hosted smoke | Local and disposable proof never establishes hosted acceptance |

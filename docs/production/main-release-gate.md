@@ -2,7 +2,7 @@
 
 Operator procedure and evidence requirements for releasing a reviewed `develop` revision to `main`, the reviewed production release branch. The release owner verifies the evidence before authorizing each step.
 
-CircleCI is the application repository's only CI runner; native GitLab execution is disabled and **Pipelines must succeed** stays enabled with skipped pipelines disallowed. Provider operations and hosted smoke remain owner responsibilities. See [Git/CI shipping](../agents/git-ci-shipping.md), [cutover and service checks](../agents/circleci-cutover.md) and [delivery](../simple-delivery.md).
+CircleCI is the application repository's only CI runner; native GitLab execution is disabled and **Pipelines must succeed** stays enabled with skipped pipelines disallowed. Production steps are owner-controlled by default and subject to the [production release authority](../../AGENTS.md#standing-authorization). See [Git/CI shipping](../agents/git-ci-shipping.md), [cutover and service checks](../agents/circleci-cutover.md) and [delivery](../simple-delivery.md).
 
 ## 1. Preconditions
 
@@ -55,5 +55,5 @@ Attach to the release record: candidate SHA and ref; MR head pipeline/ref with C
 The release owner enforces these steps manually:
 
 - Nothing in CI prevents creating or using a protected release tag before `main` CI passes: tag creation is a manual, protected-ref operator action and the gate is documented, not automated.
-- Provider deployment, alias movement and hosted acceptance are owner-run; CI adds no deploy/publish job and no tag-triggered validation.
+- The authorized release operator performs provider deployment, alias movement and hosted acceptance manually. CI adds no deploy/publish job and no tag-triggered validation.
 - Confirm the live GitLab approval rules and record independent review of the exact SHA even if GitLab cannot enforce it.

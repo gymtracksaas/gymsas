@@ -1,8 +1,8 @@
 # Vercel production controls
 
-Gymtrack has two separate Vercel projects — the **web** app and the **API** — and one PROD Supabase project. This guide is the supported owner-operated handoff from a reviewed, validated `main` revision to staged Production builds and their manual promotion. It is the documentation deliverable for [#22](https://gitlab.com/trackgym101/gymsas/-/issues/22) (gate releases on `main`, disable automatic production deployment) and [#23](https://gitlab.com/trackgym101/gymsas/-/issues/23) (stage, verify and publish for the team).
+Gymtrack has two separate Vercel projects — the **web** app and the **API** — and one PROD Supabase project. This guide is the supported owner-controlled handoff from a reviewed, validated `main` revision to staged Production builds and their manual promotion. It is the documentation deliverable for [#22](https://gitlab.com/trackgym101/gymsas/-/issues/22) (gate releases on `main`, disable automatic production deployment) and [#23](https://gitlab.com/trackgym101/gymsas/-/issues/23) (stage, verify and publish for the team).
 
-This is a procedure, not hosted evidence. Nothing here proves a live provider setting, a deployment identity or an accepted production journey. Release owners verify and record those facts in the issues. Agents change the repository, run focused checks and document; they do not change provider projects, promote deployments, apply PROD SQL or perform hosted acceptance.
+This is a procedure, not hosted evidence. Nothing here proves a live provider setting, a deployment identity or an accepted production journey. Release owners verify and record those facts in the issues. Provider changes, deployments, promotions and hosted acceptance are manual and owner-controlled by default. An agent may execute reviewed PROD steps only under [explicit authorization for the specific release](../../AGENTS.md#standing-authorization) and after satisfying the applicable release gates.
 
 ## Identify the targets before any action
 

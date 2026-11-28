@@ -8,7 +8,7 @@ Use this table as the single source of truth for picking local checks, browser r
 |---|---|---|---|---|
 | **1. Focused unit, HTTP & standards** | `node scripts/dev/checks-changed.mjs --plan`, `pnpm checks:changed` (`--test`, `--name`, `--with-lint`), `pnpm lint:standards`, `pnpm lint:web` / `typecheck:web`, `pnpm lint:api` / `typecheck:api`, `pnpm check:contract` | Pinned Node/pnpm; no hosted server or DB | Fast proof of changed logic, validators, mappers, HTTP routing and diff standards | Real PostgreSQL RLS/constraints, rendered browser UX or hosted deployment |
 | **2. Disposable PostgreSQL 17 acceptance** | `pnpm test:database` or `pnpm checks:changed --test apps/api/test/<file>.integration.test.ts` | Local PostgreSQL 17 binaries; loopback-only disposable cluster | Real SQL migrations, grants, constraints and RLS under restricted `gymtrack_runtime` | Hosted DEV/PROD state or browser integration |
-| **3. Disposable authenticated browser journeys *(current default local acceptance)*** | `pnpm qa:journeys` (`--record` for video), `pnpm qa:prove`, or `pnpm checks:changed --test tests/e2e/<file>.spec.ts --project <proj>` | Local web + API + disposable PG 17 + synthetic auth (`tests/e2e/README.md`) | Real rendered controls, desktop/mobile UI, keyboard/focus, custom-role activation (`RBAC_CUSTOM_ROLE_ACTIONS`) and persistence | Hosted Supabase Auth, Vercel routing or provider configuration |
+| **3. Disposable authenticated browser journeys *(current default local acceptance)*** | `pnpm qa:journeys` (`--record` for video), or `pnpm checks:changed --test tests/e2e/<file>.spec.ts --project <proj>` | Local web + API + disposable PG 17 + synthetic auth (`tests/e2e/README.md`) | Real rendered controls, desktop/mobile UI, keyboard/focus, custom-role activation (`RBAC_CUSTOM_ROLE_ACTIONS`) and persistence | Hosted Supabase Auth, Vercel routing or provider configuration |
 | **4. Shared Supabase DEV *(currently blocked)*** | `pnpm dev:api` + `pnpm dev:web` | Verified DEV identity/credentials in `.env` / `.env.local`; owned synthetic fixtures only | Real DEV Auth and shared DEV `gymtrack_runtime` behavior once DEV identity is unblocked | Hosted deployment or hosted acceptance |
 | **5. Hosted acceptance *(owner-run)*** | Owner verifies deployed preview/DEV/PROD URLs and smoke flows | Provider deployment owned by release operator | Live hosted routing, Auth callbacks and deployed environment health | Never inferred from local runs or CI |
 
@@ -108,7 +108,8 @@ When changing a script, update its owning command reference and CI callers toget
 | Command | Needs a server/database? | Data target and use |
 |---|---|---|
 | `pnpm lint:standards` | No | Checks changed diff lines for explanatory comments/TODOs and checks web CSS/overflow guards. |
-| `pnpm qa:journeys` / `pnpm qa:prove` | Disposable local PostgreSQL 17 + Chromium | Default local authenticated browser acceptance (local web + API + disposable PG + synthetic auth); `--record` captures video. |
+| `pnpm qa:journeys` | Disposable local PostgreSQL 17 + Chromium | Default local authenticated browser acceptance (local web + API + disposable PG + synthetic auth); `--record` captures video. |
+| `pnpm qa:prove` | Disposable local PostgreSQL 17 + Chromium | Base-vs-head regression proof. Supply the [required arguments](../../tests/e2e/README.md#prove-an-application-regression), including `--base`, `--assertion-step`, `--expected-error` and a test spec with an exact grep. |
 | `pnpm check:web`, `pnpm check:api`, `pnpm check` | No hosted server; unit/HTTP tests use mocks or in-process app setup. `pnpm check` also includes delivery/script tests. | Full pipelines used by CI; available for justified local diagnosis, not routine local handoff prerequisites. |
 | `pnpm test:e2e:api` | No database server; the `*.e2e-spec.ts` Vitest config runs the API HTTP test harness. | Local process only; not deployed or hosted acceptance. |
 | `pnpm test:database` | Disposable local PostgreSQL 17 binaries; starts loopback-only clusters. Optional developer capability, required in CI. | Isolated schema/security acceptance only. Never point its socket/credentials at DEV or PROD. |
@@ -161,4 +162,4 @@ The following procedure is inactive while Gymtrack DEV identity and credentials 
 | Cache/hydration issue | server/client data boundary, per-user caching and browser evidence |
 | Platform-specific script failure | supported shell/Node path and CI image; avoid assuming Windows/Linux parity |
 
-Never print secrets to debug. Agents do not manage provider deployments or use hosted acceptance endpoints. See [CI/shipping](git-ci-shipping.md).
+Never print secrets to debug. Provider deployments and hosted acceptance are owner-controlled by default. Follow the [production release authority](../../AGENTS.md#standing-authorization) for any reviewed PROD step. See [CI/shipping](git-ci-shipping.md).
