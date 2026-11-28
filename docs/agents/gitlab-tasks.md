@@ -71,6 +71,11 @@ required acceptance remains outstanding.
 
 ## Current tracking and proposed conventions
 
+For active sprints, work directly from the approved GitLab sprint issue list and
+existing live labels (`documentation`, `bug`, `feat`, `enhancement`). Do not
+wait for the proposed scoped labels or weekly milestones below before picking up
+approved product issues.
+
 Read-only GitLab inspection on 2026-11-09 found default branch `main`, existing
 labels such as `documentation`, `bug`, `feat` and `enhancement`, milestone
 `1.0`, and a `Development` board with no custom lists. No weekly milestones or

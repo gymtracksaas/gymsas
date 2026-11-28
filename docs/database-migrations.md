@@ -20,8 +20,8 @@ This is the routine agent path for DEV. PROD is owner-only and described below.
 1. Read the tracker issue/MR, dependencies and active shared-DEV blockers; coordinate the single applied-but-unmerged candidate in the GitLab issue/MR per [agents/gitlab-tasks.md](agents/gitlab-tasks.md).
 2. Create SQL with `pnpm db:new <name>`, write forward-only SQL plus application changes, then `pnpm db:register`. Registration updates `manifest.json` and auto-generates an unpublished catalog snapshot locally with PG 17 when available; CI verifies determinism. Review checksums and catalog — registration does not prove correctness.
 3. Run relevant local checks, commit and push the candidate. Open/update the MR and inspect required CI. Risky changes (grants, RLS, destructive changes, heavy locks) need successful isolated database CI and SQL review before application; a new SQL/catalog revision invalidates that evidence. Use [focused checks](agents/testing-debugging.md#focused-checks) while editing.
-4. Preview with `pnpm db:plan:dev` (or `pnpm db:apply:dev --plan`), then apply with `pnpm db:apply:dev --yes` (auto-loads `.env.dev`, DEV-only `hlycqcypnlycidpgkkyb`, single `postgres.js` executor, secret-free `migration-dev-receipt.json`). If the plan flags a staged cutover / writer-lock migration, implicit apply refuses to cross it: retire and drain legacy writers first, then apply with an explicit `--through <version>` boundary. Under [standing authorization](../AGENTS.md#standing-authorization-for-project-work) an agent may apply task-required migrations to the verified DEV target and enter `APPLY DEV`; all checks and slot requirements still apply. Preserve each receipt before a later apply replaces it.
-5. Test local API/web against DEV with restricted `gymtrack_runtime`; verify `/health/database` and targeted behavior with owned synthetic fixtures. Stop on any failed or partial result and inspect live history/catalog before recovery. Attach the receipt summary (commit SHA, versions/checksums, DEV target, verification) to the MR, map it to the exact final MR SHA if merge changes it, and merge to `develop` — a merge records an applied migration; it does not reapply it.
+4. Preview with `pnpm db:plan:dev` (or `pnpm db:apply:dev --plan`), then apply interactively with `pnpm db:apply:dev` and enter `APPLY DEV` when prompted (auto-loads `.env.dev`, DEV-only `hlycqcypnlycidpgkkyb`, single `postgres.js` executor, secret-free `migration-dev-receipt.json`). Do not bypass confirmation with `--yes` during routine agent runs. If the plan flags a staged cutover / writer-lock migration, implicit apply refuses to cross it: retire and drain legacy writers first, then apply with an explicit `--through <version>` boundary. Under [standing authorization](../AGENTS.md#standing-authorization) an agent may apply task-required migrations to the verified DEV target and enter `APPLY DEV`; all checks and slot requirements still apply. Preserve each receipt before a later apply replaces it.
+5. Verify against the designated runtime path using restricted `gymtrack_runtime` (`/health/database` and targeted behavior with owned synthetic fixtures when shared DEV runtime is active, plus disposable PostgreSQL acceptance). Stop on any failed, timed-out or partial result and inspect live history and catalog before retrying or writing a forward correction. Attach the receipt summary (commit SHA, versions/checksums, DEV target, verification) to the MR, map it to the exact final MR SHA if merge changes it, and merge to `develop` — a merge records an applied migration; it does not reapply it.
 
 ### Risk policy and MR evidence
 
@@ -31,9 +31,9 @@ Use the [standard MR template](../.gitlab/merge_request_templates/Default.md) to
 - **Risky:** grants/RLS, destructive changes, data rewrites or DDL with material locks; push a draft MR first, obtain isolated database CI and SQL review, then apply under the agreed compatibility/recovery plan. Passing CI alone does not authorize destructive shared-DEV writes.
 - **No SQL change:** API/web-only work applies no migration; business-table API changes still require database acceptance in CI.
 
-## PROD releases (owner-only)
+## PROD releases (owner-controlled)
 
-Agents do not perform PROD SQL, provider operations or hosted acceptance. Full gates, rehearsal and evidence requirements are in [production/database-release.md](production/database-release.md).
+PROD SQL, provider operations and hosted acceptance are never automatic and remain owner-controlled by default. An agent may execute reviewed PROD steps only under explicit per-release user authorization in the conversation, as defined in [standing authorization](../AGENTS.md#standing-authorization). Full gates, rehearsal and evidence requirements are in [production/database-release.md](production/database-release.md).
 
 1. Merge `develop` -> `main` (`vercel.json` disables auto-deploy on `main`).
 2. Wait for `main` CI green and tag `prod-vX.Y.Z`.
@@ -68,7 +68,7 @@ Archived: [GYM-77 staged cutover](archive/database-migrations-history-2026-10.md
 
 ### Coordinated GYM-77 / GYM-90 / GYM-91 operator checklist
 
-Archived: [GYM-77/90/91 operator checklist](archive/database-migrations-history-2026-10.md#coordinated-gym-77--gym-90--gym-91-operator-checklist).
+Archived: [GYM-77/90/91 operator checklist](archive/database-migrations-history-2026-10.md#coordinated-gym-77-gym-90-gym-91-operator-checklist).
 
 ## Non-negotiable rules
 

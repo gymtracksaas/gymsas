@@ -4,7 +4,8 @@ Read this before writing or modifying code. These are baseline engineering rules
 
 ## 1. Clarity and simplicity
 
-- Solve the accepted requirement with the smallest explicit flow (KISS, YAGNI). Avoid speculative abstractions, generic engines or unused extension points.
+- Solve the accepted requirement with the smallest explicit flow (KISS, YAGNI). Follow a narrow footprint ladder: extend existing modules, helpers and contracts before adding new components, routes or abstractions. Avoid speculative hooks, generic engines or unused extension points.
+- Verify both symptom and intent (`git log` / `git blame`) before calling existing behavior a bug or deleting a guard. Isolation or defensive checks are often load-bearing.
 - Share code only when it represents the same stable business meaning and changes for the same reason (DRY). Do not merge separate trust boundaries (request validation, persistence writes, response mapping) just because field names match.
 - Keep functions cohesive and easy to trace from entry point to persistence and response. Match local formatting and import conventions.
 - Express behavior with clear domain names, explicit types and focused functions. Mechanical comment/JSDoc/TODO and HTTP-boundary/CSS guards are enforced by `pnpm lint:standards` (`scripts/dev/check-diff-standards.mjs`) and `pnpm lint:web`; do not duplicate their rules here. Keep rationale in Markdown docs or the issue/MR. Preserve required machine directives, licenses, generated markers and applied SQL history.
@@ -15,6 +16,7 @@ Read this before writing or modifying code. These are baseline engineering rules
 - Treat every external input (request body, query, path params, headers, cookies, environment variables, third-party responses) as untrusted `unknown`. Validate, normalize and narrow at the entry boundary.
 - Use explicit field allowlists for request validation, database writes and public responses. Never pass raw database records straight to clients or spread arbitrary request payloads into persistence calls.
 - Keep types honest: do not use `any`, unchecked type assertions or linter/compiler suppressions to silence contract mismatches.
+- Separate mechanical checks from engineering judgment: a green linter does not waive these standards (for example, `apps/api/.oxlintrc.json` leaves `typescript/no-explicit-any` off, yet `any` remains disallowed for hiding contract mismatches). Never loosen a lint rule, compiler flag or test to get green. When a narrow suppression is genuinely required for a library or runtime contract (such as preserving Drizzle's awaitable query-builder shape in `apps/api/src/payments/financial-test-support.ts`), keep it on the exact line with the exact rule name, a concise reason and behavior tests covering the guarded path.
 - Preserve exact domain types and precision: never use floating-point math for money or mix calendar dates with UTC timestamps.
 - Respect layer ownership: UI handles presentation and session integration; backend owns domain logic and authorization; the database enforces durable integrity and row-level boundaries.
 - Update contracts, validators, mappers, callers and tests together in the same change.
@@ -46,7 +48,9 @@ Read this before writing or modifying code. These are baseline engineering rules
 
 ## 6. Testing and verification
 
-- Test observable behavior across four paths whenever applicable: happy path, invalid input, unauthorized or cross-tenant denial, and failure/recovery edge cases.
+- Test observable behavior across four paths whenever applicable: happy path, invalid input, unauthorized or cross-tenant denial, and failure/recovery edge cases. Name tests for the behavior they prove, not internal function names.
+- Build features and fixes in small vertical slices (Red → Green → Refactor): write one failing behavior test for the real boundary, make it pass with minimal code, then clean up. Avoid writing a speculative batch of tests before the first slice runs.
+- Wait on observable state (rendered element, HTTP response, stored row), never on arbitrary sleeps or inflated timeouts to mask flakiness.
 - Use real integration or database tests for persistence, constraints and authorization policies; mocks alone cannot prove database security.
 - Add regression tests for fixed defects and structural assertions (such as fixed query/request counts or boundary checks) on performance-sensitive paths.
 - Never weaken tests, assertions, type checks, database constraints, grants or security policies to make a check pass.

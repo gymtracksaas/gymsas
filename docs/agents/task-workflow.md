@@ -1,63 +1,92 @@
 # Agent task workflow
 
-## 1. Establish the outcome and current phase
+## 1. Establish the sprint slice and current phase
 
-Read root/app guidance and `CONTEXT.md`, then the linked issue, acceptance criteria and blockers. Inspect git status, the target branch, affected code, tests and contracts. Use `pnpm doctor` for local prerequisite diagnosis; it does not connect to services or establish hosted readiness. Resume an existing authorized branch without discarding unrelated edits. For new application work start from updated `develop`; config work belongs in the active GitHub config repo targeting `main`. For tracker conventions and the pending Linear-to-GitLab migration handoff, see [GitLab tasks](gitlab-tasks.md).
+Read root/app guidance, [CODE-STANDARDS.md](../../CODE-STANDARDS.md) and [CONTEXT.md](../../CONTEXT.md), then the approved sprint issue, acceptance criteria and blockers. Inspect git status, current branch, target branch, affected code, tests and contracts. Use `pnpm doctor` for offline prerequisite diagnosis. Resume an existing authorized branch without discarding unrelated edits; for new application work start from updated `develop`. Config changes belong in the active GitHub config repo targeting `main`. For tracker conventions, see [GitLab tasks](gitlab-tasks.md).
 
-State the user-visible outcome, affected boundaries and smallest useful verification. Resolve unknown behavior from code and official version-matched docs. Ask about an unresolved product decision only when it changes correctness; continue independent authorized work. Do not infer feature completeness from an existing table, route or page.
+State the user-visible outcome, affected boundaries and smallest useful verification before editing. Keep CI, runner, delivery and unrelated cleanup out of feature scope unless they directly block that outcome or have their own approved issue. Resolve unknown behavior from code and version-matched docs. Ask about an unresolved product decision only when it changes correctness; continue independent authorized work. Never infer feature completeness from an existing table, route or page.
 
-Use the [standing authorization](../../AGENTS.md#standing-authorization-for-project-work) throughout the task. Choose routine implementation details from existing patterns and acceptance criteria, then implement and verify them without asking the owner to choose each step. Carry the task through its authorized finish boundary; a plan, partial patch or passing unit check alone is not completion. Reuse explicit authorization already given in the conversation instead of requesting it again.
+Use [standing authorization](../../AGENTS.md#standing-authorization) throughout the task. Choose routine implementation details from existing patterns and acceptance criteria, then implement and verify them without asking the owner to choose each step. Carry the task through its authorized finish boundary; a plan, partial patch or passing unit check alone is not completion.
 
 | Surface or phase | What it means here | Why it matters |
 |---|---|---|
-| Product/domain | Organizations, staff/site access, members, plans and memberships; inspect current implementation/tests | Financial/calendar features and other journeys need their own implementation evidence; undecided behavior must not be invented |
-| Local implementation | Local Next.js and NestJS against shared DEV for real journeys | No local DB setup prerequisite, but DEV writes affect others |
-| Isolated validation | Unit/HTTP checks and disposable PostgreSQL acceptance | Repeatable permission/constraint testing without changing hosted data |
-| Shared DEV schema | Authorized agent or owner applies versioned SQL under the migration procedure and records receipt before integration | DEV may temporarily be ahead of `develop`; compatibility is required |
-| MR/integration | Current-source CI and [review evidence](git-ci-shipping.md#record-review-or-an-owner-exception), then protected validation after merge | Source checks do not prove the eventual merged revision |
-| Local acceptance | Local web/API against shared Supabase DEV with restricted runtime credentials | Record local results as local; they do not establish a hosted deployment or hosted acceptance |
-| Provider/hosted acceptance | Owner verifies provider deployment, environment and hosted smoke | Agents do not manage provider projects or use hosted acceptance endpoints |
+| Product/domain | Organizations, staff/site access, custom roles, members, plans and memberships; inspect current implementation/tests | Undecided behavior must not be invented |
+| Focused validation | Unit, HTTP and contract checks via `pnpm checks:changed` plus lint/typecheck | Fast proof of changed logic and contracts |
+| Isolated DB acceptance | Disposable PostgreSQL 17 via `pnpm test:database` | Proves real SQL, constraints, grants and RLS under `gymtrack_runtime` |
+| Disposable browser acceptance | Local web + API + disposable PG via `pnpm qa:journeys` / `pnpm qa:prove` | Default local end-to-end proof while shared DEV auth is blocked |
+| Shared DEV schema / checks | Authorized pre-merge DEV migration under [migration procedure](../database-migrations.md#author-and-apply); shared DEV app checks only when unblocked and required | DEV writes affect others and DEV may temporarily be ahead of `develop` |
+| MR / integration | Exact-head CircleCI evidence and [review evidence](git-ci-shipping.md#record-review-or-an-owner-exception), then post-merge protected validation | Source checks do not prove the eventual merged revision |
+| Hosted acceptance | Owner verifies provider deployment, environment and hosted smoke | Local and disposable proof never establishes hosted acceptance |
 
-Before implementation, apply the [unified issue-writing standard and Ready checklist](gitlab-tasks.md#unified-issue-writing-standard). Confirm scope, testable acceptance, dependencies, permissions and the completion boundary. Resolve blocking product decisions without repeating authorization already given.
+Before implementation, apply the [Ready checklist](gitlab-tasks.md#unified-issue-writing-standard). Confirm scope, testable acceptance criteria, dependencies, permissions and completion boundary.
 
-## 2. Implement a small complete slice
+## 2. Implement a small complete vertical slice
 
-Work alone unless the human request or user-supplied task prompt explicitly requests delegation; do not spawn agents just because a task has independent parts. Before starting a requested subagent, ask which model to use and wait for the answer unless the user already specified it for that delegation. Follow the [subagent handoff and execution rules](agent-execution.md#subagents-are-opt-in), including bounded count/roles, model selection and file ownership. The task owner integrates and validates the final candidate. Coordinate heavy commands across participating tasks on the same machine and follow the [Windows/Linux shell rules](agent-execution.md#match-the-os-and-shell).
+Work alone unless the human request or task prompt explicitly requests delegation; do not spawn agents just because a task has independent parts. Before starting a requested subagent, ask which model to use and wait unless already specified. Follow [delegation boundaries](agent-execution.md#subagents-are-opt-in). Coordinate heavy commands across tasks on the same machine and follow the [Windows/Linux shell rules](agent-execution.md#match-the-os-and-shell).
 
-Trace the changed journey through UI, API, verified identity, database and config as applicable. For architectural or performance work, follow [design and optimization rules](architecture-and-design.md) and name the current constraint, alternatives and observable target before implementing machinery. Preserve the existing API transport, validators, transaction helpers and error contracts. Prefer explicit types and small domain functions; avoid speculative abstractions, broad formatting changes or dependency upgrades. Change callers and contracts together. Add behavior tests for meaningful logic or a regression, including denial cases when access changes.
+Build one observable vertical slice at a time (Red → Green → Refactor): reproduce the defect or write one failing behavior test through the real changed boundary, write the minimal code to pass, then refine. Trace the changed journey across UI, API, verified identity, database and config as applicable. For architectural or performance changes, follow [architecture and design](architecture-and-design.md) and state the measured constraint and target before adding machinery. Preserve existing API transport, validators, transaction helpers and error contracts; update callers, contracts and tests together.
 
-Before calling a feature complete, record only the applicable coverage in the MR:
+Before calling a feature complete, walk every applicable surface and record coverage in the MR:
 
-| Boundary | Check |
+| Surface | Check |
 |---|---|
-| Entry points and callers | List/detail/create/edit routes and every existing caller of the changed operation |
-| Identity and lifecycle | Owner/manager/platform-admin distinctions; assigned/unassigned sites, revocation and suspension |
-| State transitions | Entry, permitted reversal or recovery, refresh/persistence, and failure without false success |
-| Contract and data | Web validator/transport, API input/output, SQL/RLS and relevant config agree |
+| Entry points and callers | List, detail, create and edit routes, plus every existing caller of the changed operation |
+| Identity and lifecycle | Owner, Manager, Custom-role (`role: "custom"` — both stored grant and `RBAC_CUSTOM_ROLE_ACTIONS` activation) and Platform Admin; assigned/unassigned sites, revocation and suspension |
+| State transitions | Entry, permitted reversal or recovery, refresh/persistence and failure without false success |
+| Contract and data | Web validator/transport, API input/output allowlists, SQL/RLS and relevant config agree |
+| UI and accessibility *(when UI changes)* | Real-browser pass checking desktop layout, mobile viewport, keyboard/focus order and loading, empty, error and denied states |
 
-This is a change-impact check, not a request to add new product behavior. If reversal semantics are undecided, surface that decision instead of inventing them.
+This is a change-impact check, not a request to invent new behavior. If reversal or role semantics are undecided, surface that question instead of guessing.
 
-For all business-table access changes, read [database security](database-security.md) and require isolated PostgreSQL acceptance. API-only work using existing schema does not require SQL application or a migration-ownership claim. If schema/grants/RLS change, follow [migrations](../database-migrations.md): claim SQL ownership, check pending DEV candidates and apply the risk-specific review/validation required by the runbook and issue. Follow its commit/push, MR/CI, preview/apply, local acceptance, receipt and compatibility procedure; do not reconstruct migration commands from memory. Standing authorization covers task-required migrations to the verified designated DEV database under that procedure; other hosted writes require their own authorization.
+Before moving to verification, run a quick **solo 4-lens cleanup pass** over your diff (do not spawn subagents unless explicitly requested):
+
+1. **Reuse:** Replace duplicated logic with the nearest existing helper.
+2. **Quality:** Remove redundant state, deep nesting, stringly-typed values and dead code (check `git blame` before deleting existing guards).
+3. **Efficiency:** Eliminate N+1 queries, unnecessary request waterfalls, unbounded lists and silent catches.
+4. **Altitude:** Verify you fixed the root mechanism instead of layering a caller-specific band-aid; if the deeper fix is out of scope, flag it explicitly as a follow-up.
+
+For any business-table access change, read [database security](database-security.md) and require isolated PostgreSQL acceptance. API-only work using existing schema needs no SQL apply or migration-slot claim. If schema, grants or RLS change, follow [migrations](../database-migrations.md#author-and-apply): claim SQL ownership, check pending DEV candidates, run required pre-apply CI/review for risky SQL, preview with `pnpm db:plan:dev` and apply interactively with `pnpm db:apply:dev` (`APPLY DEV`).
 
 ## 3. Verify the boundary that changed
 
-Use pinned toolchain declarations and frozen installs. Follow [focused local checks](testing-debugging.md#focused-checks) during editing and before handoff, including changed callers/shared helpers and relevant lint/types. Full app/repository test suites and `check:web`/`check:api`/`check` are not default local handoff requirements; broaden only for an explicit request or a documented diagnostic/change-impact reason. Required CI still runs its full jobs on the exact final candidate before merge. Business-table access and SQL/auth/RLS changes need isolated real PostgreSQL acceptance, even without a migration. Test changed web journeys locally against the local API and shared DEV when authorized; provider deployment and hosted acceptance remain owner-owned. Docs-only changes need link, command and consistency checks rather than a full build.
+Use the pinned toolchain and frozen installs. Pick the exact required checks from the [verification path table](testing-debugging.md#choose-your-verification-path) and run [focused local checks](testing-debugging.md#focused-checks) during editing and before handoff (`pnpm checks:changed`, relevant lint/typecheck, `pnpm lint:standards`, plus `pnpm test:database` or `pnpm qa:journeys` when those boundaries changed). Full app/repository suites (`check:web`, `check:api`, `check`) stay in CI; broaden locally only for an explicit request or a documented diagnostic reason. Docs-only changes need link, anchor, command and consistency checks rather than a full app build.
 
-Follow [completion and validation handling](agent-execution.md#observe-completion-instead-of-sleeping): wait for actual completion, inspect exit/result, and use bounded status polling only when completion notifications are unavailable. Starting a check is not a pass. Record command, revision/dirty state, environment, duration, outcome, meaningful skips and log location. A mocked HTTP test is not real database proof; a skipped PostgreSQL test is not a pass. Keep unrelated baseline failures separate. If access/tooling is unavailable, complete the safe work and report the exact missing evidence; do not weaken checks or claim success.
+Follow [completion and validation handling](agent-execution.md#observe-completion-instead-of-sleeping): wait for actual completion and inspect exit status. Starting a check is not a pass. A mocked HTTP test is not real database proof; a skipped PostgreSQL test is not a pass.
 
-When blocked, stop only the dependent action. Continue implementation, focused checks and documentation that do not depend on the missing decision or access. Before asking for help, inspect the relevant local configuration and owning guide without exposing secrets. Report the failed prerequisite, evidence, safe recovery attempted and the smallest owner action needed. Do not treat optional tooling or an unrelated baseline failure as a blocker for the whole task.
+**Recovery checkpoint:** After any failed, timed-out or interrupted write or migration, inspect live state (git refs, DB history/catalog, owned fixtures) before retrying. Never blindly replay a mutation or migration.
 
-## 4. Review and decide merge readiness
+When blocked, stop only the dependent action and continue independent authorized work. Before asking for help, inspect local configuration and the owning guide without printing secrets, then report the failed prerequisite, observed evidence, safe recovery attempted and smallest owner action needed.
 
-Self-review the diff for acceptance criteria, unauthorized fields, tenant/site denial, secrets, compatibility, unrelated changes and stale docs. Open/update the MR description with outcome, scope, test evidence and remaining blockers. Use the repository MR template when available. Every issue implementation MR must include `Refs #<iid>` or the full cross-project issue URL; add the MR URL to the issue and maintain acceptance evidence there. Use `Closes` only when merge meets the entire issue completion boundary, and do not assume automatic closure into `develop`. Use [Git/CI shipping](git-ci-shipping.md) as the canonical merge gate:
+## 4. Self-review and merge readiness
 
-- All applicable required checks in the candidate's CI configuration succeed, including the complete applicable CircleCI workflow's canonical job set for the final source SHA, as defined in [Git/CI shipping](git-ci-shipping.md) and checked by the existing `scripts/ci/circleci-evidence.mjs` validator when invoked, with correct workflow/config and MR pipeline/ref association. A gate-only green is insufficient. Vercel-only success is insufficient.
-- Apply the [review requirement](git-ci-shipping.md#record-review-or-an-owner-exception) to the exact final SHA. Every later push needs fresh CI and review evidence.
-- Applicable migration ownership, checksum/receipt, compatibility and DEV-ahead evidence is complete; unresolved acceptance or activation blockers keep the MR draft.
-- Merge conflicts and blocking discussions are resolved. Recheck the current head and gates immediately before any authorized merge.
+Run a **fail-closed pre-MR self-check** on your exact diff before pushing or requesting review:
 
-Ready for review, merge-ready and permission to merge are separate. Do not merge or release without task authorization. Post-merge protected validation remains required; provider deployment and hosted acceptance follow owner procedures in [delivery](../simple-delivery.md). This documentation change does not enable CI-gated DEV releases.
+- [ ] No hardcoded secrets, tokens, credentials or env dumps in diff or logs.
+- [ ] Every changed endpoint/action authorizes first, verifies live tenant/site/role entitlement and uses explicit input/write/output allowlists.
+- [ ] No debug logs, unreasoned `any`, explanatory code comments or unrelated edits.
+- [ ] Every acceptance criterion has concrete observed evidence (or a named blocker) in the MR `## Outcome` table.
+
+Open or update the MR using [.gitlab/merge_request_templates/Default.md](../../.gitlab/merge_request_templates/Default.md). Every issue MR must include `Refs #<iid>` (or full cross-project URL), and the agent must add the MR URL to the issue. Use `Closes #<iid>` only when merge satisfies the full completion boundary (never assume automatic closure into `develop`). Use [Git/CI shipping](git-ci-shipping.md) as the canonical merge gate:
+
+- Complete applicable CircleCI workflow and canonical job set succeed for the exact final source SHA (`pnpm ci:status` / `pnpm ci:evidence`). A gate-only or Vercel-only green is insufficient.
+- Exact-SHA [review evidence](git-ci-shipping.md#record-review-or-an-owner-exception) is recorded. Any later push invalidates prior CI and review evidence.
+- Applicable migration ownership, checksums, receipt, compatibility and DEV-ahead evidence is complete; unresolved blockers keep the MR draft.
+- Merge conflicts and blocking discussions are resolved.
+
+Ready for review, merge-ready and authorization to merge are separate. Do not merge or release without task authorization.
 
 ## 5. Handoff without losing state
 
-Report the branch/MR and exact commit, what changed and why, checks passed/failed/skipped, and the next concrete blocker or action. Distinguish code complete, CI passed, reviewed, merged, deployed and hosted acceptance passed. For multi-session work, keep a compact acceptance table in the existing issue/MR: criterion, current evidence and unresolved gap. Before handoff or compaction, preserve the target, branch/head, changed files, checks/links, owned fixture/process state and next action. The next agent checks current git/MR/CI state before trusting old notes. Do not create a parallel feature ledger in the repository or mark a criterion passed without its evidence. Omit tokens, credentials and private fixture data.
+Keep multi-session and final handoff state inside the existing GitLab issue or MR — never create a parallel status ledger in the repository, and never mark an acceptance criterion passed without observed evidence. Omit tokens, credentials and private fixture data.
+
+Use this concise handoff structure (and always verify live git/MR/CI state before trusting prior notes):
+
+```text
+Branch / MR: <branch> (!<mr-iid>) targeting develop
+Exact HEAD SHA: <sha> (clean / dirty details)
+Status: <code complete | CI green | reviewed | merged | hosted acceptance pending>
+Acceptance table: AC1 -> <evidence>, AC2 -> <evidence or blocker>
+Checks run: <exact commands + pass/fail/duration>; omitted: <full suites left to CI>
+Owned state: <active processes or synthetic fixtures, or None>
+Next concrete action: <single unambiguous next step>
+```
