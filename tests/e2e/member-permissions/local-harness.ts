@@ -75,7 +75,11 @@ export class OwnedResources {
       try {
         record({ event: step.event, resource: step.label, id: step.id, status });
       } catch (error) {
-        failures.push({ label: `${step.label} lifecycle evidence`, error });
+        if (step.event === 'cleanup') {
+          failures.push({ label: `${step.label} lifecycle evidence`, error });
+        } else {
+          process.stderr.write('Could not save lifecycle evidence; cleanup still continues.\n');
+        }
       }
     }
     return failures;
