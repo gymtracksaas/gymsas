@@ -38,8 +38,16 @@ export class CashCommandService {
     }).catch(() => { throw new CustomerDomainError('SERVICE_UNAVAILABLE'); });
     if (response.status === 400 || response.status === 401 || response.status === 403) throw new CustomerDomainError('REAUTH_REQUIRED');
     if (!response.ok) throw new CustomerDomainError('SERVICE_UNAVAILABLE');
-    const result = await response.json() as { user?: { id?: string } };
-    if (result.user?.id !== user.id) throw new CustomerDomainError('REAUTH_REQUIRED');
+    const result: unknown = await response.json().catch(() => {
+      throw new CustomerDomainError('SERVICE_UNAVAILABLE');
+    });
+    if (
+      !result || typeof result !== 'object' || Array.isArray(result) || !('user' in result) ||
+      !result.user || typeof result.user !== 'object' || Array.isArray(result.user) ||
+      !('id' in result.user) || typeof result.user.id !== 'string' || result.user.id !== user.id
+    ) {
+      throw new CustomerDomainError('REAUTH_REQUIRED');
+    }
     const verifier = await newVerifier(pin);
     return withCustomerWrite(this.database, user, ownerScope(org), async tx => {
       await tx.execute(sql`INSERT INTO private.owner_cash_codes (auth_user_id, verifier) VALUES (${user.id}, ${verifier})

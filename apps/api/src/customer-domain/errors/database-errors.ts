@@ -78,18 +78,16 @@ function databaseCodes(error: unknown): string[] {
   const codes: string[] = [];
   const seen = new Set<unknown>();
   const queue: unknown[] = [error];
-  while (queue.length > 0) {
-    const current = queue.shift();
+  for (let index = 0; index < queue.length; index++) {
+    const current = queue[index];
     if (!current || typeof current !== 'object' || seen.has(current)) continue;
     seen.add(current);
-    const candidate = current as {
-      code?: unknown;
-      cause?: unknown;
-      errors?: unknown;
-    };
-    if (typeof candidate.code === 'string') codes.push(candidate.code);
-    if (candidate.cause !== undefined) queue.push(candidate.cause);
-    if (Array.isArray(candidate.errors)) queue.push(...candidate.errors);
+    if ('code' in current && typeof current.code === 'string') codes.push(current.code);
+    if ('cause' in current && current.cause !== undefined) queue.push(current.cause);
+    if ('errors' in current && Array.isArray(current.errors)) {
+      const errors: readonly unknown[] = current.errors;
+      for (const error of errors) queue.push(error);
+    }
   }
   return codes;
 }

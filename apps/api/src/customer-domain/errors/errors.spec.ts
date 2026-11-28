@@ -131,6 +131,25 @@ describe('safe domain errors and cache', () => {
         }),
       ).toBe('business-conflict');
     });
+    it('visits causes before aggregate siblings and traverses breadth first', () => {
+      const sibling = { code: '42501' };
+      expect(classifyCustomerDatabaseError({
+        cause: { code: '40P01' },
+        errors: [sibling],
+      })).toBe('transient');
+      expect(classifyCustomerDatabaseError({
+        cause: { cause: { code: '40P01' } },
+        errors: [sibling, { code: '23505' }],
+      })).toBe('forbidden');
+    });
+
+    it('skips invalid values and follows aggregate errors through cycles', () => {
+      const cyclic = new AggregateError([null, 1, { code: false }, { errors: '42501' }]);
+      const errors: unknown[] = cyclic.errors;
+      errors.push(cyclic, new AggregateError([{ cause: { code: '23505' } }]));
+
+      expect(classifyCustomerDatabaseError(cyclic)).toBe('business-conflict');
+    });
     it('leaks no SQL, table, constraint or credential text', () => {
       const sensitive =
         'duplicate key value violates unique constraint "customers_org_site_id_key" ' +
