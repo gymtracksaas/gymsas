@@ -8,6 +8,13 @@ Refs #<iid>
 
 <!-- GitLab currently defaults to main. An MR into develop does not automatically close its issue; close manually only after its completion boundary is met. Link the real GitLab issue. Use `Closes #<iid>` only when merging meets the issue's completion boundary. Features still awaiting required hosted acceptance must remain open. Explain the user-visible result and affected surfaces. -->
 
+| Acceptance criterion | Actor / path | Observed evidence or blocker |
+|---|---|---|
+| AC1: | | |
+| AC2: | | |
+
+**Multi-session / handoff note (when applicable):** Exact HEAD SHA, owned fixtures/processes, and next concrete action.
+
 ## Validation and review
 
 - Final source SHA:
