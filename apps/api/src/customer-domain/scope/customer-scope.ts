@@ -343,12 +343,10 @@ export function customerPredicate(
   const organization = eq(columns.organizationId, scope.organizationId);
   if (columns.siteId === undefined || scope.role === 'owner')
     return organization;
-  return and(
-    organization,
-    scope.siteIds.length === 0
-      ? sql`false`
-      : inArray(columns.siteId, [...scope.siteIds]),
-  )!;
+  const sites = scope.siteIds.length === 0
+    ? sql`false`
+    : inArray(columns.siteId, [...scope.siteIds]);
+  return sql`(${organization} and ${sites})`;
 }
 
 /**

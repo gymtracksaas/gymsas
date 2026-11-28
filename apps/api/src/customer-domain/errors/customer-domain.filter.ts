@@ -52,8 +52,8 @@ export class CustomerDomainExceptionFilter implements ExceptionFilter {
         typeof responseBody === 'object' &&
         responseBody !== null &&
         'code' in responseBody &&
-        typeof (responseBody as { code?: unknown }).code === 'string'
-          ? (responseBody as { code: string }).code
+        typeof responseBody.code === 'string'
+          ? responseBody.code
           : undefined;
       reportFilterUnexpectedError({
         request,

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { context, SpanKind, SpanStatusCode, trace, type Attributes } from '@opentelemetry/api';
+import { SeverityNumber } from '@opentelemetry/api-logs';
 import { OTLPLogExporter } from '@opentelemetry/exporter-logs-otlp-proto';
 import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-proto';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto';
@@ -311,7 +312,7 @@ function buildTelemetry(
     }
     if (traceId) payload.trace_id = traceId;
     logger.emit({
-      severityNumber: 17,
+      severityNumber: SeverityNumber.ERROR,
       severityText: 'ERROR',
       body: JSON.stringify(payload),
     });
@@ -440,7 +441,7 @@ function buildTelemetry(
 
           if (!aborted && (status ?? 0) >= 500 && !isRequestErrorReported(request)) {
             logger.emit({
-              severityNumber: 17,
+              severityNumber: SeverityNumber.ERROR,
               severityText: 'ERROR',
               body: JSON.stringify({
                 event: errorEvent,

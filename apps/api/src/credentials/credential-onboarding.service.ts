@@ -276,17 +276,22 @@ export class CredentialOnboardingService {
     }
     // Only this exact marker establishes that the Admin password transaction,
     // including revocation, committed. Absence never releases an in-flight write.
-    return this.completePasswordChange(user, gate, gate.mutationId!);
+    return this.completePasswordChange(user, gate, gate.mutationId);
   }
 
   private operationAnchor(gate: CredentialGateRow): string {
-    if ((gate.operationId !== null) === (gate.staffOperationId !== null)) {
+    const { operationId, staffOperationId } = gate;
+    const anchor = operationId ?? staffOperationId;
+    if (anchor === null || (operationId !== null && staffOperationId !== null)) {
       throw new ServiceUnavailableException({ statusCode: 503, code: 'CREDENTIAL_RECONCILIATION_REQUIRED', message: 'Credential operation could not be confirmed' });
     }
-    return (gate.operationId ?? gate.staffOperationId)!;
+    return anchor;
   }
 
-  private assertResumable(user: AuthenticatedUser, gate: CredentialGateRow | null): asserts gate is CredentialGateRow {
+  private assertResumable(
+    user: AuthenticatedUser,
+    gate: CredentialGateRow | null,
+  ): asserts gate is CredentialGateRow & { readonly mutationId: string } {
     if (gate?.state === 'revoked') throw conflict('CREDENTIAL_REVOKED', 'Credential access is revoked');
     if (!gate || gate.authUserId !== user.id || gate.state !== 'change_required') throw conflict('PASSWORD_CHANGE_NOT_REQUIRED', 'No pending password change is available');
     if (gate.revokedAt !== null) throw conflict('CREDENTIAL_REVOKED', 'Credential access is revoked');

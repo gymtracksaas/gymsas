@@ -349,7 +349,7 @@ describe('telemetry request observations', () => {
     expect(
       records.map((record) => JSON.parse(record.body as string).event),
     ).toEqual(['http.server.error']);
-    expect(records[0]?.severityText).toBe('ERROR');
+    expect(records[0]).toMatchObject({ severityText: 'ERROR', severityNumber: 17 });
     expect(JSON.parse(records[0]?.body as string)).toEqual({
       event: 'http.server.error',
       service: 'gymtrack-api',
@@ -717,6 +717,7 @@ describe('telemetry middleware context propagation, dedupe and canary matrix', (
 
     const logs = item.logs.getFinishedLogRecords();
     expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({ severityText: 'ERROR', severityNumber: 17 });
     const rawBody = typeof logs[0]?.body === 'string' ? logs[0].body : '';
     const errorPayload = JSON.parse(rawBody) as Record<string, unknown>;
     expect(errorPayload.event).toBe('http.server.error');
@@ -785,6 +786,7 @@ describe('telemetry middleware context propagation, dedupe and canary matrix', (
     await item.telemetry.flush();
     const logs = item.logs.getFinishedLogRecords();
     expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({ severityText: 'ERROR', severityNumber: 17 });
     const rawBody = typeof logs[0]?.body === 'string' ? logs[0].body : '';
     expect(JSON.parse(rawBody)).toMatchObject({
       event: 'http.server.error',
@@ -884,6 +886,7 @@ describe('telemetry middleware context propagation, dedupe and canary matrix', (
     );
     const logs = item.logs.getFinishedLogRecords();
     expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({ severityText: 'ERROR', severityNumber: 17 });
     const rawBody = typeof logs[0]?.body === 'string' ? logs[0].body : '';
     expect(JSON.parse(rawBody)).toMatchObject({
       event: 'http.server.error',
