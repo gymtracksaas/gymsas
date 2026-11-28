@@ -74,7 +74,7 @@ Open or update the MR using [.gitlab/merge_request_templates/Default.md](../../.
 - Applicable migration ownership, checksums, receipt, compatibility and DEV-ahead evidence is complete; unresolved blockers keep the MR draft.
 - Merge conflicts and blocking discussions are resolved.
 
-Ready for review, merge-ready and authorization to merge are separate. Do not merge or release without task authorization.
+Ready for review, merge-ready and authorization to merge are separate. Do not merge or release without task authorization. When the owner explicitly authorizes autonomous `develop` merging in the conversation, the agent may merge into `develop` after exact-head CircleCI validation and the pre-MR self-review pass without waiting for an external independent review, recording that authorization and exact SHA in the MR evidence (see [owner-authorized autonomous `develop` merges](git-ci-shipping.md#owner-authorized-autonomous-develop-merges); never applies to `main`).
 
 ## 5. Handoff without losing state
 
