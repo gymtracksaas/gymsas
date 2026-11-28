@@ -1,4 +1,4 @@
-import { Body, Controller, Headers, Param, Post } from '@nestjs/common';
+import { Body, Controller, Headers, Param, Patch, Post } from '@nestjs/common';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CustomerDomainHttp, organizationHeader, uuid } from '../customer-domain/index.js';
@@ -9,6 +9,11 @@ import { idempotencyKey } from './validation.js';
 @Controller('payments')
 export class CashCommandController {
   constructor(private readonly cash: CashCommandService) {}
+
+  @Patch('cash-pin-policy')
+  policy(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') org: unknown, @Body() body: unknown) {
+    return this.cash.setPolicy(user, organizationHeader(org), body);
+  }
 
   @Post('cash-code')
   configure(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') org: unknown, @Body() body: unknown) {

@@ -84,6 +84,8 @@ export class MeService {
             sites: legacyRole === 'owner'
               ? ownerSites.get(membership.organization_id) ?? []
               : assignedSites.get(membership.membership_id) ?? [],
+            cashPinRequired: false,
+            hasCashPin: false,
           });
           continue;
         }
@@ -98,6 +100,8 @@ export class MeService {
             membership.organization_status === 'active'
               ? assignedSites.get(membership.membership_id) ?? []
               : [],
+          cashPinRequired: false,
+          hasCashPin: false,
           customRole: {
             id: customRoleId,
             name: membership.custom_role_name as string,
@@ -110,6 +114,17 @@ export class MeService {
               .sort((a, b) => a.localeCompare(b)),
           },
         });
+      }
+
+      const cashPinStates = await this.findCashPinStates(
+        tx,
+        user.id,
+        organizations.map((organization) => organization.id),
+      );
+      for (const organization of organizations) {
+        const state = cashPinStates.get(organization.id);
+        organization.cashPinRequired = state?.cashPinRequired ?? false;
+        organization.hasCashPin = state?.hasCashPin ?? false;
       }
 
       organizations.sort((a, b) => a.name.localeCompare(b.name));
@@ -218,6 +233,33 @@ export class MeService {
       const sites = result.get(row.membership_id) ?? [];
       sites.push(toContextSite(row));
       result.set(row.membership_id, sites);
+    }
+    return result;
+  }
+
+  private async findCashPinStates(
+    tx: DatabaseTransaction,
+    authUserId: string,
+    organizationIds: string[],
+  ): Promise<Map<string, { cashPinRequired: boolean; hasCashPin: boolean }>> {
+    if (organizationIds.length === 0) return new Map();
+    const rows = await this.executeRows<{
+      organization_id: string;
+      cash_pin_required: boolean;
+      has_cash_pin: boolean;
+    }>(tx, sql`
+      SELECT s.organization_id, s.cash_pin_required, (p.auth_user_id IS NOT NULL) AS has_cash_pin
+      FROM app.organization_cash_settings AS s
+      LEFT JOIN private.staff_cash_pins AS p
+        ON p.organization_id = s.organization_id AND p.auth_user_id = ${authUserId}
+      WHERE s.organization_id IN (${sql.join(organizationIds.map((id) => sql`${id}`), sql`, `)})
+    `);
+    const result = new Map<string, { cashPinRequired: boolean; hasCashPin: boolean }>();
+    for (const row of rows) {
+      result.set(row.organization_id, {
+        cashPinRequired: row.cash_pin_required === true,
+        hasCashPin: row.has_cash_pin === true,
+      });
     }
     return result;
   }

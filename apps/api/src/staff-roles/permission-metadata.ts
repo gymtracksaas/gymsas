@@ -52,6 +52,8 @@ const metadata: Readonly<Record<PermissionKey, PermissionMetadata>> =
     'periods.read': { label: 'View billing periods', group: 'billing' },
     'periods.generate': { label: 'Generate billing periods', group: 'billing' },
     'payments.read': { label: 'View payments', group: 'billing' },
+    'payments.collect': { label: 'Record cash payments', group: 'billing' },
+    'payments.summary.read': { label: 'View payment summaries', group: 'billing' },
   });
 
 export function permissionMetadataFor(key: PermissionKey): PermissionMetadata {
@@ -124,6 +126,11 @@ const requirements: Readonly<Record<PermissionKey, PermissionRequirement>> =
       limitation: null,
     },
     'payments.read': { requires: ['periods.read'], limitation: null },
+    'payments.collect': {
+      requires: ['periods.read', 'memberships.read', 'members.read'],
+      limitation: null,
+    },
+    'payments.summary.read': { requires: [], limitation: null },
   });
 
 export function permissionRequirementFor(key: PermissionKey): PermissionRequirement {

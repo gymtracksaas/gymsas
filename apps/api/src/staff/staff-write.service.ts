@@ -636,12 +636,42 @@ export class StaffWriteService {
    * still-valid JWT is denied on its next protected request. The write and its
    * audit event share one transaction and one organization mutex.
    */
+  async resetCashPin(
+    user: AuthenticatedUser,
+    organizationId: string,
+    staffMembershipId: string,
+  ): Promise<{ reset: boolean }> {
+    return withCustomerWrite(
+      this.database,
+      user,
+      { organizationHeader: organizationId, resource: 'staff' },
+      async (tx, scope) => {
+        await bindStaffAdminScope(tx, scope);
+        const [member] = await tx
+          .select({ authUserId: staffMemberships.authUserId })
+          .from(staffMemberships)
+          .where(
+            and(
+              eq(staffMemberships.organizationId, scope.organizationId),
+              eq(staffMemberships.id, staffMembershipId),
+              isNull(staffMemberships.revokedAt),
+            ),
+          );
+        if (!member) throw new CustomerDomainError('NOT_FOUND');
+        await tx.execute(
+          sql`DELETE FROM private.staff_cash_pins
+            WHERE organization_id = ${scope.organizationId}
+              AND auth_user_id = ${member.authUserId}`,
+        );
+        return { reset: true };      },
+    );
+  }
+
   async deactivate(
     user: AuthenticatedUser,
     organizationId: string,
     staffMembershipId: string,
-  ): Promise<DeactivateStaffOutcome> {
-    return withCustomerWrite(
+  ): Promise<DeactivateStaffOutcome> {    return withCustomerWrite(
       this.database,
       user,
       { organizationHeader: organizationId, resource: 'staff' },

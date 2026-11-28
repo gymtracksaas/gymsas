@@ -16,9 +16,6 @@
  *    per route through `CustomerOperation.permission`, not by mere membership of
  *    this catalogue.
  *
- * Cash collection and payment reversal are deliberately absent: no such route
- * exists (docs/architecture/gym-74-custom-rbac-catalog.md section 1), so they
- * must not appear as assignable permissions.
  */
 export const PERMISSION_CATALOG_VERSION = 1 as const;
 
@@ -35,6 +32,8 @@ export const permissionKeys = [
   'periods.read',
   'periods.generate',
   'payments.read',
+  'payments.collect',
+  'payments.summary.read',
 ] as const;
 
 export type PermissionKey = (typeof permissionKeys)[number];
@@ -69,6 +68,8 @@ export const permissionCatalog: Readonly<
   'periods.read': { grantable: true, boundary: 'site' },
   'periods.generate': { grantable: true, boundary: 'site' },
   'payments.read': { grantable: true, boundary: 'site' },
+  'payments.collect': { grantable: true, boundary: 'site' },
+  'payments.summary.read': { grantable: true, boundary: 'site' },
 });
 
 /** The ten keys a custom role may be granted; mirrors the SQL CHECK set. */
@@ -121,6 +122,8 @@ export const resourcePermissions: Readonly<
     'periods.read',
     'periods.generate',
     'payments.read',
+    'payments.collect',
+    'payments.summary.read',
   ]),
   // Protected: Owner staff/role administration is never a custom-role action.
   staff: unmodifiable([]),

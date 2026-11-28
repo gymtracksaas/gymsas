@@ -154,6 +154,9 @@ export type FinancialFixture = {
   previousCommand: { resourceId?: string; requestHash: string } | null;
   /** The period an INSERT INTO app.membership_periods creates. */
   insertedPeriod: FakePeriod | null;
+  insertedPaymentId?: string;
+  cashPinRequired?: boolean;
+  staffCashPin?: { verifier: string; failures: number; blockedUntil: Date | null } | null;
   /** A table whose insert fails, to model a failing receipt or audit write. */
   failInsertTable: string | null;
 };
@@ -390,19 +393,41 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
       const query = dialect.sqlToQuery(statement as never);
       statements.push(query.sql);
       if (/pg_advisory_xact_lock/.test(query.sql)) return [];
-      if (!/^\s*insert/i.test(query.sql)) return [];
-      writes.push({ kind: 'statement', table: null, sql: query.sql, values: null });
-      // The created period becomes visible to the read-back.
-      const created = fixture.insertedPeriod;
-      if (created !== null) {
-        fixture.periods.push({
-          period: created,
-          state: 'unpaid',
-          paymentId: null,
-          timezone: 'Africa/Casablanca',
-          localDate: '2026-01-15',
-        });
-        return [{ id: created.id }];
+      if (/FROM app\.organization_cash_settings/.test(query.sql))
+        return [{ cashPinRequired: fixture.cashPinRequired === true }];
+      if (/FROM private\.staff_cash_pin_verifiers|FROM private\.staff_cash_pins/.test(query.sql)) {
+        const pin = fixture.staffCashPin;
+        return pin === null || pin === undefined
+          ? []
+          : [{ verifier: pin.verifier, blocked: pin.blockedUntil !== null }];
+      }
+      if (/UPDATE private\.staff_cash_pins/.test(query.sql)) {
+        const pin = fixture.staffCashPin;
+        if (pin === null || pin === undefined) return [];
+        const locked = pin.failures >= 4;
+        if (locked) pin.blockedUntil = new Date();
+        else pin.failures += 1;
+        writes.push({ kind: 'statement', table: null, sql: query.sql, values: null });
+        return [{ locked }];
+      }
+      if (/^\s*insert/i.test(query.sql)) {
+        writes.push({ kind: 'statement', table: null, sql: query.sql, values: null });
+        if (/INSERT INTO app\.organization_cash_settings/.test(query.sql))
+          return [{ cashPinRequired: query.params[1] === true }];
+        if (/INSERT INTO app\.payments/.test(query.sql) && fixture.insertedPaymentId !== undefined)
+          return [{ id: fixture.insertedPaymentId }];
+        const created = fixture.insertedPeriod;
+        if (created !== null) {
+          fixture.periods.push({
+            period: created,
+            state: 'unpaid',
+            paymentId: null,
+            timezone: 'Africa/Casablanca',
+            localDate: '2026-01-15',
+          });
+          return [{ id: created.id }];
+        }
+        return [];
       }
       return [];
     },
