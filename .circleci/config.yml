@@ -558,10 +558,6 @@ jobs:
           path: scripts/db/catalogs
           destination: candidate-catalog
 
-  # Strict orchestration gate. A no-op job consumes no compute and is
-  # terminal-success only when every required validation job succeeded. It
-  # does not prove that the jobs ran: evidence and tests certify the exact job
-  # set instead of trusting this `requires` list.
   validation-gate:
     type: no-op
 
@@ -604,6 +600,7 @@ workflows:
             - delivery-validation
             - database-validation
             - member-browser-validation
+            - candidate-catalog
 
   protected-branch-validation:
     when:

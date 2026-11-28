@@ -161,19 +161,20 @@ test('the candidate catalog is pilot-only', () => {
     'a protected branch must not generate a candidate artifact');
 });
 
-test('validation-gate is a no-op job requiring exactly the six validation jobs', () => {
+test('validation-gate requires all six validation jobs in both workflows plus the pilot catalog', () => {
   const gate = circle.jobs['validation-gate'];
   assert.deepEqual(gate, { type: 'no-op' },
     'the gate must consume no compute: no steps, resource class or cache parameters');
 
-  for (const name of ['pilot-validation', 'protected-branch-validation']) {
+  for (const [name, expectedJobs] of Object.entries(expectedJobsByWorkflow)) {
+    const requiredJobs = expectedJobs.filter(job => job !== 'validation-gate');
     const parameters = parametersOf(circle.workflows[name], 'validation-gate');
     assert.ok(parameters, `${name} must invoke the gate`);
     assert.deepEqual(Object.keys(parameters), ['requires'], 'the gate takes only a requires list');
-    assert.deepEqual([...parameters.requires].sort(), [...validationJobs].sort(),
-      `${name} gate must require every validation job`);
-    assert.equal(new Set(parameters.requires).size, validationJobs.length,
-      `${name} gate must not repeat a requirement`);
+    assert.equal(parameters.requires.length, requiredJobs.length,
+      `${name} gate must have exactly ${requiredJobs.length} requirements`);
+    assert.deepEqual([...parameters.requires].sort(), requiredJobs.sort(),
+      `${name} gate must require every other job exactly once`);
     assert.equal(parameters.filters, undefined);
     assert.equal(parameters.when, undefined);
     assert.equal(parameters.use_feature_cache, undefined, 'the gate is not a cache-aware build job');
