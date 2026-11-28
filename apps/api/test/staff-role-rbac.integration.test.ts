@@ -199,7 +199,7 @@ async function holdOrganizationMutex(organizationId: string): Promise<() => Prom
 async function waitForRuntimeAdvisoryWaiters(expected: number, isPending: () => boolean): Promise<boolean> {
   while (isPending()) {
     const [row] = await admin`SELECT count(*)::int AS count FROM pg_stat_activity
-      WHERE usename = 'gymtrack_runtime' AND wait_event = 'advisory'`;
+      WHERE datname = current_database() AND usename = 'gymtrack_runtime' AND wait_event = 'advisory'`;
     const count = row?.count as number | undefined;
     if ((count ?? 0) >= expected) return true;
   }
@@ -207,7 +207,7 @@ async function waitForRuntimeAdvisoryWaiters(expected: number, isPending: () => 
 }
 
 beforeAll(async () => {
-  harness = await startCustomerPostgres({ runtimeConnections: 3 });
+  harness = await startCustomerPostgres({ isolation: 'template', runtimeConnections: 3 });
   admin = harness.admin;
   database = harness.database;
   runtimeDatabases = harness.runtimeDatabases;

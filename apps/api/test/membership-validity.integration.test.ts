@@ -17,7 +17,7 @@ let app: INestApplication;
 const api = (token = 'owner', organization = atlas) => customerApiClient(app, atlas)(token, organization);
 
 beforeAll(async () => {
-  harness = await startCustomerPostgres();
+  harness = await startCustomerPostgres({ isolation: 'template' });
   const module = await Test.createTestingModule({
     controllers: [MembershipsController],
     providers: [SupabaseJwtGuard,

@@ -1,12 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { APIRequestContext } from "@playwright/test";
 import { signIn } from "./browser-steps.ts";
-import { expect, test } from "./journey-fixtures.ts";
+import { expect, noCustomActionsTest as test } from "./journey-fixtures.ts";
 import {
   JOURNEY_FIXTURES, JOURNEY_ORGANIZATIONS, JOURNEY_SITES, LOCAL_API_URL, LOCAL_WEB_URL, type LocalHarness,
 } from "./local-harness.ts";
-
-test.use({ activatedActions: [] });
 
 function sitesUrl(organizationId: string) {
   return `${LOCAL_WEB_URL}/dashboard/sites?organization=${organizationId}`;

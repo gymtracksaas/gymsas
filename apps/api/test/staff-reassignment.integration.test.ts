@@ -103,7 +103,7 @@ async function auditRows(): Promise<Array<{ event_type: string; metadata: unknow
 }
 
 beforeAll(async () => {
-  harness = await startCustomerPostgres();
+  harness = await startCustomerPostgres({ isolation: 'template' });
   admin = harness.admin;
   database = harness.database;
   await admin`INSERT INTO auth.users(id) VALUES (${employeeUser}), (${rifOwnerUser})`;

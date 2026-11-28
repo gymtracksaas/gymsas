@@ -53,7 +53,7 @@ it('cannot write an ungranted generated column even with granted ones present', 
 });
 
 beforeAll(async () => {
-  harness = await startCustomerPostgres();
+  harness = await startCustomerPostgres({ isolation: 'template' });
   admin = harness.admin;
   database = harness.database;
 }, 180000);

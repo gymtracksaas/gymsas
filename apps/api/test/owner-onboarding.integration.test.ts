@@ -28,7 +28,7 @@ describe('restricted-runtime Owner first-site command', () => {
   let app: INestApplication;
   let identity: { id: string; issuedAt: number; credentialGeneration: number };
   beforeAll(async () => {
-    harness = await startCustomerPostgres();
+    harness = await startCustomerPostgres({ isolation: 'template' });
     const module = await Test.createTestingModule({
       imports: [DatabaseModule, OwnerOnboardingModule],
     })
@@ -347,10 +347,10 @@ describe('restricted-runtime Owner first-site command', () => {
       state: 'ready',
       timezone: 'Africa/Casablanca',
     });
-    const [connection] = await harness.admin`SELECT inet_server_port() AS port`;
+
     const second = new DatabaseService(
       new ConfigService({
-        DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${connection.port}/postgres`,
+        DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${harness.port}/${harness.databaseName}`,
       }),
     );
     // Independent pools exercise the database mutex rather than max:1's queue.

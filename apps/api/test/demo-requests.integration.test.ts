@@ -29,18 +29,15 @@ describe('demo request intake against real PostgreSQL', () => {
   let harness: CustomerPostgresHarness;
   let service: DemoRequestsService;
   let runtime: ReturnType<typeof postgres>;
-  let port: number;
   let sequence = 0;
 
   beforeAll(async () => {
-    harness = await startCustomerPostgres({ observer: true });
+    harness = await startCustomerPostgres({ isolation: 'template', observer: true });
     service = new DemoRequestsService(harness.database);
-    const [server] = await harness.admin`SELECT inet_server_port() AS port`;
-    port = Number(server.port);
     runtime = postgres({
       host: '127.0.0.1',
-      port,
-      database: 'postgres',
+      port: harness.port,
+      database: harness.databaseName,
       user: 'gymtrack_runtime',
       max: 2,
       onnotice: () => {},
@@ -160,7 +157,7 @@ describe('demo request intake against real PostgreSQL', () => {
     const idempotencyKey = nextKey();
     const secondDatabase = new DatabaseService(
       new ConfigService({
-        DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${port}/postgres?max=1`,
+        DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${harness.port}/${harness.databaseName}?max=1`,
       }),
     );
     const secondService = new DemoRequestsService(secondDatabase);

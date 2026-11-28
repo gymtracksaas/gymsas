@@ -1,10 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { expect, test } from "./journey-fixtures.ts";
+import { expect, noCustomActionsTest as test } from "./journey-fixtures.ts";
 import { signIn } from "./browser-steps.ts";
 import { FIXTURE_PASSWORD } from "./local-auth-server.ts";
 import { JOURNEY_FIXTURES, LOCAL_API_URL } from "./local-harness.ts";
 
-test.use({ activatedActions: [] });
 test("Owner confirms cash with a personal code, corrects a receipt and renews once", async ({ page, request, acceptance }) => {
   const owner = JOURNEY_FIXTURES.owner;
   const { harness, auth } = acceptance;

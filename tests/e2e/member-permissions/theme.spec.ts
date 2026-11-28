@@ -1,8 +1,6 @@
-import { test, expect } from "./journey-fixtures.ts";
+import { noCustomActionsTest as test, expect } from "./journey-fixtures.ts";
 import { signIn, addMemberControl, membersUrl } from "./browser-steps.ts";
 import { JOURNEY_FIXTURES, LOCAL_WEB_URL } from "./local-harness.ts";
-
-test.use({ activatedActions: [] });
 
 test("appearance persists across navigation, reloads and tabs with readable forms", async ({ page }) => {
   const owner = JOURNEY_FIXTURES.owner;

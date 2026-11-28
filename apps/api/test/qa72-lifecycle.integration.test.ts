@@ -20,7 +20,7 @@ const actor = customerFixture.platformOnly;
 const owner = customerFixture.atlasOwner;
 
 beforeAll(async () => {
-  harness = await startCustomerPostgres();
+  harness = await startCustomerPostgres({ isolation: 'template' });
   const audit = new AdminAuditService();
   provisioning = new AdminProvisioningService(harness.database, audit, new PlatformAdminService());
   lifecycle = new AdminLifecycleService(harness.database, audit);
@@ -100,10 +100,10 @@ it('ORG-09 concurrent activation commits one transition and one audit event', as
   const { DatabaseService } =
     await import('../src/database/database.service.js');
   const { ConfigService } = await import('@nestjs/config');
-  const connection = await harness.admin`SELECT inet_server_port() AS port`;
+
   const second = new DatabaseService(
     new ConfigService({
-      DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${connection[0].port}/postgres`,
+      DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${harness.port}/${harness.databaseName}`,
     }),
   );
   try {

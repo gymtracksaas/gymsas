@@ -1,10 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
-import { expect, test } from "./journey-fixtures.ts";
+import { expect, noCustomActionsTest as test } from "./journey-fixtures.ts";
 import { signIn } from "./browser-steps.ts";
 import { JOURNEY_FIXTURES, JOURNEY_ORGANIZATIONS, JOURNEY_SITES, LOCAL_API_URL } from "./local-harness.ts";
 
-test.use({ activatedActions: [] });
 test.setTimeout(120_000);
 
 test("Owner views local membership deadlines, exports all matching rows and sees actual payment states", async ({ page, request, acceptance }) => {

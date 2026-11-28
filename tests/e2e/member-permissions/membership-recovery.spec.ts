@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { test, expect } from './journey-fixtures.ts';
+import { noCustomActionsTest as test, expect } from './journey-fixtures.ts';
 import { signIn, chooseMembershipMember } from './browser-steps.ts';
 import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_WEB_URL } from './local-harness.ts';
 
-test.use({ activatedActions: [] });
 test.setTimeout(120_000);
 
 test('a stale plan selection shows a recoverable conflict and refreshed choices save exactly one membership', async ({ page, acceptance }) => {

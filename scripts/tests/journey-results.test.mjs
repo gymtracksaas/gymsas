@@ -1,7 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
-import { assertJourneySelection, classifyProof, completeJourney, failedJourneyExit, proofExit, summarize } from '../qa/journey-results.mjs';
+import { assertJourneyCleanup, assertJourneySelection, classifyProof, completeJourney, failedJourneyExit, proofExit, summarize } from '../qa/journey-results.mjs';
+
+test('journey acceptance requires one successful cleanup per actual resource, excluding synthetic probes', () => {
+  const encode = (...events) => events.map(event => JSON.stringify(event)).join('\n') + '\n';
+  const start = { event: 'acquire', id: 'db', resource: 'journey database', worker: 21 };
+  const finish = { ...start, event: 'cleanup', status: 'passed' };
+  const probe = { event: 'cleanup-probe', status: 'failed' };
+  assert.deepEqual(assertJourneyCleanup(encode(start, probe, finish)), { 'journey database': 1 });
+  assert.throws(() => assertJourneyCleanup(encode(start)), /incomplete/);
+  assert.throws(() => assertJourneyCleanup(encode(probe)), /incomplete/);
+  assert.throws(() => assertJourneyCleanup(encode(finish)), /no matching/);
+  assert.throws(() => assertJourneyCleanup(encode(start, { ...finish, worker: 22 })), /no matching/);
+  assert.throws(() => assertJourneyCleanup(encode(start, { ...finish, status: 'failed' })), /cleanup failed/);
+  assert.throws(() => assertJourneyCleanup(encode(start, finish, finish)), /no matching/);
+  assert.throws(() => assertJourneyCleanup('invalid'), SyntaxError);
+});
 
 function side(status = 'failed', overrides = {}) {
   const error = { message: 'expect received inactive' };

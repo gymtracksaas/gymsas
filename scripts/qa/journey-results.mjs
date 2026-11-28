@@ -65,6 +65,29 @@ export function failedJourneyExit(code) {
   return Number.isInteger(code) && code > 0 ? code : 1;
 }
 
+export function assertJourneyCleanup(jsonl) {
+  const acquired = new Map();
+  const released = new Set();
+  const counts = {};
+  for (const row of jsonl.trim().split('\n')) {
+    const event = JSON.parse(row);
+    if (event.event === 'acquire') {
+      if (!event.id || !event.resource || acquired.has(event.id)) throw new Error('Invalid journey resource acquisition.');
+      acquired.set(event.id, event);
+    }
+    if (event.event !== 'cleanup') continue;
+    if (event.status !== 'passed') throw new Error(`Journey cleanup failed for ${event.resource}.`);
+    const start = acquired.get(event.id);
+    if (!start || released.has(event.id) || start.resource !== event.resource || start.worker !== event.worker) {
+      throw new Error('Journey cleanup has no matching resource acquisition.');
+    }
+    released.add(event.id);
+    counts[event.resource] = (counts[event.resource] ?? 0) + 1;
+  }
+  if (!acquired.size || released.size !== acquired.size) throw new Error('Journey cleanup evidence is incomplete.');
+  return counts;
+}
+
 export function assertJourneySelection(report, files) {
   const passed = new Set(summarize(report).tests.filter(test => test.status === 'expected' && test.results?.some(result => result.status === 'passed')).map(test => resolve(report.config.rootDir, test.file)));
   const missing = files.filter(file => !passed.has(resolve(file)));

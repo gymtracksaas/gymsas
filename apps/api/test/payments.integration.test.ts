@@ -35,7 +35,7 @@ const api = (token = 'owner', org = f.atlas) =>
 const key = () => `gym56-integration-${sequence++}`;
 
 beforeAll(async () => {
-  harness = await startCustomerPostgres();
+  harness = await startCustomerPostgres({ isolation: 'template' });
   const module = await Test.createTestingModule({
     controllers: [
       MembershipsController,
@@ -248,10 +248,10 @@ describe('period generation through HTTP and restricted PostgreSQL', () => {
   });
 
   it('serializes independent runtime connections with the same or different retry keys', async () => {
-    const [connection] = await harness.admin`SELECT inet_server_port() AS port`;
+
     const otherDatabase = new DatabaseService(
       new ConfigService({
-        DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${connection.port}/postgres`,
+        DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${harness.port}/${harness.databaseName}`,
       }),
     );
     const writes = [
