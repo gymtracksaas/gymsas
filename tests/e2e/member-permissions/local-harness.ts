@@ -981,10 +981,15 @@ async function raceExit(
   owned: StoppableChild,
   timeoutMs: number,
 ): Promise<boolean> {
-  return Promise.race([
-    owned.exited.then(() => true),
-    delay(timeoutMs).then(() => false),
-  ]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), timeoutMs);
+  });
+  try {
+    return await Promise.race([owned.exited.then(() => true), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function describeExit(owned: OwnedChild): string {

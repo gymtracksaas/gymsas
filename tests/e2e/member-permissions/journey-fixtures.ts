@@ -1,4 +1,4 @@
-import { test as baseTest, expect, type BrowserContext } from "@playwright/test";
+import { test as baseTest, expect, type Browser, type BrowserContext } from "@playwright/test";
 
 import { signIn } from "./browser-steps.ts";
 import {
@@ -42,23 +42,27 @@ export const memberActionsTest = test.extend<{}, JourneyWorkerFixtures>({
 type StorageState = Awaited<ReturnType<BrowserContext["storageState"]>>;
 const ownerStates = new WeakMap<MemberAcceptanceHarness, Promise<StorageState>>();
 
-export const ownerFunctionalTest = noCustomActionsTest.extend({
-  storageState: async ({ acceptance, browser }, use) => {
-    let state = ownerStates.get(acceptance);
-    if (!state) {
-      state = (async () => {
-        const context = await browser.newContext();
-        try {
-          await signIn(await context.newPage(), JOURNEY_FIXTURES.owner);
-          return await context.storageState();
-        } finally {
-          await context.close();
-        }
-      })();
-      ownerStates.set(acceptance, state);
-    }
-    await use(await state);
-  },
-});
+async function ownerStorageState(
+  { acceptance, browser }: { acceptance: MemberAcceptanceHarness; browser: Browser },
+  use: (state: StorageState) => Promise<void>,
+): Promise<void> {
+  let state = ownerStates.get(acceptance);
+  if (!state) {
+    state = (async () => {
+      const context = await browser.newContext();
+      try {
+        await signIn(await context.newPage(), JOURNEY_FIXTURES.owner);
+        return await context.storageState();
+      } finally {
+        await context.close();
+      }
+    })();
+    ownerStates.set(acceptance, state);
+  }
+  await use(await state);
+}
+
+export const ownerDefaultActionsTest = test.extend({ storageState: ownerStorageState });
+export const ownerFunctionalTest = noCustomActionsTest.extend({ storageState: ownerStorageState });
 
 export { expect };

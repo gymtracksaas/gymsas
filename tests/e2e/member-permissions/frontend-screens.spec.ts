@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
 
-import { test, expect } from "./journey-fixtures.ts";
+import { test, ownerDefaultActionsTest, expect } from "./journey-fixtures.ts";
 import { expectContainedViewport, signIn } from "./browser-steps.ts";
 import {
   JOURNEY_FIXTURES,
@@ -49,7 +49,7 @@ async function expectScreen(page: Page, screen: ScreenExpectation): Promise<void
   await expect(screen.probe(page), `${screen.path} renders a screen-specific control`).toBeVisible();
 }
 
-test("every staff page renders for an Owner with its own heading and control", async ({ page, acceptance }) => {
+ownerDefaultActionsTest("every staff page renders for an Owner with its own heading and control", async ({ page, acceptance }) => {
   const stamp = randomUUID().slice(0, 8);
   const memberId = randomUUID();
   const planId = randomUUID();
@@ -65,8 +65,6 @@ test("every staff page renders for an Owner with its own heading and control", a
   `);
 
   try {
-    await signIn(page, owner);
-
     const screens: ScreenExpectation[] = [
       {
         path: "/dashboard",
@@ -321,9 +319,8 @@ test("public screens render without an authenticated workspace", async ({ page }
   }
 });
 
-test("narrow viewport navigation, dialog focus and theme switching", async ({ page }) => {
+ownerDefaultActionsTest("narrow viewport navigation, dialog focus and theme switching", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await signIn(page, owner);
   await page.goto(dashboard("/dashboard"));
 
   await test.step("open and dismiss the navigation dialog with the keyboard", async () => {
@@ -356,8 +353,7 @@ test("narrow viewport navigation, dialog focus and theme switching", async ({ pa
   });
 });
 
-test("navigation and button-style links stay un-underlined in both themes", async ({ page }) => {
-  await signIn(page, owner);
+ownerDefaultActionsTest("navigation and button-style links stay un-underlined in both themes", async ({ page }) => {
   await page.goto(dashboard("/dashboard"));
 
   const manage = page.getByRole("navigation", { name: "Manage", exact: true });
@@ -394,8 +390,7 @@ test("navigation and button-style links stay un-underlined in both themes", asyn
   await expect(manage.getByRole("link", { name: "Members", exact: true })).toHaveCSS("text-decoration-line", "none");
 });
 
-test("staff routes do not overflow the document at mobile and desktop widths", async ({ page }) => {
-  await signIn(page, owner);
+ownerDefaultActionsTest("staff routes do not overflow the document at mobile and desktop widths", async ({ page }) => {
   const routes = [
     "/dashboard",
     "/dashboard/members",
@@ -406,11 +401,12 @@ test("staff routes do not overflow the document at mobile and desktop widths", a
     "/dashboard/sites",
     "/dashboard/deadlines",
   ];
-  for (const width of [390, 1280]) {
-    await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
-    for (const route of routes) {
+  for (const route of routes) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(dashboard(route));
+    for (const width of [390, 1280]) {
       await test.step(`${route} at ${width}px`, async () => {
-        await page.goto(dashboard(route));
+        if (width === 1280) await page.setViewportSize({ width, height: 800 });
         await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
         await expect
           .poll(
@@ -426,8 +422,7 @@ test("staff routes do not overflow the document at mobile and desktop widths", a
   }
 });
 
-test("semantic text keeps WCAG AA contrast in both themes", async ({ page }) => {
-  await signIn(page, owner);
+ownerDefaultActionsTest("semantic text keeps WCAG AA contrast in both themes", async ({ page }) => {
   await page.goto(dashboard("/dashboard"));
 
   async function ratio(foreground: string, background: string): Promise<number> {
@@ -466,7 +461,7 @@ test("semantic text keeps WCAG AA contrast in both themes", async ({ page }) => 
   }
 });
 
-test("intercepted member edit keeps the record, restores focus and falls back to a page", async ({ page, acceptance }) => {
+ownerDefaultActionsTest("intercepted member edit keeps the record, restores focus and falls back to a page", async ({ page, acceptance }) => {
   const stamp = randomUUID().slice(0, 8);
   const memberId = randomUUID();
   const firstName = `Intercept${stamp}`;
@@ -477,7 +472,6 @@ test("intercepted member edit keeps the record, restores focus and falls back to
   `);
 
   try {
-    await signIn(page, owner);
     await page.goto(dashboard(`/dashboard/members?q=${encodeURIComponent(firstName)}`));
     await page.getByRole("link", { name: "View member", exact: true }).first().click();
     const edit = page.getByRole("link", { name: "Edit member", exact: true });

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 
-import { noCustomActionsTest as test, expect } from "./journey-fixtures.ts";
+import { noCustomActionsTest as test, ownerFunctionalTest, expect } from "./journey-fixtures.ts";
 import { signIn, membershipMemberPicker } from "./browser-steps.ts";
 import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_WEB_URL } from "./local-harness.ts";
 
@@ -57,7 +57,7 @@ async function loadMore(page: Page, expected: number) {
     .toBeGreaterThan(expected);
 }
 
-test("pagination loads later pages, resets on a new query and still reaches the 101st member", async ({ page, acceptance }) => {
+ownerFunctionalTest("pagination loads later pages, resets on a new query and still reaches the 101st member", async ({ page, acceptance }) => {
   const stamp = randomUUID().slice(0, 8);
   const planId = randomUUID();
   const planName = `Picker Plan ${stamp}`;
@@ -82,7 +82,6 @@ test("pagination loads later pages, resets on a new query and still reaches the 
   `);
 
   try {
-    await signIn(page, owner);
     await page.goto(creationUrl());
     await page.getByRole("combobox", { name: "Site", exact: true }).selectOption({ label: primary.name });
     const picker = membershipMemberPicker(page);
@@ -123,7 +122,7 @@ test("pagination loads later pages, resets on a new query and still reaches the 
   }
 });
 
-test("duplicate names stay distinguishable across pages and a site change clears the selection", async ({ page, acceptance }) => {
+ownerFunctionalTest("duplicate names stay distinguishable across pages and a site change clears the selection", async ({ page, acceptance }) => {
   const stamp = randomUUID().slice(0, 8);
   const planId = randomUUID();
   const planName = `Scope Plan ${stamp}`;
@@ -145,7 +144,6 @@ test("duplicate names stay distinguishable across pages and a site change clears
   `);
 
   try {
-    await signIn(page, owner);
     await page.goto(creationUrl());
     const site = page.getByRole("combobox", { name: "Site", exact: true });
     await site.selectOption({ label: primary.name });
@@ -199,7 +197,7 @@ test("duplicate names stay distinguishable across pages and a site change clears
   }
 });
 
-test("multi-word queries are explicit, rapid typing and delayed responses stay scoped, and retry is keyboard reachable", async ({ page, acceptance }) => {
+ownerFunctionalTest("multi-word queries are explicit, rapid typing and delayed responses stay scoped, and retry is keyboard reachable", async ({ page, acceptance }) => {
   const stamp = randomUUID().slice(0, 8);
   const memberId = randomUUID();
   const planId = randomUUID();
@@ -213,7 +211,6 @@ test("multi-word queries are explicit, rapid typing and delayed responses stay s
   `);
 
   try {
-    await signIn(page, owner);
     await page.goto(creationUrl());
     await page.getByRole("combobox", { name: "Site", exact: true }).selectOption({ label: primary.name });
     const picker = membershipMemberPicker(page);
@@ -322,7 +319,7 @@ test("multi-word queries are explicit, rapid typing and delayed responses stay s
   }
 });
 
-test("memberQ deep links survive plan filtering, refresh and back navigation", async ({ page, acceptance }) => {
+ownerFunctionalTest("memberQ deep links survive plan filtering, refresh and back navigation", async ({ page, acceptance }) => {
   const stamp = randomUUID().slice(0, 8);
   const memberId = randomUUID();
   const planId = randomUUID();
@@ -336,7 +333,6 @@ test("memberQ deep links survive plan filtering, refresh and back navigation", a
   `);
 
   try {
-    await signIn(page, owner);
     const url = `${creationUrl()}&siteId=${primary.id}&memberQ=${encodeURIComponent(firstName)}`;
     await page.goto(url);
     const picker = membershipMemberPicker(page);
