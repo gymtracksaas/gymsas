@@ -5,8 +5,8 @@ version: 2.1
 jobs:
   # The application checks are split into independent jobs so the serial
   # `pnpm check` chain no longer determines the workflow wall time. Every job
-  # repeats the checkout, toolchain and install guards, and only
-  # `web-validation` writes the pnpm store cache.
+  # repeats the checkout, toolchain and install guards. Web writes the
+  # shared feature store and database validation maintains its filtered store.
   web-validation:
     parameters:
       use_feature_cache:
@@ -225,6 +225,8 @@ jobs:
     # 216.2-226.3 s on `small`, i.e. inside run-to-run variance, at twice the
     # credit rate. Keep `small`; a wall gain has not been demonstrated.
     resource_class: small
+    retention:
+      caches: 7d
     working_directory: /workspace/gymtrack
     steps:
       - run:
@@ -257,10 +259,17 @@ jobs:
             - restore_cache:
                 name: Restore pnpm store
                 keys:
-                  - pnpm-v2-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+                  - pnpm-v2-untrusted-database-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
       - run:
           name: Install frozen application dependencies
-          command: pnpm install --frozen-lockfile
+          command: pnpm --filter 'api...' install --frozen-lockfile
+      - when:
+          condition: << parameters.use_feature_cache >>
+          steps:
+            - save_cache:
+                key: pnpm-v2-untrusted-database-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
+                paths:
+                  - /tmp/pnpm-store
       - run:
           name: Isolated PostgreSQL acceptance
           command: |
@@ -341,7 +350,7 @@ jobs:
                 command: node -p "require('@playwright/test/package.json').version" > /tmp/member-playwright-version
             - restore_cache:
                 keys:
-                  - chromium-v1-untrusted-{{ .Branch }}-postgres17.11-bookworm-{{ arch }}-{{ checksum "/tmp/member-playwright-version" }}
+                  - chromium-headless-v2-untrusted-{{ .Branch }}-postgres17.11-bookworm-{{ arch }}-{{ checksum "/tmp/member-playwright-version" }}
       - run:
           name: Install browser and PostgreSQL prerequisites
           command: |
@@ -352,14 +361,13 @@ jobs:
             timeout --signal=TERM --kill-after=30s 25m env \
               DEBIAN_FRONTEND=noninteractive \
               PLAYWRIGHT_BROWSERS_PATH=/tmp/playwright-browsers \
-              pnpm exec playwright install --with-deps chromium </dev/null
-            PLAYWRIGHT_BROWSERS_PATH=/tmp/playwright-browsers node -e "const {chromium}=require('@playwright/test'); (async()=>{const browser=await chromium.launch(); await browser.close();})().catch(error=>{console.error(error);process.exitCode=1;});"
+              pnpm exec playwright install --with-deps --only-shell chromium </dev/null
           no_output_timeout: 20m
       - when:
           condition: << parameters.use_feature_cache >>
           steps:
             - save_cache:
-                key: chromium-v1-untrusted-{{ .Branch }}-postgres17.11-bookworm-{{ arch }}-{{ checksum "/tmp/member-playwright-version" }}
+                key: chromium-headless-v2-untrusted-{{ .Branch }}-postgres17.11-bookworm-{{ arch }}-{{ checksum "/tmp/member-playwright-version" }}
                 paths:
                   - /tmp/playwright-browsers
       - run:

@@ -40,7 +40,12 @@ for (const name of ['initdb', 'pg_ctl', 'psql']) {
   if (!existsSync(join(pgBin, name + (process.platform === 'win32' ? '.exe' : '')))) throw new Error(`Missing PostgreSQL program: ${name}. Set GYMTRACK_TEST_PG_BIN.`);
 }
 if (!/\b17\./.test(execFileSync(join(pgBin, 'pg_ctl' + (process.platform === 'win32' ? '.exe' : '')), ['--version'], { encoding: 'utf8' }))) throw new Error('PostgreSQL 17 is required.');
-if (!existsSync(chromium.executablePath())) throw new Error('Install Chromium with pnpm exec playwright install chromium.');
+try {
+  const browser = await chromium.launch();
+  await browser.close();
+} catch (error) {
+  throw new Error('Cannot launch Chromium headless. Run pnpm exec playwright install --with-deps --only-shell chromium.', { cause: error });
+}
 for (const port of [5599, 5600, 5601]) {
   await new Promise((done, reject) => {
     const server = createServer();

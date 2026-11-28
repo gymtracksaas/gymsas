@@ -310,7 +310,10 @@ test('every build job preserves exact checkout, pins, frozen install and cache s
     assert.match(commands, /test "\$\(pnpm --version\)" = "11\.15\.0"/, `${name} must assert pnpm`);
     assert.equal([...commands.matchAll(/corepack prepare pnpm@11\.15\.0 --activate/g)].length,
       name === 'delivery-validation' ? 1 : 0, `${name} must activate pnpm only for temporary delivery fixtures`);
-    assert.match(commands, /pnpm install --frozen-lockfile/, `${name} must install frozen`);
+    const install = name === 'database-validation'
+      ? "pnpm --filter 'api...' install --frozen-lockfile"
+      : 'pnpm install --frozen-lockfile';
+    assert.ok(commands.includes(install), `${name} must install frozen`);
     assert.match(commands, /store-dir \/tmp\/pnpm-store/);
     assert.doesNotMatch(commands, /pnpm check(\s|$)/, `${name} must not run the serial aggregate`);
     assert.doesNotMatch(JSON.stringify(job),
@@ -319,11 +322,12 @@ test('every build job preserves exact checkout, pins, frozen install and cache s
 
     const steps = stepsOf(job, true);
     const restoreIndex = steps.findIndex(step => step.restore_cache);
-    const installIndex = steps.findIndex(step => step.run?.command === 'pnpm install --frozen-lockfile');
+    const installIndex = steps.findIndex(step => step.run?.command === install);
     assert.ok(restoreIndex >= 0 && restoreIndex < installIndex, `${name} must restore before install`);
     const keys = steps[restoreIndex].restore_cache.keys;
     assert.equal(keys.length, 1, `${name} has no cross-scope fallback`);
-    assert.match(keys[0], /pnpm-v2-untrusted-\{\{ \.Branch \}\}/);
+    const cachePrefix = name === 'database-validation' ? 'pnpm-v2-untrusted-database-' : 'pnpm-v2-untrusted-';
+    assert.ok(keys[0].startsWith(cachePrefix + '{{ .Branch }}'));
     assert.match(keys[0], /checksum "package\.json"/);
     assert.match(keys[0], /checksum "pnpm-lock\.yaml"/);
     // The pnpm workspace file carries the install policy (allowBuilds), so a
@@ -421,10 +425,10 @@ test('member-browser-validation reuses the Member runner after the e2e checks', 
   // Prerequisites are declared and checked, not assumed from the image.
   assert.match(commands, /\/usr\/lib\/postgresql\/17\/bin\/initdb/);
   assert.match(commands, /\/usr\/lib\/postgresql\/17\/bin\/pg_ctl/);
-  assert.match(commands, /pnpm exec playwright install --with-deps chromium/,
+  assert.match(commands, /pnpm exec playwright install --with-deps --only-shell chromium/,
     'the browser runtime is installed explicitly');
 
-  const prereqStep = job.steps.find(step => step.run?.command.includes('playwright install --with-deps chromium'));
+  const prereqStep = job.steps.find(step => step.run?.command.includes('playwright install --with-deps --only-shell chromium'));
   assert.ok(prereqStep, 'the job has a prerequisite step');
   assert.equal(prereqStep.run.no_output_timeout, '20m');
   // The run schema has no total-duration field, so the deadline is a
@@ -434,7 +438,7 @@ test('member-browser-validation reuses the Member runner after the e2e checks', 
   assert.match(prereqStep.run.command, /timeout --signal=TERM --kill-after=30s 25m env/,
     'the prerequisite command carries a supported 25m deadline');
   assert.match(prereqStep.run.command, /DEBIAN_FRONTEND=noninteractive/);
-  assert.match(prereqStep.run.command, /playwright install --with-deps chromium <\/dev\/null/);
+  assert.match(prereqStep.run.command, /playwright install --with-deps --only-shell chromium <\/dev\/null/);
 
   // The dedicated e2e checks are declared, and the journey runs after them.
   const lint = commands.indexOf('pnpm lint:e2e');
@@ -523,7 +527,7 @@ test('delivery-validation runs the contract, delivery suite and migration histor
 test('cache writers store only the pnpm store and versioned browser downloads', () => {
   const saves = Object.entries(circle.jobs)
     .flatMap(([name, job]) => (job.steps ? stepsOf(job, true) : []).filter(step => step.save_cache).map(step => ({ name, step })));
-  assert.equal(saves.length, 2);
+  assert.equal(saves.length, 3);
   const { name, step } = saves.find(value => value.name === 'web-validation');
   assert.equal(name, 'web-validation');
 
@@ -540,17 +544,26 @@ test('cache writers store only the pnpm store and versioned browser downloads', 
   const browser = circle.jobs['member-browser-validation'];
   const browserSave = saves.find(value => value.name === 'member-browser-validation').step.save_cache;
   const browserSteps = stepsOf(browser, true);
-  const browserRestore = browserSteps.find(item => item.restore_cache?.keys[0].startsWith('chromium-v1')).restore_cache;
+  const browserRestore = browserSteps.find(item => item.restore_cache?.keys[0].startsWith('chromium-headless-v2')).restore_cache;
   assert.deepEqual(browserSave.paths, ['/tmp/playwright-browsers']);
   assert.deepEqual(browserRestore.keys, [browserSave.key]);
-  assert.match(browserSave.key, /chromium-v1-untrusted-.*\.Branch.*postgres17\.11-bookworm.*arch.*checksum "\/tmp\/member-playwright-version"/);
+  assert.match(browserSave.key, /chromium-headless-v2-untrusted-.*\.Branch.*postgres17\.11-bookworm.*arch.*checksum "\/tmp\/member-playwright-version"/);
   assert.match(commandsOf(browser), /require\('@playwright\/test\/package.json'\).version/);
-  assert.match(commandsOf(browser), /await chromium.launch\(\)/);
-  const readiness = browserSteps.findIndex(item => item.run?.command.includes('await chromium.launch()'));
-  assert.ok(browserSteps.findIndex(item => item.save_cache) > readiness);
+  const provisioning = browserSteps.findIndex(item => item.run?.command.includes('install --with-deps --only-shell chromium'));
+  assert.ok(provisioning >= 0 && browserSteps.findIndex(item => item.save_cache) > provisioning);
+  assert.doesNotMatch(commandsOf(browser), /chromium\.launch/);
   assert.deepEqual(browser.retention, { caches: '7d' });
+
+  const database = circle.jobs['database-validation'];
+  const databaseSteps = stepsOf(database, true);
+  const databaseCache = saves.find(value => value.name === 'database-validation').step.save_cache;
+  assert.deepEqual(databaseCache.paths, ['/tmp/pnpm-store']);
+  assert.deepEqual(databaseSteps.find(item => item.restore_cache).restore_cache.keys, [databaseCache.key]);
+  assert.ok(databaseSteps.findIndex(item => item.save_cache) >
+    databaseSteps.findIndex(item => item.run?.command === "pnpm --filter 'api...' install --frozen-lockfile"));
+  assert.deepEqual(database.retention, { caches: '7d' });
   for (const name of Object.keys(circle.jobs)) {
-    if (['web-validation', 'member-browser-validation'].includes(name)) continue;
+    if (['web-validation', 'database-validation', 'member-browser-validation'].includes(name)) continue;
     assert.equal(circle.jobs[name].retention, undefined,
       `${name} does not write the cache, so it declares no retention`);
   }
