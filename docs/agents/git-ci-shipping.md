@@ -49,7 +49,19 @@ Use `pnpm ci:status`, `pnpm ci:logs` and `pnpm ci:evidence` (implemented by `scr
 
 Independent human review of the exact source SHA is the default team requirement. Record the non-author reviewer and reviewed SHA in the MR. Check that evidence even when GitLab requires zero approvals. A later push requires fresh CI and review of the new SHA.
 
-For an MR into `develop`, the project owner can explicitly waive independent approval for that MR. Record the MR number, exact source SHA and owner decision in the review evidence. General permission to merge still follows the default review rule. An exception covers the stated MR and SHA only. Complete the full CircleCI check before merging and check protected CI on the merged revision.
+For an MR into `develop`, the project owner can explicitly waive independent approval for that MR. Record the MR number, exact source SHA and owner decision in the review evidence. General permission to merge still follows the default review rule unless the owner explicitly authorizes autonomous `develop` merging below. Complete the full CircleCI check before merging and check protected CI on the merged revision.
+
+### Owner-authorized autonomous `develop` merges
+
+When the project owner explicitly authorizes autonomous end-to-end execution and merging in the conversation (so the agent can keep shipping tasks while the owner is away), independent human review is waived for those MRs targeting **`develop` only** when all of the following hold:
+
+- Complete exact-head CircleCI validation succeeds (`pnpm ci:status` and `pnpm ci:evidence` pass for the exact MR head SHA, with the complete canonical job set and valid GitLab head-pipeline association).
+- The agent completes the fail-closed pre-MR self-review in [task workflow](task-workflow.md#4-self-review-and-merge-readiness) with zero unresolved blocking defects.
+- The merge is SHA-protected into `develop` via the GitLab API/UI (no force merge, no direct protected-branch push, and never into `main`).
+- The MR `Independent reviewer and reviewed SHA` field truthfully records `Owner-authorized autonomous develop merge (self-review only, no external reviewer) at SHA <sha>` — never fabricate human approval.
+- Post-merge `protected-branch-validation` on the merged `develop` SHA is checked before closing the task or starting dependent work.
+
+Production releases (`main`), hosted PROD migrations, and unapproved provider operations remain owner-controlled by default.
 
 ### CI-001 initiative review policy
 
