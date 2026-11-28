@@ -141,7 +141,7 @@ The following procedure is inactive while Gymtrack DEV identity and credentials 
 - Prove both allowed and denied access under the restricted runtime role.
 - Preservation tests create independent fixtures, assert rows exist, capture concrete values, perform an actual transition and recheck values.
 - Missing local PostgreSQL tools means that capability is unavailable. It does not authorize test-isolated/reset scripts against shared DEV.
-- CI isolated proof and local DEV acceptance are separate from hosted acceptance, which is owner-owned.
+- CI isolated proof and local DEV acceptance are separate from hosted acceptance. The owner controls hosted acceptance by default. Agents may execute reviewed PROD checks only under [standing authorization](../../AGENTS.md#standing-authorization) for an explicitly authorized production release.
 
 ## Evidence
 
@@ -158,7 +158,7 @@ The following procedure is inactive while Gymtrack DEV identity and credentials 
 | Wrong environment | target registry, exact app/config SHA, credential owner and runtime env source |
 | Pool exhaustion | connection limits, transaction lifetime and hosting mode |
 | Migration drift | registered checksum, live history, catalog and last successful delivery step |
-| Provider or hosted failure | owner investigates provider settings, runtime logs and hosted readiness |
+| Provider or hosted failure | The owner investigates provider settings, runtime logs and hosted readiness by default. For reviewed PROD steps in an explicitly authorized production release, follow [standing authorization](../../AGENTS.md#standing-authorization). |
 | Cache/hydration issue | server/client data boundary, per-user caching and browser evidence |
 | Platform-specific script failure | supported shell/Node path and CI image; avoid assuming Windows/Linux parity |
 
