@@ -319,6 +319,8 @@ describe('restricted-runtime Owner first-site command', () => {
     });
     expect(manager.organizations).toEqual([
       {
+        cashPinRequired: false,
+        hasCashPin: false,
         id: customerFixture.atlas,
         name: 'Atlas',
         role: 'manager',
@@ -338,6 +340,8 @@ describe('restricted-runtime Owner first-site command', () => {
         sites: [
           { id: created.siteId, name: 'Atlas', timezone: 'Africa/Casablanca' },
         ],
+        cashPinRequired: false,
+        hasCashPin: false,
       },
     ]);
   });

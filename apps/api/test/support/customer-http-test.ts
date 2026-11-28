@@ -4,6 +4,8 @@ import request from 'supertest';
 import { id } from './customer-postgres-harness.js';
 
 const syntheticJwtUsers: Readonly<Record<string, string>> = {
+  collector: id(80),
+  limitedCollector: id(81),
   owner: id(11),
   manager: id(12),
   dualManager: id(10),

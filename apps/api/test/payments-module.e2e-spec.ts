@@ -1,4 +1,4 @@
-import { ConfigModule } from '@nestjs/config';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { describe, expect, it, vi } from 'vitest';
@@ -14,6 +14,8 @@ import {
   MembershipPeriodsController,
   PaymentsController,
 } from '../src/payments/financial.controller.js';
+import { CashCommandController } from '../src/payments/cash-command.controller.js';
+import { CashCommandService } from '../src/payments/cash-command.service.js';
 import { FinancialReadService } from '../src/payments/financial-read.service.js';
 import { FinancialWriteService } from '../src/payments/financial-write.service.js';
 import {
@@ -184,7 +186,7 @@ async function financialApp(options: {
   const rollout = options.rollout ?? RbacRolloutState.disabled();
   const verify = vi.fn(async () => ({ id: authUserId }));
   const module = await Test.createTestingModule({
-    controllers: [MembershipPeriodsController, PaymentsController],
+    controllers: [MembershipPeriodsController, PaymentsController, CashCommandController],
     providers: [
       SupabaseJwtGuard,
       { provide: CredentialGateService, useValue: allowAllCredentialGate },
@@ -196,6 +198,17 @@ async function financialApp(options: {
       {
         provide: FinancialWriteService,
         useValue: new FinancialWriteService(harness.database, rollout),
+      },
+      {
+        provide: CashCommandService,
+        useValue: new CashCommandService(
+          harness.database,
+          new ConfigService({
+            SUPABASE_URL: 'https://auth.example.test',
+            SUPABASE_PUBLISHABLE_KEY: 'test-key',
+          }),
+          rollout,
+        ),
       },
     ],
   }).compile();
@@ -687,6 +700,156 @@ describe('financial route contract over HTTP (GYM-93)', () => {
       expect(
         harness.statements.filter((statement) => /insert/i.test(statement)),
       ).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe('cash route contract over HTTP (issue 60)', () => {
+  it('toggles the payment PIN for an Owner and reports the stored state', async () => {
+    const { app, harness } = await financialApp({ fixture: legacyFixture('owner') });
+    try {
+      await request(app.getHttpServer())
+        .patch('/payments/cash-pin-policy')
+        .set('Authorization', 'Bearer synthetic')
+        .set('X-Organization-Id', organizationId)
+        .send({ cashPinRequired: true })
+        .expect(200)
+        .expect({ cashPinRequired: true });
+      expect(harness.writes).toHaveLength(1);
+      expect(harness.writes[0]?.sql).toMatch(
+        /INSERT INTO app\.organization_cash_settings/,
+      );
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('denies the PIN toggle to a Manager and to a payments.collect custom role', async () => {
+    const actions = ['payments.collect'] as const;
+    for (const fixture of [
+      legacyFixture('manager'),
+      customFixture([...actions], { siteIds: [siteId] }),
+    ]) {
+      const { app, harness } = await financialApp({
+        fixture,
+        rollout: new RbacRolloutState([...actions]),
+      });
+      try {
+        await request(app.getHttpServer())
+          .patch('/payments/cash-pin-policy')
+          .set('Authorization', 'Bearer synthetic')
+          .set('X-Organization-Id', organizationId)
+          .send({ cashPinRequired: true })
+          .expect(403)
+          .expect(forbiddenBody);
+        expect(harness.writes).toEqual([]);
+      } finally {
+        await app.close();
+      }
+    }
+  });
+
+  it('rejects an unknown toggle field with the validation contract', async () => {
+    const { app } = await financialApp({ fixture: legacyFixture('owner') });
+    try {
+      await request(app.getHttpServer())
+        .patch('/payments/cash-pin-policy')
+        .set('Authorization', 'Bearer synthetic')
+        .set('X-Organization-Id', organizationId)
+        .send({ cashPinRequired: true, status: 'on' })
+        .expect(400)
+        .expect(validationBody);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('keeps the 5-digit PIN out of the collect and configure bodies', async () => {
+    const { app } = await financialApp({ fixture: legacyFixture('owner') });
+    try {
+      await request(app.getHttpServer())
+        .post('/payments')
+        .set('Authorization', 'Bearer synthetic')
+        .set('X-Organization-Id', organizationId)
+        .set('Idempotency-Key', 'cash-pin-contract-key-01')
+        .send({ periodId, amountMinor: '35000', pin: '12345' })
+        .expect(400)
+        .expect(validationBody);
+      await request(app.getHttpServer())
+        .post('/payments/cash-code')
+        .set('Authorization', 'Bearer synthetic')
+        .set('X-Organization-Id', organizationId)
+        .send({ pin: '123456', password: 'secret' })
+        .expect(400)
+        .expect(validationBody);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('collects without a PIN while the toggle is off', async () => {
+    const fixture = legacyFixture('owner');
+    fixture.periods = [
+      {
+        period: {
+          id: periodId,
+          organizationId,
+          siteId,
+          customerId: memberId,
+          membershipId,
+          startsOn: '2026-01-01',
+          endsOnExclusive: '2026-02-01',
+          dueDate: '2026-01-01',
+          priceMinor: 35000n,
+          status: 'expected',
+          exemptReason: null,
+          createdAt: new Date('2026-01-01T00:00:00.000Z'),
+        },
+        state: 'unpaid',
+        paymentId: null,
+        timezone: 'Africa/Casablanca',
+        localDate: '2026-01-15',
+      },
+    ];
+    fixture.payments = [
+      {
+        payment: {
+          id: paymentId,
+          organizationId,
+          membershipPeriodId: periodId,
+          amountMinor: 35000n,
+          currency: 'MAD',
+          method: 'cash',
+          receivedAt: new Date('2026-01-15T10:00:00.000Z'),
+          recordedAt: new Date('2026-01-15T10:00:00.000Z'),
+          recordedByAuthUserId: authUserId,
+          collectedSiteId: siteId,
+          backdateReason: null,
+        },
+        siteId,
+        memberId,
+        membershipId,
+        state: 'unpaid',
+        reversal: null,
+      },
+    ];
+    fixture.insertedPaymentId = paymentId;
+    const { app, harness } = await financialApp({ fixture });
+    try {
+      await request(app.getHttpServer())
+        .post('/payments')
+        .set('Authorization', 'Bearer synthetic')
+        .set('X-Organization-Id', organizationId)
+        .set('Idempotency-Key', 'cash-pin-contract-key-01')
+        .send({ periodId, amountMinor: '35000' })
+        .expect(201)
+        .expect((response) => {
+          expect(response.body).toMatchObject({ id: paymentId });
+        });
+      expect(harness.writes.some((write) => write.sql?.includes('app.payments'))).toBe(true);
+      expect(harness.writes.some((write) => write.sql?.includes('staff_cash_pins'))).toBe(false);
     } finally {
       await app.close();
     }
