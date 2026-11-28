@@ -17,7 +17,7 @@ Use [standing authorization](../../AGENTS.md#standing-authorization) throughout 
 | Browser regression proof | `pnpm qa:prove` with the [required arguments](../../tests/e2e/README.md#prove-an-application-regression) | Shows the targeted assertion failing on base and passing on head |
 | Shared DEV schema / checks | Authorized pre-merge DEV migration under [migration procedure](../database-migrations.md#author-and-apply); shared DEV app checks only when unblocked and required | DEV writes affect others and DEV may temporarily be ahead of `develop` |
 | MR / integration | Exact-head CircleCI evidence and [review evidence](git-ci-shipping.md#record-review-or-an-owner-exception), then post-merge protected validation | Source checks do not prove the eventual merged revision |
-| Hosted acceptance | Owner verifies provider deployment, environment and hosted smoke | Local and disposable proof never establishes hosted acceptance |
+| Hosted acceptance | Owner verifies provider deployment, environment and hosted smoke by default (or an agent executing reviewed PROD smoke under [standing authorization](../../AGENTS.md#standing-authorization)) | Local and disposable proof never establishes hosted acceptance |
 
 Before implementation, apply the [Ready checklist](gitlab-tasks.md#unified-issue-writing-standard). Confirm scope, testable acceptance criteria, dependencies, permissions and completion boundary.
 

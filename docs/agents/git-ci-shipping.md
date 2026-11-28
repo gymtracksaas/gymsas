@@ -26,7 +26,7 @@ Use the standard [MR template](../../.gitlab/merge_request_templates/Default.md)
 
 No migration, preparation or deployment jobs remain in active GitLab YAML. The guarded scripts remain available for reviewed recovery, not an active release path. GitHub Actions owns the separate [config repository](https://github.com/trackgym101/-gymsas-config); its DEV config-delivery workflow requires the repository variable `CONFIG_DEV_DELIVERY_ENABLED` to be exactly `true`. Verify its live setting separately; GYM-48 is not a delivery prerequisite. This application workflow does not activate config delivery or production.
 
-Provider Git deployments, including automatic previews, are separate from CircleCI and may run independently. Agents do not manage them or use hosted acceptance endpoints; a provider deployment is not established by local checks. Provider operations and hosted acceptance remain owner responsibilities, described in [delivery](../simple-delivery.md#dev-release-ordering).
+Provider Git deployments, including automatic previews, are separate from CircleCI and may run independently. Provider operations and hosted acceptance remain owner-controlled by default, and a provider deployment is not established by local checks. Agents do not manage DEV provider projects or use hosted DEV/preview acceptance endpoints; for reviewed PROD steps under an explicitly authorized production release, follow [standing authorization](../../AGENTS.md#standing-authorization) and [delivery](../simple-delivery.md#dev-release-ordering).
 
 ## Evidence and recovery
 
