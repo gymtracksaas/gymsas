@@ -439,7 +439,7 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     await locked;
     const pendingWrite = api().post('/members').send({
       siteId: id(24), firstName: 'Race', lastName: 'Member',
-    }).then((response) => response, (error) => { throw error; });
+    }).then((response) => response, (error: unknown) => { throw error; });
     let waiting = false;
     try {
       for (let attempt = 0; attempt < 100; attempt += 1) {

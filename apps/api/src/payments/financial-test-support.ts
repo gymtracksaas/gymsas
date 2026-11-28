@@ -337,6 +337,7 @@ function rowsFor(
     }
     case 'idempotency_requests':
       return fixture.previousCommand === null ? [] : [fixture.previousCommand];
+    case null:
     default:
       return [];
   }

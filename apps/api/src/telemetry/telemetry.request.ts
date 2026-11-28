@@ -16,9 +16,8 @@ const knownMethods = new Set([
 const maxRouteTemplateLength = 120;
 
 export function routeTemplateFor(request: RequestRouteShape): string {
-  const routePath = Array.isArray(request.route?.path)
-    ? request.route.path[0]
-    : request.route?.path;
+  const path = request.route?.path;
+  const routePath: unknown = Array.isArray(path) ? path[0] : path;
   if (typeof routePath !== 'string' || !routePath.startsWith('/')) {
     return 'unmatched';
   }

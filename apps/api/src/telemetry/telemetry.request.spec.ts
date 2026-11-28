@@ -18,6 +18,7 @@ describe('telemetry request attributes', () => {
     const unmatched = routeTemplateFor({});
     expect(unmatched).toBe('unmatched');
     expect(routeTemplateFor({ route: { path: 'members' } })).toBe('unmatched');
+    expect(routeTemplateFor({ route: { path: [42, '/members'] } })).toBe('unmatched');
     expect(
       routeTemplateFor({ route: { path: `/${'x'.repeat(200)}` } }),
     ).toBe('unmatched');
