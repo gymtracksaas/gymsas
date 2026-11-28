@@ -90,7 +90,10 @@ export function extractRecognizedPgCode(exception: unknown): string | undefined 
       return candidate.code;
     }
     if (candidate.cause !== undefined) queue.push(candidate.cause);
-    if (Array.isArray(candidate.errors)) queue.push(...candidate.errors);
+    if (Array.isArray(candidate.errors)) {
+      const errors: unknown[] = candidate.errors;
+      for (const error of errors) queue.push(error);
+    }
   }
   return undefined;
 }

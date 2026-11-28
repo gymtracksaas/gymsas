@@ -155,6 +155,18 @@ describe('reportFilterUnexpectedError', () => {
     });
   });
 
+  it('classifies the first recognized code in aggregate order', () => {
+    const aggregate = new AggregateError(
+      [null, { code: '40P01' }, { code: '23505' }],
+      'aggregate',
+    );
+
+    expect(classifyUnexpectedException(aggregate)).toEqual({
+      errorName: 'PostgresError',
+      pgCode: '40P01',
+    });
+  });
+
   it('fails open when attachSanitizedErrorMetadata inspects a throwing getter', () => {
     const hostile = new Error('db failure');
     Object.defineProperty(hostile, 'cause', {
