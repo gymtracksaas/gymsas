@@ -96,7 +96,7 @@ it('cannot write an ungranted generated column even with granted ones present', 
 });
 
 beforeAll(async () => {
-  harness = await startCustomerPostgres({ observer: true });
+  harness = await startCustomerPostgres({ isolation: 'template', observer: true });
   admin = harness.admin;
   observer = harness.observer!;
   database = harness.database;
@@ -443,7 +443,7 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     let waiting = false;
     try {
       for (let attempt = 0; attempt < 100; attempt += 1) {
-        const rows = await observer.unsafe("SELECT count(*)::int AS count FROM pg_stat_activity WHERE usename = 'gymtrack_runtime' AND wait_event_type = 'Lock' AND wait_event = 'advisory'");
+        const rows = await observer.unsafe("SELECT count(*)::int AS count FROM pg_stat_activity WHERE datname = current_database() AND usename = 'gymtrack_runtime' AND wait_event_type = 'Lock' AND wait_event = 'advisory'");
         if (Number(rows[0]?.count) > 0) { waiting = true; break; }
         await new Promise((resolve) => setTimeout(resolve, 50));
       }

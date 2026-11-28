@@ -1,11 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 
-import { test, expect } from "./journey-fixtures.ts";
+import { noCustomActionsTest as test, expect } from "./journey-fixtures.ts";
 import { signIn, membershipMemberPicker } from "./browser-steps.ts";
 import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_WEB_URL } from "./local-harness.ts";
 
-test.use({ activatedActions: [] });
 test.setTimeout(240_000);
 
 const owner = JOURNEY_FIXTURES.owner;

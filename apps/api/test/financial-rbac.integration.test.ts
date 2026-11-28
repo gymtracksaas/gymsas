@@ -314,7 +314,7 @@ async function planTerms(planId: string) {
 }
 
 beforeAll(async () => {
-  harness = await startCustomerPostgres();
+  harness = await startCustomerPostgres({ isolation: 'template' });
   admin = harness.admin;
   database = harness.database;
 
@@ -987,12 +987,10 @@ describe('GYM-93 financial concurrency under a custom role', () => {
     const secondKey = idempotencyKey();
     const command = { membershipId: membershipAtlasOne, periodIndex: 10 };
 
-    // Two runtime connections, so the two commands really overlap: the second
-    // one waits for the organization mutex the first one holds.
-    const [connection] = await admin`SELECT inet_server_port() AS port`;
+    if (!harness) throw new Error('The isolated customer database was not started');
     const otherDatabase = new DatabaseService(
       new ConfigService({
-        DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${String(connection.port)}/postgres`,
+        DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${harness.port}/${harness.databaseName}`,
       }),
     );
     const otherApp = await buildApp(financialActions, otherDatabase);

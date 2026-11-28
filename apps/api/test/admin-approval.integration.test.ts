@@ -185,10 +185,9 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
   let mail: FakeCredentialMail;
   let issuance: CredentialIssuanceService;
   let runtime: ReturnType<typeof postgres>;
-  let port: number;
 
   beforeAll(async () => {
-    harness = await startCustomerPostgres({ observer: true, runtimeConnections: 4 });
+    harness = await startCustomerPostgres({ isolation: 'template', observer: true, runtimeConnections: 4 });
     demoRequests = new DemoRequestsService(harness.database);
     provider = new FakeAuthAdmin(harness.admin);
     mail = new FakeCredentialMail();
@@ -206,12 +205,10 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
       provider as unknown as AuthAdminService,
       issuance,
     );
-    const [server] = await harness.admin`SELECT inet_server_port() AS port`;
-    port = Number(server.port);
     runtime = postgres({
       host: '127.0.0.1',
-      port,
-      database: 'postgres',
+      port: harness.port,
+      database: harness.databaseName,
       user: 'gymtrack_runtime',
       max: 2,
       onnotice: () => {},
@@ -766,7 +763,7 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
       const deadline = Date.now() + 3000;
       while (Date.now() < deadline && waits < 3) {
         const [row] = await harness.observer!`SELECT count(*)::int AS count FROM pg_stat_activity
-          WHERE usename = 'gymtrack_runtime' AND wait_event_type = 'Lock'`;
+          WHERE datname = current_database() AND usename = 'gymtrack_runtime' AND wait_event_type = 'Lock'`;
         waits = Number(row.count);
       }
       expect(waits).toBeGreaterThanOrEqual(3);
@@ -822,7 +819,7 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
 
     const secondDatabase = new DatabaseService(
       new ConfigService({
-        DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${port}/postgres?max=1`,
+        DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${harness.port}/${harness.databaseName}?max=1`,
       }),
     );
     const secondService = new AdminApprovalService(

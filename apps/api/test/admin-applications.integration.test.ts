@@ -39,22 +39,19 @@ describe('Platform Admin application review against real PostgreSQL', () => {
   let service: AdminApplicationsService;
   let demoRequests: DemoRequestsService;
   let runtime: ReturnType<typeof postgres>;
-  let port: number;
 
   beforeAll(async () => {
-    harness = await startCustomerPostgres({ observer: true });
+    harness = await startCustomerPostgres({ isolation: 'template', observer: true });
     demoRequests = new DemoRequestsService(harness.database);
     service = new AdminApplicationsService(
       harness.database,
       new PlatformAdminService(),
       new AdminAuditService(),
     );
-    const [server] = await harness.admin`SELECT inet_server_port() AS port`;
-    port = Number(server.port);
     runtime = postgres({
       host: '127.0.0.1',
-      port,
-      database: 'postgres',
+      port: harness.port,
+      database: harness.databaseName,
       user: 'gymtrack_runtime',
       max: 2,
       onnotice: () => {},
@@ -219,7 +216,7 @@ describe('Platform Admin application review against real PostgreSQL', () => {
 
     const secondDatabase = new DatabaseService(
       new ConfigService({
-        DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${port}/postgres?max=1`,
+        DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${harness.port}/${harness.databaseName}?max=1`,
       }),
     );
     const secondService = new AdminApplicationsService(

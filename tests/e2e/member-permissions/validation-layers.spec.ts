@@ -1,15 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { expect, test } from "./journey-fixtures.ts";
+import { expect, ownerFunctionalTest as test } from "./journey-fixtures.ts";
 
 import {
-  JOURNEY_FIXTURES,
   JOURNEY_ORGANIZATIONS,
   JOURNEY_SITES,
   LOCAL_WEB_URL,
 } from "./local-harness.ts";
-import { addMemberControl, membersUrl, signIn } from "./browser-steps.ts";
-
-test.use({ activatedActions: [] });
+import { addMemberControl, membersUrl } from "./browser-steps.ts";
 
 function newPlanUrl(organizationId: string): string {
   return `${LOCAL_WEB_URL}/dashboard/plans/new?organization=${organizationId}`;
@@ -25,7 +22,7 @@ test.describe("form validation layers", () => {
     expect(acceptance.harness.queryRows(
       `SELECT id FROM app.customers WHERE organization_id = '${JOURNEY_ORGANIZATIONS.primary.id}' AND last_name = '${lastName}'`,
     ), "the native-validation member does not exist before submission").toHaveLength(0);
-    await signIn(page, JOURNEY_FIXTURES.owner);
+
     await page.goto(membersUrl(JOURNEY_ORGANIZATIONS.primary.id));
     await addMemberControl(page).click();
     const dialog = page.getByRole("dialog", { name: "Add member" });
@@ -70,7 +67,7 @@ test.describe("form validation layers", () => {
     expect(acceptance.harness.queryRows(
       `SELECT id FROM app.membership_plans WHERE organization_id = '${JOURNEY_ORGANIZATIONS.primary.id}' AND name = '${planName}'`,
     ), "the native-validation plan does not exist before submission").toHaveLength(0);
-    await signIn(page, JOURNEY_FIXTURES.owner);
+
     await page.goto(newPlanUrl(JOURNEY_ORGANIZATIONS.primary.id));
     await page.getByLabel("Plan name").fill(planName);
     const duration = page.getByLabel("Duration (months)");
@@ -125,7 +122,7 @@ test.describe("form validation layers", () => {
       `SELECT id FROM app.membership_plans WHERE organization_id = '${primary.id}' AND name = '${planName}'`,
     ), "the server-validation plan does not exist before submission").toHaveLength(0);
     try {
-      await signIn(page, JOURNEY_FIXTURES.owner);
+
       await page.goto(newPlanUrl(primary.id));
       const form = page.locator("form").filter({
         has: page.getByRole("button", { name: "Create plan", exact: true }),

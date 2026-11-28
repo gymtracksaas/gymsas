@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { test, expect } from './journey-fixtures.ts';
-import { membersUrl, signIn } from './browser-steps.ts';
+import { ownerFunctionalTest as test, expect } from './journey-fixtures.ts';
+import { membersUrl } from './browser-steps.ts';
 import { JOURNEY_FIXTURES, JOURNEY_SITES } from './local-harness.ts';
 
-test.use({ activatedActions: [] });
 test.setTimeout(120_000);
 
 test('member search, site and status filters survive pagination and can be cleared', async ({ page, acceptance }) => {
@@ -32,7 +31,7 @@ test('member search, site and status filters survive pagination and can be clear
         ('${inactiveId}', '${owner.organizationId}', '${primary.id}', '${prefix}', 'Inactive', 'inactive', now()),
         ('${secondaryId}', '${owner.organizationId}', '${secondary.id}', '${prefix}', 'Secondary', 'active', now()),
         ('${foreignId}', '${foreign.organizationId}', '${foreign.id}', '${prefix}', 'Foreign', 'active', now());`);
-      await signIn(page, owner);
+
       await page.goto(membersUrl(owner.organizationId));
       await filters.getByLabel('Search members', { exact: true }).fill(prefix);
       await filters.getByLabel('Site', { exact: true }).selectOption({ label: primary.name });

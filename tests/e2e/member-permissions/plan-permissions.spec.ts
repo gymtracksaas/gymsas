@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { signIn } from './browser-steps.ts';
-import { LOCAL_API_URL, LOCAL_WEB_URL, MEMBER_FIXTURES, startMemberAcceptanceHarness, type MemberAcceptanceHarness } from './local-harness.ts';
+import { LOCAL_API_URL, LOCAL_WEB_URL, MEMBER_FIXTURES, journeyTemplatePort, startMemberAcceptanceHarness, type MemberAcceptanceHarness } from './local-harness.ts';
 
 const planId = '00000000-0000-4000-8000-000000000090';
 const organization = MEMBER_FIXTURES.readOnly.organizationId;
@@ -13,7 +13,7 @@ for (const activated of [true, false]) {
     test.beforeAll(async () => {
       test.setTimeout(300_000);
       // Keep the staff workspace available while disabling this exact action.
-      acceptance = await startMemberAcceptanceHarness(activated ? ['plans.read'] : ['members.read']);
+      acceptance = await startMemberAcceptanceHarness(activated ? ['plans.read'] : ['members.read'], { templatePort: journeyTemplatePort() });
       acceptance.harness.adminSql(`
         INSERT INTO app.membership_plans(id,organization_id,name,duration_months,price)
           VALUES ('${planId}','${organization}','Integration monthly',1,250);
