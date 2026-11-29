@@ -394,8 +394,37 @@ test("navigation and button-style links stay un-underlined in both themes", asyn
   await expect(manage.getByRole("link", { name: "Members", exact: true })).toHaveCSS("text-decoration-line", "none");
 });
 
-test("staff routes do not overflow the document at mobile and desktop widths", async ({ page }) => {
+test("staff routes do not overflow the document at mobile and desktop widths", async ({ page, acceptance }) => {
+  const stamp = randomUUID().slice(0, 8);
+  const organizationId = randomUUID();
+  const siteId = randomUUID();
+  const memberId = randomUUID();
+  const planId = randomUUID();
+  const membershipId = randomUUID();
+  const periodId = randomUUID();
+  const paymentId = randomUUID();
+
+  acceptance.harness.adminSql(`
+    INSERT INTO app.organizations (id, name, slug, status)
+    VALUES ('${organizationId}', 'Ledger overflow', 'ledger-overflow-${stamp}', 'active');
+    INSERT INTO app.staff_memberships (organization_id, auth_user_id, role)
+    VALUES ('${organizationId}', '${owner.userId}', 'owner');
+    INSERT INTO app.sites (id, organization_id, name, timezone)
+    VALUES ('${siteId}', '${organizationId}', 'Ledger site', 'Africa/Casablanca');
+    INSERT INTO app.customers (id, organization_id, site_id, first_name, last_name, status)
+    VALUES ('${memberId}', '${organizationId}', '${siteId}', 'Overflow${stamp}', 'Member', 'active');
+    INSERT INTO app.membership_plans (id, organization_id, name, duration_months, price, currency, is_active)
+    VALUES ('${planId}', '${organizationId}', 'Overflow ${stamp}', 1, 300, 'MAD', true);
+    INSERT INTO app.memberships (id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status)
+    VALUES ('${membershipId}', '${organizationId}', '${siteId}', '${memberId}', '${planId}', '2020-01-01', '2020-01-31', 'active');
+    INSERT INTO app.membership_periods (id, organization_id, site_id, customer_id, membership_id, starts_on, ends_on_exclusive, due_date, price_minor)
+    VALUES ('${periodId}', '${organizationId}', '${siteId}', '${memberId}', '${membershipId}', '2020-01-01', '2020-02-01', '2020-01-01', 30000);
+    INSERT INTO app.payments (id, organization_id, membership_period_id, amount_minor, currency, method, received_at, recorded_by_auth_user_id, collected_site_id)
+    VALUES ('${paymentId}', '${organizationId}', '${periodId}', 30000, 'MAD', 'cash', now(), '${owner.userId}', '${siteId}');
+  `);
+
   await signIn(page, owner);
+  const ledgerUrl = `${LOCAL_WEB_URL}/dashboard/payments?organization=${organizationId}`;
   const routes = [
     "/dashboard",
     "/dashboard/members",
@@ -405,12 +434,13 @@ test("staff routes do not overflow the document at mobile and desktop widths", a
     "/dashboard/roles",
     "/dashboard/sites",
     "/dashboard/deadlines",
+    "/dashboard/payments",
   ];
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
     for (const route of routes) {
       await test.step(`${route} at ${width}px`, async () => {
-        await page.goto(dashboard(route));
+        await page.goto(route === "/dashboard/payments" ? ledgerUrl : dashboard(route));
         await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
         await expect
           .poll(
@@ -423,6 +453,24 @@ test("staff routes do not overflow the document at mobile and desktop widths", a
           .toBe(true);
       });
     }
+    await test.step(`/dashboard/payments reversal dialog at ${width}px`, async () => {
+      await page.goto(ledgerUrl);
+      const dialog = page.getByRole("dialog");
+      await expect(dialog).toHaveCount(0);
+      await page.getByRole("button", { name: "Corriger", exact: true }).first().click();
+      await expect(dialog).toBeVisible();
+      await expect
+        .poll(
+          () =>
+            page.evaluate(
+              () => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1,
+            ),
+          { message: `the open reversal dialog must not overflow at ${width}px` },
+        )
+        .toBe(true);
+      await dialog.getByRole("button", { name: "Annuler", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+    });
   }
 });
 

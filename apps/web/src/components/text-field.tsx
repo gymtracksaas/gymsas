@@ -17,7 +17,7 @@ export interface TextFieldProps {
   id: string;
   name: string;
   label: string;
-  type: "email" | "password";
+  type: "email" | "password" | "search";
   autoComplete: string;
   placeholder: string;
   value: string;
@@ -25,6 +25,7 @@ export interface TextFieldProps {
   hint?: string;
   inputMode?: "email";
   minLength?: number;
+  maxLength?: number;
   required?: boolean;
   disabled?: boolean;
   /** Id of an inline error/status element to associate with this field. */
@@ -43,6 +44,7 @@ export function TextField({
   hint,
   inputMode,
   minLength,
+  maxLength,
   required = false,
   disabled = false,
   describedBy,
@@ -62,6 +64,7 @@ export function TextField({
         disabled={disabled}
         id={id}
         inputMode={inputMode}
+        maxLength={maxLength}
         minLength={minLength}
         name={name}
         placeholder={placeholder}
