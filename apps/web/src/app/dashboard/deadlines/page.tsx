@@ -14,7 +14,7 @@ import { selectedStaffOrganization } from "../staff/workspace";
 import { DeadlineExport } from "./deadline-export";
 import { CheckoutWorkspace, CodeButton, RowActions } from "./checkout-dialog";
 import { ReminderButtons } from "./reminder-buttons";
-import { canCollectCash, canReadCashReceipts, canRenewWithCollect, paymentLabels, views } from "./contracts";
+import { canCollectCash, canReadCashReceipts, canRenewWithCollect, paymentLabels, PLAN_UNKNOWN_LABEL, views } from "./contracts";
 import { DEADLINE_PAGE_SIZE, DEADLINES_PATH, deadlineExportHref, deadlineFilters, deadlinesHref, listDeadlines, type DeadlineSearch } from "./data";
 
 const columns = ["Nom complet", "Matricule", "Site", "Formule", "Échéance", "Règlement", "Rappel"];
@@ -36,7 +36,7 @@ export default async function DeadlinesPage({ searchParams }: { searchParams: Pr
   const { data, organization, organizationId } = result;
   const exportHref = deadlineExportHref(organizationId, filters);
   const canOperate = canCollectCash(organization) || canReadCashReceipts(organization) || canRenewWithCollect(organization);
-  const reminderKind = filters.view === "expired" ? "expired" : "expiring";
+  const reminderKind = filters.view === "expired" ? "expired" : filters.view === "overdue" ? "overdue" : "expiring";
 
   return (
     <WorkspaceShell organization={organization} trail={[{ label: "Échéances" }]}>
@@ -82,7 +82,7 @@ export default async function DeadlinesPage({ searchParams }: { searchParams: Pr
                     </td>
                     <td className="whitespace-nowrap px-4 py-3">{item.memberNumber}</td>
                     <td className="px-4 py-3">{item.site}</td>
-                    <td className="px-4 py-3">{item.plan}</td>
+                    <td className="px-4 py-3">{item.plan ?? PLAN_UNKNOWN_LABEL}</td>
                     <td className="whitespace-nowrap px-4 py-3"><time dateTime={item.date}>{item.date.split("-").reverse().join("/")}</time></td>
                     <td className="whitespace-nowrap px-4 py-3">{paymentLabels[item.paymentState]}</td>
                     <td className="px-4 py-3">

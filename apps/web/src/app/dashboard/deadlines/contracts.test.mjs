@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { canCollectCash, canReadCashReceipts, canReadCashSummary, canRegisterAndCollect, canRenewWithCollect, canReverseCash, canViewDeadlines, deadlinePage } from "./contracts.ts";
+import { canCollectCash, canReadCashReceipts, canReadCashSummary, canRegisterAndCollect, canRenewWithCollect, canReverseCash, canViewDeadlines, deadlinePage, PLAN_UNKNOWN_LABEL } from "./contracts.ts";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
@@ -130,4 +130,31 @@ test("deadline rows carry the member phone for the WhatsApp reminder", () => {
     }],
     hasMore: false,
   }), "a non-string phone invalidates the payload");
+});
+
+test("a row without plans.read keeps its plan empty instead of rejecting the page", () => {
+  const page = deadlinePage({
+    items: [{
+      membershipId: id(70),
+      periodId: id(71),
+      name: "Sans formule",
+      memberNumber: "GT-000126",
+      phone: null,
+      site: "Centre",
+      plan: null,
+      date: "2026-11-30",
+      paymentState: "unpaid",
+    }],
+    hasMore: false,
+  });
+  assert.equal(page.items[0].plan, null);
+  assert.equal(page.items[0].plan ?? PLAN_UNKNOWN_LABEL, "Formule inconnue", "the row renders an explicit fallback");
+
+  assert.throws(() => deadlinePage({
+    items: [{
+      membershipId: id(70), periodId: null, name: "X", memberNumber: "GT-000127",
+      phone: null, site: "Centre", plan: 7, date: "2026-11-30", paymentState: "unpaid",
+    }],
+    hasMore: false,
+  }), "a non-string plan is still invalid");
 });

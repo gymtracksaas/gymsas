@@ -10,14 +10,14 @@ import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { canReverseCash } from "../deadlines/contracts";
+import { CheckoutWorkspace } from "../deadlines/checkout-dialog";
 import { formatMad } from "../deadlines/receipt";
-import { staffPageResponseValidator, type StaffPage } from "../staff/contracts";
 import { WorkspaceScopeClear } from "../_components/dashboard-shell";
 import { LiveFilterForm } from "../_components/live-filter-form";
 import { WorkspaceShell } from "../_components/workspace-shell";
 import { selectedRolesOrganization } from "../roles/workspace";
 import { ledgerFilters, ledgerHref, type LedgerPayment, type LedgerSearchParams } from "./contracts";
-import { LEDGER_PAGE_SIZE, listPayments, PAYMENTS_PATH } from "./data";
+import { LEDGER_PAGE_SIZE, listLedgerAssistants, listPayments, PAYMENTS_PATH } from "./data";
 import { ReversePaymentDialog } from "./reverse-dialog";
 
 export const dynamic = "force-dynamic";
@@ -40,14 +40,9 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
   const offset = typeof rawOffset === "string" && /^\d+$/.test(rawOffset) ? Number(rawOffset) : -1;
   if (!filters || !Number.isSafeInteger(offset) || offset < 0 || offset > 100000) return <Unavailable />;
 
-  const [ledger, staff] = await Promise.all([
+  const [ledger, directory] = await Promise.all([
     listPayments(organizationId, filters, offset),
-    request<StaffPage>({
-      path: "/staff?limit=100&offset=0",
-      organizationId,
-      validateResponse: staffPageResponseValidator(organizationId, 100, 0),
-      authorizeOrganization: (org) => org.role === "owner",
-    }),
+    listLedgerAssistants(organizationId),
   ]);
   if (!ledger.ok) {
     if (ledger.failure === "unauthenticated") redirect("/login");
@@ -57,14 +52,13 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
   const canReverse = canReverseCash(organization);
   const siteName = (siteId: string) =>
     organization.sites.find((site) => site.id.toLowerCase() === siteId.toLowerCase())?.name ?? siteId;
-  const assistants = staff.ok
-    ? staff.data.items.filter((member) => member.status === "active" && member.authUserId)
-    : [];
+  const assistants = directory.ok ? directory.assistants : [];
   const hasFilters = Boolean(filters.siteId || filters.recordedByAuthUserId || filters.receivedFrom || filters.receivedTo);
 
   return (
     <WorkspaceShell organization={organization} trail={[{ label: "Caisse" }]}>
-      <section aria-labelledby="payments-heading" className="flex flex-col gap-5">
+      <CheckoutWorkspace organization={organization} key={organizationId}>
+        <section aria-labelledby="payments-heading" className="flex flex-col gap-5">
         <PageHeader
           description="Tous les encaissements de l’organisation. Filtrez par site, assistant et date d’encaissement."
           headingId="payments-heading"
@@ -84,7 +78,7 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
             Encaissé par
             <select id="ledger-assistant" name="recordedByAuthUserId" defaultValue={filters.recordedByAuthUserId ?? ""} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
               <option value="">Tous les assistants</option>
-              {assistants.map(member => <option key={member.authUserId} value={member.authUserId}>{member.displayName ?? member.contactEmail ?? member.authUserId}</option>)}
+              {assistants.map(assistant => <option key={assistant.authUserId} value={assistant.authUserId}>{assistant.label}</option>)}
             </select>
           </label>
           <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="ledger-received-from">
@@ -104,7 +98,7 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
                 <tr>{[...columns, ...(canReverse ? ["Actions"] : [])].map(column => <th key={column} scope="col" className="px-4 py-3 font-medium">{column}</th>)}</tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {ledger.data.items.map(item => <LedgerRow canReverse={canReverse} cashPinRequired={organization.cashPinRequired} item={item} key={item.id} organizationId={organizationId} siteName={siteName(item.siteId)} />)}
+                {ledger.data.items.map(item => <LedgerRow canReverse={canReverse} cashPinRequired={organization.cashPinRequired} hasCashPin={organization.hasCashPin} item={item} key={item.id} organizationId={organizationId} siteName={siteName(item.siteId)} />)}
               </tbody>
             </table>
           </Card>
@@ -122,16 +116,18 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
           </nav>
         ) : null}
       </section>
+      </CheckoutWorkspace>
     </WorkspaceShell>
   );
 }
 
-function LedgerRow({ item, organizationId, siteName, canReverse, cashPinRequired }: {
+function LedgerRow({ item, organizationId, siteName, canReverse, cashPinRequired, hasCashPin }: {
   item: LedgerPayment;
   organizationId: string;
   siteName: string;
   canReverse: boolean;
   cashPinRequired: boolean;
+  hasCashPin: boolean;
 }) {
   const received = new Date(item.receivedAt).toLocaleString("fr-MA");
   return (
@@ -154,7 +150,7 @@ function LedgerRow({ item, organizationId, siteName, canReverse, cashPinRequired
         <td className="px-4 py-3">
           {item.reversal ? null : (
             <div className="flex min-w-0 flex-wrap gap-2">
-              <ReversePaymentDialog amountMinor={item.amountMinor} cashPinRequired={cashPinRequired} organizationId={organizationId} paymentId={item.id} />
+              <ReversePaymentDialog amountMinor={item.amountMinor} cashPinRequired={cashPinRequired} hasCashPin={hasCashPin} organizationId={organizationId} paymentId={item.id} />
               <Link className="inline-flex min-h-9 items-center rounded-lg border border-border px-3 text-sm font-medium no-underline transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none max-sm:min-h-11"
                 href={`/dashboard/memberships/${item.membershipId}?organization=${organizationId}`}>
                 Voir l’abonnement

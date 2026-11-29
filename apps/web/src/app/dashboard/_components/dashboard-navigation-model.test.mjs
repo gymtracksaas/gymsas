@@ -1,0 +1,41 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { dashboardNavigation } from "./dashboard-navigation-model.ts";
+
+const ORGANIZATION = "00000000-0000-4000-8000-000000000001";
+
+const keysOf = (navigation) =>
+  navigation.groups.flatMap((group) => group.items.map((item) => item.key));
+
+test("the owner navigation carries the Caisse ledger entry with the selected organization", () => {
+  const navigation = dashboardNavigation({ organizationId: ORGANIZATION, role: "owner", organizationCount: 1 });
+  const organizationGroup = navigation.groups.find((group) => group.id === "organization");
+  const payments = organizationGroup?.items.find((item) => item.key === "payments");
+  assert.ok(payments, "the Owner sidebar has a Caisse entry");
+  assert.equal(payments.label, "Caisse");
+  assert.equal(payments.href, `/dashboard/payments?organization=${encodeURIComponent(ORGANIZATION)}`,
+    "the entry preserves the verified organization selection");
+});
+
+test("non-owner roles have no Caisse entry and no organization group", () => {
+  for (const role of ["manager", "custom"]) {
+    const navigation = dashboardNavigation({ organizationId: ORGANIZATION, role, organizationCount: 1 });
+    assert.equal(
+      keysOf(navigation).includes("payments"),
+      false,
+      `${role} never sees the ledger entry`,
+    );
+    assert.equal(
+      navigation.groups.some((group) => group.id === "organization"),
+      false,
+    );
+  }
+});
+
+test("the deadlines entry stays available to every staff role", () => {
+  for (const role of ["owner", "manager", "custom"]) {
+    const navigation = dashboardNavigation({ organizationId: ORGANIZATION, role, organizationCount: 1 });
+    assert.equal(keysOf(navigation).includes("deadlines"), true, role);
+  }
+});

@@ -26,10 +26,12 @@ export type Deadline = {
   memberNumber: string;
   phone: string | null;
   site: string;
-  plan: string;
+  plan: string | null;
   date: string;
   paymentState: keyof typeof paymentLabels;
 };
+
+export const PLAN_UNKNOWN_LABEL = "Formule inconnue";
 
 export function deadlinePage(value: unknown): { items: Deadline[]; hasMore: boolean } {
   if (!value || typeof value !== "object") throw new Error("Invalid deadline page");
@@ -44,7 +46,7 @@ function deadline(value: unknown): Deadline {
   if (typeof membershipId !== "string" || !(periodId === null || typeof periodId === "string") ||
     typeof name !== "string" || typeof memberNumber !== "string" || !/^GT-\d{6,}$/.test(memberNumber) ||
     !((phone === null || typeof phone === "string")) ||
-    typeof site !== "string" || typeof plan !== "string" ||
+    typeof site !== "string" || !((plan === null || typeof plan === "string")) ||
     typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
     typeof paymentState !== "string" || !Object.hasOwn(paymentLabels, paymentState)) {
     throw new Error("Invalid deadline");

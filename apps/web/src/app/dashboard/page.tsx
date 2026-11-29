@@ -22,17 +22,10 @@ import {
 import { WorkspaceScope, WorkspaceScopeClear } from "./_components/dashboard-shell";
 import { QuickMemberSearch } from "./_components/quick-member-search";
 import { CheckoutWorkspace, CodeButton, RenewButton } from "./deadlines/checkout-dialog";
-import {
-  canCollectCash,
-  canReadCashSummary,
-  canRegisterAndCollect,
-  canViewDeadlines,
-  paymentLabels,
-} from "./deadlines/contracts";
-import { listDeadlines } from "./deadlines/data";
+import { canCollectCash, canRegisterAndCollect, paymentLabels, PLAN_UNKNOWN_LABEL } from "./deadlines/contracts";
 import { ReminderButtons } from "./deadlines/reminder-buttons";
 import { formatMad } from "./deadlines/receipt";
-import { loadCashSummary } from "./payments/data";
+import { loadDashboardHomeData, type DashboardHomeData } from "./payments/data";
 import type { CashBucket, CashSummary } from "./payments/summary-contracts";
 
 /**
@@ -64,8 +57,6 @@ export const dynamic = "force-dynamic";
 interface DashboardSearchParams {
   organization?: string | string[];
 }
-
-const DASHBOARD_DEADLINE_LIMIT = 6;
 
 const DASHBOARD_LIST_NOTICE = "This list is temporarily unavailable. Try again from the dashboard.";
 
@@ -127,14 +118,9 @@ export default async function DashboardPage({
   const registerHref = canRegisterAndCollect(organization)
     ? `/dashboard/members/register?organization=${organizationQuery}`
     : null;
-  const listDeadlinesAllowed = canViewDeadlines(organization);
-  const summaryAllowed = canReadCashSummary(organization);
+  const ledgerHref = isOwner ? `/dashboard/payments?organization=${organizationQuery}` : null;
 
-  const [upcoming, expired, summary] = await Promise.all([
-    listDeadlinesAllowed ? listDeadlines(organization.id, { view: "upcoming" }, 0, DASHBOARD_DEADLINE_LIMIT) : null,
-    listDeadlinesAllowed ? listDeadlines(organization.id, { view: "expired" }, 0, DASHBOARD_DEADLINE_LIMIT) : null,
-    summaryAllowed ? loadCashSummary(organization.id) : null,
-  ]);
+  const { upcoming, expired, summary } = await loadDashboardHomeData(organization);
 
   return (
     <WorkspaceScope
@@ -272,7 +258,7 @@ export default async function DashboardPage({
 
               {summary ? (
                 summary.ok ? (
-                  <CashOverview summary={summary.data} />
+                  <CashOverview ledgerHref={ledgerHref} summary={summary.data} />
                 ) : (
                   <p
                     className="rounded-2xl border border-border bg-card px-4 py-3 text-sm leading-relaxed text-muted-foreground"
@@ -283,7 +269,7 @@ export default async function DashboardPage({
                 )
               ) : null}
 
-              {listDeadlinesAllowed ? (
+              {upcoming ? (
                 <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
                   <DeadlineList
                     empty="No membership expires in the next 7 days."
@@ -458,7 +444,7 @@ function DeadlineList({
   kind,
   organizationId,
 }: {
-  list: Awaited<ReturnType<typeof listDeadlines>> | null;
+  list: DashboardHomeData["upcoming"];
   title: string;
   empty: string;
   kind: "expiring" | "expired";
@@ -509,7 +495,7 @@ function DeadlineList({
                 </time>
               </div>
               <p className="min-w-0 text-xs break-words text-muted-foreground">
-                {item.memberNumber} · {item.site} · {paymentLabels[item.paymentState]}
+                {item.memberNumber} · {item.site} · {item.plan ?? PLAN_UNKNOWN_LABEL} · {paymentLabels[item.paymentState]}
               </p>
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <RenewButton
@@ -545,7 +531,7 @@ function BucketCard({ title, bucket }: { title: string; bucket: CashBucket }) {
   );
 }
 
-function CashOverview({ summary }: { summary: CashSummary }) {
+function CashOverview({ summary, ledgerHref }: { summary: CashSummary; ledgerHref: string | null }) {
   const breakdownRows = (
     entries: Array<{ label: string; today: CashBucket; week: CashBucket; month: CashBucket }>,
   ) => (
@@ -562,9 +548,16 @@ function CashOverview({ summary }: { summary: CashSummary }) {
   );
   return (
     <section aria-labelledby="cash-overview-heading" className="flex flex-col gap-3">
-      <h2 className="text-base font-semibold" id="cash-overview-heading">
-        Cash overview
-      </h2>
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+        <h2 className="text-base font-semibold" id="cash-overview-heading">
+          Cash overview
+        </h2>
+        {ledgerHref ? (
+          <Link className={DASHBOARD_LINK_CLASS} href={ledgerHref}>
+            Open the cash ledger
+          </Link>
+        ) : null}
+      </div>
       <div className="grid gap-3 sm:grid-cols-3">
         <BucketCard bucket={summary.today} title="Today" />
         <BucketCard bucket={summary.week} title="This week" />

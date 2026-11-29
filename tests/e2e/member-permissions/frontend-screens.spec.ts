@@ -394,35 +394,84 @@ test("navigation and button-style links stay un-underlined in both themes", asyn
   await expect(manage.getByRole("link", { name: "Members", exact: true })).toHaveCSS("text-decoration-line", "none");
 });
 
-test("staff routes do not overflow the document at mobile and desktop widths", async ({ page }) => {
-  await signIn(page, owner);
-  const routes = [
-    "/dashboard",
-    "/dashboard/members",
-    "/dashboard/plans",
-    "/dashboard/memberships",
-    "/dashboard/staff",
-    "/dashboard/roles",
-    "/dashboard/sites",
-    "/dashboard/deadlines",
-  ];
-  for (const width of [390, 1280]) {
-    await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
-    for (const route of routes) {
-      await test.step(`${route} at ${width}px`, async () => {
-        await page.goto(dashboard(route));
-        await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+test("staff routes do not overflow the document at mobile and desktop widths", async ({ page, acceptance }) => {
+  const stamp = randomUUID().slice(0, 8);
+  const memberId = randomUUID();
+  const planId = randomUUID();
+  const membershipId = randomUUID();
+  const periodId = randomUUID();
+  const paymentId = randomUUID();
+
+  acceptance.harness.adminSql(`
+    INSERT INTO app.customers (id, organization_id, site_id, first_name, last_name, status)
+    VALUES ('${memberId}', '${owner.organizationId}', '${site.id}', 'Overflow${stamp}', 'Member', 'active');
+    INSERT INTO app.membership_plans (id, organization_id, name, duration_months, price, currency, is_active)
+    VALUES ('${planId}', '${owner.organizationId}', 'Overflow ${stamp}', 1, 300, 'MAD', true);
+    INSERT INTO app.memberships (id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status)
+    VALUES ('${membershipId}', '${owner.organizationId}', '${site.id}', '${memberId}', '${planId}', CURRENT_DATE - 60, CURRENT_DATE - 30, 'active');
+    INSERT INTO app.membership_periods (id, organization_id, site_id, customer_id, membership_id, starts_on, ends_on_exclusive, due_date, price_minor)
+    VALUES ('${periodId}', '${owner.organizationId}', '${site.id}', '${memberId}', '${membershipId}', CURRENT_DATE - 60, CURRENT_DATE - 30, CURRENT_DATE - 30, 30000);
+    INSERT INTO app.payments (id, organization_id, membership_period_id, amount_minor, currency, method, received_at, recorded_by_auth_user_id, collected_site_id)
+    VALUES ('${paymentId}', '${owner.organizationId}', '${periodId}', 30000, 'MAD', 'cash', now(), '${owner.userId}', '${site.id}');
+  `);
+
+  try {
+    await signIn(page, owner);
+    const routes = [
+      "/dashboard",
+      "/dashboard/members",
+      "/dashboard/plans",
+      "/dashboard/memberships",
+      "/dashboard/staff",
+      "/dashboard/roles",
+      "/dashboard/sites",
+      "/dashboard/deadlines",
+      "/dashboard/payments",
+    ];
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
+      for (const route of routes) {
+        await test.step(`${route} at ${width}px`, async () => {
+          await page.goto(dashboard(route));
+          await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+          await expect
+            .poll(
+              () =>
+                page.evaluate(
+                  () => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1,
+                ),
+              { message: `${route} must not overflow at ${width}px` },
+            )
+            .toBe(true);
+        });
+      }
+      await test.step(`/dashboard/payments reversal dialog at ${width}px`, async () => {
+        await page.goto(dashboard("/dashboard/payments"));
+        const dialog = page.getByRole("dialog");
+        await expect(dialog).toHaveCount(0);
+        await page.getByRole("button", { name: "Corriger", exact: true }).first().click();
+        await expect(dialog).toBeVisible();
         await expect
           .poll(
             () =>
               page.evaluate(
                 () => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1,
               ),
-            { message: `${route} must not overflow at ${width}px` },
+            { message: `the open reversal dialog must not overflow at ${width}px` },
           )
           .toBe(true);
+        await dialog.getByRole("button", { name: "Annuler", exact: true }).click();
+        await expect(dialog).toHaveCount(0);
       });
     }
+  } finally {
+    acceptance.harness.adminSql(`
+      DELETE FROM app.payments WHERE id = '${paymentId}';
+      DELETE FROM app.membership_periods WHERE id = '${periodId}';
+      DELETE FROM app.memberships WHERE id = '${membershipId}';
+      DELETE FROM app.membership_plans WHERE id = '${planId}';
+      DELETE FROM app.customers WHERE id = '${memberId}';
+    `);
   }
 });
 

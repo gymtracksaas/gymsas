@@ -18,6 +18,16 @@ test("the expired reminder says the subscription has expired", () => {
   assert.match(text, /a expiré le 30\/11\/2026/);
 });
 
+test("an overdue reminder asks for the payment due that day, not the subscription end", () => {
+  const text = reminderText(NAME, DATE, "overdue");
+  assert.match(text, /règlement/);
+  assert.match(text, /dû le 30\/11\/2026/);
+  assert.doesNotMatch(text, /abonnement (Gymtrack )?(a expiré|se termine)/,
+    "an overdue row's date is a due date, never an expiry");
+  assert.doesNotMatch(reminderText(NAME, DATE, "expiring"), /règlement/);
+  assert.doesNotMatch(reminderText(NAME, DATE, "expired"), /règlement/);
+});
+
 test("an invalid reminder input yields no text and no link", () => {
   assert.equal(reminderText("", DATE, "expired"), "");
   assert.equal(reminderText(NAME, "30/11/2026", "expired"), "", "the contract date shape is required");

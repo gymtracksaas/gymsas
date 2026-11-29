@@ -35,7 +35,7 @@ module.registerHooks({
   },
 });
 
-const { listPayments, loadCashSummary } = await import("./data.ts");
+const { listLedgerAssistants, listPayments, loadCashSummary, loadDashboardHomeData } = await import("./data.ts");
 
 const API_URL = "https://api.example.test";
 process.env.NEXT_PUBLIC_API_URL = API_URL;
@@ -66,6 +66,26 @@ const summaryPayload = () => ({
   sites: [], assistants: [],
 });
 
+const staffMember = (n, overrides = {}) => ({
+  id: id(n),
+  organizationId: ORGANIZATION_ID,
+  authUserId: id(n + 100),
+  displayName: `Assistant ${n}`,
+  contactEmail: `assistant-${n}@example.test`,
+  customRoleId: null,
+  customRoleName: null,
+  assignmentRevision: 1,
+  role: null,
+  status: "active",
+  revokedAt: null,
+  siteIds: [id(2)],
+  createdAt: "2026-01-01T00:00:00.000Z",
+  ...overrides,
+});
+
+const staffPage = (items, offset = 0, hasMore = false) =>
+  Response.json({ items, limit: 100, offset, hasMore });
+
 let currentOrganization = organization();
 const calls = [];
 let respond = () => {
@@ -91,6 +111,8 @@ beforeEach(() => {
     }
     if (url.includes("/payments/summary")) return Response.json(summaryPayload());
     if (url.includes("/payments?")) return Response.json({ items: [], limit: 25, offset: 0, hasMore: false });
+    if (url.includes("/membership-deadlines?")) return Response.json({ items: [], limit: 6, offset: 0, hasMore: false });
+    if (url.includes("/staff?")) return staffPage([], 0, false);
     throw new Error("unexpected dispatch to " + url);
   };
 });
@@ -104,14 +126,47 @@ test("an owner fetches the revenue summary", async () => {
   assert.equal(dispatched("/payments/summary").length, 1);
 });
 
-test("the dashboard fetch gate refuses a summary request for revenue-private roles", async () => {
-  const { canReadCashSummary } = await import("../deadlines/contracts.ts");
-  assert.equal(canReadCashSummary(organization()), true);
-  assert.equal(canReadCashSummary(custom(["payments.summary.read", "payments.collect", "periods.read"])), true);
-  assert.equal(canReadCashSummary(organization({ role: "manager" })), false,
-    "the dashboard never calls loadCashSummary for a legacy manager");
-  assert.equal(canReadCashSummary(custom(["payments.collect", "periods.read", "memberships.read", "members.read"])), false,
-    "the dashboard never calls loadCashSummary for a payments.collect-only assistant");
+test("the dashboard loader performs zero summary requests for revenue-private roles", async () => {
+  for (const role of [
+    organization({ role: "manager" }),
+    custom(["payments.collect", "periods.read", "memberships.read", "members.read"]),
+  ]) {
+    calls.length = 0;
+    const loaded = await loadDashboardHomeData(role);
+    assert.equal(loaded.summary, null, `${role.role} receives no summary result at all`);
+    assert.equal(dispatched("/payments/summary").length, 0,
+      `${role.role} never triggers GET /payments/summary`);
+    assert.equal(dispatched("/payments?").length, 0, `${role.role} never triggers the ledger`);
+    assert.ok(loaded.upcoming && loaded.expired, `${role.role} still loads the action lists`);
+    assert.equal(dispatched("/membership-deadlines?").length, 2);
+  }
+});
+
+test("the dashboard loader fetches every allowed source for an owner", async () => {
+  const loaded = await loadDashboardHomeData(organization());
+  assert.ok(loaded.upcoming?.ok);
+  assert.ok(loaded.expired?.ok);
+  assert.equal(loaded.summary?.ok, true);
+  assert.equal(dispatched("/payments/summary").length, 1);
+  assert.equal(dispatched("/membership-deadlines?").length, 2);
+});
+
+test("a mid-session refusal reaches the dashboard with a notice state and no totals", async () => {
+  respond = ({ url }) => {
+    if (url.endsWith("/v1/me/context")) {
+      return Response.json({
+        user: { id: id(10), email: "staff@example.test" },
+        organizations: [currentOrganization],
+        platformAdmin: false,
+      });
+    }
+    return Response.json({ code: "FORBIDDEN", message: "forbidden" }, { status: 403 });
+  };
+  const loaded = await loadDashboardHomeData(organization());
+  assert.ok(loaded.summary);
+  assert.equal(loaded.summary.ok, false, "the refusal renders the notice branch, not totals");
+  assert.equal("data" in loaded.summary, false);
+  assert.equal(loaded.summary.failure, "forbidden");
 });
 
 test("a refused or denied summary result never carries totals", async () => {
@@ -149,6 +204,67 @@ test("a non-owner is refused the ledger list", async () => {
   const result = await listPayments(ORGANIZATION_ID, {}, 0);
   assert.equal(result.ok, false, "the manager's ledger payload is discarded");
   assert.equal("data" in result, false);
+});
+
+test("the assistant directory keeps deactivated collectors and pages to its end", async () => {
+  respond = ({ url }) => {
+    if (url.endsWith("/v1/me/context")) {
+      return Response.json({
+        user: { id: id(10), email: "staff@example.test" },
+        organizations: [currentOrganization],
+        platformAdmin: false,
+      });
+    }
+    if (url.includes("offset=0")) {
+      return staffPage([
+        staffMember(21, { status: "deactivated", revokedAt: "2026-06-01T00:00:00.000Z" }),
+        staffMember(22),
+      ], 0, true);
+    }
+    if (url.includes("offset=100")) {
+      return staffPage([staffMember(23)], 100, false);
+    }
+    throw new Error("unexpected staff page " + url);
+  };
+
+  const result = await listLedgerAssistants(ORGANIZATION_ID);
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.deepEqual(result.assistants, [
+    { authUserId: id(121), label: "Assistant 21" },
+    { authUserId: id(122), label: "Assistant 22" },
+    { authUserId: id(123), label: "Assistant 23" },
+  ], "a deactivated collector stays selectable");
+  assert.equal(dispatched("/staff?").length, 2, "the directory pages until hasMore is false");
+  assert.equal(dispatched("/staff?").some((call) => call.url.includes("offset=100")), true);
+});
+
+test("the assistant directory stops at its bounded page cap", async () => {
+  respond = ({ url }) => {
+    if (url.endsWith("/v1/me/context")) {
+      return Response.json({
+        user: { id: id(10), email: "staff@example.test" },
+        organizations: [currentOrganization],
+        platformAdmin: false,
+      });
+    }
+    const offset = Number(new URL(url).searchParams.get("offset"));
+    return staffPage([staffMember(21 + offset / 100)], offset, true);
+  };
+
+  const result = await listLedgerAssistants(ORGANIZATION_ID);
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(result.assistants.length, 10, "at most the bounded page count is loaded");
+  assert.equal(dispatched("/staff?").length, 10);
+});
+
+test("a non-owner is refused the assistant directory without keeping a payload", async () => {
+  currentOrganization = organization({ role: "manager" });
+  const result = await listLedgerAssistants(ORGANIZATION_ID);
+  assert.equal(result.ok, false);
+  assert.equal("assistants" in result, false);
+  assert.equal(dispatched("/staff?").length, 1, "the loop stops at the refused first page");
 });
 
 after(() => {

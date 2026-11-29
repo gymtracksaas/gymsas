@@ -5,23 +5,28 @@ import { useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { reverseCash } from "../deadlines/checkout-actions";
+import { CodeButton } from "../deadlines/checkout-dialog";
 import { formatMad } from "../deadlines/receipt";
-import { reverseValidationError } from "./contracts";
+import { initialReverseDialogState, reverseDialogOpenToggled, reversalPinSetupNeeded, reverseDialogPinShown, submitReversal, type ReverseDialogState } from "./reverse-dialog-flow";
 
-export function ReversePaymentDialog({ organizationId, paymentId, amountMinor, cashPinRequired }: {
+export function ReversePaymentDialog({ organizationId, paymentId, amountMinor, cashPinRequired, hasCashPin }: {
   organizationId: string;
   paymentId: string;
   amountMinor: string;
   cashPinRequired: boolean;
+  hasCashPin: boolean;
 }) {
   const router = useRouter();
-  const [open, setOpen] = useState(false);
+  const [state, setState] = useState<ReverseDialogState>(initialReverseDialogState);
   const [pending, startTransition] = useTransition();
-  const [notice, setNotice] = useState("");
-  const [done, setDone] = useState(false);
   const [key] = useState(() => crypto.randomUUID());
-  const pinShown = cashPinRequired;
+  const { open, done, notice } = state;
+  const pinShown = reverseDialogPinShown(state, cashPinRequired);
+  const needsSetup = reversalPinSetupNeeded(state, cashPinRequired, hasCashPin);
+
+  function setOpen(next: boolean) {
+    setState(current => reverseDialogOpenToggled(current, next, pending));
+  }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -29,29 +34,20 @@ export function ReversePaymentDialog({ organizationId, paymentId, amountMinor, c
     const data = new FormData(event.currentTarget);
     const reason = String(data.get("reason") ?? "");
     const pin = pinShown ? String(data.get("pin") ?? "") : null;
-    const invalid = reverseValidationError(reason, pin, cashPinRequired);
-    if (invalid) return setNotice(invalid);
-    setNotice("");
     startTransition(async () => {
-      try {
-        const result = await reverseCash(organizationId, key, paymentId, reason.trim(), pin);
-        if (!result.ok) {
-          setNotice(result.code === "CASH_CODE_REQUIRED"
-            ? "Un code de caisse à 4 chiffres est requis. Rouvrez cette fenêtre pour saisir votre code."
-            : result.message);
-          return;
-        }
-        setDone(true);
-        setNotice("Correction enregistrée. Le reçu d’origine est conservé et marqué comme inversé.");
-        router.refresh();
-      } catch {
-        setNotice("Réponse indisponible. Vérifiez le résultat en réessayant.");
-      }
+      const outcome = await submitReversal({ organizationId, paymentId, key, reason, pin, cashPinRequired });
+      setState(current => ({
+        ...current,
+        done: outcome.kind === "recorded",
+        notice: outcome.notice,
+        pinDemanded: current.pinDemanded || (outcome.kind === "refused" && outcome.pinDemanded),
+      }));
+      if (outcome.kind === "recorded") router.refresh();
     });
   }
 
   return (
-    <Dialog.Root open={open} onOpenChange={next => { if (!next && !pending) { setOpen(false); setDone(false); setNotice(""); } }}>
+    <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Trigger asChild>
         <Button className="h-9 px-3 text-sm max-sm:h-11" type="button" variant="outline">Corriger</Button>
       </Dialog.Trigger>
@@ -62,6 +58,12 @@ export function ReversePaymentDialog({ organizationId, paymentId, amountMinor, c
           <Dialog.Description className="my-2 text-sm text-muted-foreground">
             Espèces · {formatMad(amountMinor) || "Montant indisponible"} · reçu {paymentId}
           </Dialog.Description>
+          {needsSetup && (
+            <div className="my-3 flex min-w-0 flex-col items-start gap-2">
+              <p className="text-sm text-muted-foreground">Aucun code de caisse n’est encore enregistré pour votre compte.</p>
+              <CodeButton />
+            </div>
+          )}
           <form onSubmit={submit} className="mt-4 space-y-4">
             <label className="block">
               Motif de correction
