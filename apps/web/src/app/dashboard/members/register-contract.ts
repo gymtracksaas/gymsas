@@ -107,6 +107,15 @@ export function replayableRegistration(data: FormData): FormData {
   return replay;
 }
 
+export function retryBlocked(flight: { pending: boolean; retryPending: boolean; attemptCaptured: boolean }): boolean {
+  return flight.pending || flight.retryPending || !flight.attemptCaptured;
+}
+
+export function registerPinRequired(input: { cashPinRequired: boolean; recoveryCode?: string; planPrice: string | null }): boolean {
+  if (input.planPrice === null || input.planPrice === "0.00") return false;
+  return input.cashPinRequired || input.recoveryCode === "CASH_CODE_REQUIRED";
+}
+
 export function registerCollectFailureMessage(failure: CustomerFailure, code?: string): string {
   switch (code) {
     case "CASH_CODE_REQUIRED": return "Configure your 4-digit cash code with “Mon code de caisse” on this screen, then retry the same collection.";

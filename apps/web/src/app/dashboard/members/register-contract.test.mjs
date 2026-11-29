@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { registerCollectBody, registerCollectFields, registerCollectValidator, replayableRegistration } from "./register-contract.ts";
+import { registerPinRequired, registerCollectBody, registerCollectFields, registerCollectValidator, replayableRegistration, retryBlocked } from "./register-contract.ts";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const ORGANIZATION_ID = id(1);
@@ -157,4 +157,25 @@ test("the retry snapshot preserves every string field of the submitted body", ()
   const filtered = replayableRegistration(binary);
   assert.equal(filtered.get("organizationId"), ORGANIZATION_ID);
   assert.equal(filtered.get("attachment"), null, "non-string entries never enter a registration replay");
+});
+
+test("a free plan never requires a PIN, even after a cash-code recovery signal", () => {
+  assert.equal(registerPinRequired({ cashPinRequired: true, recoveryCode: "CASH_CODE_REQUIRED", planPrice: "0.00" }), false);
+  assert.equal(registerPinRequired({ cashPinRequired: false, recoveryCode: "CASH_CODE_REQUIRED", planPrice: "0.00" }), false);
+  assert.equal(registerPinRequired({ cashPinRequired: true, recoveryCode: "CASH_CODE_REQUIRED", planPrice: null }), false);
+  assert.equal(registerPinRequired({ cashPinRequired: true, recoveryCode: "CASH_CODE_REQUIRED", planPrice: "300.00" }), true);
+  assert.equal(registerPinRequired({ cashPinRequired: true, recoveryCode: undefined, planPrice: "300.00" }), true);
+  assert.equal(registerPinRequired({ cashPinRequired: false, recoveryCode: "CASH_CODE_REQUIRED", planPrice: "300.00" }), true);
+  assert.equal(registerPinRequired({ cashPinRequired: false, recoveryCode: "VALIDATION_FAILED", planPrice: "300.00" }), false);
+});
+
+test("a retry is single-flight: an in-flight or missing attempt blocks the dispatch", () => {
+  assert.equal(retryBlocked({ pending: true, retryPending: false, attemptCaptured: true }), true,
+    "a second click while a submission is pending dispatches nothing");
+  assert.equal(retryBlocked({ pending: false, retryPending: true, attemptCaptured: true }), true,
+    "a second click while a retry runs dispatches nothing");
+  assert.equal(retryBlocked({ pending: false, retryPending: false, attemptCaptured: false }), true,
+    "without a captured body there is nothing to replay");
+  assert.equal(retryBlocked({ pending: false, retryPending: false, attemptCaptured: true }), false,
+    "the idle captured attempt is the one allowed replay");
 });

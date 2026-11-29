@@ -1,12 +1,12 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useState, useTransition } from "react";
 import Link from "next/link";
 
 import { FORM_SUBMIT_CLASS } from "@/components/actions";
 import { registerAndCollectAction, type RegisterCollectFormState } from "../actions";
 import { memberDetailHref, memberListHref } from "../contracts";
-import { replayableRegistration } from "../register-contract";
+import { registerPinRequired, replayableRegistration, retryBlocked } from "../register-contract";
 import { CodeButton } from "../../deadlines/checkout-dialog";
 import { membershipWindow, siteToday } from "../../deadlines/receipt";
 import { ReceiptSummaryCard } from "../../deadlines/receipt-summary";
@@ -35,6 +35,7 @@ export function RegisterCollectForm({
   const [state, formAction, pending] = useActionState<RegisterCollectFormState, FormData>(registerAndCollectAction, { message: null });
   const [attemptKey] = useState(() => crypto.randomUUID());
   const [attempt, setAttempt] = useState<FormData | null>(null);
+  const [retryPending, startRetry] = useTransition();
 
   const [draft, setDraft] = useState(() => ({
     siteId: sites.length === 1 ? sites[0]?.id ?? "" : "",
@@ -55,7 +56,8 @@ export function RegisterCollectForm({
   const plan = plans.find((item) => item.id === draft.planId);
   const free = plan?.price === "0.00";
   const preview = plan && draft.startDate ? membershipWindow(draft.startDate, plan.durationMonths) : null;
-  const pinRevealed = (cashPinRequired && !!plan && !free) || state.code === "CASH_CODE_REQUIRED";
+  const pinRequired = registerPinRequired({ cashPinRequired, recoveryCode: state.code, planPrice: plan?.price ?? null });
+  const retryDisabled = retryBlocked({ pending, retryPending, attemptCaptured: attempt !== null });
   const done = Boolean(state.receipt);
   const unresolved = Boolean(state.outcomeUnknown);
   const memberId = state.memberId;
@@ -66,7 +68,7 @@ export function RegisterCollectForm({
         setAttempt(replayableRegistration(data));
         formAction(data);
       }}
-      aria-busy={pending}
+      aria-busy={pending || retryPending}
       className="space-y-5"
     >
       <input name="organizationId" type="hidden" value={organizationId} />
@@ -130,7 +132,7 @@ export function RegisterCollectForm({
             <p>Amount: <strong>{free ? "0.00 MAD (Free plan)" : `${plan?.price} MAD`}</strong></p>
           </div>
         ) : null}
-        {pinRevealed ? (
+        {pinRequired ? (
           <div>
             <label className={LABEL} htmlFor="register-pin">Cash code (4 digits)</label>
             <p className={HINT} id="register-pin-hint">
@@ -153,7 +155,10 @@ export function RegisterCollectForm({
       </fieldset>
       {unresolved && attempt ? (
         <div className="flex flex-wrap gap-3">
-          <button className={FORM_SUBMIT_CLASS} onClick={() => formAction(attempt)} type="button">Retry the same collection</button>
+          <button className={FORM_SUBMIT_CLASS} disabled={retryDisabled} onClick={() => {
+            if (retryDisabled) return;
+            startRetry(() => formAction(attempt));
+          }} type="button">Retry the same collection</button>
           <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline" href={memberListHref(organizationId)}>
             Check the member list
           </Link>
