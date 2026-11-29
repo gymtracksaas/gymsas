@@ -1,0 +1,59 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { captureRenewalAttempt, renewalAttemptBody } from "./renewal-attempt.ts";
+
+const plan = { id: "00000000-0000-4000-8000-000000000001", price: "300.00", months: 1 };
+
+test("a valid plan and start capture the exact renewal operation", () => {
+  assert.deepEqual(captureRenewalAttempt(plan, "2026-11-01"), {
+    planId: plan.id,
+    startDate: "2026-11-01",
+    endDate: "2026-11-30",
+    price: "300.00",
+  });
+  assert.deepEqual(captureRenewalAttempt({ ...plan, months: 3 }, "2026-11-01"), {
+    planId: plan.id,
+    startDate: "2026-11-01",
+    endDate: "2027-01-31",
+    price: "300.00",
+  });
+});
+
+test("an invalid plan, start or price captures nothing", () => {
+  for (const [badPlan, start] of [
+    [{ ...plan, id: "nope" }, "2026-11-01"],
+    [plan, "2026-11-1"],
+    [plan, ""],
+    [{ ...plan, price: "300" }, "2026-11-01"],
+    [{ ...plan, months: 0 }, "2026-11-01"],
+  ]) {
+    assert.equal(captureRenewalAttempt(badPlan, start), null, JSON.stringify(badPlan));
+  }
+});
+
+test("the request body is a pure function of the captured attempt and pin", () => {
+  const attempt = captureRenewalAttempt(plan, "2026-11-01");
+  assert.ok(attempt);
+  assert.deepEqual(renewalAttemptBody(attempt, null), {
+    planId: plan.id,
+    startDate: "2026-11-01",
+    endDate: "2026-11-30",
+    price: "300.00",
+    collectCash: true,
+  });
+  assert.deepEqual(renewalAttemptBody(attempt, "5614"), {
+    planId: plan.id,
+    startDate: "2026-11-01",
+    endDate: "2026-11-30",
+    price: "300.00",
+    collectCash: true,
+    pin: "5614",
+  });
+  const again = captureRenewalAttempt(plan, "2026-11-01");
+  assert.deepEqual(renewalAttemptBody(again, null), renewalAttemptBody(attempt, null),
+    "the same captured attempt always produces the same body");
+  const edited = captureRenewalAttempt({ ...plan, months: 3 }, "2026-12-15");
+  assert.notDeepEqual(renewalAttemptBody(edited, null), renewalAttemptBody(attempt, null),
+    "a different capture is a different body and must not reuse the key");
+});

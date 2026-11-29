@@ -1,3 +1,7 @@
+import type { MeContextOrganization } from "@/lib/api/me-context";
+
+import { customGrantedPermissions } from "../members/contracts.ts";
+
 export const views = [
   { key: "today", label: "Aujourd’hui" },
   { key: "upcoming", label: "7 prochains jours" },
@@ -48,4 +52,42 @@ function deadline(value: unknown): Deadline {
 export function deadlineExport(value: unknown): ReadableStream<Uint8Array> {
   if (!(value instanceof ReadableStream)) throw new Error("Invalid deadline export");
   return value;
+}
+
+function customRoleHolds(organization: MeContextOrganization, permissions: readonly string[]): boolean {
+  const granted = customGrantedPermissions(organization);
+  return permissions.every((permission) => granted.includes(permission));
+}
+
+function activeStaff(organization: MeContextOrganization): boolean {
+  return organization.status === "active" && organization.role !== "custom";
+}
+
+export function canCollectCash(organization: MeContextOrganization): boolean {
+  return activeStaff(organization) || (organization.status === "active" &&
+    customRoleHolds(organization, ["payments.collect", "periods.read", "memberships.read", "members.read"]));
+}
+
+export function canReadCashReceipts(organization: MeContextOrganization): boolean {
+  return activeStaff(organization) || (organization.status === "active" &&
+    customRoleHolds(organization, ["payments.read", "periods.read"]));
+}
+
+export function canRenewWithCollect(organization: MeContextOrganization): boolean {
+  return activeStaff(organization) || (organization.status === "active" && customRoleHolds(organization, [
+    "memberships.create", "periods.generate", "memberships.read", "plans.read",
+    "payments.collect", "members.read", "periods.read",
+  ]));
+}
+
+export function canRegisterAndCollect(organization: MeContextOrganization): boolean {
+  if (organization.status !== "active" || organization.sites.length === 0) return false;
+  return activeStaff(organization) || customRoleHolds(organization, [
+    "members.create", "members.read", "plans.read", "memberships.create",
+    "memberships.read", "periods.generate", "periods.read", "payments.collect",
+  ]);
+}
+
+export function canReverseCash(organization: MeContextOrganization): boolean {
+  return organization.status === "active" && organization.role === "owner";
 }

@@ -12,6 +12,8 @@ import { AddMemberDialog } from "./_components/add-member-dialog";
 import { MemberForm } from "./_components/member-form";
 import { MemberFailure } from "./_components/member-state";
 import { MembersWorkspace } from "./_components/members-workspace";
+import { canRegisterAndCollect } from "../deadlines/contracts";
+import { CheckoutWorkspace, CodeButton } from "../deadlines/checkout-dialog";
 import { canCreateMember, canFilterBySite, memberPageResponseValidator, validUuid, type MemberPage } from "./contracts";
 import { selectedOrganization } from "./workspace";
 
@@ -69,22 +71,34 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   // Presentation only: a custom role sees Add member only with the live
   // members.create grant; the API enforces it again on dispatch.
   const canCreate = canCreateMember(organization);
+  const registerHref = canRegisterAndCollect(organization)
+    ? `/dashboard/members/register?organization=${encodeURIComponent(result.organizationId)}`
+    : null;
   const next = result.data.hasMore ? `/dashboard/members?organization=${encodeURIComponent(result.organizationId)}&offset=${offset + LIMIT}${q ? `&q=${encodeURIComponent(q)}` : ""}${siteId ? `&siteId=${encodeURIComponent(siteId)}` : ""}${status ? `&status=${status}` : ""}` : null;
   const previous = offset > 0 ? `/dashboard/members?organization=${encodeURIComponent(result.organizationId)}&offset=${Math.max(0, offset - LIMIT)}${q ? `&q=${encodeURIComponent(q)}` : ""}${siteId ? `&siteId=${encodeURIComponent(siteId)}` : ""}${status ? `&status=${status}` : ""}` : null;
 
   return (
     <MembersWorkspace organization={organization}>
+      <CheckoutWorkspace organization={organization}>
       <PageHeader
         actions={
-          canCreate ? (
-            <AddMemberDialog organizationName={organization.name}>
-              <MemberForm
-                action={createMemberAction}
-                organizationId={result.organizationId}
-                sites={sites.map(({ id, name }) => ({ id, name }))}
-              />
-            </AddMemberDialog>
-          ) : null
+          <>
+            <CodeButton />
+            {registerHref ? (
+              <Link className={PAGE_LINK_CLASS} href={registerHref}>
+                Register &amp; collect cash
+              </Link>
+            ) : null}
+            {canCreate ? (
+              <AddMemberDialog organizationName={organization.name}>
+                <MemberForm
+                  action={createMemberAction}
+                  organizationId={result.organizationId}
+                  sites={sites.map(({ id, name }) => ({ id, name }))}
+                />
+              </AddMemberDialog>
+            ) : null}
+          </>
         }
         description={
           readOnly
@@ -215,6 +229,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
           </Link>
         ) : null}
       </nav>
+      </CheckoutWorkspace>
     </MembersWorkspace>
   );
 }

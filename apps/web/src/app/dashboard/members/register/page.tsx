@@ -1,0 +1,107 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+
+import { ActionLink } from "@/components/actions";
+import { Card } from "@/components/ui/card";
+import { createCustomerApiRequester } from "@/lib/api/customer-api";
+import { getMeContext } from "@/lib/api/me-context";
+import { validatePlanPage } from "../../memberships/contracts";
+import { canRegisterAndCollect } from "../../deadlines/contracts";
+import { CheckoutWorkspace } from "../../deadlines/checkout-dialog";
+import { RegisterCollectForm } from "../_components/register-collect-form";
+import { MemberFailure } from "../_components/member-state";
+import { MembersWorkspace } from "../_components/members-workspace";
+import { selectedOrganization } from "../workspace";
+
+export const dynamic = "force-dynamic";
+
+const PLAN_LIMIT = 100;
+const PATH = "/dashboard/members/register";
+
+export default async function RegisterCollectPage({ searchParams }: { searchParams: Promise<{ organization?: string | string[] }> }) {
+  const params = await searchParams;
+  const selection = await selectedOrganization(params.organization, PATH);
+  if ("failure" in selection) return <MemberFailure failure={selection.failure} />;
+  if (typeof selection.organizationId !== "string") return <MemberFailure failure="validation" />;
+  const organizationId = selection.organizationId;
+
+  const result = await getMeContext();
+  if (!result.ok) {
+    if (result.reason === "unauthenticated") redirect("/login");
+    if (result.reason === "forbidden") redirect("/no-access");
+    return <MemberFailure failure="unavailable" />;
+  }
+  const organization = result.context.organizations.find((item) => item.id.toLowerCase() === organizationId.toLowerCase());
+  if (!organization) return <MemberFailure failure="forbidden" />;
+
+  const listHref = `/dashboard/members?organization=${encodeURIComponent(organization.id)}`;
+  const trail = [{ label: "Members", href: listHref }, { label: "Register & collect cash" }];
+
+  if (!canRegisterAndCollect(organization)) {
+    const reason = organization.status !== "active"
+      ? "This organization is read-only while it is not active."
+      : organization.role === "custom"
+        ? "This role does not include member registration with cash collection."
+        : "No active authorized site is available for registration.";
+    return (
+      <MembersWorkspace organization={organization} trail={trail}>
+        <section aria-labelledby="register-state-heading" className="flex flex-col gap-3">
+          <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="register-state-heading">
+            Registration is unavailable
+          </h1>
+          <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">{reason}</p>
+        </section>
+        <Card className="gap-4 rounded-2xl p-5">
+          <ActionLink emphasis="secondary" href={listHref}>Back to Members</ActionLink>
+        </Card>
+      </MembersWorkspace>
+    );
+  }
+
+  const requester = createCustomerApiRequester();
+  const plansResult = await requester({
+    path: `/membership-plans?limit=${PLAN_LIMIT}&offset=0&isActive=true`,
+    organizationId,
+    validateResponse: (value) => validatePlanPage(value, { limit: PLAN_LIMIT, offset: 0 }),
+  });
+  if (!plansResult.ok) {
+    if (plansResult.failure === "unauthenticated") redirect("/login");
+    return <MemberFailure failure={plansResult.failure} />;
+  }
+  if (plansResult.data.items.some((item) => item.organizationId.toLowerCase() !== organizationId.toLowerCase() || !item.isActive)) {
+    return <MemberFailure failure="contract-error" />;
+  }
+
+  return (
+    <MembersWorkspace organization={organization} trail={trail}>
+      <CheckoutWorkspace organization={organization}>
+      <section aria-labelledby="register-heading" className="flex flex-col gap-3">
+        <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="register-heading">
+          Register a member &amp; collect cash
+        </h1>
+        <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">
+          One screen: member details, plan and cash confirmation. The receipt summary appears after confirmation.
+        </p>
+      </section>
+
+      <Card className="max-w-2xl gap-4 rounded-2xl p-5 sm:p-7">
+        <RegisterCollectForm
+          cashPinRequired={organization.cashPinRequired}
+          hasCashPin={organization.hasCashPin}
+          organizationId={organization.id}
+          plans={plansResult.data.items.map(({ id, name, price, durationMonths }) => ({ id, name, price, durationMonths }))}
+          sites={organization.sites.map(({ id, name, timezone }) => ({ id, name, timezone }))}
+        />
+        <div>
+          <Link
+            className="inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
+            href={listHref}
+          >
+            Cancel
+          </Link>
+        </div>
+      </Card>
+      </CheckoutWorkspace>
+    </MembersWorkspace>
+  );
+}

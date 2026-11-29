@@ -1,0 +1,137 @@
+import type { CustomerFailure, ResponseValidator } from "@/lib/api/customer-api";
+
+import { validateMember, type Member } from "./contracts.ts";
+import { validateMembership, type Membership } from "../memberships/contracts.ts";
+import { parseReceiptSummary, type ReceiptSummary } from "../deadlines/receipt.ts";
+
+export interface RegisterCollectResult {
+  member: Member;
+  membership: Membership;
+  periodId: string;
+  receipt: ReceiptSummary;
+}
+
+export interface RegisterCollectFields {
+  organizationId: string;
+  siteId: string;
+  firstName: string;
+  lastName: string;
+  phone: string | null;
+  email: string | null;
+  planId: string;
+  startDate: string | null;
+  pin: string | null;
+  idempotencyKey: string;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const PIN = /^[0-9]{4}$/;
+
+export function registerCollectValidator(organizationId: string, siteId: string): ResponseValidator<RegisterCollectResult> {
+  const expectedOrganizationId = organizationId.toLowerCase();
+  const expectedSiteId = siteId.toLowerCase();
+  return (value) => {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("Invalid registration");
+    const row = value as Record<string, unknown>;
+    const member = validateMember(row.member);
+    const membership = validateMembership(row.membership);
+    if (typeof row.periodId !== "string" || !UUID.test(row.periodId) ||
+        member.organizationId.toLowerCase() !== expectedOrganizationId ||
+        membership.organizationId.toLowerCase() !== expectedOrganizationId ||
+        member.siteId.toLowerCase() !== expectedSiteId) {
+      throw new Error("Invalid registration scope");
+    }
+    return {
+      member,
+      membership,
+      periodId: row.periodId,
+      receipt: parseReceiptSummary(row.receipt),
+    };
+  };
+}
+
+export function registerCollectFields(data: FormData): RegisterCollectFields | null {
+  const value = (key: string): string => {
+    const entry = data.get(key);
+    return typeof entry === "string" ? entry.trim() : "";
+  };
+  const organizationId = value("organizationId");
+  const siteId = value("siteId");
+  const idempotencyKey = value("idempotencyKey");
+  const firstName = value("firstName");
+  const lastName = value("lastName");
+  const planId = value("planId");
+  if (!UUID.test(organizationId) || !UUID.test(siteId) || !UUID.test(idempotencyKey) || !UUID.test(planId) ||
+      !firstName || firstName.length > 100 || !lastName || lastName.length > 100) {
+    return null;
+  }
+  const phone = value("phone");
+  const email = value("email");
+  const startDate = value("startDate");
+  const pin = value("pin");
+  if (startDate && !DATE.test(startDate)) return null;
+  if (pin && !PIN.test(pin)) return null;
+  return {
+    organizationId,
+    siteId,
+    firstName,
+    lastName,
+    phone: phone || null,
+    email: email || null,
+    planId,
+    startDate: startDate || null,
+    pin: pin || null,
+    idempotencyKey,
+  };
+}
+
+export function registerCollectBody(fields: RegisterCollectFields): Record<string, unknown> {
+  return {
+    siteId: fields.siteId,
+    firstName: fields.firstName,
+    lastName: fields.lastName,
+    planId: fields.planId,
+    ...(fields.phone ? { phone: fields.phone } : {}),
+    ...(fields.email ? { email: fields.email } : {}),
+    ...(fields.startDate ? { startDate: fields.startDate } : {}),
+    ...(fields.pin ? { pin: fields.pin } : {}),
+  };
+}
+
+export function replayableRegistration(data: FormData): FormData {
+  const replay = new FormData();
+  for (const [key, value] of data.entries()) {
+    if (typeof value === "string") replay.set(key, value);
+  }
+  return replay;
+}
+
+export function retryBlocked(flight: { pending: boolean; retryPending: boolean; attemptCaptured: boolean }): boolean {
+  return flight.pending || flight.retryPending || !flight.attemptCaptured;
+}
+
+export function registerPinRequired(input: { cashPinRequired: boolean; recoveryCode?: string; planPrice: string | null }): boolean {
+  if (input.planPrice === null || input.planPrice === "0.00") return false;
+  return input.cashPinRequired || input.recoveryCode === "CASH_CODE_REQUIRED";
+}
+
+export function registerCollectFailureMessage(failure: CustomerFailure, code?: string): string {
+  switch (code) {
+    case "CASH_CODE_REQUIRED": return "Configure your 4-digit cash code with “Mon code de caisse” on this screen, then retry the same collection.";
+    case "CASH_CODE_INVALID": return "Incorrect cash code.";
+    case "CASH_CODE_LOCKED": return "Too many attempts. Try again in 15 minutes.";
+    case "INVALID_MEMBER_PHONE": return "Enter a 10-digit Moroccan phone starting with 05, 06 or 07, or an international number starting with +. You can also leave Phone blank.";
+    case "INVALID_MEMBER_EMAIL": return "Enter a valid email address such as name@example.com, or leave Email blank.";
+  }
+  switch (failure) {
+    case "unauthenticated": return "Your session has ended. Sign in again.";
+    case "forbidden": return "You do not have access to this organization or site.";
+    case "validation": return "Check the member details and try again.";
+    case "not-found": return "This plan or site is unavailable in the selected organization.";
+    case "organization-inactive": return "This organization is read-only while it is inactive.";
+    case "conflict": return "This registration conflicts with the current member or plan records.";
+    case "contract-error": return "The service returned an unexpected registration response.";
+    default: return "Registration is temporarily unavailable. Retry the same operation to verify its result.";
+  }
+}
