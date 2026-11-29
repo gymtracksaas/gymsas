@@ -91,10 +91,6 @@ export class RegisterAndCollectService {
       return await withCashGate(this.database, user, organizationId, operation, body.pin,
         (tx) => cashGateApplies(tx, organizationId, body.planId),
         async (tx, scope) => {
-          const [site] = await tx.select({ name: sites.name, timezone: sites.timezone }).from(sites)
-            .where(and(eq(sites.organizationId, organizationId), eq(sites.id, body.siteId)));
-          if (!site) throw new CustomerDomainError('FORBIDDEN');
-          const startDate = body.startDate ?? siteDate(new Date(), site.timezone);
           const cmd = {
             organizationId: organizationId,
             actorAuthUserId: user.id,
@@ -108,10 +104,14 @@ export class RegisterAndCollectService {
             phone: body.phone,
             email: body.email,
             planId: body.planId,
-            startDate,
+            startDate: body.startDate ?? null,
           };
           const previous = await replay(tx, cmd, payload);
           if (previous.resourceId) return this.assemble(tx, scope, previous.resourceId);
+          const [site] = await tx.select({ name: sites.name, timezone: sites.timezone }).from(sites)
+            .where(and(eq(sites.organizationId, organizationId), eq(sites.id, body.siteId)));
+          if (!site) throw new CustomerDomainError('FORBIDDEN');
+          const startDate = body.startDate ?? siteDate(new Date(), site.timezone);
           const [plan] = await tx.select().from(membershipPlans)
             .where(and(eq(membershipPlans.organizationId, organizationId), eq(membershipPlans.id, body.planId)));
           if (!plan || !plan.isActive) conflict();

@@ -37,7 +37,18 @@ const renewCoGrants: readonly CustomerPermissionCoGrant[] = [
   { resource: 'memberships', permission: 'memberships.read' },
   { resource: 'memberships', permission: 'periods.read' },
   { resource: 'members', permission: 'members.read' },
+  { resource: 'membership-plans', permission: 'plans.read' },
 ];
+
+async function settled(tx: DatabaseTransaction, scope: CustomerScope, org: string, membershipId: string,
+  collectCash: boolean) {
+  const [period] = await tx.select({ id: membershipPeriods.id }).from(membershipPeriods)
+    .where(and(eq(membershipPeriods.organizationId, org), eq(membershipPeriods.membershipId, membershipId)))
+    .orderBy(asc(membershipPeriods.startsOn)).limit(1);
+  if (!period) conflict();
+  if (!collectCash) return { id: membershipId, periodId: period.id };
+  return { id: membershipId, periodId: period.id, receipt: await readCashReceipt(tx, scope, membershipId) };
+}
 
 function renewOperation(org: string, collectCash: boolean, rbacRollout: RbacRolloutState): CustomerOperation {
   return {
@@ -103,20 +114,20 @@ export class RenewalService {
     if (typeof input.price !== 'string' || !/^\d{1,10}\.\d{2}$/.test(input.price)) throw new CustomerDomainError('VALIDATION_ERROR');
     const collectCash = input.collectCash === undefined ? false : scalar.boolean(input.collectCash);
     const pin = collectCash ? (input.pin === undefined ? null : cashPin(input.pin)) : undefined;
-    if (collectCash) idempotencyKey(rawKey);
+    const key = collectCash ? idempotencyKey(rawKey) : '';
     const payload = { planId, startDate, endDate, price: input.price, ...(collectCash ? { collectCash: true } : {}) };
     try {
       return await withCashGate(this.db, user, org, renewOperation(org, collectCash, this.rbacRollout),
         pin, (tx) => cashGateApplies(tx, org, planId), async (tx, scope) => {
           const cmd = { organizationId: org, actorAuthUserId: user.id, key: id, operation: 'membership.renew' };
+          const requestCmd = { ...cmd, key, operation: 'membership-renew.request' };
+          const requestPayload = { membershipId: id, ...payload };
+          let request: { resourceId?: string; hash: string } | undefined;
           const previous = await replay(tx, cmd, payload);
-          if (previous.resourceId) {
-            const [period] = await tx.select({ id: membershipPeriods.id }).from(membershipPeriods)
-              .where(and(eq(membershipPeriods.organizationId, org), eq(membershipPeriods.membershipId, previous.resourceId)))
-              .orderBy(asc(membershipPeriods.startsOn)).limit(1);
-            if (!period) conflict();
-            if (!collectCash) return { id: previous.resourceId, periodId: period.id };
-            return { id: previous.resourceId, periodId: period.id, receipt: await readCashReceipt(tx, scope, previous.resourceId) };
+          if (previous.resourceId) return settled(tx, scope, org, previous.resourceId, collectCash);
+          if (collectCash) {
+            request = await replay(tx, requestCmd, requestPayload);
+            if (request.resourceId) return settled(tx, scope, org, request.resourceId, true);
           }
           const old = await original(tx, scope, id);
           const [plan] = await tx.select().from(membershipPlans).where(and(eq(membershipPlans.organizationId, org), eq(membershipPlans.id, planId)));
@@ -132,6 +143,7 @@ export class RenewalService {
             { membershipId: next.id, periodIndex: 0, exemptReason: free ? (collectCash ? 'Free plan' : 'Formule gratuite') : null });
           if (collectCash && !free) await recordCashPayment(tx, org, period.id, period.priceMinor, user.id, period.siteId);
           await recordCommand(tx, cmd, previous.hash, 'membership', next.id);
+          if (request) await recordCommand(tx, requestCmd, request.hash, 'membership', next.id);
           if (!collectCash) return { id: next.id, periodId: period.id };
           return { id: next.id, periodId: period.id, receipt: await readCashReceipt(tx, scope, next.id) };
         });

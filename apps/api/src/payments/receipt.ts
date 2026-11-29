@@ -6,7 +6,6 @@ import {
   membershipPlans,
   memberships,
   payments,
-  periodSettlements,
   sites,
 } from '../database/schema/index.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
@@ -56,7 +55,12 @@ export async function readCashReceipt(tx: DatabaseTransaction, scope: CustomerSc
     durationMonths: membershipPlans.durationMonths,
   }).from(membershipPlans)
     .where(and(eq(membershipPlans.organizationId, membership.organizationId), eq(membershipPlans.id, membership.membershipPlanId)));
-  const [period] = await tx.select({ id: membershipPeriods.id, createdAt: membershipPeriods.createdAt })
+  const [period] = await tx.select({
+    id: membershipPeriods.id,
+    priceMinor: membershipPeriods.priceMinor,
+    status: membershipPeriods.status,
+    createdAt: membershipPeriods.createdAt,
+  })
     .from(membershipPeriods)
     .where(and(customerPredicate(scope, membershipPeriods), eq(membershipPeriods.membershipId, membershipId)))
     .orderBy(asc(membershipPeriods.startsOn))
@@ -67,18 +71,16 @@ export async function readCashReceipt(tx: DatabaseTransaction, scope: CustomerSc
     amountMinor: payments.amountMinor,
     recordedAt: payments.recordedAt,
   }).from(payments)
-    .innerJoin(periodSettlements, and(
-      eq(periodSettlements.organizationId, payments.organizationId),
-      eq(periodSettlements.paymentId, payments.id),
-    ))
     .where(and(
       eq(payments.organizationId, membership.organizationId),
       eq(payments.membershipPeriodId, period.id),
     ))
+    .orderBy(asc(payments.recordedAt), asc(payments.id))
     .limit(1);
+  const exempt = period.status === 'exempt';
   return {
-    paymentId: payment?.id ?? null,
-    exempt: payment === undefined,
+    paymentId: exempt ? null : payment?.id ?? null,
+    exempt,
     member: {
       id: member.id,
       firstName: member.firstName,
@@ -91,8 +93,8 @@ export async function readCashReceipt(tx: DatabaseTransaction, scope: CustomerSc
     startDate: membership.startDate,
     endDate: membership.endDate,
     nextPaymentDate: membership.endDate,
-    amountMinor: payment ? payment.amountMinor.toString() : '0',
+    amountMinor: exempt || !payment ? '0' : payment.amountMinor.toString(),
     currency: 'MAD',
-    recordedAt: (payment ? payment.recordedAt : period.createdAt).toISOString(),
+    recordedAt: (exempt || !payment ? period.createdAt : payment.recordedAt).toISOString(),
   };
 }

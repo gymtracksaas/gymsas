@@ -272,6 +272,29 @@ describe('register-and-collect PIN gate', () => {
     expect(first.receipt).toMatchObject({ paymentId, exempt: false, amountMinor: '25000' });
     expect(writes).toEqual([]);
   });
+
+  it('replays an omitted start date across a site-local midnight', async () => {
+    const intent = {
+      siteId, firstName: 'Nouvelle', lastName: 'Personne', phone: '+212600000009',
+      email: null, planId, startDate: null,
+    };
+    const { register, writes } = setup(baseFixture({
+      customerRows: [newMemberRow()],
+      insertedMembership: createdMembership(25000n),
+      periods: [{
+        period: createdPeriod(25000n), state: 'unpaid', paymentId: null,
+        timezone: 'Africa/Casablanca', localDate: '2026-01-16',
+      }],
+      previousCommands: [{ key, operation: 'member.register', resourceId: membershipId, requestHash: hash(intent) }],
+    }));
+
+    const { startDate: _omitted, ...withoutStartDate } = body();
+    const first = await register(withoutStartDate) as Record<string, unknown>;
+    const second = await register(withoutStartDate) as Record<string, unknown>;
+    expect(first).toEqual(second);
+    expect(first.membership).toMatchObject({ id: membershipId, startDate: '2026-01-15' });
+    expect(writes).toEqual([]);
+  });
 });
 
 describe('register-and-collect free plans', () => {

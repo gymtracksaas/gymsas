@@ -182,6 +182,7 @@ export type FinancialFixture = {
   memberStatus: 'active' | 'inactive' | null;
   /** A previous idempotency receipt for the same actor and key. */
   previousCommand: { resourceId?: string; requestHash: string } | null;
+  previousCommands?: Array<{ key: string; operation: string; resourceId?: string; requestHash: string }>;
   /** The period an INSERT INTO app.membership_periods creates. */
   insertedPeriod: FakePeriod | null;
   insertedMembership?: FakeAgreement | null;
@@ -389,8 +390,13 @@ function rowsFor(
       const matched = siteRows.filter((site) => params.includes(site.id));
       return matched.length ? matched : siteRows;
     }
-    case 'idempotency_requests':
+    case 'idempotency_requests': {
+      const keyed = (fixture.previousCommands ?? []).filter((record) =>
+        params.includes(record.key) && params.includes(record.operation),
+      );
+      if (keyed.length) return keyed;
       return fixture.previousCommand === null ? [] : [fixture.previousCommand];
+    }
     case null:
     default:
       return [];
@@ -429,13 +435,26 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
         // actor, organization, operation and key reads back, so the fake serves
         // it as the previous command of that key.
         if (name === 'idempotency_requests') {
-          const receipt = values as { resourceId?: string; requestHash?: string };
+          const receipt = values as {
+            idempotencyKey?: string;
+            operation?: string;
+            resourceId?: string;
+            requestHash?: string;
+          };
           fixture.previousCommand = {
             ...(receipt.resourceId === undefined
               ? {}
               : { resourceId: receipt.resourceId }),
             requestHash: receipt.requestHash ?? '',
           };
+          fixture.previousCommands = [...(fixture.previousCommands ?? []), {
+            key: receipt.idempotencyKey ?? '',
+            operation: receipt.operation ?? '',
+            ...(receipt.resourceId === undefined
+              ? {}
+              : { resourceId: receipt.resourceId }),
+            requestHash: receipt.requestHash ?? '',
+          }];
         }
         return [];
       },

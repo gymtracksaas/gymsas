@@ -98,6 +98,89 @@ paths:
           headers: *cacheHeaders
           content: {application/json: {schema: {$ref: '#/components/schemas/Period'}}}
         default: {$ref: '#/components/responses/Error'}
+  /membership-deadlines/{id}/renewal:
+    parameters:
+      - {$ref: '#/components/parameters/Organization'}
+      - {$ref: '#/components/parameters/ResourceId'}
+    get:
+      operationId: getRenewalOptions
+      description: |
+        Early/late renewal planning for one agreement, computed from the
+        agreement site's current local day; the client clock is never trusted.
+        Requires the custom-role action memberships.create with the read
+        co-grants periods.generate, memberships.read and plans.read; legacy
+        Owners and assigned Managers keep their existing behaviour, and the
+        deadlines list/export stay Owner-only. start always equals
+        defaultStart, so a late renewal starts today and an early renewal
+        starts the day after coverage. expiredOn is the recorded end date when
+        late and null otherwise.
+      responses:
+        '200':
+          description: Renewal options and the organization's active plans.
+          headers: *cacheHeaders
+          content: {application/json: {schema: {$ref: '#/components/schemas/RenewalOptions'}}}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      operationId: renewMembership
+      description: |
+        Creates the renewal agreement and its period 0 from one original
+        membership. Without collectCash the legacy body { planId, startDate,
+        endDate, price } returns { id, periodId } and needs no Idempotency-Key.
+        With collectCash true the command atomically records the full cash
+        settlement (or the exempt period for a zero-price plan) and returns
+        { id, periodId, receipt }; it then requires the Idempotency-Key header,
+        requires the payments.collect action on top of the read co-grants, and
+        verifies the caller's 4-digit PIN before any write when the payment PIN
+        is activated and the plan is paid.
+
+        Duplicate protection is twofold: one original membership is renewed at
+        most once regardless of key (the guard always yields the single
+        existing agreement), and the same key never identifies two different
+        requests - the same key with a different membership or a different body
+        is a 409. The receipt's financial fields come from the recorded period
+        and its recorded payment, so replays after a reversal or a later
+        recollection keep reporting the original payment.
+      parameters:
+        - {$ref: '#/components/parameters/RenewalRetryKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  additionalProperties: false
+                  required: [planId, startDate, endDate, price]
+                  properties:
+                    planId: {type: string, format: uuid}
+                    startDate: {type: string, format: date}
+                    endDate: {type: string, format: date}
+                    price: {$ref: '#/components/schemas/PlanPrice'}
+                    collectCash: {type: boolean, enum: [false]}
+                - type: object
+                  additionalProperties: false
+                  required: [planId, startDate, endDate, price, collectCash]
+                  properties:
+                    planId: {type: string, format: uuid}
+                    startDate: {type: string, format: date}
+                    endDate: {type: string, format: date}
+                    price: {$ref: '#/components/schemas/PlanPrice'}
+                    collectCash: {type: boolean, enum: [true]}
+                    pin: {$ref: '#/components/schemas/CashCode'}
+      responses:
+        '201':
+          description: |
+            The renewal after commit or a verified replay; live scope rechecked.
+            The legacy shape returns { id, periodId }; the collectCash shape
+            returns { id, periodId, receipt }.
+          headers: *cacheHeaders
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - {$ref: '#/components/schemas/RenewalSummary'}
+                  - {$ref: '#/components/schemas/RenewalReceipt'}
+        default: {$ref: '#/components/responses/Error'}
   /payments:
     parameters: [{$ref: '#/components/parameters/Organization'}]
     get:
@@ -250,6 +333,15 @@ components:
     Organization: {in: header, name: X-Organization-Id, required: true, schema: {type: string, format: uuid}}
     ResourceId: {in: path, name: id, required: true, schema: {type: string, format: uuid}}
     RetryKey: {in: header, name: Idempotency-Key, required: true, schema: {type: string, pattern: '^[A-Za-z0-9_-]{16,200}$'}}
+    RenewalRetryKey:
+      in: header
+      name: Idempotency-Key
+      required: false
+      description: >-
+        Required when the renewal body carries collectCash true. 16-200 ASCII
+        letters, digits, underscores or hyphens. A legacy renewal body without
+        collectCash needs no header.
+      schema: {type: string, pattern: '^[A-Za-z0-9_-]{16,200}$'}
   responses:
     Error:
       description: |
@@ -333,3 +425,92 @@ components:
             reversedByAuthUserId: {type: string, format: uuid}
             reason: {type: string}
             reversedAt: {type: string, format: date-time}
+    PlanPrice:
+      type: string
+      pattern: '^(0|[1-9][0-9]{0,9})\.[0-9]{2}$'
+      description: Exact decimal string of a plan's price in MAD; no rounding, exponent, sign or JSON number.
+    RenewalOptions:
+      type: object
+      additionalProperties: false
+      required: [start, isLate, expiredOn, defaultStart, contiguousStart, todayStart, planId, plans]
+      properties:
+        start: {type: string, format: date}
+        isLate: {type: boolean}
+        expiredOn: {type: [string, 'null'], format: date}
+        defaultStart: {type: string, format: date}
+        contiguousStart: {type: string, format: date}
+        todayStart: {type: string, format: date}
+        planId: {type: string, format: uuid}
+        plans:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name, price, months]
+            properties:
+              id: {type: string, format: uuid}
+              name: {type: string}
+              price: {$ref: '#/components/schemas/PlanPrice'}
+              months: {type: integer, minimum: 1}
+    RenewalSummary:
+      type: object
+      additionalProperties: false
+      required: [id, periodId]
+      description: Legacy renewal response; the created agreement and its period 0.
+      properties:
+        id: {type: string, format: uuid}
+        periodId: {type: string, format: uuid}
+    RenewalReceipt:
+      type: object
+      additionalProperties: false
+      required: [id, periodId, receipt]
+      description: collectCash renewal response; the created agreement, its period 0 and the receipt summary.
+      properties:
+        id: {type: string, format: uuid}
+        periodId: {type: string, format: uuid}
+        receipt: {$ref: '#/components/schemas/ReceiptSummary'}
+    ReceiptSummary:
+      type: object
+      additionalProperties: false
+      required: [paymentId, exempt, member, site, plan, startDate, endDate, nextPaymentDate, amountMinor, currency, recordedAt]
+      description: |
+        One settled agreement's receipt summary. The financial fields
+        (paymentId, exempt, amountMinor, recordedAt) are derived from the
+        recorded period and its earliest recorded payment, never from the
+        current settlement, so a replay after a reversal or a later
+        recollection keeps reporting the original payment. Member, site and
+        plan display fields are live reads of the current rows.
+      properties:
+        paymentId: {type: [string, 'null'], format: uuid}
+        exempt: {type: boolean}
+        member:
+          type: object
+          additionalProperties: false
+          required: [id, firstName, lastName, phone, memberNumber]
+          properties:
+            id: {type: string, format: uuid}
+            firstName: {type: string}
+            lastName: {type: string}
+            phone: {type: [string, 'null']}
+            memberNumber: {type: string, pattern: '^GT-[0-9]{6,}$'}
+        site:
+          type: object
+          additionalProperties: false
+          required: [id, name]
+          properties:
+            id: {type: string, format: uuid}
+            name: {type: string}
+        plan:
+          type: object
+          additionalProperties: false
+          required: [id, name, durationMonths]
+          properties:
+            id: {type: string, format: uuid}
+            name: {type: string}
+            durationMonths: {type: integer, minimum: 1}
+        startDate: {type: string, format: date}
+        endDate: {type: string, format: date}
+        nextPaymentDate: {type: string, format: date}
+        amountMinor: {$ref: '#/components/schemas/MinorUnits'}
+        currency: {type: string, const: MAD}
+        recordedAt: {type: string, format: date-time}

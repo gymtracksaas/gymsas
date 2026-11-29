@@ -1,4 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { beforeAll, afterAll, describe, expect, it } from 'vitest';
 
@@ -7,6 +8,8 @@ import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { DatabaseService } from '../src/database/database.service.js';
 import { addCalendarDays, calendarAnniversary } from '../src/payments/calendar.js';
+import { CashCommandController } from '../src/payments/cash-command.controller.js';
+import { CashCommandService } from '../src/payments/cash-command.service.js';
 import { MembersController } from '../src/members/members.controller.js';
 import { MembersReadService } from '../src/members/members-read.service.js';
 import { MembersWriteService } from '../src/members/members-write.service.js';
@@ -41,10 +44,13 @@ const siteOne = f.atlasOne;
 const siteTwo = f.atlasTwo;
 const collector = id(80);
 const limitedCollector = id(81);
+const noPlansCollector = id(82);
 const roleA = id(320);
 const roleNoCollect = id(321);
+const roleNoPlans = id(322);
 const membershipA = id(330);
 const membershipNoCollect = id(331);
+const membershipNoPlans = id(332);
 const paidPlan = id(63);
 const quarterPlan = id(64);
 const freePlan = id(65);
@@ -54,6 +60,10 @@ const lateAgreementTwo = id(76);
 const lateAgreementThree = id(79);
 const overlappingAgreement = id(77);
 const overlapSource = id(78);
+const keyAgreementOne = id(83);
+const keyAgreementTwo = id(84);
+const denialAgreement = id(85);
+const keyCustomer = id(57);
 const earlyCustomer = id(55);
 const overlapCustomer = id(56);
 
@@ -75,11 +85,12 @@ async function businessRowCounts(org: string) {
 beforeAll(async () => {
   harness = await startCustomerPostgres({ isolation: 'template' });
   await harness.admin`
-    INSERT INTO auth.users VALUES (${collector}), (${limitedCollector})`;
+    INSERT INTO auth.users VALUES (${collector}), (${limitedCollector}), (${noPlansCollector})`;
   await harness.admin`
     INSERT INTO app.customers(id, organization_id, site_id, first_name, last_name, status) VALUES
       (${earlyCustomer}, ${orgA}, ${siteOne}, 'Early', 'Member', 'active'),
-      (${overlapCustomer}, ${orgA}, ${siteOne}, 'Overlap', 'Member', 'active')`;
+      (${overlapCustomer}, ${orgA}, ${siteOne}, 'Overlap', 'Member', 'active'),
+      (${keyCustomer}, ${orgA}, ${siteOne}, 'Cle', 'Client', 'active')`;
   await harness.admin`
     INSERT INTO app.membership_plans(id, organization_id, name, duration_months, price, is_active) VALUES
       (${paidPlan}, ${orgA}, 'Mensuel', 1, 250, true),
@@ -89,7 +100,8 @@ beforeAll(async () => {
   await harness.admin`
     INSERT INTO app.staff_roles(id, organization_id, name) VALUES
       (${roleA}, ${orgA}, 'Caissier complet'),
-      (${roleNoCollect}, ${orgA}, 'Lecteur')`;
+      (${roleNoCollect}, ${orgA}, 'Lecteur'),
+      (${roleNoPlans}, ${orgA}, 'Sans plans')`;
   await harness.admin`
     INSERT INTO app.staff_role_permissions(staff_role_id, permission_key)
     SELECT x.role::uuid, x.key FROM (VALUES
@@ -100,36 +112,53 @@ beforeAll(async () => {
       (${roleNoCollect}, 'members.read'), (${roleNoCollect}, 'members.create'),
       (${roleNoCollect}, 'memberships.read'), (${roleNoCollect}, 'memberships.create'),
       (${roleNoCollect}, 'periods.read'), (${roleNoCollect}, 'periods.generate'),
-      (${roleNoCollect}, 'plans.read')
+      (${roleNoCollect}, 'plans.read'),
+      (${roleNoPlans}, 'members.read'), (${roleNoPlans}, 'members.create'),
+      (${roleNoPlans}, 'memberships.read'), (${roleNoPlans}, 'memberships.create'),
+      (${roleNoPlans}, 'periods.read'), (${roleNoPlans}, 'periods.generate'),
+      (${roleNoPlans}, 'payments.collect')
     ) AS x(role, key)`;
   await harness.admin`
     INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role, custom_role_id) VALUES
       (${membershipA}, ${orgA}, ${collector}, NULL, ${roleA}),
-      (${membershipNoCollect}, ${orgA}, ${limitedCollector}, NULL, ${roleNoCollect})`;
+      (${membershipNoCollect}, ${orgA}, ${limitedCollector}, NULL, ${roleNoCollect}),
+      (${membershipNoPlans}, ${orgA}, ${noPlansCollector}, NULL, ${roleNoPlans})`;
   await harness.admin`
     INSERT INTO app.site_assignments(id, organization_id, staff_membership_id, site_id) VALUES
-      (${id(340)}, ${orgA}, ${membershipA}, ${siteOne})`;
+      (${id(340)}, ${orgA}, ${membershipA}, ${siteOne}),
+      (${id(342)}, ${orgA}, ${membershipNoPlans}, ${siteOne})`;
   await harness.admin`
     INSERT INTO app.memberships(id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date) VALUES
       (${earlyAgreement}, ${orgA}, ${siteOne}, ${earlyCustomer}, ${paidPlan}, '2099-01-01', '2099-01-31'),
       (${lateAgreementTwo}, ${orgA}, ${siteOne}, ${earlyCustomer}, ${paidPlan}, '2026-10-01', '2026-11-01'),
       (${lateAgreementThree}, ${orgA}, ${siteOne}, ${earlyCustomer}, ${paidPlan}, '2026-09-01', '2026-10-01'),
       (${overlappingAgreement}, ${orgA}, ${siteOne}, ${overlapCustomer}, ${paidPlan}, '2026-11-19', '2026-12-09'),
-      (${overlapSource}, ${orgA}, ${siteOne}, ${overlapCustomer}, ${paidPlan}, '2026-10-01', '2026-11-09')`;
+      (${overlapSource}, ${orgA}, ${siteOne}, ${overlapCustomer}, ${paidPlan}, '2026-10-01', '2026-11-09'),
+      (${keyAgreementOne}, ${orgA}, ${siteOne}, ${keyCustomer}, ${paidPlan}, '2026-08-01', '2026-09-01'),
+      (${keyAgreementTwo}, ${orgA}, ${siteOne}, ${keyCustomer}, ${paidPlan}, '2026-09-02', '2026-10-01'),
+      (${denialAgreement}, ${orgA}, ${siteOne}, ${keyCustomer}, ${paidPlan}, '2026-10-02', '2026-11-01')`;
 
   const module = await Test.createTestingModule({
-    controllers: [MembersController, MembershipDeadlinesController],
+    controllers: [MembersController, MembershipDeadlinesController, CashCommandController],
     providers: [
       SupabaseJwtGuard,
       realCredentialGateProvider(harness.database),
       { provide: SupabaseJwtService, useValue: { verify: verifySyntheticCustomerJwt } },
       { provide: DatabaseService, useValue: harness.database },
       { provide: RbacRolloutState, useValue: rollout },
+      {
+        provide: ConfigService,
+        useValue: new ConfigService({
+          SUPABASE_URL: 'https://auth.example.test',
+          SUPABASE_PUBLISHABLE_KEY: 'test-key',
+        }),
+      },
       MembersReadService,
       MembersWriteService,
       RegisterAndCollectService,
       MembershipDeadlinesService,
       RenewalService,
+      CashCommandService,
     ],
   }).compile();
   app = module.createNestApplication();
@@ -284,6 +313,21 @@ describe('AC2 the PIN gate precedes every business write', () => {
     expect(Number(pins[0].failures)).toBe(0);
     expect(pins[0].blocked_until).toBeNull();
   });
+
+  it('persists a failed PIN on an atomic renewal with zero business rows', async () => {
+    const before = await businessRowCounts(orgA);
+    await api('owner')
+      .post(`/membership-deadlines/${denialAgreement}/renewal`)
+      .set('Idempotency-Key', 'ac2-renewal-wrong-pin-00001')
+      .send({ planId: paidPlan, startDate: '2027-03-01', endDate: '2027-03-31', price: '250.00',
+        collectCash: true, pin: '9999' })
+      .expect(403);
+    const pins = await harness.admin`
+      SELECT failures FROM private.staff_cash_pins
+      WHERE organization_id = ${orgA} AND auth_user_id = ${id(11)}`;
+    expect(Number(pins[0].failures)).toBe(1);
+    expect(await businessRowCounts(orgA)).toEqual(before);
+  });
 });
 
 describe('AC3 free plans never write a payment', () => {
@@ -422,6 +466,105 @@ describe('AC4 renewal options and atomic renewal', () => {
       periods: before.periods + 1, payments: before.payments,
     });
   });
+
+  it('keeps the request key distinct from the one-renewal guard', async () => {
+    const before = await businessRowCounts(orgA);
+    const firstBody = { planId: paidPlan, startDate: '2026-12-01', endDate: '2026-12-31', price: '250.00',
+      collectCash: true, pin: '4321' };
+    const first = await api('owner')
+      .post(`/membership-deadlines/${keyAgreementOne}/renewal`)
+      .set('Idempotency-Key', 'ac4-key-shared-00000001')
+      .send(firstBody)
+      .expect(201);
+    expect(first.body.receipt).toMatchObject({ amountMinor: '25000', exempt: false });
+    const originalPaymentId = first.body.receipt.paymentId as string;
+    expect(await businessRowCounts(orgA)).toEqual({
+      customers: before.customers, memberships: before.memberships + 1,
+      periods: before.periods + 1, payments: before.payments + 1,
+    });
+
+    const sameKeyOtherMembership = await api('owner')
+      .post(`/membership-deadlines/${keyAgreementTwo}/renewal`)
+      .set('Idempotency-Key', 'ac4-key-shared-00000001')
+      .send(firstBody)
+      .expect(409);
+    expect(sameKeyOtherMembership.body.code).toBe('BUSINESS_CONFLICT');
+
+    const sameKeyOtherBody = await api('owner')
+      .post(`/membership-deadlines/${keyAgreementOne}/renewal`)
+      .set('Idempotency-Key', 'ac4-key-shared-00000001')
+      .send({ ...firstBody, startDate: '2027-01-01', endDate: '2027-01-31' })
+      .expect(409);
+    expect(sameKeyOtherBody.body.code).toBe('BUSINESS_CONFLICT');
+
+    const otherKeySameMembership = await api('owner')
+      .post(`/membership-deadlines/${keyAgreementOne}/renewal`)
+      .set('Idempotency-Key', 'ac4-key-shared-00000003')
+      .send(firstBody)
+      .expect(201);
+    expect(otherKeySameMembership.body.id).toBe(first.body.id);
+    expect(otherKeySameMembership.body.receipt).toEqual(first.body.receipt);
+    expect(await businessRowCounts(orgA)).toEqual({
+      customers: before.customers, memberships: before.memberships + 1,
+      periods: before.periods + 1, payments: before.payments + 1,
+    });
+
+    const [concurrentOne, concurrentTwo] = await Promise.all([
+      api('owner')
+        .post(`/membership-deadlines/${keyAgreementTwo}/renewal`)
+        .set('Idempotency-Key', 'ac4-key-shared-00000004')
+        .send({ planId: paidPlan, startDate: '2027-02-01', endDate: '2027-02-28', price: '250.00',
+          collectCash: true, pin: '4321' }),
+      api('owner')
+        .post(`/membership-deadlines/${keyAgreementTwo}/renewal`)
+        .set('Idempotency-Key', 'ac4-key-shared-00000004')
+        .send({ planId: paidPlan, startDate: '2027-02-01', endDate: '2027-02-28', price: '250.00',
+          collectCash: true, pin: '4321' }),
+    ]);
+    expect(concurrentOne.status).toBe(201);
+    expect(concurrentTwo.status).toBe(201);
+    expect(concurrentTwo.body).toEqual(concurrentOne.body);
+    expect(await businessRowCounts(orgA)).toEqual({
+      customers: before.customers, memberships: before.memberships + 2,
+      periods: before.periods + 2, payments: before.payments + 2,
+    });
+
+    await api('owner')
+      .post(`/payments/${originalPaymentId}/reversals`)
+      .set('Idempotency-Key', 'ac4-key-reverse-0000001')
+      .send({ reason: 'Erreur de saisie', pin: '4321' })
+      .expect(201);
+    const settlements = await harness.admin`
+      SELECT id FROM app.period_settlements WHERE payment_id = ${originalPaymentId}`;
+    expect(settlements).toEqual([]);
+
+    const afterReversal = await api('owner')
+      .post(`/membership-deadlines/${keyAgreementOne}/renewal`)
+      .set('Idempotency-Key', 'ac4-key-shared-00000001')
+      .send(firstBody)
+      .expect(201);
+    expect(afterReversal.body.receipt).toMatchObject({
+      paymentId: originalPaymentId, exempt: false, amountMinor: '25000',
+    });
+
+    await api('owner')
+      .post('/payments')
+      .set('Idempotency-Key', 'ac4-key-recollect-000001')
+      .send({ periodId: first.body.periodId, amountMinor: '25000', pin: '4321' })
+      .expect(201);
+    const afterRecollection = await api('owner')
+      .post(`/membership-deadlines/${keyAgreementOne}/renewal`)
+      .set('Idempotency-Key', 'ac4-key-shared-00000001')
+      .send(firstBody)
+      .expect(201);
+    expect(afterRecollection.body.receipt).toMatchObject({
+      paymentId: originalPaymentId, exempt: false, amountMinor: '25000',
+    });
+    expect(await businessRowCounts(orgA)).toEqual({
+      customers: before.customers, memberships: before.memberships + 2,
+      periods: before.periods + 2, payments: before.payments + 3,
+    });
+  });
 });
 
 describe('AC5 conflicts, denials and clean rollbacks', () => {
@@ -481,6 +624,88 @@ describe('AC5 conflicts, denials and clean rollbacks', () => {
       .set('Idempotency-Key', 'ac5-renewal-foreign-0000001')
       .send({ planId: paidPlan, startDate: '2026-12-01', endDate: '2027-01-01', price: '250.00', collectCash: true, pin: '4321' })
       .expect(404);
+    expect(await businessRowCounts(orgA)).toEqual(before);
+  });
+
+  it('denies renewals for revoked staff, unassigned sites and a missing plans.read grant', async () => {
+    const before = await businessRowCounts(orgA);
+    const body = { planId: paidPlan, startDate: '2027-03-01', endDate: '2027-03-31', price: '250.00' };
+    await api('revokedManager')
+      .post(`/membership-deadlines/${denialAgreement}/renewal`)
+      .set('Idempotency-Key', 'ac5-renewal-revoked-0000001')
+      .send(body)
+      .expect(403);
+    await api('revokedManager')
+      .post(`/membership-deadlines/${denialAgreement}/renewal`)
+      .set('Idempotency-Key', 'ac5-renewal-revoked-0000002')
+      .send({ ...body, collectCash: true, pin: '4321' })
+      .expect(403);
+    await api('manager')
+      .post(`/membership-deadlines/${id(71)}/renewal`)
+      .set('Idempotency-Key', 'ac5-renewal-unassigned-0001')
+      .send(body)
+      .expect(404);
+    await api('noPlansCollector')
+      .post(`/membership-deadlines/${denialAgreement}/renewal`)
+      .set('Idempotency-Key', 'ac5-renewal-noplans-000001')
+      .send({ ...body, collectCash: true, pin: '4321' })
+      .expect(403);
+    await api('noPlansCollector')
+      .get(`/membership-deadlines/${denialAgreement}/renewal`)
+      .expect(403);
+    expect(await businessRowCounts(orgA)).toEqual(before);
+  });
+});
+
+describe('stored but unactivated plans.read on the renewal routes', () => {
+  let partialApp: INestApplication;
+
+  beforeAll(async () => {
+    const partialRollout = new RbacRolloutState(
+      registerActions.filter((action) => action !== 'plans.read'),
+    );
+    const module = await Test.createTestingModule({
+      controllers: [MembersController, MembershipDeadlinesController, CashCommandController],
+      providers: [
+        SupabaseJwtGuard,
+        realCredentialGateProvider(harness.database),
+        { provide: SupabaseJwtService, useValue: { verify: verifySyntheticCustomerJwt } },
+        { provide: DatabaseService, useValue: harness.database },
+        { provide: RbacRolloutState, useValue: partialRollout },
+        {
+          provide: ConfigService,
+          useValue: new ConfigService({
+            SUPABASE_URL: 'https://auth.example.test',
+            SUPABASE_PUBLISHABLE_KEY: 'test-key',
+          }),
+        },
+        MembersReadService,
+        MembersWriteService,
+        RegisterAndCollectService,
+        MembershipDeadlinesService,
+        RenewalService,
+        CashCommandService,
+      ],
+    }).compile();
+    partialApp = module.createNestApplication();
+    await partialApp.init();
+  }, 120000);
+
+  afterAll(async () => {
+    if (partialApp) await partialApp.close();
+  });
+
+  it('denies a custom role whose stored plans.read the deployment never activated', async () => {
+    const before = await businessRowCounts(orgA);
+    await customerApiClient(partialApp, orgA)('collector', orgA)
+      .post(`/membership-deadlines/${denialAgreement}/renewal`)
+      .set('Idempotency-Key', 'ac5-renewal-unactivated-01')
+      .send({ planId: paidPlan, startDate: '2027-03-01', endDate: '2027-03-31', price: '250.00',
+        collectCash: true, pin: '4321' })
+      .expect(403);
+    await customerApiClient(partialApp, orgA)('collector', orgA)
+      .get(`/membership-deadlines/${denialAgreement}/renewal`)
+      .expect(403);
     expect(await businessRowCounts(orgA)).toEqual(before);
   });
 });
