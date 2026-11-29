@@ -20,6 +20,7 @@ import {
   type DashboardNavKey,
 } from "./_components/dashboard-navigation";
 import { WorkspaceScope, WorkspaceScopeClear } from "./_components/dashboard-shell";
+import { QuickMemberSearch } from "./_components/quick-member-search";
 import { CheckoutWorkspace, CodeButton, RenewButton } from "./deadlines/checkout-dialog";
 import {
   canCollectCash,
@@ -266,23 +267,7 @@ export default async function DashboardPage({
                 <h2 className="text-base font-semibold" id="front-desk-heading">
                   Front desk
                 </h2>
-                <form action="/dashboard/members" method="get" className="flex min-w-0 flex-wrap items-end gap-3">
-                  <input type="hidden" name="organization" value={organization.id} />
-                  <label
-                    className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-md"
-                    htmlFor="dashboard-member-search"
-                  >
-                    Find a member
-                    <input
-                      className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-                      id="dashboard-member-search"
-                      maxLength={100}
-                      name="q"
-                      placeholder="Name or phone"
-                    />
-                  </label>
-                  <Button className="min-h-11" type="submit">Search</Button>
-                </form>
+                <QuickMemberSearch organizationId={organization.id} />
               </Card>
 
               {summary ? (
