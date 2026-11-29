@@ -1,8 +1,15 @@
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
-import { sql } from 'drizzle-orm';
-import type { DatabaseTransaction } from '../database/database.service.js';
-import { invalidRequest } from '../customer-domain/errors/customer-domain.error.js';
+import { and, eq, sql } from 'drizzle-orm';
+import type { AuthenticatedUser } from '../auth/auth-user.js';
+import { membershipPlans } from '../database/schema/index.js';
+import type { DatabaseService, DatabaseTransaction } from '../database/database.service.js';
+import { CustomerDomainError, invalidRequest } from '../customer-domain/errors/customer-domain.error.js';
+import {
+  withCustomerWrite,
+  type CustomerOperation,
+  type CustomerScope,
+} from '../customer-domain/scope/customer-scope.js';
 
 const derive = promisify(scrypt);
 
@@ -53,4 +60,37 @@ export async function checkCashCode(tx: DatabaseTransaction, organizationId: str
     WHERE organization_id=${organizationId} AND auth_user_id=${actorId}
       AND (failures <> 0 OR blocked_until IS NOT NULL)`);
   return undefined;
+}
+
+export async function cashGateApplies(tx: DatabaseTransaction, organizationId: string, planId: string): Promise<boolean> {
+  const [plan] = await tx
+    .select({ isActive: membershipPlans.isActive, price: membershipPlans.price })
+    .from(membershipPlans)
+    .where(and(eq(membershipPlans.organizationId, organizationId), eq(membershipPlans.id, planId)));
+  return plan?.isActive === true && plan.price !== '0.00';
+}
+
+export async function recordCashPayment(tx: DatabaseTransaction, organizationId: string, periodId: string,
+  amountMinor: string, actorId: string, siteId: string): Promise<string> {
+  const [payment] = await tx.execute<{ id: string }>(sql`INSERT INTO app.payments
+    (organization_id,membership_period_id,amount_minor,received_at,recorded_by_auth_user_id,collected_site_id)
+    VALUES (${organizationId},${periodId},${amountMinor},now(),${actorId},${siteId}) RETURNING id`);
+  await tx.execute(sql`INSERT INTO app.period_settlements (organization_id,membership_period_id,payment_id)
+    VALUES (${organizationId},${periodId},${payment.id})`);
+  return payment.id;
+}
+
+export async function withCashGate<T>(database: DatabaseService, user: AuthenticatedUser, organizationId: string,
+  operation: CustomerOperation, pin: string | null | undefined,
+  gate: (tx: DatabaseTransaction) => Promise<boolean>,
+  work: (tx: DatabaseTransaction, scope: CustomerScope) => Promise<T>): Promise<T> {
+  const result = await withCustomerWrite(database, user, operation, async (tx, scope) => {
+    if (pin !== undefined && await cashPinRequired(tx, organizationId) && await gate(tx)) {
+      const error = await checkCashCode(tx, organizationId, user.id, pin);
+      if (error) return { ok: false as const, error };
+    }
+    return { ok: true as const, data: await work(tx, scope) };
+  });
+  if (!result.ok) throw new CustomerDomainError(result.error);
+  return result.data;
 }
