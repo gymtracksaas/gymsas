@@ -3,7 +3,7 @@ import { and, asc, desc, eq, gt, isNull, lt, lte, ne, sql } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import { CustomerDomainError, withCustomerRead, type Pagination } from '../customer-domain/index.js';
-import { customerPredicate, type CustomerScope } from '../customer-domain/scope/customer-scope.js';
+import { customerPredicate, isCustomerPermissionEffective, type CustomerScope } from '../customer-domain/scope/customer-scope.js';
 import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
 import { customers, membershipPeriods, membershipPlans, memberships, periodSettlements, sites } from '../database/schema/index.js';
 import { periodState } from '../payments/financial-read.service.js';
@@ -43,7 +43,7 @@ function expiredWithoutSuccessor() {
   );
 }
 
-function deadlineRows(tx: DatabaseTransaction, scope: CustomerScope, filters: DeadlineFilters) {
+function deadlineRows(tx: DatabaseTransaction, scope: CustomerScope, filters: DeadlineFilters, rbacRollout: RbacRolloutState) {
   const today = sql`(now() AT TIME ZONE ${sites.timezone})::date`;
   const overdue = filters.view === 'overdue';
   const expired = filters.view === 'expired';
@@ -51,6 +51,16 @@ function deadlineRows(tx: DatabaseTransaction, scope: CustomerScope, filters: De
   const expiry = filters.view === 'today'
     ? eq(memberships.endDate, today)
     : and(gt(memberships.endDate, today), lte(memberships.endDate, sql`${today} + 7`));
+  const planEffective = isCustomerPermissionEffective(
+    scope,
+    { resource: 'membership-plans', permission: 'plans.read' },
+    rbacRollout,
+  );
+  const periodEffective = isCustomerPermissionEffective(
+    scope,
+    { resource: 'memberships', permission: 'periods.read' },
+    rbacRollout,
+  );
 
   return tx.select({
     membershipId: memberships.id,
@@ -71,16 +81,20 @@ function deadlineRows(tx: DatabaseTransaction, scope: CustomerScope, filters: De
       eq(customers.siteId, memberships.siteId),
       eq(customers.id, memberships.customerId),
     ))
-    .leftJoin(membershipPlans, and(eq(membershipPlans.organizationId, memberships.organizationId), eq(membershipPlans.id, memberships.membershipPlanId)))
-    .leftJoin(membershipPeriods, and(
-      eq(membershipPeriods.organizationId, memberships.organizationId),
-      eq(membershipPeriods.membershipId, memberships.id),
-      overdue ? eq(membershipPeriods.status, 'expected') : and(
-        ne(membershipPeriods.status, 'cancelled'),
-        lte(membershipPeriods.startsOn, memberships.endDate),
-        gt(membershipPeriods.endsOnExclusive, memberships.endDate),
-      ),
-    ))
+    .leftJoin(membershipPlans, planEffective
+      ? and(eq(membershipPlans.organizationId, memberships.organizationId), eq(membershipPlans.id, memberships.membershipPlanId))
+      : sql`false`)
+    .leftJoin(membershipPeriods, periodEffective
+      ? and(
+        eq(membershipPeriods.organizationId, memberships.organizationId),
+        eq(membershipPeriods.membershipId, memberships.id),
+        overdue ? eq(membershipPeriods.status, 'expected') : and(
+          ne(membershipPeriods.status, 'cancelled'),
+          lte(membershipPeriods.startsOn, memberships.endDate),
+          gt(membershipPeriods.endsOnExclusive, memberships.endDate),
+        ),
+      )
+      : sql`false`)
     .leftJoin(periodSettlements, and(
       eq(periodSettlements.organizationId, membershipPeriods.organizationId),
       eq(periodSettlements.membershipPeriodId, membershipPeriods.id),
@@ -121,7 +135,14 @@ export class MembershipDeadlinesService {
       },
       async (tx, scope) => {
         await this.assertSite(tx, scope, filters);
-        const rows = deadlineRows(tx, scope, filters);
+        if (filters.view === 'overdue' && !isCustomerPermissionEffective(
+          scope,
+          { resource: 'memberships', permission: 'periods.read' },
+          this.rbacRollout,
+        )) {
+          throw new CustomerDomainError('FORBIDDEN');
+        }
+        const rows = deadlineRows(tx, scope, filters, this.rbacRollout);
         const items: DeadlineRow[] = await rows.limit(page.limit + 1).offset(page.offset);
         return { items: items.slice(0, page.limit), hasMore: items.length > page.limit };
       },
@@ -135,7 +156,7 @@ export class MembershipDeadlinesService {
       { organizationHeader, resource: 'membership-deadlines' },
       async (tx, scope) => {
         await this.assertSite(tx, scope, filters);
-        return await deadlineRows(tx, scope, filters);
+        return await deadlineRows(tx, scope, filters, this.rbacRollout);
       },
     );
   }

@@ -205,6 +205,25 @@ describe('financial read authorization (GYM-93)', () => {
     expect(unassignedPeriods.items).toEqual([]);
   });
 
+  it('denies an explicit unassigned siteId on the receipt list and keeps an assigned one', async () => {
+    const { service } = readService(legacyFixture('manager', [siteId]));
+    await expect(
+      service.payments(user, organizationId, {
+        ...query,
+        siteId: otherSiteId,
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      service.payments(user, organizationId, { ...query, siteId }),
+    ).resolves.toMatchObject({ items: [] });
+    await expect(
+      readService(legacyFixture('owner')).service.payments(user, organizationId, {
+        ...query,
+        siteId: otherSiteId,
+      }),
+    ).resolves.toMatchObject({ items: [] });
+  });
+
   it('denies a custom role on every financial read while the exact action is not activated in the rollout', async () => {
     const fixture = customFixture([
       'periods.read',

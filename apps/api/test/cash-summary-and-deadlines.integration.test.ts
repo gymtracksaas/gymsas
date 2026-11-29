@@ -42,6 +42,9 @@ const uMembershipsOnly = id(304);
 const uForeign = id(305);
 const uAssistantA = id(306);
 const uAssistantB = id(307);
+const uPaymentsRead = id(308);
+const uCollectDeadlines = id(309);
+const uDeadlinesPartial = id(310);
 
 const roleSummary = id(320);
 const roleCollectOnly = id(321);
@@ -51,6 +54,9 @@ const roleMembershipsOnly = id(324);
 const roleForeign = id(325);
 const roleAssistantA = id(326);
 const roleAssistantB = id(327);
+const rolePaymentsRead = id(328);
+const roleCollectDeadlines = id(329);
+const roleDeadlinesPartial = id(330);
 
 const mSummary = id(340);
 const mCollectOnly = id(341);
@@ -60,6 +66,9 @@ const mMembershipsOnly = id(344);
 const mForeign = id(345);
 const mAssistantA = id(346);
 const mAssistantB = id(347);
+const mPaymentsRead = id(348);
+const mCollectDeadlines = id(349);
+const mDeadlinesPartial = id(350);
 
 const aSummary = id(360);
 const aCollectOnly = id(361);
@@ -67,6 +76,9 @@ const aDeadlines = id(362);
 const aDeadlinesMinimal = id(363);
 const aMembershipsOnly = id(364);
 const aForeign = id(365);
+const aPaymentsRead = id(366);
+const aCollectDeadlines = id(367);
+const aDeadlinesPartial = id(368);
 
 const customerLedgerOne = id(400);
 const customerLedgerTwo = id(401);
@@ -75,6 +87,7 @@ const customerSiteTwo = id(403);
 const customerActive = id(404);
 const customerOverdue = id(405);
 const customerSuperseded = id(406);
+const customerTokyo = id(407);
 
 const planLedger = id(410);
 const planDeadlines = id(411);
@@ -88,11 +101,13 @@ const membershipActive = id(425);
 const membershipOverdue = id(426);
 const membershipExpiredSiteTwo = id(427);
 const membershipSuccessor = id(428);
+const membershipLedgerTokyo = id(429);
 
 const periodLedgerOne = id(430);
 const periodLedgerTwo = id(431);
 const periodExpiredPaid = id(432);
 const periodOverdue = id(433);
+const periodLedgerTokyo = id(434);
 
 const paymentToday = id(440);
 const paymentYesterday = id(441);
@@ -100,7 +115,11 @@ const paymentWeek = id(442);
 const paymentMonth = id(443);
 const paymentOld = id(444);
 const paymentExpiredSettle = id(445);
+const paymentLarge = id(446);
+const paymentTokyo = id(447);
 const reversalYesterday = id(450);
+
+const siteTokyo = id(460);
 
 const fullRollout = new RbacRolloutState([
   'payments.summary.read',
@@ -112,21 +131,37 @@ const fullRollout = new RbacRolloutState([
   'plans.read',
 ]);
 const disabledRollout = new RbacRolloutState();
+const partialRollout = new RbacRolloutState(['memberships.read', 'members.read']);
 
 const emailAssistantA = 'assistant.a@atlas.test';
 const emailAssistantB = 'assistant.b@atlas.test';
+
+const amountLarge = 9007199254740993n;
 
 let harness: CustomerPostgresHarness | undefined;
 let admin: CustomerPostgresHarness['admin'];
 let database: DatabaseService;
 let app: INestApplication;
 let disabledApp: INestApplication;
+let partialApp: INestApplication;
 
 const api = memberApi;
+
+const CASABLANCA = 'Africa/Casablanca';
+const TOKYO = 'Asia/Tokyo';
+
+const siteNames: Record<string, string> = {
+  [atlasOne]: 'Atlas One',
+  [atlasTwo]: 'Atlas Two',
+  [siteTokyo]: 'Atlas Tokyo',
+};
+
+type SiteBoundaries = { day: Date; week: Date; month: Date };
 
 type FixturePayment = {
   id: string;
   siteId: string;
+  timezone: string;
   amountMinor: bigint;
   receivedAt: Date;
   recordedBy: string;
@@ -136,12 +171,17 @@ type FixturePayment = {
 
 let fixturePayments: FixturePayment[] = [];
 
-function bucketFor(payments: FixturePayment[], boundary: Date) {
+function bucketFor(
+  payments: FixturePayment[],
+  boundaries: Map<string, SiteBoundaries>,
+  period: 'day' | 'week' | 'month',
+) {
   let count = 0;
   let net = 0n;
   let reversedCount = 0;
   let reversedAmount = 0n;
   for (const payment of payments) {
+    const boundary = boundaries.get(payment.timezone)![period];
     if (payment.reversed) {
       if ((payment.reversedAt ?? payment.receivedAt).getTime() < boundary.getTime()) continue;
       reversedCount += 1;
@@ -162,18 +202,25 @@ function bucketFor(payments: FixturePayment[], boundary: Date) {
 
 function expectedSummary(
   payments: FixturePayment[],
-  boundaries: { day: Date; week: Date; month: Date },
+  boundaries: Map<string, SiteBoundaries>,
   emailOf: (authUserId: string) => string | null,
 ) {
-  const siteIds = [...new Set(payments.map((payment) => payment.siteId))].sort();
+  const siteIds = [...new Set(payments.map((payment) => payment.siteId))].sort((left, right) => {
+    const byName = siteNames[left]! < siteNames[right]!
+      ? -1
+      : siteNames[left]! > siteNames[right]!
+        ? 1
+        : 0;
+    return byName || (left < right ? -1 : left > right ? 1 : 0);
+  });
   const sites = siteIds.map((siteId) => {
     const sitePayments = payments.filter((payment) => payment.siteId === siteId);
     return {
       siteId,
-      siteName: siteId === atlasOne ? 'Atlas One' : 'Atlas Two',
-      today: bucketFor(sitePayments, boundaries.day),
-      week: bucketFor(sitePayments, boundaries.week),
-      month: bucketFor(sitePayments, boundaries.month),
+      siteName: siteNames[siteId],
+      today: bucketFor(sitePayments, boundaries, 'day'),
+      week: bucketFor(sitePayments, boundaries, 'week'),
+      month: bucketFor(sitePayments, boundaries, 'month'),
     };
   });
   const assistantIds = [...new Set(payments.map((payment) => payment.recordedBy))]
@@ -188,16 +235,16 @@ function expectedSummary(
     return {
       authUserId,
       email: emailOf(authUserId),
-      today: bucketFor(own, boundaries.day),
-      week: bucketFor(own, boundaries.week),
-      month: bucketFor(own, boundaries.month),
+      today: bucketFor(own, boundaries, 'day'),
+      week: bucketFor(own, boundaries, 'week'),
+      month: bucketFor(own, boundaries, 'month'),
     };
   });
   return {
     currency: 'MAD',
-    today: bucketFor(payments, boundaries.day),
-    week: bucketFor(payments, boundaries.week),
-    month: bucketFor(payments, boundaries.month),
+    today: bucketFor(payments, boundaries, 'day'),
+    week: bucketFor(payments, boundaries, 'week'),
+    month: bucketFor(payments, boundaries, 'month'),
     sites,
     assistants,
   };
@@ -213,6 +260,10 @@ const jwtUsers: Record<string, string> = {
   deadlinesMinimal: uDeadlinesMinimal,
   membershipsOnly: uMembershipsOnly,
   foreign: uForeign,
+  paymentsRead: uPaymentsRead,
+  collectDeadlines: uCollectDeadlines,
+  deadlinesPartial: uDeadlinesPartial,
+  suspendedOwner: customerFixture.suspendedOwner,
 };
 const verifyJwt = async (token: string) => {
   const userId = jwtUsers[token];
@@ -276,7 +327,8 @@ beforeAll(async () => {
 
   await admin`INSERT INTO auth.users VALUES
     (${uSummary}),(${uCollectOnly}),(${uDeadlines}),(${uDeadlinesMinimal}),
-    (${uMembershipsOnly}),(${uForeign}),(${uAssistantA}),(${uAssistantB})`;
+    (${uMembershipsOnly}),(${uForeign}),(${uAssistantA}),(${uAssistantB}),
+    (${uPaymentsRead}),(${uCollectDeadlines}),(${uDeadlinesPartial})`;
   await admin`INSERT INTO app.staff_roles(id, organization_id, name, catalog_version) VALUES
     (${roleSummary},${atlas},'Summary desk',1),
     (${roleCollectOnly},${atlas},'Collect desk',1),
@@ -285,7 +337,10 @@ beforeAll(async () => {
     (${roleMembershipsOnly},${atlas},'Memberships only desk',1),
     (${roleForeign},${rif},'Rif deadlines desk',1),
     (${roleAssistantA},${atlas},'Assistant A',1),
-    (${roleAssistantB},${atlas},'Assistant B',1)`;
+    (${roleAssistantB},${atlas},'Assistant B',1),
+    (${rolePaymentsRead},${atlas},'Receipts ledger desk',1),
+    (${roleCollectDeadlines},${atlas},'Collect deadlines desk',1),
+    (${roleDeadlinesPartial},${atlas},'Deadlines partial desk',1)`;
   await admin`INSERT INTO app.staff_role_permissions(staff_role_id, permission_key) VALUES
     (${roleSummary},'payments.summary.read'),
     (${roleCollectOnly},'payments.collect'),
@@ -298,7 +353,16 @@ beforeAll(async () => {
     (${roleMembershipsOnly},'memberships.read'),
     (${roleForeign},'payments.summary.read'),
     (${roleForeign},'memberships.read'),
-    (${roleForeign},'members.read')`;
+    (${roleForeign},'members.read'),
+    (${rolePaymentsRead},'payments.read'),
+    (${rolePaymentsRead},'periods.read'),
+    (${roleCollectDeadlines},'payments.collect'),
+    (${roleCollectDeadlines},'memberships.read'),
+    (${roleCollectDeadlines},'members.read'),
+    (${roleDeadlinesPartial},'memberships.read'),
+    (${roleDeadlinesPartial},'members.read'),
+    (${roleDeadlinesPartial},'plans.read'),
+    (${roleDeadlinesPartial},'periods.read')`;
   await admin`INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role, custom_role_id, contact_email) VALUES
     (${mSummary},${atlas},${uSummary},NULL,${roleSummary},'summary@atlas.test'),
     (${mCollectOnly},${atlas},${uCollectOnly},NULL,${roleCollectOnly},'collect@atlas.test'),
@@ -307,15 +371,23 @@ beforeAll(async () => {
     (${mMembershipsOnly},${atlas},${uMembershipsOnly},NULL,${roleMembershipsOnly},'memberships@atlas.test'),
     (${mForeign},${rif},${uForeign},NULL,${roleForeign},'foreign@rif.test'),
     (${mAssistantA},${atlas},${uAssistantA},NULL,${roleAssistantA},${emailAssistantA}),
-    (${mAssistantB},${atlas},${uAssistantB},NULL,${roleAssistantB},${emailAssistantB})`;
+    (${mAssistantB},${atlas},${uAssistantB},NULL,${roleAssistantB},${emailAssistantB}),
+    (${mPaymentsRead},${atlas},${uPaymentsRead},NULL,${rolePaymentsRead},'receipts@atlas.test'),
+    (${mCollectDeadlines},${atlas},${uCollectDeadlines},NULL,${roleCollectDeadlines},'collect.deadlines@atlas.test'),
+    (${mDeadlinesPartial},${atlas},${uDeadlinesPartial},NULL,${roleDeadlinesPartial},'partial@atlas.test')`;
   await admin`INSERT INTO app.site_assignments(id, organization_id, staff_membership_id, site_id) VALUES
     (${aSummary},${atlas},${mSummary},${atlasOne}),
     (${aCollectOnly},${atlas},${mCollectOnly},${atlasOne}),
     (${aDeadlines},${atlas},${mDeadlines},${atlasOne}),
     (${aDeadlinesMinimal},${atlas},${mDeadlinesMinimal},${atlasOne}),
     (${aMembershipsOnly},${atlas},${mMembershipsOnly},${atlasOne}),
-    (${aForeign},${rif},${mForeign},${rifOnly})`;
+    (${aForeign},${rif},${mForeign},${rifOnly}),
+    (${aPaymentsRead},${atlas},${mPaymentsRead},${atlasOne}),
+    (${aCollectDeadlines},${atlas},${mCollectDeadlines},${atlasOne}),
+    (${aDeadlinesPartial},${atlas},${mDeadlinesPartial},${atlasOne})`;
 
+  await admin`INSERT INTO app.sites(id,organization_id,name,timezone) VALUES
+    (${siteTokyo},${atlas},'Atlas Tokyo',${TOKYO})`;
   await admin`INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name,phone,status) VALUES
     (${customerLedgerOne},${atlas},${atlasOne},'Ledger','One','+212610000001','active'),
     (${customerLedgerTwo},${atlas},${atlasTwo},'Ledger','Two','+212610000002','active'),
@@ -323,7 +395,8 @@ beforeAll(async () => {
     (${customerSiteTwo},${atlas},${atlasTwo},'Site','Two','+212610000004','active'),
     (${customerActive},${atlas},${atlasOne},'Active','Member','+212610000005','active'),
     (${customerOverdue},${atlas},${atlasOne},'Overdue','Member','+212610000006','active'),
-    (${customerSuperseded},${atlas},${atlasOne},'Superseded','Renewal','+212610000007','active')`;
+    (${customerSuperseded},${atlas},${atlasOne},'Superseded','Renewal','+212610000007','active'),
+    (${customerTokyo},${atlas},${siteTokyo},'Tokyo','Ledger','+816100000001','active')`;
   await admin`INSERT INTO app.membership_plans(id,organization_id,name,duration_months,price) VALUES
     (${planLedger},${atlas},'Ledger Monthly',1,250),
     (${planDeadlines},${atlas},'Deadlines Monthly',1,250)`;
@@ -336,19 +409,24 @@ beforeAll(async () => {
     (${membershipRecordedExpired},${atlas},${atlasOne},${customerExpired},${planDeadlines},(date_trunc('month',CURRENT_DATE) - INTERVAL '2 months')::date,CURRENT_DATE + 30,'expired'),
     (${membershipActive},${atlas},${atlasOne},${customerActive},${planDeadlines},(date_trunc('month',CURRENT_DATE) - INTERVAL '2 months')::date,CURRENT_DATE + 5,'active'),
     (${membershipOverdue},${atlas},${atlasOne},${customerOverdue},${planDeadlines},(date_trunc('month',CURRENT_DATE) - INTERVAL '2 months')::date,CURRENT_DATE + 25,'active'),
-    (${membershipExpiredSiteTwo},${atlas},${atlasTwo},${customerSiteTwo},${planDeadlines},(date_trunc('month',CURRENT_DATE) - INTERVAL '2 months')::date,(date_trunc('month',CURRENT_DATE) - INTERVAL '3 days')::date,'active')`;
+    (${membershipExpiredSiteTwo},${atlas},${atlasTwo},${customerSiteTwo},${planDeadlines},(date_trunc('month',CURRENT_DATE) - INTERVAL '2 months')::date,(date_trunc('month',CURRENT_DATE) - INTERVAL '3 days')::date,'active'),
+    (${membershipLedgerTokyo},${atlas},${siteTokyo},${customerTokyo},${planLedger},(date_trunc('month',CURRENT_DATE) - INTERVAL '2 months')::date,CURRENT_DATE + 30,'active')`;
   await admin`INSERT INTO app.membership_periods(id,organization_id,site_id,customer_id,membership_id,starts_on,ends_on_exclusive,due_date,price_minor,status) VALUES
     (${periodLedgerOne},${atlas},${atlasOne},${customerLedgerOne},${membershipLedgerOne},(date_trunc('month',CURRENT_DATE) - INTERVAL '2 months')::date,(date_trunc('month',CURRENT_DATE) - INTERVAL '1 month')::date,(date_trunc('month',CURRENT_DATE) - INTERVAL '2 months')::date,25000,'expected'),
     (${periodLedgerTwo},${atlas},${atlasTwo},${customerLedgerTwo},${membershipLedgerTwo},(date_trunc('month',CURRENT_DATE) - INTERVAL '2 months')::date,(date_trunc('month',CURRENT_DATE) - INTERVAL '1 month')::date,(date_trunc('month',CURRENT_DATE) - INTERVAL '2 months')::date,25000,'expected'),
     (${periodExpiredPaid},${atlas},${atlasOne},${customerExpired},${membershipExpiredPaid},(date_trunc('month',CURRENT_DATE) - INTERVAL '1 month')::date,(date_trunc('month',CURRENT_DATE))::date,(date_trunc('month',CURRENT_DATE) - INTERVAL '1 month')::date,25000,'expected'),
-    (${periodOverdue},${atlas},${atlasOne},${customerOverdue},${membershipOverdue},(date_trunc('month',CURRENT_DATE) - INTERVAL '2 months')::date,(date_trunc('month',CURRENT_DATE) - INTERVAL '1 month')::date,(date_trunc('month',CURRENT_DATE) - INTERVAL '2 months')::date,25000,'expected')`;
+    (${periodOverdue},${atlas},${atlasOne},${customerOverdue},${membershipOverdue},(date_trunc('month',CURRENT_DATE) - INTERVAL '2 months')::date,(date_trunc('month',CURRENT_DATE) - INTERVAL '1 month')::date,(date_trunc('month',CURRENT_DATE) - INTERVAL '2 months')::date,25000,'expected'),
+    (${periodLedgerTokyo},${atlas},${siteTokyo},${customerTokyo},${membershipLedgerTokyo},(date_trunc('month',CURRENT_DATE) - INTERVAL '2 months')::date,(date_trunc('month',CURRENT_DATE) - INTERVAL '1 month')::date,(date_trunc('month',CURRENT_DATE) - INTERVAL '2 months')::date,25000,'expected')`;
 
   const nowMs = Date.now();
-  const boundaries = await siteBoundaries('Africa/Casablanca');
+  const boundaries = new Map<string, SiteBoundaries>();
+  boundaries.set(CASABLANCA, await siteBoundaries(CASABLANCA));
+  boundaries.set(TOKYO, await siteBoundaries(TOKYO));
   const clamp = (instant: number) => Math.min(instant, nowMs - 60_000);
   const insert = async (
     id: string,
     siteId: string,
+    timezone: string,
     amountMinor: bigint,
     receivedAt: Date,
     recordedBy: string,
@@ -365,30 +443,40 @@ beforeAll(async () => {
       await admin`INSERT INTO app.payment_reversals(id,organization_id,payment_id,reversed_by_auth_user_id,reason,reversed_at) VALUES
         (${reversalYesterday},${atlas},${id},${atlasOwner},'Synthetic correction',now())`;
     }
-    fixturePayments.push({ id, siteId, amountMinor, receivedAt, recordedBy, reversed, reversedAt });
+    fixturePayments.push({ id, siteId, timezone, amountMinor, receivedAt, recordedBy, reversed, reversedAt });
   };
+  const casablanca = boundaries.get(CASABLANCA)!;
   await insert(
-    paymentToday, atlasOne, 1000n,
+    paymentToday, atlasOne, CASABLANCA, 1000n,
     new Date(nowMs - 60_000), uAssistantA, false, periodLedgerOne,
   );
   await insert(
-    paymentYesterday, atlasOne, 25000n,
-    new Date(boundaries.day.getTime() - 2 * 3_600_000), uAssistantB, true, periodLedgerOne,
+    paymentYesterday, atlasOne, CASABLANCA, 25000n,
+    new Date(casablanca.day.getTime() - 2 * 3_600_000), uAssistantB, true, periodLedgerOne,
   );
   await insert(
-    paymentWeek, atlasTwo, 2000n,
-    new Date(clamp(boundaries.week.getTime() + 60_000)), uAssistantA, false, periodLedgerTwo,
+    paymentWeek, atlasTwo, CASABLANCA, 2000n,
+    new Date(clamp(casablanca.week.getTime() + 60_000)), uAssistantA, false, periodLedgerTwo,
   );
   await insert(
-    paymentMonth, atlasOne, 4000n,
-    new Date(clamp(boundaries.month.getTime() + 60_000)), uAssistantB, false, periodLedgerOne,
+    paymentMonth, atlasOne, CASABLANCA, 4000n,
+    new Date(clamp(casablanca.month.getTime() + 60_000)), uAssistantB, false, periodLedgerOne,
   );
   await insert(
-    paymentOld, atlasOne, 9999n,
+    paymentOld, atlasOne, CASABLANCA, 9999n,
     new Date(nowMs - 45 * 86_400_000), uAssistantA, false, periodLedgerOne,
   );
   await insert(
-    paymentExpiredSettle, atlasOne, 25000n,
+    paymentLarge, atlasOne, CASABLANCA, amountLarge,
+    new Date(nowMs - 5_000), uAssistantB, false, periodLedgerOne,
+  );
+  await insert(
+    paymentTokyo, siteTokyo, TOKYO, 7000n,
+    new Date(clamp(boundaries.get(TOKYO)!.day.getTime() + 60_000)),
+    uAssistantA, false, periodLedgerTokyo,
+  );
+  await insert(
+    paymentExpiredSettle, atlasOne, CASABLANCA, 25000n,
     new Date(nowMs - 45 * 86_400_000), atlasOwner, false, periodExpiredPaid,
   );
   await admin`INSERT INTO app.period_settlements(organization_id,membership_period_id,payment_id) VALUES
@@ -396,11 +484,13 @@ beforeAll(async () => {
 
   app = await buildApp(fullRollout);
   disabledApp = await buildApp(disabledRollout);
+  partialApp = await buildApp(partialRollout);
 }, 180000);
 
 afterAll(async () => {
   if (app) await app.close();
   if (disabledApp) await disabledApp.close();
+  if (partialApp) await partialApp.close();
   if (harness) await harness.close();
 });
 
@@ -412,19 +502,57 @@ const emailOfForOwner = (authUserId: string) =>
       : null;
 
 describe('issue 62 cash summary (AC1, AC2)', () => {
-  let boundaries: { day: Date; week: Date; month: Date };
+  let boundaries: Map<string, SiteBoundaries>;
 
   beforeAll(async () => {
-    boundaries = await siteBoundaries('Africa/Casablanca');
+    boundaries = new Map<string, SiteBoundaries>();
+    boundaries.set(CASABLANCA, await siteBoundaries(CASABLANCA));
+    boundaries.set(TOKYO, await siteBoundaries(TOKYO));
   });
+
+  function netFor(period: 'day' | 'week' | 'month') {
+    return fixturePayments
+      .filter((payment: FixturePayment) =>
+        !payment.reversed &&
+        payment.receivedAt.getTime() >= boundaries.get(payment.timezone)![period].getTime(),
+      )
+      .reduce((sum: bigint, payment: FixturePayment) => sum + payment.amountMinor, 0n)
+      .toString();
+  }
 
   it('serves the Owner the exact day/week/month buckets with site and assistant breakdowns', async () => {
     const response = await api(app, 'owner').get('/payments/summary').expect(200);
     expect(response.body).toEqual(expectedSummary(fixturePayments, boundaries, emailOfForOwner));
-    expect(response.body.today.netAmountMinor).toBe('1000');
+    expect(response.body.today.netAmountMinor).toBe(netFor('day'));
+    expect(BigInt(response.body.today.netAmountMinor)).toBeGreaterThan(amountLarge);
     expect(response.body.today.reversedCount).toBe(1);
     expect(response.body.today.reversedAmountMinor).toBe('25000');
     expect(response.body.month.reversedAmountMinor).toBe('25000');
+  });
+
+  it('evaluates each site bucket in its own timezone', async () => {
+    const response = await api(app, 'owner').get('/payments/summary').expect(200);
+    const tokyoPayments = fixturePayments.filter(
+      (payment: FixturePayment) => payment.siteId === siteTokyo,
+    );
+    expect(response.body.sites).toContainEqual({
+      siteId: siteTokyo,
+      siteName: 'Atlas Tokyo',
+      today: bucketFor(tokyoPayments, boundaries, 'day'),
+      week: bucketFor(tokyoPayments, boundaries, 'week'),
+      month: bucketFor(tokyoPayments, boundaries, 'month'),
+    });
+    expect(
+      boundaries.get(TOKYO)!.day.getTime(),
+    ).toBeLessThan(boundaries.get(CASABLANCA)!.day.getTime());
+    const casablancaTodayIds = fixturePayments
+      .filter((payment: FixturePayment) =>
+        payment.siteId !== siteTokyo &&
+        !payment.reversed &&
+        payment.receivedAt.getTime() >= boundaries.get(CASABLANCA)!.day.getTime(),
+      )
+      .map((payment: FixturePayment) => payment.id);
+    expect(casablancaTodayIds).not.toContain(paymentTokyo);
   });
 
   it('resolves collector emails for the Owner through the staff directory', async () => {
@@ -531,6 +659,48 @@ describe('issue 62 cash ledger filters (AC3)', () => {
       .toEqual(expected.map((payment) => payment.id).sort());
   });
 
+  it('denies an explicit unassigned siteId to a legacy Manager and a custom role', async () => {
+    const denial = await api(app, 'manager')
+      .get(`/payments?siteId=${atlasTwo}`)
+      .expect(403)
+      .expect(forbiddenBody);
+    expect(denial.body.items).toBeUndefined();
+    await api(app, 'paymentsRead')
+      .get(`/payments?siteId=${atlasTwo}`)
+      .expect(403)
+      .expect(forbiddenBody);
+    await api(app, 'manager')
+      .get(`/payments?siteId=${atlasTwo}&recordedByAuthUserId=${uAssistantA}` +
+        '&receivedFrom=2026-01-01&receivedTo=2026-12-31')
+      .expect(403)
+      .expect(forbiddenBody);
+    await api(app, 'paymentsRead')
+      .get(`/payments?siteId=${atlasTwo}&receivedFrom=2026-01-01&receivedTo=2026-12-31`)
+      .expect(403)
+      .expect(forbiddenBody);
+  });
+
+  it('keeps an explicit assigned siteId working for every role', async () => {
+    const managerRows = await api(app, 'manager')
+      .get(`/payments?siteId=${atlasOne}`)
+      .expect(200);
+    expect(
+      managerRows.body.items.every((item: { siteId: string }) => item.siteId === atlasOne),
+    ).toBe(true);
+    expect(managerRows.body.items.length).toBeGreaterThan(0);
+
+    const customRows = await api(app, 'paymentsRead')
+      .get(`/payments?siteId=${atlasOne}&recordedByAuthUserId=${uAssistantA}` +
+        '&receivedFrom=2026-01-01&receivedTo=2026-12-31')
+      .expect(200);
+    expect(
+      customRows.body.items.every((item: { siteId: string }) => item.siteId === atlasOne),
+    ).toBe(true);
+
+    await api(app, 'owner').get(`/payments?siteId=${atlasTwo}`).expect(200);
+    await api(app, 'manager').get('/payments').expect(200);
+  });
+
   it('rejects invalid filter combinations with the validation contract', async () => {
     await api(app, 'owner')
       .get('/payments?receivedFrom=2026-01-10&receivedTo=2026-01-01')
@@ -634,6 +804,62 @@ describe('issue 62 expired deadlines (AC4)', () => {
     });
   });
 
+  it('hides stored but unactivated plan and period grants behind the projection gate', async () => {
+    const response = await api(partialApp, 'deadlinesPartial')
+      .get('/membership-deadlines?view=expired')
+      .expect(200);
+    const expiredPaid = response.body.items.find(
+      (item: { membershipId: string }) => item.membershipId === membershipExpiredPaid,
+    );
+    expect(expiredPaid).toBeDefined();
+    expect(expiredPaid).toMatchObject({
+      phone: '+212610000003',
+      planId: planDeadlines,
+      plan: null,
+      periodId: null,
+      paymentState: 'review',
+    });
+    expect(
+      response.body.items.every(
+        (item: { site: string }) => item.site === 'Atlas One',
+      ),
+    ).toBe(true);
+  });
+
+  it('gates the period projection against a payments.collect role without periods.read', async () => {
+    const response = await api(app, 'collectDeadlines')
+      .get('/membership-deadlines?view=expired')
+      .expect(200);
+    const expiredPaid = response.body.items.find(
+      (item: { membershipId: string }) => item.membershipId === membershipExpiredPaid,
+    );
+    expect(expiredPaid).toBeDefined();
+    expect(expiredPaid).toMatchObject({
+      plan: null,
+      periodId: null,
+      paymentState: 'review',
+      planId: planDeadlines,
+    });
+  });
+
+  it('denies the overdue view to roles without effective periods.read', async () => {
+    await api(app, 'deadlinesMinimal')
+      .get('/membership-deadlines?view=overdue')
+      .expect(403)
+      .expect(forbiddenBody);
+    await api(partialApp, 'deadlinesPartial')
+      .get('/membership-deadlines?view=overdue')
+      .expect(403)
+      .expect(forbiddenBody);
+    await api(app, 'collectDeadlines')
+      .get('/membership-deadlines?view=overdue')
+      .expect(403)
+      .expect(forbiddenBody);
+    await api(app, 'deadlines')
+      .get('/membership-deadlines?view=overdue')
+      .expect(200);
+  });
+
   it('denies an unassigned site, a foreign organization and a revoked member', async () => {
     await api(app, 'deadlines')
       .get(`/membership-deadlines?view=expired&siteId=${atlasTwo}`)
@@ -682,5 +908,35 @@ describe('issue 62 expired deadlines (AC4)', () => {
       .expect(200);
     expect(response.headers['content-type']).toContain('text/csv');
     expect(response.text).toContain('Expired Paid');
+  });
+});
+
+describe('issue 62 suspended organization reads (AC5)', () => {
+  it('retains the permitted reads for the owner of a suspended organization', async () => {
+    const expired = await api(app, 'suspendedOwner', customerFixture.suspendedOrg)
+      .get('/membership-deadlines?view=expired')
+      .expect(200);
+    expect(
+      expired.body.items.some(
+        (item: { membershipId: string }) => item.membershipId === id(73),
+      ),
+    ).toBe(true);
+
+    const summary = await api(app, 'suspendedOwner', customerFixture.suspendedOrg)
+      .get('/payments/summary')
+      .expect(200);
+    expect(summary.body).toEqual({
+      currency: 'MAD',
+      today: { count: 0, netAmountMinor: '0', reversedCount: 0, reversedAmountMinor: '0' },
+      week: { count: 0, netAmountMinor: '0', reversedCount: 0, reversedAmountMinor: '0' },
+      month: { count: 0, netAmountMinor: '0', reversedCount: 0, reversedAmountMinor: '0' },
+      sites: [],
+      assistants: [],
+    });
+
+    const receipts = await api(app, 'suspendedOwner', customerFixture.suspendedOrg)
+      .get('/payments')
+      .expect(200);
+    expect(receipts.body.items).toEqual([]);
   });
 });

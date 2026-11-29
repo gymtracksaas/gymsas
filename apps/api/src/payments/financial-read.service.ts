@@ -58,6 +58,7 @@ type FinancialReadBinding = {
   resource: CustomerResource;
   permission: PermissionKey;
   alsoRequire?: PermissionKey;
+  siteId?: string;
 };
 
 export function periodState() {
@@ -573,7 +574,12 @@ export class FinancialReadService {
     return this.read(
       user,
       organizationId,
-      { resource: 'memberships', permission: 'payments.read', alsoRequire: 'periods.read' },
+      {
+        resource: 'memberships',
+        permission: 'payments.read',
+        alsoRequire: 'periods.read',
+        ...(query.siteId === undefined ? {} : { siteId: query.siteId }),
+      },
       async (tx, scope) => {
         if (scope.role === 'owner') await bindStaffAdminScope(tx, scope);
         return page(
@@ -638,6 +644,7 @@ export class FinancialReadService {
           // owns `periods.*` and `payments.read` in the catalogue.
           resource: binding.resource,
           permission: binding.permission,
+          ...(binding.siteId === undefined ? {} : { siteId: binding.siteId }),
           ...(binding.alsoRequire === undefined
             ? {}
             : { alsoRequire: binding.alsoRequire }),

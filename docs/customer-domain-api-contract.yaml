@@ -384,6 +384,14 @@ paths:
         members.read actions. The expired view lists memberships whose
         effective status is expired and that have no active or upcoming
         successor on the same member and site, most recently expired first.
+        The overdue view selects unpaid past-due periods, so it additionally
+        requires the effective periods.read action: a caller without it is
+        denied with 403 rather than served an empty list. The plan name and
+        the period projection are gated on the effective plans.read and
+        periods.read actions (stored on the role AND activated in the
+        deployment): a caller without one of them receives plan: null, or
+        periodId: null with paymentState review, instead of rows or fields
+        row-level security would hide.
       parameters:
         - &deadlineView
           name: view
