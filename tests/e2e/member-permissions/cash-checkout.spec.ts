@@ -69,20 +69,23 @@ test("Owner confirms cash with a personal code, corrects a receipt and renews on
     expect((await post("/payments", sale, randomUUID(), { authorization: "Bearer " + auth.tokenFor(manager), "x-organization-id": manager.organizationId })).status()).toBe(404);
     expect((await post("/payments", sale, randomUUID(), { ...headers, "x-organization-id": owner.organizationId })).status()).toBe(404);
     expect((await post("/payments", { ...sale, amountMinor: "100" })).status()).toBe(409);
+    await page.reload();
+    await expect(row).toBeVisible();
     await row.getByRole("button", { name: "Renouveler" }).click();
     const startInput = dialog.getByLabel("Date de début");
     const start = await startInput.inputValue();
     expect(start).toBe(siteToday());
+    await dialog.getByLabel("Code de caisse", { exact: true }).fill(pin);
     await dialog.getByRole("button", { name: "Confirmer le renouvellement" }).click();
     await expect(dialog.getByText(/Abonnement renouvelé du/)).toBeVisible();
     const end = renewalEnd(start);
-    await dialog.getByRole("button", { name: "Encaisser la nouvelle période" }).click();
     await expect(dialog.getByText(new RegExp(frenchDate(start) + " au " + frenchDate(end)))).toBeVisible();
-    await dialog.getByRole("button", { name: "Annuler" }).click();
+    await expect(dialog.getByText("Reçu d’encaissement")).toBeVisible();
+    await dialog.getByRole("button", { name: "Fermer" }).click();
     expect((await post("/membership-deadlines/" + membership + "/renewal",
-      { planId: plan, startDate: start, endDate: end, price: "300.00" })).status()).toBe(201);
+      { planId: plan, startDate: start, endDate: end, price: "300.00", collectCash: true })).status()).toBe(201);
     expect((await post("/membership-deadlines/" + membership + "/renewal",
-      { planId: plan, startDate: "2020-02-01", endDate: "2020-02-29", price: "300.00" })).status()).toBe(409);
+      { planId: plan, startDate: "2020-02-01", endDate: "2020-02-29", price: "300.00", collectCash: true })).status()).toBe(409);
     expect(harness.queryRows(`SELECT id FROM app.memberships WHERE customer_id='${member}'`)).toHaveLength(2);
     await row.getByRole("checkbox", { name: "Payé" }).click();
     await dialog.getByLabel("Code de caisse", { exact: true }).fill(pin);

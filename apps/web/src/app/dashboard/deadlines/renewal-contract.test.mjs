@@ -1,0 +1,85 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { parseRenewalOptions, parseRenewalResult } from "./renewal-contract.ts";
+
+const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+const receipt = {
+  paymentId: id(21),
+  exempt: false,
+  member: { id: id(2), firstName: "Amina", lastName: "Idrissi", phone: "0612345678", memberNumber: "GT-000123" },
+  site: { id: id(3), name: "Downtown" },
+  plan: { id: id(4), name: "Mensuel", durationMonths: 1 },
+  startDate: "2026-11-01",
+  endDate: "2026-11-30",
+  nextPaymentDate: "2026-11-30",
+  amountMinor: "30000",
+  currency: "MAD",
+  recordedAt: "2026-11-01T10:30:00.000Z",
+};
+
+test("an early renewal defaults to the day after coverage", () => {
+  const options = parseRenewalOptions({
+    start: "2026-02-01",
+    isLate: false,
+    expiredOn: null,
+    defaultStart: "2026-02-01",
+    contiguousStart: "2026-02-01",
+    todayStart: "2026-11-29",
+    planId: id(4),
+    plans: [{ id: id(4), name: "Mensuel", price: "300.00", months: 1 }],
+  });
+  assert.equal(options.isLate, false);
+  assert.equal(options.expiredOn, null);
+  assert.equal(options.defaultStart, options.contiguousStart);
+  assert.equal(options.plans.length, 1);
+});
+
+test("a late renewal defaults to today and reports the expiry date", () => {
+  const options = parseRenewalOptions({
+    start: "2026-11-29",
+    isLate: true,
+    expiredOn: "2026-01-31",
+    defaultStart: "2026-11-29",
+    contiguousStart: "2026-02-01",
+    todayStart: "2026-11-29",
+    planId: id(4),
+    plans: [
+      { id: id(4), name: "Mensuel", price: "300.00", months: 1 },
+      { id: id(5), name: "Gratuit", price: "0.00", months: 1 },
+    ],
+  });
+  assert.equal(options.isLate, true);
+  assert.equal(options.expiredOn, "2026-01-31");
+  assert.equal(options.defaultStart, options.todayStart);
+  assert.equal(options.plans.some((plan) => plan.price === "0.00"), true);
+});
+
+test("a renewal response whose defaults contradict its own signals is rejected", () => {
+  const base = {
+    start: "2026-11-29",
+    isLate: true,
+    expiredOn: "2026-01-31",
+    defaultStart: "2026-11-29",
+    contiguousStart: "2026-02-01",
+    todayStart: "2026-11-29",
+    planId: id(4),
+    plans: [],
+  };
+  assert.throws(() => parseRenewalOptions({ ...base, start: "2026-02-01" }), "start must equal defaultStart");
+  assert.throws(() => parseRenewalOptions({ ...base, isLate: false }), "isLate must match expiredOn");
+  assert.throws(() => parseRenewalOptions({ ...base, defaultStart: "2026-02-01" }), "a late default is today");
+  for (const bad of [null, [], { ...base, plans: "none" }, { ...base, plans: [{ id: id(4), name: "P", price: "3.0", months: 1 }] },
+    { ...base, plans: [{ id: id(4), name: "P", price: "3.00", months: 0 }] }]) {
+    assert.throws(() => parseRenewalOptions(bad), JSON.stringify(bad)?.slice(0, 50));
+  }
+});
+
+test("a collectCash renewal response carries the created agreement and receipt", () => {
+  const result = parseRenewalResult({ id: id(31), periodId: id(32), receipt });
+  assert.equal(result.id, id(31));
+  assert.equal(result.receipt.amountMinor, "30000");
+  assert.throws(() => parseRenewalResult({ id: id(31), periodId: id(32) }), "collectCash always returns a receipt");
+  assert.throws(() => parseRenewalResult({ id: id(31), periodId: id(32), receipt: { ...receipt, exempt: "no" } }));
+});
