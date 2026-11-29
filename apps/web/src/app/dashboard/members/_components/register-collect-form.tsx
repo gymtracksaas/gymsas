@@ -1,0 +1,151 @@
+"use client";
+
+import { useActionState, useState } from "react";
+import Link from "next/link";
+
+import { FORM_SUBMIT_CLASS } from "@/components/actions";
+import { registerAndCollectAction, type RegisterCollectFormState } from "../actions";
+import { memberDetailHref, memberListHref } from "../contracts";
+import { membershipWindow, siteToday } from "../../deadlines/receipt";
+import { ReceiptSummaryCard } from "../../deadlines/receipt-summary";
+
+const INPUT =
+  "mt-1.5 h-11 w-full rounded-lg border border-border bg-background px-3 text-base text-foreground focus:border-primary focus:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-60 sm:text-sm";
+const LABEL = "block text-sm font-medium text-foreground";
+const HINT = "mt-1 text-sm text-muted-foreground";
+
+export type RegisterSite = { id: string; name: string; timezone: string };
+export type RegisterPlan = { id: string; name: string; price: string; durationMonths: number };
+
+export function RegisterCollectForm({
+  organizationId,
+  sites,
+  plans,
+  cashPinRequired,
+  hasCashPin,
+}: {
+  organizationId: string;
+  sites: RegisterSite[];
+  plans: RegisterPlan[];
+  cashPinRequired: boolean;
+  hasCashPin: boolean;
+}) {
+  const [state, formAction, pending] = useActionState<RegisterCollectFormState, FormData>(registerAndCollectAction, { message: null });
+  const [attemptKey] = useState(() => crypto.randomUUID());
+
+  const [draft, setDraft] = useState(() => ({
+    siteId: sites.length === 1 ? sites[0]?.id ?? "" : "",
+    firstName: "",
+    lastName: "",
+    phone: "",
+    email: "",
+    planId: "",
+    startDate: sites.length === 1 ? siteToday(sites[0]?.timezone ?? "") : "",
+  }));
+  const update = (key: keyof typeof draft) => (event: { target: { value: string } }) =>
+    setDraft((current) => ({ ...current, [key]: event.target.value }));
+  const updateSite = (event: { target: { value: string } }) => {
+    const site = sites.find((item) => item.id === event.target.value);
+    setDraft((current) => ({ ...current, siteId: event.target.value, startDate: siteToday(site?.timezone ?? "") }));
+  };
+
+  const plan = plans.find((item) => item.id === draft.planId);
+  const free = plan?.price === "0.00";
+  const preview = plan && draft.startDate ? membershipWindow(draft.startDate, plan.durationMonths) : null;
+  const pinNeeded = cashPinRequired && !!plan && !free;
+  const done = Boolean(state.receipt);
+  const unresolved = Boolean(state.outcomeUnknown);
+  const memberId = state.memberId;
+
+  return (
+    <form action={formAction} aria-busy={pending} className="space-y-5">
+      <input name="organizationId" type="hidden" value={organizationId} />
+      <input name="idempotencyKey" type="hidden" value={attemptKey} />
+      {unresolved ? (
+        <p aria-live="polite" className="rounded-lg border border-warning-border bg-warning/50 px-4 py-3 text-sm text-warning-foreground" role="status">
+          {state.message}
+        </p>
+      ) : null}
+      {done && state.receipt ? <ReceiptSummaryCard className="w-full" locale="en" receipt={state.receipt} /> : null}
+      {done && memberId ? (
+        <Link
+          className="inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
+          href={memberDetailHref(memberId, organizationId)}
+        >
+          Open the member record
+        </Link>
+      ) : null}
+      <fieldset className="space-y-5 disabled:opacity-70" disabled={pending || unresolved || done}>
+        <div>
+          <label className={LABEL} htmlFor="register-site">Site</label>
+          <select className={INPUT} id="register-site" name="siteId" onChange={updateSite} required value={draft.siteId}>
+            <option disabled value="">Choose an authorized site</option>
+            {sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}
+          </select>
+          {sites.length === 1 ? <p className={HINT}>Your only assigned site is selected.</p> : null}
+        </div>
+        <div>
+          <label className={LABEL} htmlFor="register-firstName">First name</label>
+          <input autoComplete="given-name" className={INPUT} id="register-firstName" maxLength={100} name="firstName" onChange={update("firstName")} required value={draft.firstName} />
+        </div>
+        <div>
+          <label className={LABEL} htmlFor="register-lastName">Last name</label>
+          <input autoComplete="family-name" className={INPUT} id="register-lastName" maxLength={100} name="lastName" onChange={update("lastName")} required value={draft.lastName} />
+        </div>
+        <div>
+          <label className={LABEL} htmlFor="register-phone">Phone</label>
+          <p className={HINT} id="register-phone-hint">Optional. Use 10 digits starting with 05, 06 or 07, or an international number starting with +. A Moroccan phone enables the WhatsApp receipt.</p>
+          <input aria-describedby="register-phone-hint" autoComplete="tel" className={INPUT} id="register-phone" inputMode="tel" name="phone" onChange={update("phone")} type="tel" value={draft.phone} />
+        </div>
+        <div>
+          <label className={LABEL} htmlFor="register-email">Email</label>
+          <p className={HINT} id="register-email-hint">Optional. For example, name@example.com.</p>
+          <input aria-describedby="register-email-hint" autoComplete="email" className={INPUT} id="register-email" maxLength={255} name="email" onChange={update("email")} type="email" value={draft.email} />
+        </div>
+        <div>
+          <label className={LABEL} htmlFor="register-plan">Plan</label>
+          <select className={INPUT} id="register-plan" name="planId" onChange={update("planId")} required value={draft.planId}>
+            <option disabled value="">Choose a plan</option>
+            {plans.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.price} MAD</option>)}
+          </select>
+        </div>
+        <div>
+          <label className={LABEL} htmlFor="register-startDate">Start date</label>
+          <input className={INPUT} id="register-startDate" name="startDate" onChange={update("startDate")} required type="date" value={draft.startDate} />
+        </div>
+        {preview ? (
+          <div aria-live="polite" className="rounded-xl border border-border bg-background px-4 py-3 text-sm" data-testid="register-preview">
+            <p>End date: <strong>{preview.endDate.split("-").reverse().join("/")}</strong></p>
+            <p>Next payment date: <strong>{preview.nextPaymentDate.split("-").reverse().join("/")}</strong></p>
+            <p>Amount: <strong>{free ? "0.00 MAD (Free plan)" : `${plan?.price} MAD`}</strong></p>
+          </div>
+        ) : null}
+        {pinNeeded ? (
+          <div>
+            <label className={LABEL} htmlFor="register-pin">Cash code (4 digits)</label>
+            <p className={HINT} id="register-pin-hint">
+              {hasCashPin ? "Your personal cash code confirms this collection." : "Cash collection on paid plans needs your personal cash code. Configure it on the Échéances page with “Mon code de caisse”."}
+            </p>
+            <input aria-describedby="register-pin-hint" autoComplete="off" className={INPUT} id="register-pin" inputMode="numeric" maxLength={4} minLength={4} name="pin" pattern="[0-9]{4}" required type="password" />
+          </div>
+        ) : null}
+        {state.message && !unresolved ? (
+          <p aria-live="polite" className="rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm text-danger-foreground" role="alert">{state.message}</p>
+        ) : null}
+        {!done && (
+          <button className={FORM_SUBMIT_CLASS} disabled={pending || unresolved} type="submit">
+            {pending ? "Saving…" : free ? "Confirm Free Membership" : "Confirm Cash Received"}
+          </button>
+        )}
+      </fieldset>
+      {unresolved ? (
+        <div className="flex flex-wrap gap-3">
+          <button className={FORM_SUBMIT_CLASS} type="submit">Retry the same collection</button>
+          <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline" href={memberListHref(organizationId)}>
+            Check the member list
+          </Link>
+        </div>
+      ) : null}
+    </form>
+  );
+}

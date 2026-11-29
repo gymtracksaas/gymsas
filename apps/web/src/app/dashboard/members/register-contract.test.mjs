@@ -1,0 +1,134 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { registerCollectBody, registerCollectFields, registerCollectValidator } from "./register-contract.ts";
+
+const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const ORGANIZATION_ID = id(1);
+const SITE_ID = id(2);
+const MEMBER_ID = id(3);
+
+const member = {
+  id: MEMBER_ID,
+  organizationId: ORGANIZATION_ID,
+  siteId: SITE_ID,
+  firstName: "Amina",
+  lastName: "Idrissi",
+  phone: "+212612345678",
+  email: null,
+  status: "active",
+  createdAt: "2026-11-01T10:00:00.000Z",
+  updatedAt: "2026-11-01T10:00:00.000Z",
+};
+
+const membership = {
+  id: id(11),
+  organizationId: ORGANIZATION_ID,
+  siteId: SITE_ID,
+  memberId: MEMBER_ID,
+  planId: id(12),
+  startDate: "2026-11-01",
+  endDate: "2026-11-30",
+  status: "active",
+  createdAt: "2026-11-01T10:00:00.000Z",
+  updatedAt: "2026-11-01T10:00:00.000Z",
+};
+
+const receipt = {
+  paymentId: id(21),
+  exempt: false,
+  member: { id: MEMBER_ID, firstName: "Amina", lastName: "Idrissi", phone: "0612345678", memberNumber: "GT-000123" },
+  site: { id: SITE_ID, name: "Downtown" },
+  plan: { id: id(12), name: "Mensuel", durationMonths: 1 },
+  startDate: "2026-11-01",
+  endDate: "2026-11-30",
+  nextPaymentDate: "2026-11-30",
+  amountMinor: "30000",
+  currency: "MAD",
+  recordedAt: "2026-11-01T10:30:00.000Z",
+};
+
+const payload = () => ({ member, membership, periodId: id(31), receipt });
+
+test("a registration response parses when it belongs to the requested organization and site", () => {
+  const parsed = registerCollectValidator(ORGANIZATION_ID, SITE_ID)(payload());
+  assert.equal(parsed.member.id, MEMBER_ID);
+  assert.equal(parsed.membership.status, "active");
+  assert.equal(parsed.receipt.amountMinor, "30000");
+});
+
+test("a registration answer from another organization or site is a contract error", () => {
+  assert.throws(() => registerCollectValidator(id(99), SITE_ID)(payload()));
+  assert.throws(() => registerCollectValidator(ORGANIZATION_ID, id(99))(payload()));
+  for (const bad of [null, [], { ...payload(), receipt: { ...receipt, exempt: "no" } }, { member, membership, periodId: "x", receipt }]) {
+    assert.throws(() => registerCollectValidator(ORGANIZATION_ID, SITE_ID)(bad), JSON.stringify(bad)?.slice(0, 60));
+  }
+});
+
+function form(overrides = {}) {
+  const data = new FormData();
+  data.set("organizationId", ORGANIZATION_ID);
+  data.set("siteId", SITE_ID);
+  data.set("idempotencyKey", id(44));
+  data.set("firstName", "  Amina ");
+  data.set("lastName", "Idrissi");
+  data.set("planId", id(12));
+  data.set("startDate", "2026-11-01");
+  for (const [key, entry] of Object.entries(overrides)) {
+    if (entry === undefined) data.delete(key);
+    else data.set(key, entry);
+  }
+  return data;
+}
+
+test("complete form fields are trimmed with contacts and dates optional", () => {
+  const fields = registerCollectFields(form({ phone: "0612345678", email: "amina@example.test", pin: "5614" }));
+  assert.deepEqual(fields, {
+    organizationId: ORGANIZATION_ID,
+    siteId: SITE_ID,
+    idempotencyKey: id(44),
+    firstName: "Amina",
+    lastName: "Idrissi",
+    planId: id(12),
+    phone: "0612345678",
+    email: "amina@example.test",
+    startDate: "2026-11-01",
+    pin: "5614",
+  });
+  const minimal = registerCollectFields(form({ phone: undefined, email: undefined, pin: undefined, startDate: undefined }));
+  assert.deepEqual({ ...minimal, phone: null, email: null, startDate: null, pin: null }, {
+    ...minimal, phone: null, email: null, startDate: null, pin: null,
+  });
+  assert.equal(minimal.phone, null);
+  assert.equal(minimal.pin, null);
+  assert.equal(minimal.startDate, null);
+});
+
+test("an incomplete or tampered form is refused before any request", () => {
+  for (const bad of [
+    form({ organizationId: "nope" }),
+    form({ idempotencyKey: "short" }),
+    form({ firstName: "" }),
+    form({ planId: undefined }),
+    form({ startDate: "2026-11-1" }),
+    form({ pin: "56145" }),
+    form({ pin: "561a" }),
+  ]) {
+    assert.equal(registerCollectFields(bad), null, String(bad.get("idempotencyKey")));
+  }
+});
+
+test("the request body carries only the provided fields", () => {
+  const full = registerCollectBody(registerCollectFields(form({ phone: "0612345678", pin: "5614" })));
+  assert.deepEqual(full, {
+    siteId: SITE_ID,
+    firstName: "Amina",
+    lastName: "Idrissi",
+    planId: id(12),
+    phone: "0612345678",
+    startDate: "2026-11-01",
+    pin: "5614",
+  });
+  const minimal = registerCollectBody(registerCollectFields(form({ phone: undefined, email: undefined, pin: undefined, startDate: undefined })));
+  assert.deepEqual(minimal, { siteId: SITE_ID, firstName: "Amina", lastName: "Idrissi", planId: id(12) });
+});

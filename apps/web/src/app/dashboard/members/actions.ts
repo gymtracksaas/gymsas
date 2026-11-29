@@ -4,7 +4,9 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { requestCustomerApi } from "@/lib/api/customer-api";
+import type { MeContextOrganization } from "@/lib/api/me-context";
 import { canCreateMemberAtSite, canEditMemberSite, memberDetailHref, memberFailureMessage, memberResponseValidator, type Member } from "./contracts";
+import { registerCollectBody, registerCollectFields, registerCollectFailureMessage, registerCollectValidator, type RegisterCollectResult } from "./register-contract";
 
 export interface MemberFormState {
   message: string | null;
@@ -12,6 +14,16 @@ export interface MemberFormState {
 }
 
 export type MemberFormAction = (state: MemberFormState, data: FormData) => Promise<MemberFormState>;
+
+export interface RegisterCollectFormState {
+  message: string | null;
+  outcomeUnknown?: boolean;
+  memberId?: string;
+  receipt?: RegisterCollectResult["receipt"];
+}
+
+const REGISTER_UNCERTAIN_MESSAGE =
+  "We could not confirm whether the registration and the cash collection went through. Retry the same operation with the same details to verify its result, or check the member list before collecting again.";
 
 const EMPTY_STATE: MemberFormState = { message: null };
 
@@ -60,6 +72,46 @@ export async function createMemberAction(state: MemberFormState, data: FormData)
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/members");
   redirect(memberDetailHref(result.data.id, result.organizationId));
+}
+
+export async function registerAndCollectAction(state: RegisterCollectFormState, data: FormData): Promise<RegisterCollectFormState> {
+  const fields = registerCollectFields(data);
+  if (!fields) return { message: "Enter the member details, choose a site and a plan, and retry." };
+
+  const result = await requestCustomerApi<RegisterCollectResult>({
+    path: "/members/register-and-collect",
+    organizationId: fields.organizationId,
+    method: "POST",
+    idempotencyKey: fields.idempotencyKey,
+    body: registerCollectBody(fields),
+    validateResponse: registerCollectValidator(fields.organizationId, fields.siteId),
+    authorizeOrganization: (organization) =>
+      canCreateMemberAtSite(organization, fields.siteId) &&
+      (organization.role !== "custom" || registerRoleAllows(organization)),
+  });
+  if (!result.ok) {
+    if (result.failure === "uncertain-mutation") {
+      return { message: REGISTER_UNCERTAIN_MESSAGE, outcomeUnknown: true };
+    }
+    return { message: registerCollectFailureMessage(result.failure, result.code) };
+  }
+
+  revalidatePath("/dashboard");
+  revalidatePath("/dashboard/members");
+  revalidatePath("/dashboard/memberships");
+  return {
+    message: null,
+    memberId: result.data.member.id,
+    receipt: result.data.receipt,
+  };
+}
+
+function registerRoleAllows(organization: MeContextOrganization): boolean {
+  const granted = organization.customRole?.permissions ?? [];
+  return [
+    "members.create", "members.read", "plans.read", "memberships.create",
+    "memberships.read", "periods.generate", "periods.read", "payments.collect",
+  ].every((permission) => granted.includes(permission));
 }
 
 export async function updateMemberAction(state: MemberFormState, data: FormData): Promise<MemberFormState> {
