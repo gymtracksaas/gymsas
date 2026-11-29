@@ -5,6 +5,7 @@ import request from 'supertest';
 import { MembersController } from '../src/members/members.controller.js';
 import { MembersReadService } from '../src/members/members-read.service.js';
 import { MembersWriteService } from '../src/members/members-write.service.js';
+import { RegisterAndCollectService } from '../src/members/register-and-collect.service.js';
 import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { DatabaseService } from '../src/database/database.service.js';
@@ -110,6 +111,7 @@ beforeAll(async () => {
       realCredentialGateProvider(database),
       { provide: MembersReadService, useValue: new MembersReadService(database) },
       { provide: MembersWriteService, useValue: new MembersWriteService(database) },
+      { provide: RegisterAndCollectService, useValue: new RegisterAndCollectService(database) },
     ],
   }).compile();
   app = module.createNestApplication();

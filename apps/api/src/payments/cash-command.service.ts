@@ -15,7 +15,7 @@ import {
 import { bodyRecord } from '../customer-domain/validation/body.js';
 import { uuid, trimmedText } from '../customer-domain/validation/scalars.js';
 import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
-import { cashPin, cashPinRequired, checkCashCode, newVerifier } from './cash-code.js';
+import { cashPin, newVerifier, recordCashPayment, withCashGate } from './cash-code.js';
 import { readPayment, readPeriod } from './financial-read.service.js';
 import { recordCommand, replay, type CommandIdentity } from './idempotency.js';
 import { moneyMinor } from './validation.js';
@@ -112,13 +112,9 @@ export class CashCommandService {
       if (previous.resourceId) return readPayment(tx, scope, previous.resourceId);
       const period = await readPeriod(tx, scope, payload.periodId);
       if (!['overdue', 'unpaid'].includes(period.state) || period.priceMinor !== payload.amountMinor) conflict();
-      const [receipt] = await tx.execute<{id: string}>(sql`INSERT INTO app.payments
-        (organization_id,membership_period_id,amount_minor,received_at,recorded_by_auth_user_id,collected_site_id)
-        VALUES (${org},${period.id},${period.priceMinor},now(),${user.id},${period.siteId}) RETURNING id`);
-      await tx.execute(sql`INSERT INTO app.period_settlements (organization_id,membership_period_id,payment_id)
-        VALUES (${org},${period.id},${receipt.id})`);
-      await recordCommand(tx, cmd, previous.hash, 'payment', receipt.id);
-      return readPayment(tx, scope, receipt.id);
+      const paymentId = await recordCashPayment(tx, org, period.id, period.priceMinor, user.id, period.siteId);
+      await recordCommand(tx, cmd, previous.hash, 'payment', paymentId);
+      return readPayment(tx, scope, paymentId);
     }, pin);
   }
 
@@ -139,16 +135,8 @@ export class CashCommandService {
     }, pin);
   }
 
-  private async authorize<T>(user: AuthenticatedUser, org: string, operation: CustomerOperation,
+  private authorize<T>(user: AuthenticatedUser, org: string, operation: CustomerOperation,
     work: (tx: DatabaseTransaction, scope: CustomerScope) => Promise<T>, pin?: string | null) {
-    const result = await withCustomerWrite(this.database, user, operation, async (tx, scope) => {
-      if (pin !== undefined && await cashPinRequired(tx, org)) {
-        const error = await checkCashCode(tx, org, user.id, pin);
-        if (error) return { ok: false as const, error };
-      }
-      return { ok: true as const, data: await work(tx, scope) };
-    });
-    if (!result.ok) throw new CustomerDomainError(result.error);
-    return result.data;
+    return withCashGate(this.database, user, org, operation, pin, async () => true, work);
   }
 }

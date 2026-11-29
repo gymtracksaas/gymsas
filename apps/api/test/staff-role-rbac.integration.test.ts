@@ -15,6 +15,7 @@ import { realCredentialGateProvider } from './support/credential-gate-test-doubl
 import { MembersController } from '../src/members/members.controller.js';
 import { MembersReadService } from '../src/members/members-read.service.js';
 import { MembersWriteService } from '../src/members/members-write.service.js';
+import { RegisterAndCollectService } from '../src/members/register-and-collect.service.js';
 import { StaffController } from '../src/staff/staff.controller.js';
 import { StaffReadService } from '../src/staff/staff-read.service.js';
 import { StaffWriteService } from '../src/staff/staff-write.service.js';
@@ -287,6 +288,7 @@ beforeAll(async () => {
         provide: MembersWriteService,
         useValue: new MembersWriteService(database, rollout),
       },
+      { provide: RegisterAndCollectService, useValue: new RegisterAndCollectService(database, rollout) },
     ],
   }).compile();
   app = module.createNestApplication();
