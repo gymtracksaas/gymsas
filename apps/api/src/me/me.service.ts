@@ -243,7 +243,7 @@ export class MeService {
     organizationIds: string[],
   ): Promise<Map<string, { cashPinRequired: boolean; hasCashPin: boolean }>> {
     if (organizationIds.length === 0) return new Map();
-    const scope = sql.join(organizationIds.map((id) => sql`${id}::uuid`), sql`, `);
+    const scope = sql.join(organizationIds.map((id) => sql`(${id}::uuid)`), sql`, `);
     const rows = await this.executeRows<{
       organization_id: string;
       cash_pin_required: boolean;
