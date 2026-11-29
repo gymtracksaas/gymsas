@@ -299,6 +299,32 @@ test("the fresh authorization check still refuses a registration before dispatch
   assert.equal(registerCalls().length, 0, "the write never left the server");
 });
 
+test("a mid-session cash-code requirement is a recovery signal, not a dead end", async () => {
+  let attempts = 0;
+  respond = ({ method, url }) => {
+    if (url.endsWith("/v1/me/context")) return contextResponse();
+    if (method === "POST") {
+      attempts += 1;
+      return attempts === 1 ? clientError(400, "CASH_CODE_REQUIRED") : Response.json({ member, membership, periodId: id(31), receipt });
+    }
+    return Response.json({ member, membership, periodId: id(31), receipt });
+  };
+
+  const refused = await registerAndCollectAction({ message: null }, registrationForm());
+  assert.equal(refused.outcomeUnknown, undefined);
+  assert.equal(refused.code, "CASH_CODE_REQUIRED", "the state carries the recovery signal");
+  assert.match(refused.message, /cash code/);
+  assert.equal(registerCalls().length, 1);
+  assert.deepEqual(probe.revalidated, []);
+
+  const recovered = await registerAndCollectAction(refused, registrationForm());
+  assert.equal(registerCalls().length, 2);
+  assert.equal(registerCalls()[1].headers["idempotency-key"], ATTEMPT_KEY, "the recovery retry keeps the same idempotency key");
+  assert.equal(recovered.code, undefined);
+  assert.equal(recovered.memberId, MEMBER_ID);
+  assert.equal(recovered.receipt.amountMinor, "30000");
+});
+
 after(() => {
   globalThis.fetch = realFetch;
 });

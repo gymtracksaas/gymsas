@@ -4,9 +4,10 @@ import { membershipFailureMessage } from "../../memberships/contracts";
 import { MEMBERSHIP_PAGE_SIZE, pageOffset, workspaceHref } from "../../memberships/navigation";
 import { MembershipList, MembershipPagination } from "../../memberships/_components/membership-list";
 
-export async function MemberMemberships({ request, organizationId, memberId, offsetValue }: {
+export async function MemberMemberships({ request, organizationId, memberId, offsetValue, rowAction }: {
   request: CustomerApiRequester;
   organizationId: string; memberId: string; offsetValue?: string | string[];
+  rowAction?: Parameters<typeof MembershipList>[0]["rowAction"];
 }) {
   let offset: number;
   try { offset = pageOffset(offsetValue); }
@@ -18,7 +19,7 @@ export async function MemberMemberships({ request, organizationId, memberId, off
   });
   if (!result.ok) return <p className="text-sm text-danger-foreground" role="alert">{membershipFailureMessage(result.failure)} Reload to try again.</p>;
   return <div className="space-y-4">
-    {result.data.items.length ? <MembershipList appearance="workspace" items={result.data.items} organizationId={organizationId} /> : <p className="text-sm text-muted-foreground">No memberships on this page.</p>}
+    {result.data.items.length ? <MembershipList appearance="workspace" items={result.data.items} organizationId={organizationId} rowAction={rowAction} /> : <p className="text-sm text-muted-foreground">No memberships on this page.</p>}
     <MembershipPagination appearance="workspace" count={result.data.items.length} hasMore={result.data.hasMore} limit={MEMBERSHIP_PAGE_SIZE} offset={offset}
       href={(membershipOffset) => workspaceHref(`/dashboard/members/${memberId}`, organizationId, { membershipOffset })} />
   </div>;

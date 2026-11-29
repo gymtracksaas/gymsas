@@ -18,6 +18,7 @@ export type MemberFormAction = (state: MemberFormState, data: FormData) => Promi
 export interface RegisterCollectFormState {
   message: string | null;
   outcomeUnknown?: boolean;
+  code?: string;
   memberId?: string;
   receipt?: RegisterCollectResult["receipt"];
 }
@@ -93,7 +94,7 @@ export async function registerAndCollectAction(state: RegisterCollectFormState, 
     if (result.failure === "uncertain-mutation") {
       return { message: REGISTER_UNCERTAIN_MESSAGE, outcomeUnknown: true };
     }
-    return { message: registerCollectFailureMessage(result.failure, result.code) };
+    return { message: registerCollectFailureMessage(result.failure, result.code), ...(result.code ? { code: result.code } : {}) };
   }
 
   revalidatePath("/dashboard");

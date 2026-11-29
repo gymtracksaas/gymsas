@@ -13,6 +13,7 @@ import { MemberForm } from "./_components/member-form";
 import { MemberFailure } from "./_components/member-state";
 import { MembersWorkspace } from "./_components/members-workspace";
 import { canRegisterAndCollect } from "../deadlines/contracts";
+import { CheckoutWorkspace, CodeButton } from "../deadlines/checkout-dialog";
 import { canCreateMember, canFilterBySite, memberPageResponseValidator, validUuid, type MemberPage } from "./contracts";
 import { selectedOrganization } from "./workspace";
 
@@ -78,9 +79,11 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
 
   return (
     <MembersWorkspace organization={organization}>
+      <CheckoutWorkspace organization={organization}>
       <PageHeader
         actions={
           <>
+            <CodeButton />
             {registerHref ? (
               <Link className={PAGE_LINK_CLASS} href={registerHref}>
                 Register &amp; collect cash
@@ -226,6 +229,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
           </Link>
         ) : null}
       </nav>
+      </CheckoutWorkspace>
     </MembersWorkspace>
   );
 }

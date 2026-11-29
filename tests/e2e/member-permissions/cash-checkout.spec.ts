@@ -83,9 +83,9 @@ test("Owner confirms cash with a personal code, corrects a receipt and renews on
     await expect(dialog.getByText("Reçu d’encaissement")).toBeVisible();
     await dialog.getByRole("button", { name: "Fermer" }).click();
     expect((await post("/membership-deadlines/" + membership + "/renewal",
-      { planId: plan, startDate: start, endDate: end, price: "300.00", collectCash: true })).status()).toBe(201);
+      { planId: plan, startDate: start, endDate: end, price: "300.00", collectCash: true, pin })).status()).toBe(201);
     expect((await post("/membership-deadlines/" + membership + "/renewal",
-      { planId: plan, startDate: "2020-02-01", endDate: "2020-02-29", price: "300.00", collectCash: true })).status()).toBe(409);
+      { planId: plan, startDate: "2020-02-01", endDate: "2020-02-29", price: "300.00", collectCash: true, pin })).status()).toBe(409);
     expect(harness.queryRows(`SELECT id FROM app.memberships WHERE customer_id='${member}'`)).toHaveLength(2);
     await row.getByRole("checkbox", { name: "Payé" }).click();
     await dialog.getByLabel("Code de caisse", { exact: true }).fill(pin);

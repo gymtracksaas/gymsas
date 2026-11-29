@@ -6,6 +6,8 @@ import Link from "next/link";
 import { FORM_SUBMIT_CLASS } from "@/components/actions";
 import { registerAndCollectAction, type RegisterCollectFormState } from "../actions";
 import { memberDetailHref, memberListHref } from "../contracts";
+import { replayableRegistration } from "../register-contract";
+import { CodeButton } from "../../deadlines/checkout-dialog";
 import { membershipWindow, siteToday } from "../../deadlines/receipt";
 import { ReceiptSummaryCard } from "../../deadlines/receipt-summary";
 
@@ -32,6 +34,7 @@ export function RegisterCollectForm({
 }) {
   const [state, formAction, pending] = useActionState<RegisterCollectFormState, FormData>(registerAndCollectAction, { message: null });
   const [attemptKey] = useState(() => crypto.randomUUID());
+  const [attempt, setAttempt] = useState<FormData | null>(null);
 
   const [draft, setDraft] = useState(() => ({
     siteId: sites.length === 1 ? sites[0]?.id ?? "" : "",
@@ -52,13 +55,20 @@ export function RegisterCollectForm({
   const plan = plans.find((item) => item.id === draft.planId);
   const free = plan?.price === "0.00";
   const preview = plan && draft.startDate ? membershipWindow(draft.startDate, plan.durationMonths) : null;
-  const pinNeeded = cashPinRequired && !!plan && !free;
+  const pinRevealed = (cashPinRequired && !!plan && !free) || state.code === "CASH_CODE_REQUIRED";
   const done = Boolean(state.receipt);
   const unresolved = Boolean(state.outcomeUnknown);
   const memberId = state.memberId;
 
   return (
-    <form action={formAction} aria-busy={pending} className="space-y-5">
+    <form
+      action={(data: FormData) => {
+        setAttempt(replayableRegistration(data));
+        formAction(data);
+      }}
+      aria-busy={pending}
+      className="space-y-5"
+    >
       <input name="organizationId" type="hidden" value={organizationId} />
       <input name="idempotencyKey" type="hidden" value={attemptKey} />
       {unresolved ? (
@@ -120,12 +130,15 @@ export function RegisterCollectForm({
             <p>Amount: <strong>{free ? "0.00 MAD (Free plan)" : `${plan?.price} MAD`}</strong></p>
           </div>
         ) : null}
-        {pinNeeded ? (
+        {pinRevealed ? (
           <div>
             <label className={LABEL} htmlFor="register-pin">Cash code (4 digits)</label>
             <p className={HINT} id="register-pin-hint">
-              {hasCashPin ? "Your personal cash code confirms this collection." : "Cash collection on paid plans needs your personal cash code. Configure it on the Échéances page with “Mon code de caisse”."}
+              {hasCashPin
+                ? "Your personal cash code confirms this collection."
+                : "Cash collection on paid plans needs your personal cash code. Configure it here before confirming."}
             </p>
+            {!hasCashPin ? <CodeButton /> : null}
             <input aria-describedby="register-pin-hint" autoComplete="off" className={INPUT} id="register-pin" inputMode="numeric" maxLength={4} minLength={4} name="pin" pattern="[0-9]{4}" required type="password" />
           </div>
         ) : null}
@@ -138,9 +151,9 @@ export function RegisterCollectForm({
           </button>
         )}
       </fieldset>
-      {unresolved ? (
+      {unresolved && attempt ? (
         <div className="flex flex-wrap gap-3">
-          <button className={FORM_SUBMIT_CLASS} type="submit">Retry the same collection</button>
+          <button className={FORM_SUBMIT_CLASS} onClick={() => formAction(attempt)} type="button">Retry the same collection</button>
           <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline" href={memberListHref(organizationId)}>
             Check the member list
           </Link>

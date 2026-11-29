@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { registerCollectBody, registerCollectFields, registerCollectValidator } from "./register-contract.ts";
+import { registerCollectBody, registerCollectFields, registerCollectValidator, replayableRegistration } from "./register-contract.ts";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const ORGANIZATION_ID = id(1);
@@ -131,4 +131,30 @@ test("the request body carries only the provided fields", () => {
   });
   const minimal = registerCollectBody(registerCollectFields(form({ phone: undefined, email: undefined, pin: undefined, startDate: undefined })));
   assert.deepEqual(minimal, { siteId: SITE_ID, firstName: "Amina", lastName: "Idrissi", planId: id(12) });
+});
+
+test("the retry snapshot preserves every string field of the submitted body", () => {
+  const submitted = form({ phone: "06 12 34 56 78", pin: "5614" });
+  const snapshot = replayableRegistration(submitted);
+  assert.deepEqual(registerCollectFields(snapshot), registerCollectFields(submitted),
+    "a disabled form cannot contribute fields, so the snapshot alone must satisfy the contract");
+  assert.deepEqual(registerCollectBody(registerCollectFields(snapshot)), {
+    siteId: SITE_ID,
+    firstName: "Amina",
+    lastName: "Idrissi",
+    planId: id(12),
+    phone: "06 12 34 56 78",
+    startDate: "2026-11-01",
+    pin: "5614",
+  });
+
+  submitted.set("firstName", "Changed");
+  assert.equal(snapshot.get("firstName"), "  Amina ", "the snapshot is independent of later edits");
+
+  const binary = new FormData();
+  binary.set("organizationId", ORGANIZATION_ID);
+  binary.append("attachment", new Blob(["x"]));
+  const filtered = replayableRegistration(binary);
+  assert.equal(filtered.get("organizationId"), ORGANIZATION_ID);
+  assert.equal(filtered.get("attachment"), null, "non-string entries never enter a registration replay");
 });

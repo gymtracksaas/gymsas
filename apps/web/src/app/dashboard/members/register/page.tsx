@@ -7,6 +7,7 @@ import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { getMeContext } from "@/lib/api/me-context";
 import { validatePlanPage } from "../../memberships/contracts";
 import { canRegisterAndCollect } from "../../deadlines/contracts";
+import { CheckoutWorkspace } from "../../deadlines/checkout-dialog";
 import { RegisterCollectForm } from "../_components/register-collect-form";
 import { MemberFailure } from "../_components/member-state";
 import { MembersWorkspace } from "../_components/members-workspace";
@@ -73,6 +74,7 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
 
   return (
     <MembersWorkspace organization={organization} trail={trail}>
+      <CheckoutWorkspace organization={organization}>
       <section aria-labelledby="register-heading" className="flex flex-col gap-3">
         <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="register-heading">
           Register a member &amp; collect cash
@@ -99,6 +101,7 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
           </Link>
         </div>
       </Card>
+      </CheckoutWorkspace>
     </MembersWorkspace>
   );
 }

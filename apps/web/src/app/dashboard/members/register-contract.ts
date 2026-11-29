@@ -99,9 +99,17 @@ export function registerCollectBody(fields: RegisterCollectFields): Record<strin
   };
 }
 
+export function replayableRegistration(data: FormData): FormData {
+  const replay = new FormData();
+  for (const [key, value] of data.entries()) {
+    if (typeof value === "string") replay.set(key, value);
+  }
+  return replay;
+}
+
 export function registerCollectFailureMessage(failure: CustomerFailure, code?: string): string {
   switch (code) {
-    case "CASH_CODE_REQUIRED": return "Configure your 4-digit cash code before collecting. Open the Échéances page and use “Mon code de caisse”.";
+    case "CASH_CODE_REQUIRED": return "Configure your 4-digit cash code with “Mon code de caisse” on this screen, then retry the same collection.";
     case "CASH_CODE_INVALID": return "Incorrect cash code.";
     case "CASH_CODE_LOCKED": return "Too many attempts. Try again in 15 minutes.";
     case "INVALID_MEMBER_PHONE": return "Enter a 10-digit Moroccan phone starting with 05, 06 or 07, or an international number starting with +. You can also leave Phone blank.";
