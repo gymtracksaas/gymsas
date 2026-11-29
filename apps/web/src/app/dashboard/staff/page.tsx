@@ -8,6 +8,7 @@ import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { StaffFailure } from "./_components/staff-state";
 import { CreateStaffForm } from "./_components/create-staff-form";
 import { createStaffAction } from "./actions";
+import { CashPinToggle } from "../payments/pin-controls";
 import { staffDisplayLabel, staffPageResponseValidator, staffStateLabel, type StaffPage } from "./contracts";
 import { selectedStaffOrganization } from "./workspace";
 import { staffRolePageResponseValidator, type StaffRolePage } from "../roles/contracts";
@@ -88,6 +89,20 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
               ? <p className="text-sm text-muted-foreground">Create a custom role first in <Link className={INLINE_LINK_CLASS} href={`/dashboard/roles?organization=${encodeURIComponent(result.organizationId)}`}>Roles</Link>.</p>
               : <CreateStaffForm action={createStaffAction} organizationId={result.organizationId} sites={result.organization.sites} roles={rolesResult.data.items} idempotencyKey={randomUUID()} />
               : null}
+          </section>
+        </Card>
+      ) : null}
+
+      {isOwner && !readOnly ? (
+        <Card className="gap-3 rounded-2xl p-5">
+          <section aria-labelledby="cash-pin-heading" className="flex flex-col gap-3">
+            <h2 className="text-lg font-semibold" id="cash-pin-heading">Payment PIN</h2>
+            <p className="text-sm leading-relaxed text-muted-foreground">
+              {result.organization.cashPinRequired
+                ? "Cash collections and corrections currently require the collector's personal 4-digit PIN. Staff without a configured PIN are asked to set one first."
+                : "Cash collections do not require a PIN. Turn the PIN on so every collector must confirm their personal 4-digit code."}
+            </p>
+            <CashPinToggle cashPinRequired={result.organization.cashPinRequired} organizationId={result.organizationId} />
           </section>
         </Card>
       ) : null}

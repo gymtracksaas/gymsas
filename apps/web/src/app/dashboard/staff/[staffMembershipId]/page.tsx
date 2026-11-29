@@ -6,6 +6,7 @@ import { WorkspaceShell } from "../../_components/workspace-shell";
 import { StaffFailure } from "../_components/staff-state";
 import { DeactivateStaffForm } from "../_components/deactivate-staff";
 import { AssignStaffForm } from "../_components/assign-staff";
+import { ResetCashPinButton } from "../../payments/pin-controls";
 import { deactivateStaffAction } from "../actions";
 import { canDeactivateStaff, staffAccountRoleLabel, staffDisplayLabel, staffListHref, staffMemberResponseValidator, staffRoleDetailLabel, staffStateLabel, validUuid, type StaffMember } from "../contracts";
 import { staffRolePageResponseValidator, type StaffRolePage } from "../../roles/contracts";
@@ -151,6 +152,21 @@ export default async function StaffDetailPage({ params, searchParams }: {
                 staffMembershipId={staff.id}
               />
             </div>
+          </Card>
+        </section>
+      ) : null}
+
+      {canDeactivateStaff(organization, staff) ? (
+        <section aria-labelledby="reset-cash-pin-title">
+          <Card className="max-w-3xl gap-4 rounded-2xl p-5 sm:p-7">
+            <h2 className="text-lg font-semibold" id="reset-cash-pin-title">Reset cash PIN</h2>
+            <p className="text-sm leading-relaxed text-muted-foreground">
+              Removes this staff member&apos;s personal 4-digit cash code in this
+              gym. The next collection attempt by them is refused until they
+              configure a new code with their own password. Their sign-in,
+              role and site access are unchanged.
+            </p>
+            <ResetCashPinButton organizationId={result.organizationId} staffMembershipId={staff.id} />
           </Card>
         </section>
       ) : null}

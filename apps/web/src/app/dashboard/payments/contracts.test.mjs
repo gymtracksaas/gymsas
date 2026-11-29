@@ -1,0 +1,117 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { canViewLedger, ledgerFilters, ledgerHref, ledgerPage, ledgerQuery, reverseValidationError } from "./contracts.ts";
+
+const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+const payment = (overrides = {}) => ({
+  id: id(40),
+  membershipId: id(70),
+  siteId: id(2),
+  amountMinor: "30000",
+  receivedAt: "2026-11-29T10:30:00.000Z",
+  recordedBy: { id: id(3), email: "staff@example.test" },
+  reversal: null,
+  ...overrides,
+});
+
+test("the ledger validator reads only the rendered fields of a receipt", () => {
+  const parsed = ledgerPage({
+    items: [payment({ reversal: { reason: "Montant corrigé", reversedAt: "2026-11-29T12:00:00.000Z" } })],
+    limit: 25,
+    offset: 0,
+    hasMore: true,
+  });
+  assert.equal(parsed.items.length, 1);
+  assert.equal(parsed.items[0].recordedBy.email, "staff@example.test");
+  assert.deepEqual(parsed.items[0].reversal, { reason: "Montant corrigé", reversedAt: "2026-11-29T12:00:00.000Z" });
+  assert.equal(parsed.hasMore, true);
+  assert.equal(("method" in parsed.items[0]), false, "unrendered receipt fields are not echoed");
+});
+
+test("a malformed ledger payload is rejected", () => {
+  for (const broken of [
+    null,
+    { items: "all", hasMore: false },
+    { items: [payment({ amountMinor: "12.50" })], hasMore: false },
+    { items: [payment({ receivedAt: "2026-11-29 10:30" })], hasMore: false },
+    { items: [payment({ recordedBy: { id: id(3) } })], hasMore: false },
+    { items: [payment({ reversal: { reason: "x" } })], hasMore: false, },
+    { items: [payment({ reversal: {} })], hasMore: false },
+  ]) {
+    assert.throws(() => ledgerPage(broken));
+  }
+});
+
+test("ledger filters accept only well-formed single values", () => {
+  assert.deepEqual(ledgerFilters({}), {});
+  assert.deepEqual(
+    ledgerFilters({ siteId: id(2), recordedByAuthUserId: id(3), receivedFrom: "2026-11-01", receivedTo: "2026-11-30" }),
+    { siteId: id(2), recordedByAuthUserId: id(3), receivedFrom: "2026-11-01", receivedTo: "2026-11-30" },
+  );
+  assert.deepEqual(ledgerFilters({ siteId: "" }), {}, "an empty value means no filter");
+  for (const broken of [
+    { siteId: ["a", "b"] },
+    { siteId: "not-a-uuid" },
+    { recordedByAuthUserId: ["x"] },
+    { recordedByAuthUserId: "00000000-0000-4000-8000" },
+    { receivedFrom: "11/01/2026" },
+    { receivedTo: "2026-13-40" },
+  ]) {
+    assert.equal(ledgerFilters(broken), null, JSON.stringify(broken));
+  }
+});
+
+test("the ledger query sends the #62 payment filters verbatim", () => {
+  const query = ledgerQuery(
+    { siteId: id(2), recordedByAuthUserId: id(3), receivedFrom: "2026-11-01", receivedTo: "2026-11-30" },
+    25,
+    25,
+  );
+  assert.equal(query.get("siteId"), id(2));
+  assert.equal(query.get("recordedByAuthUserId"), id(3));
+  assert.equal(query.get("receivedFrom"), "2026-11-01");
+  assert.equal(query.get("receivedTo"), "2026-11-30");
+  assert.equal(query.get("offset"), "25");
+  assert.equal(query.get("limit"), "25");
+
+  const bare = ledgerQuery({}, 0, 25);
+  assert.deepEqual([...bare.keys()].sort(), ["limit", "offset"]);
+});
+
+test("pagination links keep the filters and the organization", () => {
+  const filters = { recordedByAuthUserId: id(3), receivedFrom: "2026-11-01" };
+  assert.equal(
+    ledgerHref(id(1), filters, 50),
+    `/dashboard/payments?recordedByAuthUserId=${id(3)}&receivedFrom=2026-11-01&offset=50&organization=${id(1)}`,
+  );
+  assert.equal(ledgerHref(id(1), {}), `/dashboard/payments?organization=${id(1)}`);
+});
+
+test("the reversal dialog demands a reason and, only when enabled, the PIN", () => {
+  assert.equal(reverseValidationError("", null, false), "Indiquez le motif de la correction.");
+  assert.equal(reverseValidationError("   ", null, false), "Indiquez le motif de la correction.");
+  assert.equal(reverseValidationError("x".repeat(501), null, false), "Le motif est limité à 500 caractères.");
+  assert.equal(reverseValidationError("Erreur de montage", null, false), null, "no PIN demanded while the policy is off");
+  assert.equal(reverseValidationError("Erreur de montage", null, true), "Saisissez votre code de caisse à 4 chiffres.");
+  assert.equal(reverseValidationError("Erreur de montage", "12345", true), "Saisissez votre code de caisse à 4 chiffres.");
+  assert.equal(reverseValidationError("Erreur de montage", "5614", true), null);
+  assert.equal(reverseValidationError("Erreur de montage", "abcd", true), "Saisissez votre code de caisse à 4 chiffres.");
+});
+
+test("the ledger read stays owner-only in presentation", () => {
+  const organization = (overrides = {}) => ({
+    id: id(1), name: "Gym", role: "owner", status: "active",
+    sites: [{ id: id(2), name: "Centre", timezone: "Africa/Casablanca" }],
+    cashPinRequired: false, hasCashPin: true, ...overrides,
+  });
+  assert.equal(canViewLedger(organization()), true);
+  assert.equal(canViewLedger(organization({ status: "suspended" })), true, "a suspended owner keeps read access");
+  assert.equal(canViewLedger(organization({ role: "manager" })), false);
+  assert.equal(canViewLedger({
+    ...organization(),
+    role: "custom",
+    customRole: { id: id(9), name: "Front desk", permissions: ["payments.read", "payments.collect", "payments.summary.read", "periods.read"] },
+  }), false, "the ledger screen is an Owner surface; custom receipts access keeps its own screens");
+});

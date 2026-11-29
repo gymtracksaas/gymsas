@@ -1,0 +1,181 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+
+import { ActionLink } from "@/components/actions";
+import { AppScreen } from "@/components/app-screen";
+import { EmptyState } from "@/components/empty-state";
+import { PageHeader } from "@/components/page-header";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { createCustomerApiRequester } from "@/lib/api/customer-api";
+import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
+import { canReverseCash } from "../deadlines/contracts";
+import { formatMad } from "../deadlines/receipt";
+import { staffPageResponseValidator, type StaffPage } from "../staff/contracts";
+import { WorkspaceScopeClear } from "../_components/dashboard-shell";
+import { LiveFilterForm } from "../_components/live-filter-form";
+import { WorkspaceShell } from "../_components/workspace-shell";
+import { selectedRolesOrganization } from "../roles/workspace";
+import { ledgerFilters, ledgerHref, type LedgerPayment, type LedgerSearchParams } from "./contracts";
+import { LEDGER_PAGE_SIZE, listPayments, PAYMENTS_PATH } from "./data";
+import { ReversePaymentDialog } from "./reverse-dialog";
+
+export const dynamic = "force-dynamic";
+
+const columns = ["Reçu le", "Montant", "Site", "Encaissé par", "État"];
+
+interface PageParams {
+  searchParams: Promise<LedgerSearchParams>;
+}
+
+export default async function PaymentsPage({ searchParams }: PageParams) {
+  const params = await searchParams;
+  const request = createCustomerApiRequester();
+  const selection = await selectedRolesOrganization(params.organization, PAYMENTS_PATH, request);
+  if ("failure" in selection) return <Unavailable denied={selection.failure === "forbidden"} />;
+  const { organization, organizationId } = selection;
+
+  const filters = ledgerFilters(params);
+  const rawOffset = params.offset ?? "0";
+  const offset = typeof rawOffset === "string" && /^\d+$/.test(rawOffset) ? Number(rawOffset) : -1;
+  if (!filters || !Number.isSafeInteger(offset) || offset < 0 || offset > 100000) return <Unavailable />;
+
+  const [ledger, staff] = await Promise.all([
+    listPayments(organizationId, filters, offset),
+    request<StaffPage>({
+      path: "/staff?limit=100&offset=0",
+      organizationId,
+      validateResponse: staffPageResponseValidator(organizationId, 100, 0),
+      authorizeOrganization: (org) => org.role === "owner",
+    }),
+  ]);
+  if (!ledger.ok) {
+    if (ledger.failure === "unauthenticated") redirect("/login");
+    return <Unavailable denied={ledger.failure === "forbidden"} />;
+  }
+
+  const canReverse = canReverseCash(organization);
+  const siteName = (siteId: string) =>
+    organization.sites.find((site) => site.id.toLowerCase() === siteId.toLowerCase())?.name ?? siteId;
+  const assistants = staff.ok
+    ? staff.data.items.filter((member) => member.status === "active" && member.authUserId)
+    : [];
+  const hasFilters = Boolean(filters.siteId || filters.recordedByAuthUserId || filters.receivedFrom || filters.receivedTo);
+
+  return (
+    <WorkspaceShell organization={organization} trail={[{ label: "Caisse" }]}>
+      <section aria-labelledby="payments-heading" className="flex flex-col gap-5">
+        <PageHeader
+          description="Tous les encaissements de l’organisation. Filtrez par site, assistant et date d’encaissement."
+          headingId="payments-heading"
+          title="Caisse"
+        />
+
+        <LiveFilterForm className="flex flex-wrap items-end gap-3 rounded-2xl border border-border bg-card p-4 sm:p-5">
+          <input type="hidden" name="organization" value={organizationId} />
+          <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="ledger-site">
+            Site
+            <select id="ledger-site" name="siteId" defaultValue={filters.siteId ?? ""} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+              <option value="">Tous les sites</option>
+              {organization.sites.map(site => <option key={site.id} value={site.id}>{site.name}</option>)}
+            </select>
+          </label>
+          <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="ledger-assistant">
+            Encaissé par
+            <select id="ledger-assistant" name="recordedByAuthUserId" defaultValue={filters.recordedByAuthUserId ?? ""} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+              <option value="">Tous les assistants</option>
+              {assistants.map(member => <option key={member.authUserId} value={member.authUserId}>{member.displayName ?? member.contactEmail ?? member.authUserId}</option>)}
+            </select>
+          </label>
+          <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="ledger-received-from">
+            Encaissé du
+            <input type="date" id="ledger-received-from" name="receivedFrom" defaultValue={filters.receivedFrom ?? ""} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none" />
+          </label>
+          <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="ledger-received-to">
+            Au
+            <input type="date" id="ledger-received-to" name="receivedTo" defaultValue={filters.receivedTo ?? ""} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none" />
+          </label>
+        </LiveFilterForm>
+
+        {ledger.data.items.length ? (
+          <Card className="gap-0 overflow-x-auto rounded-2xl p-0">
+            <table className="w-full min-w-[48rem] text-left text-sm">
+              <thead className="border-b border-border bg-muted/50 text-muted-foreground">
+                <tr>{[...columns, ...(canReverse ? ["Actions"] : [])].map(column => <th key={column} scope="col" className="px-4 py-3 font-medium">{column}</th>)}</tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {ledger.data.items.map(item => <LedgerRow canReverse={canReverse} cashPinRequired={organization.cashPinRequired} item={item} key={item.id} organizationId={organizationId} siteName={siteName(item.siteId)} />)}
+              </tbody>
+            </table>
+          </Card>
+        ) : (
+          <EmptyState
+            description={hasFilters ? "Aucun encaissement ne correspond aux filtres sélectionnés." : "Les encaissements apparaîtront ici après la première collecte."}
+            title="Aucun encaissement"
+          />
+        )}
+
+        {offset || ledger.data.hasMore ? (
+          <nav aria-label="Pages de la caisse" className="flex flex-wrap gap-3">
+            {offset > 0 && <Button asChild variant="outline"><Link href={ledgerHref(organizationId, filters, Math.max(0, offset - LEDGER_PAGE_SIZE))}>Page précédente</Link></Button>}
+            {ledger.data.hasMore && offset < 100000 && <Button asChild variant="outline"><Link href={ledgerHref(organizationId, filters, Math.min(100000, offset + LEDGER_PAGE_SIZE))}>Page suivante</Link></Button>}
+          </nav>
+        ) : null}
+      </section>
+    </WorkspaceShell>
+  );
+}
+
+function LedgerRow({ item, organizationId, siteName, canReverse, cashPinRequired }: {
+  item: LedgerPayment;
+  organizationId: string;
+  siteName: string;
+  canReverse: boolean;
+  cashPinRequired: boolean;
+}) {
+  const received = new Date(item.receivedAt).toLocaleString("fr-MA");
+  return (
+    <tr>
+      <td className="whitespace-nowrap px-4 py-3"><time dateTime={item.receivedAt}>{received}</time></td>
+      <td className="whitespace-nowrap px-4 py-3 font-medium">{formatMad(item.amountMinor)}</td>
+      <td className="px-4 py-3">{siteName}</td>
+      <td className="px-4 py-3">{item.recordedBy.email ?? "Assistant inconnu"}</td>
+      {item.reversal ? (
+        <td className="px-4 py-3">
+          <span className="rounded-full border border-warning-border bg-warning/40 px-2 py-0.5 text-xs font-medium text-warning-foreground">Inversé</span>
+          <span className="mt-1 block max-w-[16rem] break-words text-xs text-muted-foreground">
+            {item.reversal.reason} · {new Date(item.reversal.reversedAt).toLocaleString("fr-MA")}
+          </span>
+        </td>
+      ) : (
+        <td className="whitespace-nowrap px-4 py-3">Encaissé</td>
+      )}
+      {canReverse && (
+        <td className="px-4 py-3">
+          {item.reversal ? null : (
+            <div className="flex min-w-0 flex-wrap gap-2">
+              <ReversePaymentDialog amountMinor={item.amountMinor} cashPinRequired={cashPinRequired} organizationId={organizationId} paymentId={item.id} />
+              <Link className="inline-flex min-h-9 items-center rounded-lg border border-border px-3 text-sm font-medium no-underline transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none max-sm:min-h-11"
+                href={`/dashboard/memberships/${item.membershipId}?organization=${organizationId}`}>
+                Voir l’abonnement
+              </Link>
+            </div>
+          )}
+        </td>
+      )}
+    </tr>
+  );
+}
+
+function Unavailable({ denied = false }: { denied?: boolean }) {
+  return (
+    <>
+      <WorkspaceScopeClear />
+      <AppScreen eyebrow={DASHBOARD_EYEBROW} title={denied ? "Accès refusé" : "Caisse indisponible"}
+        lead={denied ? "Seul le propriétaire de l’organisation peut consulter la caisse." : "Vérifiez les filtres ou réessayez depuis le tableau de bord."}
+        width="wide">
+        <ActionLink emphasis="primary" href="/dashboard">Retour au tableau de bord</ActionLink>
+      </AppScreen>
+    </>
+  );
+}

@@ -1,0 +1,140 @@
+import type { ResponseValidator } from "@/lib/api/customer-api";
+import type { MeContextOrganization } from "@/lib/api/me-context";
+
+export interface LedgerPayment {  id: string;
+  membershipId: string;
+  siteId: string;
+  amountMinor: string;
+  receivedAt: string;
+  recordedBy: { id: string; email: string | null };
+  reversal: { reason: string; reversedAt: string } | null;
+}
+
+export interface LedgerFilters {
+  siteId?: string;
+  recordedByAuthUserId?: string;
+  receivedFrom?: string;
+  receivedTo?: string;
+}
+
+export type LedgerSearchParams = Record<string, string | string[] | undefined>;
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const MINOR = /^(0|[1-9][0-9]{0,18})$/;
+
+function isCalendarDate(value: string): boolean {
+  if (!DATE.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
+
+function isText(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+export const ledgerPage: ResponseValidator<{ items: LedgerPayment[]; hasMore: boolean }> = (value) => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid ledger page");
+  const record = value as Record<string, unknown>;
+  if (!Array.isArray(record.items) || typeof record.hasMore !== "boolean") throw new Error("Invalid ledger page");
+  return { items: record.items.map(payment), hasMore: record.hasMore };
+};
+
+function payment(value: unknown): LedgerPayment {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid ledger payment");
+  const row = value as Record<string, unknown>;
+  const recordedBy = row.recordedBy as Record<string, unknown> | null | undefined;
+  const reversal = row.reversal as Record<string, unknown> | null | undefined;
+  if (!isText(row.id) || !UUID.test(row.id) ||
+      !isText(row.membershipId) || !UUID.test(row.membershipId) ||
+      !isText(row.siteId) || !UUID.test(row.siteId) ||
+      !isText(row.amountMinor) || !MINOR.test(row.amountMinor) ||
+      !isText(row.receivedAt) || !TIMESTAMP.test(row.receivedAt) ||
+      !recordedBy || Array.isArray(recordedBy) ||
+      !isText(recordedBy.id) || !UUID.test(recordedBy.id) ||
+      !((recordedBy.email === null || isText(recordedBy.email)))) {
+    throw new Error("Invalid ledger payment");
+  }
+  let reversalView: LedgerPayment["reversal"] = null;
+  if (reversal !== null) {
+    if (!reversal || Array.isArray(reversal) ||
+        !isText(reversal.reason) || !isText(reversal.reversedAt) || !TIMESTAMP.test(reversal.reversedAt)) {
+      throw new Error("Invalid ledger reversal");
+    }
+    reversalView = { reason: reversal.reason, reversedAt: reversal.reversedAt };
+  }
+  return {
+    id: row.id,
+    membershipId: row.membershipId,
+    siteId: row.siteId,
+    amountMinor: row.amountMinor,
+    receivedAt: row.receivedAt,
+    recordedBy: { id: recordedBy.id, email: recordedBy.email },
+    reversal: reversalView,
+  };
+}
+
+function oneValue(value: string | string[] | undefined): string | undefined {
+  return typeof value === "string" && value ? value : undefined;
+}
+
+export function ledgerFilters(params: Record<string, string | string[] | undefined>): LedgerFilters | null {
+  const siteId = oneValue(params.siteId);
+  const recordedByAuthUserId = oneValue(params.recordedByAuthUserId);
+  const receivedFrom = oneValue(params.receivedFrom);
+  const receivedTo = oneValue(params.receivedTo);
+  if ((params.siteId !== undefined && params.siteId !== "" && siteId === undefined) ||
+      (params.recordedByAuthUserId !== undefined && params.recordedByAuthUserId !== "" && recordedByAuthUserId === undefined) ||
+      (params.receivedFrom !== undefined && params.receivedFrom !== "" && receivedFrom === undefined) ||
+      (params.receivedTo !== undefined && params.receivedTo !== "" && receivedTo === undefined)) {
+    return null;
+  }
+  if ((siteId !== undefined && !UUID.test(siteId)) ||
+      (recordedByAuthUserId !== undefined && !UUID.test(recordedByAuthUserId)) ||
+      (receivedFrom !== undefined && !isCalendarDate(receivedFrom)) ||
+      (receivedTo !== undefined && !isCalendarDate(receivedTo))) {
+    return null;
+  }
+  return {
+    ...(siteId ? { siteId } : {}),
+    ...(recordedByAuthUserId ? { recordedByAuthUserId } : {}),
+    ...(receivedFrom ? { receivedFrom } : {}),
+    ...(receivedTo ? { receivedTo } : {}),
+  };
+}
+
+export function ledgerQuery(filters: LedgerFilters, offset: number, limit: number): URLSearchParams {
+  const query = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  if (filters.siteId) query.set("siteId", filters.siteId);
+  if (filters.recordedByAuthUserId) query.set("recordedByAuthUserId", filters.recordedByAuthUserId);
+  if (filters.receivedFrom) query.set("receivedFrom", filters.receivedFrom);
+  if (filters.receivedTo) query.set("receivedTo", filters.receivedTo);
+  return query;
+}
+
+export function ledgerHref(organizationId: string, filters: LedgerFilters, offset = 0): string {
+  const query = new URLSearchParams();
+  if (filters.siteId) query.set("siteId", filters.siteId);
+  if (filters.recordedByAuthUserId) query.set("recordedByAuthUserId", filters.recordedByAuthUserId);
+  if (filters.receivedFrom) query.set("receivedFrom", filters.receivedFrom);
+  if (filters.receivedTo) query.set("receivedTo", filters.receivedTo);
+  if (offset) query.set("offset", String(offset));
+  query.set("organization", organizationId);
+  return `/dashboard/payments?${query}`;
+}
+
+export function reverseValidationError(reason: string, pin: string | null, cashPinRequired: boolean): string | null {
+  const trimmed = reason.trim();
+  if (!trimmed) return "Indiquez le motif de la correction.";
+  if (trimmed.length > 500) return "Le motif est limité à 500 caractères.";
+  if (cashPinRequired && (pin === null || !/^[0-9]{4}$/.test(pin))) {
+    return "Saisissez votre code de caisse à 4 chiffres.";
+  }
+  return null;
+}
+
+export function canViewLedger(organization: MeContextOrganization): boolean {
+  return organization.role === "owner";
+}

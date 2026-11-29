@@ -6,6 +6,7 @@ export const views = [
   { key: "today", label: "Aujourd’hui" },
   { key: "upcoming", label: "7 prochains jours" },
   { key: "overdue", label: "Paiements en retard" },
+  { key: "expired", label: "Abonnements expirés" },
 ] as const;
 
 export type DeadlineView = typeof views[number]["key"];
@@ -23,6 +24,7 @@ export type Deadline = {
   periodId: string | null;
   name: string;
   memberNumber: string;
+  phone: string | null;
   site: string;
   plan: string;
   date: string;
@@ -38,15 +40,16 @@ export function deadlinePage(value: unknown): { items: Deadline[]; hasMore: bool
 
 function deadline(value: unknown): Deadline {
   if (!value || typeof value !== "object") throw new Error("Invalid deadline");
-  const { membershipId, periodId, name, memberNumber, site, plan, date, paymentState } = value as Record<string, unknown>;
+  const { membershipId, periodId, name, memberNumber, phone, site, plan, date, paymentState } = value as Record<string, unknown>;
   if (typeof membershipId !== "string" || !(periodId === null || typeof periodId === "string") ||
     typeof name !== "string" || typeof memberNumber !== "string" || !/^GT-\d{6,}$/.test(memberNumber) ||
+    !((phone === null || typeof phone === "string")) ||
     typeof site !== "string" || typeof plan !== "string" ||
     typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
     typeof paymentState !== "string" || !Object.hasOwn(paymentLabels, paymentState)) {
     throw new Error("Invalid deadline");
   }
-  return { membershipId, periodId, name, memberNumber, site, plan, date, paymentState: paymentState as keyof typeof paymentLabels };
+  return { membershipId, periodId, name, memberNumber, phone, site, plan, date, paymentState: paymentState as keyof typeof paymentLabels };
 }
 
 export function deadlineExport(value: unknown): ReadableStream<Uint8Array> {
@@ -61,6 +64,18 @@ function customRoleHolds(organization: MeContextOrganization, permissions: reado
 
 function activeStaff(organization: MeContextOrganization): boolean {
   return organization.status === "active" && organization.role !== "custom";
+}
+
+export function canViewDeadlines(organization: MeContextOrganization): boolean {
+  if (organization.role === "owner") return true;
+  if (organization.status !== "active") return false;
+  return organization.role === "manager" ||
+    customRoleHolds(organization, ["memberships.read", "members.read"]);
+}
+
+export function canReadCashSummary(organization: MeContextOrganization): boolean {
+  return organization.role === "owner" ||
+    (organization.role === "custom" && customRoleHolds(organization, ["payments.summary.read"]));
 }
 
 export function canCollectCash(organization: MeContextOrganization): boolean {

@@ -104,12 +104,12 @@ export function dashboardNavigation({
     { key: "members", label: "Members", href: href("/dashboard/members") },
     { key: "memberships", label: "Memberships", href: href("/dashboard/memberships") },
     { key: "plans", label: "Plans", href: href("/dashboard/plans") },
+    { key: "deadlines", label: "Échéances", href: href("/dashboard/deadlines") },
   ];
 
   const organization: DashboardNavItem[] =
     role === "owner"
       ? [
-          { key: "deadlines", label: "Échéances", href: href("/dashboard/deadlines") },
           { key: "sites", label: "Sites", href: href("/dashboard/sites") },
           { key: "staff", label: "Staff", href: href("/dashboard/staff") },
           { key: "roles", label: "Roles", href: href("/dashboard/roles") },

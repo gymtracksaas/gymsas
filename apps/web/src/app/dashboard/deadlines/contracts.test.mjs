@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { canCollectCash, canReadCashReceipts, canRegisterAndCollect, canRenewWithCollect, canReverseCash } from "./contracts.ts";
+import { canCollectCash, canReadCashReceipts, canReadCashSummary, canRegisterAndCollect, canRenewWithCollect, canReverseCash, canViewDeadlines, deadlinePage } from "./contracts.ts";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
@@ -67,4 +67,67 @@ test("receipt reversal stays owner-only, never manager or custom", () => {
   assert.equal(canReverseCash(organization({ role: "manager" })), false);
   assert.equal(canReverseCash(custom(["payments.collect", "periods.read", "memberships.read", "members.read"])), false);
   assert.equal(canReverseCash(organization({ status: "suspended" })), false);
+});
+
+test("the revenue summary is visible only to the owner and a granted custom role", () => {
+  assert.equal(canReadCashSummary(organization()), true);
+  assert.equal(canReadCashSummary(custom(["payments.summary.read", "payments.collect"])), true);
+  assert.equal(canReadCashSummary(custom(["payments.collect"])), false, "payments.collect alone never sees totals");
+  assert.equal(canReadCashSummary(custom(["members.read", "memberships.read"])), false);
+  assert.equal(canReadCashSummary(organization({ role: "manager" })), false, "legacy managers never see totals");
+  assert.equal(canReadCashSummary(organization({ status: "suspended" })), true, "a suspended owner keeps read access");
+  assert.equal(canReadCashSummary(custom(["payments.summary.read"], { status: "suspended" })), true, "read access is retained where permitted");
+});
+
+test("the deadlines list opens to active managers and granted custom roles", () => {
+  assert.equal(canViewDeadlines(organization()), true);
+  assert.equal(canViewDeadlines(organization({ status: "suspended" })), true, "the owner keeps read access while suspended");
+  assert.equal(canViewDeadlines(organization({ role: "manager" })), true);
+  assert.equal(canViewDeadlines(organization({ role: "manager", status: "suspended" })), false);
+  assert.equal(canViewDeadlines(custom(["memberships.read", "members.read"])), true);
+  assert.equal(canViewDeadlines(custom(["memberships.read"])), false, "members.read is a required co-grant");
+  assert.equal(canViewDeadlines(custom(["members.read"])), false);
+  assert.equal(canViewDeadlines(custom(["payments.collect", "periods.read"]), { status: "suspended" }), false);
+});
+
+test("deadline rows carry the member phone for the WhatsApp reminder", () => {
+  const page = deadlinePage({
+    items: [{
+      membershipId: id(70),
+      periodId: id(71),
+      name: "Amina Idrissi",
+      memberNumber: "GT-000123",
+      phone: "0612345678",
+      site: "Centre",
+      plan: "Mensuel",
+      date: "2026-11-30",
+      paymentState: "unpaid",
+    }],
+    hasMore: false,
+  });
+  assert.equal(page.items[0].phone, "0612345678");
+
+  const withoutPhone = deadlinePage({
+    items: [{
+      membershipId: id(70),
+      periodId: null,
+      name: "Sans telephone",
+      memberNumber: "GT-000124",
+      phone: null,
+      site: "Centre",
+      plan: "Mensuel",
+      date: "2026-11-30",
+      paymentState: "review",
+    }],
+    hasMore: false,
+  });
+  assert.equal(withoutPhone.items[0].phone, null);
+
+  assert.throws(() => deadlinePage({
+    items: [{
+      membershipId: id(70), periodId: null, name: "X", memberNumber: "GT-000125",
+      phone: 42, site: "Centre", plan: "Mensuel", date: "2026-11-30", paymentState: "unpaid",
+    }],
+    hasMore: false,
+  }), "a non-string phone invalidates the payload");
 });
