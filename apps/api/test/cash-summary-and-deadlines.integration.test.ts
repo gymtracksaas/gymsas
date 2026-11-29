@@ -117,6 +117,7 @@ const paymentOld = id(444);
 const paymentExpiredSettle = id(445);
 const paymentLarge = id(446);
 const paymentTokyo = id(447);
+const paymentTokyoPrev = id(448);
 const reversalYesterday = id(450);
 
 const siteTokyo = id(460);
@@ -446,9 +447,10 @@ beforeAll(async () => {
     fixturePayments.push({ id, siteId, timezone, amountMinor, receivedAt, recordedBy, reversed, reversedAt });
   };
   const casablanca = boundaries.get(CASABLANCA)!;
+  const tokyo = boundaries.get(TOKYO)!;
   await insert(
     paymentToday, atlasOne, CASABLANCA, 1000n,
-    new Date(nowMs - 60_000), uAssistantA, false, periodLedgerOne,
+    new Date(casablanca.day.getTime() + 60_000), uAssistantA, false, periodLedgerOne,
   );
   await insert(
     paymentYesterday, atlasOne, CASABLANCA, 25000n,
@@ -468,12 +470,17 @@ beforeAll(async () => {
   );
   await insert(
     paymentLarge, atlasOne, CASABLANCA, amountLarge,
-    new Date(nowMs - 5_000), uAssistantB, false, periodLedgerOne,
+    new Date(casablanca.day.getTime() + 120_000), uAssistantB, false, periodLedgerOne,
   );
   await insert(
     paymentTokyo, siteTokyo, TOKYO, 7000n,
-    new Date(clamp(boundaries.get(TOKYO)!.day.getTime() + 60_000)),
+    new Date(tokyo.day.getTime() + 60_000),
     uAssistantA, false, periodLedgerTokyo,
+  );
+  await insert(
+    paymentTokyoPrev, siteTokyo, TOKYO, 7001n,
+    new Date(tokyo.day.getTime() - 2 * 3_600_000),
+    uAssistantB, false, periodLedgerTokyo,
   );
   await insert(
     paymentExpiredSettle, atlasOne, CASABLANCA, 25000n,
@@ -538,21 +545,27 @@ describe('issue 62 cash summary (AC1, AC2)', () => {
     expect(response.body.sites).toContainEqual({
       siteId: siteTokyo,
       siteName: 'Atlas Tokyo',
-      today: bucketFor(tokyoPayments, boundaries, 'day'),
+      today: { count: 1, netAmountMinor: '7000', reversedCount: 0, reversedAmountMinor: '0' },
       week: bucketFor(tokyoPayments, boundaries, 'week'),
       month: bucketFor(tokyoPayments, boundaries, 'month'),
     });
-    expect(
-      boundaries.get(TOKYO)!.day.getTime(),
-    ).toBeLessThan(boundaries.get(CASABLANCA)!.day.getTime());
-    const casablancaTodayIds = fixturePayments
-      .filter((payment: FixturePayment) =>
-        payment.siteId !== siteTokyo &&
-        !payment.reversed &&
-        payment.receivedAt.getTime() >= boundaries.get(CASABLANCA)!.day.getTime(),
-      )
-      .map((payment: FixturePayment) => payment.id);
-    expect(casablancaTodayIds).not.toContain(paymentTokyo);
+    const atlasOnePayments = fixturePayments.filter(
+      (payment: FixturePayment) => payment.siteId === atlasOne,
+    );
+    expect(response.body.sites).toContainEqual({
+      siteId: atlasOne,
+      siteName: 'Atlas One',
+      today: bucketFor(atlasOnePayments, boundaries, 'day'),
+      week: bucketFor(atlasOnePayments, boundaries, 'week'),
+      month: bucketFor(atlasOnePayments, boundaries, 'month'),
+    });
+  });
+
+  it('serializes a receipt above the JavaScript safe-integer range exactly', async () => {
+    const response = await api(app, 'owner')
+      .get(`/payments/${paymentLarge}`)
+      .expect(200);
+    expect(response.body.amountMinor).toBe('9007199254740993');
   });
 
   it('resolves collector emails for the Owner through the staff directory', async () => {
