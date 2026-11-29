@@ -12,6 +12,7 @@ import {
   permissionKeys,
   resourcePermissions,
 } from './permission-catalog.js';
+import { implementedActions } from './implemented-actions.js';
 import { rbacRolloutFromList, RbacRolloutState } from './rbac-rollout.js';
 
 const migrationSql = readFileSync(
@@ -110,5 +111,13 @@ describe('custom-role rollout state', () => {
     expect(state.enabled()).toEqual(['members.read']);
     expect(state.customRolesEnabled).toBe(true);
     expect(state.isActionEnabled('members.read')).toBe(true);
+  });
+
+  it('enables all implemented actions when wildcard (*) is configured', () => {
+    const state = rbacRolloutFromList(' * ');
+    expect(state.customRolesEnabled).toBe(true);
+    expect(state.enabled()).toEqual([...implementedActions].sort((a, b) => a.localeCompare(b)));
+    expect(state.isActionEnabled('payments.collect')).toBe(true);
+    expect(state.isActionEnabled('payments.summary.read')).toBe(true);
   });
 });
