@@ -44,7 +44,7 @@ test("Owner confirms cash with a personal code, corrects a receipt and renews on
     await expect(dialog.getByText("Votre code de caisse a été enregistré.")).toBeVisible();
     await dialog.getByRole("button", { name: "Fermer" }).click();
     expect((await post("/payments/cash-code", { pin: "1111", password: "incorrect-password" })).status()).toBe(403);
-    expect(harness.queryRows(`SELECT verifier FROM private.staff_cash_pins
+    expect(harness.queryRows(`SELECT verifier FROM private.staff_cash_pin_verifiers
       WHERE organization_id='${org}' AND auth_user_id='${owner.userId}'`)).toHaveLength(1);
     for (let i = 1; i <= 5; i++) {
       expect((await post("/payments", { ...sale, pin: "0000" })).status()).toBe(i === 5 ? 429 : 403);
