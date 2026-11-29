@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { and, desc, eq, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, lte, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import type { PermissionKey } from '../authorization/permission-catalog.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
@@ -13,15 +14,18 @@ import {
   periodSettlements,
   paymentReversals,
   sites,
+  staffMemberships,
 } from '../database/schema/index.js';
 import {
   customerPredicate,
   withCustomerRead,
+  type CustomerResource,
   type CustomerScope,
 } from '../customer-domain/scope/customer-scope.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
-import type { FinancialQuery, PaymentState } from './validation.js';
+import { bindStaffAdminScope } from '../staff/staff-scope.js';
+import type { FinancialQuery, PaymentQuery, PaymentState } from './validation.js';
 
 /**
  * The catalogue binding of one financial read (GYM-93).
@@ -51,6 +55,7 @@ import type { FinancialQuery, PaymentState } from './validation.js';
  * substitute primary action for the other.
  */
 type FinancialReadBinding = {
+  resource: CustomerResource;
   permission: PermissionKey;
   alsoRequire?: PermissionKey;
 };
@@ -63,6 +68,8 @@ export function periodState() {
     WHEN ${membershipPeriods.dueDate} < (now() AT TIME ZONE ${sites.timezone})::date THEN 'overdue'
     ELSE 'unpaid' END`;
 }
+
+const collectionSites = alias(sites, 'collection_site');
 
 function filters(scope: CustomerScope, query: FinancialQuery) {
   return and(
@@ -86,6 +93,21 @@ function filters(scope: CustomerScope, query: FinancialQuery) {
     query.dateTo === undefined
       ? undefined
       : lte(membershipPeriods.startsOn, query.dateTo),
+  );
+}
+
+function paymentFilters(scope: CustomerScope, query: PaymentQuery) {
+  return and(
+    filters(scope, query),
+    query.recordedByAuthUserId === undefined
+      ? undefined
+      : eq(payments.recordedByAuthUserId, query.recordedByAuthUserId),
+    query.receivedFrom === undefined
+      ? undefined
+      : sql`(${payments.receivedAt} AT TIME ZONE ${collectionSites.timezone})::date >= ${query.receivedFrom}::date`,
+    query.receivedTo === undefined
+      ? undefined
+      : sql`(${payments.receivedAt} AT TIME ZONE ${collectionSites.timezone})::date <= ${query.receivedTo}::date`,
   );
 }
 
@@ -123,7 +145,7 @@ function periodRows(
 function paymentRows(
   tx: DatabaseTransaction,
   scope: CustomerScope,
-  query: FinancialQuery,
+  query: PaymentQuery,
 ) {
   return tx
     .select({
@@ -133,6 +155,7 @@ function paymentRows(
       membershipId: membershipPeriods.membershipId,
       state: periodState(),
       reversal: paymentReversals,
+      recordedByEmail: staffMemberships.contactEmail,
     })
     .from(payments)
     .innerJoin(
@@ -149,6 +172,13 @@ function paymentRows(
         eq(sites.id, membershipPeriods.siteId),
       ),
     )
+    .innerJoin(
+      collectionSites,
+      and(
+        eq(collectionSites.organizationId, payments.organizationId),
+        eq(collectionSites.id, payments.collectedSiteId),
+      ),
+    )
     .leftJoin(
       periodSettlements,
       and(
@@ -163,7 +193,15 @@ function paymentRows(
         eq(paymentReversals.paymentId, payments.id),
       ),
     )
-    .where(filters(scope, query));
+    .leftJoin(
+      staffMemberships,
+      and(
+        eq(staffMemberships.organizationId, payments.organizationId),
+        eq(staffMemberships.authUserId, payments.recordedByAuthUserId),
+        isNull(staffMemberships.revokedAt),
+      ),
+    )
+    .where(paymentFilters(scope, query));
 }
 
 type PeriodRow = {
@@ -180,6 +218,7 @@ type PaymentRow = {
   membershipId: string;
   state: PaymentState;
   reversal: typeof paymentReversals.$inferSelect | null;
+  recordedByEmail: string | null;
 };
 
 function periodResource(row: PeriodRow) {
@@ -203,6 +242,10 @@ function paymentResource(row: PaymentRow) {
     amountMinor: amountMinor.toString(),
     receivedAt: receivedAt.toISOString(),
     recordedAt: recordedAt.toISOString(),
+    recordedBy: {
+      id: row.payment.recordedByAuthUserId,
+      email: row.recordedByEmail ?? null,
+    },
     siteId: row.siteId,
     memberId: row.memberId,
     membershipId: row.membershipId,
@@ -245,13 +288,235 @@ export async function readPayment(
   scope: CustomerScope,
   id: string,
 ) {
-  const query: FinancialQuery = { limit: 1, offset: 0 };
+  const query: PaymentQuery = { limit: 1, offset: 0 };
   const [row] = await paymentRows(tx, scope, query)
     .$dynamic()
-    .where(and(filters(scope, query), eq(payments.id, id)))
+    .where(and(paymentFilters(scope, query), eq(payments.id, id)))
     .limit(1);
   if (!row) throw new CustomerDomainError('NOT_FOUND');
   return paymentResource(row);
+}
+
+type SummaryGrain = {
+  siteId: string;
+  siteName: string;
+  authUserId: string;
+  email: string | null;
+  todayCount: string;
+  todayNet: string;
+  todayReversedCount: string;
+  todayReversedAmount: string;
+  weekCount: string;
+  weekNet: string;
+  weekReversedCount: string;
+  weekReversedAmount: string;
+  monthCount: string;
+  monthNet: string;
+  monthReversedCount: string;
+  monthReversedAmount: string;
+};
+
+type SummaryBucket = {
+  count: number;
+  netAmountMinor: string;
+  reversedCount: number;
+  reversedAmountMinor: string;
+};
+
+type MutableBucket = {
+  count: number;
+  net: bigint;
+  reversedCount: number;
+  reversedAmount: bigint;
+};
+
+function emptyBucket(): MutableBucket {
+  return { count: 0, net: 0n, reversedCount: 0, reversedAmount: 0n };
+}
+
+function addTo(bucket: MutableBucket, grain: SummaryGrain, period: 'today' | 'week' | 'month') {
+  bucket.count += Number(grain[`${period}Count`]);
+  bucket.net += BigInt(grain[`${period}Net`]);
+  bucket.reversedCount += Number(grain[`${period}ReversedCount`]);
+  bucket.reversedAmount += BigInt(grain[`${period}ReversedAmount`]);
+}
+
+function serializeBucket(bucket: MutableBucket): SummaryBucket {
+  return {
+    count: bucket.count,
+    netAmountMinor: bucket.net.toString(),
+    reversedCount: bucket.reversedCount,
+    reversedAmountMinor: bucket.reversedAmount.toString(),
+  };
+}
+
+type MutableSummary = { today: MutableBucket; week: MutableBucket; month: MutableBucket };
+
+function emptySummary(): MutableSummary {
+  return { today: emptyBucket(), week: emptyBucket(), month: emptyBucket() };
+}
+
+function serializeSummary(summary: MutableSummary) {
+  return {
+    today: serializeBucket(summary.today),
+    week: serializeBucket(summary.week),
+    month: serializeBucket(summary.month),
+  };
+}
+
+function summarize(rows: SummaryGrain[]) {
+  const organization = emptySummary();
+  const siteEntries = new Map<string, { siteId: string; siteName: string; summary: MutableSummary }>();
+  const assistantEntries = new Map<
+    string,
+    { authUserId: string; email: string | null; summary: MutableSummary }
+  >();
+  for (const grain of rows) {
+    const targets: MutableSummary[] = [organization];
+    let site = siteEntries.get(grain.siteId);
+    if (site === undefined) {
+      site = { siteId: grain.siteId, siteName: grain.siteName, summary: emptySummary() };
+      siteEntries.set(grain.siteId, site);
+    }
+    targets.push(site.summary);
+    let assistant = assistantEntries.get(grain.authUserId);
+    if (assistant === undefined) {
+      assistant = { authUserId: grain.authUserId, email: grain.email, summary: emptySummary() };
+      assistantEntries.set(grain.authUserId, assistant);
+    }
+    targets.push(assistant.summary);
+    for (const target of targets) {
+      addTo(target.today, grain, 'today');
+      addTo(target.week, grain, 'week');
+      addTo(target.month, grain, 'month');
+    }
+  }
+  return {
+    currency: 'MAD' as const,
+    ...serializeSummary(organization),
+    sites: [...siteEntries.values()]
+      .sort(
+        (left, right) =>
+          compareStrings(left.siteName, right.siteName) ||
+          compareStrings(left.siteId, right.siteId),
+      )
+      .map((entry) => ({
+        siteId: entry.siteId,
+        siteName: entry.siteName,
+        ...serializeSummary(entry.summary),
+      })),
+    assistants: [...assistantEntries.values()]
+      .sort(
+        (left, right) =>
+          compareStrings(left.email ?? '~', right.email ?? '~') ||
+          compareStrings(left.authUserId, right.authUserId),
+      )
+      .map((entry) => ({
+        authUserId: entry.authUserId,
+        email: entry.email,
+        ...serializeSummary(entry.summary),
+      })),
+  };
+}
+
+function compareStrings(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+function summaryGrain(tx: DatabaseTransaction, scope: CustomerScope) {
+  const siteFilter =
+    scope.role === 'owner'
+      ? undefined
+      : scope.siteIds.length === 0
+        ? sql`false`
+        : inArray(payments.collectedSiteId, [...scope.siteIds]);
+  const reversedLocal = sql<string>`${paymentReversals.reversedAt} AT TIME ZONE ${sites.timezone}`;
+  const receivedLocal = sql<string>`${payments.receivedAt} AT TIME ZONE ${sites.timezone}`;
+  const localNow = sql<string>`now() AT TIME ZONE ${sites.timezone}`;
+  return tx
+    .select({
+      amountMinor: payments.amountMinor,
+      collectedSiteId: payments.collectedSiteId,
+      siteName: sites.name,
+      recordedByAuthUserId: payments.recordedByAuthUserId,
+      contactEmail: staffMemberships.contactEmail,
+      receivedLocal: receivedLocal.as('receivedLocal'),
+      reversedLocal: reversedLocal.as('reversedLocal'),
+      reversed: sql<boolean>`${paymentReversals.id} IS NOT NULL`.as('reversed'),
+      localNow: localNow.as('localNow'),
+    })
+    .from(payments)
+    .innerJoin(
+      sites,
+      and(
+        eq(sites.organizationId, payments.organizationId),
+        eq(sites.id, payments.collectedSiteId),
+      ),
+    )
+    .leftJoin(
+      paymentReversals,
+      and(
+        eq(paymentReversals.organizationId, payments.organizationId),
+        eq(paymentReversals.paymentId, payments.id),
+      ),
+    )
+    .leftJoin(
+      staffMemberships,
+      and(
+        eq(staffMemberships.organizationId, payments.organizationId),
+        eq(staffMemberships.authUserId, payments.recordedByAuthUserId),
+        isNull(staffMemberships.revokedAt),
+      ),
+    )
+    .where(and(eq(payments.organizationId, scope.organizationId), siteFilter))
+    .as('grain');
+}
+
+function netFilter(
+  grain: ReturnType<typeof summaryGrain>,
+  period: 'day' | 'week' | 'month',
+) {
+  return sql`NOT ${grain.reversed} AND ${grain.receivedLocal} >= date_trunc(${period}, ${grain.localNow})`;
+}
+
+function reversedFilter(
+  grain: ReturnType<typeof summaryGrain>,
+  period: 'day' | 'week' | 'month',
+) {
+  return sql`${grain.reversed} AND ${grain.reversedLocal} >= date_trunc(${period}, ${grain.localNow})`;
+}
+
+async function summaryRows(
+  tx: DatabaseTransaction,
+  scope: CustomerScope,
+): Promise<SummaryGrain[]> {
+  const grain = summaryGrain(tx, scope);
+  return tx
+    .select({
+      siteId: grain.collectedSiteId,
+      siteName: grain.siteName,
+      authUserId: grain.recordedByAuthUserId,
+      email: grain.contactEmail,
+      todayCount: sql<string>`count(*) FILTER (WHERE ${netFilter(grain, 'day')})`,
+      todayNet: sql<string>`COALESCE(sum(${grain.amountMinor}) FILTER (WHERE ${netFilter(grain, 'day')}), 0)`,
+      todayReversedCount: sql<string>`count(*) FILTER (WHERE ${reversedFilter(grain, 'day')})`,
+      todayReversedAmount: sql<string>`COALESCE(sum(${grain.amountMinor}) FILTER (WHERE ${reversedFilter(grain, 'day')}), 0)`,
+      weekCount: sql<string>`count(*) FILTER (WHERE ${netFilter(grain, 'week')})`,
+      weekNet: sql<string>`COALESCE(sum(${grain.amountMinor}) FILTER (WHERE ${netFilter(grain, 'week')}), 0)`,
+      weekReversedCount: sql<string>`count(*) FILTER (WHERE ${reversedFilter(grain, 'week')})`,
+      weekReversedAmount: sql<string>`COALESCE(sum(${grain.amountMinor}) FILTER (WHERE ${reversedFilter(grain, 'week')}), 0)`,
+      monthCount: sql<string>`count(*) FILTER (WHERE ${netFilter(grain, 'month')})`,
+      monthNet: sql<string>`COALESCE(sum(${grain.amountMinor}) FILTER (WHERE ${netFilter(grain, 'month')}), 0)`,
+      monthReversedCount: sql<string>`count(*) FILTER (WHERE ${reversedFilter(grain, 'month')})`,
+      monthReversedAmount: sql<string>`COALESCE(sum(${grain.amountMinor}) FILTER (WHERE ${reversedFilter(grain, 'month')}), 0)`,
+    })
+    .from(grain)
+    .groupBy(
+      grain.collectedSiteId,
+      grain.siteName,
+      grain.recordedByAuthUserId,
+      grain.contactEmail,
+    );
 }
 
 /**
@@ -283,7 +548,7 @@ export class FinancialReadService {
     return this.read(
       user,
       organizationId,
-      { permission: 'periods.read' },
+      { resource: 'memberships', permission: 'periods.read' },
       async (tx, scope) =>
         page(
           (
@@ -303,14 +568,15 @@ export class FinancialReadService {
   async payments(
     user: AuthenticatedUser,
     organizationId: string,
-    query: FinancialQuery,
+    query: PaymentQuery,
   ) {
     return this.read(
       user,
       organizationId,
-      { permission: 'payments.read', alsoRequire: 'periods.read' },
-      async (tx, scope) =>
-        page(
+      { resource: 'memberships', permission: 'payments.read', alsoRequire: 'periods.read' },
+      async (tx, scope) => {
+        if (scope.role === 'owner') await bindStaffAdminScope(tx, scope);
+        return page(
           (
             await paymentRows(tx, scope, query)
               .orderBy(desc(payments.recordedAt), desc(payments.id))
@@ -318,7 +584,20 @@ export class FinancialReadService {
               .offset(query.offset)
           ).map(paymentResource),
           query,
-        ),
+        );
+      },
+    );
+  }
+
+  async summary(user: AuthenticatedUser, organizationId: string) {
+    return this.read(
+      user,
+      organizationId,
+      { resource: 'payments-summary', permission: 'payments.summary.read' },
+      async (tx, scope) => {
+        if (scope.role === 'owner') await bindStaffAdminScope(tx, scope);
+        return summarize(await summaryRows(tx, scope));
+      },
     );
   }
 
@@ -326,7 +605,7 @@ export class FinancialReadService {
     return this.read(
       user,
       organizationId,
-      { permission: 'periods.read' },
+      { resource: 'memberships', permission: 'periods.read' },
       (tx, scope) => readPeriod(tx, scope, id),
     );
   }
@@ -335,8 +614,11 @@ export class FinancialReadService {
     return this.read(
       user,
       organizationId,
-      { permission: 'payments.read', alsoRequire: 'periods.read' },
-      (tx, scope) => readPayment(tx, scope, id),
+      { resource: 'memberships', permission: 'payments.read', alsoRequire: 'periods.read' },
+      async (tx, scope) => {
+        if (scope.role === 'owner') await bindStaffAdminScope(tx, scope);
+        return readPayment(tx, scope, id);
+      },
     );
   }
 
@@ -354,7 +636,7 @@ export class FinancialReadService {
           organizationHeader: organizationId,
           // Financial routes share the `memberships` customer resource, which
           // owns `periods.*` and `payments.read` in the catalogue.
-          resource: 'memberships',
+          resource: binding.resource,
           permission: binding.permission,
           ...(binding.alsoRequire === undefined
             ? {}

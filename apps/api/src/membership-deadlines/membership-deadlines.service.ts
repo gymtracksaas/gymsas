@@ -1,14 +1,16 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, eq, gt, isNull, lt, lte, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNull, lt, lte, ne, sql } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
+import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import { CustomerDomainError, withCustomerRead, type Pagination } from '../customer-domain/index.js';
+import { customerPredicate, type CustomerScope } from '../customer-domain/scope/customer-scope.js';
 import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
 import { customers, membershipPeriods, membershipPlans, memberships, periodSettlements, sites } from '../database/schema/index.js';
 import { periodState } from '../payments/financial-read.service.js';
 import type { PaymentState } from '../payments/validation.js';
 
 export type DeadlineFilters = {
-  view: 'today' | 'upcoming' | 'overdue';
+  view: 'today' | 'upcoming' | 'overdue' | 'expired';
   siteId?: string;
 };
 
@@ -17,15 +19,34 @@ export type DeadlineRow = {
   periodId: string | null;
   name: string;
   memberNumber: string;
+  phone: string | null;
   site: string;
-  plan: string;
+  plan: string | null;
+  planId: string;
   date: string;
   paymentState: Exclude<PaymentState, 'cancelled'> | 'review';
 };
 
-function deadlineRows(tx: DatabaseTransaction, organizationId: string, filters: DeadlineFilters) {
+function expiredWithoutSuccessor() {
+  const today = sql`(now() AT TIME ZONE ${sites.timezone})::date`;
+  return and(
+    sql`(${memberships.status} = 'expired' OR (${memberships.status} = 'active' AND ${memberships.endDate} < ${today}))`,
+    sql`NOT EXISTS (
+      SELECT 1 FROM app.memberships successor
+      WHERE successor.organization_id = ${memberships.organizationId}
+        AND successor.site_id = ${memberships.siteId}
+        AND successor.customer_id = ${memberships.customerId}
+        AND successor.id <> ${memberships.id}
+        AND successor.status = 'active'
+        AND successor.end_date >= ${today}
+    )`,
+  );
+}
+
+function deadlineRows(tx: DatabaseTransaction, scope: CustomerScope, filters: DeadlineFilters) {
   const today = sql`(now() AT TIME ZONE ${sites.timezone})::date`;
   const overdue = filters.view === 'overdue';
+  const expired = filters.view === 'expired';
   const date = overdue ? membershipPeriods.dueDate : memberships.endDate;
   const expiry = filters.view === 'today'
     ? eq(memberships.endDate, today)
@@ -36,8 +57,10 @@ function deadlineRows(tx: DatabaseTransaction, organizationId: string, filters: 
     periodId: membershipPeriods.id,
     name: sql<string>`${customers.firstName} || ' ' || ${customers.lastName}`,
     memberNumber: sql<string>`'GT-' || lpad(${customers.memberNumber}::text, greatest(6, length(${customers.memberNumber}::text)), '0')`,
+    phone: customers.phone,
     site: sites.name,
     plan: membershipPlans.name,
+    planId: memberships.membershipPlanId,
     date: sql<string>`${date}::text`,
     paymentState: sql<DeadlineRow['paymentState']>`CASE WHEN ${membershipPeriods.id} IS NULL THEN 'review' ELSE ${periodState()} END`,
   })
@@ -48,7 +71,7 @@ function deadlineRows(tx: DatabaseTransaction, organizationId: string, filters: 
       eq(customers.siteId, memberships.siteId),
       eq(customers.id, memberships.customerId),
     ))
-    .innerJoin(membershipPlans, and(eq(membershipPlans.organizationId, memberships.organizationId), eq(membershipPlans.id, memberships.membershipPlanId)))
+    .leftJoin(membershipPlans, and(eq(membershipPlans.organizationId, memberships.organizationId), eq(membershipPlans.id, memberships.membershipPlanId)))
     .leftJoin(membershipPeriods, and(
       eq(membershipPeriods.organizationId, memberships.organizationId),
       eq(membershipPeriods.membershipId, memberships.id),
@@ -63,44 +86,64 @@ function deadlineRows(tx: DatabaseTransaction, organizationId: string, filters: 
       eq(periodSettlements.membershipPeriodId, membershipPeriods.id),
     ))
     .where(and(
-      eq(memberships.organizationId, organizationId),
+      customerPredicate(scope, memberships),
       filters.siteId ? eq(memberships.siteId, filters.siteId) : undefined,
       overdue
         ? and(eq(membershipPeriods.status, 'expected'), isNull(periodSettlements.id), lt(membershipPeriods.dueDate, today))
-        : and(eq(memberships.status, 'active'), expiry),
+        : expired ? expiredWithoutSuccessor() : and(eq(memberships.status, 'active'), expiry),
     ))
-    .orderBy(asc(date), asc(memberships.id), asc(membershipPeriods.id))
+    .orderBy(
+      expired ? desc(date) : asc(date),
+      expired ? desc(memberships.id) : asc(memberships.id),
+      asc(membershipPeriods.id),
+    )
     .$dynamic();
 }
 
 @Injectable()
 export class MembershipDeadlinesService {
-  constructor(private readonly database: DatabaseService) {}
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
+  ) {}
 
   list(user: AuthenticatedUser, organizationHeader: unknown, filters: DeadlineFilters, page: Pagination) {
-    return this.read(user, organizationHeader, filters, async (rows) => {
-      const items: DeadlineRow[] = await rows.limit(page.limit + 1).offset(page.offset);
-      return { items: items.slice(0, page.limit), hasMore: items.length > page.limit };
-    });
+    return withCustomerRead(
+      this.database,
+      user,
+      {
+        organizationHeader,
+        resource: 'memberships',
+        permission: 'memberships.read',
+        ...(filters.siteId === undefined ? {} : { siteId: filters.siteId }),
+        alsoRequireAcross: [{ resource: 'members', permission: 'members.read' }],
+        rbacRollout: this.rbacRollout,
+      },
+      async (tx, scope) => {
+        await this.assertSite(tx, scope, filters);
+        const rows = deadlineRows(tx, scope, filters);
+        const items: DeadlineRow[] = await rows.limit(page.limit + 1).offset(page.offset);
+        return { items: items.slice(0, page.limit), hasMore: items.length > page.limit };
+      },
+    );
   }
 
   export(user: AuthenticatedUser, organizationHeader: unknown, filters: DeadlineFilters) {
-    return this.read(user, organizationHeader, filters, async (rows) => await rows);
+    return withCustomerRead(
+      this.database,
+      user,
+      { organizationHeader, resource: 'membership-deadlines' },
+      async (tx, scope) => {
+        await this.assertSite(tx, scope, filters);
+        return await deadlineRows(tx, scope, filters);
+      },
+    );
   }
 
-  private read<T>(
-    user: AuthenticatedUser,
-    organizationHeader: unknown,
-    filters: DeadlineFilters,
-    work: (rows: ReturnType<typeof deadlineRows>) => Promise<T>,
-  ) {
-    return withCustomerRead(this.database, user, { organizationHeader, resource: 'membership-deadlines' }, async (tx, scope) => {
-      if (filters.siteId) {
-        const [site] = await tx.select({ id: sites.id }).from(sites)
-          .where(and(eq(sites.organizationId, scope.organizationId), eq(sites.id, filters.siteId)));
-        if (!site) throw new CustomerDomainError('FORBIDDEN');
-      }
-      return work(deadlineRows(tx, scope.organizationId, filters));
-    });
+  private async assertSite(tx: DatabaseTransaction, scope: CustomerScope, filters: DeadlineFilters) {
+    if (!filters.siteId) return;
+    const [site] = await tx.select({ id: sites.id }).from(sites)
+      .where(and(eq(sites.organizationId, scope.organizationId), eq(sites.id, filters.siteId)));
+    if (!site) throw new CustomerDomainError('FORBIDDEN');
   }
 }

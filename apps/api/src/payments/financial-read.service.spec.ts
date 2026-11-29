@@ -351,3 +351,68 @@ describe('financial read authorization (GYM-93)', () => {
     expect(harness.writes).toEqual([]);
   });
 });
+
+describe('cash summary authorization (issue 62)', () => {
+  const summaryRollout = new RbacRolloutState(['payments.summary.read', 'payments.collect']);
+
+  it('serves a legacy Owner without any catalogue grant and never binds the summary to another action', async () => {
+    const fixture = legacyFixture('owner');
+    const { harness, service } = readService(fixture, summaryRollout);
+    const summary = await service.summary(user, organizationId);
+    expect(summary).toMatchObject({ currency: 'MAD' });
+    expect(summary.today).toMatchObject({
+      count: 0,
+      netAmountMinor: '0',
+      reversedCount: 0,
+      reversedAmountMinor: '0',
+    });
+    expect(
+      harness.statements.filter((statement) => /set_config/.test(statement)),
+    ).toHaveLength(1);
+  });
+
+  it('denies a legacy Manager with 403 instead of zeroed totals', async () => {
+    const { service } = readService(legacyFixture('manager'), summaryRollout);
+    await expect(
+      service.summary(user, organizationId),
+    ).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('denies a custom role holding only payments.collect', async () => {
+    const { service } = readService(customFixture(['payments.collect']), summaryRollout);
+    await expect(
+      service.summary(user, organizationId),
+    ).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('denies a custom role whose summary grant is not activated in the rollout', async () => {
+    const { service } = readService(customFixture(['payments.summary.read']));
+    await expect(
+      service.summary(user, organizationId),
+    ).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('serves a custom role with the stored and activated summary grant', async () => {
+    const fixture = customFixture(['payments.summary.read'], [siteId, otherSiteId]);
+    const { service } = readService(fixture, summaryRollout);
+    const summary = await service.summary(user, organizationId);
+    expect(summary).toMatchObject({ currency: 'MAD', sites: [], assistants: [] });
+  });
+
+  it('never accepts a different financial action for the summary', async () => {
+    const { service } = readService(
+      customFixture(['payments.read', 'periods.read']),
+      new RbacRolloutState(['payments.read', 'periods.read', 'payments.summary.read']),
+    );
+    await expect(
+      service.summary(user, organizationId),
+    ).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('denies a forged organization header', async () => {
+    const { service } = readService(legacyFixture('owner'), summaryRollout);
+    await expect(
+      service.summary(user, otherOrganizationId),
+    ).rejects.toMatchObject({ status: 403 });
+  });
+});

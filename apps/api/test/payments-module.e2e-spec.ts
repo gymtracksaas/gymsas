@@ -383,6 +383,7 @@ describe('financial route contract over HTTP (GYM-93)', () => {
         memberId,
         membershipId,
         state: 'paid',
+        recordedByEmail: 'collector@example.test',
         reversal: {
           id: reversalId,
           organizationId,
@@ -417,6 +418,10 @@ describe('financial route contract over HTTP (GYM-93)', () => {
           memberId,
           membershipId,
           periodState: 'paid',
+          recordedBy: {
+            id: authUserId,
+            email: 'collector@example.test',
+          },
           reversal: {
             id: reversalId,
             organizationId,
@@ -700,6 +705,177 @@ describe('financial route contract over HTTP (GYM-93)', () => {
       expect(
         harness.statements.filter((statement) => /insert/i.test(statement)),
       ).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe('cash summary and receipt filters over HTTP (issue 62)', () => {
+  it('serves the summary to a legacy Owner with the contracted zero-shape when no payment exists', async () => {
+    const { app } = await financialApp({ fixture: legacyFixture('owner') });
+    try {
+      await request(app.getHttpServer())
+        .get('/payments/summary')
+        .set('Authorization', 'Bearer synthetic')
+        .set('X-Organization-Id', organizationId)
+        .expect(200)
+        .expect('Cache-Control', 'private, no-store')
+        .expect({
+          currency: 'MAD',
+          today: { count: 0, netAmountMinor: '0', reversedCount: 0, reversedAmountMinor: '0' },
+          week: { count: 0, netAmountMinor: '0', reversedCount: 0, reversedAmountMinor: '0' },
+          month: { count: 0, netAmountMinor: '0', reversedCount: 0, reversedAmountMinor: '0' },
+          sites: [],
+          assistants: [],
+        });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('denies the summary to a legacy Manager and to a payments.collect-only custom role with 403', async () => {
+    for (const fixture of [
+      legacyFixture('manager'),
+      customFixture(['payments.collect']),
+    ]) {
+      const { app } = await financialApp({
+        fixture,
+        rollout: new RbacRolloutState(['payments.collect', 'payments.summary.read']),
+      });
+      try {
+        await request(app.getHttpServer())
+          .get('/payments/summary')
+          .set('Authorization', 'Bearer synthetic')
+          .set('X-Organization-Id', organizationId)
+          .expect(403)
+          .expect(forbiddenBody);
+      } finally {
+        await app.close();
+      }
+    }
+  });
+
+  it('denies a custom summary grant that is stored but not activated, and serves the activated one', async () => {
+    const fixture = customFixture(['payments.summary.read']);
+    const disabled = await financialApp({ fixture });
+    try {
+      await request(disabled.app.getHttpServer())
+        .get('/payments/summary')
+        .set('Authorization', 'Bearer synthetic')
+        .set('X-Organization-Id', organizationId)
+        .expect(403)
+        .expect(forbiddenBody);
+    } finally {
+      await disabled.app.close();
+    }
+
+    const activated = await financialApp({
+      fixture,
+      rollout: new RbacRolloutState(['payments.summary.read']),
+    });
+    try {
+      await request(activated.app.getHttpServer())
+        .get('/payments/summary')
+        .set('Authorization', 'Bearer synthetic')
+        .set('X-Organization-Id', organizationId)
+        .expect(200)
+        .expect((response) => {
+          expect(response.body).toMatchObject({ currency: 'MAD' });
+        });
+    } finally {
+      await activated.app.close();
+    }
+  });
+
+  it('rejects unknown query parameters on the summary with the validation contract', async () => {
+    const { app } = await financialApp({ fixture: legacyFixture('owner') });
+    try {
+      await request(app.getHttpServer())
+        .get('/payments/summary?limit=1')
+        .set('Authorization', 'Bearer synthetic')
+        .set('X-Organization-Id', organizationId)
+        .expect(400)
+        .expect(validationBody);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('rejects an invalid receipt filter combination with the validation contract', async () => {
+    const { app } = await financialApp({ fixture: legacyFixture('owner') });
+    try {
+      await request(app.getHttpServer())
+        .get('/payments?receivedFrom=2026-01-10&receivedTo=2026-01-01')
+        .set('Authorization', 'Bearer synthetic')
+        .set('X-Organization-Id', organizationId)
+        .expect(400)
+        .expect(validationBody);
+      await request(app.getHttpServer())
+        .get('/payments?receivedFrom=01/2026')
+        .set('Authorization', 'Bearer synthetic')
+        .set('X-Organization-Id', organizationId)
+        .expect(400)
+        .expect(validationBody);
+      await request(app.getHttpServer())
+        .get('/payments?recordedByAuthUserId=not-a-uuid')
+        .set('Authorization', 'Bearer synthetic')
+        .set('X-Organization-Id', organizationId)
+        .expect(400)
+        .expect(validationBody);
+      await request(app.getHttpServer())
+        .get('/membership-periods?receivedFrom=2026-01-01')
+        .set('Authorization', 'Bearer synthetic')
+        .set('X-Organization-Id', organizationId)
+        .expect(400)
+        .expect(validationBody);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('routes the receipt filters to the payments query', async () => {
+    const fixture = legacyFixture('owner');
+    fixture.payments = [
+      {
+        payment: {
+          id: paymentId,
+          organizationId,
+          membershipPeriodId: periodId,
+          amountMinor: 35000n,
+          currency: 'MAD',
+          method: 'cash',
+          receivedAt: new Date('2026-01-05T09:00:00.000Z'),
+          recordedAt: new Date('2026-01-05T09:00:05.000Z'),
+          recordedByAuthUserId: authUserId,
+          collectedSiteId: siteId,
+          backdateReason: null,
+        },
+        siteId,
+        memberId,
+        membershipId,
+        state: 'paid',
+        recordedByEmail: 'collector@example.test',
+        reversal: null,
+      },
+    ];
+    const { app } = await financialApp({ fixture });
+    try {
+      await request(app.getHttpServer())
+        .get(
+          `/payments?recordedByAuthUserId=${authUserId}` +
+            '&receivedFrom=2026-01-01&receivedTo=2026-01-31',
+        )
+        .set('Authorization', 'Bearer synthetic')
+        .set('X-Organization-Id', organizationId)
+        .expect(200)
+        .expect((response) => {
+          expect(response.body.items).toHaveLength(1);
+          expect(response.body.items[0]).toMatchObject({
+            id: paymentId,
+            recordedBy: { id: authUserId, email: 'collector@example.test' },
+          });
+        });
     } finally {
       await app.close();
     }
