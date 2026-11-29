@@ -77,10 +77,12 @@ test("international numbers keep their country code and formatting noise is igno
   assert.equal(whatsappDigits("+33 6 12 34 56 78"), "33612345678");
   assert.equal(whatsappDigits("00212612345678"), "212612345678");
   assert.equal(whatsappDigits("612345678"), "212612345678");
+  assert.equal(whatsappDigits("+33123456789"), "33123456789");
 });
 
 test("missing or invalid numbers yield no WhatsApp link", () => {
-  for (const phone of [null, undefined, "", "unknown", "06 12 34 56", "061234567890", "21261234567", "051234567", "+", "abc0612345678"]) {
+  for (const phone of [null, undefined, "", "unknown", "06 12 34 56", "061234567890", "21261234567", "051234567", "+", "abc0612345678",
+    "+21261234567", "+2126123456789", "2126123456789", "061234567", "51234567", "+21251234567890123"]) {
     assert.equal(whatsappDigits(phone), null, String(phone));
   }
 });

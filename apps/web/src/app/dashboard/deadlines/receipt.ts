@@ -84,12 +84,13 @@ export function whatsappDigits(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   const cleaned = raw.replace(/[\s().-]/g, "");
   if (!/^\+?[0-9]+$/.test(cleaned)) return null;
+  const international = cleaned.startsWith("+") || cleaned.startsWith("00");
   let digits = cleaned.startsWith("+") ? cleaned.slice(1) : cleaned;
   if (digits.startsWith("00")) digits = digits.slice(2);
   if (/^0[5-7][0-9]{8}$/.test(digits)) digits = "212" + digits.slice(1);
-  if (/^212[5-7][0-9]{8}$/.test(digits)) return digits;
-  if (/^[5-7][0-9]{8}$/.test(digits)) return "212" + digits;
-  return /^\+[1-9][0-9]{7,14}$/.test(cleaned) ? digits : null;
+  if (/^[5-7][0-9]{8}$/.test(digits)) digits = "212" + digits;
+  if (/^212/.test(digits)) return /^212[5-7][0-9]{8}$/.test(digits) ? digits : null;
+  return international && /^\+[1-9][0-9]{7,14}$/.test(cleaned) ? digits : null;
 }
 
 export function whatsappHref(phone: string, message: string): string {
