@@ -114,6 +114,7 @@ export type FakePaymentRow = {
   membershipId: string;
   state: PaymentState;
   reversal: FakeReversal | null;
+  recordedByEmail?: string | null;
 };
 
 export type FakeAgreement = {
@@ -200,9 +201,11 @@ function conditionParams(conditions: readonly unknown[]): unknown[] {
 
 type SelectBuilder = {
   from: (table: unknown) => SelectBuilder;
+  as: (name: string) => SelectBuilder;
   innerJoin: (table: unknown, condition?: unknown) => SelectBuilder;
   leftJoin: (table: unknown, condition?: unknown) => SelectBuilder;
   where: (condition?: unknown) => SelectBuilder;
+  groupBy: (...columns: unknown[]) => SelectBuilder;
   orderBy: (...columns: unknown[]) => SelectBuilder;
   limit: (count: number) => SelectBuilder;
   offset: (count: number) => SelectBuilder;
@@ -230,7 +233,14 @@ function selectBuilder(
 
   const builder: SelectBuilder = {
     from(next) {
-      table = getTableName(next as never);
+      try {
+        table = getTableName(next as never);
+      } catch {
+        table = null;
+      }
+      return builder;
+    },
+    as() {
       return builder;
     },
     innerJoin(_next, condition) {
@@ -243,6 +253,9 @@ function selectBuilder(
     },
     where(condition) {
       if (condition !== undefined) conditions.push(condition);
+      return builder;
+    },
+    groupBy() {
       return builder;
     },
     orderBy() {

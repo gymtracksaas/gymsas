@@ -11,7 +11,7 @@ import { MembershipDeadlinesService, type DeadlineFilters } from './membership-d
 
 function deadlineFilters(query: Record<string, string>): DeadlineFilters {
   const view = query.view ?? 'today';
-  if (view !== 'today' && view !== 'upcoming' && view !== 'overdue') invalidRequest();
+  if (view !== 'today' && view !== 'upcoming' && view !== 'overdue' && view !== 'expired') invalidRequest();
   return { view, siteId: query.siteId === undefined ? undefined : uuid(query.siteId) };
 }
 

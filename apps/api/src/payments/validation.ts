@@ -102,18 +102,44 @@ export function reversePayment(value: unknown) {
   return { reason: trimmedText(body.reason, 500) };
 }
 
-export function financialQuery(value: unknown) {
-  const query = queryRecord(value, [
-    'limit',
-    'offset',
-    'siteId',
-    'memberId',
-    'membershipId',
-    'periodId',
-    'state',
-    'dateFrom',
-    'dateTo',
-  ]);
+const financialQueryKeys = [
+  'limit',
+  'offset',
+  'siteId',
+  'memberId',
+  'membershipId',
+  'periodId',
+  'state',
+  'dateFrom',
+  'dateTo',
+] as const;
+
+const paymentQueryKeys = [
+  ...financialQueryKeys,
+  'recordedByAuthUserId',
+  'receivedFrom',
+  'receivedTo',
+] as const;
+
+export type FinancialQuery = {
+  limit: number;
+  offset: number;
+  siteId?: string;
+  memberId?: string;
+  membershipId?: string;
+  periodId?: string;
+  state?: PaymentState;
+  dateFrom?: string;
+  dateTo?: string;
+};
+
+export type PaymentQuery = FinancialQuery & {
+  recordedByAuthUserId?: string;
+  receivedFrom?: string;
+  receivedTo?: string;
+};
+
+function parseFinancialQuery(query: Record<string, string>): FinancialQuery {
   const dateFrom =
     query.dateFrom === undefined ? undefined : date(query.dateFrom);
   const dateTo = query.dateTo === undefined ? undefined : date(query.dateTo);
@@ -134,14 +160,30 @@ export function financialQuery(value: unknown) {
     dateTo,
   };
 }
-export type FinancialQuery = {
-  limit: number;
-  offset: number;
-  siteId?: string;
-  memberId?: string;
-  membershipId?: string;
-  periodId?: string;
-  state?: PaymentState;
-  dateFrom?: string;
-  dateTo?: string;
-};
+
+export function financialQuery(value: unknown): FinancialQuery {
+  return parseFinancialQuery(queryRecord(value, financialQueryKeys));
+}
+
+export function paymentsQuery(value: unknown): PaymentQuery {
+  const query = queryRecord(value, paymentQueryKeys);
+  const receivedFrom =
+    query.receivedFrom === undefined ? undefined : date(query.receivedFrom);
+  const receivedTo =
+    query.receivedTo === undefined ? undefined : date(query.receivedTo);
+  if (
+    receivedFrom !== undefined &&
+    receivedTo !== undefined &&
+    receivedFrom > receivedTo
+  )
+    invalidRequest();
+  return {
+    ...parseFinancialQuery(query),
+    recordedByAuthUserId:
+      query.recordedByAuthUserId === undefined
+        ? undefined
+        : uuid(query.recordedByAuthUserId),
+    receivedFrom,
+    receivedTo,
+  };
+}

@@ -123,8 +123,8 @@ export const resourcePermissions: Readonly<
     'periods.generate',
     'payments.read',
     'payments.collect',
-    'payments.summary.read',
   ]),
+  'payments-summary': unmodifiable(['payments.summary.read']),
   // Protected: Owner staff/role administration is never a custom-role action.
   staff: unmodifiable([]),
 });

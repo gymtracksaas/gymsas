@@ -15,10 +15,13 @@ import {
   organizationHeader,
   uuid,
 } from '../customer-domain/validation/scalars.js';
-import { rawCustomerQuery } from '../customer-domain/validation/query.js';
+import {
+  queryRecord,
+  rawCustomerQuery,
+} from '../customer-domain/validation/query.js';
 import { FinancialReadService } from './financial-read.service.js';
 import { FinancialWriteService } from './financial-write.service.js';
-import { createPeriod, financialQuery, idempotencyKey } from './validation.js';
+import { createPeriod, financialQuery, paymentsQuery, idempotencyKey } from './validation.js';
 
 @CustomerDomainHttp()
 @Controller('membership-periods')
@@ -80,8 +83,18 @@ export class PaymentsController {
     return this.reads.payments(
       user,
       organizationHeader(org),
-      financialQuery(rawCustomerQuery(request.originalUrl)),
+      paymentsQuery(rawCustomerQuery(request.originalUrl)),
     );
+  }
+
+  @Get('summary')
+  summary(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') org: unknown,
+    @Req() request: Request,
+  ) {
+    queryRecord(rawCustomerQuery(request.originalUrl), []);
+    return this.reads.summary(user, organizationHeader(org));
   }
 
   @Get(':id')

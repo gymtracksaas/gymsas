@@ -20,7 +20,7 @@ export function* deadlinesCsvChunks(rows: Iterable<DeadlineRow>) {
   let bytes = 0;
   for (const row of rows) {
     const line = [
-      row.name, row.memberNumber, row.site, row.plan, row.date, statusLabels[row.paymentState],
+      row.name, row.memberNumber, row.site, row.plan ?? '', row.date, statusLabels[row.paymentState],
     ].map(cell).join(';') + '\r\n';
     const size = Buffer.byteLength(line);
     if (chunk && bytes + size > 64 * 1024) {
