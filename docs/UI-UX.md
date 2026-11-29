@@ -81,6 +81,22 @@ component first, and keep server authorization and the Server Action contract in
 the existing request path. The evaluation and boundaries are recorded in
 [the frontend design system](implementation/frontend-design-system.md).
 
+## Design context and optional Impeccable workflow
+
+Root [PRODUCT.md](../PRODUCT.md) and [DESIGN.md](../DESIGN.md) summarize
+Gymtrack's product scope, semantic tokens, typography, component styling, and
+guardrails for design reviews. To use the optional
+[Impeccable](https://github.com/pbakaus/impeccable) design review skills locally
+without committing its generated vendor bundles or modifying `package.json`:
+
+```sh
+npx impeccable install --providers=codex,claude,gemini,antigravity --scope=project --no-hooks --yes
+```
+
+Installed skill directories are gitignored. Keep root `PRODUCT.md` and
+`DESIGN.md` as the source of truth rather than overwriting them with generated
+templates, and keep `pnpm lint:standards` green on all UI edits.
+
 ## Verify and hand off
 
 Follow [focused checks](agents/testing-debugging.md#focused-checks) and the
