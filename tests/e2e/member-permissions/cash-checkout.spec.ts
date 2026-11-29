@@ -21,7 +21,9 @@ test("Owner confirms cash with a personal code, corrects a receipt and renews on
   const headers = { authorization: "Bearer " + auth.tokenFor(owner), "x-organization-id": org };
   const post = (path: string, data: object, key = randomUUID(), scope = headers) =>
     request.post(LOCAL_API_URL + path, { headers: { ...scope, "idempotency-key": key }, data });
-  const pin = "561429";
+  const patch = (path: string, data: object, scope = headers) =>
+    request.patch(LOCAL_API_URL + path, { headers: scope, data });
+  const pin = "5614";
   const sale = { periodId: period, amountMinor: "30000", pin };
   try {
     await signIn(page, owner);
@@ -29,24 +31,29 @@ test("Owner confirms cash with a personal code, corrects a receipt and renews on
     const row = page.getByRole("row").filter({ hasText: "01/01/2020" });
     await expect(row).toBeVisible();
     expect((await post("/payments/cash-code", { pin, password: "incorrect-password" })).status()).toBe(403);
-    expect((await post("/payments", sale)).status()).toBe(409);
+    expect((await patch("/payments/cash-pin-policy", { cashPinRequired: true })).status()).toBe(200);
+    const manager = JOURNEY_FIXTURES.manager;
+    expect((await patch("/payments/cash-pin-policy", { cashPinRequired: false },
+      { authorization: "Bearer " + auth.tokenFor(manager), "x-organization-id": manager.organizationId })).status()).toBe(403);
     await page.getByRole("button", { name: "Mon code de caisse" }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("Mot de passe Gymtrack").fill(FIXTURE_PASSWORD);
-    await dialog.getByLabel("Nouveau code à 6 chiffres").fill(pin);
+    await dialog.getByLabel("Nouveau code à 4 chiffres").fill(pin);
     await dialog.getByLabel("Confirmer le nouveau code").fill(pin);
     await dialog.getByRole("button", { name: "Enregistrer mon code" }).click();
     await expect(dialog.getByText("Votre code de caisse a été enregistré.")).toBeVisible();
     await dialog.getByRole("button", { name: "Fermer" }).click();
-    expect((await post("/payments/cash-code", { pin: "111111", password: "incorrect-password" })).status()).toBe(403);
+    expect((await post("/payments/cash-code", { pin: "1111", password: "incorrect-password" })).status()).toBe(403);
+    expect(harness.queryRows(`SELECT verifier FROM private.staff_cash_pin_verifiers
+      WHERE organization_id='${org}' AND auth_user_id='${owner.userId}'`)).toHaveLength(1);
     for (let i = 1; i <= 5; i++) {
-      expect((await post("/payments", { ...sale, pin: "000000" })).status()).toBe(i === 5 ? 429 : 403);
+      expect((await post("/payments", { ...sale, pin: "0000" })).status()).toBe(i === 5 ? 429 : 403);
     }
     expect((await post("/payments", sale)).status()).toBe(429);
     expect(harness.queryRows(`SELECT id FROM app.payments WHERE membership_period_id='${period}'`)).toHaveLength(0);
-    harness.adminSql(`UPDATE private.owner_cash_codes SET blocked_until=now()-interval '1 second' WHERE auth_user_id='${owner.userId}'`);
-    const manager = JOURNEY_FIXTURES.manager;
-    expect((await post("/payments", sale, randomUUID(), { authorization: "Bearer " + auth.tokenFor(manager), "x-organization-id": manager.organizationId })).status()).toBe(403);
+    harness.adminSql(`UPDATE private.staff_cash_pins SET blocked_until=now()-interval '1 second'
+      WHERE organization_id='${org}' AND auth_user_id='${owner.userId}'`);
+    expect((await post("/payments", sale, randomUUID(), { authorization: "Bearer " + auth.tokenFor(manager), "x-organization-id": manager.organizationId })).status()).toBe(404);
     expect((await post("/payments", sale, randomUUID(), { ...headers, "x-organization-id": owner.organizationId })).status()).toBe(404);
     expect((await post("/payments", { ...sale, amountMinor: "100" })).status()).toBe(409);
     await row.getByRole("button", { name: "Renouveler" }).click();
@@ -79,8 +86,14 @@ test("Owner confirms cash with a personal code, corrects a receipt and renews on
     expect(second.status()).toBe(201);
     expect((await first.json()).id).toBe((await second.json()).id);
     expect(harness.queryRows(`SELECT id FROM app.period_settlements WHERE membership_period_id='${period}'`)).toHaveLength(1);
+    const ownerMembership = harness.queryRows(`SELECT id FROM app.staff_memberships WHERE organization_id='${org}' AND auth_user_id='${owner.userId}'`);
+    expect((await post("/staff/" + ownerMembership[0]!.id + "/cash-pin/reset", {})).status()).toBe(200);
+    expect(harness.queryRows(`SELECT failures FROM private.staff_cash_pins
+      WHERE organization_id='${org}' AND auth_user_id='${owner.userId}'`)).toHaveLength(0);
+    expect((await post("/payments", sale)).status()).toBe(409);
   } finally {
-    harness.adminSql(`DELETE FROM private.owner_cash_codes WHERE auth_user_id='${owner.userId}';
+    harness.adminSql(`DELETE FROM private.staff_cash_pins WHERE organization_id='${org}';
+      DELETE FROM app.organization_cash_settings WHERE organization_id='${org}';
       UPDATE app.staff_memberships SET revoked_at=now() WHERE organization_id='${org}'`);
   }
 });

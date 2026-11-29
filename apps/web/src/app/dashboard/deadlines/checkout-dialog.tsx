@@ -163,9 +163,9 @@ function CheckoutDialog({ org, task, dismiss }: { org: string; task: Task; dismi
             {end && <p>Fin de validité le <strong>{frenchDate(end)}</strong></p>}
           </>}
           {correction && <label className="block">Motif de correction<Input name="reason" required maxLength={500}/></label>}
-          {ready && task.kind !== "renew" && <label className="block">{task.kind === "code" ? "Nouveau code à 6 chiffres" : "Code de caisse"}
-            <Input name="pin" type="password" inputMode="numeric" pattern="[0-9]{6}" minLength={6} maxLength={6} autoComplete="off" required /></label>}
-          {task.kind === "code" && !done && <label className="block">Confirmer le nouveau code<Input name="confirmation" type="password" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="off" required /></label>}
+          {ready && task.kind !== "renew" && <label className="block">{task.kind === "code" ? "Nouveau code à 4 chiffres" : "Code de caisse"}
+            <Input name="pin" type="password" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} autoComplete="off" required /></label>}
+          {task.kind === "code" && !done && <label className="block">Confirmer le nouveau code<Input name="confirmation" type="password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} autoComplete="off" required /></label>}
           <p role="status" aria-live="polite">{pending ? "Enregistrement…" : notice || (task.kind !== "code" && !options && !period ? "Chargement…" : "")}</p>
           <div className="flex flex-wrap gap-2">{ready && <Button type="submit" disabled={pending}>{task.kind === "code" ? "Enregistrer mon code" :
             task.kind === "renew" ? "Confirmer le renouvellement" : correction ? "Confirmer la correction" : "Confirmer les " + money(period!.amount)}</Button>}

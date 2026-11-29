@@ -628,6 +628,38 @@ export class StaffWriteService {
     return authoritativeOperationResult();
   }
 
+  async resetCashPin(
+    user: AuthenticatedUser,
+    organizationId: string,
+    staffMembershipId: string,
+  ): Promise<{ reset: boolean }> {
+    return withCustomerWrite(
+      this.database,
+      user,
+      { organizationHeader: organizationId, resource: 'staff' },
+      async (tx, scope) => {
+        await bindStaffAdminScope(tx, scope);
+        const [member] = await tx
+          .select({ authUserId: staffMemberships.authUserId })
+          .from(staffMemberships)
+          .where(
+            and(
+              eq(staffMemberships.organizationId, scope.organizationId),
+              eq(staffMemberships.id, staffMembershipId),
+              isNull(staffMemberships.revokedAt),
+            ),
+          );
+        if (!member) throw new CustomerDomainError('NOT_FOUND');
+        await tx.execute(
+          sql`DELETE FROM private.staff_cash_pins
+            WHERE organization_id = ${scope.organizationId}
+              AND auth_user_id = ${member.authUserId}`,
+        );
+        return { reset: true };
+      },
+    );
+  }
+
   /**
    * Deactivate a Manager staff account in the caller's own organization.
    *

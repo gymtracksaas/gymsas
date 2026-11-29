@@ -51,6 +51,8 @@ export type ContextOrganization = {
   role: StaffRole;
   status: OrganizationStatus;
   sites: ContextSite[];
+  cashPinRequired: boolean;
+  hasCashPin: boolean;
   /** Present only when `role === 'custom'`. */
   customRole?: ContextCustomRole;
 };

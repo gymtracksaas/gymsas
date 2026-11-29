@@ -84,13 +84,13 @@ describe('implemented actions registry', () => {
         'memberships.create',
         'memberships.read',
         'memberships.update',
+        'payments.collect',
         'payments.read',
+        'payments.summary.read',
         'periods.generate',
         'periods.read',
       ]),
     );
-    // A strict superset: the Membership bindings (GYM-92) and the financial
-    // bindings (GYM-93) are the only additions.
-    expect(implementedActions.length).toBe(gym82Copy.length + 6);
+    expect(implementedActions.length).toBe(gym82Copy.length + 8);
   });
 });

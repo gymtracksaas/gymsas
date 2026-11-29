@@ -15,6 +15,8 @@ export * from './payments.schema.js';
 export * from './period-settlements.schema.js';
 export * from './payment-reversals.schema.js';
 export * from './idempotency-requests.schema.js';
+export * from './organization-cash-settings.schema.js';
+export * from './staff-cash-pins.schema.js';
 export * from './demo-requests.schema.js';
 export * from './provisioning-operations.schema.js';
 export * from './credential-gates.schema.js';

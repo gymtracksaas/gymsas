@@ -155,4 +155,16 @@ export class StaffController {
     const staffMembershipId = uuid(rawStaffMembershipId);
     return this.writes.deactivate(user, organizationId, staffMembershipId);
   }
+
+  @Post(':staffMembershipId/cash-pin/reset')
+  @HttpCode(HttpStatus.OK)
+  resetCashPin(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') rawOrganizationId: unknown,
+    @Param('staffMembershipId') rawStaffMembershipId: unknown,
+  ) {
+    const organizationId = organizationHeader(rawOrganizationId);
+    const staffMembershipId = uuid(rawStaffMembershipId);
+    return this.writes.resetCashPin(user, organizationId, staffMembershipId);
+  }
 }

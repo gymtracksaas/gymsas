@@ -122,7 +122,14 @@ paths:
         default: {$ref: '#/components/responses/Error'}
     post:
       operationId: collectCash
-      description: Confirms the full price of one period at its site and records one immutable cash receipt.
+      description: |
+        Confirms the full price of one period at its site and records one
+        immutable cash receipt. Requires the custom-role action payments.collect
+        with the read co-grants periods.read, memberships.read and members.read;
+        legacy Owners and assigned Managers keep their existing behaviour. When
+        the organization's Owner has activated the payment PIN
+        (cash-pin-policy), the caller's 4-digit PIN is verified before any
+        write.
       parameters: [{$ref: '#/components/parameters/RetryKey'}]
       requestBody:
         required: true
@@ -131,7 +138,7 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [periodId, amountMinor, pin]
+              required: [periodId, amountMinor]
               properties:
                 periodId: {type: string, format: uuid}
                 amountMinor: {type: string, pattern: '^[1-9][0-9]{0,18}$'}
@@ -142,11 +149,46 @@ paths:
           headers: *cacheHeaders
           content: {application/json: {schema: {$ref: '#/components/schemas/Receipt'}}}
         default: {$ref: '#/components/responses/Error'}
+  /payments/cash-pin-policy:
+    parameters: [{$ref: '#/components/parameters/Organization'}]
+    patch:
+      operationId: setCashPinPolicy
+      description: |
+        Owner-only toggle of the organization-scoped 4-digit payment PIN.
+        A Manager or custom-role caller is denied with 403; the setting never
+        touches app.organizations.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [cashPinRequired]
+              properties:
+                cashPinRequired: {type: boolean}
+      responses:
+        '200':
+          description: The stored toggle state after the write.
+          headers: *cacheHeaders
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [cashPinRequired]
+                properties:
+                  cashPinRequired: {type: boolean}
+        default: {$ref: '#/components/responses/Error'}
   /payments/cash-code:
     parameters: [{$ref: '#/components/parameters/Organization'}]
     post:
       operationId: configureCashCode
-      description: Verifies the signed-in owner's current password before creating or replacing their personal code.
+      description: |
+        Verifies the signed-in staff member's current password before creating
+        or replacing their personal 4-digit code in the selected organization.
+        Requires an active organization and, for a custom role, the activated
+        payments.collect action.
       requestBody:
         required: true
         content:
@@ -168,7 +210,10 @@ paths:
     parameters: *detailParameters
     post:
       operationId: correctCashReceipt
-      description: Preserves the original receipt and records a reasoned reversal for the current settlement.
+      description: |
+        Preserves the original receipt and records a reasoned reversal for the
+        current settlement. Owner-only; the Owner's 4-digit PIN is verified when
+        the payment PIN is activated for the organization.
       parameters: [{$ref: '#/components/parameters/RetryKey'}]
       requestBody:
         required: true
@@ -177,7 +222,7 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [reason, pin]
+              required: [reason]
               properties:
                 reason: {type: string, minLength: 1, maxLength: 500}
                 pin: {$ref: '#/components/schemas/CashCode'}
@@ -226,7 +271,7 @@ components:
                   code: {type: string, enum: [CASH_CODE_REQUIRED, CASH_CODE_INVALID, CASH_CODE_LOCKED, REAUTH_REQUIRED]}
                   message: {type: string}
   schemas:
-    CashCode: {type: string, format: password, writeOnly: true, pattern: '^[0-9]{6}$'}
+    CashCode: {type: string, format: password, writeOnly: true, pattern: '^[0-9]{4}$'}
     State: {type: string, enum: [paid, unpaid, overdue, exempt, cancelled]}
     MinorUnits: {type: string, pattern: '^(0|[1-9][0-9]{0,18})$'}
     Page:
