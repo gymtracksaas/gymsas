@@ -427,12 +427,26 @@ paths:
       - $ref: "#/components/parameters/Organization"
     get:
       operationId: listMembershipDeadlines
-      description: Owner-only deadlines in each site's local calendar.
+      description: >-
+        Deadlines in each site's local calendar, scoped to the caller's
+        assigned sites. Legacy Owners and Managers read with their legacy
+        behaviour; a custom role needs the activated memberships.read and
+        members.read actions. The expired view lists memberships whose
+        effective status is expired and that have no active or upcoming
+        successor on the same member and site, most recently expired first.
+        The overdue view selects unpaid past-due periods, so it additionally
+        requires the effective periods.read action: a caller without it is
+        denied with 403 rather than served an empty list. The plan name and
+        the period projection are gated on the effective plans.read and
+        periods.read actions (stored on the role AND activated in the
+        deployment): a caller without one of them receives plan: null, or
+        periodId: null with paymentState review, instead of rows or fields
+        row-level security would hide.
       parameters:
         - &deadlineView
           name: view
           in: query
-          schema: { type: string, enum: [today, upcoming, overdue], default: today }
+          schema: { type: string, enum: [today, upcoming, overdue, expired], default: today }
         - $ref: "#/components/parameters/SiteFilter"
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
@@ -583,7 +597,8 @@ components:
     MembershipDeadline:
       type: object
       additionalProperties: false
-      required: [membershipId, periodId, name, memberNumber, site, plan, date, paymentState]
+      description: The plan name is null when the caller cannot read the plan; planId is always reported.
+      required: [membershipId, periodId, name, memberNumber, phone, site, plan, planId, date, paymentState]
       properties:
         membershipId: { $ref: "#/components/schemas/Uuid" }
         periodId:
@@ -592,8 +607,10 @@ components:
             - type: "null"
         name: { type: string }
         memberNumber: { type: string, pattern: '^GT-[0-9]{6,}$' }
+        phone: { type: [string, "null"] }
         site: { type: string }
-        plan: { type: string }
+        plan: { type: [string, "null"] }
+        planId: { $ref: "#/components/schemas/Uuid" }
         date: { type: string, format: date }
         paymentState: { type: string, enum: [paid, unpaid, overdue, exempt, review] }
     Uuid:

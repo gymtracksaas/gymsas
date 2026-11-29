@@ -193,7 +193,23 @@ paths:
         it settles, and the state it reports is derived from that period's
         settlement. A caller without periods.read is denied rather than
         served an empty list.
-      parameters: *listParameters
+        recordedByAuthUserId filters by the assistant who collected the cash.
+        receivedFrom/receivedTo bound the collection date of received_at in the
+        collected site's timezone; they are distinct from the coverage filters
+        dateFrom/dateTo, which select the associated membership coverage.
+      parameters:
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 25}}
+        - {in: query, name: offset, schema: {type: integer, minimum: 0, maximum: 100000, default: 0}}
+        - {in: query, name: siteId, schema: {type: string, format: uuid}}
+        - {in: query, name: memberId, schema: {type: string, format: uuid}}
+        - {in: query, name: membershipId, schema: {type: string, format: uuid}}
+        - {in: query, name: periodId, schema: {type: string, format: uuid}}
+        - {in: query, name: state, schema: {$ref: '#/components/schemas/State'}}
+        - {in: query, name: dateFrom, schema: {type: string, format: date}}
+        - {in: query, name: dateTo, schema: {type: string, format: date}}
+        - {in: query, name: recordedByAuthUserId, schema: {type: string, format: uuid}}
+        - {in: query, name: receivedFrom, schema: {type: string, format: date}}
+        - {in: query, name: receivedTo, schema: {type: string, format: date}}
       responses:
         '200':
           description: Authorized receipts, ordered by recording time and ID descending.
@@ -233,6 +249,32 @@ paths:
           description: Receipt after commit or a verified retry.
           headers: *cacheHeaders
           content: {application/json: {schema: {$ref: '#/components/schemas/Receipt'}}}
+        default: {$ref: '#/components/responses/Error'}
+  /payments/summary:
+    parameters: [{$ref: '#/components/parameters/Organization'}]
+    get:
+      operationId: summarizePayments
+      description: |
+        Net MAD cash summary for the Owner, or for a custom role granted the
+        activated payments.summary.read action, scoped to the assigned sites.
+        Legacy Managers and payments.collect-only staff are denied with 403
+        and never receive zeroed totals.
+        Buckets run in each payment's collected site timezone: Today is the
+        site-local calendar day, This Week ISO Monday 00:00 site-local and
+        This Month the 1st 00:00 site-local, each to now, grouped on
+        received_at. Reversed payments are excluded from every net total;
+        reversedCount and reversedAmountMinor report the reversals whose
+        reversed_at falls in the bucket, in the same site-local time, so a
+        receipt received before site-local midnight and reversed the next day
+        is accounted for without distorting net cash. Money is a base-10
+        integer string in MAD minor units.
+      responses:
+        '200':
+          description: Net totals for Today, This Week and This Month, per site and per assistant.
+          headers: *cacheHeaders
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CashSummary'}
         default: {$ref: '#/components/responses/Error'}
   /payments/cash-pin-policy:
     parameters: [{$ref: '#/components/parameters/Organization'}]
@@ -366,6 +408,49 @@ components:
                   message: {type: string}
   schemas:
     CashCode: {type: string, format: password, writeOnly: true, pattern: '^[0-9]{4}$'}
+    CashSummary:
+      type: object
+      additionalProperties: false
+      required: [currency, today, week, month, sites, assistants]
+      properties:
+        currency: {type: string, const: MAD}
+        today: {$ref: '#/components/schemas/CashBucket'}
+        week: {$ref: '#/components/schemas/CashBucket'}
+        month: {$ref: '#/components/schemas/CashBucket'}
+        sites:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [siteId, siteName, today, week, month]
+            properties:
+              siteId: {type: string, format: uuid}
+              siteName: {type: string}
+              today: {$ref: '#/components/schemas/CashBucket'}
+              week: {$ref: '#/components/schemas/CashBucket'}
+              month: {$ref: '#/components/schemas/CashBucket'}
+        assistants:
+          type: array
+          description: The staff email of an assistant is reported only when the caller can read that staff directory row; otherwise it is null.
+          items:
+            type: object
+            additionalProperties: false
+            required: [authUserId, email, today, week, month]
+            properties:
+              authUserId: {type: string, format: uuid}
+              email: {type: [string, 'null']}
+              today: {$ref: '#/components/schemas/CashBucket'}
+              week: {$ref: '#/components/schemas/CashBucket'}
+              month: {$ref: '#/components/schemas/CashBucket'}
+    CashBucket:
+      type: object
+      additionalProperties: false
+      required: [count, netAmountMinor, reversedCount, reversedAmountMinor]
+      properties:
+        count: {type: integer, minimum: 0}
+        netAmountMinor: {$ref: '#/components/schemas/MinorUnits'}
+        reversedCount: {type: integer, minimum: 0}
+        reversedAmountMinor: {$ref: '#/components/schemas/MinorUnits'}
     State: {type: string, enum: [paid, unpaid, overdue, exempt, cancelled]}
     MinorUnits: {type: string, pattern: '^(0|[1-9][0-9]{0,18})$'}
     Page:
@@ -400,7 +485,7 @@ components:
     Receipt:
       type: object
       additionalProperties: false
-      required: [id, organizationId, membershipPeriodId, amountMinor, currency, method, receivedAt, recordedAt, recordedByAuthUserId, collectedSiteId, backdateReason, siteId, memberId, membershipId, periodState, reversal]
+      required: [id, organizationId, membershipPeriodId, amountMinor, currency, method, receivedAt, recordedAt, recordedByAuthUserId, collectedSiteId, backdateReason, siteId, memberId, membershipId, periodState, recordedBy, reversal]
       properties:
         id: {type: string, format: uuid}
         organizationId: {type: string, format: uuid}
@@ -417,6 +502,14 @@ components:
         memberId: {type: string, format: uuid}
         membershipId: {type: string, format: uuid}
         periodState: {$ref: '#/components/schemas/State'}
+        recordedBy:
+          type: object
+          additionalProperties: false
+          description: The collector's staff email is reported only when the caller can read that staff directory row; otherwise it is null.
+          required: [id, email]
+          properties:
+            id: {type: string, format: uuid}
+            email: {type: [string, 'null']}
         reversal:
           type: [object, 'null']
           required: [id, organizationId, paymentId, reversedByAuthUserId, reason, reversedAt]

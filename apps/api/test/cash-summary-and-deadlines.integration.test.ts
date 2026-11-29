@@ -1,0 +1,955 @@
+import type { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+
+import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
+import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
+import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
+import { DatabaseService } from '../src/database/database.service.js';
+import { realCredentialGateProvider } from './support/credential-gate-test-double.js';
+import {
+  MembershipPeriodsController,
+  PaymentsController,
+} from '../src/payments/financial.controller.js';
+import { FinancialReadService } from '../src/payments/financial-read.service.js';
+import { FinancialWriteService } from '../src/payments/financial-write.service.js';
+import { MembershipDeadlinesController } from '../src/membership-deadlines/membership-deadlines.controller.js';
+import { MembershipDeadlinesService } from '../src/membership-deadlines/membership-deadlines.service.js';
+import { RenewalService } from '../src/membership-deadlines/renewal.service.js';
+import {
+  customerFixture,
+  id,
+  startCustomerPostgres,
+  type CustomerPostgresHarness,
+} from './support/customer-postgres-harness.js';
+import { forbiddenBody, memberApi } from './support/member-rbac-support.js';
+
+const {
+  atlas,
+  rif,
+  atlasOwner,
+  atlasManager,
+  revokedManager,
+  atlasOne,
+  atlasTwo,
+  rifOnly,
+} = customerFixture;
+
+const uSummary = id(300);
+const uCollectOnly = id(301);
+const uDeadlines = id(302);
+const uDeadlinesMinimal = id(303);
+const uMembershipsOnly = id(304);
+const uForeign = id(305);
+const uAssistantA = id(306);
+const uAssistantB = id(307);
+const uPaymentsRead = id(308);
+const uCollectDeadlines = id(309);
+const uDeadlinesPartial = id(310);
+
+const roleSummary = id(320);
+const roleCollectOnly = id(321);
+const roleDeadlines = id(322);
+const roleDeadlinesMinimal = id(323);
+const roleMembershipsOnly = id(324);
+const roleForeign = id(325);
+const roleAssistantA = id(326);
+const roleAssistantB = id(327);
+const rolePaymentsRead = id(328);
+const roleCollectDeadlines = id(329);
+const roleDeadlinesPartial = id(330);
+
+const mSummary = id(340);
+const mCollectOnly = id(341);
+const mDeadlines = id(342);
+const mDeadlinesMinimal = id(343);
+const mMembershipsOnly = id(344);
+const mForeign = id(345);
+const mAssistantA = id(346);
+const mAssistantB = id(347);
+const mPaymentsRead = id(348);
+const mCollectDeadlines = id(349);
+const mDeadlinesPartial = id(350);
+
+const aSummary = id(360);
+const aCollectOnly = id(361);
+const aDeadlines = id(362);
+const aDeadlinesMinimal = id(363);
+const aMembershipsOnly = id(364);
+const aForeign = id(365);
+const aPaymentsRead = id(366);
+const aCollectDeadlines = id(367);
+const aDeadlinesPartial = id(368);
+
+const customerLedgerOne = id(400);
+const customerLedgerTwo = id(401);
+const customerExpired = id(402);
+const customerSiteTwo = id(403);
+const customerActive = id(404);
+const customerOverdue = id(405);
+const customerSuperseded = id(406);
+const customerTokyo = id(407);
+
+const planLedger = id(410);
+const planDeadlines = id(411);
+
+const membershipLedgerOne = id(420);
+const membershipLedgerTwo = id(421);
+const membershipExpiredPaid = id(422);
+const membershipSuperseded = id(423);
+const membershipRecordedExpired = id(424);
+const membershipActive = id(425);
+const membershipOverdue = id(426);
+const membershipExpiredSiteTwo = id(427);
+const membershipSuccessor = id(428);
+const membershipLedgerTokyo = id(429);
+
+const periodLedgerOne = id(430);
+const periodLedgerTwo = id(431);
+const periodExpiredPaid = id(432);
+const periodOverdue = id(433);
+const periodLedgerTokyo = id(434);
+
+const paymentToday = id(440);
+const paymentYesterday = id(441);
+const paymentWeek = id(442);
+const paymentMonth = id(443);
+const paymentOld = id(444);
+const paymentExpiredSettle = id(445);
+const paymentLarge = id(446);
+const paymentTokyo = id(447);
+const paymentTokyoPrev = id(448);
+const reversalYesterday = id(450);
+
+const siteTokyo = id(460);
+
+const fullRollout = new RbacRolloutState([
+  'payments.summary.read',
+  'payments.collect',
+  'payments.read',
+  'periods.read',
+  'memberships.read',
+  'members.read',
+  'plans.read',
+]);
+const disabledRollout = new RbacRolloutState();
+const partialRollout = new RbacRolloutState(['memberships.read', 'members.read']);
+
+const emailAssistantA = 'assistant.a@atlas.test';
+const emailAssistantB = 'assistant.b@atlas.test';
+
+const amountLarge = 9007199254740993n;
+
+let harness: CustomerPostgresHarness | undefined;
+let admin: CustomerPostgresHarness['admin'];
+let database: DatabaseService;
+let app: INestApplication;
+let disabledApp: INestApplication;
+let partialApp: INestApplication;
+
+const api = memberApi;
+
+const CASABLANCA = 'Africa/Casablanca';
+const TOKYO = 'Asia/Tokyo';
+
+const siteNames: Record<string, string> = {
+  [atlasOne]: 'Atlas One',
+  [atlasTwo]: 'Atlas Two',
+  [siteTokyo]: 'Atlas Tokyo',
+};
+
+type SiteBoundaries = { day: Date; week: Date; month: Date };
+
+type FixturePayment = {
+  id: string;
+  siteId: string;
+  timezone: string;
+  amountMinor: bigint;
+  receivedAt: Date;
+  recordedBy: string;
+  reversed: boolean;
+  reversedAt?: Date;
+};
+
+let fixturePayments: FixturePayment[] = [];
+
+function bucketFor(
+  payments: FixturePayment[],
+  boundaries: Map<string, SiteBoundaries>,
+  period: 'day' | 'week' | 'month',
+) {
+  let count = 0;
+  let net = 0n;
+  let reversedCount = 0;
+  let reversedAmount = 0n;
+  for (const payment of payments) {
+    const boundary = boundaries.get(payment.timezone)![period];
+    if (payment.reversed) {
+      if ((payment.reversedAt ?? payment.receivedAt).getTime() < boundary.getTime()) continue;
+      reversedCount += 1;
+      reversedAmount += payment.amountMinor;
+      continue;
+    }
+    if (payment.receivedAt.getTime() < boundary.getTime()) continue;
+    count += 1;
+    net += payment.amountMinor;
+  }
+  return {
+    count,
+    netAmountMinor: net.toString(),
+    reversedCount,
+    reversedAmountMinor: reversedAmount.toString(),
+  };
+}
+
+function expectedSummary(
+  payments: FixturePayment[],
+  boundaries: Map<string, SiteBoundaries>,
+  emailOf: (authUserId: string) => string | null,
+) {
+  const siteIds = [...new Set(payments.map((payment) => payment.siteId))].sort((left, right) => {
+    const byName = siteNames[left]! < siteNames[right]!
+      ? -1
+      : siteNames[left]! > siteNames[right]!
+        ? 1
+        : 0;
+    return byName || (left < right ? -1 : left > right ? 1 : 0);
+  });
+  const sites = siteIds.map((siteId) => {
+    const sitePayments = payments.filter((payment) => payment.siteId === siteId);
+    return {
+      siteId,
+      siteName: siteNames[siteId],
+      today: bucketFor(sitePayments, boundaries, 'day'),
+      week: bucketFor(sitePayments, boundaries, 'week'),
+      month: bucketFor(sitePayments, boundaries, 'month'),
+    };
+  });
+  const assistantIds = [...new Set(payments.map((payment) => payment.recordedBy))]
+    .sort((left, right) => {
+      const leftEmail = emailOf(left) ?? '~';
+      const rightEmail = emailOf(right) ?? '~';
+      const byEmail = leftEmail < rightEmail ? -1 : leftEmail > rightEmail ? 1 : 0;
+      return byEmail || (left < right ? -1 : left > right ? 1 : 0);
+    });
+  const assistants = assistantIds.map((authUserId) => {
+    const own = payments.filter((payment) => payment.recordedBy === authUserId);
+    return {
+      authUserId,
+      email: emailOf(authUserId),
+      today: bucketFor(own, boundaries, 'day'),
+      week: bucketFor(own, boundaries, 'week'),
+      month: bucketFor(own, boundaries, 'month'),
+    };
+  });
+  return {
+    currency: 'MAD',
+    today: bucketFor(payments, boundaries, 'day'),
+    week: bucketFor(payments, boundaries, 'week'),
+    month: bucketFor(payments, boundaries, 'month'),
+    sites,
+    assistants,
+  };
+}
+
+const jwtUsers: Record<string, string> = {
+  owner: atlasOwner,
+  manager: atlasManager,
+  revoked: revokedManager,
+  summary: uSummary,
+  collectOnly: uCollectOnly,
+  deadlines: uDeadlines,
+  deadlinesMinimal: uDeadlinesMinimal,
+  membershipsOnly: uMembershipsOnly,
+  foreign: uForeign,
+  paymentsRead: uPaymentsRead,
+  collectDeadlines: uCollectDeadlines,
+  deadlinesPartial: uDeadlinesPartial,
+  suspendedOwner: customerFixture.suspendedOwner,
+};
+const verifyJwt = async (token: string) => {
+  const userId = jwtUsers[token];
+  if (!userId) throw new Error('Invalid synthetic JWT');
+  return { id: userId };
+};
+
+async function buildApp(
+  rollout: RbacRolloutState,
+  db: DatabaseService = database,
+): Promise<INestApplication> {
+  const module = await Test.createTestingModule({
+    controllers: [MembershipPeriodsController, PaymentsController, MembershipDeadlinesController],
+    providers: [
+      SupabaseJwtGuard,
+      { provide: SupabaseJwtService, useValue: { verify: verifyJwt } },
+      realCredentialGateProvider(db),
+      { provide: RbacRolloutState, useValue: rollout },
+      {
+        provide: FinancialReadService,
+        useValue: new FinancialReadService(db, rollout),
+      },
+      {
+        provide: FinancialWriteService,
+        useValue: new FinancialWriteService(db, rollout),
+      },
+      {
+        provide: MembershipDeadlinesService,
+        useValue: new MembershipDeadlinesService(db, rollout),
+      },
+      { provide: RenewalService, useValue: new RenewalService(db) },
+    ],
+  }).compile();
+  const target = module.createNestApplication();
+  await target.init();
+  return target;
+}
+
+async function siteBoundaries(timezone: string) {
+  const rows = await admin`
+    SELECT (date_trunc('day', now() AT TIME ZONE ${timezone}) AT TIME ZONE ${timezone}) AS day,
+           (date_trunc('week', now() AT TIME ZONE ${timezone}) AT TIME ZONE ${timezone}) AS week,
+           (date_trunc('month', now() AT TIME ZONE ${timezone}) AT TIME ZONE ${timezone}) AS month`;
+  const row = rows[0] as { day: Date; week: Date; month: Date };
+  return { day: row.day, week: row.week, month: row.month };
+}
+
+async function collectionDates(): Promise<Map<string, string>> {
+  const rows = await admin`
+    SELECT p.id, (p.received_at AT TIME ZONE s.timezone)::date::text AS local_date
+    FROM app.payments p JOIN app.sites s
+      ON s.organization_id = p.organization_id AND s.id = p.collected_site_id
+    WHERE p.organization_id = ${atlas}`;
+  return new Map(rows.map((row) => [row.id as string, row.local_date as string]));
+}
+
+beforeAll(async () => {
+  harness = await startCustomerPostgres({ isolation: 'template' });
+  admin = harness.admin;
+  database = harness.database;
+
+  await admin`INSERT INTO auth.users VALUES
+    (${uSummary}),(${uCollectOnly}),(${uDeadlines}),(${uDeadlinesMinimal}),
+    (${uMembershipsOnly}),(${uForeign}),(${uAssistantA}),(${uAssistantB}),
+    (${uPaymentsRead}),(${uCollectDeadlines}),(${uDeadlinesPartial})`;
+  await admin`INSERT INTO app.staff_roles(id, organization_id, name, catalog_version) VALUES
+    (${roleSummary},${atlas},'Summary desk',1),
+    (${roleCollectOnly},${atlas},'Collect desk',1),
+    (${roleDeadlines},${atlas},'Deadlines desk',1),
+    (${roleDeadlinesMinimal},${atlas},'Deadlines minimal desk',1),
+    (${roleMembershipsOnly},${atlas},'Memberships only desk',1),
+    (${roleForeign},${rif},'Rif deadlines desk',1),
+    (${roleAssistantA},${atlas},'Assistant A',1),
+    (${roleAssistantB},${atlas},'Assistant B',1),
+    (${rolePaymentsRead},${atlas},'Receipts ledger desk',1),
+    (${roleCollectDeadlines},${atlas},'Collect deadlines desk',1),
+    (${roleDeadlinesPartial},${atlas},'Deadlines partial desk',1)`;
+  await admin`INSERT INTO app.staff_role_permissions(staff_role_id, permission_key) VALUES
+    (${roleSummary},'payments.summary.read'),
+    (${roleCollectOnly},'payments.collect'),
+    (${roleDeadlines},'memberships.read'),
+    (${roleDeadlines},'members.read'),
+    (${roleDeadlines},'plans.read'),
+    (${roleDeadlines},'periods.read'),
+    (${roleDeadlinesMinimal},'memberships.read'),
+    (${roleDeadlinesMinimal},'members.read'),
+    (${roleMembershipsOnly},'memberships.read'),
+    (${roleForeign},'payments.summary.read'),
+    (${roleForeign},'memberships.read'),
+    (${roleForeign},'members.read'),
+    (${rolePaymentsRead},'payments.read'),
+    (${rolePaymentsRead},'periods.read'),
+    (${roleCollectDeadlines},'payments.collect'),
+    (${roleCollectDeadlines},'memberships.read'),
+    (${roleCollectDeadlines},'members.read'),
+    (${roleDeadlinesPartial},'memberships.read'),
+    (${roleDeadlinesPartial},'members.read'),
+    (${roleDeadlinesPartial},'plans.read'),
+    (${roleDeadlinesPartial},'periods.read')`;
+  await admin`INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role, custom_role_id, contact_email) VALUES
+    (${mSummary},${atlas},${uSummary},NULL,${roleSummary},'summary@atlas.test'),
+    (${mCollectOnly},${atlas},${uCollectOnly},NULL,${roleCollectOnly},'collect@atlas.test'),
+    (${mDeadlines},${atlas},${uDeadlines},NULL,${roleDeadlines},'deadlines@atlas.test'),
+    (${mDeadlinesMinimal},${atlas},${uDeadlinesMinimal},NULL,${roleDeadlinesMinimal},'minimal@atlas.test'),
+    (${mMembershipsOnly},${atlas},${uMembershipsOnly},NULL,${roleMembershipsOnly},'memberships@atlas.test'),
+    (${mForeign},${rif},${uForeign},NULL,${roleForeign},'foreign@rif.test'),
+    (${mAssistantA},${atlas},${uAssistantA},NULL,${roleAssistantA},${emailAssistantA}),
+    (${mAssistantB},${atlas},${uAssistantB},NULL,${roleAssistantB},${emailAssistantB}),
+    (${mPaymentsRead},${atlas},${uPaymentsRead},NULL,${rolePaymentsRead},'receipts@atlas.test'),
+    (${mCollectDeadlines},${atlas},${uCollectDeadlines},NULL,${roleCollectDeadlines},'collect.deadlines@atlas.test'),
+    (${mDeadlinesPartial},${atlas},${uDeadlinesPartial},NULL,${roleDeadlinesPartial},'partial@atlas.test')`;
+  await admin`INSERT INTO app.site_assignments(id, organization_id, staff_membership_id, site_id) VALUES
+    (${aSummary},${atlas},${mSummary},${atlasOne}),
+    (${aCollectOnly},${atlas},${mCollectOnly},${atlasOne}),
+    (${aDeadlines},${atlas},${mDeadlines},${atlasOne}),
+    (${aDeadlinesMinimal},${atlas},${mDeadlinesMinimal},${atlasOne}),
+    (${aMembershipsOnly},${atlas},${mMembershipsOnly},${atlasOne}),
+    (${aForeign},${rif},${mForeign},${rifOnly}),
+    (${aPaymentsRead},${atlas},${mPaymentsRead},${atlasOne}),
+    (${aCollectDeadlines},${atlas},${mCollectDeadlines},${atlasOne}),
+    (${aDeadlinesPartial},${atlas},${mDeadlinesPartial},${atlasOne})`;
+
+  await admin`INSERT INTO app.sites(id,organization_id,name,timezone) VALUES
+    (${siteTokyo},${atlas},'Atlas Tokyo',${TOKYO})`;
+  await admin`INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name,phone,status) VALUES
+    (${customerLedgerOne},${atlas},${atlasOne},'Ledger','One','+212610000001','active'),
+    (${customerLedgerTwo},${atlas},${atlasTwo},'Ledger','Two','+212610000002','active'),
+    (${customerExpired},${atlas},${atlasOne},'Expired','Paid','+212610000003','active'),
+    (${customerSiteTwo},${atlas},${atlasTwo},'Site','Two','+212610000004','active'),
+    (${customerActive},${atlas},${atlasOne},'Active','Member','+212610000005','active'),
+    (${customerOverdue},${atlas},${atlasOne},'Overdue','Member','+212610000006','active'),
+    (${customerSuperseded},${atlas},${atlasOne},'Superseded','Renewal','+212610000007','active'),
+    (${customerTokyo},${atlas},${siteTokyo},'Tokyo','Ledger','+816100000001','active')`;
+  await admin`INSERT INTO app.membership_plans(id,organization_id,name,duration_months,price) VALUES
+    (${planLedger},${atlas},'Ledger Monthly',1,250),
+    (${planDeadlines},${atlas},'Deadlines Monthly',1,250)`;
+  await admin`INSERT INTO app.memberships(id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date,status) VALUES
+    (${membershipLedgerOne},${atlas},${atlasOne},${customerLedgerOne},${planLedger},(date_trunc('month',CURRENT_DATE) - INTERVAL '2 months')::date,CURRENT_DATE + 30,'active'),
+    (${membershipLedgerTwo},${atlas},${atlasTwo},${customerLedgerTwo},${planLedger},(date_trunc('month',CURRENT_DATE) - INTERVAL '2 months')::date,CURRENT_DATE + 30,'active'),
+    (${membershipExpiredPaid},${atlas},${atlasOne},${customerExpired},${planDeadlines},(date_trunc('month',CURRENT_DATE) - INTERVAL '2 months')::date,(date_trunc('month',CURRENT_DATE) - INTERVAL '1 day')::date,'active'),
+    (${membershipSuperseded},${atlas},${atlasOne},${customerSuperseded},${planDeadlines},(date_trunc('month',CURRENT_DATE) - INTERVAL '2 months')::date,(date_trunc('month',CURRENT_DATE) - INTERVAL '5 days')::date,'active'),
+    (${membershipSuccessor},${atlas},${atlasOne},${customerSuperseded},${planDeadlines},(date_trunc('month',CURRENT_DATE) - INTERVAL '5 days')::date,CURRENT_DATE + 20,'active'),
+    (${membershipRecordedExpired},${atlas},${atlasOne},${customerExpired},${planDeadlines},(date_trunc('month',CURRENT_DATE) - INTERVAL '2 months')::date,CURRENT_DATE + 30,'expired'),
+    (${membershipActive},${atlas},${atlasOne},${customerActive},${planDeadlines},(date_trunc('month',CURRENT_DATE) - INTERVAL '2 months')::date,CURRENT_DATE + 5,'active'),
+    (${membershipOverdue},${atlas},${atlasOne},${customerOverdue},${planDeadlines},(date_trunc('month',CURRENT_DATE) - INTERVAL '2 months')::date,CURRENT_DATE + 25,'active'),
+    (${membershipExpiredSiteTwo},${atlas},${atlasTwo},${customerSiteTwo},${planDeadlines},(date_trunc('month',CURRENT_DATE) - INTERVAL '2 months')::date,(date_trunc('month',CURRENT_DATE) - INTERVAL '3 days')::date,'active'),
+    (${membershipLedgerTokyo},${atlas},${siteTokyo},${customerTokyo},${planLedger},(date_trunc('month',CURRENT_DATE) - INTERVAL '2 months')::date,CURRENT_DATE + 30,'active')`;
+  await admin`INSERT INTO app.membership_periods(id,organization_id,site_id,customer_id,membership_id,starts_on,ends_on_exclusive,due_date,price_minor,status) VALUES
+    (${periodLedgerOne},${atlas},${atlasOne},${customerLedgerOne},${membershipLedgerOne},(date_trunc('month',CURRENT_DATE) - INTERVAL '2 months')::date,(date_trunc('month',CURRENT_DATE) - INTERVAL '1 month')::date,(date_trunc('month',CURRENT_DATE) - INTERVAL '2 months')::date,25000,'expected'),
+    (${periodLedgerTwo},${atlas},${atlasTwo},${customerLedgerTwo},${membershipLedgerTwo},(date_trunc('month',CURRENT_DATE) - INTERVAL '2 months')::date,(date_trunc('month',CURRENT_DATE) - INTERVAL '1 month')::date,(date_trunc('month',CURRENT_DATE) - INTERVAL '2 months')::date,25000,'expected'),
+    (${periodExpiredPaid},${atlas},${atlasOne},${customerExpired},${membershipExpiredPaid},(date_trunc('month',CURRENT_DATE) - INTERVAL '1 month')::date,(date_trunc('month',CURRENT_DATE))::date,(date_trunc('month',CURRENT_DATE) - INTERVAL '1 month')::date,25000,'expected'),
+    (${periodOverdue},${atlas},${atlasOne},${customerOverdue},${membershipOverdue},(date_trunc('month',CURRENT_DATE) - INTERVAL '2 months')::date,(date_trunc('month',CURRENT_DATE) - INTERVAL '1 month')::date,(date_trunc('month',CURRENT_DATE) - INTERVAL '2 months')::date,25000,'expected'),
+    (${periodLedgerTokyo},${atlas},${siteTokyo},${customerTokyo},${membershipLedgerTokyo},(date_trunc('month',CURRENT_DATE) - INTERVAL '2 months')::date,(date_trunc('month',CURRENT_DATE) - INTERVAL '1 month')::date,(date_trunc('month',CURRENT_DATE) - INTERVAL '2 months')::date,25000,'expected')`;
+
+  const nowMs = Date.now();
+  const boundaries = new Map<string, SiteBoundaries>();
+  boundaries.set(CASABLANCA, await siteBoundaries(CASABLANCA));
+  boundaries.set(TOKYO, await siteBoundaries(TOKYO));
+  const clamp = (instant: number) => Math.min(instant, nowMs - 60_000);
+  const insert = async (
+    id: string,
+    siteId: string,
+    timezone: string,
+    amountMinor: bigint,
+    receivedAt: Date,
+    recordedBy: string,
+    reversed: boolean,
+    periodId: string,
+  ) => {
+    await admin`INSERT INTO app.payments(id,organization_id,membership_period_id,amount_minor,received_at,recorded_by_auth_user_id,collected_site_id) VALUES
+      (${id},${atlas},${periodId},${amountMinor.toString()},${receivedAt},${recordedBy},${siteId})`;
+    let reversedAt: Date | undefined;
+    if (reversed) {
+      reversedAt = new Date();
+      await admin`INSERT INTO app.period_settlements(organization_id,membership_period_id,payment_id) VALUES
+        (${atlas},${periodId},${id})`;
+      await admin`INSERT INTO app.payment_reversals(id,organization_id,payment_id,reversed_by_auth_user_id,reason,reversed_at) VALUES
+        (${reversalYesterday},${atlas},${id},${atlasOwner},'Synthetic correction',now())`;
+    }
+    fixturePayments.push({ id, siteId, timezone, amountMinor, receivedAt, recordedBy, reversed, reversedAt });
+  };
+  const casablanca = boundaries.get(CASABLANCA)!;
+  const tokyo = boundaries.get(TOKYO)!;
+  await insert(
+    paymentToday, atlasOne, CASABLANCA, 1000n,
+    new Date(casablanca.day.getTime() + 60_000), uAssistantA, false, periodLedgerOne,
+  );
+  await insert(
+    paymentYesterday, atlasOne, CASABLANCA, 25000n,
+    new Date(casablanca.day.getTime() - 2 * 3_600_000), uAssistantB, true, periodLedgerOne,
+  );
+  await insert(
+    paymentWeek, atlasTwo, CASABLANCA, 2000n,
+    new Date(clamp(casablanca.week.getTime() + 60_000)), uAssistantA, false, periodLedgerTwo,
+  );
+  await insert(
+    paymentMonth, atlasOne, CASABLANCA, 4000n,
+    new Date(clamp(casablanca.month.getTime() + 60_000)), uAssistantB, false, periodLedgerOne,
+  );
+  await insert(
+    paymentOld, atlasOne, CASABLANCA, 9999n,
+    new Date(nowMs - 45 * 86_400_000), uAssistantA, false, periodLedgerOne,
+  );
+  await insert(
+    paymentLarge, atlasOne, CASABLANCA, amountLarge,
+    new Date(casablanca.day.getTime() + 120_000), uAssistantB, false, periodLedgerOne,
+  );
+  await insert(
+    paymentTokyo, siteTokyo, TOKYO, 7000n,
+    new Date(tokyo.day.getTime() + 60_000),
+    uAssistantA, false, periodLedgerTokyo,
+  );
+  await insert(
+    paymentTokyoPrev, siteTokyo, TOKYO, 7001n,
+    new Date(tokyo.day.getTime() - 2 * 3_600_000),
+    uAssistantB, false, periodLedgerTokyo,
+  );
+  await insert(
+    paymentExpiredSettle, atlasOne, CASABLANCA, 25000n,
+    new Date(nowMs - 45 * 86_400_000), atlasOwner, false, periodExpiredPaid,
+  );
+  await admin`INSERT INTO app.period_settlements(organization_id,membership_period_id,payment_id) VALUES
+    (${atlas},${periodExpiredPaid},${paymentExpiredSettle})`;
+
+  app = await buildApp(fullRollout);
+  disabledApp = await buildApp(disabledRollout);
+  partialApp = await buildApp(partialRollout);
+}, 180000);
+
+afterAll(async () => {
+  if (app) await app.close();
+  if (disabledApp) await disabledApp.close();
+  if (partialApp) await partialApp.close();
+  if (harness) await harness.close();
+});
+
+const emailOfForOwner = (authUserId: string) =>
+  authUserId === uAssistantA
+    ? emailAssistantA
+    : authUserId === uAssistantB
+      ? emailAssistantB
+      : null;
+
+describe('issue 62 cash summary (AC1, AC2)', () => {
+  let boundaries: Map<string, SiteBoundaries>;
+
+  beforeAll(async () => {
+    boundaries = new Map<string, SiteBoundaries>();
+    boundaries.set(CASABLANCA, await siteBoundaries(CASABLANCA));
+    boundaries.set(TOKYO, await siteBoundaries(TOKYO));
+  });
+
+  function netFor(period: 'day' | 'week' | 'month') {
+    return fixturePayments
+      .filter((payment: FixturePayment) =>
+        !payment.reversed &&
+        payment.receivedAt.getTime() >= boundaries.get(payment.timezone)![period].getTime(),
+      )
+      .reduce((sum: bigint, payment: FixturePayment) => sum + payment.amountMinor, 0n)
+      .toString();
+  }
+
+  it('serves the Owner the exact day/week/month buckets with site and assistant breakdowns', async () => {
+    const response = await api(app, 'owner').get('/payments/summary').expect(200);
+    expect(response.body).toEqual(expectedSummary(fixturePayments, boundaries, emailOfForOwner));
+    expect(response.body.today.netAmountMinor).toBe(netFor('day'));
+    expect(BigInt(response.body.today.netAmountMinor)).toBeGreaterThan(amountLarge);
+    expect(response.body.today.reversedCount).toBe(1);
+    expect(response.body.today.reversedAmountMinor).toBe('25000');
+    expect(response.body.month.reversedAmountMinor).toBe('25000');
+  });
+
+  it('evaluates each site bucket in its own timezone', async () => {
+    const response = await api(app, 'owner').get('/payments/summary').expect(200);
+    const tokyoPayments = fixturePayments.filter(
+      (payment: FixturePayment) => payment.siteId === siteTokyo,
+    );
+    expect(response.body.sites).toContainEqual({
+      siteId: siteTokyo,
+      siteName: 'Atlas Tokyo',
+      today: { count: 1, netAmountMinor: '7000', reversedCount: 0, reversedAmountMinor: '0' },
+      week: bucketFor(tokyoPayments, boundaries, 'week'),
+      month: bucketFor(tokyoPayments, boundaries, 'month'),
+    });
+    const atlasOnePayments = fixturePayments.filter(
+      (payment: FixturePayment) => payment.siteId === atlasOne,
+    );
+    expect(response.body.sites).toContainEqual({
+      siteId: atlasOne,
+      siteName: 'Atlas One',
+      today: bucketFor(atlasOnePayments, boundaries, 'day'),
+      week: bucketFor(atlasOnePayments, boundaries, 'week'),
+      month: bucketFor(atlasOnePayments, boundaries, 'month'),
+    });
+  });
+
+  it('serializes a receipt above the JavaScript safe-integer range exactly', async () => {
+    const response = await api(app, 'owner')
+      .get(`/payments/${paymentLarge}`)
+      .expect(200);
+    expect(response.body.amountMinor).toBe('9007199254740993');
+  });
+
+  it('resolves collector emails for the Owner through the staff directory', async () => {
+    const response = await api(app, 'owner').get('/payments/summary').expect(200);
+    expect(response.body.assistants).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ authUserId: uAssistantA, email: emailAssistantA }),
+        expect.objectContaining({ authUserId: uAssistantB, email: emailAssistantB }),
+      ]),
+    );
+  });
+
+  it('scopes a summary-granted custom role to its assigned collected sites', async () => {
+    const response = await api(app, 'summary').get('/payments/summary').expect(200);
+    const scoped = fixturePayments.filter((payment) => payment.siteId === atlasOne);
+    expect(response.body).toEqual(expectedSummary(scoped, boundaries, () => null));
+    for (const site of response.body.sites) {
+      expect(site.siteId).toBe(atlasOne);
+    }
+  });
+
+  it('denies a legacy Manager with 403 instead of zeroed totals', async () => {
+    await api(app, 'manager').get('/payments/summary').expect(403).expect(forbiddenBody);
+  });
+
+  it('denies a payments.collect-only custom role with 403', async () => {
+    await api(app, 'collectOnly').get('/payments/summary').expect(403).expect(forbiddenBody);
+  });
+
+  it('denies a custom role whose stored grant the rollout has not activated', async () => {
+    await api(disabledApp, 'summary').get('/payments/summary').expect(403).expect(forbiddenBody);
+  });
+
+  it('denies a foreign organization header', async () => {
+    await api(app, 'foreign', atlas).get('/payments/summary').expect(403).expect(forbiddenBody);
+    await api(app, 'owner', rif).get('/payments/summary').expect(403).expect(forbiddenBody);
+  });
+
+  it('denies a revoked staff member', async () => {
+    await api(app, 'revoked').get('/payments/summary').expect(403).expect(forbiddenBody);
+  });
+});
+
+describe('issue 62 cash ledger filters (AC3)', () => {
+  it('filters receipts by collector and collection date without touching the coverage filters', async () => {
+    const dates = await collectionDates();
+    const yesterdayDate = dates.get(paymentYesterday);
+    const todayDate = dates.get(paymentToday);
+
+    const response = await api(app, 'owner')
+      .get(`/payments?recordedByAuthUserId=${uAssistantB}` +
+        `&receivedFrom=${yesterdayDate}&receivedTo=${yesterdayDate}`)
+      .expect(200);
+    const expectedYesterday = fixturePayments.filter((payment) =>
+      payment.recordedBy === uAssistantB &&
+      dates.get(payment.id) === yesterdayDate,
+    );
+    expect(response.body.items.map((item: { id: string }) => item.id).sort())
+      .toEqual(expectedYesterday.map((payment) => payment.id).sort());
+    expect(response.body.items.map((item: { id: string }) => item.id))
+      .toContain(paymentYesterday);
+    expect(response.body.items[0]?.recordedBy).toEqual({
+      id: uAssistantB,
+      email: emailAssistantB,
+    });
+
+    const todayOnly = await api(app, 'owner')
+      .get(`/payments?recordedByAuthUserId=${uAssistantA}` +
+        `&receivedFrom=${todayDate}&receivedTo=${todayDate}`)
+      .expect(200);
+    const expectedToday = fixturePayments.filter((payment) =>
+      payment.recordedBy === uAssistantA &&
+      dates.get(payment.id) === todayDate,
+    );
+    expect(todayOnly.body.items.map((item: { id: string }) => item.id).sort())
+      .toEqual(expectedToday.map((payment) => payment.id).sort());
+  });
+
+  it('keeps the coverage dateFrom/dateTo filters working on the same list', async () => {
+    const rows = await admin`
+      SELECT (date_trunc('month', CURRENT_DATE) - INTERVAL '1 month' - INTERVAL '1 day')::date::text AS from_date,
+             (date_trunc('month', CURRENT_DATE))::date::text AS current_month`;
+    const row = rows[0] as { from_date: string; current_month: string };
+
+    const all = await api(app, 'owner')
+      .get(`/payments?dateFrom=${row.from_date}&dateTo=${row.current_month}`)
+      .expect(200);
+    expect(all.body.items).toHaveLength(fixturePayments.length);
+
+    const none = await api(app, 'owner')
+      .get(`/payments?dateFrom=${row.current_month}`)
+      .expect(200);
+    expect(none.body.items).toEqual([]);
+  });
+
+  it('combines the collector filter with the assigned-site scope of a legacy Manager', async () => {
+    const response = await api(app, 'manager')
+      .get(`/payments?recordedByAuthUserId=${uAssistantA}`)
+      .expect(200);
+    const expected = fixturePayments.filter((payment) =>
+      payment.recordedBy === uAssistantA && payment.siteId === atlasOne,
+    );
+    expect(response.body.items.map((item: { id: string }) => item.id).sort())
+      .toEqual(expected.map((payment) => payment.id).sort());
+  });
+
+  it('denies an explicit unassigned siteId to a legacy Manager and a custom role', async () => {
+    const denial = await api(app, 'manager')
+      .get(`/payments?siteId=${atlasTwo}`)
+      .expect(403)
+      .expect(forbiddenBody);
+    expect(denial.body.items).toBeUndefined();
+    await api(app, 'paymentsRead')
+      .get(`/payments?siteId=${atlasTwo}`)
+      .expect(403)
+      .expect(forbiddenBody);
+    await api(app, 'manager')
+      .get(`/payments?siteId=${atlasTwo}&recordedByAuthUserId=${uAssistantA}` +
+        '&receivedFrom=2026-01-01&receivedTo=2026-12-31')
+      .expect(403)
+      .expect(forbiddenBody);
+    await api(app, 'paymentsRead')
+      .get(`/payments?siteId=${atlasTwo}&receivedFrom=2026-01-01&receivedTo=2026-12-31`)
+      .expect(403)
+      .expect(forbiddenBody);
+  });
+
+  it('keeps an explicit assigned siteId working for every role', async () => {
+    const managerRows = await api(app, 'manager')
+      .get(`/payments?siteId=${atlasOne}`)
+      .expect(200);
+    expect(
+      managerRows.body.items.every((item: { siteId: string }) => item.siteId === atlasOne),
+    ).toBe(true);
+    expect(managerRows.body.items.length).toBeGreaterThan(0);
+
+    const customRows = await api(app, 'paymentsRead')
+      .get(`/payments?siteId=${atlasOne}&recordedByAuthUserId=${uAssistantA}` +
+        '&receivedFrom=2026-01-01&receivedTo=2026-12-31')
+      .expect(200);
+    expect(
+      customRows.body.items.every((item: { siteId: string }) => item.siteId === atlasOne),
+    ).toBe(true);
+
+    await api(app, 'owner').get(`/payments?siteId=${atlasTwo}`).expect(200);
+    await api(app, 'manager').get('/payments').expect(200);
+  });
+
+  it('rejects invalid filter combinations with the validation contract', async () => {
+    await api(app, 'owner')
+      .get('/payments?receivedFrom=2026-01-10&receivedTo=2026-01-01')
+      .expect(400);
+    await api(app, 'owner').get('/payments?receivedFrom=not-a-date').expect(400);
+    await api(app, 'owner').get('/payments?recordedByAuthUserId=not-a-uuid').expect(400);
+    await api(app, 'owner').get('/membership-periods?receivedFrom=2026-01-01').expect(400);
+  });
+});
+
+describe('issue 62 expired deadlines (AC4)', () => {
+  it('lists fully-paid expired memberships without successors, most recently expired first', async () => {
+    const response = await api(app, 'owner')
+      .get('/membership-deadlines?view=expired')
+      .expect(200);
+    const mine = response.body.items.filter((item: { membershipId: string }) =>
+      [membershipRecordedExpired, membershipExpiredSiteTwo, membershipExpiredPaid]
+        .includes(item.membershipId),
+    );
+    expect(mine.map((item: { membershipId: string }) => item.membershipId)).toEqual([
+      membershipRecordedExpired,
+      membershipExpiredPaid,
+      membershipExpiredSiteTwo,
+    ]);
+    const expiredPaid = mine.find(
+      (item: { membershipId: string }) => item.membershipId === membershipExpiredPaid,
+    );
+    expect(expiredPaid).toMatchObject({
+      phone: '+212610000003',
+      planId: planDeadlines,
+      plan: 'Deadlines Monthly',
+      paymentState: 'paid',
+      name: 'Expired Paid',
+      site: 'Atlas One',
+    });
+    expect(
+      response.body.items.some(
+        (item: { membershipId: string }) =>
+          [membershipSuperseded, membershipSuccessor].includes(item.membershipId),
+      ),
+    ).toBe(false);
+    expect(
+      response.body.items.some(
+        (item: { membershipId: string }) => item.membershipId === membershipActive,
+      ),
+    ).toBe(false);
+  });
+
+  it('keeps the overdue view on unpaid past-due periods', async () => {
+    const response = await api(app, 'owner')
+      .get('/membership-deadlines?view=overdue')
+      .expect(200);
+    const mine = response.body.items.filter((item: { membershipId: string }) =>
+      [membershipOverdue, membershipExpiredPaid].includes(item.membershipId),
+    );
+    expect(mine.map((item: { membershipId: string }) => item.membershipId))
+      .toEqual([membershipOverdue]);
+    expect(mine[0]).toMatchObject({
+      phone: '+212610000006',
+      planId: planDeadlines,
+      paymentState: 'overdue',
+    });
+  });
+
+  it('serves an assigned custom role holding memberships.read and members.read, scoped to its site', async () => {
+    const response = await api(app, 'deadlines')
+      .get('/membership-deadlines?view=expired')
+      .expect(200);
+    const mine = response.body.items.filter((item: { membershipId: string }) =>
+      [
+        membershipRecordedExpired,
+        membershipExpiredPaid,
+        membershipExpiredSiteTwo,
+      ].includes(item.membershipId),
+    );
+    expect(mine.map((item: { membershipId: string }) => item.membershipId)).toEqual([
+      membershipRecordedExpired,
+      membershipExpiredPaid,
+    ]);
+    expect(
+      response.body.items.every(
+        (item: { site: string }) => item.site === 'Atlas One',
+      ),
+    ).toBe(true);
+  });
+
+  it('degrades the plan name and payment state for a role without plans.read or periods.read', async () => {
+    const response = await api(app, 'deadlinesMinimal')
+      .get('/membership-deadlines?view=expired')
+      .expect(200);
+    const expiredPaid = response.body.items.find(
+      (item: { membershipId: string }) => item.membershipId === membershipExpiredPaid,
+    );
+    expect(expiredPaid).toBeDefined();
+    expect(expiredPaid).toMatchObject({
+      phone: '+212610000003',
+      planId: planDeadlines,
+      plan: null,
+      periodId: null,
+      paymentState: 'review',
+    });
+  });
+
+  it('hides stored but unactivated plan and period grants behind the projection gate', async () => {
+    const response = await api(partialApp, 'deadlinesPartial')
+      .get('/membership-deadlines?view=expired')
+      .expect(200);
+    const expiredPaid = response.body.items.find(
+      (item: { membershipId: string }) => item.membershipId === membershipExpiredPaid,
+    );
+    expect(expiredPaid).toBeDefined();
+    expect(expiredPaid).toMatchObject({
+      phone: '+212610000003',
+      planId: planDeadlines,
+      plan: null,
+      periodId: null,
+      paymentState: 'review',
+    });
+    expect(
+      response.body.items.every(
+        (item: { site: string }) => item.site === 'Atlas One',
+      ),
+    ).toBe(true);
+  });
+
+  it('gates the period projection against a payments.collect role without periods.read', async () => {
+    const response = await api(app, 'collectDeadlines')
+      .get('/membership-deadlines?view=expired')
+      .expect(200);
+    const expiredPaid = response.body.items.find(
+      (item: { membershipId: string }) => item.membershipId === membershipExpiredPaid,
+    );
+    expect(expiredPaid).toBeDefined();
+    expect(expiredPaid).toMatchObject({
+      plan: null,
+      periodId: null,
+      paymentState: 'review',
+      planId: planDeadlines,
+    });
+  });
+
+  it('denies the overdue view to roles without effective periods.read', async () => {
+    await api(app, 'deadlinesMinimal')
+      .get('/membership-deadlines?view=overdue')
+      .expect(403)
+      .expect(forbiddenBody);
+    await api(partialApp, 'deadlinesPartial')
+      .get('/membership-deadlines?view=overdue')
+      .expect(403)
+      .expect(forbiddenBody);
+    await api(app, 'collectDeadlines')
+      .get('/membership-deadlines?view=overdue')
+      .expect(403)
+      .expect(forbiddenBody);
+    await api(app, 'deadlines')
+      .get('/membership-deadlines?view=overdue')
+      .expect(200);
+  });
+
+  it('denies an unassigned site, a foreign organization and a revoked member', async () => {
+    await api(app, 'deadlines')
+      .get(`/membership-deadlines?view=expired&siteId=${atlasTwo}`)
+      .expect(403)
+      .expect(forbiddenBody);
+    await api(app, 'manager')
+      .get(`/membership-deadlines?view=expired&siteId=${atlasTwo}`)
+      .expect(403)
+      .expect(forbiddenBody);
+    await api(app, 'foreign', atlas)
+      .get('/membership-deadlines?view=expired')
+      .expect(403)
+      .expect(forbiddenBody);
+    await api(app, 'owner', rif)
+      .get('/membership-deadlines?view=expired')
+      .expect(403)
+      .expect(forbiddenBody);
+    await api(app, 'revoked')
+      .get('/membership-deadlines?view=expired')
+      .expect(403)
+      .expect(forbiddenBody);
+  });
+
+  it('denies a custom role without the members.read co-grant and unactivated grants', async () => {
+    await api(app, 'membershipsOnly')
+      .get('/membership-deadlines?view=expired')
+      .expect(403)
+      .expect(forbiddenBody);
+    await api(disabledApp, 'deadlines')
+      .get('/membership-deadlines?view=expired')
+      .expect(403)
+      .expect(forbiddenBody);
+  });
+
+  it('keeps the CSV export Owner-only', async () => {
+    await api(app, 'manager')
+      .get('/membership-deadlines/export?view=expired')
+      .expect(403)
+      .expect(forbiddenBody);
+    await api(app, 'deadlines')
+      .get('/membership-deadlines/export?view=expired')
+      .expect(403)
+      .expect(forbiddenBody);
+    const response = await api(app, 'owner')
+      .get('/membership-deadlines/export?view=expired')
+      .expect(200);
+    expect(response.headers['content-type']).toContain('text/csv');
+    expect(response.text).toContain('Expired Paid');
+  });
+});
+
+describe('issue 62 suspended organization reads (AC5)', () => {
+  it('retains the permitted reads for the owner of a suspended organization', async () => {
+    const expired = await api(app, 'suspendedOwner', customerFixture.suspendedOrg)
+      .get('/membership-deadlines?view=expired')
+      .expect(200);
+    expect(
+      expired.body.items.some(
+        (item: { membershipId: string }) => item.membershipId === id(73),
+      ),
+    ).toBe(true);
+
+    const summary = await api(app, 'suspendedOwner', customerFixture.suspendedOrg)
+      .get('/payments/summary')
+      .expect(200);
+    expect(summary.body).toEqual({
+      currency: 'MAD',
+      today: { count: 0, netAmountMinor: '0', reversedCount: 0, reversedAmountMinor: '0' },
+      week: { count: 0, netAmountMinor: '0', reversedCount: 0, reversedAmountMinor: '0' },
+      month: { count: 0, netAmountMinor: '0', reversedCount: 0, reversedAmountMinor: '0' },
+      sites: [],
+      assistants: [],
+    });
+
+    const receipts = await api(app, 'suspendedOwner', customerFixture.suspendedOrg)
+      .get('/payments')
+      .expect(200);
+    expect(receipts.body.items).toEqual([]);
+  });
+});

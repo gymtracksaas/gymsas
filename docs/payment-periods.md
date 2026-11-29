@@ -24,6 +24,7 @@ no-store. Reuse the existing 400/401/403/404/409/503 error contract.
 | `GET /membership-periods/:id` | Read a period, price snapshot, site date and effective settlement. |
 | `GET /payments` | List existing immutable cash receipts in the permitted coverage scope. |
 | `GET /payments/:id` | Read a receipt, its reversal if any and the period's current state. |
+| `GET /payments/summary` | Read the Owner net cash summary (Today / This Week / This Month) with site and assistant breakdowns. |
 | `POST /payments/cash-code` | Create or replace the active Owner's code after fresh password verification. |
 | `POST /payments` | Confirm the displayed period and exact amount with the cash code and a retry key. |
 | `POST /payments/:id/reversals` | Correct the current settlement with a reason, cash code and retry key. |
@@ -44,10 +45,15 @@ when different retry keys are used.
 
 List filters: `siteId`, `memberId`, `membershipId`, `periodId`, `state`,
 `dateFrom`, `dateTo`, `limit` (default 25, maximum 100), `offset` (maximum 100000).
-Repeated/unknown parameters and invalid date ranges are rejected. Date filters
-select coverage intersecting the inclusive requested range; for receipts they
-filter the associated coverage, not the cash-received timestamp. State filters
-apply before pagination. The envelope is `{ items, limit, offset, hasMore }`.
+The receipt list additionally accepts `recordedByAuthUserId`,
+`receivedFrom` and `receivedTo`: the collection date of `received_at` in the
+collected site's timezone, distinct from the coverage filters. Repeated/unknown
+parameters and invalid date ranges are rejected. Date filters select coverage
+intersecting the inclusive requested range; for receipts they filter the
+associated coverage, not the cash-received timestamp. State filters apply before
+pagination. The envelope is `{ items, limit, offset, hasMore }`. Each receipt
+carries `recordedBy: { id, email }`, with the collector's staff email when the
+caller can read that staff directory row and `null` otherwise.
 
 Period state is `cancelled`, `exempt`, `paid`, `overdue` or `unpaid`. Paid means
 there is a current settlement. Overdue means an expected, unsettled period's due
@@ -70,7 +76,19 @@ The organization header selects the organization; it is never entitlement.
 | --- | --- | --- |
 | `GET /membership-periods`, `GET /membership-periods/:id` | `periods.read` | none |
 | `GET /payments`, `GET /payments/:id` | `payments.read` | `periods.read` |
+| `GET /payments/summary` | `payments.summary.read` | none |
 | `POST /membership-periods` | `periods.generate` | `periods.read`, `memberships.read`, `members.read` |
+
+The summary is its own catalogue resource: a legacy Manager receives 403, never
+zeroed totals, and a custom role is served only the payments collected at its
+assigned sites. The buckets run in each payment's collected site timezone —
+Today is the site-local calendar day, This Week ISO Monday 00:00 site-local,
+This Month the 1st 00:00 site-local, each to now — grouped on `received_at`.
+Reversed payments are excluded from every net total; `reversedCount` and
+`reversedAmountMinor` report the reversals whose `reversed_at` falls in the
+bucket, so a receipt received before site-local midnight and reversed the next
+day is accounted for without distorting net cash. Money is a base-10 integer
+string in MAD minor units.
 
 The co-grants are read grants, not writes: they authorize the rows the operation
 already reads. `GET /payments` needs `periods.read` because a receipt is read

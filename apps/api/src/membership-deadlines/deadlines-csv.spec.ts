@@ -7,8 +7,10 @@ const row: DeadlineRow = {
   periodId: null,
   name: 'Équipe',
   memberNumber: 'GT-000123',
+  phone: '+212600000000',
   site: 'Site',
   plan: 'Formule',
+  planId: 'plan-1',
   date: '2026-11-23',
   paymentState: 'review',
 };
@@ -39,6 +41,12 @@ describe('deadlines CSV', () => {
     expect(deadlinesCsv([{ ...row, name: 'Équipe; "A"\nB' }])).toBe(
       '\uFEFF"Nom complet";"Matricule";"Site";"Formule";"Échéance";"Règlement"\r\n' +
       '"Équipe; ""A""\nB";"GT-000123";"Site";"Formule";"2026-11-23";"À vérifier"\r\n',
+    );
+  });
+
+  it('exports an empty plan cell when the plan is not readable', () => {
+    expect(deadlinesCsv([{ ...row, plan: null }])).toContain(
+      ';"GT-000123";"Site";"";"2026-11-23";',
     );
   });
 });
