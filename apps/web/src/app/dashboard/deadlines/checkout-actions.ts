@@ -1,14 +1,18 @@
 "use server";
 
 import { requestCustomerApi, type CustomerApiResult } from "@/lib/api/customer-api";
+import type { MeContextOrganization } from "@/lib/api/me-context";
 
 import { canCollectCash, canReadCashReceipts, canRenewWithCollect } from "./contracts";
 import { parseRenewalOptions, parseRenewalResult } from "./renewal-contract";
+import { renewalAttemptBody, type RenewalAttempt } from "./renewal-attempt";
 
 type CheckoutOutcome<T> = { ok: true; data: T } | { ok: false; message: string; code?: string };
 
 const invalid: CheckoutOutcome<never> = { ok: false, message: "Données invalides. Rouvrez la fiche." };
 const safeId = (id: string) => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
+const ownerOnly = (organization: MeContextOrganization) =>
+  organization.status === "active" && organization.role === "owner";
 function record(value: unknown) {
   if (!value || typeof value !== "object") throw Error("Invalid response");
   return value as Record<string, unknown>;
@@ -69,7 +73,7 @@ export async function collectCash(org: string, key: string, periodId: string, am
 
 export async function reverseCash(org: string, key: string, id: string, reason: string, pin: string | null) {
   if (!safeId(id)) return invalid;
-  return message(await requestCustomerApi({ organizationId: org, authorizeOrganization: canCollectCash, path: "/payments/" + id + "/reversals",
+  return message(await requestCustomerApi({ organizationId: org, authorizeOrganization: ownerOnly, path: "/payments/" + id + "/reversals",
     method: "POST", idempotencyKey: key, body: pin === null ? { reason } : { reason, pin }, validateResponse: receipt }));
 }
 
@@ -79,10 +83,9 @@ export async function renewalOptions(org: string, id: string) {
     path: "/membership-deadlines/" + id + "/renewal", validateResponse: parseRenewalOptions }));
 }
 
-export async function renew(org: string, key: string, id: string, planId: string, startDate: string, endDate: string, price: string, pin: string | null) {
+export async function renew(org: string, key: string, id: string, attempt: RenewalAttempt, pin: string | null) {
   if (!safeId(id)) return invalid;
   return message(await requestCustomerApi({ organizationId: org, authorizeOrganization: canRenewWithCollect,
     path: "/membership-deadlines/" + id + "/renewal", method: "POST", idempotencyKey: key,
-    body: pin === null ? { planId, startDate, endDate, price, collectCash: true } : { planId, startDate, endDate, price, collectCash: true, pin },
-    validateResponse: parseRenewalResult }));
+    body: renewalAttemptBody(attempt, pin), validateResponse: parseRenewalResult }));
 }

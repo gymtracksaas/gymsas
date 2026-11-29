@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { canCollectCash, canReadCashReceipts, canRegisterAndCollect, canRenewWithCollect } from "./contracts.ts";
+import { canCollectCash, canReadCashReceipts, canRegisterAndCollect, canRenewWithCollect, canReverseCash } from "./contracts.ts";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
@@ -60,4 +60,11 @@ test("a suspended organization is read-only for every cash action", () => {
     assert.equal(canRegisterAndCollect(org), false);
     assert.equal(canCollectCash(custom(["payments.collect"], { status })), false);
   }
+});
+
+test("receipt reversal stays owner-only, never manager or custom", () => {
+  assert.equal(canReverseCash(organization()), true);
+  assert.equal(canReverseCash(organization({ role: "manager" })), false);
+  assert.equal(canReverseCash(custom(["payments.collect", "periods.read", "memberships.read", "members.read"])), false);
+  assert.equal(canReverseCash(organization({ status: "suspended" })), false);
 });

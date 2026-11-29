@@ -87,3 +87,7 @@ export function canRegisterAndCollect(organization: MeContextOrganization): bool
     "memberships.read", "periods.generate", "periods.read", "payments.collect",
   ]);
 }
+
+export function canReverseCash(organization: MeContextOrganization): boolean {
+  return organization.status === "active" && organization.role === "owner";
+}
