@@ -88,7 +88,7 @@ test("Owner confirms cash with a personal code, corrects a receipt and renews on
     expect(harness.queryRows(`SELECT id FROM app.period_settlements WHERE membership_period_id='${period}'`)).toHaveLength(1);
     const ownerMembership = harness.queryRows(`SELECT id FROM app.staff_memberships WHERE organization_id='${org}' AND auth_user_id='${owner.userId}'`);
     expect((await post("/staff/" + ownerMembership[0]!.id + "/cash-pin/reset", {})).status()).toBe(200);
-    expect(harness.queryRows(`SELECT id FROM private.staff_cash_pins
+    expect(harness.queryRows(`SELECT failures FROM private.staff_cash_pins
       WHERE organization_id='${org}' AND auth_user_id='${owner.userId}'`)).toHaveLength(0);
     expect((await post("/payments", sale)).status()).toBe(409);
   } finally {

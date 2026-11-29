@@ -302,10 +302,11 @@ describe('me context cash PIN state', () => {
     await harness.admin`DELETE FROM private.staff_cash_pins WHERE auth_user_id = ${collector}`;
     await harness.admin`
       INSERT INTO private.staff_cash_pins(organization_id, auth_user_id)
-      VALUES (${orgA}, ${collector})`;
+      VALUES (${orgA}, ${collector}), (${orgB}, ${collector})`;
     await harness.admin`
       INSERT INTO private.staff_cash_pin_verifiers(organization_id, auth_user_id, verifier)
-      VALUES (${orgA}, ${collector}, ${await newVerifier('4321')})`;
+      VALUES (${orgA}, ${collector}, ${await newVerifier('4321')}),
+        (${orgB}, ${collector}, ${await newVerifier('4321')})`;
     const context = await customerApiClient(app, orgA)('collector', orgA)
       .get('/v1/me/context')
       .expect(200);
@@ -313,7 +314,7 @@ describe('me context cash PIN state', () => {
     const atlas = organizations.find((organization) => organization.id === orgA);
     const rif = organizations.find((organization) => organization.id === orgB);
     expect(atlas).toMatchObject({ cashPinRequired: true, hasCashPin: true });
-    expect(rif).toMatchObject({ cashPinRequired: false, hasCashPin: false });
+    expect(rif).toMatchObject({ cashPinRequired: false, hasCashPin: true });
     expect(organizations.every((organization) =>
       typeof organization.cashPinRequired === 'boolean' && typeof organization.hasCashPin === 'boolean',
     )).toBe(true);

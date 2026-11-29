@@ -243,16 +243,22 @@ export class MeService {
     organizationIds: string[],
   ): Promise<Map<string, { cashPinRequired: boolean; hasCashPin: boolean }>> {
     if (organizationIds.length === 0) return new Map();
+    const scope = sql.join(organizationIds.map((id) => sql`${id}::uuid`), sql`, `);
     const rows = await this.executeRows<{
       organization_id: string;
       cash_pin_required: boolean;
       has_cash_pin: boolean;
     }>(tx, sql`
-      SELECT s.organization_id, s.cash_pin_required, (p.auth_user_id IS NOT NULL) AS has_cash_pin
-      FROM app.organization_cash_settings AS s
-      LEFT JOIN private.staff_cash_pins AS p
-        ON p.organization_id = s.organization_id AND p.auth_user_id = ${authUserId}
-      WHERE s.organization_id IN (${sql.join(organizationIds.map((id) => sql`${id}`), sql`, `)})
+      SELECT o.organization_id,
+        coalesce(s.cash_pin_required, false) AS cash_pin_required,
+        EXISTS (
+          SELECT 1
+          FROM private.staff_cash_pins AS p
+          WHERE p.organization_id = o.organization_id AND p.auth_user_id = ${authUserId}
+        ) AS has_cash_pin
+      FROM (VALUES ${scope}) AS o(organization_id)
+      LEFT JOIN app.organization_cash_settings AS s
+        ON s.organization_id = o.organization_id
     `);
     const result = new Map<string, { cashPinRequired: boolean; hasCashPin: boolean }>();
     for (const row of rows) {

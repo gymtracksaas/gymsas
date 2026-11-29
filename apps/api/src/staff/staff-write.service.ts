@@ -628,14 +628,6 @@ export class StaffWriteService {
     return authoritativeOperationResult();
   }
 
-  /**
-   * Deactivate a Manager staff account in the caller's own organization.
-   *
-   * Access is stopped by setting `revoked_at`, the signal `resolveScope`, the
-   * me-context read and every staff-scoped RLS policy already honor, so a
-   * still-valid JWT is denied on its next protected request. The write and its
-   * audit event share one transaction and one organization mutex.
-   */
   async resetCashPin(
     user: AuthenticatedUser,
     organizationId: string,
@@ -663,15 +655,25 @@ export class StaffWriteService {
             WHERE organization_id = ${scope.organizationId}
               AND auth_user_id = ${member.authUserId}`,
         );
-        return { reset: true };      },
+        return { reset: true };
+      },
     );
   }
 
+  /**
+   * Deactivate a Manager staff account in the caller's own organization.
+   *
+   * Access is stopped by setting `revoked_at`, the signal `resolveScope`, the
+   * me-context read and every staff-scoped RLS policy already honor, so a
+   * still-valid JWT is denied on its next protected request. The write and its
+   * audit event share one transaction and one organization mutex.
+   */
   async deactivate(
     user: AuthenticatedUser,
     organizationId: string,
     staffMembershipId: string,
-  ): Promise<DeactivateStaffOutcome> {    return withCustomerWrite(
+  ): Promise<DeactivateStaffOutcome> {
+    return withCustomerWrite(
       this.database,
       user,
       { organizationHeader: organizationId, resource: 'staff' },
