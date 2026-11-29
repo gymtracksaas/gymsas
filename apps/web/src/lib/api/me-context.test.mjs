@@ -140,6 +140,8 @@ test("200 owner context is normalized without exposing the bypass value", async 
             role: "owner",
             status: "active",
             sites: [{ id: "site-1", name: "Main DEV Site", timezone: "Africa/Casablanca" }],
+            cashPinRequired: false,
+            hasCashPin: false,
           }],
           platformAdmin: false,
         },
@@ -243,6 +245,44 @@ test("malformed context never collapses into a zero-access / non-admin reading",
   });
 });
 
+test("organization cash flags normalize additively and fail closed when malformed", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: API_URL }, async () => {
+    const payload = (organization) => ({
+      user: { id: "user-1", email: "owner@example.com" },
+      organizations: [{
+        id: "00000000-0000-4000-8000-000000000001",
+        name: "Cash Gym",
+        role: "owner",
+        status: "active",
+        sites: [],
+        ...organization,
+      }],
+      platformAdmin: false,
+    });
+
+    const explicit = await getMeContextForAuth(auth, async () =>
+      Response.json(payload({ cashPinRequired: true, hasCashPin: false })));
+    assert.equal(explicit.ok, true);
+    if (explicit.ok) {
+      assert.equal(explicit.context.organizations[0]?.cashPinRequired, true);
+      assert.equal(explicit.context.organizations[0]?.hasCashPin, false);
+    }
+
+    const absent = await getMeContextForAuth(auth, async () =>
+      Response.json(payload({ cashPinRequired: undefined, hasCashPin: undefined })));
+    assert.equal(absent.ok, true);
+    if (absent.ok) {
+      assert.equal(absent.context.organizations[0]?.cashPinRequired, false, "an omitted flag reads as false");
+      assert.equal(absent.context.organizations[0]?.hasCashPin, false);
+    }
+
+    for (const bad of [{ cashPinRequired: "true" }, { cashPinRequired: 1 }, { hasCashPin: "yes" }, { hasCashPin: null }]) {
+      const malformed = await getMeContextForAuth(auth, async () => Response.json(payload(bad)));
+      assert.deepEqual(malformed, { ok: false, reason: "unavailable" }, JSON.stringify(bad));
+    }
+  });
+});
+
 test("organization lifecycle status is preserved and unknown status is rejected", async () => {
   await withApiEnv({ NEXT_PUBLIC_API_URL: API_URL }, async () => {
     const result = await getMeContextForAuth(auth, async () =>
@@ -268,6 +308,8 @@ test("organization lifecycle status is preserved and unknown status is rejected"
           role: "owner",
           status: "provisioning",
           sites: [],
+          cashPinRequired: false,
+          hasCashPin: false,
         }],
         platformAdmin: false,
       },
