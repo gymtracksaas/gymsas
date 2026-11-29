@@ -408,9 +408,9 @@ test("staff routes do not overflow the document at mobile and desktop widths", a
     INSERT INTO app.membership_plans (id, organization_id, name, duration_months, price, currency, is_active)
     VALUES ('${planId}', '${owner.organizationId}', 'Overflow ${stamp}', 1, 300, 'MAD', true);
     INSERT INTO app.memberships (id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status)
-    VALUES ('${membershipId}', '${owner.organizationId}', '${site.id}', '${memberId}', '${planId}', CURRENT_DATE - 60, CURRENT_DATE - 30, 'active');
+    VALUES ('${membershipId}', '${owner.organizationId}', '${site.id}', '${memberId}', '${planId}', '2020-01-01', '2020-01-31', 'active');
     INSERT INTO app.membership_periods (id, organization_id, site_id, customer_id, membership_id, starts_on, ends_on_exclusive, due_date, price_minor)
-    VALUES ('${periodId}', '${owner.organizationId}', '${site.id}', '${memberId}', '${membershipId}', CURRENT_DATE - 60, CURRENT_DATE - 30, CURRENT_DATE - 30, 30000);
+    VALUES ('${periodId}', '${owner.organizationId}', '${site.id}', '${memberId}', '${membershipId}', '2020-01-01', '2020-02-01', '2020-01-01', 30000);
     INSERT INTO app.payments (id, organization_id, membership_period_id, amount_minor, currency, method, received_at, recorded_by_auth_user_id, collected_site_id)
     VALUES ('${paymentId}', '${owner.organizationId}', '${periodId}', 30000, 'MAD', 'cash', now(), '${owner.userId}', '${site.id}');
   `);
