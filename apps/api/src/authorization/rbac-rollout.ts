@@ -1,6 +1,7 @@
 import type { Provider } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
+import { implementedActions } from './implemented-actions.js';
 import { isPermissionKey, type PermissionKey } from './permission-catalog.js';
 
 /** Environment variable naming the custom-role actions activated in a deployment. */
@@ -52,6 +53,9 @@ export function rbacRolloutFromList(value: string | undefined): RbacRolloutState
     .split(',')
     .map((entry) => entry.trim())
     .filter(Boolean);
+  if (configured.includes('*')) {
+    return new RbacRolloutState(implementedActions);
+  }
   return new RbacRolloutState(configured.filter(isPermissionKey));
 }
 
