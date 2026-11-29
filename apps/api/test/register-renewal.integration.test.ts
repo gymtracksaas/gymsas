@@ -565,6 +565,43 @@ describe('AC4 renewal options and atomic renewal', () => {
       periods: before.periods + 2, payments: before.payments + 3,
     });
   });
+
+  it('does not let a bound key renew a second membership through its guard', async () => {
+    const before = await businessRowCounts(orgA);
+    const secondBody = { planId: paidPlan, startDate: '2027-02-01', endDate: '2027-02-28', price: '250.00',
+      collectCash: true, pin: '4321' };
+    const result = await api('owner')
+      .post(`/membership-deadlines/${keyAgreementTwo}/renewal`)
+      .set('Idempotency-Key', 'ac4-key-shared-00000001')
+      .send(secondBody)
+      .expect(409);
+    expect(result.body.code).toBe('BUSINESS_CONFLICT');
+    expect(await businessRowCounts(orgA)).toEqual(before);
+  });
+
+  it('binds a fresh key resolved through the guard and blocks its reuse', async () => {
+    const before = await businessRowCounts(orgA);
+    const firstBody = { planId: paidPlan, startDate: '2026-12-01', endDate: '2026-12-31', price: '250.00',
+      collectCash: true, pin: '4321' };
+    const replayed = await api('owner')
+      .post(`/membership-deadlines/${keyAgreementOne}/renewal`)
+      .set('Idempotency-Key', 'ac4-key-fresh-00000001')
+      .send(firstBody)
+      .expect(201);
+    expect(replayed.body.receipt).toMatchObject({ amountMinor: '25000', exempt: false });
+    const bindings = await harness.admin`
+      SELECT resource_id FROM private.idempotency_requests
+      WHERE organization_id = ${orgA} AND operation = 'membership-renew.request'
+        AND idempotency_key = 'ac4-key-fresh-00000001'`;
+    expect(bindings.map((row) => row.resource_id)).toEqual([replayed.body.id]);
+    await api('owner')
+      .post(`/membership-deadlines/${keyAgreementTwo}/renewal`)
+      .set('Idempotency-Key', 'ac4-key-fresh-00000001')
+      .send({ planId: paidPlan, startDate: '2027-02-01', endDate: '2027-02-28', price: '250.00',
+        collectCash: true, pin: '4321' })
+      .expect(409);
+    expect(await businessRowCounts(orgA)).toEqual(before);
+  });
 });
 
 describe('AC5 conflicts, denials and clean rollbacks', () => {

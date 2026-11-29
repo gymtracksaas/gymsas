@@ -15,6 +15,8 @@ const organizationId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const siteId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 const originalId = '22222222-2222-4222-8222-222222222222';
 const renewedId = '22222222-2222-4222-8222-222222222223';
+const secondOriginalId = '22222222-2222-4222-8222-222222222229';
+const secondRenewedId = '22222222-2222-4222-8222-222222222224';
 const memberId = '11111111-1111-4111-8111-111111111111';
 const planId = '66666666-6666-4666-8666-666666666666';
 const freePlanId = '66666666-6666-4666-8666-666666666667';
@@ -114,6 +116,8 @@ function setup(fixture: FinancialFixture, rollout = RbacRolloutState.disabled())
   return {
     options: () => service.options(user, organizationId, originalId),
     renew: (body: unknown, key?: string) => service.renew(user, organizationId, originalId, body, key),
+    renewMembership: (membershipId: string, body: unknown, key?: string) =>
+      service.renew(user, organizationId, membershipId, body, key),
     fixture: harness.fixture,
     writes: harness.writes,
   };
@@ -250,7 +254,7 @@ describe('atomic renewal (collectCash true)', () => {
         },
         siteId, memberId, membershipId: renewedId, state: 'paid', reversal: null,
       }],
-      previousCommand: { resourceId: renewedId, requestHash: atomicHash },
+      previousCommands: [{ key: 'renewal-atomic-key-000002', operation: 'membership-renew.request', resourceId: renewedId, requestHash }],
     }));
 
     const result = await renew(atomicBody, 'renewal-atomic-key-000002') as Record<string, unknown>;
@@ -384,6 +388,66 @@ describe('atomic renewal (collectCash true)', () => {
     const result = await renew(atomicBody, 'renewal-atomic-key-000005') as Record<string, unknown>;
     expect(result.id).toBe(renewedId);
     expect(result.receipt).toMatchObject({ paymentId, exempt: false, amountMinor: '25000' });
+    const keyed = (writes.filter((write) => write.table === 'idempotency_requests') as Array<{ values: Record<string, unknown> }>)
+      .map((write) => write.values);
+    expect(keyed).toHaveLength(1);
+    expect(keyed[0]).toMatchObject({
+      idempotencyKey: 'renewal-atomic-key-000005',
+      operation: 'membership-renew.request',
+      resourceId: renewedId,
+    });
+  });
+
+  it('does not let a bound key renew a second membership through its guard', async () => {
+    const { renewMembership, writes } = setup(baseFixture({
+      agreement: agreement(),
+      previousCommands: [
+        { key: originalId, operation: 'membership.renew', resourceId: renewedId, requestHash: atomicHash },
+        { key: requestKey, operation: 'membership-renew.request', resourceId: renewedId, requestHash },
+        { key: secondOriginalId, operation: 'membership.renew', resourceId: secondRenewedId,
+          requestHash: hash({ planId, startDate: '2020-03-02', endDate: '2020-04-01', price: '250.00', collectCash: true }) },
+      ],
+    }));
+
+    await expect(renewMembership(secondOriginalId,
+      { planId, startDate: '2020-03-02', endDate: '2020-04-01', price: '250.00', collectCash: true }, requestKey))
+      .rejects.toMatchObject({ response: { code: 'BUSINESS_CONFLICT' } });
     expect(writes).toEqual([]);
+  });
+
+  it('binds a fresh key resolved through the guard and blocks its reuse', async () => {
+    const { renew, renewMembership, writes } = setup(baseFixture({
+      agreement: agreement(),
+      insertedMembership: renewedAgreement(),
+      periods: [renewedPeriodRow()],
+      payments: [{
+        payment: {
+          id: paymentId, organizationId, membershipPeriodId: periodId, amountMinor: 25000n,
+          currency: 'MAD', method: 'cash', receivedAt: new Date('2026-01-15T10:00:00.000Z'),
+          recordedAt: new Date('2026-01-15T10:00:00.000Z'), recordedByAuthUserId: user.id,
+          collectedSiteId: siteId, backdateReason: null,
+        },
+        siteId, memberId, membershipId: renewedId, state: 'paid', reversal: null,
+      }],
+      previousCommands: [{ key: originalId, operation: 'membership.renew', resourceId: renewedId, requestHash: atomicHash }],
+    }));
+
+    const result = await renew(atomicBody, 'renewal-atomic-key-000006') as Record<string, unknown>;
+    expect(result.id).toBe(renewedId);
+    expect(result.receipt).toMatchObject({ paymentId, exempt: false, amountMinor: '25000' });
+    const keyed = (writes.filter((write) => write.table === 'idempotency_requests') as Array<{ values: Record<string, unknown> }>)
+      .map((write) => write.values);
+    expect(keyed).toHaveLength(1);
+    expect(keyed[0]).toMatchObject({
+      idempotencyKey: 'renewal-atomic-key-000006',
+      operation: 'membership-renew.request',
+      resourceId: renewedId,
+    });
+
+    await expect(renewMembership(secondOriginalId,
+      { planId, startDate: '2020-03-02', endDate: '2020-04-01', price: '250.00', collectCash: true },
+      'renewal-atomic-key-000006'))
+      .rejects.toMatchObject({ response: { code: 'BUSINESS_CONFLICT' } });
+    expect(writes).toHaveLength(2);
   });
 });

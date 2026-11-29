@@ -123,11 +123,14 @@ export class RenewalService {
           const requestCmd = { ...cmd, key, operation: 'membership-renew.request' };
           const requestPayload = { membershipId: id, ...payload };
           let request: { resourceId?: string; hash: string } | undefined;
-          const previous = await replay(tx, cmd, payload);
-          if (previous.resourceId) return settled(tx, scope, org, previous.resourceId, collectCash);
           if (collectCash) {
             request = await replay(tx, requestCmd, requestPayload);
             if (request.resourceId) return settled(tx, scope, org, request.resourceId, true);
+          }
+          const previous = await replay(tx, cmd, payload);
+          if (previous.resourceId) {
+            if (request) await recordCommand(tx, requestCmd, request.hash, 'membership', previous.resourceId);
+            return settled(tx, scope, org, previous.resourceId, collectCash);
           }
           const old = await original(tx, scope, id);
           const [plan] = await tx.select().from(membershipPlans).where(and(eq(membershipPlans.organizationId, org), eq(membershipPlans.id, planId)));

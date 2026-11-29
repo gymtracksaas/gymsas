@@ -4,6 +4,19 @@ import { signIn } from "./browser-steps.ts";
 import { FIXTURE_PASSWORD } from "./local-auth-server.ts";
 import { JOURNEY_FIXTURES, LOCAL_API_URL } from "./local-harness.ts";
 
+const siteToday = () =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Casablanca", year: "numeric", month: "2-digit", day: "2-digit" })
+    .format(new Date());
+const frenchDate = (value: string) => value.split("-").reverse().join("/");
+function renewalEnd(start: string) {
+  const date = new Date(start + "T00:00:00Z");
+  const day = date.getUTCDate();
+  date.setUTCDate(1);
+  date.setUTCMonth(date.getUTCMonth() + 2, 0);
+  date.setUTCDate(Math.min(day, date.getUTCDate()) - 1);
+  return date.toISOString().slice(0, 10);
+}
+
 test("Owner confirms cash with a personal code, corrects a receipt and renews once", async ({ page, request, acceptance }) => {
   const owner = JOURNEY_FIXTURES.owner;
   const { harness, auth } = acceptance;
@@ -57,14 +70,19 @@ test("Owner confirms cash with a personal code, corrects a receipt and renews on
     expect((await post("/payments", sale, randomUUID(), { ...headers, "x-organization-id": owner.organizationId })).status()).toBe(404);
     expect((await post("/payments", { ...sale, amountMinor: "100" })).status()).toBe(409);
     await row.getByRole("button", { name: "Renouveler" }).click();
-    await expect(dialog.getByLabel("Date de début")).toHaveValue("2020-02-01");
+    const startInput = dialog.getByLabel("Date de début");
+    const start = await startInput.inputValue();
+    expect(start).toBe(siteToday());
     await dialog.getByRole("button", { name: "Confirmer le renouvellement" }).click();
     await expect(dialog.getByText(/Abonnement renouvelé du/)).toBeVisible();
+    const end = renewalEnd(start);
     await dialog.getByRole("button", { name: "Encaisser la nouvelle période" }).click();
-    await expect(dialog.getByText(/01\/02\/2020 au 29\/02\/2020/)).toBeVisible();
+    await expect(dialog.getByText(new RegExp(frenchDate(start) + " au " + frenchDate(end)))).toBeVisible();
     await dialog.getByRole("button", { name: "Annuler" }).click();
     expect((await post("/membership-deadlines/" + membership + "/renewal",
-      { planId: plan, startDate: "2020-02-01", endDate: "2020-02-29", price: "300.00" })).status()).toBe(201);
+      { planId: plan, startDate: start, endDate: end, price: "300.00" })).status()).toBe(201);
+    expect((await post("/membership-deadlines/" + membership + "/renewal",
+      { planId: plan, startDate: "2020-02-01", endDate: "2020-02-29", price: "300.00" })).status()).toBe(409);
     expect(harness.queryRows(`SELECT id FROM app.memberships WHERE customer_id='${member}'`)).toHaveLength(2);
     await row.getByRole("checkbox", { name: "Payé" }).click();
     await dialog.getByLabel("Code de caisse", { exact: true }).fill(pin);

@@ -137,9 +137,11 @@ paths:
         most once regardless of key (the guard always yields the single
         existing agreement), and the same key never identifies two different
         requests - the same key with a different membership or a different body
-        is a 409. The receipt's financial fields come from the recorded period
-        and its recorded payment, so replays after a reversal or a later
-        recollection keep reporting the original payment.
+        is a 409. A key resolved through the guard is bound to that membership
+        in the same transaction before the response, so reusing it for another
+        agreement conflicts too. The receipt's financial fields come from the
+        recorded period and its recorded payment, so replays after a reversal
+        or a later recollection keep reporting the original payment.
       parameters:
         - {$ref: '#/components/parameters/RenewalRetryKey'}
       requestBody:
