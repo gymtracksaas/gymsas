@@ -24,7 +24,7 @@ describe('grandfathered invitation cutover with restricted runtime', () => {
   let app: INestApplication;
   const accounts = new Map<string, string>();
   beforeAll(async () => {
-    harness = await startCustomerPostgres({ observer: true });
+    harness = await startCustomerPostgres({ isolation: 'template', observer: true });
     app = await createApp(harness.database);
   });
   async function createApp(database: DatabaseService) {
@@ -151,10 +151,10 @@ describe('grandfathered invitation cutover with restricted runtime', () => {
     const f = await seed(),
       foreign = await seed();
     await acceptance(f, foreign.actor).expect(400);
-    const [connection] = await harness.admin`SELECT inet_server_port() AS port`;
+
     const second = new DatabaseService(
       new ConfigService({
-        DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${connection!.port}/postgres`,
+        DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${harness.port}/${harness.databaseName}`,
       }),
     );
     let other: INestApplication | undefined;
@@ -185,7 +185,7 @@ describe('grandfathered invitation cutover with restricted runtime', () => {
             JOIN pg_stat_activity activity ON activity.pid = waiting.pid
             WHERE held.pid = ${session!.pid} AND held.locktype = 'advisory'
               AND held.granted AND NOT waiting.granted
-              AND activity.usename = 'gymtrack_runtime'
+              AND activity.datname = current_database() AND activity.usename = 'gymtrack_runtime'
               AND activity.state = 'active' AND activity.xact_start IS NOT NULL`;
           if (waiters.length === 2) break;
         } while (Date.now() < deadline);

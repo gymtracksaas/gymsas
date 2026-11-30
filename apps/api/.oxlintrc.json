@@ -1,10 +1,92 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "rules": {
-    "typescript/no-explicit-any": "off",
-    "typescript/no-floating-promises": "error"
+    "typescript/no-explicit-any": "error",
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/return-await": [
+      "error",
+      "error-handling-correctness-only"
+    ],
+    "typescript/no-unsafe-assignment": "error",
+    "typescript/no-unsafe-member-access": "error",
+    "typescript/no-unsafe-return": "error",
+    "typescript/no-unsafe-argument": "error",
+    "typescript/no-unsafe-call": "error",
+    "typescript/ban-ts-comment": "error",
+    "typescript/switch-exhaustiveness-check": "error",
+    "oxc/no-accumulating-spread": "error",
+    "typescript/await-thenable": "error",
+    "typescript/no-implied-eval": "error",
+    "typescript/restrict-plus-operands": [
+      "error",
+      {
+        "allowNumberAndString": false
+      }
+    ],
+    "typescript/use-unknown-in-catch-callback-variable": "error",
+    "typescript/no-non-null-asserted-optional-chain": "error",
+    "typescript/no-unsafe-function-type": "error",
+    "typescript/no-unsafe-type-assertion": "error",
+    "typescript/no-non-null-assertion": "error",
+    "typescript/no-unsafe-enum-assignment": "error"
   },
   "env": {
     "node": true
-  }
+  },
+  "overrides": [
+    {
+      "files": [
+        "src/**/*.spec.ts",
+        "src/**/*.test.ts",
+        "src/payments/financial-test-support.ts",
+        "test/**/*.ts",
+        "test/support/customer-template.mjs"
+      ],
+      "rules": {
+        "typescript/no-unsafe-assignment": "off",
+        "typescript/no-unsafe-member-access": "off",
+        "typescript/no-unsafe-return": "off",
+        "typescript/no-unsafe-argument": "off",
+        "typescript/no-unsafe-call": "off",
+        "typescript/no-unsafe-type-assertion": "off",
+        "typescript/no-non-null-assertion": "off",
+        "typescript/no-unsafe-enum-assignment": "off"
+      }
+    },
+    {
+      "files": [
+        "src/credentials/credential-onboarding.service.spec.ts"
+      ],
+      "rules": {
+        "typescript/no-explicit-any": "off"
+      }
+    },
+    {
+      "files": [
+        "src/admin-applications/admin-applications.validation.ts",
+        "src/admin-approval/admin-approval.service.ts",
+        "src/admin-approval/admin-approval.validation.ts",
+        "src/admin-provisioning/admin-provisioning.service.ts",
+        "src/auth/credential-gate.service.ts",
+        "src/auth/current-user.decorator.ts",
+        "src/credentials/credential-issuance.service.ts",
+        "src/credentials/credential-onboarding.service.ts",
+        "src/credentials/staff-credential-reissue.service.ts",
+        "src/customer-domain/persistence/customer-write.ts",
+        "src/customer-domain/validation/body.ts",
+        "src/me/me.service.ts",
+        "src/owner-invitations/current-auth-account.service.ts",
+        "src/owner-invitations/owner-invitation-acceptance.controller.ts",
+        "src/owner-invitations/owner-invitation-acceptance.service.ts",
+        "src/payments/cash-code.ts",
+        "src/staff-roles/permission-metadata.ts",
+        "src/staff-roles/staff-roles-write.service.ts",
+        "src/staff/staff-write.service.ts"
+      ],
+      "rules": {
+        "typescript/no-unsafe-type-assertion": "off"
+      }
+    }
+  ]
 }

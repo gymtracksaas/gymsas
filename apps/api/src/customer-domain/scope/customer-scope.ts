@@ -33,7 +33,8 @@ export type CustomerResource =
   // persistence, and it is never custom-role grantable.
   | 'staff'
   | 'sites'
-  | 'membership-deadlines';
+  | 'membership-deadlines'
+  | 'payments-summary';
 
 /**
  * Effective access for one verified identity in one organization.
@@ -186,7 +187,7 @@ export function assertCustomerPermission(
 
   // --- Legacy Owner / Manager behaviour, preserved exactly. ---
   if (
-    (request.resource === 'staff' || request.resource === 'sites' || request.resource === 'membership-deadlines') &&
+    (request.resource === 'staff' || request.resource === 'sites' || request.resource === 'membership-deadlines' || request.resource === 'payments-summary') &&
     scope.role !== 'owner'
   )
     throw new CustomerDomainError('FORBIDDEN');
@@ -343,12 +344,10 @@ export function customerPredicate(
   const organization = eq(columns.organizationId, scope.organizationId);
   if (columns.siteId === undefined || scope.role === 'owner')
     return organization;
-  return and(
-    organization,
-    scope.siteIds.length === 0
-      ? sql`false`
-      : inArray(columns.siteId, [...scope.siteIds]),
-  )!;
+  const sites = scope.siteIds.length === 0
+    ? sql`false`
+    : inArray(columns.siteId, [...scope.siteIds]);
+  return sql`(${organization} and ${sites})`;
 }
 
 /**

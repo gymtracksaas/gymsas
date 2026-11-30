@@ -22,7 +22,7 @@ const INITIAL_STATE: RetryProvisioningState = {
 
 /** One focus treatment for the recovery command. */
 const FOCUS =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400";
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
 /** A secondary recovery command: available, but never the default action. */
 const SECONDARY = `inline-flex items-center justify-center rounded-lg border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground transition-colors hover:border-border hover:bg-muted disabled:cursor-wait disabled:opacity-60 ${FOCUS}`;

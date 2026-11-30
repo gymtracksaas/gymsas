@@ -3,7 +3,6 @@ import { FormCancelLink, FormDialogBody } from "@/app/dashboard/_components/dash
 
 import { ActionLink } from "@/components/actions";
 import { Card } from "@/components/ui/card";
-import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { WorkspaceShell } from "../../_components/workspace-shell";
 import { createRoleAction } from "../actions";
 import { RoleForm } from "../_components/role-form";
@@ -53,9 +52,6 @@ export async function NewRoleScreen({
           aria-labelledby="role-creation-state-heading"
           className="flex flex-col gap-3"
         >
-          <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">
-            {DASHBOARD_EYEBROW}
-          </p>
           <h1
             className="text-3xl font-semibold tracking-tight break-words sm:text-4xl"
             id="role-creation-state-heading"
@@ -86,9 +82,6 @@ export async function NewRoleScreen({
       trail={trail}
     >
       <section aria-labelledby="create-role-heading" className="flex flex-col gap-3">
-        <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">
-          {DASHBOARD_EYEBROW}
-        </p>
         <h1
           className="text-3xl font-semibold tracking-tight break-words sm:text-4xl"
           id="create-role-heading"

@@ -50,7 +50,7 @@ async function signIn(page: Page, email: string, password: string): Promise<void
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page, "sign-in reaches a post-authentication route").toHaveURL(
-    /\/(start|dashboard|admin|select-organization|onboarding\/first-site)(?:\?|$)/,
+    ({ pathname }) => /^\/(start|dashboard|admin(?:\/organizations)?|select-organization|onboarding\/first-site)$/.test(pathname),
     { timeout: 30_000 },
   );
 }

@@ -198,7 +198,7 @@ async function buildApp(rollout: RbacRolloutState): Promise<INestApplication> {
 }
 
 beforeAll(async () => {
-  harness = await startCustomerPostgres();
+  harness = await startCustomerPostgres({ isolation: 'template' });
   admin = harness.admin;
   database = harness.database;
 

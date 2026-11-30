@@ -1,7 +1,12 @@
+import type { MeContextOrganization } from "@/lib/api/me-context";
+
+import { customGrantedPermissions } from "../members/contracts.ts";
+
 export const views = [
   { key: "today", label: "Aujourd’hui" },
   { key: "upcoming", label: "7 prochains jours" },
   { key: "overdue", label: "Paiements en retard" },
+  { key: "expired", label: "Abonnements expirés" },
 ] as const;
 
 export type DeadlineView = typeof views[number]["key"];
@@ -14,16 +19,19 @@ export const paymentLabels = {
   review: "À vérifier",
 } as const;
 
-type Deadline = {
+export type Deadline = {
   membershipId: string;
   periodId: string | null;
   name: string;
   memberNumber: string;
+  phone: string | null;
   site: string;
-  plan: string;
+  plan: string | null;
   date: string;
   paymentState: keyof typeof paymentLabels;
 };
+
+export const PLAN_UNKNOWN_LABEL = "Formule inconnue";
 
 export function deadlinePage(value: unknown): { items: Deadline[]; hasMore: boolean } {
   if (!value || typeof value !== "object") throw new Error("Invalid deadline page");
@@ -34,18 +42,69 @@ export function deadlinePage(value: unknown): { items: Deadline[]; hasMore: bool
 
 function deadline(value: unknown): Deadline {
   if (!value || typeof value !== "object") throw new Error("Invalid deadline");
-  const { membershipId, periodId, name, memberNumber, site, plan, date, paymentState } = value as Record<string, unknown>;
+  const { membershipId, periodId, name, memberNumber, phone, site, plan, date, paymentState } = value as Record<string, unknown>;
   if (typeof membershipId !== "string" || !(periodId === null || typeof periodId === "string") ||
     typeof name !== "string" || typeof memberNumber !== "string" || !/^GT-\d{6,}$/.test(memberNumber) ||
-    typeof site !== "string" || typeof plan !== "string" ||
+    !((phone === null || typeof phone === "string")) ||
+    typeof site !== "string" || !((plan === null || typeof plan === "string")) ||
     typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
     typeof paymentState !== "string" || !Object.hasOwn(paymentLabels, paymentState)) {
     throw new Error("Invalid deadline");
   }
-  return { membershipId, periodId, name, memberNumber, site, plan, date, paymentState: paymentState as keyof typeof paymentLabels };
+  return { membershipId, periodId, name, memberNumber, phone, site, plan, date, paymentState: paymentState as keyof typeof paymentLabels };
 }
 
 export function deadlineExport(value: unknown): ReadableStream<Uint8Array> {
   if (!(value instanceof ReadableStream)) throw new Error("Invalid deadline export");
   return value;
+}
+
+function customRoleHolds(organization: MeContextOrganization, permissions: readonly string[]): boolean {
+  const granted = customGrantedPermissions(organization);
+  return permissions.every((permission) => granted.includes(permission));
+}
+
+function activeStaff(organization: MeContextOrganization): boolean {
+  return organization.status === "active" && organization.role !== "custom";
+}
+
+export function canViewDeadlines(organization: MeContextOrganization): boolean {
+  if (organization.role === "owner") return true;
+  if (organization.status !== "active") return false;
+  return organization.role === "manager" ||
+    customRoleHolds(organization, ["memberships.read", "members.read"]);
+}
+
+export function canReadCashSummary(organization: MeContextOrganization): boolean {
+  return organization.role === "owner" ||
+    (organization.role === "custom" && customRoleHolds(organization, ["payments.summary.read"]));
+}
+
+export function canCollectCash(organization: MeContextOrganization): boolean {
+  return activeStaff(organization) || (organization.status === "active" &&
+    customRoleHolds(organization, ["payments.collect", "periods.read", "memberships.read", "members.read"]));
+}
+
+export function canReadCashReceipts(organization: MeContextOrganization): boolean {
+  return activeStaff(organization) || (organization.status === "active" &&
+    customRoleHolds(organization, ["payments.read", "periods.read"]));
+}
+
+export function canRenewWithCollect(organization: MeContextOrganization): boolean {
+  return activeStaff(organization) || (organization.status === "active" && customRoleHolds(organization, [
+    "memberships.create", "periods.generate", "memberships.read", "plans.read",
+    "payments.collect", "members.read", "periods.read",
+  ]));
+}
+
+export function canRegisterAndCollect(organization: MeContextOrganization): boolean {
+  if (organization.status !== "active" || organization.sites.length === 0) return false;
+  return activeStaff(organization) || customRoleHolds(organization, [
+    "members.create", "members.read", "plans.read", "memberships.create",
+    "memberships.read", "periods.generate", "periods.read", "payments.collect",
+  ]);
+}
+
+export function canReverseCash(organization: MeContextOrganization): boolean {
+  return organization.status === "active" && organization.role === "owner";
 }

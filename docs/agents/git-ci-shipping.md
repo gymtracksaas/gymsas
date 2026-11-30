@@ -4,9 +4,9 @@
 
 CircleCI is the application repository's only CI runner. `pilot-validation` selects GitLab pushes to branches other than `develop`, `main` and the reserved `ops/delivery-policy` and `ops/delivery-state` branches; `protected-branch-validation` selects pushes to `develop` and `main` only. The two `ops/` branches are reserved for controlled policy installation and controller writes, so an ordinary application workflow never runs there. `scripts/tests/ci-config.test.mjs` reads those names from the policy-installation manifest and asserts that neither workflow selects them, so the exclusion cannot drift from the declared policy. Feature branches run whether or not an MR is open. MR events, tags and other events select neither workflow, avoiding a second validation from a separate MR event. A matching push must still reach CircleCI: complete the [service checks](circleci-cutover.md). MR-only trigger filtering is deferred because the observed account delivers branch pushes; a trigger preset's name does not establish the runtime event type. Native GitLab runner pipelines are suppressed on every branch once this configuration reaches that branch.
 
-Both workflows run web, API unit, API e2e, delivery, database and Member browser validation in parallel, then finish with the no-op `validation-gate`; feature branches also run the independent candidate catalog generator. Each job that checks out code verifies `CIRCLE_SHA1`, uses Node 24.18.0 / pnpm 11.15.0 and installs from the frozen lockfile. `database-validation` remains the measured critical path and runs on `small`; Batch 3's `medium` benchmark was slower (database job 220.6 s against 216.2-226.3 s on `small`) and doubled the credit rate, so it was reverted. Member browser validation uses `medium` for build memory headroom after its production-mode web build exited 137 on `small`. `web-validation` runs web lint/typecheck/test/build, `api-unit-validation` runs API lint, `tsc --noEmit`, unit tests and build, `api-e2e-validation` runs the API HTTP suite, `delivery-validation` runs the contract check, delivery scripts and the historical SQL/catalog check against `develop` and `main`, and `database-validation` runs isolated PostgreSQL 17.11 acceptance, and `member-browser-validation` installs the pinned Chromium runtime and PostgreSQL prerequisites, runs `lint:e2e`/`typecheck:e2e` and then the existing disposable Member browser runner, failing on a missing prerequisite or nonzero runner exit. No job connects to shared DEV or PROD. Declaring the browser job adds CI coverage but does not prove the journey ran or passed in CircleCI. `validation-gate` is a no-op job requiring all six validation jobs; the workflow also fails if the candidate generator fails. Do not add selective test routing without measured savings and equivalent candidate coverage.
+Both workflows run web, API unit, API e2e, delivery, database and Member browser validation in parallel, then finish with the no-op `validation-gate`; feature branches also run the independent candidate catalog generator. Each job that checks out code verifies `CIRCLE_SHA1`, uses Node 24.18.0 / pnpm 11.15.0 and installs from the frozen lockfile. `database-validation` runs on `small`; Batch 3's `medium` benchmark was slower (database job 220.6 s against 216.2-226.3 s on `small`) and doubled the credit rate, so it was reverted. Member browser validation uses `medium` for build memory headroom after its production-mode web build exited 137 on `small`. `web-validation` runs web lint/typecheck/test/build, `api-unit-validation` runs API lint, `tsc --noEmit`, unit tests and build, `api-e2e-validation` runs the API HTTP suite, `delivery-validation` runs the contract check, delivery scripts and the historical SQL/catalog check against `develop` and `main`, and `database-validation` runs isolated PostgreSQL 17.11 acceptance, and `member-browser-validation` installs the pinned Chromium runtime and PostgreSQL prerequisites, runs `lint:e2e`/`typecheck:e2e` and then the existing disposable Member browser runner, failing on a missing prerequisite or nonzero runner exit. No job connects to shared DEV or PROD. Declaring the browser job adds CI coverage but does not prove the journey ran or passed in CircleCI. The no-op `validation-gate` requires all six validation jobs in both workflows. In `pilot-validation` it also requires `candidate-catalog`. Do not add selective test routing without measured savings and equivalent candidate coverage.
 
-Both the split jobs and the database job restore only the pnpm download store, keyed by scope, branch, platform, toolchain, `package.json`, `pnpm-lock.yaml` and `pnpm-workspace.yaml`; the workspace file carries the install policy, so changing it invalidates the store. Only `web-validation` saves it; the other jobs restore without writing, and only that writer declares a 7-day job-level cache retention. A first parallel run can miss the cache; do not serialize validation just to warm it. Protected and untrusted cache keys keep `.Branch` and have no fallback between them. Cross-branch sharing is deferred because writer trust is not established. These names avoid accidental mixing; they are not an access-control boundary against malicious pipeline configuration. Validation receives no migration, runtime, SOPS, deployment or GitLab API credentials.
+Feature jobs restore the pnpm download store using the existing branch, platform, toolchain, manifest, lockfile and workspace policy key. Only `web-validation` writes that cache. Member browser validation caches the Chromium download for the feature branch and Playwright version. Both writers use 7-day retention. Protected validation always installs dependencies and Chromium without restoring or saving project caches. CircleCI cache keys provide naming, while feature jobs can choose their own keys in configuration. Protected validation therefore has no trusted writer boundary for dependency, browser or derived build caches. Cold installs are the tradeoff. Both workflows still verify the checkout and pinned tools and run the frozen install. Validation receives no migration, runtime, SOPS, deployment or GitLab API credentials.
 
 For each MR, verify the current source SHA, CircleCI workflow/config revision, the complete successful job set and every checkout SHA. The evidence contract requires each split validation job, `database-validation`, `member-browser-validation` and the gate exactly once, all terminal-success and from the evidence pipeline and project; pilot evidence also requires `candidate-catalog` and protected evidence rejects it. A green gate alone does not satisfy the set. Verify CircleCI's external status belongs to the MR's selected current-head pipeline and ref. Keep GitLab's **Pipelines must succeed** enabled and skipped pipelines disallowed. A successful Vercel status alone does not establish validation. Missing, failed, canceled, skipped, pending, stale or incorrectly associated CircleCI evidence blocks the team's merge decision, even if the UI appears green.
 
@@ -26,7 +26,7 @@ Use the standard [MR template](../../.gitlab/merge_request_templates/Default.md)
 
 No migration, preparation or deployment jobs remain in active GitLab YAML. The guarded scripts remain available for reviewed recovery, not an active release path. GitHub Actions owns the separate [config repository](https://github.com/trackgym101/-gymsas-config); its DEV config-delivery workflow requires the repository variable `CONFIG_DEV_DELIVERY_ENABLED` to be exactly `true`. Verify its live setting separately; GYM-48 is not a delivery prerequisite. This application workflow does not activate config delivery or production.
 
-Provider Git deployments, including automatic previews, are separate from CircleCI and may run independently. Agents do not manage them or use hosted acceptance endpoints; a provider deployment is not established by local checks. Provider operations and hosted acceptance remain owner responsibilities, described in [delivery](../simple-delivery.md#dev-release-ordering).
+Provider Git deployments, including automatic previews, are separate from CircleCI and may run independently. Provider operations and hosted acceptance remain owner-controlled by default, and a provider deployment is not established by local checks. Agents do not manage DEV provider projects or use hosted DEV/preview acceptance endpoints; for reviewed PROD steps under an explicitly authorized production release, follow [standing authorization](../../AGENTS.md#standing-authorization) and [delivery](../simple-delivery.md#dev-release-ordering).
 
 ## Evidence and recovery
 
@@ -37,47 +37,11 @@ For this optimization's rollback, restore `.circleci/config.yml`, `.gitlab-ci.ym
 ## Verify CircleCI from a local checkout
 
 1. Get the MR source SHA, source branch and selected head pipeline from GitLab. Use `GET /projects/:id/merge_requests/:iid` and `GET /projects/:id/repository/commits/:sha/statuses`. Find the successful `CircleCI: Workflow pilot-validation` entry tied to that pipeline ID. Its target URL contains the CircleCI workflow ID. GitLab can show an overall green CircleCI status and return an empty job list for the external pipeline. Read the individual jobs from CircleCI.
-2. Read `CIRCLE_TOKEN` from the ignored root `.env.dev` with Node's `parseEnv` and send it only in the `Circle-Token` header to `https://circleci.com/api/v2/`. From a linked worktree, use the absolute path to the primary checkout's env file. If the process environment has no token, check that file before reporting an access blocker. Follow the [local credential handling rules](../../AGENTS.md#standing-authorization-for-project-work).
+2. Read `CIRCLE_TOKEN` from the ignored root `.env.dev` with Node's `parseEnv` and send it only in the `Circle-Token` header to `https://circleci.com/api/v2/`. From a linked worktree, use the absolute path to the primary checkout's env file. If the process environment has no token, check that file before reporting an access blocker. Follow the [local credential handling rules](../../AGENTS.md#standing-authorization).
 3. Fetch `GET /workflow/{id}`, `GET /workflow/{id}/job` and `GET /pipeline/{pipeline-id}`. Read every job page. Require the successful workflow and all jobs in the [canonical job set](../../scripts/ci/circleci-evidence.mjs) exactly once from the same project and workflow. `pilot-validation` has eight jobs. `protected-branch-validation` has seven because it omits `candidate-catalog`.
 4. Match `trigger_parameters.gitlab.checkout_sha` and `trigger_parameters.gitlab.ref` to the GitLab source SHA and full branch ref. CircleCI may expose those fields even when its v2 pipeline response has no `vcs` object. Fetch `GET /pipeline/{pipeline-id}/config` and check that its source matches `.circleci/config.yml` at that SHA. The compiled config shows which executable jobs run the checkout guard. Each passing guard checks the actual checkout against `CIRCLE_SHA1`. Use the job log to confirm the checkout SHA if the compiled config and job status cannot establish it. Verify the no-op `validation-gate` in the workflow job list. Record the workflow link, CI job results, SHA and GitLab pipeline ID in the MR evidence.
 
-The Bash example below retrieves the workflow, pipeline identity and all job pages. Run it from a checkout and pass the workflow UUID and the path to the ignored env file. Compare its output and the pipeline config with the GitLab MR as described above.
-
-```bash
-node --input-type=module - WORKFLOW_UUID "/path/to/.env.dev" <<'JS'
-import { readFile } from 'node:fs/promises';
-import { parseEnv } from 'node:util';
-
-const [, , workflowId, envPath] = process.argv;
-if (!/^[a-f0-9-]{36}$/i.test(workflowId ?? '')) throw new Error('Enter the CircleCI workflow UUID.');
-const token = parseEnv(await readFile(envPath, 'utf8')).CIRCLE_TOKEN;
-if (!token) throw new Error('CIRCLE_TOKEN is missing from the env file.');
-
-async function get(path) {
-  const response = await fetch(new URL(path, 'https://circleci.com/api/v2/'), {
-    headers: { 'Circle-Token': token },
-    redirect: 'error',
-    signal: AbortSignal.timeout(15000),
-  });
-  if (!response.ok) throw new Error(`CircleCI API returned HTTP ${response.status}.`);
-  return response.json();
-}
-
-const workflow = await get(`workflow/${workflowId}`);
-const pipeline = await get(`pipeline/${workflow.pipeline_id}`);
-const gitlab = pipeline.trigger_parameters?.gitlab;
-console.log({ workflow: workflow.name, status: workflow.status, pipeline: pipeline.id,
-  project: pipeline.project_slug, sha: gitlab?.checkout_sha, ref: gitlab?.ref });
-let pageToken;
-do {
-  const query = pageToken ? `?page-token=${encodeURIComponent(pageToken)}` : '';
-  const page = await get(`workflow/${workflowId}/job${query}`);
-  console.table(page.items.map(({ name, status, job_number, project_slug }) =>
-    ({ name, status, job_number, project_slug })));
-  pageToken = page.next_page_token;
-} while (pageToken);
-JS
-```
+Use `pnpm ci:status`, `pnpm ci:logs` and `pnpm ci:evidence` (implemented by `scripts/ci/circleci-inspect.mjs`) instead of the manual snippet above; they handle token discovery, SHA matching and evidence formatting.
 
 [CircleCI v2 API reference](https://circleci.com/docs/api/v2/) · [GitLab pipeline trigger parameters](https://circleci.com/docs/guides/orchestrate/pipeline-variables/#trigger-and-event-information) · [CircleCI checkout SHA variable](https://circleci.com/docs/reference/variables/)
 
@@ -85,4 +49,32 @@ JS
 
 Independent human review of the exact source SHA is the default team requirement. Record the non-author reviewer and reviewed SHA in the MR. Check that evidence even when GitLab requires zero approvals. A later push requires fresh CI and review of the new SHA.
 
-For an MR into `develop`, the project owner can explicitly waive independent approval for that MR. Record the MR number, exact source SHA and owner decision in the review evidence. General permission to merge still follows the default review rule. An exception covers the stated MR and SHA only. Complete the full CircleCI check before merging and check protected CI on the merged revision.
+For an MR into `develop`, the project owner can explicitly waive independent approval for that MR. Record the MR number, exact source SHA and owner decision in the review evidence. General permission to merge still follows the default review rule unless the owner explicitly authorizes autonomous `develop` merging below. Complete the full CircleCI check before merging and check protected CI on the merged revision.
+
+### Owner-authorized autonomous `develop` merges
+
+When the project owner explicitly authorizes autonomous end-to-end execution and merging in the conversation (so the agent can keep shipping tasks while the owner is away), independent human review is waived for those MRs targeting **`develop` only** when all of the following hold:
+
+- Complete exact-head CircleCI validation succeeds (`pnpm ci:status` and `pnpm ci:evidence` pass for the exact MR head SHA, with the complete canonical job set and valid GitLab head-pipeline association).
+- The agent completes the fail-closed pre-MR self-review in [task workflow](task-workflow.md#4-self-review-and-merge-readiness) with zero unresolved blocking defects.
+- The merge is SHA-protected into `develop` via the GitLab API/UI (no force merge, no direct protected-branch push, and never into `main`).
+- The MR `Independent reviewer and reviewed SHA` field truthfully records `Owner-authorized autonomous develop merge (self-review only, no external reviewer) at SHA <sha>` — never fabricate human approval.
+- Post-merge `protected-branch-validation` on the merged `develop` SHA is checked before closing the task or starting dependent work.
+
+Production releases (`main`), hosted PROD migrations, and unapproved provider operations remain owner-controlled by default.
+
+### CI-001 initiative review policy
+
+This subsection is a narrowly scoped exception to the default independent human review above. It applies **only** to the CI-001 initiative (GitLab issue `#41`), its tasks `#42`–`#50`, and MRs targeting `develop` only; it never applies to `main` or to any other work.
+
+**Authorized autonomous reviewer gate.** For a qualifying MR, the independent technical approval may be performed by SOL 6.2 Low (`codex / gpt-6.2-sol`, `reasoningEffort: low`) in a fresh review context, recorded as `APPROVED` / `PASS` with zero unresolved P0/P1/P2 findings and zero P3 findings violating a mandatory acceptance criterion. SOL must never implement fixes, edit candidates, or merge MRs. This gate is valid only when all of the following also hold:
+
+- Severity gating: P0/P1/P2 findings are merge-blocking; P3 findings are non-blocking unless they violate a mandatory acceptance criterion. Record non-blocking P3 items in GitLab without triggering an unnecessary correction cycle.
+- Complete exact-head CircleCI evidence: `pnpm ci:status` and `pnpm ci:evidence` pass, the complete canonical job set succeeds, the config revision matches, and the GitLab head-pipeline association is valid.
+- SHA-protected merge via the GitLab API/UI: no force merge, no direct protected-branch push, and no bypassing GitLab settings or branch protections.
+- Mandatory post-merge `protected-branch-validation` verification on the actual merged `develop` SHA before closing the task or unblocking its successor.
+- Persistent rejection limits: A maximum of two substantive SOL review rejections is permitted per implementation task (`#42`–`#50`). Any recovery exception must be explicitly authorized by the owner and recorded in GitLab (never in repository policy documents). Historical rejection counters must never be reset (never by restarting threads, replacing branches/MRs, swapping reviewers, or granting an owner-authorized recovery exception). On hitting the rejection limit, stop the initiative, update GitLab, and report blockers.
+
+**Boundaries and non-waivers.** Default independent human review remains mandatory for all non-CI-001 work and for any CI-001 MR that does not meet every condition above. Production delivery (`main`), hosted DEV/PROD migration, and provider-operation restrictions are unchanged. Never fabricate human approval; record the SOL 6.2 Low review identity, reviewed SHA, and verdict distinctly from human approval in MR evidence.
+
+**Adoption boundary.** This policy amendment cannot authorize its own merge and becomes effective only once validly adopted under the existing default review / owner-exception policy.

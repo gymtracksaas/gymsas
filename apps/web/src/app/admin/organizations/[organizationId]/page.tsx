@@ -102,7 +102,7 @@ function UnavailableState({ message }: { message: string }) {
       </p>
       <p className="mt-3 text-sm text-muted-foreground">{message}</p>
       <Link
-        className="mt-6 inline-flex items-center gap-2 rounded-lg border border-border px-4 py-2 text-sm font-semibold text-foreground transition-colors hover:border-border hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400"
+        className="mt-6 inline-flex items-center gap-2 rounded-lg border border-border px-4 py-2 text-sm font-semibold text-foreground transition-colors hover:border-border hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         href="/admin/organizations"
       >
         <span aria-hidden="true">←</span>
@@ -136,7 +136,7 @@ export default async function OrganizationDetailPage({
   return (
     <section>
       <Link
-        className="inline-flex items-center gap-2 rounded-lg text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400"
+        className="inline-flex items-center gap-2 rounded-lg text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         href="/admin/organizations"
       >
         ← Organizations

@@ -1,7 +1,6 @@
 import { LiveFilterForm } from "@/app/dashboard/_components/live-filter-form";
 import { FormCancelLink, FormDialogBody } from "../../_components/dashboard-form-dialog";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
-import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { WorkspaceShell } from "../../_components/workspace-shell";
 import { createMembershipAction } from "../actions";
 import { loadPrefilledCreation } from "../prefilled-creation";
@@ -26,7 +25,6 @@ export async function PrefilledMembership(props: { organizationId: string; membe
     trail={[{ label: "Memberships", href: workspaceHref("/dashboard/memberships", props.organizationId) }, { label: "Create membership" }]}
   >
     <section aria-labelledby="create-membership-heading" className="flex flex-col gap-3">
-      <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">{DASHBOARD_EYEBROW}</p>
       <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="create-membership-heading">Create membership</h1>
     </section>
     <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 sm:p-6">

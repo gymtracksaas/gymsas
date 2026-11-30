@@ -197,7 +197,7 @@ function OrganizationField({
         aria-invalid={error ? true : undefined}
         aria-required={descriptor.required || undefined}
         autoComplete={descriptor.autoComplete}
-        className={error ? `${controlClass} border-rose-600` : controlClass}
+        className={error ? `${controlClass} border-danger-foreground` : controlClass}
         defaultValue={value}
         id={fieldId(descriptor.name)}
         maxLength={descriptor.maxLength}

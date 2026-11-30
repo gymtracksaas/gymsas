@@ -27,7 +27,7 @@ export const metadata: Metadata = {
 
 /** One focus treatment for the controls this page owns. */
 const FOCUS =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400";
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
 /**
  * Presentation only.
@@ -65,7 +65,7 @@ export default function NewOrganizationPage() {
         </p>
       </div>
 
-      <div className="mt-6 grid max-w-5xl gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(300px,0.7fr)] xl:items-start">
+      <div className="mt-6 grid max-w-5xl grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(300px,0.7fr)] xl:items-start">
         <div className="rounded-2xl border border-border bg-card p-6">
           <CreateOrganizationForm />
         </div>

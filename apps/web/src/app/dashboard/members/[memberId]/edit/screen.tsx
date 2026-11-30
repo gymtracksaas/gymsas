@@ -3,7 +3,6 @@ import { FormCancelLink, FormDialogBody } from "@/app/dashboard/_components/dash
 import { ActionLink } from "@/components/actions";
 import { Card } from "@/components/ui/card";
 import { requestCustomerApi } from "@/lib/api/customer-api";
-import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { updateMemberAction } from "../../actions";
 import { MemberForm } from "../../_components/member-form";
 import { MemberFailure } from "../../_components/member-state";
@@ -40,7 +39,6 @@ export async function EditMemberScreen({ params, searchParams, inDialog = false 
 
   if (!canEdit) return <FormWorkspace organization={organization} trail={trail}>
     <section aria-labelledby="edit-member-state-heading" className="flex flex-col gap-3">
-      <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">{DASHBOARD_EYEBROW}</p>
       <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="edit-member-state-heading">Member is read-only</h1>
       <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Your current organization or site access does not allow editing this member.</p>
     </section>
@@ -53,7 +51,6 @@ export async function EditMemberScreen({ params, searchParams, inDialog = false 
 
   return <FormWorkspace organization={organization} trail={trail}>
     <section aria-labelledby="edit-member-heading" className="flex flex-col gap-3">
-      <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">{DASHBOARD_EYEBROW}</p>
       <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="edit-member-heading">Edit member</h1>
       <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">The organization and site stay unchanged. Empty contact fields clear their saved values.</p>
     </section>

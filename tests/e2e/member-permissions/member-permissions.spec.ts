@@ -14,7 +14,7 @@
  * The local auth server is a test fixture: it signs the session token that the
  * web verifies and the API verifies. No hosted credential is involved.
  */
-import { expect, test } from "@playwright/test";
+import { expect, memberActionsTest as test } from "./journey-fixtures.ts";
 
 import {
   addMemberControl,
@@ -24,33 +24,7 @@ import {
   newMemberUrl,
   signIn,
 } from "./browser-steps.ts";
-import {
-  MEMBER_FIXTURES,
-  startMemberAcceptanceHarness,
-  type MemberAcceptanceHarness,
-} from "./local-harness.ts";
-
-/**
- * Activated actions for this run.
- *
- * `members.create` and `members.update` are activated, so the stored write
- * grants of the create+read / update+read / combined personas are effective.
- * The stored-but-disabled case is covered by the dedicated rollout spec.
- */
-const ACTIVATED_ACTIONS = ["members.read", "members.create", "members.update"];
-
-let acceptance: MemberAcceptanceHarness;
-
-test.beforeAll(async () => {
-  // The hook starts a disposable database, the API and the web server, which
-  // takes longer than the default hook timeout.
-  test.setTimeout(300_000);
-  acceptance = await startMemberAcceptanceHarness(ACTIVATED_ACTIONS);
-});
-
-test.afterAll(async () => {
-  await acceptance?.stop();
-});
+import { MEMBER_FIXTURES } from "./local-harness.ts";
 
 test.describe("GYM-90 Member controls follow the effective custom-role grants", () => {
   test("a read-only role sees members but is offered no create or edit control", async ({
@@ -214,6 +188,7 @@ test.describe("GYM-90 Member controls follow the effective custom-role grants", 
   });
 
   test("a create grant revoked after the dialog opened is denied live with no row written", async ({
+    acceptance,
     page,
   }) => {
     const firstName = `Revoked${Date.now()}`;

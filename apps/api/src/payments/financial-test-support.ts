@@ -114,6 +114,7 @@ export type FakePaymentRow = {
   membershipId: string;
   state: PaymentState;
   reversal: FakeReversal | null;
+  recordedByEmail?: string | null;
 };
 
 export type FakeAgreement = {
@@ -129,6 +130,36 @@ export type FakeAgreement = {
   calendarRuleId: string;
   currency: string;
   status: 'active' | 'expired' | 'cancelled' | 'suspended';
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+export type FakePlan = {
+  id: string;
+  organizationId: string;
+  name: string;
+  durationMonths: number;
+  price: string;
+  isActive: boolean;
+};
+
+export type FakeSite = {
+  id: string;
+  organizationId: string;
+  name: string;
+  timezone: string;
+};
+
+export type FakeCustomerRow = {
+  id: string;
+  organizationId: string;
+  siteId: string;
+  firstName: string;
+  lastName: string;
+  phone: string | null;
+  email: string | null;
+  status: 'active' | 'inactive';
+  memberNumber: string;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -152,8 +183,18 @@ export type FinancialFixture = {
   memberStatus: 'active' | 'inactive' | null;
   /** A previous idempotency receipt for the same actor and key. */
   previousCommand: { resourceId?: string; requestHash: string } | null;
+  previousCommands?: Array<{ key: string; operation: string; resourceId?: string; requestHash: string }>;
   /** The period an INSERT INTO app.membership_periods creates. */
   insertedPeriod: FakePeriod | null;
+  insertedMembership?: FakeAgreement | null;
+  insertedCustomerId?: string;
+  nextMemberNumber?: bigint;
+  plans?: FakePlan[];
+  siteRows?: FakeSite[];
+  customerRows?: FakeCustomerRow[];
+  insertedPaymentId?: string;
+  cashPinRequired?: boolean;
+  staffCashPin?: { verifier: string; failures: number; blockedUntil: Date | null } | null;
   /** A table whose insert fails, to model a failing receipt or audit write. */
   failInsertTable: string | null;
 };
@@ -197,9 +238,11 @@ function conditionParams(conditions: readonly unknown[]): unknown[] {
 
 type SelectBuilder = {
   from: (table: unknown) => SelectBuilder;
+  as: (name: string) => SelectBuilder;
   innerJoin: (table: unknown, condition?: unknown) => SelectBuilder;
   leftJoin: (table: unknown, condition?: unknown) => SelectBuilder;
   where: (condition?: unknown) => SelectBuilder;
+  groupBy: (...columns: unknown[]) => SelectBuilder;
   orderBy: (...columns: unknown[]) => SelectBuilder;
   limit: (count: number) => SelectBuilder;
   offset: (count: number) => SelectBuilder;
@@ -227,7 +270,14 @@ function selectBuilder(
 
   const builder: SelectBuilder = {
     from(next) {
-      table = getTableName(next as never);
+      try {
+        table = getTableName(next as never);
+      } catch {
+        table = null;
+      }
+      return builder;
+    },
+    as() {
       return builder;
     },
     innerJoin(_next, condition) {
@@ -240,6 +290,9 @@ function selectBuilder(
     },
     where(condition) {
       if (condition !== undefined) conditions.push(condition);
+      return builder;
+    },
+    groupBy() {
       return builder;
     },
     orderBy() {
@@ -317,26 +370,47 @@ function rowsFor(
       return fixture.grantedPermissionKeys.map((key) => ({ key }));
     case 'site_assignments':
       return fixture.siteIds.map((siteId) => ({ siteId }));
-    case 'membership_periods':
-      return fixture.periods.filter((row) =>
+    case 'membership_periods': {
+      const rows = fixture.periods.filter((row) =>
         siteVisible(fixture, row.period.siteId),
       );
-    case 'payments':
-      return fixture.payments.filter((row) => siteVisible(fixture, row.siteId));
+      return rows.map((row) => ({ ...row.period, ...row }));
+    }
+    case 'payments': {
+      const rows = fixture.payments.filter((row) => siteVisible(fixture, row.siteId));
+      return rows.map((row) => ({ ...row.payment, ...row }));
+    }
     case 'memberships': {
-      const agreement = fixture.agreement;
-      if (agreement === null) return [];
-      if (!siteVisible(fixture, agreement.siteId)) return [];
-      return [agreement];
+      const rows = [fixture.agreement, ...(fixture.insertedMembership ? [fixture.insertedMembership] : [])];
+      return rows.filter((row) => row !== null && params.includes(row.id) && siteVisible(fixture, row.siteId));
     }
     case 'customers': {
+      const rows = fixture.customerRows ?? [];
+      const matched = rows.filter((row) => params.includes(row.id) && siteVisible(fixture, row.siteId));
+      if (matched.length) return matched;
       if (fixture.memberStatus === null) return [];
       const site = fixture.agreement?.siteId;
       if (site === undefined || !siteVisible(fixture, site)) return [];
       return [{ status: fixture.memberStatus }];
     }
-    case 'idempotency_requests':
+    case 'membership_plans': {
+      const plans = fixture.plans ?? [];
+      const matched = plans.filter((plan) => params.includes(plan.id));
+      return matched.length ? matched : plans;
+    }
+    case 'sites': {
+      const siteRows = fixture.siteRows ?? [];
+      const matched = siteRows.filter((site) => params.includes(site.id));
+      return matched.length ? matched : siteRows;
+    }
+    case 'idempotency_requests': {
+      const keyed = (fixture.previousCommands ?? []).filter((record) =>
+        params.includes(record.key) && params.includes(record.operation),
+      );
+      if (keyed.length) return keyed;
       return fixture.previousCommand === null ? [] : [fixture.previousCommand];
+    }
+    case null:
     default:
       return [];
   }
@@ -374,13 +448,26 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
         // actor, organization, operation and key reads back, so the fake serves
         // it as the previous command of that key.
         if (name === 'idempotency_requests') {
-          const receipt = values as { resourceId?: string; requestHash?: string };
+          const receipt = values as {
+            idempotencyKey?: string;
+            operation?: string;
+            resourceId?: string;
+            requestHash?: string;
+          };
           fixture.previousCommand = {
             ...(receipt.resourceId === undefined
               ? {}
               : { resourceId: receipt.resourceId }),
             requestHash: receipt.requestHash ?? '',
           };
+          fixture.previousCommands = [...(fixture.previousCommands ?? []), {
+            key: receipt.idempotencyKey ?? '',
+            operation: receipt.operation ?? '',
+            ...(receipt.resourceId === undefined
+              ? {}
+              : { resourceId: receipt.resourceId }),
+            requestHash: receipt.requestHash ?? '',
+          }];
         }
         return [];
       },
@@ -389,19 +476,88 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
       const query = dialect.sqlToQuery(statement as never);
       statements.push(query.sql);
       if (/pg_advisory_xact_lock/.test(query.sql)) return [];
-      if (!/^\s*insert/i.test(query.sql)) return [];
-      writes.push({ kind: 'statement', table: null, sql: query.sql, values: null });
-      // The created period becomes visible to the read-back.
-      const created = fixture.insertedPeriod;
-      if (created !== null) {
-        fixture.periods.push({
-          period: created,
-          state: 'unpaid',
-          paymentId: null,
-          timezone: 'Africa/Casablanca',
-          localDate: '2026-01-15',
-        });
-        return [{ id: created.id }];
+      if (/FROM app\.organization_cash_settings/.test(query.sql))
+        return [{ cashPinRequired: fixture.cashPinRequired === true }];
+      if (/FROM private\.staff_cash_pin_verifiers|FROM private\.staff_cash_pins/.test(query.sql)) {
+        const pin = fixture.staffCashPin;
+        return pin === null || pin === undefined
+          ? []
+          : [{ verifier: pin.verifier, blocked: pin.blockedUntil !== null }];
+      }
+      if (/UPDATE private\.staff_cash_pins/.test(query.sql)) {
+        const pin = fixture.staffCashPin;
+        if (pin === null || pin === undefined) return [];
+        const locked = pin.failures >= 4;
+        if (locked) pin.blockedUntil = new Date();
+        else pin.failures += 1;
+        writes.push({ kind: 'statement', table: null, sql: query.sql, values: null });
+        return [{ locked }];
+      }
+      if (/^\s*insert/i.test(query.sql)) {
+        writes.push({ kind: 'statement', table: null, sql: query.sql, values: null });
+        if (/INSERT INTO app\.organization_cash_settings/.test(query.sql))
+          return [{ cashPinRequired: query.params[1] === true }];
+        if (/INSERT INTO app\.memberships/.test(query.sql))
+          return fixture.insertedMembership ? [{ id: fixture.insertedMembership.id }] : [];
+        if (/INSERT INTO app\.customers/.test(query.sql)) {
+          if (fixture.insertedCustomerId === undefined) return [];
+          const [organizationId, siteId, firstName, lastName, phone, email, status] = query.params as [
+            string, string, string, string, string | null, string | null, string,
+          ];
+          const instant = new Date('2026-01-15T10:00:00.000Z');
+          fixture.customerRows = [...(fixture.customerRows ?? []), {
+            id: fixture.insertedCustomerId,
+            organizationId,
+            siteId,
+            firstName,
+            lastName,
+            phone,
+            email,
+            status: status as 'active' | 'inactive',
+            memberNumber: (fixture.nextMemberNumber ?? 1n).toString(),
+            createdAt: instant,
+            updatedAt: instant,
+          }];
+          return [{ id: fixture.insertedCustomerId }];
+        }
+        if (/INSERT INTO app\.payments/.test(query.sql)) {
+          if (fixture.insertedPaymentId === undefined) return [];
+          const [organizationId, periodId, amountMinor, recordedBy, siteId] = query.params as [string, string, string, string, string];
+          const instant = new Date('2026-01-15T10:00:00.000Z');
+          fixture.payments.push({
+            payment: {
+              id: fixture.insertedPaymentId,
+              organizationId,
+              membershipPeriodId: periodId,
+              amountMinor: BigInt(amountMinor),
+              currency: 'MAD',
+              method: 'cash',
+              receivedAt: instant,
+              recordedAt: instant,
+              recordedByAuthUserId: recordedBy,
+              collectedSiteId: siteId,
+              backdateReason: null,
+            },
+            siteId,
+            memberId: fixture.agreement?.customerId ?? '',
+            membershipId: fixture.agreement?.id ?? '',
+            state: 'unpaid',
+            reversal: null,
+          });
+          return [{ id: fixture.insertedPaymentId }];
+        }
+        const created = fixture.insertedPeriod;
+        if (/INSERT INTO app\.membership_periods/.test(query.sql) && created !== null) {
+          fixture.periods.push({
+            period: created,
+            state: 'unpaid',
+            paymentId: null,
+            timezone: 'Africa/Casablanca',
+            localDate: '2026-01-15',
+          });
+          return [{ id: created.id }];
+        }
+        return [];
       }
       return [];
     },

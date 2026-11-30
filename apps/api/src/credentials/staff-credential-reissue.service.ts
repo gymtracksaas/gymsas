@@ -92,7 +92,7 @@ export class StaffCredentialReissueService {
         intent.staffOperationId !== operationId
       )
         throw new ConflictException('Credential state is unavailable');
-      return { operation, organization, gate, intent };
+      return { operation, authUserId: operation.authUserId, organization, gate, intent };
     });
 
     if (prior.gate.state === 'completed')
@@ -103,9 +103,7 @@ export class StaffCredentialReissueService {
       prior.intent.status === 'pending' ||
       prior.intent.status === 'unknown'
     ) {
-      const receipt = await this.authAdmin.findCredentialGeneration(
-        prior.operation.authUserId!,
-      );
+      const receipt = await this.authAdmin.findCredentialGeneration(prior.authUserId);
       if (
         receipt.kind !== 'found' ||
         receipt.operationId !== operationId ||
@@ -142,7 +140,7 @@ export class StaffCredentialReissueService {
                 staffMemberships.organizationId,
                 prior.operation.organizationId,
               ),
-              eq(staffMemberships.authUserId, prior.operation.authUserId!),
+              eq(staffMemberships.authUserId, prior.authUserId),
               isNull(staffMemberships.revokedAt),
             ),
           )
@@ -152,7 +150,7 @@ export class StaffCredentialReissueService {
         const [gate] = await tx
           .select()
           .from(credentialGates)
-          .where(eq(credentialGates.authUserId, prior.operation.authUserId!))
+          .where(eq(credentialGates.authUserId, prior.authUserId))
           .for('update');
         if (
           !gate ||

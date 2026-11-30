@@ -36,7 +36,8 @@ test('recorded node and pnpm pins match the repository declarations', () => {
 
 test('recorded lockfile digest matches pnpm-lock.yaml', () => {
   assert.equal(manifest.pnpm.lockfile, 'pnpm-lock.yaml');
-  assert.equal(manifest.pnpm.lockfileSha256, sha256(readFileSync(new URL('pnpm-lock.yaml', root))));
+  const lockfileSha256 = sha256(readFileSync(new URL('pnpm-lock.yaml', root)));
+  assert.equal(manifest.pnpm.lockfileSha256, lockfileSha256, `lockfile digest mismatch; expected SHA-256: ${lockfileSha256}`);
 });
 
 test('install-tools.sh installs the versions and checksums the manifest records', () => {

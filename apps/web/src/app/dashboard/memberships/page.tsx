@@ -2,9 +2,10 @@ import { LiveFilterForm } from "@/app/dashboard/_components/live-filter-form";
 import Link from "next/link";
 import { Suspense } from "react";
 import { ActionLink } from "@/components/actions";
+import { EmptyState } from "@/components/empty-state";
+import { PageHeader } from "@/components/page-header";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
-import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { MemberSearchCardSkeleton } from "@/app/dashboard/_components/loading-skeletons";
 import { WorkspaceShell } from "../_components/workspace-shell";
 import { MembershipFailure } from "./_components/membership-state";
@@ -64,18 +65,12 @@ export default async function MembershipsPage({ searchParams }: { searchParams: 
   const canWrite = canCreateMembership(organization);
   const canFilterByMember = canFilterMembershipsByMember(organization);
   return <WorkspaceShell organization={organization} trail={[{ label: "Memberships" }]}>
-    <section aria-labelledby="memberships-heading" className="flex flex-col gap-3">
-      <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">
-        {DASHBOARD_EYEBROW}
-      </p>
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex min-w-0 flex-col gap-2">
-          <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="memberships-heading">Memberships</h1>
-          <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Find a member and review their memberships, plans and dates.</p>
-        </div>
-        {canWrite ? <ActionLink emphasis="primary" href={workspaceHref(`${PATH}/new`, organizationId)} scroll={false}>Add membership</ActionLink> : null}
-      </div>
-    </section>
+    <PageHeader
+      actions={canWrite ? <ActionLink emphasis="primary" href={workspaceHref(`${PATH}/new`, organizationId)} scroll={false}>Add membership</ActionLink> : null}
+      description="Find a member and review their memberships, plans and dates."
+      headingId="memberships-heading"
+      title="Memberships"
+    />
     <LiveFilterForm key={organizationId} className="grid gap-4">
       <ListFilters organization={organization} filters={filters} />
       <Suspense fallback={<MemberSearchCardSkeleton />}>
@@ -85,7 +80,7 @@ export default async function MembershipsPage({ searchParams }: { searchParams: 
     </LiveFilterForm>
     {organization.status !== "active" ? <p className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground">Membership changes are unavailable while this organization is in the {organization.status} state.</p> : null}
     {data.items.length ? <MembershipList appearance="workspace" items={data.items} organizationId={organizationId} /> :
-      <section className="rounded-2xl border border-border bg-card p-6"><h2 className="text-lg font-semibold">{status || siteId || memberId ? "No matching memberships" : "No memberships yet"}</h2><p className="mt-2 text-sm text-muted-foreground">Authorized memberships will appear here when available.</p></section>}
+      <EmptyState description="Authorized memberships will appear here when available." title={status || siteId || memberId ? "No matching memberships" : "No memberships yet"} />}
     <MembershipPagination appearance="workspace" count={data.items.length} hasMore={data.hasMore} limit={MEMBERSHIP_PAGE_SIZE} offset={offset}
       href={(nextOffset) => workspaceHref(PATH, organizationId, { ...filters, offset: nextOffset })} />
   </WorkspaceShell>;

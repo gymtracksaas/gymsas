@@ -1,6 +1,6 @@
 import { identityContextOptions } from "./evidence.ts";
 import { randomUUID } from "node:crypto";
-import { expect, test } from "./journey-fixtures.ts";
+import { expect, memberActionsTest as test } from "./journey-fixtures.ts";
 import type { Page } from "@playwright/test";
 import {
   JOURNEY_FIXTURES,
@@ -14,8 +14,6 @@ import {
   membersUrl,
   newMemberUrl,
 } from "./browser-steps.ts";
-
-test.use({ activatedActions: ["members.read", "members.create", "members.update"] });
 
 const FIXTURE_PASSWORD = "local-fixture-password";
 const KNOWN_MEMBER_KEYS = ["members.read", "members.create", "members.update"] as const;

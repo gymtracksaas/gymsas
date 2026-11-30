@@ -135,7 +135,7 @@ async function seedIntent(options: {
 }
 
 beforeAll(async () => {
-  harness = await startCustomerPostgres({ runtimeConnections: 2 });
+  harness = await startCustomerPostgres({ isolation: 'template', runtimeConnections: 2 });
   admin = harness.admin;
   database = harness.database;
 

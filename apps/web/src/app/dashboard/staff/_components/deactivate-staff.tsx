@@ -2,11 +2,8 @@
 
 import { useActionState, useState } from "react";
 
-import { SECONDARY_ACTION_CLASS } from "@/components/actions";
+import { DESTRUCTIVE_ACTION_CLASS, SECONDARY_ACTION_CLASS } from "@/components/actions";
 import type { DeactivateStaffAction } from "../actions";
-
-const DESTRUCTIVE_ACTION_CLASS =
-  "inline-flex w-full items-center justify-center rounded-lg bg-rose-600 px-4 py-2.5 text-center font-semibold text-white transition hover:bg-rose-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-wait disabled:opacity-60 sm:w-auto";
 
 /**
  * Two-step deactivation: the destructive submit only exists after the Owner

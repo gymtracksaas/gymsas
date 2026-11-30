@@ -1,8 +1,11 @@
-import { test as baseTest, expect } from "@playwright/test";
+import { test as baseTest, expect, type BrowserContext } from "@playwright/test";
 
+import { signIn } from "./browser-steps.ts";
 import {
   DEFAULT_ACTIVATED_ACTIONS,
+  JOURNEY_FIXTURES,
   LOCAL_WEB_URL,
+  journeyTemplatePort,
   startMemberAcceptanceHarness,
   type MemberAcceptanceHarness,
 } from "./local-harness.ts";
@@ -17,7 +20,7 @@ export const test = baseTest.extend<{}, JourneyWorkerFixtures>({
   activatedActions: [DEFAULT_ACTIVATED_ACTIONS, { option: true, scope: "worker" }],
   acceptance: [
     async ({ activatedActions }, use) => {
-      const acceptance = await startMemberAcceptanceHarness(activatedActions);
+      const acceptance = await startMemberAcceptanceHarness(activatedActions, { templatePort: journeyTemplatePort() });
       try {
         await use(acceptance);
       } finally {
@@ -26,6 +29,36 @@ export const test = baseTest.extend<{}, JourneyWorkerFixtures>({
     },
     { scope: "worker", auto: true, timeout: 300_000 },
   ],
+});
+
+export const noCustomActionsTest = test.extend<{}, JourneyWorkerFixtures>({
+  activatedActions: [],
+});
+
+export const memberActionsTest = test.extend<{}, JourneyWorkerFixtures>({
+  activatedActions: ["members.read", "members.create", "members.update"],
+});
+
+type StorageState = Awaited<ReturnType<BrowserContext["storageState"]>>;
+const ownerStates = new WeakMap<MemberAcceptanceHarness, Promise<StorageState>>();
+
+export const ownerFunctionalTest = noCustomActionsTest.extend({
+  storageState: async ({ acceptance, browser }, use) => {
+    let state = ownerStates.get(acceptance);
+    if (!state) {
+      state = (async () => {
+        const context = await browser.newContext();
+        try {
+          await signIn(await context.newPage(), JOURNEY_FIXTURES.owner);
+          return await context.storageState();
+        } finally {
+          await context.close();
+        }
+      })();
+      ownerStates.set(acceptance, state);
+    }
+    await use(await state);
+  },
 });
 
 export { expect };

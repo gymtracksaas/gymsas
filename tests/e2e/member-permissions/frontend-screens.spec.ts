@@ -1,0 +1,568 @@
+import { createHash, randomUUID } from "node:crypto";
+import type { Locator, Page } from "@playwright/test";
+
+import { test, expect } from "./journey-fixtures.ts";
+import { expectContainedViewport, signIn } from "./browser-steps.ts";
+import {
+  JOURNEY_FIXTURES,
+  JOURNEY_ORGANIZATIONS,
+  JOURNEY_SITES,
+  LOCAL_WEB_URL,
+} from "./local-harness.ts";
+
+test.setTimeout(240_000);
+
+const owner = JOURNEY_FIXTURES.owner;
+const staff = JOURNEY_FIXTURES.scopedStaff;
+const site = JOURNEY_SITES.primary;
+const organizationQuery = `organization=${encodeURIComponent(owner.organizationId)}`;
+
+function dashboard(path: string): string {
+  return `${LOCAL_WEB_URL}${path}${path.includes("?") ? "&" : "?"}${organizationQuery}`;
+}
+
+interface ScreenExpectation {
+  readonly path: string;
+  readonly heading: string | RegExp;
+  readonly probe: (page: Page) => Locator;
+  readonly finalPath?: string;
+  readonly organizationScoped?: boolean;
+}
+
+async function expectScreen(page: Page, screen: ScreenExpectation): Promise<void> {
+  const response = await page.goto(
+    screen.organizationScoped === false
+      ? `${LOCAL_WEB_URL}${screen.path}`
+      : dashboard(screen.path),
+  );
+  expect(response?.status(), `${screen.path} responds successfully`).toBeLessThan(400);
+  const expectedPath = screen.finalPath ?? screen.path;
+  await expect(page).toHaveURL((url) =>
+    url.pathname === expectedPath &&
+    (screen.organizationScoped === false || url.searchParams.get("organization") === owner.organizationId),
+  );
+  await expect(page.getByRole("main"), `${screen.path} renders a main landmark`).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: screen.heading, exact: true }),
+    `${screen.path} renders its expected page heading`,
+  ).toBeVisible();
+  await expect(screen.probe(page), `${screen.path} renders a screen-specific control`).toBeVisible();
+}
+
+test("every staff page renders for an Owner with its own heading and control", async ({ page, acceptance }) => {
+  const stamp = randomUUID().slice(0, 8);
+  const memberId = randomUUID();
+  const planId = randomUUID();
+  const membershipId = randomUUID();
+
+  acceptance.harness.adminSql(`
+    INSERT INTO app.customers (id, organization_id, site_id, first_name, last_name, status)
+    VALUES ('${memberId}', '${owner.organizationId}', '${site.id}', 'Screen${stamp}', 'Member', 'active');
+    INSERT INTO app.membership_plans (id, organization_id, name, duration_months, price, currency, is_active)
+    VALUES ('${planId}', '${owner.organizationId}', 'Screen ${stamp}', 1, 100, 'MAD', true);
+    INSERT INTO app.memberships (id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status)
+    VALUES ('${membershipId}', '${owner.organizationId}', '${site.id}', '${memberId}', '${planId}', CURRENT_DATE - 1, CURRENT_DATE + 30, 'active');
+  `);
+
+  try {
+    await signIn(page, owner);
+
+    const screens: ScreenExpectation[] = [
+      {
+        path: "/dashboard",
+        heading: JOURNEY_ORGANIZATIONS.primary.name,
+        probe: (p) => p.getByRole("navigation", { name: "Quick access" }),
+      },
+      {
+        path: "/dashboard/members",
+        heading: "Members",
+        probe: (p) => p.getByRole("button", { name: "Add member", exact: true }),
+      },
+      {
+        path: `/dashboard/members/${memberId}`,
+        heading: `Screen${stamp} Member`,
+        probe: (p) => p.getByRole("link", { name: "Edit member", exact: true }),
+      },
+      {
+        path: `/dashboard/members/${memberId}/edit`,
+        heading: "Edit member",
+        probe: (p) => p.getByRole("button", { name: "Save member", exact: true }),
+      },
+      {
+        path: "/dashboard/members/new",
+        heading: "Add a member",
+        probe: (p) => p.getByRole("button", { name: "Create member", exact: true }),
+      },
+      {
+        path: "/dashboard/plans",
+        heading: "Membership plans",
+        probe: (p) => p.getByRole("link", { name: "Add plan", exact: true }),
+      },
+      {
+        path: `/dashboard/plans/${planId}`,
+        heading: `Screen ${stamp}`,
+        probe: (p) => p.getByRole("link", { name: "Edit plan", exact: true }),
+      },
+      {
+        path: `/dashboard/plans/${planId}/edit`,
+        heading: "Edit membership plan",
+        probe: (p) => p.getByLabel("Plan name", { exact: true }),
+      },
+      {
+        path: "/dashboard/plans/new",
+        heading: "Add plan",
+        probe: (p) => p.getByLabel("Plan name", { exact: true }),
+      },
+      {
+        path: "/dashboard/memberships",
+        heading: "Memberships",
+        probe: (p) => p.getByRole("link", { name: "Add membership", exact: true }),
+      },
+      {
+        path: `/dashboard/memberships/${membershipId}`,
+        heading: "Membership details",
+        probe: (p) => p.getByRole("link", { name: "Edit membership", exact: true }),
+      },
+      {
+        path: `/dashboard/memberships/${membershipId}/edit`,
+        heading: "Edit membership",
+        probe: (p) => p.getByLabel("Recorded status", { exact: true }),
+      },
+      {
+        path: "/dashboard/memberships/new",
+        heading: "Create membership",
+        probe: (p) => p.getByRole("combobox", { name: "Site", exact: true }),
+      },
+      {
+        path: "/dashboard/staff",
+        heading: "Staff",
+        probe: (p) => p.getByRole("heading", { name: "Create staff account", exact: true }),
+      },
+      {
+        path: `/dashboard/staff/${staff.staffMembershipId}`,
+        heading: /journey-frontdesk@example\.test|Custom role account|Journey Front Desk/,
+        probe: (p) => p.getByRole("heading", { name: "Staff details", exact: true }),
+      },
+      {
+        path: "/dashboard/roles",
+        heading: "Roles",
+        probe: (p) => p.getByRole("link", { name: "Create role", exact: true }),
+      },
+      {
+        path: `/dashboard/roles/${staff.customRoleId}`,
+        heading: "Journey Front Desk",
+        probe: (p) => p.getByRole("heading", { name: "Stored permissions", exact: true }),
+      },
+      {
+        path: "/dashboard/roles/new",
+        heading: "Create a role",
+        probe: (p) => p.getByLabel("Role name", { exact: true }),
+      },
+      {
+        path: "/dashboard/sites",
+        heading: "Sites",
+        probe: (p) => p.getByRole("button", { name: "Add site", exact: true }),
+      },
+      {
+        path: "/dashboard/deadlines",
+        heading: "Échéances",
+        probe: (p) => p.getByRole("button", { name: "Exporter en CSV", exact: true }),
+      },
+    ];
+
+    for (const screen of screens) {
+      await test.step(`render ${screen.path}`, async () => {
+        await expectScreen(page, screen);
+      });
+    }
+
+    await test.step("persist light and dark themes", async () => {
+      await page.goto(dashboard("/dashboard"));
+      await expect(page.locator("html")).toHaveClass(/dark/);
+      await page.getByRole("button", { name: "Light mode", exact: true }).click();
+      await expect(page.locator("html")).not.toHaveClass(/dark/);
+      await page.reload();
+      await expect(page.locator("html")).not.toHaveClass(/dark/);
+      await page.getByRole("button", { name: "Dark mode", exact: true }).click();
+      await expect(page.locator("html")).toHaveClass(/dark/);
+    });
+  } finally {
+    acceptance.harness.adminSql(`
+      DELETE FROM app.memberships WHERE id = '${membershipId}';
+      DELETE FROM app.customers WHERE id = '${memberId}';
+      DELETE FROM app.membership_plans WHERE id = '${planId}';
+    `);
+  }
+});
+
+test("platform administration pages render for a Platform Admin", async ({ page, acceptance }) => {
+  const applicationId = randomUUID();
+  const applicantName = `Screen Applicant ${applicationId.slice(0, 8)}`;
+  const fixtureHash = createHash("sha256").update(applicationId).digest("hex");
+
+  acceptance.harness.adminSql(`
+    INSERT INTO private.demo_requests (
+      id, full_name, email, phone, gym_name, idempotency_key_hash, request_fingerprint
+    )
+    VALUES (
+      '${applicationId}', '${applicantName}', 'screen-${applicationId}@example.test',
+      '+212600000000', 'Screen Gym', '${fixtureHash}', '${fixtureHash}'
+    );
+  `);
+
+  try {
+    await signIn(page, JOURNEY_FIXTURES.platformAdmin);
+
+    const screens: ScreenExpectation[] = [
+      {
+        path: "/admin",
+        finalPath: "/admin/organizations",
+        heading: "Organizations",
+        organizationScoped: false,
+        probe: (p) => p.locator("#admin-content").getByRole("link", { name: "Create organization", exact: true }),
+      },
+      {
+        path: "/admin/organizations",
+        heading: "Organizations",
+        organizationScoped: false,
+        probe: (p) => p.locator("#admin-content").getByRole("link", { name: "Create organization", exact: true }),
+      },
+      {
+        path: "/admin/organizations/new",
+        heading: "Create organization",
+        organizationScoped: false,
+        probe: (p) => p.getByRole("textbox", { name: "Organization name", exact: true }),
+      },
+      {
+        path: "/admin/applications",
+        heading: "Applications",
+        organizationScoped: false,
+        probe: (p) => p.getByRole("navigation", { name: "Application filters" }),
+      },
+    ];
+
+    for (const screen of screens) {
+      await test.step(`render ${screen.path}`, async () => {
+        await expectScreen(page, screen);
+      });
+    }
+
+    await test.step("admin navigation stays clean and routes remain contained", async () => {
+      await page.goto(`${LOCAL_WEB_URL}/admin/organizations`);
+      await expect(
+        page.getByRole("navigation", { name: "Platform Admin" }).getByRole("link", { name: "Applications", exact: true }),
+      ).toHaveCSS("text-decoration-line", "none");
+      for (const width of [390, 1280]) {
+        const height = width === 390 ? 844 : 800;
+        for (const path of ["/admin/organizations", "/admin/organizations/new", "/admin/applications"]) {
+          await expectContainedViewport(page, {
+            path: `${LOCAL_WEB_URL}${path}`,
+            width,
+            height,
+            requireSelector: path === "/admin/applications" ? `tr:has-text("${applicantName}")` : undefined,
+            scrollRegionName: path === "/admin/applications" && width === 390 ? "Applications" : undefined,
+          });
+          if (path === "/admin/applications") {
+            const region = page.getByRole("region", { name: "Applications", exact: true });
+            const table = region.getByRole("table");
+            await expect(table.getByRole("row").filter({ hasText: applicantName })).toBeVisible();
+            if (width === 390) {
+              await expect.poll(() => region.evaluate((element) =>
+                element.scrollWidth - element.clientWidth,
+              )).toBeGreaterThan(0);
+            }
+          }
+        }
+      }
+    });
+  } finally {
+    acceptance.harness.adminSql(`DELETE FROM private.demo_requests WHERE id = '${applicationId}'`);
+  }
+});
+
+test("public screens render without an authenticated workspace", async ({ page }) => {
+  const screens: ScreenExpectation[] = [
+    {
+      path: "/",
+      heading: /Votre salle, sous contrôle\./,
+      organizationScoped: false,
+      probe: (p) => p.getByRole("link", { name: "Demander une démo" }).first(),
+    },
+    {
+      path: "/book-demo",
+      heading: "Demander une démo",
+      organizationScoped: false,
+      probe: (p) => p.getByRole("button", { name: "Envoyer ma demande", exact: true }),
+    },
+    {
+      path: "/login",
+      heading: "Sign in",
+      organizationScoped: false,
+      probe: (p) => p.getByLabel("Email", { exact: true }),
+    },
+  ];
+
+  for (const screen of screens) {
+    await test.step(`render ${screen.path}`, async () => {
+      await expectScreen(page, screen);
+    });
+  }
+
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
+    for (const path of ["/", "/book-demo", "/login"]) {
+      await page.goto(`${LOCAL_WEB_URL}${path}`);
+      await expect
+        .poll(() =>
+          page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1),
+        )
+        .toBe(true);
+    }
+  }
+});
+
+test("narrow viewport navigation, dialog focus and theme switching", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, owner);
+  await page.goto(dashboard("/dashboard"));
+
+  await test.step("open and dismiss the navigation dialog with the keyboard", async () => {
+    const open = page.getByRole("button", { name: "Open navigation", exact: true });
+    await open.click();
+    const dialog = page.getByRole("dialog", { name: "Navigation", exact: true });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("link", { name: "Members", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(open).toBeFocused();
+  });
+
+  await test.step("navigate to a section and keep the dialog closed", async () => {
+    await page.getByRole("button", { name: "Open navigation", exact: true }).click();
+    await page.getByRole("dialog", { name: "Navigation", exact: true }).getByRole("link", { name: "Members", exact: true }).click();
+    await expect(page).toHaveURL((url) =>
+      url.pathname === "/dashboard/members" && url.searchParams.get("organization") === owner.organizationId,
+    );
+    await expect(page.getByRole("dialog", { name: "Navigation", exact: true })).toBeHidden();
+    await expect(page.getByRole("heading", { level: 1, name: "Members", exact: true })).toBeVisible();
+  });
+
+  await test.step("switch themes from the narrow header", async () => {
+    await expect(page.locator("html")).toHaveClass(/dark/);
+    await page.getByRole("button", { name: "Light mode", exact: true }).click();
+    await expect(page.locator("html")).not.toHaveClass(/dark/);
+    await page.getByRole("button", { name: "Dark mode", exact: true }).click();
+    await expect(page.locator("html")).toHaveClass(/dark/);
+  });
+});
+
+test("navigation and button-style links stay un-underlined in both themes", async ({ page }) => {
+  await signIn(page, owner);
+  await page.goto(dashboard("/dashboard"));
+
+  const manage = page.getByRole("navigation", { name: "Manage", exact: true });
+  const membersLink = manage.getByRole("link", { name: "Members", exact: true });
+  await expect(membersLink).toHaveCSS("text-decoration-line", "none");
+  await membersLink.hover();
+  await expect(membersLink).toHaveCSS("text-decoration-line", "none");
+
+  const active = page.getByRole("navigation", { name: "Workspace", exact: true }).getByRole("link", { name: "Dashboard", exact: true });
+  await expect(active).toHaveCSS("text-decoration-line", "none");
+  const account = page.getByRole("navigation", { name: "Account", exact: true });
+  const switchOrganization = account.getByRole("link", { name: /Switch organization/ });
+  if (await switchOrganization.count()) {
+    await expect(switchOrganization).toHaveCSS("text-decoration-line", "none");
+  }
+
+  await page.goto(dashboard("/dashboard/memberships"));
+  const addMembership = page.getByRole("link", { name: "Add membership", exact: true });
+  await expect(addMembership).toHaveCSS("text-decoration-line", "none");
+
+  await page.getByRole("button", { name: "Light mode", exact: true }).click();
+  await expect(addMembership).toHaveCSS("text-decoration-line", "none");
+  await expect(manage.getByRole("link", { name: "Members", exact: true })).toHaveCSS("text-decoration-line", "none");
+  await page.getByRole("button", { name: "Dark mode", exact: true }).click();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Open navigation", exact: true }).click();
+  const mobileMembers = page.getByRole("dialog", { name: "Navigation", exact: true }).getByRole("link", { name: "Members", exact: true });
+  await expect(mobileMembers).toHaveCSS("text-decoration-line", "none");
+  await page.keyboard.press("Escape");
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByRole("button", { name: "Collapse sidebar", exact: true }).click();
+  await expect(manage.getByRole("link", { name: "Members", exact: true })).toHaveCSS("text-decoration-line", "none");
+});
+
+test("staff routes do not overflow the document at mobile and desktop widths", async ({ page, acceptance }) => {
+  const stamp = randomUUID().slice(0, 8);
+  const organizationId = randomUUID();
+  const siteId = randomUUID();
+  const memberId = randomUUID();
+  const planId = randomUUID();
+  const membershipId = randomUUID();
+  const periodId = randomUUID();
+  const paymentId = randomUUID();
+
+  acceptance.harness.adminSql(`
+    INSERT INTO app.organizations (id, name, slug, status)
+    VALUES ('${organizationId}', 'Ledger overflow', 'ledger-overflow-${stamp}', 'active');
+    INSERT INTO app.staff_memberships (organization_id, auth_user_id, role)
+    VALUES ('${organizationId}', '${owner.userId}', 'owner');
+    INSERT INTO app.sites (id, organization_id, name, timezone)
+    VALUES ('${siteId}', '${organizationId}', 'Ledger site', 'Africa/Casablanca');
+    INSERT INTO app.customers (id, organization_id, site_id, first_name, last_name, status)
+    VALUES ('${memberId}', '${organizationId}', '${siteId}', 'Overflow${stamp}', 'Member', 'active');
+    INSERT INTO app.membership_plans (id, organization_id, name, duration_months, price, currency, is_active)
+    VALUES ('${planId}', '${organizationId}', 'Overflow ${stamp}', 1, 300, 'MAD', true);
+    INSERT INTO app.memberships (id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status)
+    VALUES ('${membershipId}', '${organizationId}', '${siteId}', '${memberId}', '${planId}', '2020-01-01', '2020-01-31', 'active');
+    INSERT INTO app.membership_periods (id, organization_id, site_id, customer_id, membership_id, starts_on, ends_on_exclusive, due_date, price_minor)
+    VALUES ('${periodId}', '${organizationId}', '${siteId}', '${memberId}', '${membershipId}', '2020-01-01', '2020-02-01', '2020-01-01', 30000);
+    INSERT INTO app.payments (id, organization_id, membership_period_id, amount_minor, currency, method, received_at, recorded_by_auth_user_id, collected_site_id)
+    VALUES ('${paymentId}', '${organizationId}', '${periodId}', 30000, 'MAD', 'cash', now(), '${owner.userId}', '${siteId}');
+  `);
+
+  await signIn(page, owner);
+  const ledgerUrl = `${LOCAL_WEB_URL}/dashboard/payments?organization=${organizationId}`;
+  const routes = [
+    "/dashboard",
+    "/dashboard/members",
+    "/dashboard/plans",
+    "/dashboard/memberships",
+    "/dashboard/staff",
+    "/dashboard/roles",
+    "/dashboard/sites",
+    "/dashboard/deadlines",
+    "/dashboard/payments",
+  ];
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
+    for (const route of routes) {
+      await test.step(`${route} at ${width}px`, async () => {
+        await page.goto(route === "/dashboard/payments" ? ledgerUrl : dashboard(route));
+        await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+        await expect
+          .poll(
+            () =>
+              page.evaluate(
+                () => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1,
+              ),
+            { message: `${route} must not overflow at ${width}px` },
+          )
+          .toBe(true);
+      });
+    }
+    await test.step(`/dashboard/payments reversal dialog at ${width}px`, async () => {
+      await page.goto(ledgerUrl);
+      const dialog = page.getByRole("dialog");
+      await expect(dialog).toHaveCount(0);
+      await page.getByRole("button", { name: "Corriger", exact: true }).first().click();
+      await expect(dialog).toBeVisible();
+      await expect
+        .poll(
+          () =>
+            page.evaluate(
+              () => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1,
+            ),
+          { message: `the open reversal dialog must not overflow at ${width}px` },
+        )
+        .toBe(true);
+      await dialog.getByRole("button", { name: "Annuler", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+    });
+  }
+});
+
+test("semantic text keeps WCAG AA contrast in both themes", async ({ page }) => {
+  await signIn(page, owner);
+  await page.goto(dashboard("/dashboard"));
+
+  async function ratio(foreground: string, background: string): Promise<number> {
+    return page.evaluate(
+      ({ foreground, background }) => {
+        const probe = document.createElement("div");
+        probe.style.color = `var(${foreground})`;
+        probe.style.backgroundColor = `var(${background})`;
+        document.body.append(probe);
+        const style = getComputedStyle(probe);
+        const parse = (value: string) => (value.match(/\d+(?:\.\d+)?/g) ?? []).slice(0, 3).map(Number);
+        const luminance = ([r, g, b]: number[]) => {
+          const channel = (value: number) => {
+            const normalized = value / 255;
+            return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
+          };
+          return 0.2126 * channel(r!) + 0.7152 * channel(g!) + 0.0722 * channel(b!);
+        };
+        const one = luminance(parse(style.color));
+        const two = luminance(parse(style.backgroundColor));
+        probe.remove();
+        return (Math.max(one, two) + 0.05) / (Math.min(one, two) + 0.05);
+      },
+      { foreground, background },
+    );
+  }
+
+  for (const theme of ["dark", "light"] as const) {
+    if (theme === "light") await page.getByRole("button", { name: "Light mode", exact: true }).click();
+    await test.step(`${theme} theme contrast`, async () => {
+      expect(await ratio("--foreground", "--background"), `${theme} body text`).toBeGreaterThanOrEqual(4.5);
+      expect(await ratio("--muted-foreground", "--card"), `${theme} muted text`).toBeGreaterThanOrEqual(4.5);
+      expect(await ratio("--primary", "--background"), `${theme} primary link`).toBeGreaterThanOrEqual(4.5);
+      expect(await ratio("--primary-foreground", "--primary"), `${theme} primary button`).toBeGreaterThanOrEqual(4.5);
+    });
+  }
+});
+
+test("intercepted member edit keeps the record, restores focus and falls back to a page", async ({ page, acceptance }) => {
+  const stamp = randomUUID().slice(0, 8);
+  const memberId = randomUUID();
+  const firstName = `Intercept${stamp}`;
+
+  acceptance.harness.adminSql(`
+    INSERT INTO app.customers (id, organization_id, site_id, first_name, last_name, status)
+    VALUES ('${memberId}', '${owner.organizationId}', '${site.id}', '${firstName}', 'Dialog', 'active');
+  `);
+
+  try {
+    await signIn(page, owner);
+    await page.goto(dashboard(`/dashboard/members?q=${encodeURIComponent(firstName)}`));
+    await page.getByRole("link", { name: "View member", exact: true }).first().click();
+    const edit = page.getByRole("link", { name: "Edit member", exact: true });
+    await edit.click();
+
+    const dialog = page.getByRole("dialog", { name: "Edit member", exact: true });
+    await expect(dialog).toBeVisible();
+    const firstNameField = dialog.getByLabel("First name", { exact: true });
+    await expect(firstNameField).toHaveValue(firstName);
+    await expect(page.locator("main"), "the background detail stays mounted").toBeVisible();
+
+    await firstNameField.fill(`Changed${stamp}`);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(page).toHaveURL((url) => url.pathname === `/dashboard/members/${memberId}`);
+    await expect(edit).toBeFocused();
+    expect(
+      acceptance.harness.queryRows(`SELECT first_name FROM app.customers WHERE id = '${memberId}'`),
+      "cancelling leaves the record unchanged",
+    ).toEqual([{ first_name: firstName }]);
+
+    await edit.click();
+    const reopened = page.getByRole("dialog", { name: "Edit member", exact: true });
+    await expect(reopened).toBeVisible();
+    await reopened.getByLabel("First name", { exact: true }).fill(`Saved${stamp}`);
+    await reopened.getByRole("button", { name: "Save member", exact: true }).click();
+    await expect(dialog).toBeHidden({ timeout: 30_000 });
+    await expect(page.getByRole("heading", { level: 1, name: `Saved${stamp} Dialog`, exact: true })).toBeVisible();
+    expect(
+      acceptance.harness.queryRows(`SELECT first_name FROM app.customers WHERE id = '${memberId}'`),
+      "saving the intercepted edit persists",
+    ).toEqual([{ first_name: `Saved${stamp}` }]);
+
+    await page.goto(dashboard(`/dashboard/members/${memberId}/edit`));
+    await expect(page.getByRole("heading", { level: 1, name: "Edit member", exact: true })).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  } finally {
+    acceptance.harness.adminSql(`DELETE FROM app.customers WHERE id = '${memberId}';`);
+  }
+});

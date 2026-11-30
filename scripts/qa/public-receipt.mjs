@@ -12,6 +12,21 @@ export function publicReceipt(manifest, sha) {
     const value = manifest.summary?.[key];
     if (Number.isFinite(value) && value >= 0) receipt.counts[key] = value;
   }
+  if (Array.isArray(manifest.phases)) {
+    const phases = [];
+    for (const entry of manifest.phases) {
+      if (!Array.isArray(entry?.command)) continue;
+      const { durationMs, exitCode } = entry;
+      if (!Number.isFinite(durationMs) || durationMs < 0 || !Number.isInteger(exitCode)) continue;
+      const [command, executable, action] = entry.command;
+      if (command === 'build:api' || command === 'build:web') {
+        phases.push({ phase: command, durationMs, exitCode: Number(exitCode !== 0) });
+      } else if (command === 'exec' && executable === 'playwright' && action === 'test') {
+        phases.push({ phase: 'runner', durationMs, exitCode: Number(exitCode !== 0) });
+      }
+    }
+    if (phases.length > 0) receipt.phases = phases;
+  }
   receipt.result = manifest.exitCode === 0 && completeJourney(manifest.summary, manifest.discovered) ? 'passed' : 'failed';
   return receipt;
 }

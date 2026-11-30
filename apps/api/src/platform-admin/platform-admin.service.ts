@@ -9,15 +9,15 @@ export class PlatformAdminService {
     tx: DatabaseTransaction,
     authUserId: string,
   ): Promise<boolean> {
-    const rows = (await tx.execute(sql`
+    const [row] = await tx.execute<{ eligible: boolean }>(sql`
       SELECT EXISTS (
         SELECT 1
         FROM private.platform_admins
         WHERE auth_user_id = ${authUserId}
           AND revoked_at IS NULL
       ) AS eligible
-    `)) as unknown as Array<{ eligible: boolean }>;
+    `);
 
-    return rows[0]?.eligible === true;
+    return row?.eligible === true;
   }
 }

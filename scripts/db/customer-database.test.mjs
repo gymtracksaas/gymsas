@@ -26,12 +26,12 @@ before(async () => {
   mkdirSync('.cache', { recursive: true });
   directory = mkdtempSync(resolve('.cache/customer-db-'));
   if (rootUser) execFileSync('chown', ['postgres:postgres', directory]);
-  command('initdb', ['-D', join(directory, 'data'), '-U', 'postgres', '-A', 'trust', '--no-locale', '-E', 'UTF8']);
+  command('initdb', ['-D', join(directory, 'data'), '-U', 'postgres', '-A', 'trust', '--no-locale', '--no-sync', '-E', 'UTF8']);
   const server = createServer();
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   port = server.address().port;
   await new Promise(resolve => server.close(resolve));
-  command('pg_ctl', ['-D', join(directory, 'data'), '-l', join(directory, 'server.log'), '-o', `-h 127.0.0.1 -k ${directory} -p ${port}`, '-w', 'start']);
+  command('pg_ctl', ['-D', join(directory, 'data'), '-l', join(directory, 'server.log'), '-o', `-h 127.0.0.1 -k ${directory} -p ${port} -c fsync=off -c synchronous_commit=off`, '-w', 'start']);
   started = true;
   const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
   const postgres = require('postgres');

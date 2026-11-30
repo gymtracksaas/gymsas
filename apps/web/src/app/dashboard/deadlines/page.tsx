@@ -2,6 +2,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ActionLink } from "@/components/actions";
 import { AppScreen } from "@/components/app-screen";
+import { EmptyState } from "@/components/empty-state";
+import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
@@ -10,10 +12,12 @@ import { LiveFilterForm } from "../_components/live-filter-form";
 import { WorkspaceShell } from "../_components/workspace-shell";
 import { selectedStaffOrganization } from "../staff/workspace";
 import { DeadlineExport } from "./deadline-export";
-import { paymentLabels, views } from "./contracts";
+import { CheckoutWorkspace, CodeButton, RowActions } from "./checkout-dialog";
+import { ReminderButtons } from "./reminder-buttons";
+import { canCollectCash, canReadCashReceipts, canRenewWithCollect, paymentLabels, PLAN_UNKNOWN_LABEL, views } from "./contracts";
 import { DEADLINE_PAGE_SIZE, DEADLINES_PATH, deadlineExportHref, deadlineFilters, deadlinesHref, listDeadlines, type DeadlineSearch } from "./data";
 
-const columns = ["Nom complet", "Matricule", "Site", "Formule", "Échéance", "Règlement"];
+const columns = ["Nom complet", "Matricule", "Site", "Formule", "Échéance", "Règlement", "Rappel"];
 
 export default async function DeadlinesPage({ searchParams }: { searchParams: Promise<DeadlineSearch> }) {
   const params = await searchParams;
@@ -31,29 +35,31 @@ export default async function DeadlinesPage({ searchParams }: { searchParams: Pr
   }
   const { data, organization, organizationId } = result;
   const exportHref = deadlineExportHref(organizationId, filters);
+  const canOperate = canCollectCash(organization) || canReadCashReceipts(organization) || canRenewWithCollect(organization);
+  const reminderKind = filters.view === "expired" ? "expired" : filters.view === "overdue" ? "overdue" : "expiring";
 
   return (
     <WorkspaceShell organization={organization} trail={[{ label: "Échéances" }]}>
+      <CheckoutWorkspace organization={organization} key={organizationId}>
       <section aria-labelledby="deadlines-heading" className="flex flex-col gap-5">
-        <header className="flex flex-wrap items-end justify-between gap-4">
-          <div className="space-y-2">
-            <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">{DASHBOARD_EYEBROW}</p>
-            <h1 id="deadlines-heading" className="text-3xl font-semibold tracking-tight sm:text-4xl">Échéances</h1>
-          </div>
-          <DeadlineExport key={exportHref} href={exportHref} />
-        </header>
+        <PageHeader
+          actions={<div className="flex flex-wrap gap-2">{canCollectCash(organization) && <CodeButton />}
+            {organization.role === "owner" && <DeadlineExport key={exportHref} href={exportHref} />}</div>}
+          headingId="deadlines-heading"
+          title="Échéances"
+        />
 
-        <LiveFilterForm className="flex flex-wrap gap-4">
+        <LiveFilterForm className="flex flex-wrap items-end gap-3 rounded-2xl border border-border bg-card p-4 sm:p-5">
           <input type="hidden" name="organization" value={organizationId} />
-          <label className="flex flex-col gap-1.5 text-sm font-medium">
+          <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="deadline-view">
             Afficher
-            <select name="view" data-default-filter-value="today" defaultValue={filters.view} className="h-11 rounded-lg border border-border bg-background px-3">
+            <select id="deadline-view" name="view" data-default-filter-value="today" defaultValue={filters.view} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
               {views.map(view => <option key={view.key} value={view.key}>{view.label}</option>)}
             </select>
           </label>
-          <label className="flex flex-col gap-1.5 text-sm font-medium">
+          <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="deadline-site">
             Site
-            <select name="siteId" defaultValue={filters.siteId ?? ""} className="h-11 rounded-lg border border-border bg-background px-3">
+            <select id="deadline-site" name="siteId" defaultValue={filters.siteId ?? ""} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
               <option value="">Tous les sites</option>
               {organization.sites.map(site => <option key={site.id} value={site.id}>{site.name}</option>)}
             </select>
@@ -64,7 +70,7 @@ export default async function DeadlinesPage({ searchParams }: { searchParams: Pr
           <Card className="gap-0 overflow-x-auto rounded-2xl p-0">
             <table className="w-full min-w-[42rem] text-left text-sm">
               <thead className="border-b border-border bg-muted/50 text-muted-foreground">
-                <tr>{columns.map(column => <th key={column} scope="col" className="px-4 py-3 font-medium">{column}</th>)}</tr>
+                <tr>{[...columns, ...(canOperate ? ["Actions"] : [])].map(column => <th key={column} scope="col" className="px-4 py-3 font-medium">{column}</th>)}</tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {data.items.map(item => (
@@ -76,15 +82,19 @@ export default async function DeadlinesPage({ searchParams }: { searchParams: Pr
                     </td>
                     <td className="whitespace-nowrap px-4 py-3">{item.memberNumber}</td>
                     <td className="px-4 py-3">{item.site}</td>
-                    <td className="px-4 py-3">{item.plan}</td>
+                    <td className="px-4 py-3">{item.plan ?? PLAN_UNKNOWN_LABEL}</td>
                     <td className="whitespace-nowrap px-4 py-3"><time dateTime={item.date}>{item.date.split("-").reverse().join("/")}</time></td>
                     <td className="whitespace-nowrap px-4 py-3">{paymentLabels[item.paymentState]}</td>
+                    <td className="px-4 py-3">
+                      <ReminderButtons date={item.date} kind={reminderKind} name={item.name} phone={item.phone} />
+                    </td>
+                    {canOperate && <td className="px-4 py-3"><RowActions row={item} /></td>}
                   </tr>
                 ))}
               </tbody>
             </table>
           </Card>
-        ) : <Card className="p-5 text-sm text-muted-foreground">Aucune échéance pour ces filtres.</Card>}
+        ) : <EmptyState title="Aucune échéance" description="Aucun résultat ne correspond aux filtres sélectionnés." />}
 
         {offset || data.hasMore ? (
           <nav aria-label="Pages des échéances" className="flex flex-wrap gap-3">
@@ -93,6 +103,7 @@ export default async function DeadlinesPage({ searchParams }: { searchParams: Pr
           </nav>
         ) : null}
       </section>
+      </CheckoutWorkspace>
     </WorkspaceShell>
   );
 }

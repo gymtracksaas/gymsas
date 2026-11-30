@@ -5,10 +5,11 @@ import { dirname, join, resolve } from 'node:path';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
-import { assertJourneySelection, completeJourney, failedJourneyExit, summarize } from './journey-results.mjs';
+import { assertJourneyCleanup, assertJourneySelection, completeJourney, failedJourneyExit, summarize } from './journey-results.mjs';
 import { pnpmPath } from './pnpm-path.mjs';
 import { journeyEnvironment } from './journey-environment.mjs';
 import { prepareBuild } from './build-provenance.mjs';
+import { startJourneyTemplate } from '../../tests/e2e/member-permissions/local-harness.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const args = process.argv.slice(2);
@@ -57,7 +58,7 @@ for (const name of Object.keys(buildEnv)) if (name.toLowerCase() === 'circle_sha
 const env = { ...journeyEnvironment(process.env), ...publicConfig, E2E_ENVIRONMENT: 'isolated', E2E_START_SERVERS: '0', E2E_WEB_BASE_URL: 'http://127.0.0.1:5600', E2E_API_BASE_URL: 'http://127.0.0.1:5601', E2E_ARTIFACT_ROOT: output, GYMTRACK_E2E_APP_ROOT: appRoot, GYMTRACK_E2E_EVIDENCE: record ? 'record' : 'off' };
 mkdirSync(output, { recursive: true });
 if (existsSync(join(output, 'manifest.json'))) throw new Error('Use a new output directory for each run.');
-const manifest = { startedAt: new Date().toISOString(), source, appRoot, testRoot: root, node: process.version, pnpm: '11.15.0', platform: process.platform, args, record, exitCode: null, summary: null, phases: [], cleanup: 'unverified; inspect lifecycle.jsonl', failureCause: 'unclassified; inspect report and server logs' };
+const manifest = { startedAt: new Date().toISOString(), source, appRoot, testRoot: root, node: process.version, pnpm: '11.15.0', platform: process.platform, args, record, exitCode: null, summary: null, phases: [], cleanup: 'pending', failureCause: 'unclassified; inspect report and server logs' };
 manifest.testSource = {
   sha: execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
   diffHash: createHash('sha256').update(execFileSync('git', ['-C', root, 'diff', 'HEAD', '--binary'], { maxBuffer: 32 * 1024 * 1024 })).digest('hex'),
@@ -65,10 +66,12 @@ manifest.testSource = {
 };
 const save = () => writeFileSync(join(output, 'manifest.json'), JSON.stringify(manifest, null, 2));
 save();
+const activeChildren = new Set();
 async function run(values, cwd, logName, commandEnv = env) {
   return new Promise((done, reject) => {
     const started = performance.now();
     const child = spawn(process.execPath, [pnpm, ...values], { cwd, env: commandEnv, stdio: ['inherit', 'pipe', 'pipe'] });
+    activeChildren.add(child);
     let log = '';
     const receive = (data, stream) => {
       stream.write(data);
@@ -76,19 +79,99 @@ async function run(values, cwd, logName, commandEnv = env) {
     };
     child.stdout.on('data', data => receive(data, process.stdout));
     child.stderr.on('data', data => receive(data, process.stderr));
-    child.once('error', reject);
-    child.once('close', code => {
-      manifest.phases.push({ command: values, durationMs: performance.now() - started, exitCode: code ?? 1 });
-      save();
-      writeFileSync(join(output, logName), log);
-      done(code ?? 1);
+    child.once('error', error => {
+      activeChildren.delete(child);
+      reject(error);
+    });
+    child.once('close', (code, signal) => {
+      activeChildren.delete(child);
+      if (interruptedSignal) {
+        reject(new Error(`Journey runner interrupted by ${interruptedSignal}.`));
+        return;
+      }
+      try {
+        const exitCode = code ?? (signal === 'SIGTERM' ? 143 : signal === 'SIGINT' ? 130 : 1);
+        manifest.phases.push({ command: values, durationMs: performance.now() - started, exitCode });
+        save();
+        writeFileSync(join(output, logName), log);
+        done(exitCode);
+      } catch (error) {
+        reject(error);
+      }
     });
   });
 }
+let template;
+let templatePromise;
+let templateStarted = false;
+let templateStopPromise;
+let interruptedSignal = null;
+function stopTemplateOnce() {
+  if (!templateStopPromise) {
+    templateStopPromise = (async () => {
+      if (!template && templatePromise) {
+        try {
+          template = await templatePromise;
+        } catch {
+          return;
+        }
+      }
+      await template?.stop();
+    })();
+  }
+  return templateStopPromise;
+}
+async function stopActiveChildren(signal) {
+  const children = [...activeChildren];
+  if (children.length === 0) return;
+  await Promise.allSettled(children.map(child => new Promise(done => {
+    if (child.exitCode !== null || child.signalCode !== null) return done();
+    const timer = setTimeout(() => {
+      try { child.kill('SIGKILL'); } catch {}
+      done();
+    }, 5000);
+    child.once('close', () => {
+      clearTimeout(timer);
+      done();
+    });
+    try { child.kill(signal); } catch {
+      clearTimeout(timer);
+      done();
+    }
+  })));
+}
+const onSignal = signal => {
+  if (interruptedSignal) return;
+  interruptedSignal = signal;
+  const code = signal === 'SIGTERM' ? 143 : 130;
+  manifest.exitCode = code;
+  manifest.error = `Journey runner interrupted by ${signal}.`;
+  void (async () => {
+    await stopActiveChildren(signal);
+    try {
+      await stopTemplateOnce();
+      manifest.cleanup = templateStarted ? 'interrupted' : 'no resources started';
+    } catch (error) {
+      manifest.cleanup = 'failed';
+      manifest.cleanupError = error instanceof Error ? error.message : String(error);
+    }
+    manifest.finishedAt = new Date().toISOString();
+    try { save(); } catch {}
+    process.exit(code);
+  })();
+};
+process.on('SIGTERM', onSignal);
+process.on('SIGINT', onSignal);
 try {
   const preparation = await prepareBuild(appRoot, buildEnv, reuse ? 'reuse' : rebuild ? 'rebuild' : 'auto', async () => {
-    for (const target of ['api', 'web']) {
-      const code = await run([`build:${target}`], appRoot, `build-${target}.log`, buildEnv);
+    const targets = ['api', 'web'];
+    const started = performance.now();
+    const builds = await Promise.allSettled(targets.map(target => run([`build:${target}`], appRoot, `build-${target}.log`, buildEnv)));
+    manifest.buildDurationMs = performance.now() - started;
+    for (const [index, build] of builds.entries()) {
+      if (build.status === 'rejected') throw build.reason;
+      const code = build.value;
+      const target = targets[index];
       if (code !== 0) { manifest.exitCode = code; throw new Error(`${target} build failed (${code})`); }
     }
   });
@@ -97,7 +180,14 @@ try {
   console.log(`${preparation.action === 'reuse' ? 'SKIP builds' : 'RUN builds'}: ${preparation.reason}`);
   manifest.buildId = readFileSync(join(appRoot, 'apps/web/.next/BUILD_ID'), 'utf8').trim();
   const project = args.some(arg => arg === '--project' || arg.startsWith('--project=')) ? [] : ['--project=chromium-member-permissions'];
-  manifest.exitCode = await run(['exec', 'playwright', 'test', '--config', join(root, 'playwright.config.ts'), ...project, ...args], root, 'runner.log');
+  templateStarted = true;
+  const templateStart = performance.now();
+  templatePromise = startJourneyTemplate(appRoot, output);
+  template = await templatePromise;
+  if (interruptedSignal) throw new Error(`Journey runner interrupted by ${interruptedSignal}.`);
+  manifest.phases.push({ command: ['prepare browser database template'], durationMs: performance.now() - templateStart, exitCode: 0 });
+  const workerEnv = { ...env, ...journeyEnvironment({}, template.port) };
+  manifest.exitCode = await run(['exec', 'playwright', 'test', '--config', join(root, 'playwright.config.ts'), ...project, ...args], root, 'runner.log', workerEnv);
   const reportPath = join(output, 'test-results/results.json');
   if (existsSync(reportPath)) {
     const report = JSON.parse(readFileSync(reportPath, 'utf8'));
@@ -112,19 +202,40 @@ try {
   manifest.error = error.message;
   console.error(error.message);
 } finally {
-  manifest.finishedAt = new Date().toISOString();
-  const videos = [];
-  function collect(directory) {
-    for (const entry of readdirSync(directory, { withFileTypes: true })) {
-      const path = join(directory, entry.name);
-      if (entry.isDirectory()) collect(path);
-      else if (entry.name.endsWith('.webm')) videos.push(path);
+  process.off('SIGTERM', onSignal);
+  process.off('SIGINT', onSignal);
+  if (!interruptedSignal) {
+    try {
+      await stopTemplateOnce();
+      if (templateStarted) {
+        manifest.resources = assertJourneyCleanup(readFileSync(join(output, 'lifecycle.jsonl'), 'utf8'), {
+          runnerPid: process.pid,
+          requireWorker: (manifest.summary?.selected ?? 0) > 0,
+        });
+        manifest.cleanup = 'passed';
+      } else {
+        manifest.cleanup = 'no resources started';
+      }
+    } catch (error) {
+      manifest.cleanup = 'failed';
+      manifest.cleanupError = error.message;
+      manifest.exitCode = failedJourneyExit(manifest.exitCode);
+      console.error(error.message);
     }
+    manifest.finishedAt = new Date().toISOString();
+    const videos = [];
+    function collect(directory) {
+      for (const entry of readdirSync(directory, { withFileTypes: true })) {
+        const path = join(directory, entry.name);
+        if (entry.isDirectory()) collect(path);
+        else if (entry.name.endsWith('.webm')) videos.push(path);
+      }
+    }
+    if (existsSync(join(output, 'test-results'))) collect(join(output, 'test-results'));
+    manifest.videos = videos;
+    writeFileSync(join(output, 'recordings.md'), `# Playwright recordings\n\n${videos.length} page recordings. Raw synthetic data; local review only.\n\n${videos.map(path => `- [${path.slice(output.length + 1)}](<${path.replaceAll('\\', '/')}> )`).join('\n')}\n`);
+    save();
+    console.log(`Journey evidence: ${output}`);
+    process.exitCode = manifest.exitCode ?? 1;
   }
-  if (existsSync(join(output, 'test-results'))) collect(join(output, 'test-results'));
-  manifest.videos = videos;
-  writeFileSync(join(output, 'recordings.md'), `# Playwright recordings\n\n${videos.length} page recordings. Raw synthetic data; local review only.\n\n${videos.map(path => `- [${path.slice(output.length + 1)}](<${path.replaceAll('\\', '/')}> )`).join('\n')}\n`);
-  save();
-  console.log(`Journey evidence: ${output}`);
-  process.exitCode = manifest.exitCode ?? 1;
 }

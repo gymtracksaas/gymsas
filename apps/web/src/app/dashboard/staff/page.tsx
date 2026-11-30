@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { randomUUID } from "node:crypto";
 
+import { EmptyState } from "@/components/empty-state";
+import { PageHeader } from "@/components/page-header";
 import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
-import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { StaffFailure } from "./_components/staff-state";
 import { CreateStaffForm } from "./_components/create-staff-form";
 import { createStaffAction } from "./actions";
+import { CashPinToggle } from "../payments/pin-controls";
 import { staffDisplayLabel, staffPageResponseValidator, staffStateLabel, type StaffPage } from "./contracts";
 import { selectedStaffOrganization } from "./workspace";
 import { staffRolePageResponseValidator, type StaffRolePage } from "../roles/contracts";
@@ -19,10 +21,10 @@ const LINK_CLASS =
   "inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
 const INLINE_LINK_CLASS =
-  "font-medium text-primary underline decoration-emerald-300/60 underline-offset-2 transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";
+  "font-medium text-primary underline decoration-primary/60 underline-offset-2 transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";
 
 const PAGE_LINK_CLASS =
-  "inline-flex min-h-11 items-center rounded-lg border border-border px-4 text-sm font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
+  "inline-flex min-h-11 items-center rounded-lg border border-border px-4 no-underline text-sm font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
 interface SearchParams {
   organization?: string | string[];
@@ -67,24 +69,15 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
 
   return (
     <WorkspaceShell organization={result.organization} trail={[{ label: "Staff" }]}>
-      <section aria-labelledby="staff-heading" className="flex flex-col gap-3">
-        <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">
-          {DASHBOARD_EYEBROW}
-        </p>
-        <div className="flex min-w-0 flex-col gap-2">
-          <h1
-            className="text-3xl font-semibold tracking-tight break-words sm:text-4xl"
-            id="staff-heading"
-          >
-            Staff
-          </h1>
-          <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">
-            {readOnly
-              ? "This organization is read-only. Staff access cannot change while it is inactive."
-              : "Owner controls for staff access. Deactivating a staff member revokes access to this gym immediately; history is kept."}
-          </p>
-        </div>
-      </section>
+      <PageHeader
+        description={
+          readOnly
+            ? "This organization is read-only. Staff access cannot change while it is inactive."
+            : "Owner controls for staff access. Deactivating a staff member revokes access to this gym immediately; history is kept."
+        }
+        headingId="staff-heading"
+        title="Staff"
+      />
 
       {isOwner && !readOnly ? (
         <Card className="gap-3 rounded-2xl p-5">
@@ -100,11 +93,25 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
         </Card>
       ) : null}
 
-      {result.data.items.length === 0 ? (
-        <Card className="gap-2 rounded-2xl p-6">
-          <h2 className="text-lg font-semibold">No staff yet</h2>
-          <p className="text-sm leading-relaxed text-muted-foreground">Staff accounts will appear here once they exist.</p>
+      {isOwner && !readOnly ? (
+        <Card className="gap-3 rounded-2xl p-5">
+          <section aria-labelledby="cash-pin-heading" className="flex flex-col gap-3">
+            <h2 className="text-lg font-semibold" id="cash-pin-heading">Payment PIN</h2>
+            <p className="text-sm leading-relaxed text-muted-foreground">
+              {result.organization.cashPinRequired
+                ? "Cash collections and corrections currently require the collector's personal 4-digit PIN. Staff without a configured PIN are asked to set one first."
+                : "Cash collections do not require a PIN. Turn the PIN on so every collector must confirm their personal 4-digit code."}
+            </p>
+            <CashPinToggle cashPinRequired={result.organization.cashPinRequired} organizationId={result.organizationId} />
+          </section>
         </Card>
+      ) : null}
+
+      {result.data.items.length === 0 ? (
+        <EmptyState
+          description="Staff accounts will appear here once they exist."
+          title="No staff yet"
+        />
       ) : (
         <Card className="gap-0 overflow-hidden rounded-2xl p-0">
           <ul className="divide-y divide-border">

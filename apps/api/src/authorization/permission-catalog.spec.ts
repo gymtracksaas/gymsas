@@ -12,29 +12,38 @@ import {
   permissionKeys,
   resourcePermissions,
 } from './permission-catalog.js';
+import { implementedActions } from './implemented-actions.js';
 import { rbacRolloutFromList, RbacRolloutState } from './rbac-rollout.js';
 
 const migrationSql = readFileSync(
   new URL(
-    '../../../../supabase/migrations/20261019120000_rbac_foundation.sql',
+    '../../../../supabase/migrations/20261128221426_staff_cash_pins_and_collect.sql',
     import.meta.url,
   ),
   'utf8',
 );
 
 describe('versioned permission catalogue', () => {
-  it('declares the 12 reviewed keys, 10 of them grantable', () => {
+  it('declares the 14 reviewed keys, 12 of them grantable', () => {
     expect(PERMISSION_CATALOG_VERSION).toBe(1);
-    expect(permissionKeys).toHaveLength(12);
-    expect(grantablePermissionKeys).toHaveLength(10);
+    expect(permissionKeys).toHaveLength(14);
+    expect(grantablePermissionKeys).toHaveLength(12);
     expect(permissionCatalog['plans.create'].grantable).toBe(false);
     expect(permissionCatalog['plans.update'].grantable).toBe(false);
   });
 
-  it('does not invent cash-collection or reversal actions', () => {
+  it('keeps reversals and receiving ungrantable and binds collection site-scoped', () => {
     for (const key of permissionKeys) {
-      expect(key).not.toMatch(/cash|reversal|receive|collect/i);
+      expect(key).not.toMatch(/reversal|receive/i);
     }
+    expect(permissionCatalog['payments.collect']).toEqual({
+      grantable: true,
+      boundary: 'site',
+    });
+    expect(permissionCatalog['payments.summary.read']).toEqual({
+      grantable: true,
+      boundary: 'site',
+    });
   });
 
   it('admits only exact catalogue keys', () => {
@@ -53,7 +62,7 @@ describe('versioned permission catalogue', () => {
       /CONSTRAINT staff_role_permissions_key_check CHECK \(permission_key IN \(([\s\S]*?)\)\)/,
     );
     expect(match).not.toBeNull();
-    const sqlKeys = [...match![1].matchAll(/'([a-z_]+\.[a-z_]+)'/g)].map(
+    const sqlKeys = [...match![1].matchAll(/'([a-z]+(?:\.[a-z]+)+)'/g)].map(
       (entry) => entry[1],
     );
     expect([...sqlKeys].sort()).toEqual([...grantablePermissionKeys].sort());
@@ -102,5 +111,13 @@ describe('custom-role rollout state', () => {
     expect(state.enabled()).toEqual(['members.read']);
     expect(state.customRolesEnabled).toBe(true);
     expect(state.isActionEnabled('members.read')).toBe(true);
+  });
+
+  it('enables all implemented actions when wildcard (*) is configured', () => {
+    const state = rbacRolloutFromList(' * ');
+    expect(state.customRolesEnabled).toBe(true);
+    expect(state.enabled()).toEqual([...implementedActions].sort((a, b) => a.localeCompare(b)));
+    expect(state.isActionEnabled('payments.collect')).toBe(true);
+    expect(state.isActionEnabled('payments.summary.read')).toBe(true);
   });
 });

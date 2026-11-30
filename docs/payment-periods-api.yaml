@@ -4,7 +4,8 @@ info:
   version: 0.1.0
   description: |
     Implemented period generation and financial reads for GYM-56.
-    Cash recording and reversal commands are not implemented in this candidate.
+    Active Owners can configure a personal cash code with fresh password authentication,
+    collect a full cash payment and reverse a receipt with an audited reason.
     All responses use Cache-Control private, no-store. Money uses integer strings.
     List dates select intersecting coverage, including for receipt lists.
 
@@ -97,6 +98,91 @@ paths:
           headers: *cacheHeaders
           content: {application/json: {schema: {$ref: '#/components/schemas/Period'}}}
         default: {$ref: '#/components/responses/Error'}
+  /membership-deadlines/{id}/renewal:
+    parameters:
+      - {$ref: '#/components/parameters/Organization'}
+      - {$ref: '#/components/parameters/ResourceId'}
+    get:
+      operationId: getRenewalOptions
+      description: |
+        Early/late renewal planning for one agreement, computed from the
+        agreement site's current local day; the client clock is never trusted.
+        Requires the custom-role action memberships.create with the read
+        co-grants periods.generate, memberships.read and plans.read; legacy
+        Owners and assigned Managers keep their existing behaviour, and the
+        deadlines list/export stay Owner-only. start always equals
+        defaultStart, so a late renewal starts today and an early renewal
+        starts the day after coverage. expiredOn is the recorded end date when
+        late and null otherwise.
+      responses:
+        '200':
+          description: Renewal options and the organization's active plans.
+          headers: *cacheHeaders
+          content: {application/json: {schema: {$ref: '#/components/schemas/RenewalOptions'}}}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      operationId: renewMembership
+      description: |
+        Creates the renewal agreement and its period 0 from one original
+        membership. Without collectCash the legacy body { planId, startDate,
+        endDate, price } returns { id, periodId } and needs no Idempotency-Key.
+        With collectCash true the command atomically records the full cash
+        settlement (or the exempt period for a zero-price plan) and returns
+        { id, periodId, receipt }; it then requires the Idempotency-Key header,
+        requires the payments.collect action on top of the read co-grants, and
+        verifies the caller's 4-digit PIN before any write when the payment PIN
+        is activated and the plan is paid.
+
+        Duplicate protection is twofold: one original membership is renewed at
+        most once regardless of key (the guard always yields the single
+        existing agreement), and the same key never identifies two different
+        requests - the same key with a different membership or a different body
+        is a 409. A key resolved through the guard is bound to that membership
+        in the same transaction before the response, so reusing it for another
+        agreement conflicts too. The receipt's financial fields come from the
+        recorded period and its recorded payment, so replays after a reversal
+        or a later recollection keep reporting the original payment.
+      parameters:
+        - {$ref: '#/components/parameters/RenewalRetryKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  additionalProperties: false
+                  required: [planId, startDate, endDate, price]
+                  properties:
+                    planId: {type: string, format: uuid}
+                    startDate: {type: string, format: date}
+                    endDate: {type: string, format: date}
+                    price: {$ref: '#/components/schemas/PlanPrice'}
+                    collectCash: {type: boolean, enum: [false]}
+                - type: object
+                  additionalProperties: false
+                  required: [planId, startDate, endDate, price, collectCash]
+                  properties:
+                    planId: {type: string, format: uuid}
+                    startDate: {type: string, format: date}
+                    endDate: {type: string, format: date}
+                    price: {$ref: '#/components/schemas/PlanPrice'}
+                    collectCash: {type: boolean, enum: [true]}
+                    pin: {$ref: '#/components/schemas/CashCode'}
+      responses:
+        '201':
+          description: |
+            The renewal after commit or a verified replay; live scope rechecked.
+            The legacy shape returns { id, periodId }; the collectCash shape
+            returns { id, periodId, receipt }.
+          headers: *cacheHeaders
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - {$ref: '#/components/schemas/RenewalSummary'}
+                  - {$ref: '#/components/schemas/RenewalReceipt'}
+        default: {$ref: '#/components/responses/Error'}
   /payments:
     parameters: [{$ref: '#/components/parameters/Organization'}]
     get:
@@ -107,7 +193,23 @@ paths:
         it settles, and the state it reports is derived from that period's
         settlement. A caller without periods.read is denied rather than
         served an empty list.
-      parameters: *listParameters
+        recordedByAuthUserId filters by the assistant who collected the cash.
+        receivedFrom/receivedTo bound the collection date of received_at in the
+        collected site's timezone; they are distinct from the coverage filters
+        dateFrom/dateTo, which select the associated membership coverage.
+      parameters:
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 25}}
+        - {in: query, name: offset, schema: {type: integer, minimum: 0, maximum: 100000, default: 0}}
+        - {in: query, name: siteId, schema: {type: string, format: uuid}}
+        - {in: query, name: memberId, schema: {type: string, format: uuid}}
+        - {in: query, name: membershipId, schema: {type: string, format: uuid}}
+        - {in: query, name: periodId, schema: {type: string, format: uuid}}
+        - {in: query, name: state, schema: {$ref: '#/components/schemas/State'}}
+        - {in: query, name: dateFrom, schema: {type: string, format: date}}
+        - {in: query, name: dateTo, schema: {type: string, format: date}}
+        - {in: query, name: recordedByAuthUserId, schema: {type: string, format: uuid}}
+        - {in: query, name: receivedFrom, schema: {type: string, format: date}}
+        - {in: query, name: receivedTo, schema: {type: string, format: date}}
       responses:
         '200':
           description: Authorized receipts, ordered by recording time and ID descending.
@@ -118,6 +220,141 @@ paths:
                 allOf:
                   - {$ref: '#/components/schemas/Page'}
                   - {properties: {items: {type: array, items: {$ref: '#/components/schemas/Receipt'}}}}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      operationId: collectCash
+      description: |
+        Confirms the full price of one period at its site and records one
+        immutable cash receipt. Requires the custom-role action payments.collect
+        with the read co-grants periods.read, memberships.read and members.read;
+        legacy Owners and assigned Managers keep their existing behaviour. When
+        the organization's Owner has activated the payment PIN
+        (cash-pin-policy), the caller's 4-digit PIN is verified before any
+        write.
+      parameters: [{$ref: '#/components/parameters/RetryKey'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [periodId, amountMinor]
+              properties:
+                periodId: {type: string, format: uuid}
+                amountMinor: {type: string, pattern: '^[1-9][0-9]{0,18}$'}
+                pin: {$ref: '#/components/schemas/CashCode'}
+      responses:
+        '201': &cashResult
+          description: Receipt after commit or a verified retry.
+          headers: *cacheHeaders
+          content: {application/json: {schema: {$ref: '#/components/schemas/Receipt'}}}
+        default: {$ref: '#/components/responses/Error'}
+  /payments/summary:
+    parameters: [{$ref: '#/components/parameters/Organization'}]
+    get:
+      operationId: summarizePayments
+      description: |
+        Net MAD cash summary for the Owner, or for a custom role granted the
+        activated payments.summary.read action, scoped to the assigned sites.
+        Legacy Managers and payments.collect-only staff are denied with 403
+        and never receive zeroed totals.
+        Buckets run in each payment's collected site timezone: Today is the
+        site-local calendar day, This Week ISO Monday 00:00 site-local and
+        This Month the 1st 00:00 site-local, each to now, grouped on
+        received_at. Reversed payments are excluded from every net total;
+        reversedCount and reversedAmountMinor report the reversals whose
+        reversed_at falls in the bucket, in the same site-local time, so a
+        receipt received before site-local midnight and reversed the next day
+        is accounted for without distorting net cash. Money is a base-10
+        integer string in MAD minor units.
+      responses:
+        '200':
+          description: Net totals for Today, This Week and This Month, per site and per assistant.
+          headers: *cacheHeaders
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CashSummary'}
+        default: {$ref: '#/components/responses/Error'}
+  /payments/cash-pin-policy:
+    parameters: [{$ref: '#/components/parameters/Organization'}]
+    patch:
+      operationId: setCashPinPolicy
+      description: |
+        Owner-only toggle of the organization-scoped 4-digit payment PIN.
+        A Manager or custom-role caller is denied with 403; the setting never
+        touches app.organizations.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [cashPinRequired]
+              properties:
+                cashPinRequired: {type: boolean}
+      responses:
+        '200':
+          description: The stored toggle state after the write.
+          headers: *cacheHeaders
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [cashPinRequired]
+                properties:
+                  cashPinRequired: {type: boolean}
+        default: {$ref: '#/components/responses/Error'}
+  /payments/cash-code:
+    parameters: [{$ref: '#/components/parameters/Organization'}]
+    post:
+      operationId: configureCashCode
+      description: |
+        Verifies the signed-in staff member's current password before creating
+        or replacing their personal 4-digit code in the selected organization.
+        Requires an active organization and, for a custom role, the activated
+        payments.collect action.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [password, pin]
+              properties:
+                password: {type: string, format: password, writeOnly: true, minLength: 1, maxLength: 1024}
+                pin: {$ref: '#/components/schemas/CashCode'}
+      responses:
+        '201':
+          description: Personal code configured.
+          headers: *cacheHeaders
+          content: {application/json: {schema: {type: object, required: [configured], properties: {configured: {type: boolean, const: true}}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /payments/{id}/reversals:
+    parameters: *detailParameters
+    post:
+      operationId: correctCashReceipt
+      description: |
+        Preserves the original receipt and records a reasoned reversal for the
+        current settlement. Owner-only; the Owner's 4-digit PIN is verified when
+        the payment PIN is activated for the organization.
+      parameters: [{$ref: '#/components/parameters/RetryKey'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 500}
+                pin: {$ref: '#/components/schemas/CashCode'}
+      responses:
+        '201': *cashResult
         default: {$ref: '#/components/responses/Error'}
   /payments/{id}:
     parameters: *detailParameters
@@ -140,15 +377,80 @@ components:
     Organization: {in: header, name: X-Organization-Id, required: true, schema: {type: string, format: uuid}}
     ResourceId: {in: path, name: id, required: true, schema: {type: string, format: uuid}}
     RetryKey: {in: header, name: Idempotency-Key, required: true, schema: {type: string, pattern: '^[A-Za-z0-9_-]{16,200}$'}}
+    RenewalRetryKey:
+      in: header
+      name: Idempotency-Key
+      required: false
+      description: >-
+        Required when the renewal body carries collectCash true. 16-200 ASCII
+        letters, digits, underscores or hyphens. A legacy renewal body without
+        collectCash needs no header.
+      schema: {type: string, pattern: '^[A-Za-z0-9_-]{16,200}$'}
   responses:
     Error:
       description: |
         400 invalid input; 401 missing/invalid JWT; 403 no live staff rights;
         404 absent or inaccessible resource; 409 inactive organization or business conflict;
-        503 transient database failure; 500 unexpected failure. Unknown/repeated queries rejected.
+        429 temporarily locked cash code; 503 transient service failure; 500 unexpected failure.
       headers: *cacheHeaders
-      content: {application/json: {schema: {$ref: './customer-domain-api-contract.yaml#/components/schemas/Error'}}}
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - {$ref: './customer-domain-api-contract.yaml#/components/schemas/Error'}
+              - type: object
+                required: [statusCode, error, code, message]
+                additionalProperties: false
+                properties:
+                  statusCode: {type: integer, enum: [403, 409, 429]}
+                  error: {type: string}
+                  code: {type: string, enum: [CASH_CODE_REQUIRED, CASH_CODE_INVALID, CASH_CODE_LOCKED, REAUTH_REQUIRED]}
+                  message: {type: string}
   schemas:
+    CashCode: {type: string, format: password, writeOnly: true, pattern: '^[0-9]{4}$'}
+    CashSummary:
+      type: object
+      additionalProperties: false
+      required: [currency, today, week, month, sites, assistants]
+      properties:
+        currency: {type: string, const: MAD}
+        today: {$ref: '#/components/schemas/CashBucket'}
+        week: {$ref: '#/components/schemas/CashBucket'}
+        month: {$ref: '#/components/schemas/CashBucket'}
+        sites:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [siteId, siteName, today, week, month]
+            properties:
+              siteId: {type: string, format: uuid}
+              siteName: {type: string}
+              today: {$ref: '#/components/schemas/CashBucket'}
+              week: {$ref: '#/components/schemas/CashBucket'}
+              month: {$ref: '#/components/schemas/CashBucket'}
+        assistants:
+          type: array
+          description: The staff email of an assistant is reported only when the caller can read that staff directory row; otherwise it is null.
+          items:
+            type: object
+            additionalProperties: false
+            required: [authUserId, email, today, week, month]
+            properties:
+              authUserId: {type: string, format: uuid}
+              email: {type: [string, 'null']}
+              today: {$ref: '#/components/schemas/CashBucket'}
+              week: {$ref: '#/components/schemas/CashBucket'}
+              month: {$ref: '#/components/schemas/CashBucket'}
+    CashBucket:
+      type: object
+      additionalProperties: false
+      required: [count, netAmountMinor, reversedCount, reversedAmountMinor]
+      properties:
+        count: {type: integer, minimum: 0}
+        netAmountMinor: {$ref: '#/components/schemas/MinorUnits'}
+        reversedCount: {type: integer, minimum: 0}
+        reversedAmountMinor: {$ref: '#/components/schemas/MinorUnits'}
     State: {type: string, enum: [paid, unpaid, overdue, exempt, cancelled]}
     MinorUnits: {type: string, pattern: '^(0|[1-9][0-9]{0,18})$'}
     Page:
@@ -183,7 +485,7 @@ components:
     Receipt:
       type: object
       additionalProperties: false
-      required: [id, organizationId, membershipPeriodId, amountMinor, currency, method, receivedAt, recordedAt, recordedByAuthUserId, collectedSiteId, backdateReason, siteId, memberId, membershipId, periodState, reversal]
+      required: [id, organizationId, membershipPeriodId, amountMinor, currency, method, receivedAt, recordedAt, recordedByAuthUserId, collectedSiteId, backdateReason, siteId, memberId, membershipId, periodState, recordedBy, reversal]
       properties:
         id: {type: string, format: uuid}
         organizationId: {type: string, format: uuid}
@@ -200,6 +502,14 @@ components:
         memberId: {type: string, format: uuid}
         membershipId: {type: string, format: uuid}
         periodState: {$ref: '#/components/schemas/State'}
+        recordedBy:
+          type: object
+          additionalProperties: false
+          description: The collector's staff email is reported only when the caller can read that staff directory row; otherwise it is null.
+          required: [id, email]
+          properties:
+            id: {type: string, format: uuid}
+            email: {type: [string, 'null']}
         reversal:
           type: [object, 'null']
           required: [id, organizationId, paymentId, reversedByAuthUserId, reason, reversedAt]
@@ -210,3 +520,92 @@ components:
             reversedByAuthUserId: {type: string, format: uuid}
             reason: {type: string}
             reversedAt: {type: string, format: date-time}
+    PlanPrice:
+      type: string
+      pattern: '^(0|[1-9][0-9]{0,9})\.[0-9]{2}$'
+      description: Exact decimal string of a plan's price in MAD; no rounding, exponent, sign or JSON number.
+    RenewalOptions:
+      type: object
+      additionalProperties: false
+      required: [start, isLate, expiredOn, defaultStart, contiguousStart, todayStart, planId, plans]
+      properties:
+        start: {type: string, format: date}
+        isLate: {type: boolean}
+        expiredOn: {type: [string, 'null'], format: date}
+        defaultStart: {type: string, format: date}
+        contiguousStart: {type: string, format: date}
+        todayStart: {type: string, format: date}
+        planId: {type: string, format: uuid}
+        plans:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name, price, months]
+            properties:
+              id: {type: string, format: uuid}
+              name: {type: string}
+              price: {$ref: '#/components/schemas/PlanPrice'}
+              months: {type: integer, minimum: 1}
+    RenewalSummary:
+      type: object
+      additionalProperties: false
+      required: [id, periodId]
+      description: Legacy renewal response; the created agreement and its period 0.
+      properties:
+        id: {type: string, format: uuid}
+        periodId: {type: string, format: uuid}
+    RenewalReceipt:
+      type: object
+      additionalProperties: false
+      required: [id, periodId, receipt]
+      description: collectCash renewal response; the created agreement, its period 0 and the receipt summary.
+      properties:
+        id: {type: string, format: uuid}
+        periodId: {type: string, format: uuid}
+        receipt: {$ref: '#/components/schemas/ReceiptSummary'}
+    ReceiptSummary:
+      type: object
+      additionalProperties: false
+      required: [paymentId, exempt, member, site, plan, startDate, endDate, nextPaymentDate, amountMinor, currency, recordedAt]
+      description: |
+        One settled agreement's receipt summary. The financial fields
+        (paymentId, exempt, amountMinor, recordedAt) are derived from the
+        recorded period and its earliest recorded payment, never from the
+        current settlement, so a replay after a reversal or a later
+        recollection keeps reporting the original payment. Member, site and
+        plan display fields are live reads of the current rows.
+      properties:
+        paymentId: {type: [string, 'null'], format: uuid}
+        exempt: {type: boolean}
+        member:
+          type: object
+          additionalProperties: false
+          required: [id, firstName, lastName, phone, memberNumber]
+          properties:
+            id: {type: string, format: uuid}
+            firstName: {type: string}
+            lastName: {type: string}
+            phone: {type: [string, 'null']}
+            memberNumber: {type: string, pattern: '^GT-[0-9]{6,}$'}
+        site:
+          type: object
+          additionalProperties: false
+          required: [id, name]
+          properties:
+            id: {type: string, format: uuid}
+            name: {type: string}
+        plan:
+          type: object
+          additionalProperties: false
+          required: [id, name, durationMonths]
+          properties:
+            id: {type: string, format: uuid}
+            name: {type: string}
+            durationMonths: {type: integer, minimum: 1}
+        startDate: {type: string, format: date}
+        endDate: {type: string, format: date}
+        nextPaymentDate: {type: string, format: date}
+        amountMinor: {$ref: '#/components/schemas/MinorUnits'}
+        currency: {type: string, const: MAD}
+        recordedAt: {type: string, format: date-time}

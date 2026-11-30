@@ -1,11 +1,14 @@
 import { ConfigService } from '@nestjs/config';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import postgres from 'postgres';
 import { DatabaseService } from '../../src/database/database.service.js';
 import { seedCustomerScopeFixture } from './customer-test-fixtures.js';
+import { cloneCustomerDatabase, customerAdmin, customerTemplateEndpoint, prepareCustomerDatabase } from './isolated-customer-db.js';
 
 export { customerFixture, id } from './customer-test-fixtures.js';
 export type { CustomerPostgresAdmin } from './customer-test-fixtures.js';
@@ -13,7 +16,6 @@ export type { CustomerPostgresAdmin } from './customer-test-fixtures.js';
 const POSTGRES_BIN = process.env.GYMTRACK_TEST_PG_BIN ?? '/usr/lib/postgresql/17/bin';
 const CHOWN_PROGRAM = '/usr/bin/chown';
 const RUNUSER_PROGRAM = '/usr/sbin/runuser';
-const MIGRATION_FILE = /^\d{14}_[a-z0-9_]+\.sql$/;
 const asRoot = process.platform !== 'win32' && process.getuid?.() === 0;
 
 type PostgresExecutable = 'initdb' | 'pg_ctl';
@@ -31,9 +33,6 @@ function pgRun(name: PostgresExecutable, args: readonly string[]): void {
   );
 }
 
-/**
- * Drizzle may wrap a failed query; follow causes and pin the underlying SQLSTATE.
- */
 export function expectDatabaseCode(rejected: unknown, code: string): void {
   let current: unknown = rejected;
   let depth = 0;
@@ -53,159 +52,136 @@ export type CustomerPostgresHarness = {
   observer?: ReturnType<typeof postgres>;
   database: DatabaseService;
   runtimeDatabases: DatabaseService[];
+  databaseName: string;
+  port: number;
   close: () => Promise<void>;
 };
 
-/** Boot an isolated PostgreSQL 17 cluster, apply migrations and seed the common customer fixture. */
+type CustomerPostgresOptions = {
+  observer?: boolean;
+  throughVersion?: string;
+  runtimeConnections?: number;
+  isolation?: 'template' | 'cluster';
+};
+
+async function unusedLoopbackPort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const address = server.address();
+  await new Promise<void>((resolve, reject) => {
+    server.close(error => error ? reject(error) : resolve());
+  });
+  if (!address || typeof address === 'string') throw new Error('Unable to allocate an isolated PostgreSQL port');
+  return address.port;
+}
+
 export async function startCustomerPostgres(
-  options: { observer?: boolean; throughVersion?: string; runtimeConnections?: number } = {},
+  options: CustomerPostgresOptions = {},
 ): Promise<CustomerPostgresHarness> {
-  const directory = mkdtempSync(
-    join(process.cwd(), '.gymtrack-customer-scope-'),
-  );
-  let started = false;
+  const runtimeConnections = options.runtimeConnections ?? 1;
+  if (!Number.isInteger(runtimeConnections) || runtimeConnections < 1 || runtimeConnections > 4) {
+    throw new Error('Invalid isolated runtime connection count');
+  }
+  const template = options.isolation === 'template' ? customerTemplateEndpoint() : undefined;
+  if (template && options.throughVersion !== undefined) {
+    throw new Error('Migration-boundary tests require a standalone cluster');
+  }
+  const databaseName = template ? `gymtrack_test_${randomUUID().replaceAll('-', '')}` : 'postgres';
+  const port = template ? template.port : await unusedLoopbackPort();
+  let directory: string | undefined;
+  let initialized = false;
+  let control: ReturnType<typeof postgres> | undefined;
+  let cloned = false;
   let admin: ReturnType<typeof postgres> | undefined;
   let observer: ReturnType<typeof postgres> | undefined;
-  let database: DatabaseService | undefined;
-  const additionalRuntimeDatabases: DatabaseService[] = [];
-  let closed = false;
+  const runtimeDatabases: DatabaseService[] = [];
+  let closing: Promise<void> | undefined;
 
-  const close = async (): Promise<void> => {
-    if (closed) return;
-    closed = true;
-    const shutdowns: Promise<unknown>[] = [];
-    if (database) shutdowns.push(database.onModuleDestroy());
-    shutdowns.push(...additionalRuntimeDatabases.map((runtime) => runtime.onModuleDestroy()));
-    if (observer) shutdowns.push(observer.end());
-    if (admin) shutdowns.push(admin.end());
-    await Promise.allSettled(shutdowns);
-    try {
-      if (started) {
-        pgRun('pg_ctl', [
-          '-D',
-          join(directory, 'data'),
-          '-m',
-          'immediate',
-          '-w',
-          'stop',
-        ]);
+  async function release(): Promise<void> {
+    const failures = (await Promise.allSettled([
+      ...runtimeDatabases.map(runtime => runtime.onModuleDestroy()),
+      observer?.end({ timeout: 5 }),
+      admin?.end({ timeout: 5 }),
+    ])).flatMap(result => result.status === 'rejected' ? [result.reason as unknown] : []);
+    if (control) {
+      try {
+        if (cloned) await control`DROP DATABASE IF EXISTS ${control(databaseName)}`;
+      } catch (error) {
+        failures.push(error);
+      } finally {
+        try {
+          await control.end({ timeout: 5 });
+        } catch (error) {
+          failures.push(error);
+        }
       }
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
     }
-  };
+    if (directory) {
+      try {
+        if (initialized) {
+          const data = join(directory, 'data');
+          let running = true;
+          try {
+            pgRun('pg_ctl', ['-D', data, 'status']);
+          } catch (error) {
+            if ((error as { status?: number }).status !== 3) throw error;
+            running = false;
+          }
+          if (running) pgRun('pg_ctl', ['-D', data, '-m', 'immediate', '-w', 'stop']);
+        }
+        rmSync(directory, { recursive: true, force: true });
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+    if (failures.length) throw new AggregateError(failures, `Cleanup failed for isolated customer database ${databaseName}`);
+  }
+  const close = () => closing ??= release();
 
   try {
-    // CI runs Node as root and PostgreSQL as postgres. Give postgres ownership
-    // of the temporary cluster directory before running initdb.
-    if (asRoot) {
-      execFileSync(CHOWN_PROGRAM, ['-R', 'postgres:postgres', directory]);
+    if (template) {
+      control = customerAdmin(template.socket, port);
+      await cloneCustomerDatabase(control, databaseName, template.name);
+      cloned = true;
+    } else {
+      directory = mkdtempSync(join(tmpdir(), 'gymtrack-customer-scope-'));
+      if (asRoot) execFileSync(CHOWN_PROGRAM, ['-R', 'postgres:postgres', directory]);
+      pgRun('initdb', [
+        '-D', join(directory, 'data'), '-U', 'postgres', '-A', 'trust', '--no-locale', '--no-sync', '-E', 'UTF8',
+      ]);
+      initialized = true;
+      pgRun('pg_ctl', [
+        '-D', join(directory, 'data'), '-l', join(directory, 'server.log'),
+        '-o', `-h 127.0.0.1 -p ${port} -c fsync=off -c synchronous_commit=off -k "${directory}"`,
+        '-w', 'start',
+      ]);
     }
-    pgRun('initdb', [
-      '-D',
-      join(directory, 'data'),
-      '-U',
-      'postgres',
-      '-A',
-      'trust',
-      '--no-locale',
-      '-E',
-      'UTF8',
-    ]);
 
-    const net = await import('node:net');
-    const server = net.createServer();
-    await new Promise<void>((resolve) =>
-      server.listen(0, '127.0.0.1', resolve),
-    );
-    const address = server.address();
-    const port = typeof address === 'object' && address ? address.port : 55441;
-    await new Promise<void>((resolve, reject) => {
-      server.close((error) => (error ? reject(error) : resolve()));
+    admin = customerAdmin('127.0.0.1', port, databaseName);
+    if (options.observer) observer = customerAdmin('127.0.0.1', port, databaseName);
+    if (!template) {
+      await prepareCustomerDatabase(admin, options.throughVersion);
+      await seedCustomerScopeFixture(admin);
+    }
+
+    const config = new ConfigService({
+      DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${port}/${databaseName}?max=1`,
     });
-
-    // Use a private Unix socket because /var/run/postgresql is not writable in CI.
-    pgRun('pg_ctl', [
-      '-D',
-      join(directory, 'data'),
-      '-l',
-      join(directory, 'server.log'),
-      '-o',
-      `-h 127.0.0.1 -p ${port} -k ${directory}`,
-      '-w',
-      'start',
-    ]);
-    started = true;
-
-    admin = postgres({
-      host: '127.0.0.1',
-      port,
-      database: 'postgres',
-      user: 'postgres',
-      max: 1,
-      onnotice: () => {},
-    });
-    if (options.observer) {
-      observer = postgres({
-        host: '127.0.0.1',
-        port,
-        database: 'postgres',
-        user: 'postgres',
-        max: 1,
-        onnotice: () => {},
-      });
+    for (let index = 0; index < runtimeConnections; index += 1) {
+      runtimeDatabases.push(new DatabaseService(config));
     }
 
-    await admin.unsafe(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
-      CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY);
-      CREATE SCHEMA supabase_migrations;
-      CREATE TABLE supabase_migrations.schema_migrations(version text PRIMARY KEY);`);
-
-    const migrationDirectory = fileURLToPath(
-      new URL('../../../../supabase/migrations/', import.meta.url),
-    );
-    const entries = readdirSync(migrationDirectory);
-    const sqlFiles = entries.filter((name) => name.endsWith('.sql'));
-    for (const name of sqlFiles) {
-      if (!MIGRATION_FILE.test(name)) {
-        throw new Error(`Unexpected migration filename: ${name}`);
-      }
-    }
-
-    if (options.throughVersion !== undefined && !sqlFiles.some(name => name.slice(0, 14) === options.throughVersion)) {
-      throw new Error('Unknown isolated migration boundary');
-    }
-    const selected = sqlFiles.filter(name => options.throughVersion === undefined || name.slice(0, 14) <= options.throughVersion);
-    for (const name of selected.sort()) {
-      await admin.unsafe(
-        readFileSync(join(migrationDirectory, name), 'utf8'),
-      );
-      await admin`INSERT INTO supabase_migrations.schema_migrations VALUES (${name.slice(0, 14)})`;
-    }
-    // The SQL creates this role without LOGIN; enable it for the local runtime connection.
-    await admin`ALTER ROLE gymtrack_runtime LOGIN`;
-    await seedCustomerScopeFixture(admin);
-
-    database = new DatabaseService(
-      new ConfigService({
-        DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${port}/postgres?max=1`,
-      }),
-    );
-
-    const runtimeConnections = options.runtimeConnections ?? 1;
-    if (!Number.isInteger(runtimeConnections) || runtimeConnections < 1 || runtimeConnections > 4) {
-      throw new Error('Invalid isolated runtime connection count');
-    }
-    for (let index = 1; index < runtimeConnections; index += 1) {
-      additionalRuntimeDatabases.push(new DatabaseService(new ConfigService({
-        DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${port}/postgres?max=1`,
-      })));
-    }
-
-    return { admin, ...(observer ? { observer } : {}), database,
-      runtimeDatabases: [database, ...additionalRuntimeDatabases], close };
+    return { admin, ...(observer ? { observer } : {}), database: runtimeDatabases[0],
+      runtimeDatabases, databaseName, port, close };
   } catch (error) {
-    await close();
+    try {
+      await close();
+    } catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], 'Could not start and clean up the isolated customer database');
+    }
     throw error;
   }
 }

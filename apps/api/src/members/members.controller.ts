@@ -6,11 +6,16 @@ import { CustomerDomainHttp, createMember, memberQuery, organizationHeader, patc
 import type { CreateMember, MemberQuery, PatchMember } from '../customer-domain/index.js';
 import { MembersReadService } from './members-read.service.js';
 import { MembersWriteService } from './members-write.service.js';
+import { RegisterAndCollectService } from './register-and-collect.service.js';
 
 @CustomerDomainHttp()
 @Controller('members')
 export class MembersController {
-  constructor(private readonly reads: MembersReadService, private readonly writes: MembersWriteService) {}
+  constructor(
+    private readonly reads: MembersReadService,
+    private readonly writes: MembersWriteService,
+    private readonly registerAndCollect: RegisterAndCollectService,
+  ) {}
 
   @Get()
   list(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown, @Req() request: Request) {
@@ -32,6 +37,14 @@ export class MembersController {
     const organizationId = organizationHeader(rawOrganizationId);
     const input: CreateMember = createMember(body);
     return this.writes.create(user, organizationId, input);
+  }
+
+  @Post('register-and-collect')
+  @HttpCode(HttpStatus.CREATED)
+  register(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown,
+    @Headers('idempotency-key') key: unknown, @Body() body: unknown) {
+    const organizationId = organizationHeader(rawOrganizationId);
+    return this.registerAndCollect.registerAndCollect(user, organizationId, key, body);
   }
 
   @Patch(':memberId')

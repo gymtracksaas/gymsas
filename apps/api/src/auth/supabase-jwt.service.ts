@@ -88,10 +88,12 @@ export class SupabaseJwtService {
       user.issuedAt = payload.iat;
     }
     const appMetadata = payload['app_metadata'];
-    if (appMetadata && typeof appMetadata === 'object' && !Array.isArray(appMetadata)) {
-      const generation = (appMetadata as Record<string, unknown>)['gymtrack_credential_generation'];
-      if (Number.isSafeInteger(generation) && (generation as number) > 0) {
-        user.credentialGeneration = generation as number;
+    if (appMetadata && typeof appMetadata === 'object' && !Array.isArray(appMetadata) &&
+      Object.hasOwn(appMetadata, 'gymtrack_credential_generation') &&
+      'gymtrack_credential_generation' in appMetadata) {
+      const generation = appMetadata.gymtrack_credential_generation;
+      if (typeof generation === 'number' && Number.isSafeInteger(generation) && generation > 0) {
+        user.credentialGeneration = generation;
       }
     }
     return user;

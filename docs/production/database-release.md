@@ -1,8 +1,8 @@
-# Production database release (owner procedure)
+# Production database release
 
-**Status:** Owner-run procedure for the single PROD Supabase project. The supervised command requires verified PROD target and creator records before it can connect. The companion first-release specification owns the review, tag, Vercel staging and domain-promotion steps; this document owns the database steps and their evidence.
+**Status:** Owner-controlled procedure for the single PROD Supabase project. The supervised command requires verified PROD target and creator records before it can connect. The companion first-release specification owns the review, tag, Vercel staging and domain-promotion steps; this document owns the database steps and their evidence.
 
-**Authority:** This is an owner procedure. Agents do not perform PROD SQL, provider operations, credential handling, hosted acceptance or release publication. The standing DEV authorization explicitly does not cover production. An agent may prepare and review this plan and disposable rehearsal evidence; only the owner may execute the steps below. A dashboard query, a browser session or a submitted organization/site ID is never database write authorization.
+**Authority:** PROD SQL migrations, provider operations, deployments and promotions, merges to `main`, and hosted acceptance are never automatic. The owner controls release execution by default. Under [standing authorization](../../AGENTS.md#standing-authorization), an agent may execute reviewed steps only with explicit authorization in the conversation for the specific production release and only after meeting all applicable gates, target and creator checks, checksum and receipt rules, and credential requirements below. A dashboard query, a browser session or a submitted organization/site ID is never database write authorization.
 
 **Vocabulary:** the *baseline* is the observed live PROD state at the moment the release is opened. The *candidate* is the reviewed app/config/SQL tuple on the tagged `main` SHA. The *published tuple* is the observed pairing of target, app SHA, config SHA, schema prefix, catalog digest and deployment ID. One release and one published tuple at a time.
 
@@ -36,7 +36,7 @@ Capture this before changing SQL, config or a domain target. Re-read it immediat
 | Deployed pair | Current web and API deployment IDs and the domains they serve; which API the staged web actually calls | Previous published tuple and eligible rollback IDs |
 | Recovery point | Latest backup/PITR position, proven restore, measured RTO and data-loss window | Timestamp and restore evidence |
 
-The owner performs the live read-only observations through the approved migration-operator channel. Do not fabricate a catalog, copy a DEV receipt as PROD proof, or treat a recorded historical observation as a current audit. `scripts/db/check-history.mjs` proves that historical SQL and catalog bytes are unchanged in Git; it does not prove what is applied in PROD.
+The release operator performs the live read-only observations through the approved migration-operator channel. Do not fabricate a catalog, copy a DEV receipt as PROD proof, or treat a recorded historical observation as a current audit. `scripts/db/check-history.mjs` proves that historical SQL and catalog bytes are unchanged in Git; it does not prove what is applied in PROD.
 
 **Exit gate:** baseline recorded, every value independently verified, and the baseline still matches at the moment of the first write.
 
@@ -62,7 +62,7 @@ The disposable suite includes a fresh-target rehearsal through the same locked e
 |---|---|
 | Migration operator | `MIGRATION_DATABASE_URL` and `MIGRATION_CA_FILE`, loaded as data into the approved operator process (Node `--env-file`). Confirms the verified session-pooler target, distinct from `DATABASE_URL`, via `scripts/db/assert-target.mjs`. Never source, print, commit or place it in app/web env, CI validation, a release record or a shell profile. |
 | API runtime | `DATABASE_URL` with restricted `gymtrack_runtime`, API-only. It is not a migration credential: no superuser, no BYPASSRLS, RLS/FORCE RLS effective on business tables. Verify it against the applied catalog version. |
-| Release/deployment | Vercel and GitLab/Vercel tokens scoped to protected jobs and exact environments, kept out of validation jobs. Provider and config operations remain owner actions. |
+| Release/deployment | Vercel and GitLab/Vercel tokens scoped to protected jobs and exact environments, kept out of validation jobs. Follow the release authority above for provider and config operations. |
 | Config | Separate PROD and DEV SOPS recipient/ciphertext files and identities in the config repository. Do not manufacture PROD placeholders or reuse DEV encrypted values. |
 
 Download the trusted PROD server root certificate from Supabase Database Settings and set `MIGRATION_CA_FILE` to its local PEM file path. The runner verifies the certificate chain and pooler hostname before sending credentials. [Supabase TLS instructions](https://supabase.com/docs/guides/database/psql)
@@ -109,7 +109,7 @@ Never rewrite applied SQL, bypass history with dashboard edits, reset the databa
 
 ## How PROD SQL is triggered
 
-`pnpm db:apply:prod` invokes the same supervised command. CircleCI validates the candidate and runs the disposable database rehearsal. The production apply is a separate step performed by the release owner. The command requires verified database target and creator records. Recheck the live baseline and recovery evidence for each release.
+`pnpm db:apply:prod` invokes the same supervised command. CircleCI validates the candidate and runs the disposable database rehearsal. The authorized release operator applies PROD separately. The command requires verified database target and creator records. Recheck the live baseline and recovery evidence for each release.
 
 ## Completion evidence
 

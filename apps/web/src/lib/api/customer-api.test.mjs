@@ -90,6 +90,8 @@ test("uses one verified auth snapshot for fresh context proof and exact customer
         role: "manager",
         status: "suspended",
         sites: [],
+        cashPinRequired: false,
+        hasCashPin: false,
       });
       assert.equal(result.correlationKey, `${USER_ID}:${ORG_B}`);
       assert.equal(result.requestGeneration, 7);

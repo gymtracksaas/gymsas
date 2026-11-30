@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 
 import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
+import { attachSanitizedErrorMetadata } from '../telemetry/telemetry.errors.js';
 import {
   DEMO_REQUEST_RATE_LIMITS,
   DemoRequestError,
@@ -31,11 +32,11 @@ export type DemoRequestSubmitResult =
  * created rather than skipped by the unique key.
  */
 function affectedRows(result: unknown): number {
-  const count = (result as { count?: unknown } | null | undefined)?.count;
-  if (typeof count !== 'number') {
+  if (result === null || typeof result !== 'object' ||
+    !('count' in result) || typeof result.count !== 'number') {
     throw new Error('demo request insert returned no affected row count');
   }
-  return count;
+  return result.count;
 }
 
 @Injectable()
@@ -135,8 +136,9 @@ export class DemoRequestsService {
       });
     } catch (error) {
       if (error instanceof DemoRequestError) throw error;
-      // Never surface a database or driver message; never report success.
-      throw new DemoRequestError('SERVICE_UNAVAILABLE');
+      const translated = new DemoRequestError('SERVICE_UNAVAILABLE');
+      attachSanitizedErrorMetadata(translated, error);
+      throw translated;
     }
   }
 

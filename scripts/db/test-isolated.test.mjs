@@ -54,6 +54,7 @@ case "$action" in
     exit "\${FIXTURE_PG_CTL_STATUS_EXIT:-0}"
     ;;
   start)
+    rm -f "$FIXTURE_STATE_DIR/stopped"
     exit "\${FIXTURE_PG_CTL_START_EXIT:-0}"
     ;;
   stop)
@@ -69,6 +70,7 @@ exit 0
 const pnpmStub = `#!/usr/bin/env bash
 set -uo pipefail
 printf '%s\\n' "$*" >> "$FIXTURE_STATE_DIR/pnpm.log"
+printf '%s|%s\\n' "$GYMTRACK_TEST_DATABASE_SOCKET" "\${GYMTRACK_TEST_DATABASE_TEMPLATE:-}" >> "$FIXTURE_STATE_DIR/phases.log"
 exit "\${FIXTURE_PNPM_EXIT:-0}"
 `;
 
@@ -176,6 +178,7 @@ const fixtureLogFiles = [
   'runuser.log',
   'pg_ctl.log',
   'pnpm.log',
+  'phases.log',
   'node.log',
   'data-dir',
 ];
@@ -184,7 +187,7 @@ function resetFixtureLogs(fixture) {
   for (const name of fixtureLogFiles) rmSync(join(fixture.state, name), { force: true });
 }
 
-function runRunner(fixture, identity, overrides = {}, args = []) {
+function runRunner(fixture, identity, overrides = {}, args = ['test/member-api.integration.test.ts']) {
   resetFixtureLogs(fixture);
   const env = {
     ...process.env,
@@ -442,10 +445,34 @@ test('an explicit database test selection is forwarded without the extra custome
   withFixture(fixture => {
     const result = runRunner(fixture, { uid: '1000' }, {}, ['test/member-api.integration.test.ts', 'test/plan-api.integration.test.ts', '--no-file-parallelism', '-t', 'new case']);
     assert.equal(result.status, 0, result.stderr);
-    assert.match(readFileSync(join(fixture.state, 'pnpm.log'), 'utf8'), /exec node ..\/..\/scripts\/dev\/run-vitest-files.mjs run --config vitest.config.database.ts test\/member-api.integration.test.ts test\/plan-api.integration.test.ts --no-file-parallelism -t new case/);
-    assert.equal(existsSync(join(fixture.state, 'node.log')), false);
-    const full = runRunner(fixture, { uid: '1000' });
+    assert.match(readFileSync(join(fixture.state, 'pnpm.log'), 'utf8'), /exec node ..\/..\/scripts\/dev\/run-vitest-files.mjs run --config vitest.config.database.ts --exclude \*\*\/database-security.integration.test.ts test\/member-api.integration.test.ts test\/plan-api.integration.test.ts --no-file-parallelism -t new case/);
+    const nodeCalls = () => readFileSync(join(fixture.state, 'node.log'), 'utf8');
+    assert.match(nodeCalls(), /customer-template\.mjs build\n.*customer-template\.mjs verify/);
+    assert.doesNotMatch(nodeCalls(), /customer-database|cutover-apply/);
+    const full = runRunner(fixture, { uid: '1000' }, {}, []);
     assert.equal(full.status, 0, full.stderr);
-    assert.match(readFileSync(join(fixture.state, 'node.log'), 'utf8'), /customer-database.test.mjs/);
+    assert.match(nodeCalls(), /customer-database\.test\.mjs/);
+    assert.match(nodeCalls(), /cutover-apply\.test\.mjs/);
+    assert.match(readFileSync(join(fixture.state, 'pnpm.log'), 'utf8'), /--exclude \*\*\/database-security\.integration\.test\.ts/);
+    const phases = readFileSync(join(fixture.state, 'phases.log'), 'utf8').trim().split('\n').map(line => line.split('|'));
+    assert.equal(phases.length, 2);
+    assert.equal(phases[0][1], 'template_gymtrack');
+    assert.equal(phases[1][1], '');
+    assert.match(phases[1][0], /^\/tmp\/gymtrack-rls\./);
+    assert.notEqual(phases[0][0], phases[1][0]);
+    for (const [directory] of phases) assert.equal(existsSync(directory), false);
+  });
+});
+
+test('a focused security run uses only a fresh cluster and forwards its test filter', () => {
+  withFixture(fixture => {
+    const file = 'apps/api/test/database-security.integration.test.ts';
+    const result = runRunner(fixture, { uid: '1000' }, {}, ['--no-file-parallelism', file, '-t', 'policy']);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(readFileSync(join(fixture.state, 'pnpm.log'), 'utf8'), /test\/database-security\.integration\.test\.ts --no-file-parallelism -t policy/);
+    assert.equal(existsSync(join(fixture.state, 'node.log')), false);
+    const directory = clusterDirectory(fixture, result);
+    assert.match(directory, /^\/tmp\/gymtrack-rls\./);
+    assert.equal(existsSync(directory), false);
   });
 });

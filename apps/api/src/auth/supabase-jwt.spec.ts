@@ -164,6 +164,25 @@ describe('Supabase JWT authorization boundary', () => {
     });
   });
 
+  it.each([
+    { metadata: { gymtrack_credential_generation: 3 }, expected: 3 },
+    { metadata: { gymtrack_credential_generation: '3' }, expected: undefined },
+    { metadata: { gymtrack_credential_generation: 0 }, expected: undefined },
+    { metadata: { gymtrack_credential_generation: 1.5 }, expected: undefined },
+    { metadata: { gymtrack_credential_generation: Number.MAX_SAFE_INTEGER + 1 }, expected: undefined },
+    { metadata: [3], expected: undefined },
+    { metadata: null, expected: undefined },
+  ])('parses credential generation only from a valid metadata field ($metadata)', async ({ metadata, expected }) => {
+    const token = await sign({
+      aud: 'authenticated',
+      role: 'authenticated',
+      sub: 'user-1',
+      app_metadata: metadata,
+    });
+    const user = await service.verify(token);
+    expect(user.credentialGeneration).toBe(expected);
+  });
+
   it('F: rejects a validly signed token whose role is not authenticated (401)', async () => {
     const token = await sign({
       aud: 'authenticated',

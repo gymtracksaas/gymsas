@@ -73,6 +73,7 @@ module.registerHooks({
     }
     // The bundler resolves the extensionless import; Node needs the file.
     if (specifier === "./contracts") return nextResolve("./contracts.ts", context);
+    if (specifier === "./register-contract") return nextResolve("./register-contract.ts", context);
     return nextResolve(specifier, context);
   },
   load(url, context, nextLoad) {

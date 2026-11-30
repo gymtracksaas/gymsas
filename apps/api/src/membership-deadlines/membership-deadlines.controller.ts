@@ -1,5 +1,7 @@
 import { Readable } from 'node:stream';
-import { Controller, Get, Headers, Req, StreamableFile } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Param, Post, Req, StreamableFile } from '@nestjs/common';
+import { organizationHeader } from '../customer-domain/validation/scalars.js';
+import { RenewalService } from './renewal.service.js';
 import { deadlinesCsvChunks } from './deadlines-csv.js';
 import type { Request } from 'express';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
@@ -9,14 +11,25 @@ import { MembershipDeadlinesService, type DeadlineFilters } from './membership-d
 
 function deadlineFilters(query: Record<string, string>): DeadlineFilters {
   const view = query.view ?? 'today';
-  if (view !== 'today' && view !== 'upcoming' && view !== 'overdue') invalidRequest();
+  if (view !== 'today' && view !== 'upcoming' && view !== 'overdue' && view !== 'expired') invalidRequest();
   return { view, siteId: query.siteId === undefined ? undefined : uuid(query.siteId) };
 }
 
 @CustomerDomainHttp()
 @Controller('membership-deadlines')
 export class MembershipDeadlinesController {
-  constructor(private readonly deadlines: MembershipDeadlinesService) {}
+  constructor(private readonly deadlines: MembershipDeadlinesService, private readonly renewals: RenewalService) {}
+
+  @Get(':id/renewal')
+  options(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') org: unknown, @Param('id') id: unknown) {
+    return this.renewals.options(user, organizationHeader(org), uuid(id));
+  }
+
+  @Post(':id/renewal')
+  renew(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') org: unknown, @Param('id') id: unknown,
+    @Headers('idempotency-key') key: unknown, @Body() body: unknown) {
+    return this.renewals.renew(user, organizationHeader(org), uuid(id), body, key);
+  }
 
   @Get()
   list(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') organization: unknown, @Req() request: Request) {

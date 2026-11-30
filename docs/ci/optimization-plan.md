@@ -368,7 +368,7 @@ Requirements:
 - A CircleCI job with `requires` does not prove that filtered dependencies ran. Keep mandatory validation jobs unfiltered and certify the exact job set in evidence.
 - Keep `scripts/ci/circleci-evidence.mjs` strict: exact SHA, ref, pipeline ID, project ID, workflow, each required job exactly once, every job from the evidence pipeline, all terminal-success. Reject unknown workflows and unknown job sets; require the candidate catalog in pilot evidence and forbid it in protected evidence.
 - Keep `allow_merge_on_skipped_pipeline: false` and "Pipelines must succeed" enabled.
-- A green workflow is not deployment evidence; delivery remains disabled and owner-owned.
+- A green workflow provides validation evidence only. CI delivery remains disabled. The owner controls delivery by default. See [standing authorization](../../AGENTS.md#standing-authorization) for reviewed steps in an explicitly authorized production release.
 
 ## 13. Safety and regression risks
 

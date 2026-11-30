@@ -417,6 +417,22 @@ describe('the Auth administration adapter', () => {
       ).resolves.toEqual({ kind: 'unknown' });
     });
 
+    it.each([
+      { metadata: null, kind: 'absent' },
+      { metadata: [], kind: 'absent' },
+      { metadata: { gymtrack_credential_generation: '2' }, kind: 'unknown' },
+      { metadata: { gymtrack_credential_generation: 0 }, kind: 'unknown' },
+      { metadata: { gymtrack_credential_generation: 1.5 }, kind: 'unknown' },
+    ])('does not confirm an invalid credential generation ($metadata)', async ({ metadata, kind }) => {
+      vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({
+        id: principalId,
+        app_metadata: metadata,
+      })));
+      await expect(
+        configured().findCredentialGeneration(principalId),
+      ).resolves.toEqual({ kind });
+    });
+
     it('distinguishes a refused, unknown and successful global sign-out', async () => {
       const cases: Array<[Response | Error, string]> = [
         [new Response(null, { status: 500 }), 'unknown'],

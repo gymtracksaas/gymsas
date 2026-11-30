@@ -5,6 +5,7 @@ import request from 'supertest';
 import { MembersController } from '../src/members/members.controller.js';
 import { MembersReadService } from '../src/members/members-read.service.js';
 import { MembersWriteService } from '../src/members/members-write.service.js';
+import { RegisterAndCollectService } from '../src/members/register-and-collect.service.js';
 import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { DatabaseService } from '../src/database/database.service.js';
@@ -96,7 +97,7 @@ it('cannot write an ungranted generated column even with granted ones present', 
 });
 
 beforeAll(async () => {
-  harness = await startCustomerPostgres({ observer: true });
+  harness = await startCustomerPostgres({ isolation: 'template', observer: true });
   admin = harness.admin;
   observer = harness.observer!;
   database = harness.database;
@@ -110,6 +111,7 @@ beforeAll(async () => {
       realCredentialGateProvider(database),
       { provide: MembersReadService, useValue: new MembersReadService(database) },
       { provide: MembersWriteService, useValue: new MembersWriteService(database) },
+      { provide: RegisterAndCollectService, useValue: new RegisterAndCollectService(database) },
     ],
   }).compile();
   app = module.createNestApplication();
@@ -439,11 +441,11 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     await locked;
     const pendingWrite = api().post('/members').send({
       siteId: id(24), firstName: 'Race', lastName: 'Member',
-    }).then((response) => response, (error) => { throw error; });
+    }).then((response) => response, (error: unknown) => { throw error; });
     let waiting = false;
     try {
       for (let attempt = 0; attempt < 100; attempt += 1) {
-        const rows = await observer.unsafe("SELECT count(*)::int AS count FROM pg_stat_activity WHERE usename = 'gymtrack_runtime' AND wait_event_type = 'Lock' AND wait_event = 'advisory'");
+        const rows = await observer.unsafe("SELECT count(*)::int AS count FROM pg_stat_activity WHERE datname = current_database() AND usename = 'gymtrack_runtime' AND wait_event_type = 'Lock' AND wait_event = 'advisory'");
         if (Number(rows[0]?.count) > 0) { waiting = true; break; }
         await new Promise((resolve) => setTimeout(resolve, 50));
       }

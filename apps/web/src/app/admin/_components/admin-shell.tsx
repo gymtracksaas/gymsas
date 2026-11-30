@@ -27,7 +27,7 @@ import {
 
 /** One focus treatment for every control in the shell. */
 const FOCUS =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400";
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
 /** Shared treatment for the low-emphasis header controls (link and button). */
 const secondaryControlClass = `rounded-lg border border-border px-3 py-2 text-sm font-semibold text-foreground transition hover:border-border hover:text-foreground ${FOCUS}`;
@@ -91,7 +91,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
         Skip to main content
       </a>
       <AdminWorkspaceHeader />
-      <div className="mx-auto grid w-full max-w-7xl flex-1 gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-10 lg:py-10">
+      <div className="mx-auto grid w-full max-w-7xl flex-1 grid-cols-1 gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-10 lg:py-10">
         <AdminNavigation />
         <main id="admin-content" className="min-w-0">
           {children}

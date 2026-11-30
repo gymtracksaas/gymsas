@@ -1,0 +1,194 @@
+import module from "node:module";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import test, { after, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const CUSTOMER_API_PATH = pathToFileURL(path.join(HERE, "../../../lib/api/customer-api.ts")).href;
+const API_LIBRARY_PATH = pathToFileURL(path.join(HERE, "../../../lib/api/")).href;
+
+const API_AUTH_STUB = `
+export async function getRequestAuth() {
+  return globalThis.__checkoutProbe.auth;
+}
+`;
+
+const probe = {
+  auth: { user: { id: "00000000-0000-4000-8000-000000000010", email: "staff@example.test" }, accessToken: "verified-token" },
+};
+globalThis.__checkoutProbe = probe;
+
+module.registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === "@/lib/api/customer-api") return { url: CUSTOMER_API_PATH, shortCircuit: true };
+    if (specifier === "./auth.ts" && context.parentURL?.startsWith(API_LIBRARY_PATH)) {
+      return { url: "test-stub:api-auth", shortCircuit: true };
+    }
+    for (const name of ["contracts", "renewal-contract", "renewal-attempt", "receipt"]) {
+      if (specifier === `./${name}`) return nextResolve(`./${name}.ts`, context);
+    }
+    return nextResolve(specifier, context);
+  },
+  load(url, context, nextLoad) {
+    if (url === "test-stub:api-auth") {
+      return { format: "module", source: API_AUTH_STUB, shortCircuit: true };
+    }
+    return nextLoad(url, context);
+  },
+});
+
+const { collectCash, renew, reverseCash } = await import("./checkout-actions.ts");
+const { captureRenewalAttempt } = await import("./renewal-attempt.ts");
+
+const API_URL = "https://api.example.test";
+process.env.NEXT_PUBLIC_API_URL = API_URL;
+
+const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const ORGANIZATION_ID = id(1);
+const SITE_ID = id(2);
+const KEY = id(30);
+
+const site = { id: SITE_ID, name: "Centre", timezone: "Africa/Casablanca" };
+const customRole = (permissions) => ({ id: id(9), name: "Front desk", permissions });
+
+const contextFor = (organization) => Response.json({
+  user: { id: id(10), email: "staff@example.test" },
+  organizations: [organization],
+  platformAdmin: false,
+});
+
+const calls = [];
+let respond = () => {
+  throw new Error("no API answer configured");
+};
+
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (url, init = {}) => {
+  calls.push({ method: (init.method ?? "GET").toUpperCase(), url: String(url), body: init.body, headers: init.headers });
+  return respond({ method: (init.method ?? "GET").toUpperCase(), url: String(url) });
+};
+
+let organization = {
+  id: ORGANIZATION_ID,
+  name: "Gym",
+  role: "owner",
+  status: "active",
+  sites: [site],
+  cashPinRequired: false,
+  hasCashPin: true,
+};
+
+beforeEach(() => {
+  calls.length = 0;
+  organization = {
+    id: ORGANIZATION_ID,
+    name: "Gym",
+    role: "owner",
+    status: "active",
+    sites: [site],
+    cashPinRequired: false,
+    hasCashPin: true,
+  };
+  respond = ({ url }) => {
+    if (url.endsWith("/v1/me/context")) return contextFor(organization);
+    if (url.includes("/renewal")) {
+      return Response.json({
+        id: id(70),
+        periodId: id(71),
+        receipt: {
+          paymentId: id(41),
+          exempt: false,
+          member: { id: id(3), firstName: "Amina", lastName: "Idrissi", phone: "0612345678", memberNumber: "GT-000123" },
+          site: { id: SITE_ID, name: "Centre" },
+          plan: { id: id(60), name: "Mensuel", durationMonths: 1 },
+          startDate: "2026-11-01",
+          endDate: "2026-11-30",
+          nextPaymentDate: "2026-11-30",
+          amountMinor: "30000",
+          currency: "MAD",
+          recordedAt: "2026-11-01T10:30:00.000Z",
+        },
+      });
+    }
+    return Response.json({ id: id(40), amountMinor: "30000", receivedAt: "2026-11-01T10:30:00.000Z", reversal: null });
+  };
+});
+
+const dispatched = (fragment, method = "POST") =>
+  calls.filter((call) => call.url.includes(fragment) && call.method === method);
+
+test("a manager may collect cash but never reverse a receipt", async () => {
+  organization = { ...organization, role: "manager" };
+
+  const collected = await collectCash(ORGANIZATION_ID, KEY, id(50), "30000", null);
+  assert.equal(collected.ok, true, "a manager collects like the API allows");
+  assert.equal(dispatched("/payments").length, 1);
+
+  const reversed = await reverseCash(ORGANIZATION_ID, KEY, id(40), "Correction test", null);
+  assert.equal(reversed.ok, false);
+  assert.equal(reversed.code, undefined, "a refusal decided before dispatch carries no API code");
+  assert.equal(dispatched("/reversals").length, 0, "the reversal never left the server for a manager");
+});
+
+test("a custom collector may collect cash but never reverse a receipt", async () => {
+  organization = {
+    ...organization,
+    role: "custom",
+    customRole: customRole(["payments.collect", "periods.read", "memberships.read", "members.read"]),
+  };
+
+  const collected = await collectCash(ORGANIZATION_ID, KEY, id(50), "30000", "5614");
+  assert.equal(collected.ok, true);
+  assert.equal(dispatched("/payments").length, 1);
+
+  const reversed = await reverseCash(ORGANIZATION_ID, KEY, id(40), "Correction test", "5614");
+  assert.equal(reversed.ok, false);
+  assert.equal(dispatched("/reversals").length, 0, "the reversal never left the server for a custom role");
+});
+
+test("an owner reverses a receipt under the same fresh-context rule", async () => {
+  const reversed = await reverseCash(ORGANIZATION_ID, KEY, id(40), "Correction test", null);
+  assert.equal(reversed.ok, true);
+  const dispatches = dispatched("/reversals");
+  assert.equal(dispatches.length, 1);
+  assert.equal(dispatches[0].headers["idempotency-key"], KEY);
+  assert.deepEqual(JSON.parse(dispatches[0].body), { reason: "Correction test" });
+});
+
+test("a custom role without the collect grants dispatches no collection", async () => {
+  organization = { ...organization, role: "custom", customRole: customRole(["members.read"]) };
+
+  const collected = await collectCash(ORGANIZATION_ID, KEY, id(50), "30000", null);
+  assert.equal(collected.ok, false);
+  assert.equal(dispatched("/payments").length, 0, "the collection never left the server");
+});
+
+test("a renewal retry under the same key replays the captured operation exactly", async () => {
+  const attempt = captureRenewalAttempt({ id: id(60), price: "300.00", months: 1 }, "2026-11-01");
+  assert.ok(attempt);
+
+  const first = await renew(ORGANIZATION_ID, KEY, id(70), attempt, "5614");
+  const second = await renew(ORGANIZATION_ID, KEY, id(70), attempt, "5614");
+  assert.equal(first.ok, true);
+  assert.equal(second.ok, true);
+
+  const dispatches = dispatched("/renewal");
+  assert.equal(dispatches.length, 2);
+  assert.equal(dispatches[0].headers["idempotency-key"], KEY);
+  assert.equal(dispatches[1].headers["idempotency-key"], KEY, "the retry reuses the same idempotency key");
+  assert.deepEqual(JSON.parse(dispatches[1].body), JSON.parse(dispatches[0].body),
+    "the retry sends the byte-identical captured operation");
+  assert.deepEqual(JSON.parse(dispatches[0].body), {
+    planId: id(60),
+    startDate: "2026-11-01",
+    endDate: "2026-11-30",
+    price: "300.00",
+    collectCash: true,
+    pin: "5614",
+  });
+});
+
+after(() => {
+  globalThis.fetch = realFetch;
+});

@@ -1,9 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { test, expect } from './journey-fixtures.ts';
-import { signIn } from './browser-steps.ts';
+import { ownerFunctionalTest as test, expect } from './journey-fixtures.ts';
 import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_WEB_URL } from './local-harness.ts';
 
-test.use({ activatedActions: [] });
 test.setTimeout(120_000);
 
 for (const scenario of [
@@ -32,7 +30,7 @@ for (const scenario of [
           INSERT INTO app.memberships(id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status)
             VALUES ('${membershipId}', '${owner.organizationId}', '${site.id}', '${memberId}', '${planId}', '${startDate}', '${endDate}', 'active');
         `);
-        await signIn(page, owner);
+
       });
       await test.step('read computed validity with identity, dates and timezone on details', async () => {
         await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships/${membershipId}?organization=${owner.organizationId}`);

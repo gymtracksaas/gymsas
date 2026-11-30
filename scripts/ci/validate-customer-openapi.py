@@ -204,7 +204,7 @@ def validate_customer():
     # --- exact path set, no /v1 -------------------------------------------------
     paths = sorted(doc["paths"])
     expected = sorted([
-        "/members", "/members/{memberId}",
+        "/members", "/members/{memberId}", "/members/register-and-collect",
         "/membership-plans", "/membership-plans/{planId}",
         "/memberships", "/memberships/{membershipId}",
         "/membership-deadlines", "/membership-deadlines/export",
@@ -241,7 +241,7 @@ def validate_customer():
                 check("409" in responses, f"{label}: missing 409")
                 check(op["requestBody"]["required"] is True,
                       f"{label}: requestBody not required")
-    check(ops == 14, f"expected 14 operations, found {ops}")
+    check(ops == 15, f"expected 15 operations, found {ops}")
 
     # --- query allowlists --------------------------------------------------------
     def params(path, method):

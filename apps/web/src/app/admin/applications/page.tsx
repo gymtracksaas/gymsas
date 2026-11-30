@@ -33,7 +33,7 @@ export const dynamic = "force-dynamic";
 
 /** One focus treatment for every control on the queue. */
 const FOCUS =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400";
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
 /** The dark card surface the whole Admin segment uses. */
 const PANEL = "rounded-2xl border border-border bg-card";
@@ -117,7 +117,7 @@ export default async function ApplicationsPage({
         <div className={`${PANEL} mt-6 overflow-hidden`}>
           {/* The table is wider than a narrow column; the named region says so
               without adding a dead tab stop. Row links are the keyboard path. */}
-          <div aria-label="Applications" className="overflow-x-auto" role="region">
+          <div aria-label="Applications" className="relative overflow-x-auto" role="region">
             <table className="w-full min-w-[880px] text-left text-sm">
               <thead className="border-b border-border bg-background/60 text-xs uppercase tracking-wide text-muted-foreground">
                 <tr>

@@ -1,16 +1,19 @@
 import { LiveFilterForm } from "@/app/dashboard/_components/live-filter-form";
 import Link from "next/link";
 
+import { EmptyState } from "@/components/empty-state";
+import { PageHeader } from "@/components/page-header";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { requestCustomerApi } from "@/lib/api/customer-api";
-import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { createMemberAction } from "./actions";
 import { AddMemberDialog } from "./_components/add-member-dialog";
 import { MemberForm } from "./_components/member-form";
 import { MemberFailure } from "./_components/member-state";
 import { MembersWorkspace } from "./_components/members-workspace";
+import { canRegisterAndCollect } from "../deadlines/contracts";
+import { CheckoutWorkspace, CodeButton } from "../deadlines/checkout-dialog";
 import { canCreateMember, canFilterBySite, memberPageResponseValidator, validUuid, type MemberPage } from "./contracts";
 import { selectedOrganization } from "./workspace";
 
@@ -21,7 +24,7 @@ const LINK_CLASS =
   "inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
 const PAGE_LINK_CLASS =
-  "inline-flex min-h-11 items-center rounded-lg border border-border px-4 text-sm font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
+  "inline-flex min-h-11 items-center rounded-lg border border-border px-4 no-underline text-sm font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
 const SELECT_CLASS =
   "h-11 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
@@ -68,40 +71,43 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   // Presentation only: a custom role sees Add member only with the live
   // members.create grant; the API enforces it again on dispatch.
   const canCreate = canCreateMember(organization);
+  const registerHref = canRegisterAndCollect(organization)
+    ? `/dashboard/members/register?organization=${encodeURIComponent(result.organizationId)}`
+    : null;
   const next = result.data.hasMore ? `/dashboard/members?organization=${encodeURIComponent(result.organizationId)}&offset=${offset + LIMIT}${q ? `&q=${encodeURIComponent(q)}` : ""}${siteId ? `&siteId=${encodeURIComponent(siteId)}` : ""}${status ? `&status=${status}` : ""}` : null;
   const previous = offset > 0 ? `/dashboard/members?organization=${encodeURIComponent(result.organizationId)}&offset=${Math.max(0, offset - LIMIT)}${q ? `&q=${encodeURIComponent(q)}` : ""}${siteId ? `&siteId=${encodeURIComponent(siteId)}` : ""}${status ? `&status=${status}` : ""}` : null;
 
   return (
     <MembersWorkspace organization={organization}>
-      <section aria-labelledby="members-heading" className="flex flex-col gap-3">
-        <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">
-          {DASHBOARD_EYEBROW}
-        </p>
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex min-w-0 flex-col gap-2">
-            <h1
-              className="text-3xl font-semibold tracking-tight break-words sm:text-4xl"
-              id="members-heading"
-            >
-              Members
-            </h1>
-            <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">
-              {readOnly
-                ? "This organization is read-only. You can still view members allowed by your current access."
-                : "Find and manage gym members in the selected organization."}
-            </p>
-          </div>
-          {canCreate ? (
-            <AddMemberDialog organizationName={organization.name}>
-              <MemberForm
-                action={createMemberAction}
-                organizationId={result.organizationId}
-                sites={sites.map(({ id, name }) => ({ id, name }))}
-              />
-            </AddMemberDialog>
-          ) : null}
-        </div>
-      </section>
+      <CheckoutWorkspace organization={organization}>
+      <PageHeader
+        actions={
+          <>
+            <CodeButton />
+            {registerHref ? (
+              <Link className={PAGE_LINK_CLASS} href={registerHref}>
+                Register &amp; collect cash
+              </Link>
+            ) : null}
+            {canCreate ? (
+              <AddMemberDialog organizationName={organization.name}>
+                <MemberForm
+                  action={createMemberAction}
+                  organizationId={result.organizationId}
+                  sites={sites.map(({ id, name }) => ({ id, name }))}
+                />
+              </AddMemberDialog>
+            ) : null}
+          </>
+        }
+        description={
+          readOnly
+            ? "This organization is read-only. You can still view members allowed by your current access."
+            : "Find and manage gym members in the selected organization."
+        }
+        headingId="members-heading"
+        title="Members"
+      />
 
       {!readOnly && sites.length === 0 ? (
         <p className="rounded-xl border border-border bg-card px-4 py-3 text-sm leading-relaxed text-muted-foreground">
@@ -167,18 +173,16 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
       </Card>
 
       {result.data.items.length === 0 ? (
-        <Card className="gap-2 rounded-2xl p-6">
-          <h2 className="text-lg font-semibold">
-            {q || siteId || status ? "No matching members" : "No members yet"}
-          </h2>
-          <p className="text-sm leading-relaxed text-muted-foreground">
-            {q || siteId || status
+        <EmptyState
+          description={
+            q || siteId || status
               ? "Change or clear the filters to see other members."
               : canCreate
                 ? "Create a member to get started."
-                : "Authorized records will appear here when available."}
-          </p>
-        </Card>
+                : "Authorized records will appear here when available."
+          }
+          title={q || siteId || status ? "No matching members" : "No members yet"}
+        />
       ) : (
         <Card className="gap-0 overflow-hidden rounded-2xl p-0">
           <ul className="divide-y divide-border">
@@ -225,6 +229,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
           </Link>
         ) : null}
       </nav>
+      </CheckoutWorkspace>
     </MembersWorkspace>
   );
 }

@@ -1,16 +1,13 @@
 "use client";
 
 import { useActionState } from "react";
+import { WARNING_ACTION_CLASS } from "@/components/actions";
 import { reissueCredentialAction, type ReissueCredentialState } from "../_actions/reissue-credential";
 
 const INITIAL_STATE: ReissueCredentialState = { error: null, completed: false };
 
-/** One focus treatment for the recovery command. */
-const FOCUS =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400";
-
 /** Recovery of the Owner credential delivery is the only command in this card. */
-const PRIMARY = `inline-flex items-center justify-center rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-black transition-colors hover:bg-amber-300 disabled:cursor-wait disabled:opacity-60 ${FOCUS}`;
+const PRIMARY = WARNING_ACTION_CLASS;
 
 export function ReissueCredentialForm({ applicationId }: { applicationId: string }) {
   const [state, formAction, pending] = useActionState(reissueCredentialAction, INITIAL_STATE);

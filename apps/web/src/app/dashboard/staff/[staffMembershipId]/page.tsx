@@ -2,11 +2,11 @@ import Link from "next/link";
 
 import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
-import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { WorkspaceShell } from "../../_components/workspace-shell";
 import { StaffFailure } from "../_components/staff-state";
 import { DeactivateStaffForm } from "../_components/deactivate-staff";
 import { AssignStaffForm } from "../_components/assign-staff";
+import { ResetCashPinButton } from "../../payments/pin-controls";
 import { deactivateStaffAction } from "../actions";
 import { canDeactivateStaff, staffAccountRoleLabel, staffDisplayLabel, staffListHref, staffMemberResponseValidator, staffRoleDetailLabel, staffStateLabel, validUuid, type StaffMember } from "../contracts";
 import { staffRolePageResponseValidator, type StaffRolePage } from "../../roles/contracts";
@@ -54,9 +54,6 @@ export default async function StaffDetailPage({ params, searchParams }: {
       trail={[{ label: "Staff", href: listHref }, { label: "Staff member" }]}
     >
       <section aria-labelledby="staff-detail-heading" className="flex flex-col gap-3">
-        <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">
-          {DASHBOARD_EYEBROW}
-        </p>
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex min-w-0 flex-col gap-2">
             <h1
@@ -106,7 +103,7 @@ export default async function StaffDetailPage({ params, searchParams }: {
         ) : null}
 
         <div className="flex flex-wrap gap-3">
-          <Link className="inline-flex min-h-11 items-center rounded-lg border border-border px-4 font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={listHref}>
+          <Link className="inline-flex min-h-11 items-center rounded-lg border border-border px-4 no-underline font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={listHref}>
             Back to Staff
           </Link>
         </div>
@@ -155,6 +152,21 @@ export default async function StaffDetailPage({ params, searchParams }: {
                 staffMembershipId={staff.id}
               />
             </div>
+          </Card>
+        </section>
+      ) : null}
+
+      {canDeactivateStaff(organization, staff) ? (
+        <section aria-labelledby="reset-cash-pin-title">
+          <Card className="max-w-3xl gap-4 rounded-2xl p-5 sm:p-7">
+            <h2 className="text-lg font-semibold" id="reset-cash-pin-title">Reset cash PIN</h2>
+            <p className="text-sm leading-relaxed text-muted-foreground">
+              Removes this staff member&apos;s personal 4-digit cash code in this
+              gym. The next collection attempt by them is refused until they
+              configure a new code with their own password. Their sign-in,
+              role and site access are unchanged.
+            </p>
+            <ResetCashPinButton organizationId={result.organizationId} staffMembershipId={staff.id} />
           </Card>
         </section>
       ) : null}

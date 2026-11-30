@@ -76,7 +76,7 @@ const evaluateAction = (
 
 
 beforeAll(async () => {
-  harness = await startCustomerPostgres();
+  harness = await startCustomerPostgres({ isolation: 'template' });
   admin = harness.admin;
   database = harness.database;
 
@@ -405,6 +405,8 @@ describe('GYM-81 custom-role Member-read canary', () => {
         role: 'custom',
         status: 'active',
         sites: [{ id: atlasOne, name: 'Atlas One', timezone: 'Africa/Casablanca' }],
+        cashPinRequired: false,
+        hasCashPin: false,
         customRole: {
           id: roleRead,
           name: 'Front desk',

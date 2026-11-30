@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { BrowserContext } from "@playwright/test";
-import { test, expect } from "./journey-fixtures.ts";
+import { noCustomActionsTest as test, expect } from "./journey-fixtures.ts";
 import { addMemberControl, membersUrl, signIn, signOut } from "./browser-steps.ts";
 import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_WEB_URL } from "./local-harness.ts";
 import { FIXTURE_PASSWORD } from "./local-auth-server.ts";
@@ -20,8 +20,6 @@ async function replaceAccessToken(context: BrowserContext, accessToken: string) 
   for (const cookie of cookies) await context.clearCookies({ name: cookie.name });
   await context.addCookies([{ ...first, name, value }]);
 }
-
-test.use({ activatedActions: [] });
 
 test("login waits for hydration before accepting credentials", async ({ page }) => {
   let releaseScripts!: () => void;

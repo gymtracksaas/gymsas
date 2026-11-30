@@ -4,12 +4,13 @@ import {
   HttpException,
   type ExceptionFilter,
 } from '@nestjs/common';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import {
   CustomerDomainError,
   type CustomerErrorCode,
 } from './customer-domain.error.js';
 import { translateCustomerDatabaseError } from './database-errors.js';
+import { reportFilterUnexpectedError } from '../../telemetry/telemetry.errors.js';
 
 export const CUSTOMER_CACHE_CONTROL = 'private, no-store';
 export function setCustomerCacheControl(
@@ -31,11 +32,13 @@ function errorCode(error: unknown): CustomerErrorCode {
   return codes[error.getStatus()] ?? 'INTERNAL_ERROR';
 }
 
-// Bind on future customer controllers, never globally. This also covers guard errors.
 @Catch()
 export class CustomerDomainExceptionFilter implements ExceptionFilter {
   catch(error: unknown, host: ArgumentsHost): void {
-    const response = host.switchToHttp().getResponse<Response>();
+    const http = host.switchToHttp();
+    const request =
+      typeof http.getRequest === 'function' ? http.getRequest<Request>() : undefined;
+    const response = http.getResponse<Response>();
     setCustomerCacheControl(response);
     const safe =
       error instanceof HttpException
@@ -43,6 +46,23 @@ export class CustomerDomainExceptionFilter implements ExceptionFilter {
           ? error
           : new CustomerDomainError(errorCode(error))
         : translateCustomerDatabaseError(error);
+    if (safe.getStatus() >= 500) {
+      const responseBody = safe.getResponse();
+      const code =
+        typeof responseBody === 'object' &&
+        responseBody !== null &&
+        'code' in responseBody &&
+        typeof responseBody.code === 'string'
+          ? responseBody.code
+          : undefined;
+      reportFilterUnexpectedError({
+        request,
+        status: safe.getStatus(),
+        errorCategory: 'customer_domain_unexpected',
+        errorCode: code,
+        exception: error,
+      });
+    }
     response.status(safe.getStatus()).json(safe.getResponse());
   }
 }

@@ -1,20 +1,5 @@
-/**
- * Local database and API harness for the GYM-90 Member browser acceptance run.
- *
- * It stands up the real application pieces on loopback:
- *
- *  - a disposable PostgreSQL 17 cluster with every applied migration and
- *    synthetic fixtures for the custom roles GYM-90 binds,
- *  - the built NestJS API started as a real process with
- *    `RBAC_CUSTOM_ROLE_ACTIONS` set to the actions under test.
- *
- * The cluster is managed directly with the PostgreSQL binaries the repository
- * already requires (`GYMTRACK_TEST_PG_BIN`, defaulting to the PostgreSQL 17
- * path), so this harness stays independent of the Vitest-only test support
- * modules. No hosted credential, shared DEV database or service-role key is
- * involved.
- */
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -32,15 +17,11 @@ export const LOCAL_WEB_PORT = 5600;
 export const LOCAL_WEB_URL = `http://127.0.0.1:${LOCAL_WEB_PORT}`;
 const APP_ROOT = process.env.GYMTRACK_E2E_APP_ROOT || process.cwd();
 
-function lifecycle(event: Record<string, unknown>): void {
-  if (!process.env.E2E_ARTIFACT_ROOT) return;
-  try {
-    const root = resolve(process.env.E2E_ARTIFACT_ROOT);
-    mkdirSync(root, { recursive: true });
-    appendFileSync(join(root, 'lifecycle.jsonl'), JSON.stringify({ at: new Date().toISOString(), worker: process.pid, ...event }) + '\n');
-  } catch {
-    process.stderr.write('Could not save lifecycle evidence; cleanup still continues.\n');
-  }
+function lifecycle(event: Record<string, unknown>, artifactRoot = process.env.E2E_ARTIFACT_ROOT): void {
+  if (!artifactRoot) return;
+  const root = resolve(artifactRoot);
+  mkdirSync(root, { recursive: true });
+  appendFileSync(join(root, 'lifecycle.jsonl'), JSON.stringify({ at: new Date().toISOString(), worker: process.pid, ...event }) + '\n');
 }
 
 const PG_BIN = process.env.GYMTRACK_TEST_PG_BIN ?? (process.platform === 'win32'
@@ -57,34 +38,48 @@ export type CleanupFailure = { label: string; error: unknown };
 /** An error that may carry the cleanup failures collected beside it. */
 export type ErrorWithCleanupFailures = Error & { cleanupFailures?: CleanupFailure[] };
 
-/**
- * The resources one harness run owns, in acquisition order.
- *
- * Ownership is recorded the moment a resource is created, so a failure
- * between two acquisitions still releases everything already taken. Cleanup
- * runs in reverse order and attempts every step even when one fails.
- */
 export class OwnedResources {
-  private readonly steps: { label: string; run: () => void | Promise<void> }[] = [];
+  private readonly record?: typeof lifecycle;
+  private readonly steps: {
+    id: string;
+    label: string;
+    event: 'cleanup' | 'cleanup-probe';
+    run: () => void | Promise<void>;
+  }[] = [];
   private cleaned = false;
 
-  /** Take ownership of a resource that must be released later. */
-  own(label: string, run: () => void | Promise<void>): void {
-    this.steps.push({ label, run });
+  constructor(record?: typeof lifecycle) {
+    this.record = record;
   }
 
-  /** Release every owned resource, newest first. Safe to call twice. */
+  own(label: string, run: () => void | Promise<void>, probe = false): void {
+    const id = randomUUID();
+    const event = this.record && !probe ? 'cleanup' : 'cleanup-probe';
+    this.steps.push({ label, id, event, run });
+    if (event === 'cleanup') this.record?.({ event: 'acquire', resource: label, id });
+  }
+
   async clean(): Promise<CleanupFailure[]> {
     if (this.cleaned) return [];
     this.cleaned = true;
     const failures: CleanupFailure[] = [];
+    const record = this.record ?? lifecycle;
     for (const step of [...this.steps].reverse()) {
+      let status = 'passed';
       try {
         await step.run();
-        lifecycle({ event: 'cleanup', resource: step.label, status: 'passed' });
       } catch (error) {
         failures.push({ label: step.label, error });
-        lifecycle({ event: 'cleanup', resource: step.label, status: 'failed' });
+        status = 'failed';
+      }
+      try {
+        record({ event: step.event, resource: step.label, id: step.id, status });
+      } catch (error) {
+        if (step.event === 'cleanup') {
+          failures.push({ label: `${step.label} lifecycle evidence`, error });
+        } else {
+          process.stderr.write('Could not save lifecycle evidence; cleanup still continues.\n');
+        }
       }
     }
     return failures;
@@ -394,6 +389,7 @@ export type HarnessStageContext = {
 
 export type HarnessOptions = {
   withWeb?: boolean;
+  templatePort?: number;
   /** Test seam invoked as each resource is acquired. */
   onStage?: (stage: HarnessStage, context: HarnessStageContext) => void;
   /**
@@ -407,61 +403,36 @@ export async function startMemberAcceptanceHarness(
   activatedActions: readonly string[],
   options: HarnessOptions = {},
 ): Promise<MemberAcceptanceHarness> {
-  let acquired: LocalAuthServer | undefined;
+  const owned = new OwnedResources(lifecycle);
   let identityDatabase: LocalHarness | undefined;
   try {
-    acquired = await startLocalAuthServer(FIXTURE_IDENTITIES, ({ userId }) => {
+    const auth = await startLocalAuthServer(FIXTURE_IDENTITIES, ({ userId }) => {
       if (!identityDatabase) throw new Error('The disposable identity database is not ready.');
       identityDatabase.adminSql(`INSERT INTO auth.users(id) VALUES ('${userId}') ON CONFLICT (id) DO NOTHING`);
     });
-    const auth = acquired;
+    owned.own('auth server', () => auth.close());
     options.onStage?.('auth-started', {});
     const harness = await startLocalMemberHarness(activatedActions, {
+      ...options,
       withWeb: options.withWeb ?? true,
-      ...(options.onStage ? { onStage: options.onStage } : {}),
-      ...(options.stopCluster ? { stopCluster: options.stopCluster } : {}),
     });
+    owned.own('member harness', () => harness.stop());
     identityDatabase = harness;
-    let stopped = false;
     return {
       auth,
       harness,
       mail: harness.mail,
       stop: async () => {
-        if (stopped) return;
-        stopped = true;
-        const failures: CleanupFailure[] = [];
-        try {
-          await harness.stop();
-        } catch (error) {
-          failures.push({ label: 'member harness', error });
-        }
-        try {
-          await auth.close();
-          lifecycle({ event: 'cleanup', resource: 'auth server', status: 'passed' });
-        } catch (error) {
-          failures.push({ label: 'auth server', error });
-          lifecycle({ event: 'cleanup', resource: 'auth server', status: 'failed' });
-        }
+        const failures = await owned.clean();
         if (failures.length > 0) {
           throw cleanupError('member acceptance harness', failures);
         }
       },
     };
   } catch (error) {
-    const failures: CleanupFailure[] = [];
-    if (acquired) {
-      try {
-        await acquired.close();
-        lifecycle({ event: 'cleanup', resource: 'auth server', status: 'passed' });
-      } catch (cleanupError) {
-        failures.push({ label: 'auth server', error: cleanupError });
-        lifecycle({ event: 'cleanup', resource: 'auth server', status: 'failed' });
-      }
-    }
     throw attachCleanupFailures(
       error instanceof Error ? error : new Error(String(error)),
-      failures,
+      await owned.clean(),
     );
   }
 }
@@ -470,10 +441,15 @@ export async function startLocalMemberHarness(
   activatedActions: readonly string[],
   options: HarnessOptions = {},
 ): Promise<LocalHarness> {
-  const owned = new OwnedResources();
+  const owned = new OwnedResources(lifecycle);
   try {
-    const cluster = await startDisposableCluster(owned, options);
-    const adminDatabaseUrl = `postgresql://postgres@127.0.0.1:${cluster.port}/postgres`;
+    const templatePort = options.templatePort;
+    const standalone = templatePort === undefined;
+    const cluster = standalone
+      ? await startDisposableCluster(owned, options)
+      : { port: templatePort, directory: undefined };
+    const databaseName = standalone ? 'postgres' : cloneJourneyDatabase(cluster.port, owned);
+    const adminDatabaseUrl = journeyDatabaseUrl(cluster.port, databaseName);
     const adminSql = (statement: string): void => {
       runSql(adminDatabaseUrl, statement);
     };
@@ -491,14 +467,14 @@ export async function startLocalMemberHarness(
       clusterPort: cluster.port,
       clusterDirectory: cluster.directory,
     });
-    applyMigrations(adminDatabaseUrl);
+    if (standalone) applyMigrations(adminDatabaseUrl);
     options.onStage?.('after-migrations', {
       clusterPort: cluster.port,
       clusterDirectory: cluster.directory,
     });
-    seedFixtures(adminDatabaseUrl);
+    if (standalone) seedFixtures(adminDatabaseUrl);
 
-    const api = startApiProcess(cluster.port, activatedActions, mail.url);
+    const api = startApiProcess(cluster.port, databaseName, activatedActions, mail.url);
     owned.own('API process', () => stopOwnedChild(api));
     options.onStage?.('api-started', {
       clusterPort: cluster.port,
@@ -543,10 +519,53 @@ export async function startLocalMemberHarness(
 
 type DisposableCluster = { directory: string; port: number };
 
-/**
- * Create and start the disposable cluster, taking ownership of its directory
- * as soon as it exists so a later failure still releases it.
- */
+const JOURNEY_TEMPLATE = 'template_gymtrack_journey';
+
+function journeyDatabaseUrl(port: number, databaseName = 'postgres'): string {
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid disposable browser PostgreSQL port.');
+  return `postgresql://postgres@127.0.0.1:${port}/${databaseName}`;
+}
+
+export function journeyTemplatePort(): number | undefined {
+  const port = process.env.GYMTRACK_E2E_TEMPLATE_PORT;
+  return port === undefined ? undefined : Number(port);
+}
+
+function cloneJourneyDatabase(port: number, owned: OwnedResources): string {
+  const name = `gymtrack_journey_${randomUUID().replaceAll('-', '')}`;
+  const control = journeyDatabaseUrl(port);
+  runSql(control, `CREATE DATABASE ${name} TEMPLATE ${JOURNEY_TEMPLATE}`);
+  owned.own('journey database', () => runSql(control, `DROP DATABASE ${name}`));
+  return name;
+}
+
+export async function startJourneyTemplate(appRoot: string, artifactRoot: string): Promise<{ port: number; stop: () => Promise<void> }> {
+  const owned = new OwnedResources(event => lifecycle(event, artifactRoot));
+  try {
+    const { port } = await startDisposableCluster(owned);
+    const control = journeyDatabaseUrl(port);
+    const template = journeyDatabaseUrl(port, JOURNEY_TEMPLATE);
+    runSql(control, `CREATE DATABASE ${JOURNEY_TEMPLATE} TEMPLATE template0`);
+    applyMigrations(template, appRoot);
+    seedFixtures(template);
+    runSql(control, `ALTER DATABASE ${JOURNEY_TEMPLATE} WITH ALLOW_CONNECTIONS false IS_TEMPLATE true`);
+    owned.own('template database check', () => {
+      if (selectRows(control, "SELECT datname FROM pg_database WHERE datname ~ '^gymtrack_journey_'").length > 0) {
+        throw new Error('Journey PostgreSQL clones remained after worker cleanup.');
+      }
+    });
+    return {
+      port,
+      stop: async () => {
+        const failures = await owned.clean();
+        if (failures.length > 0) throw cleanupError('journey template', failures);
+      },
+    };
+  } catch (error) {
+    throw attachCleanupFailures(error instanceof Error ? error : new Error(String(error)), await owned.clean());
+  }
+}
+
 async function startDisposableCluster(
   owned: OwnedResources,
   options: HarnessOptions = {},
@@ -561,6 +580,7 @@ async function startDisposableCluster(
   const directory = mkdtempSync(join(tmpdir(), 'gymtrack-gym90-'));
   owned.own('disposable cluster', () =>
     (options.stopCluster ?? stopDisposableCluster)(directory),
+    options.stopCluster !== undefined,
   );
   const port = await freePort();
   execFileSync(pgProgram('initdb'), [
@@ -571,6 +591,7 @@ async function startDisposableCluster(
     '-A',
     'trust',
     '--no-locale',
+    '--no-sync',
     '-E',
     'UTF8',
   ], { stdio: 'ignore' });
@@ -580,7 +601,7 @@ async function startDisposableCluster(
     '-l',
     join(directory, 'server.log'),
     '-o',
-    `-h 127.0.0.1 -p ${port}${process.platform === 'win32' ? '' : ` -k "${directory}"`}`,
+    `-h 127.0.0.1 -p ${port} -c fsync=off -c synchronous_commit=off${process.platform === 'win32' ? '' : ` -k "${directory}"`}`,
     '-w',
     'start',
   ], { stdio: 'ignore' });
@@ -726,9 +747,8 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-/** Apply every registered migration, in order, to the disposable cluster. */
-function applyMigrations(adminDatabaseUrl: string): void {
-  const directory = join(APP_ROOT, 'supabase', 'migrations');
+function applyMigrations(adminDatabaseUrl: string, appRoot = APP_ROOT): void {
+  const directory = join(appRoot, 'supabase', 'migrations');
   const files = readdirSync(directory)
     .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
     .sort();
@@ -743,18 +763,14 @@ function applyMigrations(adminDatabaseUrl: string): void {
     `,
   );
   for (const name of files) {
-    // The migrations manage their own transaction, so each file is applied as
-    // a single script.
-    execFileSync(pgProgram('psql'), [
+    runPsql([
       adminDatabaseUrl,
       '-v',
       'ON_ERROR_STOP=1',
       '-f',
       join(directory, name),
-    ], { stdio: 'pipe' });
+    ]);
   }
-  // The migrations create the runtime role without LOGIN; the API connects as
-  // it, exactly as the restricted runtime does in a real deployment.
   runSql(adminDatabaseUrl, 'ALTER ROLE gymtrack_runtime LOGIN');
 }
 
@@ -881,31 +897,34 @@ function seedFixtures(adminDatabaseUrl: string): void {
   for (const statement of statements) runSql(adminDatabaseUrl, statement);
 }
 
-/** Run one statement as the database superuser. */
+function runPsql(args: string[]): Buffer {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^PG/i.test(name)));
+  return execFileSync(pgProgram('psql'), ['-X', ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+}
+
 function runSql(adminDatabaseUrl: string, statement: string): void {
-  execFileSync(pgProgram('psql'), [
+  runPsql([
     adminDatabaseUrl,
     '-v',
     'ON_ERROR_STOP=1',
     '-c',
     statement,
-  ], { stdio: 'pipe' });
+  ]);
 }
 
 function selectRows(adminDatabaseUrl: string, statement: string): Array<Record<string, unknown>> {
   const trimmed = statement.replace(/;\s*$/, '');
   let stdout: string;
   try {
-    stdout = execFileSync(pgProgram('psql'), [
+    stdout = runPsql([
       adminDatabaseUrl,
-      '-X',
       '-v',
       'ON_ERROR_STOP=1',
       '-t',
       '-A',
       '-c',
       `SELECT coalesce(json_agg(row_to_json(rows)), '[]') FROM (${trimmed}) rows`,
-    ], { stdio: ['ignore', 'pipe', 'pipe'] }).toString('utf8');
+    ]).toString('utf8');
   } catch {
     throw new Error('The journey SELECT helper could not read the disposable database.');
   }
@@ -1068,6 +1087,7 @@ export async function stopOwnedChild(
 
 function startApiProcess(
   databasePort: number,
+  databaseName: string,
   activatedActions: readonly string[],
   mailUrl: string,
 ): OwnedChild {
@@ -1082,7 +1102,7 @@ function startApiProcess(
     [],
     {
       PORT: String(LOCAL_API_PORT),
-      DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${databasePort}/postgres?max=1`,
+      DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${databasePort}/${databaseName}?max=1`,
       SUPABASE_URL: LOCAL_AUTH_URL,
       SUPABASE_PUBLISHABLE_KEY: LOCAL_PUBLISHABLE_KEY,
       SUPABASE_SECRET_KEY: LOCAL_ADMIN_KEY,

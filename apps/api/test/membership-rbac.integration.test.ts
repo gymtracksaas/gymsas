@@ -194,7 +194,7 @@ async function seedCoverage(adminClient: AdminClient): Promise<void> {
 }
 
 beforeAll(async () => {
-  harness = await startCustomerPostgres();
+  harness = await startCustomerPostgres({ isolation: 'template' });
   admin = harness.admin;
   database = harness.database;
 

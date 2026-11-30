@@ -1,8 +1,6 @@
-import { test, expect } from "./journey-fixtures.ts";
+import { noCustomActionsTest as test, expect } from "./journey-fixtures.ts";
 import { signIn, addMemberControl, membersUrl } from "./browser-steps.ts";
 import { JOURNEY_FIXTURES, LOCAL_WEB_URL } from "./local-harness.ts";
-
-test.use({ activatedActions: [] });
 
 test("appearance persists across navigation, reloads and tabs with readable forms", async ({ page }) => {
   const owner = JOURNEY_FIXTURES.owner;
@@ -14,12 +12,12 @@ test("appearance persists across navigation, reloads and tabs with readable form
   const dialog = page.getByRole("dialog", { name: "Add member" });
   await expect(dialog).toBeVisible();
   await expect(dialog).toHaveCSS("background-color", "rgb(255, 255, 255)");
-  await expect(dialog.getByLabel("First name", { exact: true })).toHaveCSS("color", "rgb(32, 43, 39)");
+  await expect(dialog.getByLabel("First name", { exact: true })).toHaveCSS("color", "rgb(24, 33, 29)");
   await page.reload();
   await expect(page.locator("html")).not.toHaveClass(/dark/);
   await page.goto(`${LOCAL_WEB_URL}/dashboard/plans/new?organization=${owner.organizationId}`);
   const currency = page.getByLabel("Currency", { exact: true });
-  await expect(currency).toHaveCSS("color", "rgb(32, 43, 39)");
+  await expect(currency).toHaveCSS("color", "rgb(24, 33, 29)");
   const second = await page.context().newPage();
   await second.goto(`${LOCAL_WEB_URL}/login`);
   await second.getByRole("button", { name: "Dark mode", exact: true }).click();

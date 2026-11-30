@@ -78,6 +78,8 @@ export interface MeContextOrganization {
   role: StaffRole;
   status: OrganizationStatus;
   sites: MeContextSite[];
+  cashPinRequired: boolean;
+  hasCashPin: boolean;
   /**
    * Present exactly when `role === "custom"`. A custom role is never reported as
    * `"manager"`; its label comes from here.
@@ -197,6 +199,11 @@ function normalizeOrganizationStatus(value: unknown): OrganizationStatus | null 
   return null;
 }
 
+function normalizeOrganizationFlag(value: unknown): boolean | null {
+  if (value === undefined) return false;
+  return typeof value === "boolean" ? value : null;
+}
+
 /**
  * A supported timezone is a non-empty, whitespace-free named IANA identifier
  * accepted by Intl.DateTimeFormat (including UTC). Numeric offsets are not
@@ -247,12 +254,17 @@ function normalizeOrganization(value: unknown): MeContextOrganization | null {
   const customRole = normalizeCustomRole(record.customRole);
   if (role === "custom" && customRole === null) return null;
   if (role !== "custom" && record.customRole !== undefined) return null;
+  const cashPinRequired = normalizeOrganizationFlag(record.cashPinRequired);
+  const hasCashPin = normalizeOrganizationFlag(record.hasCashPin);
+  if (cashPinRequired === null || hasCashPin === null) return null;
   return {
     id,
     name,
     role,
     status,
     sites,
+    cashPinRequired,
+    hasCashPin,
     ...(customRole ? { customRole } : {}),
   };
 }

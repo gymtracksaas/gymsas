@@ -18,6 +18,7 @@ import {
 import {
   LOCAL_API_URL,
   MEMBER_FIXTURES,
+  journeyTemplatePort,
   startMemberAcceptanceHarness,
   type MemberAcceptanceHarness,
 } from "./local-harness.ts";
@@ -28,10 +29,8 @@ const ACTIVATED_ACTIONS = ["members.read"];
 let acceptance: MemberAcceptanceHarness;
 
 test.beforeAll(async () => {
-  // The hook starts a disposable database, the API and the web server, which
-  // takes longer than the default hook timeout.
   test.setTimeout(300_000);
-  acceptance = await startMemberAcceptanceHarness(ACTIVATED_ACTIONS);
+  acceptance = await startMemberAcceptanceHarness(ACTIVATED_ACTIONS, { templatePort: journeyTemplatePort() });
 });
 
 test.afterAll(async () => {

@@ -71,6 +71,11 @@ required acceptance remains outstanding.
 
 ## Current tracking and proposed conventions
 
+For active sprints, work directly from the approved GitLab sprint issue list and
+existing live labels (`documentation`, `bug`, `feat`, `enhancement`). Do not
+wait for the proposed scoped labels or weekly milestones below before picking up
+approved product issues.
+
 Read-only GitLab inspection on 2026-11-09 found default branch `main`, existing
 labels such as `documentation`, `bug`, `feat` and `enhancement`, milestone
 `1.0`, and a `Development` board with no custom lists. No weekly milestones or
@@ -107,6 +112,10 @@ that competes with the closed state.
 Proposed weekly milestones use ISO week titles such as `2026-W46`, starting
 Monday and due Friday. Keep `1.0` as historical release tracking. No weekly
 milestone or board reconfiguration is authorized by MR 01.
+
+## Single-outcome MR slicing
+
+Large initiatives (such as umbrella UI refactors) should split into bounded, independently verifiable MRs, each with its own acceptance evidence and merge gate.
 
 ## Issue identity and completion
 

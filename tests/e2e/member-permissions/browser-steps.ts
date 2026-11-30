@@ -50,9 +50,68 @@ export async function expectNoAddMemberControl(page: Page): Promise<void> {
   await expect(page.getByRole("link", { name: "Add member" })).toHaveCount(0);
 }
 
+export async function expectContainedViewport(
+  page: Page,
+  options: {
+    path: string;
+    width: number;
+    height?: number;
+    requireSelector?: string;
+    scrollRegionName?: string;
+  },
+): Promise<void> {
+  const height = options.height ?? 800;
+  await page.setViewportSize({ width: options.width, height });
+  await page.goto(options.path);
+  if (options.requireSelector) {
+    await expect(page.locator(options.requireSelector)).toBeVisible();
+  }
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
+    .toBeLessThanOrEqual(1);
+  if (options.scrollRegionName) {
+    const region = page.getByRole("region", { name: options.scrollRegionName });
+    await expect.poll(() => region.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+  }
+}
+
 /** One member's detail page. */
 export function memberUrl(memberId: string, organizationId: string): string {
   return `${LOCAL_WEB_URL}/dashboard/members/${memberId}?organization=${organizationId}`;
+}
+
+export function membershipMemberPicker(page: Page) {
+  return page.getByRole("combobox", { name: "Active member", exact: true });
+}
+
+export async function chooseMembershipMember(
+  page: Page,
+  query: string,
+  label: string,
+): Promise<void> {
+  const picker = membershipMemberPicker(page);
+  await picker.fill(query);
+  const option = page.getByRole("option", { name: label, exact: false });
+  await expect(option).toBeVisible();
+  await option.click();
+  await expect(picker).toHaveValue(label);
+}
+
+export async function expectNoMembershipMember(
+  page: Page,
+  query: string,
+  absentLabel: string,
+  presentLabel?: string,
+): Promise<void> {
+  const picker = membershipMemberPicker(page);
+  await picker.fill(query);
+  if (presentLabel) {
+    await expect(
+      page.getByRole("option", { name: presentLabel, exact: false }),
+      "the same-prefix member at the selected site settles the search",
+    ).toBeVisible();
+  }
+  await expect(page.getByRole("option", { name: absentLabel, exact: false })).toHaveCount(0);
 }
 
 /** The member creation page. */

@@ -3,7 +3,6 @@ import { Suspense } from "react";
 
 import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
-import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { canEditMemberSite, memberResponseValidator, memberEditHref, validUuid, type Member } from "../contracts";
 import { MemberFailure } from "../_components/member-state";
 import { MembershipRowsSkeleton } from "@/app/dashboard/_components/loading-skeletons";
@@ -12,6 +11,7 @@ import { selectedOrganization } from "../workspace";
 import { MemberMemberships } from "../_components/member-memberships";
 import { workspaceHref } from "../../memberships/navigation";
 import { canCreateMembership, canReadMemberships } from "../../memberships/contracts";
+import { CheckoutWorkspace, CodeButton, RenewButton } from "../../deadlines/checkout-dialog";
 
 export const dynamic = "force-dynamic";
 
@@ -49,10 +49,8 @@ export default async function MemberDetailPage({ params, searchParams }: {
   const memberName = `${member.firstName} ${member.lastName}`;
 
   return <MembersWorkspace organization={organization} trail={[{ label: "Members", href: listHref }, { label: memberName }]}>
+    <CheckoutWorkspace organization={organization}>
     <section aria-labelledby="member-heading" className="flex flex-col gap-3">
-      <p className="text-xs font-semibold tracking-[0.2em] text-primary uppercase">
-        {DASHBOARD_EYEBROW}
-      </p>
       <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
         <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="member-heading">
           {memberName}
@@ -76,8 +74,9 @@ export default async function MemberDetailPage({ params, searchParams }: {
       </dl>
       {organization.status !== "active" ? <p className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground">This organization is read-only. You can view this member but cannot change it.</p> : null}
       <div className="flex flex-wrap gap-3">
+        <CodeButton />
         {canEdit ? <Link className="inline-flex min-h-11 items-center rounded-lg bg-primary px-4 font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={memberEditHref(member.id, result.organizationId)} scroll={false}>Edit member</Link> : null}
-        <Link className="inline-flex min-h-11 items-center rounded-lg border border-border px-4 font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={listHref}>Back to Members</Link>
+        <Link className="inline-flex min-h-11 items-center rounded-lg border border-border px-4 no-underline font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={listHref}>Back to Members</Link>
       </div>
     </Card>
 
@@ -89,10 +88,26 @@ export default async function MemberDetailPage({ params, searchParams }: {
       </div>
       <Suspense fallback={<MembershipRowsSkeleton />}>
         {canReadMembershipsForMember
-          ? <MemberMemberships request={request} organizationId={result.organizationId} memberId={member.id} offsetValue={query.membershipOffset} />
+          ? <MemberMemberships
+              request={request}
+              organizationId={result.organizationId}
+              memberId={member.id}
+              offsetValue={query.membershipOffset}
+              rowAction={(membership) => (
+                <RenewButton
+                  membership={{
+                    membershipId: membership.id,
+                    name: memberName,
+                    memberNumber: null,
+                    site: site?.name ?? "",
+                  }}
+                />
+              )}
+            />
           : <p className="text-sm text-muted-foreground">Your role cannot read memberships in this organization.</p>}
       </Suspense>
     </section>
+    </CheckoutWorkspace>
   </MembersWorkspace>;
 }
 

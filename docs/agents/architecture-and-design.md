@@ -30,6 +30,25 @@ Imports follow these responsibilities: the API never imports web code, and brows
 | Explicit contracts | Validate untrusted input and map intentional output; preserve omitted versus null PATCH semantics | Passing database models or arbitrary request objects directly across trust boundaries |
 | Incremental change | Refactor a tested seam or deliver a small complete slice with compatible callers | Mixing a feature, framework upgrade and repository reorganization in one diff |
 
+### Balancing YAGNI, KISS and DRY
+
+These three principles keep the codebase small, readable and cheap to change:
+
+| Principle | Guards against | Risk if overdone | In code review |
+|---|---|---|---|
+| **YAGNI** | Over-engineering, unused features and speculative abstractions | Ignoring obvious, imminent needs | If a piece of code exists only because "we might need this later," ask to remove it |
+| **KISS** | Complexity, cleverness and unnecessary class hierarchies | Oversimplifying real domain complexity | If you have to pause to understand it, ask for a simpler, more direct version |
+| **DRY** | Duplicated business logic and inconsistent changes | Premature abstraction that couples unrelated code | Extract only when duplicated blocks represent the same business concept; keep look-alike code that changes for different reasons separate |
+
+DRY often pulls against KISS and YAGNI: abstracting too early creates speculative, tightly coupled code. Apply the **rule of three**: tolerate duplication twice and refactor on the third real occurrence, once the shared pattern is clear.
+
+**Day-to-day rules:**
+
+- Do not add configuration, parameters, flags or extension points without a current use case (**YAGNI**).
+- Prefer plain functions and straightforward control flow over clever expressions or class hierarchies; a teammate should understand a function in one read (**KISS**).
+- Keep each business rule, validation threshold and shared constant in one place and reuse it rather than copying (**DRY**).
+- Duplicate until the third real occurrence, then abstract.
+
 ## Extend a feature without adding another path
 
 1. Find the existing entry points, callers, public contract, implementation and tests before editing. Name the owner of the behavior. A web action relays a domain operation; the API service and restricted transaction enforce it.

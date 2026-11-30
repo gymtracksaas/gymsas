@@ -12,6 +12,7 @@ import { MeService } from '../src/me/me.service.js';
 import { MembersController } from '../src/members/members.controller.js';
 import { MembersReadService } from '../src/members/members-read.service.js';
 import { MembersWriteService } from '../src/members/members-write.service.js';
+import { RegisterAndCollectService } from '../src/members/register-and-collect.service.js';
 import { MembershipPlansController } from '../src/membership-plans/membership-plans.controller.js';
 import { MembershipPlansReadService } from '../src/membership-plans/membership-plans-read.service.js';
 import { MembershipPlansWriteService } from '../src/membership-plans/membership-plans-write.service.js';
@@ -103,7 +104,7 @@ async function auditRows(): Promise<Array<{ event_type: string; metadata: unknow
 }
 
 beforeAll(async () => {
-  harness = await startCustomerPostgres();
+  harness = await startCustomerPostgres({ isolation: 'template' });
   admin = harness.admin;
   database = harness.database;
   await admin`INSERT INTO auth.users(id) VALUES (${employeeUser}), (${rifOwnerUser})`;
@@ -140,6 +141,7 @@ beforeAll(async () => {
       },
       { provide: MembersReadService, useValue: new MembersReadService(database, rollout) },
       { provide: MembersWriteService, useValue: new MembersWriteService(database) },
+      { provide: RegisterAndCollectService, useValue: new RegisterAndCollectService(database) },
       { provide: MembershipPlansReadService, useValue: new MembershipPlansReadService(database, rollout) },
       { provide: MembershipPlansWriteService, useValue: new MembershipPlansWriteService(database) },
       { provide: MeService, useValue: new MeService(database, new PlatformAdminService()) },

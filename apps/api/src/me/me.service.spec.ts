@@ -50,11 +50,12 @@ describe('MeService', () => {
     const execute = vi.fn()
       .mockResolvedValueOnce(memberships)
       .mockResolvedValueOnce([{ organization_id: 'org-0', id: 'owner-site', name: 'Owner site', timezone: 'UTC' }])
-      .mockResolvedValueOnce([{ membership_id: 'membership-1', id: 'staff-site', name: 'Staff site', timezone: 'UTC' }]);
+      .mockResolvedValueOnce([{ membership_id: 'membership-1', id: 'staff-site', name: 'Staff site', timezone: 'UTC' }])
+      .mockResolvedValueOnce([]);
 
     const result = await createService(execute).getContext({ id: 'user-1' });
 
-    expect(execute).toHaveBeenCalledTimes(3);
+    expect(execute).toHaveBeenCalledTimes(4);
     expect(result.organizations[0]?.sites).toEqual([{ id: 'owner-site', name: 'Owner site', timezone: 'UTC' }]);
     expect(result.organizations[1]?.sites).toEqual([{ id: 'staff-site', name: 'Staff site', timezone: 'UTC' }]);
     expect(result.organizations[2]?.sites).toEqual([]);
@@ -88,7 +89,8 @@ describe('MeService', () => {
       // Manager assigned sites.
       .mockResolvedValueOnce([
         { membership_id: 'm-manager', id: 'site-r1', name: 'Rif One', timezone: 'Africa/Casablanca' },
-      ]);
+      ])
+      .mockResolvedValueOnce([]);
     const service = createService(execute);
 
     await expect(
@@ -113,6 +115,8 @@ describe('MeService', () => {
               timezone: 'Africa/Casablanca',
             },
           ],
+          cashPinRequired: false,
+          hasCashPin: false,
         },
         {
           id: 'org-rif',
@@ -122,6 +126,8 @@ describe('MeService', () => {
           sites: [
             { id: 'site-r1', name: 'Rif One', timezone: 'Africa/Casablanca' },
           ],
+          cashPinRequired: false,
+          hasCashPin: false,
         },
       ],
       platformAdmin: false,
@@ -140,6 +146,7 @@ describe('MeService', () => {
           organization_status: 'active',
         },
       ])
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([]);
     const service = createService(execute);
 
@@ -152,6 +159,8 @@ describe('MeService', () => {
           role: 'manager',
           status: 'active',
           sites: [],
+          cashPinRequired: false,
+          hasCashPin: false,
         },
       ],
       platformAdmin: false,
@@ -200,7 +209,8 @@ describe('MeService', () => {
         organization_name: 'New Gym',
         organization_status: 'provisioning',
       },
-    ]);
+    ])
+      .mockResolvedValueOnce([]);
     const service = createService(execute);
 
     await expect(service.getContext({ id: 'owner-1' })).resolves.toMatchObject({
@@ -211,10 +221,12 @@ describe('MeService', () => {
           role: 'owner',
           status: 'provisioning',
           sites: [],
+          cashPinRequired: false,
+          hasCashPin: false,
         },
       ],
     });
-    expect(execute).toHaveBeenCalledTimes(1);
+    expect(execute).toHaveBeenCalledTimes(2);
   });
 
   it('retains limited site read context for suspended owners', async () => {
@@ -231,7 +243,8 @@ describe('MeService', () => {
       ])
       .mockResolvedValueOnce([
         { organization_id: 'org-paused', id: 'site-old', name: 'Old Site', timezone: 'UTC' },
-      ]);
+      ])
+      .mockResolvedValueOnce([]);
     const service = createService(execute);
 
     await expect(service.getContext({ id: 'owner-1' })).resolves.toMatchObject({
@@ -245,7 +258,7 @@ describe('MeService', () => {
         },
       ],
     });
-    expect(execute).toHaveBeenCalledTimes(2);
+    expect(execute).toHaveBeenCalledTimes(3);
   });
 
   it.each(['provisioning', 'suspended'] as const)(
@@ -259,7 +272,8 @@ describe('MeService', () => {
           organization_name: 'Paused Gym',
           organization_status,
         },
-      ]);
+      ])
+      .mockResolvedValueOnce([]);
       const service = createService(execute);
 
       await expect(
@@ -274,9 +288,38 @@ describe('MeService', () => {
           },
         ],
       });
-      expect(execute).toHaveBeenCalledTimes(1);
+      expect(execute).toHaveBeenCalledTimes(2);
     },
   );
+
+  it('reports the organization PIN toggle and the caller PIN state per organization', async () => {
+    const execute = vi
+      .fn()
+      .mockResolvedValueOnce([
+        {
+          membership_id: 'm-owner',
+          organization_id: 'org-atlas',
+          role: 'owner',
+          organization_name: 'Atlas',
+          organization_status: 'active',
+        },
+      ])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { organization_id: 'org-atlas', cash_pin_required: true, has_cash_pin: true },
+      ]);
+
+    await expect(createService(execute).getContext({ id: 'owner-1' })).resolves.toMatchObject({
+      organizations: [
+        { id: 'org-atlas', cashPinRequired: true, hasCashPin: true },
+      ],
+    });
+    const query = execute.mock.calls[2]?.[0] as { queryChunks?: unknown[] };
+    const { text, params } = flattenSql(query);
+    expect(text).toContain('organization_cash_settings');
+    expect(text).toContain('staff_cash_pins');
+    expect(params).toContain('owner-1');
+  });
 
   it('fails closed on an unknown organization status', async () => {
     const execute = vi.fn().mockResolvedValueOnce([
@@ -314,7 +357,8 @@ describe('MeService custom roles (GYM-81 additive context)', () => {
       .mockResolvedValueOnce([customMembership])
       .mockResolvedValueOnce([
         { membership_id: 'm-custom', id: 'site-a1', name: 'Atlas One', timezone: 'UTC' },
-      ]);
+      ])
+      .mockResolvedValueOnce([]);
     // Includes an Owner-locked key: it must never surface as a capability.
     const where = vi.fn().mockResolvedValue([
       { staffRoleId: 'role-1', key: 'members.read' },
@@ -345,6 +389,8 @@ describe('MeService custom roles (GYM-81 additive context)', () => {
           role: 'custom',
           status: 'active',
           sites: [{ id: 'site-a1', name: 'Atlas One', timezone: 'UTC' }],
+          cashPinRequired: false,
+          hasCashPin: false,
           customRole: {
             id: 'role-1',
             name: 'Front desk',
@@ -372,7 +418,8 @@ describe('MeService custom roles (GYM-81 additive context)', () => {
       .mockResolvedValueOnce([customMembership])
       .mockResolvedValueOnce([
         { membership_id: 'm-custom', id: 'site-a1', name: 'Atlas One', timezone: 'UTC' },
-      ]);
+      ])
+      .mockResolvedValueOnce([]);
     const where = vi.fn().mockResolvedValue([
       { staffRoleId: 'role-1', key: 'members.read' },
       { staffRoleId: 'role-1', key: 'members.create' },

@@ -65,3 +65,11 @@ qa-publish/
 
 # Local agent task artifacts (never source)
 .factory/
+
+# Local Impeccable agent skill bundles (installed via npx impeccable install --scope=project)
+.agent/skills/impeccable/
+.agents/skills/impeccable/
+.claude/skills/impeccable/
+.claude/agents/impeccable-*.md
+.claude/settings.local.json
+.gemini/skills/impeccable/

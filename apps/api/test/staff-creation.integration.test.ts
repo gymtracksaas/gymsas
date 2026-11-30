@@ -155,7 +155,7 @@ const body = (customRoleId: string, overrides: Record<string, unknown> = {}) => 
 });
 
 beforeAll(async () => {
-  harness = await startCustomerPostgres({ runtimeConnections: 2 });
+  harness = await startCustomerPostgres({ isolation: 'template', runtimeConnections: 2 });
   admin = harness.admin;
   database = harness.database;
   await admin`INSERT INTO auth.users(id) VALUES (${id(60)})`;
