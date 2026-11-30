@@ -16,6 +16,8 @@ Start `pnpm dev:api` and `pnpm dev:web` in separate terminals. API is `http://lo
 
 ## Validate and ship
 
+See the [CI/CD architecture guide](docs/ci-cd.md) for the current validation and deployment paths, and the three-provider pilot results.
+
 Use [focused local checks](docs/agents/testing-debugging.md#focused-checks) during editing and before handoff. Full app/repository suites are not local defaults; required final-SHA CI runs the complete application/database gates before merge. Active CircleCI runs one bounded Member Playwright journey (`member-browser-validation`); that is not full browser coverage. Keep other local browser/DEV acceptance for changed journeys, and do not read a green workflow as proof of the journeys it does not run.
 
 `pnpm check` covers web lint/types/tests/build, API lint/types/unit/HTTP tests/build and delivery tests. `pnpm test:database` runs separate disposable PostgreSQL 17/RLS acceptance in CI (or optionally on a workstation with its binaries); it is not required for app startup. `pnpm db:new <name>` and `pnpm db:register` manage append-only SQL; the [migration workflow](docs/database-migrations.md) explains authorized local DEV application. Application changes branch from and target `develop`; config changes target that repo's `main`. Use the [agent delivery runbook](docs/agent-delivery-runbook.md) for the supervised SQL, merge, config and owner-delivery sequence. [Delivery status](docs/simple-delivery.md) owns active and disabled publishing routes.

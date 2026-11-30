@@ -38,6 +38,8 @@ Run from the repository root with the Node and pnpm versions declared in `packag
 
 Pick your verification path from the [verification decision table](docs/agents/testing-debugging.md#choose-your-verification-path). Routine local testing uses the [changed-test runner](docs/agents/testing-debugging.md#changed-test-runner): `--plan` prints RUN/SKIP/REVIEW recommendations, while execution runs only selected tests and their prerequisites (run recommended lint/typecheck separately or pass `--with-lint`). Full suites stay in CI.
 
+**CI/CD:** Read the [CI/CD architecture guide](docs/ci-cd.md) when diagnosing pipeline failures, changing runner assignments, or tracing a deployment. CircleCI runs default application validation. The GitHub Actions and Blacksmith split is verified on the pilot branch only. For MR handoff, use the [Git/CI shipping evidence procedure](docs/agents/git-ci-shipping.md#verify-circleci-from-a-local-checkout) to match the passing CircleCI workflow and required jobs to the MR’s current source SHA, ref, and selected GitLab pipeline. Use the [delivery runbook](docs/agent-delivery-runbook.md) for hosted deployment and SQL changes.
+
 ## Task map
 
 | Area | Owning guide |
