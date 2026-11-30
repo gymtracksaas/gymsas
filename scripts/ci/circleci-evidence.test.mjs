@@ -66,10 +66,27 @@ const protectedExpected = {
 const pilotEvidence = evidenceFor('pilot-validation', featureRef, pilotJobs);
 const protectedEvidence = evidenceFor('protected-branch-validation', developRef, protectedJobs);
 
+const sharedJobs = [
+  'github-shared-validation', 'api-e2e-validation', 'delivery-validation', 'validation-gate',
+];
+const sharedEvidence = evidenceFor('develop-shared-validation', developRef, sharedJobs);
+const sharedExpected = { ...protectedExpected, expectedWorkflow: 'develop-shared-validation' };
+
+test('develop requires the successful GitHub bridge with the exact shared job set', () => {
+  assert.doesNotThrow(() => assertCircleCiEvidence({ ...sharedExpected, evidence: sharedEvidence }));
+  for (const jobs of [
+    sharedEvidence.jobs.filter(({ name }) => name !== 'github-shared-validation'),
+    [...sharedEvidence.jobs, job('member-browser-validation')],
+  ]) {
+    assert.throws(() => assertCircleCiEvidence({ ...sharedExpected, evidence: { ...sharedEvidence, jobs } }));
+  }
+});
+
 test('the current workflow-specific job sets are explicit', () => {
   assert.deepEqual(requiredJobsForWorkflow('pilot-validation'), pilotJobs);
   assert.deepEqual(requiredJobsForWorkflow('protected-branch-validation'), protectedJobs);
   assert.deepEqual(Object.keys(requiredJobsByWorkflow).sort(), [
+    'develop-shared-validation',
     'pilot-validation',
     'protected-branch-validation',
   ]);
