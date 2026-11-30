@@ -12,6 +12,13 @@ export const requiredJobsByWorkflow = Object.freeze({
     'candidate-catalog',
     'validation-gate',
   ]),
+  'shared-validation-pilot': Object.freeze([
+    'github-shared-validation',
+    'api-e2e-validation',
+    'delivery-validation',
+    'candidate-catalog',
+    'validation-gate',
+  ]),
   'protected-branch-validation': Object.freeze([
     'web-validation',
     'api-unit-validation',

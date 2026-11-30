@@ -72,6 +72,7 @@ test('the current workflow-specific job sets are explicit', () => {
   assert.deepEqual(Object.keys(requiredJobsByWorkflow).sort(), [
     'pilot-validation',
     'protected-branch-validation',
+    'shared-validation-pilot',
   ]);
   // Callers receive a copy and cannot mutate the shared contract.
   const copy = requiredJobsForWorkflow('pilot-validation');

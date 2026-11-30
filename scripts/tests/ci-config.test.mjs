@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 
 // Parse the actual configuration; do not duplicate its routing conditions in tests.
 function yaml(path) {
@@ -80,6 +80,7 @@ test('actual CircleCI conditions select one full workflow per supported event', 
     ['merge_request', 'feat/123-example', '', []],
     ['merge_request', 'develop', '', []],
     ['merge_request', 'main', '', []],
+    ['push', 'ci/shared-validation-pilot', '', ['shared-validation-pilot']],
     ['push', 'develop', '', ['protected-branch-validation']],
     ['push', 'main', '', ['protected-branch-validation']],
     ['push', 'ops/delivery-policy', '', []],
@@ -130,6 +131,9 @@ const validationJobs = [
 const expectedJobsByWorkflow = {
   'pilot-validation': [...validationJobs, 'candidate-catalog', 'validation-gate'],
   'protected-branch-validation': [...validationJobs, 'validation-gate'],
+  'shared-validation-pilot': [
+    'github-shared-validation', 'api-e2e-validation', 'delivery-validation', 'candidate-catalog', 'validation-gate',
+  ],
 };
 
 test('the actual workflows match the explicit per-workflow job-set contract exactly', () => {
@@ -161,7 +165,7 @@ test('the candidate catalog is pilot-only', () => {
     'a protected branch must not generate a candidate artifact');
 });
 
-test('validation-gate requires all six validation jobs in both workflows plus the pilot catalog', () => {
+test('validation-gate requires the complete job set of each workflow', () => {
   const gate = circle.jobs['validation-gate'];
   assert.deepEqual(gate, { type: 'no-op' },
     'the gate must consume no compute: no steps, resource class or cache parameters');
@@ -184,9 +188,14 @@ test('validation-gate requires all six validation jobs in both workflows plus th
       const jobParameters = parametersOf(circle.workflows[name], job);
       assert.equal(jobParameters.filters, undefined, `${job} must stay mandatory`);
       assert.equal(jobParameters.when, undefined, `${job} must stay mandatory`);
+      if (job === 'github-shared-validation') {
+        assert.deepEqual(jobParameters, { context: 'gymtrack-actions-pilot' });
+        assert.ok(circle.jobs[job].steps.every(step => Object.hasOwn(step, 'run')));
+        continue;
+      }
       assert.equal(jobParameters.context, undefined);
       if (job === 'validation-gate') continue;
-      assert.deepEqual(jobParameters, name === 'pilot-validation' ? { use_feature_cache: true } : {});
+      assert.deepEqual(jobParameters, name === 'protected-branch-validation' ? {} : { use_feature_cache: true });
       if (name === 'protected-branch-validation') {
         const steps = stepsOf(circle.jobs[job], false);
         assert.ok(steps.every(step => !step.restore_cache && !step.save_cache),
@@ -293,7 +302,7 @@ test('browser acceptance is the only build job on medium', () => {
 });
 
 test('every build job preserves exact checkout, pins, frozen install and cache scope', () => {
-  const buildJobs = Object.entries(circle.jobs).filter(([name]) => name !== 'validation-gate');
+  const buildJobs = Object.entries(circle.jobs).filter(([name]) => validationJobs.includes(name) || name === 'candidate-catalog');
   assert.deepEqual(buildJobs.map(([name]) => name).sort(),
     [...validationJobs, 'candidate-catalog'].sort());
 
@@ -553,5 +562,58 @@ test('cache writers store only the pnpm store and versioned browser downloads', 
     if (['web-validation', 'member-browser-validation'].includes(name)) continue;
     assert.equal(circle.jobs[name].retention, undefined,
       `${name} does not write the cache, so it declares no retention`);
+  }
+});
+
+test('the shared CI bridge accepts only the dispatched run for the exact GitLab revision', () => {
+  const sha = 'a'.repeat(40);
+  const run = {
+    id: 123,
+    workflow_id: 435677871,
+    event: 'workflow_dispatch',
+    head_branch: 'ci/four-shard-pilot',
+    head_sha: 'f8596faf72a1b16b5a7f5706476f76e6bb501655',
+    display_title: 'Gymtrack · refs/heads/ci/shared-validation-pilot · ' + sha + ' · shared · browser ×4',
+    status: 'completed',
+    conclusion: 'success',
+  };
+  const command = circle.jobs['github-shared-validation'].steps[0].run.command;
+  const prefix = "node --input-type=module <<'JS'\n";
+  assert.ok(command.startsWith(prefix) && command.endsWith('JS\n'));
+  const bridge = command.slice(prefix.length, -3);
+  for (const [overrides, expected, error] of [
+    [{}, 0, /passed/],
+    [{ conclusion: 'failure' }, 1, /did not pass/],
+    [{ conclusion: 'cancelled' }, 1, /did not pass/],
+    [{ display_title: 'another revision' }, 1, /identity did not match/],
+    [{ head_sha: 'b'.repeat(40) }, 1, /identity did not match/],
+    [{ id: 456 }, 1, /identity did not match/],
+  ]) {
+    const fixture = `
+      import assert from 'node:assert/strict';
+      globalThis.fetch = async (url, request) => {
+        const actions = 'https://api.github.com/repos/EGA-BUILDS/gymtrack-ci-cd/actions/';
+        if (request.method === 'POST') {
+          assert.equal(url, actions + 'workflows/435677871/dispatches');
+          assert.deepEqual(JSON.parse(request.body), {
+            ref: 'ci/four-shard-pilot',
+            return_run_details: true,
+            inputs: {
+              source_ref: 'refs/heads/ci/shared-validation-pilot', source_sha: process.env.CIRCLE_SHA1,
+              validation_profile: 'shared', browser_shards: '4', report_status: 'false',
+            },
+          });
+          return Response.json({workflow_run_id: 123});
+        }
+        assert.equal(url, actions + 'runs/123');
+        return Response.json(${JSON.stringify({ ...run, ...overrides })});
+      };
+    `;
+    const result = spawnSync(process.execPath, ['--input-type=module'], {
+      input: fixture + bridge, encoding: 'utf8',
+      env: { CIRCLE_SHA1: sha, CIRCLE_BRANCH: 'ci/shared-validation-pilot', GITHUB_ACTIONS_BRIDGE_TOKEN: 'fixture' },
+    });
+    assert.equal(result.status, expected, result.stderr);
+    assert.match(result.stdout + result.stderr, error);
   }
 });
