@@ -43,11 +43,11 @@ console.log('GitHub Actions receipt https://github.com/' + repository + '/action
 const deadline = Date.now() + 15 * 60_000;
 while (Date.now() < deadline) {
   const run = await github('runs/' + runId);
-  if (run.id !== runId || run.workflow_id !== workflowId || run.event !== 'workflow_dispatch' ||
-      run.head_branch !== workflowBranch || run.head_sha !== workflowSha || run.display_title !== title) {
-    throw new Error('GitHub Actions run identity did not match the dispatched source and workflow.');
-  }
   if (run.status === 'completed') {
+    if (run.id !== runId || run.workflow_id !== workflowId || run.event !== 'workflow_dispatch' ||
+        run.head_branch !== workflowBranch || run.head_sha !== workflowSha || run.display_title !== title) {
+      throw new Error('GitHub Actions run identity did not match the dispatched source and workflow.');
+    }
     if (run.conclusion !== 'success') throw new Error('GitHub Actions validation did not pass.');
     console.log('GitHub Actions and Blacksmith passed for ' + sha);
     process.exit(0);
