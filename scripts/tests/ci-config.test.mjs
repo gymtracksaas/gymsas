@@ -190,7 +190,11 @@ test('validation-gate requires the complete job set of each workflow', () => {
       assert.equal(jobParameters.when, undefined, `${job} must stay mandatory`);
       if (job === 'github-shared-validation') {
         assert.deepEqual(jobParameters, { context: 'gymtrack-actions-pilot' });
-        assert.ok(circle.jobs[job].steps.every(step => Object.hasOwn(step, 'run')));
+        const [checkout, bridge] = circle.jobs[job].steps;
+        assert.equal(checkout, 'checkout');
+        assert.match(bridge.run.command, /test "[^"]*git rev-parse HEAD[^"]*" = "\$CIRCLE_SHA1"/);
+        assert.match(bridge.run.command, /node scripts\/ci\/github-shared-validation\.mjs/);
+        assert.equal(circle.jobs[job].steps.length, 2);
         continue;
       }
       assert.equal(jobParameters.context, undefined);
@@ -577,10 +581,7 @@ test('the shared CI bridge accepts only the dispatched run for the exact GitLab 
     status: 'completed',
     conclusion: 'success',
   };
-  const command = circle.jobs['github-shared-validation'].steps[0].run.command;
-  const prefix = "node --input-type=module <<'JS'\n";
-  assert.ok(command.startsWith(prefix) && command.endsWith('JS\n'));
-  const bridge = command.slice(prefix.length, -3);
+  const bridge = readFileSync(new URL('../ci/github-shared-validation.mjs', import.meta.url), 'utf8');
   for (const [overrides, expected, error] of [
     [{}, 0, /passed/],
     [{ conclusion: 'failure' }, 1, /did not pass/],
