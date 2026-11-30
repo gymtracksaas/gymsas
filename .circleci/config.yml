@@ -558,6 +558,20 @@ jobs:
           path: scripts/db/catalogs
           destination: candidate-catalog
 
+  github-shared-validation:
+    docker:
+      - image: node:24.18.0-bookworm
+    resource_class: small
+    steps:
+      - checkout
+      - run:
+          name: Dispatch and verify the exact GitHub Actions run
+          command: |
+            actual="$(git rev-parse HEAD)"
+            test "$actual" = "$CIRCLE_SHA1"
+            printf 'CircleCI checkout verified: %s\n' "$actual"
+            node scripts/ci/github-shared-validation.mjs
+
   validation-gate:
     type: no-op
 
@@ -607,9 +621,7 @@ workflows:
       and:
         - equal: [push, << pipeline.trigger_parameters.gitlab.type >>]
         - equal: ['', << pipeline.git.tag >>]
-        - or:
-            - equal: [develop, << pipeline.git.branch >>]
-            - equal: [main, << pipeline.git.branch >>]
+        - equal: [main, << pipeline.git.branch >>]
     jobs:
       - web-validation
       - api-unit-validation
@@ -625,3 +637,20 @@ workflows:
             - delivery-validation
             - database-validation
             - member-browser-validation
+
+  develop-shared-validation:
+    when:
+      and:
+        - equal: [push, << pipeline.trigger_parameters.gitlab.type >>]
+        - equal: ['', << pipeline.git.tag >>]
+        - equal: [develop, << pipeline.git.branch >>]
+    jobs:
+      - github-shared-validation:
+          context: gymtrack-actions-pilot
+      - api-e2e-validation
+      - delivery-validation
+      - validation-gate:
+          requires:
+            - github-shared-validation
+            - api-e2e-validation
+            - delivery-validation
