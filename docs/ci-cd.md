@@ -2,6 +2,8 @@
 
 **CircleCI runs application validation and owns the required GitLab pipeline status.** GitLab hosts the application repository (`trackgym101/gymsas`) and enforces **Pipelines must succeed** (skipped pipelines disallowed). On `develop`, CircleCI dispatches web, API unit, isolated PostgreSQL, and sharded Member Playwright checks to GitHub Actions and Blacksmith while keeping API HTTP and delivery validation on CircleCI. Vercel deployments and configuration delivery run on separate paths.
 
+The shared bridge checks the first dispatched attempt and exact job set. See the [verification handoff](ci/e2e-verification-handoff.md#proposed-workflow-and-verification) for the proposed smoke receipt, PostgreSQL runner trial and pin update.
+
 ## Application CI workflows
 
 The branch's [.circleci/config.yml](../.circleci/config.yml) selects the workflow by push target. [.gitlab-ci.yml](../.gitlab-ci.yml) suppresses native GitLab runner jobs. MR events, tags (`prod-v*`), and reserved delivery branches (`ops/delivery-policy`, `ops/delivery-state`) select no workflow.

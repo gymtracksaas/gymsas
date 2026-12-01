@@ -5,20 +5,25 @@
 | Event | Workflow | Checks |
 |---|---|---|
 | Push to a feature branch, with or without an open MR | `pilot-validation` | Web, API unit, API e2e, delivery, database, Member browser, candidate catalog and gate |
-| Push to `develop` or `main` | `protected-branch-validation` | Web, API unit, API e2e, delivery, database, Member browser and gate |
+| Push to `main` | `protected-branch-validation` | Web, API unit, API e2e, delivery, database, Member browser and gate |
+| Push to `develop` | `develop-shared-validation` | CircleCI API HTTP, delivery and aggregate gate. GitHub-hosted web and API unit jobs. Blacksmith PostgreSQL and four Member shards |
 | MR event, tag or unsupported event | None | No release implied |
 
 `pilot-validation` runs `web-validation`, `api-unit-validation`, `api-e2e-validation`, `delivery-validation`, `database-validation`, `member-browser-validation`, the independent `candidate-catalog` generator and `validation-gate`. `protected-branch-validation` runs the same six validation jobs plus `validation-gate`, never `candidate-catalog`. `member-browser-validation` installs the pinned Chromium runtime and PostgreSQL prerequisites, runs `lint:e2e`/`typecheck:e2e` and then the existing disposable Member browser runner; it is declared coverage, not evidence that the journey already ran here. Every validation job checks the exact revision, pins Node 24.18.0 / pnpm 11.15.0 and installs from the frozen lockfile; Member browser validation uses `medium` for build memory headroom after its production-mode web build exited 137 on `small`. The other validation jobs use `small`. Batch 3 benchmarked `database-validation` on `medium` and rejected it: the database job measured 220.6 s against 216.2-226.3 s on `small`, inside run-to-run variance, while `medium` doubles the credit rate. Keep the database job on `small`.
+
+The feature split pilot is inactive. The restricted dispatch credential stays on `develop` pending the [protected dispatcher and allowlisted MR](../ci/e2e-verification-handoff.md#feature-pilot-prerequisites).
 
 Pilot jobs restore the pnpm download store with a key scoped to the cache policy, branch, platform, toolchain, `package.json`, `pnpm-lock.yaml` and `pnpm-workspace.yaml`. Only `web-validation` saves the store. Member browser validation caches Chromium by feature branch and Playwright version. Both cache writers use 7-day retention. Protected validation installs dependencies and Chromium cold without restoring or saving project caches.
 
 The public member browser receipt includes phase durations in milliseconds and binary exit codes for recorded API builds, Web builds and Playwright runs. It omits the phase list when no valid timings were recorded.
 
-The no-op `validation-gate` requires all six validation jobs in both workflows. In `pilot-validation` it also requires `candidate-catalog`. The gate consumes no compute. Merge evidence certifies the exact workflow job set — including each split job exactly once, all terminal-success and from the same pipeline — not just a green gate. Native GitLab runner work is disabled, while external status integration and **Pipelines must succeed** remain required. The workflow names retain the existing branch-push status names.
+The no-op `validation-gate` requires all six validation jobs on feature branches and `main`. In `pilot-validation` it also requires `candidate-catalog`. The gate consumes no compute. Merge evidence certifies the exact workflow job set — including each split job exactly once, all terminal-success and from the same pipeline — not just a green gate. Native GitLab runner work is disabled, while external status integration and **Pipelines must succeed** remain required. The workflow names retain the existing branch-push status names.
 
 MR-only filtering is deferred. The optimization candidate previously excluded feature pushes and depended on `merge_request` events. CircleCI pipelines #86 and #87 received pushes for that branch but selected no workflows. A no-workflow pipeline does not validate a candidate. The corrected YAML preserves the known branch-push path and ignores separate MR events, so one delivered push selects exactly one workflow.
 
 CircleCI documents **Only Merge Requests** as filtering pushes to branches with an open MR; the preset name does not guarantee a `merge_request` runtime event. Do not reintroduce event filtering based on that assumption. This repository cannot deduplicate multiple service triggers for the same push.
+
+The [1 December timing and smoke handoff](../ci/e2e-verification-handoff.md) traces a protected push across all three providers.
 
 ## Service checks
 

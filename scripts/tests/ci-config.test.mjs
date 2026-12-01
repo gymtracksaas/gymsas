@@ -577,8 +577,9 @@ test('the shared CI bridge accepts only the dispatched run for the exact GitLab 
     workflow_id: 435677871,
     event: 'workflow_dispatch',
     head_branch: 'main',
-    head_sha: '6265718be1a9e588a0e07b8e3a49f9feb201588f',
+    head_sha: 'b4ff63d21a4ff6b540fd2a2279d0cab0e09cd0fb',
     display_title: 'Gymtrack · refs/heads/develop · ' + sha + ' · shared · browser ×4',
+    run_attempt: 1,
     status: 'completed',
     conclusion: 'success',
   };
@@ -590,6 +591,8 @@ test('the shared CI bridge accepts only the dispatched run for the exact GitLab 
     [{ display_title: 'another revision' }, 1, /identity did not match/],
     [{ head_sha: 'b'.repeat(40) }, 1, /identity did not match/],
     [{ id: 456 }, 1, /identity did not match/],
+    [{ run_attempt: 2 }, 1, /did not pass/],
+    [{ run_attempt: undefined }, 1, /did not pass/],
   ]) {
     const fixture = `
       import assert from 'node:assert/strict';
@@ -607,12 +610,24 @@ test('the shared CI bridge accepts only the dispatched run for the exact GitLab 
           });
           return Response.json({workflow_run_id: 123});
         }
+        if (url === actions + 'runs/123/attempts/1/jobs?per_page=100') {
+          assert.equal(${JSON.stringify(expected)}, 0);
+          const names = [
+            'plan', 'web-validation', 'api-unit-validation', 'database-validation',
+            ...[1, 2, 3, 4].map(shard => 'member-browser-validation (' + shard + '/4)'),
+            'validation-gate', 'report-start', 'report-finish',
+          ];
+          const jobs = names.map(name => ({
+            name, status: 'completed', conclusion: name.startsWith('report-') ? 'skipped' : 'success',
+          }));
+          return Response.json({total_count: jobs.length, jobs});
+        }
         assert.equal(url, actions + 'runs/123');
         return Response.json(${JSON.stringify({ ...run, ...overrides })});
       };
     `;
     const result = spawnSync(process.execPath, ['--input-type=module'], {
-      input: fixture + bridge, encoding: 'utf8',
+      input: fixture + bridge + '\nawait main();', encoding: 'utf8',
       env: { CIRCLE_SHA1: sha, CIRCLE_BRANCH: 'develop', GITHUB_ACTIONS_BRIDGE_TOKEN: 'fixture' },
     });
     assert.equal(result.status, expected, result.stderr);
