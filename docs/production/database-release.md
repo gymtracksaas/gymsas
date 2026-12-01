@@ -89,7 +89,7 @@ A staging deployment pointed at PROD **is** PROD. There is one database shared b
 
 4. Verify the staged pair before promotion: confirm the staged web calls the staged API (`NEXT_PUBLIC_API_URL` binding and server-only protection bypass), verify the restricted runtime against the applied catalog, and run the short team-owned fixture journey. A staged web calling the live API proves only that pairing.
 5. Promote in the reviewed order. Move API first only when the old web, including already-open tabs, works with the new API; otherwise use the reviewed maintenance path. Move web and API separately and re-check the actual domain targets after each move.
-6. After each step, observe `/health/database`, the restricted-runtime catalog and the affected success/denial paths; repeat the smoke on the real production addresses with team-only access. A Vercel rollback restores a build and its config, not the schema. An application rollback does not undo SQL or restore revoked privileges.
+6. After each step, observe `/health/database`, the restricted-runtime catalog (`verify-api-runtime.mjs`) and the affected success/denial paths; repeat the public and authenticated smoke on the real production addresses. A Vercel rollback restores a build and its config, not the schema. An application rollback does not undo SQL or restore revoked privileges.
 
 ## 5. Recover safely
 
@@ -113,4 +113,4 @@ Never rewrite applied SQL, bypass history with dashboard edits, reset the databa
 
 ## Completion evidence
 
-Keep one release record containing: baseline observations and their re-check; rehearsal environment, SQL/checksums, catalogs and recovery timings; credential-separation proof; the applied migration versions and secret-free receipt; the previous and final published tuples and actual domain targets; staging and live smoke results; team-only access checks; release owner, timestamp, decision and any stop or recovery action. Distinguish prepared, tested in rehearsal, applied, deployed and accepted. A documentation merge, CI pass or config receipt is none of these.
+Keep one secret-free release record in the **GitLab Release description** on the `prod-v*` tag (no `.factory/` sidecar ledger) containing: baseline observations and their re-check; DEV and disposable PostgreSQL validation (plus local `pg_dump` note for any high-risk SQL); credential-separation proof; the applied migration versions, checksums, and receipt summary; `verify-api-runtime.mjs` result; the previous and final published tuples and actual domain targets; staged and live public + authenticated smoke results; release operator, timestamp, decision and any stop or recovery action. Distinguish prepared, tested locally/in DEV, applied, deployed and accepted. A documentation merge, CI pass or config receipt is none of these.

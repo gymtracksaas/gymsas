@@ -94,7 +94,7 @@ Gate: `GO` when the recorded blast radius matches the approved scope and auto-as
 - [ ] Compatible changes were applied before the code switch. Removals are scheduled for a later release after old writers stop.
 - [ ] Lock and backfill impact was checked. If the change can block live traffic beyond the agreed window, a reviewed maintenance procedure and write containment are in place.
 
-Gate: `GO` to staging when config matches, recovery is proven, and the observed schema is suitable for the candidate. If migrations are required, complete authorized execution and verify the resulting schema and history before dependent smoke. `STOP` if the state drifted, restore is unproven, or a breaking schema change has no containment plan.
+Gate: `GO` to staging when config matches, DEV + disposable PG validation passed (with local `pg_dump` for any destructive/locking SQL), and the observed schema is suitable for the candidate. If migrations are required, complete authorized execution and verify the resulting schema, history, and `verify-api-runtime.mjs` before dependent smoke. `STOP` if the state drifted or a breaking schema change has no containment plan.
 
 ## 4. Dual deployment IDs
 
@@ -201,8 +201,8 @@ Gate: containment is complete when access is restricted, writes are stopped wher
 Quick reference for the release owner. Each item points to the section that holds its evidence.
 
 - [ ] Release identity and CI match the exact candidate (1). No match, stop.
-- [ ] Blast radius is approved and customer access is closed (2). Open access or an unverified surface, stop.
-- [ ] Config matches the release and the database is ready for staging (3). Drift or unproven restore, stop.
+- [ ] Blast radius is approved and Vercel auto-assign is OFF on `main` (2). Unverified surface or enabled auto-assign, stop.
+- [ ] Config matches the release and the database is ready for staging (3). Drift or failed runtime contract, stop.
 - [ ] Both staged deployment IDs are pinned and the web/API pair was proven together (4). Missing proof, stop.
 - [ ] A containment path exists, with rollback IDs or the first-release maintenance path (5). No path, stop.
 - [ ] Domain targets match the record immediately before promotion (6). Mismatch, stop.
@@ -220,4 +220,4 @@ Quick reference for the release owner. Each item points to the section that hold
 | Stop or recovery actions | _[fill]_ |
 | Outstanding gaps | _[fill]_ |
 
-A release is complete only when both domains serve the approved pair, team-only access and the smoke pass, and no containment action is open. A stopped or recovered release stays recorded with its evidence. Hosted provider evidence is added by the owner.
+A release is complete only when both domains serve the approved pair, live public and authenticated smoke pass, and no containment action is open. A stopped or recovered release stays recorded with its evidence in the GitLab Release description.
