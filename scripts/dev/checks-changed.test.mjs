@@ -542,3 +542,16 @@ test('explicit --test runs after synchronized manifest preflight', async t => {
   assert.doesNotThrow(() => f.git('diff', '--quiet', '--', 'pnpm-lock.yaml'));
   assert.equal(f.git('status', '--porcelain', '--untracked-files=no'), trackedBeforeRun);
 });
+
+test('high-drift paths without doc edits emit a docs impact REVIEW decision', t => {
+  const f = fixture(t);
+  f.put('.circleci/config.yml', 'version: 2.1\n');
+  const withoutDocs = makePlan(f.root, options(f.base));
+  const review = withoutDocs.decisions.find(item => item.scope === 'docs impact');
+  assert.equal(review?.status, 'REVIEW');
+  assert.match(review?.reason ?? '', /docs-impact-trigger-map/);
+
+  f.put('docs/ci-cd.md', '# CI/CD\n');
+  const withDocs = makePlan(f.root, options(f.base));
+  assert.equal(withDocs.decisions.find(item => item.scope === 'docs impact'), undefined);
+});

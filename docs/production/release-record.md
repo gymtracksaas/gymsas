@@ -1,8 +1,8 @@
 # Production release record
 
-One record per release. Copy this template into the release evidence linked from the MR. Keep detailed operational evidence in an access-controlled record. Write `N/A` with a reason when a field does not apply. Leave no blank cells in the tables. Keep credentials, keys and tokens out of the record. This is a fillable template, not a completed release.
+One record per release. Copy this template into the **GitLab Release description** on the `prod-v*` tag and link it from the release MR. Do not maintain a parallel `.factory/` rollout ledger or commit operational receipts into the repository. Write `N/A` with a reason when a field does not apply. Leave no blank cells in the tables. Keep credentials, keys and tokens out of the record. This is a fillable template, not a completed release.
 
-The flow follows the first production release specification in `docs/production-release-spec.md`. Related guides: [CI and merge rules](../agents/git-ci-shipping.md), [migration guidance](../database-migrations.md), [delivery configuration](../simple-delivery.md), [environment registry](../environments.md).
+The flow follows the [production rollout runbook](rollout.md). Related guides: [CI/CD architecture](../ci-cd.md), [CI and merge rules](../agents/git-ci-shipping.md), [migration guidance](../database-migrations.md), [delivery configuration](../simple-delivery.md), [environment registry](../environments.md).
 
 ## How to use the decision gates
 
@@ -16,7 +16,7 @@ Each section has a record to fill and a gate to decide. A gate ends in `GO`, `ST
 | Release owner | _[fill]_ |
 | Planned window (UTC) | _[fill]_ |
 | Release MR | _[fill]_ |
-| Reviewer (not the author) | _[fill]_ |
+| Reviewer or owner rollout sign-off | _[fill]_ |
 | MR source SHA reviewed | _[fill]_ |
 | CircleCI evidence for the source SHA | _[fill link]_ |
 | Merged `main` SHA | _[fill]_ |
@@ -33,9 +33,9 @@ Gate: `GO` to section 2 only when all three boxes are checked.
 
 ## 2. Blast radius
 
-Record what this release can touch. The first release keeps customer access closed, so an unexpected reach is a stop condition.
+Record what this release touches. Production custom domains (`www.gymtrack.space`, `api.gymtrack.space`) are public; staged candidate URLs remain protected.
 
-| Surface | Current target | Candidate | Owner verified |
+| Surface | Current target | Candidate | Operator verified |
 |---|---|---|---|
 | Web production domain | _[fill]_ | _[fill]_ | _[ ]_ |
 | API production origin | _[fill]_ | _[fill]_ | _[ ]_ |
@@ -44,15 +44,14 @@ Record what this release can touch. The first release keeps customer access clos
 | Supabase PROD project identity | _[fill]_ | _[fill]_ | _[ ]_ |
 | Auth callbacks, API origin and CORS | _[fill]_ | _[fill]_ | _[ ]_ |
 | Database and storage touched | _[fill]_ | _[fill]_ | _[ ]_ |
-| Customer access | closed | _[fill: must stay closed]_ | _[ ]_ |
+| Vercel auto-assign on `main` | OFF | OFF | _[ ]_ |
 
 - [ ] Both web and API are in scope for staging, promotion and smoke. A release that changes only one still proves the paired build.
-- [ ] Team-only protection is configured on both projects and covers generated deployment URLs and production domains. Record checks on any currently serving endpoints and test the candidate endpoints after staging.
+- [ ] Staged candidate URLs are protected on both projects; production custom domains enforce application authentication (`401` / `307`).
 - [ ] The smoke uses only team-owned test data in the single PROD database.
-- [ ] No customer admission, public launch, or unattended publishing is part of this release.
 - [ ] Any change to config, SQL, or a domain target after this point invalidates the recorded starting state.
 
-Gate: `GO` when the recorded blast radius matches the approved scope. `STOP` and re-scope if customer access is open, a surface is unverified, or the release includes work outside the approved flow.
+Gate: `GO` when the recorded blast radius matches the approved scope and auto-assign is OFF on both projects. `STOP` if a surface is unverified or auto-assign is enabled.
 
 ## 3. Configuration and database compatibility
 
@@ -78,15 +77,15 @@ Gate: `GO` when the recorded blast radius matches the approved scope. `STOP` and
 | Expected starting state from the record | _[fill]_ |
 | Migration versions and checksums, in order | _[fill]_ |
 | Applied commit and receipt | _[fill]_ |
-| Backup or PITR available | _[fill]_ |
-| Restore proof and measured recovery time | _[fill]_ |
-| Fresh recovery point for this release (if SQL runs) | _[fill]_ |
+| DEV + disposable PG validation | _[fill]_ |
+| Local `pg_dump` before high-risk SQL (if applicable) | _[fill or N/A]_ |
+| Restricted runtime verification (`verify-api-runtime.mjs`) | _[fill]_ |
 | Authorized migration identity | _[fill]_ |
 
-- [ ] The observed starting state matches the recorded state before any SQL runs. If it changed, the release paused and the difference was reconciled.
-- [ ] The sequence was rehearsed against the observed baseline in a disposable environment.
-- [ ] Restore was proven and the possible data loss was recorded before the first release.
-- [ ] Private deployments pointed at PROD used only team test data. Destructive tests and restores were rehearsed outside PROD.
+- [ ] Pending SQL was computed from the live PROD ledger vs. tagged `supabase/migrations/manifest.json` (never from the latest MR diff alone).
+- [ ] The observed starting state matched immediately before any SQL ran.
+- [ ] Routine compatible migrations passed DEV Supabase + disposable PostgreSQL 17 CI (`pnpm test:database`); any destructive/locking SQL had a local `pg_dump` taken beforehand.
+- [ ] Private deployments pointed at PROD used only team test data. Destructive tests were rehearsed outside PROD.
 
 ### Compatibility decision
 
@@ -182,19 +181,19 @@ Gate: containment is complete when access is restricted, writes are stopped wher
 ## 8. Verification and acceptance
 
 - [ ] Both production domains serve the approved deployment IDs recorded in section 4.
-- [ ] Sign-in and the short smoke passed on the real address, with a team-owned fixture added and confirmed after reload.
+- [ ] Live public checks passed (`/` 200, `/health` 200, `/health/database` 200, `/v1/me/context` 401, `/dashboard/members` 307 to `/login`).
+- [ ] Authenticated team sign-in and synthetic member create/reload smoke passed on `https://www.gymtrack.space/`.
 - [ ] If membership or payment recording changed, the affected path was smoked with owned fixtures.
-- [ ] Unauthorized access to web and direct API was denied on the production domains.
 - [ ] Web and API error output was inspected during the smoke.
-- [ ] Migration result was verified before any smoke that depends on the new schema.
+- [ ] Migration result and `verify-api-runtime.mjs` passed for the exact applied boundary before dependent smoke.
 - [ ] No unapproved build, domain target, or config revision is serving traffic.
 
 | Check | Evidence link | Result |
 |---|---|---|
 | Web domain deployment ID | _[fill]_ | _[ ]_ |
 | API domain deployment ID | _[fill]_ | _[ ]_ |
-| Team sign-in and smoke | _[fill]_ | _[ ]_ |
-| Unauthorized access denied | _[fill]_ | _[ ]_ |
+| Live public endpoints & auth boundaries (200/401/307) | _[fill]_ | _[ ]_ |
+| Authenticated team sign-in and synthetic smoke | _[fill]_ | _[ ]_ |
 | Error inspection | _[fill]_ | _[ ]_ |
 
 ## Operator decision checklist

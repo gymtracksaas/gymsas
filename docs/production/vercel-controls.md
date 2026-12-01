@@ -1,8 +1,8 @@
 # Vercel production controls
 
-Gymtrack has two separate Vercel projects — the **web** app and the **API** — and one PROD Supabase project. This guide is the supported owner-controlled handoff from a reviewed, validated `main` revision to staged Production builds and their manual promotion. It is the documentation deliverable for [#22](https://gitlab.com/trackgym101/gymsas/-/issues/22) (gate releases on `main`, disable automatic production deployment) and [#23](https://gitlab.com/trackgym101/gymsas/-/issues/23) (stage, verify and publish for the team).
+Gymtrack has two separate Vercel projects — the **web** app and the **API** — and one PROD Supabase project. Start from the [production rollout runbook](rollout.md) for the end-to-end execution order; this guide owns the Vercel project controls, staging/promotion rules, and rollback limits.
 
-This is a procedure, not hosted evidence. Nothing here proves a live provider setting, a deployment identity or an accepted production journey. Release owners verify and record those facts in the issues. Provider changes, deployments, promotions and hosted acceptance are manual and owner-controlled by default. An agent may execute reviewed PROD steps only under [explicit authorization for the specific release](../../AGENTS.md#standing-authorization) and after satisfying the applicable release gates.
+This is a procedure, not hosted evidence. Nothing here proves a live provider setting, a deployment identity or an accepted production journey. Release operators verify and record those facts in the GitLab Release description for each `prod-v*` tag. Provider changes, deployments, promotions and hosted acceptance are manual and owner-controlled by default. An agent may execute the full rollout end-to-end under [explicit authorization for the specific release](../../AGENTS.md#standing-authorization) and after satisfying the applicable release gates.
 
 ## Identify the targets before any action
 
@@ -16,7 +16,7 @@ This is a procedure, not hosted evidence. Nothing here proves a live provider se
 - Before merging, disable automatic production domain assignment on both projects and verify the Git deployment block and all other triggers. Merge and tag must leave deployment activity and both production domain targets unchanged. Use the CLI skip-domain flag for the manual builds as an additional safeguard.
 - Inspect **both** projects for competing triggers: Git branch tracking, deploy hooks, CLI/CI scripts and the config repository delivery workflow. Do not add a deploy hook that builds an unspecified branch head — the released SHA must match the validated candidate and stale runs must not replace a newer release. If a competing trigger remains or a status association is ambiguous, stop the release handoff.
 - Protect `prod-v*` tag creation to release operators. A tag names the candidate and carries no publish trigger. Tags must never be used to fire a deployment.
-- Keep customer access closed. Until promotion both production domains stay on their prior deployment and candidate URLs are team-only; anonymous requests must not reach the protected web app or the API directly. Revealing a candidate URL is not public launch.
+- Keep staged candidate URLs protected. Until promotion both production domains (`www.gymtrack.space` and `api.gymtrack.space`) stay on their prior deployment, and unauthenticated requests must be denied on staged candidate URLs. Official production custom domains are intentionally public and enforce application authentication (`401` on protected API routes, `307` redirect to `/login` on `/dashboard/*`).
 - Vercel's documented GitHub Deployment Checks integration is not a GitLab/CircleCI gate. Do not substitute a green Vercel status for the application evidence below.
 - Independent review of the exact SHA is by a non-author reviewer, and the MR/CI evidence contract is defined in [Git/CI shipping](../agents/git-ci-shipping.md). Project-wide approval rules are an owner settings action; documentation does not enable them.
 
@@ -50,13 +50,13 @@ Production controls must not disturb the shared DEV environment:
 
 ## Release record
 
-Record the following in [#22](https://gitlab.com/trackgym101/gymsas/-/issues/22) and [#23](https://gitlab.com/trackgym101/gymsas/-/issues/23); keep the issues open until hosted acceptance is complete:
+Record the following in the **GitLab Release description** on the `prod-v*` tag (linked from the release MR; do not keep a parallel `.factory/` rollout ledger):
 
-- Approved merged `main` SHA and `prod-v*` tag, release operator and independent reviewer.
-- App/config/SQL tuple with config SHA and SQL versions or receipts; no credentials or secret values.
+- Approved merged `main` SHA and `prod-v*` tag, release operator and review/owner sign-off.
+- App/config/SQL tuple with config SHA and SQL versions/checksums/receipt summary; no credentials or secret values.
 - CI workflow/config identity, job links and protected validation for the merged SHA.
-- Both project identities with staged and promoted deployment IDs, and post-promotion domain targets.
-- Access and synthetic-workflow results, partial-failure or incident actions, and the owner's acceptance decision.
+- Both project identities with staged and promoted deployment IDs, and before/after domain targets.
+- Staged protection checks, live public + authenticated smoke results, partial-failure or incident actions, and final decision.
 
 ## References
 

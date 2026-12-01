@@ -1,8 +1,8 @@
 # Production database release
 
-**Status:** Owner-controlled procedure for the single PROD Supabase project. The supervised command requires verified PROD target and creator records before it can connect. The companion first-release specification owns the review, tag, Vercel staging and domain-promotion steps; this document owns the database steps and their evidence.
+**Status:** Owner-controlled procedure for the single PROD Supabase project. The supervised command requires verified PROD target and creator records before it can connect. Start from the [production rollout runbook](rollout.md) for the end-to-end release sequence; this document owns the detailed database controls, credential separation, and recovery rules.
 
-**Authority:** PROD SQL migrations, provider operations, deployments and promotions, merges to `main`, and hosted acceptance are never automatic. The owner controls release execution by default. Under [standing authorization](../../AGENTS.md#standing-authorization), an agent may execute reviewed steps only with explicit authorization in the conversation for the specific production release and only after meeting all applicable gates, target and creator checks, checksum and receipt rules, and credential requirements below. A dashboard query, a browser session or a submitted organization/site ID is never database write authorization.
+**Authority:** PROD SQL migrations, provider operations, deployments and promotions, merges to `main`, and hosted acceptance are never automatic. The owner controls release execution by default. Under [standing authorization](../../AGENTS.md#standing-authorization), an agent may execute the full rollout end-to-end once the user explicitly authorizes the specific production release in the conversation and the agent satisfies all hard gates below (target/creator verification, ordered SQL checksums, live baseline match, and runtime contract verification). A dashboard query, a browser session or a submitted organization/site ID is never database write authorization.
 
 **Vocabulary:** the *baseline* is the observed live PROD state at the moment the release is opened. The *candidate* is the reviewed app/config/SQL tuple on the tagged `main` SHA. The *published tuple* is the observed pairing of target, app SHA, config SHA, schema prefix, catalog digest and deployment ID. One release and one published tuple at a time.
 
@@ -14,12 +14,12 @@ Stop before step 1 if any row is false. Record the evidence, not just the assert
 |---|---|
 | DEV accepted and release record open | Issue/MR record naming the release owner, reviewed `main` SHA, protected tag, config revision and previous published tuple |
 | Protected validation of the exact merged SHA | CircleCI `protected-branch-validation` job set, checkout SHA and GitLab pipeline/ref association per [Git/CI shipping](../agents/git-ci-shipping.md) |
-| Independent exact-revision review | Reviewer and reviewed SHA per [REVIEW.md](../../REVIEW.md); merge itself is not acceptance |
+| Independent review or owner sign-off | Reviewer and reviewed SHA per [REVIEW.md](../../REVIEW.md), or the owner's explicit rollout authorization in the conversation when working solo |
 | Target identity verified | PROD entry in [environment registry](../environments.json) matches the active config repository and the live project |
 | Creator contract verified | Authorized read-only identity, role attributes, PostgreSQL major version and grantor observed and recorded in `scripts/db/prod-creator.json` |
 | Credentials separated and scoped | Distinct migration and runtime identities; deployment tokens scoped to protected jobs/environments; no credential in runtime config or release record |
-| Recovery proven | Backup/PITR available, a restore rehearsed, RTO and potential data loss measured |
-| Single controlled publisher | Merge and tag leave production domains untouched; competing auto-publish paths identified and denied; team-only access still enforced on both apps |
+| Migration validation & backup policy | DEV Supabase validation plus disposable PostgreSQL 17 CI (`pnpm test:database`) passed for the exact candidate. PROD runs on Supabase Free Tier (no managed PITR); for destructive, locking, or high-risk SQL, take a local `pg_dump` to a private operator directory before applying |
+| Single controlled publisher | Merge and tag leave production domains untouched; Vercel auto-assign is OFF on `main`; competing auto-publish paths identified and denied |
 
 ## 1. Record the baseline
 
