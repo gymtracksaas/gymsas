@@ -17,13 +17,15 @@ export function screenForPath(path: string): Screen | null {
   }
 }
 
-export function preproductionAllowed(env: NodeJS.ProcessEnv): boolean {
-  if (env.VERCEL_ENV === "production") return false;
-  if (env.VERCEL === "1" || env.VERCEL_ENV) {
-    return env.VERCEL_ENV === "preview" && env.VERCEL_GIT_COMMIT_REF === "develop";
+export function telemetryEnvironment(env: NodeJS.ProcessEnv) {
+  if (env.VERCEL_ENV === "production") {
+    return env.VERCEL === "1" && env.GYMTRACK_WEB_TELEMETRY_PRODUCTION === "true" ? "production" : "disabled";
   }
-  if (env.CI === "true" || env.CI === "1") return false;
-  return env.NODE_ENV === "development";
+  if (env.VERCEL === "1" || env.VERCEL_ENV) {
+    return env.VERCEL_ENV === "preview" && env.VERCEL_GIT_COMMIT_REF === "develop" ? "preproduction" : "disabled";
+  }
+  if (env.CI === "true" || env.CI === "1") return "disabled";
+  return env.NODE_ENV === "development" ? "development" : "disabled";
 }
 
 export function validRelease(value: string | undefined): string | null {

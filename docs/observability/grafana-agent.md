@@ -2,6 +2,8 @@
 
 Use GCX to discover Gymtrack telemetry, investigate incidents and regressions, improve authorized dashboards and alerts, and verify fixes against live evidence. Correlate telemetry with application code, tests, and CI.
 
+See [DEV and PROD runtime monitoring](runtime-monitoring.md) for the dashboard, alert definitions, external checks, and deployment configuration.
+
 ## 1. Access Grafana
 
 Check live access only when the task requests Grafana or its acceptance criteria require live Grafana evidence. Skip this check for routine code changes, code review, and local tests.

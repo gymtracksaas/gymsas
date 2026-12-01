@@ -1,4 +1,4 @@
-# Pre-production monitoring
+# Web monitoring
 
 PostHog measures explicit product interactions; Sentry diagnoses Next.js errors.
 NestJS Observe remains the backend diagnostic tool. This change does not enable
@@ -7,15 +7,19 @@ tracing, logs or metrics. It does not change Observe or the database client.
 
 ## Activation boundary
 
-Both integrations default to disabled. Code allows local development and Vercel
-Preview deployments built from `develop` only. Production, other preview branches
-and ordinary CI cannot enable delivery. Vercel system environment variables must
-be available during the build; absent deployment metadata fails closed.
+Both integrations default to disabled. The build allows local development, Vercel
+Preview from `develop`, and approved Vercel Production builds with
+`GYMTRACK_WEB_TELEMETRY_PRODUCTION=true`. Other preview branches and ordinary CI
+cannot enable delivery. Hosted builds require Vercel system environment variables
+and a full release SHA.
 
-Set the following on the **web project**, scoped to Preview / `develop`:
+Set the following on the **web project**, scoped to Preview / `develop` or
+Production as appropriate. Use the intended PostHog and Sentry projects for the
+target environment. Leave the production switch off until the approved rollout.
 
 | Variable | Source / purpose |
 | --- | --- |
+| `GYMTRACK_WEB_TELEMETRY_PRODUCTION` | Private build switch set to `true` only in Production |
 | `NEXT_PUBLIC_POSTHOG_ENABLED` | Set `true` only after the analytics checks below |
 | `NEXT_PUBLIC_POSTHOG_KEY` | PostHog EU project token; public SDK credential |
 | `NEXT_PUBLIC_POSTHOG_HOST` | `https://eu.i.posthog.com` |
@@ -25,7 +29,9 @@ Set the following on the **web project**, scoped to Preview / `develop`:
 | `SENTRY_ORG`, `SENTRY_PROJECT` | Sentry organization and project slugs |
 
 Do not add a permanent release SHA to Vercel. The build uses
-`VERCEL_GIT_COMMIT_SHA` and labels allowed previews `preproduction` automatically.
+`VERCEL_GIT_COMMIT_SHA` and labels hosted data `preproduction` or `production`.
+If the CLI alone cannot supply Vercel's Git metadata, pass
+`NEXT_PUBLIC_TELEMETRY_RELEASE` on the individual exact-SHA build.
 `NEXT_PUBLIC_TELEMETRY_ALLOWED` is computed by the build, never manually enabled.
 Browser variables are embedded at build time; flag changes require a rebuild.
 Source-map uploads run only for an allowed Sentry-enabled build with the private
@@ -139,7 +145,7 @@ route or UI control in the application.
    Review scopes and any AI charges. MCP credentials do not belong in app env.
    These tools are not configured by this application change.
 
-Rollback: set the affected enable switch false and rebuild the preview. Do not
+To roll back, set the affected enable switch false and rebuild the deployment. Do not
 rotate public SDK credentials as a substitute for disabling the integration.
 Hosted delivery, real source-map resolution, account limits and authenticated
 browser acceptance remain required before treating the rollout as verified.
@@ -151,6 +157,7 @@ From the repository root, under the VM heavy-command wrapper when applicable:
 ```sh
 pnpm checks:changed --test apps/web/src/lib/telemetry/policy.test.mjs --test apps/web/src/lib/telemetry/sentry.test.mjs
 node --test apps/web/test-support/telemetry-browser.mjs
+TEST_TELEMETRY_ENVIRONMENT=production node --test apps/web/test-support/telemetry-browser.mjs
 pnpm --filter web typecheck
 ```
 
