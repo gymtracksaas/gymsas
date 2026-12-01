@@ -104,7 +104,7 @@ test('source-only and documentation changes do not expand into local suites', t 
   f.put('docs/customer-domain-api-contract.yaml');
   const plan = makePlan(f.root, options(f.base));
   assert.deepEqual(plan.jobs, []);
-  assert.match(plan.warnings.join(' '), /not a validation pass/);
+  assert.match(plan.warnings.join(' '), /No runnable tests selected/);
   assert.match(plan.warnings.join(' '), /Non-test inputs/);
 });
 
@@ -221,7 +221,9 @@ test('decisions skip docs application work, retain code lint/types and review un
   assert.ok(plan.decisions.every(item => item.status === 'SKIP'));
   f.put('apps/api/src/service.ts');
   plan = makePlan(f.root, options(f.base));
-  assert.equal(plan.decisions.find(item => item.scope === 'api lint/types').status, 'RUN');
+  assert.equal(plan.decisions.find(item => item.scope === 'api lint/types').status, 'SEPARATE');
+  const withLint = makePlan(f.root, { ...options(f.base), 'with-lint': true });
+  assert.equal(withLint.decisions.find(item => item.scope === 'api lint/types').status, 'RUN');
   assert.equal(plan.decisions.find(item => item.scope === 'web lint/types').status, 'SKIP');
   assert.equal(plan.decisions.find(item => item.scope === 'tests').status, 'REVIEW');
   f.put('unknown-input.xyz');
@@ -310,6 +312,7 @@ test('workspace manifests select installation policy and --plan leaves the tree 
   assert.deepEqual(dependencies.commands, ['pnpm install --frozen-lockfile --lockfile-only']);
   assert.match(dependencies.reason, /lockfile\/manifest consistency/);
   assert.deepEqual(plan.files, ['scripts/delivery/policy-installation.test.mjs']);
+  assert.equal(plan.planOnly, true);
   assert.equal(plan.automaticInstall, false);
   assert.equal(f.git('status', '--porcelain'), before);
 });
@@ -554,4 +557,37 @@ test('high-drift paths without doc edits emit a docs impact REVIEW decision', t 
   f.put('docs/ci-cd.md', '# CI/CD\n');
   const withDocs = makePlan(f.root, options(f.base));
   assert.equal(withDocs.decisions.find(item => item.scope === 'docs impact'), undefined);
+});
+
+test('build decisions surface theme journey prerequisites and distinguish strict reuse from fixture builds', t => {
+  const f = fixture(t);
+  const theme = 'tests/e2e/member-permissions/theme.spec.ts';
+  const boundary = 'apps/web/test-support/server-boundary.test.mjs';
+  for (const file of [theme, boundary]) f.put(file);
+  f.git('add', '.');
+  f.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'fixtures');
+  const base = f.git('rev-parse', 'HEAD');
+  f.put('apps/web/src/app/globals.css');
+  const auto = makePlan(f.root, options(base));
+  assert.deepEqual(auto.files, [theme]);
+  assert.equal(auto.decisions.find(item => item.scope === 'builds').status, 'CONDITIONAL');
+  assert.match(auto.decisions.find(item => item.scope === 'journey prerequisites').reason, /PostgreSQL 17/);
+  const reuse = makePlan(f.root, { ...options(base), 'reuse-build': true });
+  assert.equal(reuse.decisions.find(item => item.scope === 'builds').status, 'SKIP');
+  assert.match(reuse.decisions.find(item => item.scope === 'builds').reason, /Strict reuse/);
+  const fixturePlan = makePlan(f.root, { ...options(base), test: [boundary] });
+  assert.equal(fixturePlan.decisions.find(item => item.scope === 'fixture builds').status, 'RUN');
+  assert.equal(fixturePlan.decisions.some(item => item.scope === 'builds' && item.status === 'SKIP'), false);
+});
+
+test('source-only execution and plan explicitly disclose that no checks ran', t => {
+  const f = fixture(t);
+  for (const file of ['dev/checks-changed.mjs', 'qa/pnpm-path.mjs', 'db/bash-path.mjs']) f.put(`scripts/${file}`, readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
+  f.put('apps/api/src/service.ts');
+  for (const flags of [[], ['--plan']]) {
+    const output = execFileSync(process.execPath, [join(f.root, 'scripts/dev/checks-changed.mjs'), '--base', f.base, ...flags], { cwd: f.root, encoding: 'utf8' });
+    assert.match(output, /No checks executed/);
+    assert.match(output, /SEPARATE api lint\/types/);
+    assert.doesNotMatch(output, /RUN api lint\/types/);
+  }
 });

@@ -127,3 +127,31 @@ test('receipts cannot be reused in a different checkout or with a different tool
   f.put('.cache/journeys-build.json', JSON.stringify({ ...stamp, identity: 'different-platform-or-toolchain' }));
   await assert.rejects(prepareBuild(f.root, f.env, 'reuse', f.build), /refused/);
 });
+
+test('strict production reuse ignores API unit specs and Next development outputs', async t => {
+  const f = buildFixture(t);
+  const unit = 'apps/api/src/main.spec.ts';
+  f.put(unit);
+  f.git('add', unit);
+  f.commit();
+  await prepareBuild(f.root, f.env, 'auto', f.build);
+  f.put(unit, 'changed test');
+  f.put('apps/web/.next/dev/server/page.js', 'dev server output');
+  assert.equal((await prepareBuild(f.root, f.env, 'reuse', f.build)).action, 'reuse');
+  assert.equal(f.count(), 1);
+  f.put('apps/api/src/main.ts', 'changed production source');
+  await assert.rejects(prepareBuild(f.root, f.env, 'reuse', f.build), /refused/);
+});
+
+test('strict production reuse invalidates when production code imports a spec file', async t => {
+  const f = buildFixture(t);
+  const importedSpec = 'apps/api/src/value.spec.ts';
+  f.put(importedSpec, 'export const value = 1;\n');
+  f.put('apps/api/src/value.spec.js', 'export const value = 1;\n');
+  f.put('apps/api/src/main.ts', "import { value } from './value.spec.js';\nexport const out = value;\n");
+  f.git('add', '.');
+  f.commit();
+  await prepareBuild(f.root, f.env, 'auto', f.build);
+  f.put(importedSpec, 'export const value = 2;\n');
+  await assert.rejects(prepareBuild(f.root, f.env, 'reuse', f.build), /refused/);
+});

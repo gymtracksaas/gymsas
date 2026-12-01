@@ -52,7 +52,7 @@ PROD SQL migrations, provider operations, deployments and promotions, merges to 
 - Running the app needs only the workspace and ignored app env files (`apps/api/.env`, `apps/web/.env.local`) with hosted DEV values; no local PostgreSQL, Supabase CLI or Docker.
 - Migration scripts read `MIGRATION_DATABASE_URL` from the process environment and reject it when it equals runtime `DATABASE_URL`.
 - The pinned CLI is invoked by `scripts/db/supabase.sh` (`pnpm dlx supabase@<.supabase-cli-version>`, currently 2.118.0); no global install or local stack is required.
-- `pnpm test:database` is separate disposable PostgreSQL 17 acceptance (`scripts/db/test-isolated.sh`, optional `GYMTRACK_TEST_PG_BIN`); it never connects to hosted DEV/PROD. Full app/repository suites and `pnpm check` are CI gates, not default local handoff requirements.
+- `pnpm test:database` is separate disposable PostgreSQL 17 acceptance (`scripts/db/test-isolated.sh` discovers PostgreSQL 17 on PATH or in standard install locations, with `GYMTRACK_TEST_PG_BIN` as an override); it never connects to hosted DEV/PROD. Full app/repository suites and `pnpm check` are CI gates, not default local handoff requirements.
 
 ## Historical boundary notes
 
