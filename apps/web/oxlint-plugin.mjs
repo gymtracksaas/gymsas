@@ -1,6 +1,6 @@
 const message = 'Do not annotate await response.json() with a non-unknown type; parse or validate the payload instead.';
 
-export default {
+const plugin = {
   meta: { name: 'gymtrack' },
   rules: {
     'no-typed-json': {
@@ -22,3 +22,5 @@ export default {
     },
   },
 };
+
+export default plugin;

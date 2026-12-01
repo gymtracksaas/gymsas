@@ -577,7 +577,7 @@ test('the shared CI bridge accepts only the dispatched run for the exact GitLab 
     workflow_id: 435677871,
     event: 'workflow_dispatch',
     head_branch: 'main',
-    head_sha: '6265718be1a9e588a0e07b8e3a49f9feb201588f',
+    head_sha: 'b4ff63d21a4ff6b540fd2a2279d0cab0e09cd0fb',
     display_title: 'Gymtrack · refs/heads/develop · ' + sha + ' · shared · browser ×4',
     run_attempt: 1,
     status: 'completed',
