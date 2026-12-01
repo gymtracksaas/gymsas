@@ -216,8 +216,12 @@ describe('telemetry request observations', () => {
       event: 'http.server.request.completed',
       release: 'local-dev',
       route: '/v1/memberships/:id',
+      method: 'GET',
       status_class: '2xx',
       duration_seconds: expect.any(Number),
+      db_transactions: 0,
+      db_repeated_transactions: 0,
+      trace_id: spans[0]?.spanContext().traceId,
     });
 
     const metrics = item.metrics.getMetrics();
@@ -280,6 +284,45 @@ describe('telemetry request observations', () => {
     expect(item.spans.getFinishedSpans()).toHaveLength(1);
     expect(item.logs.getFinishedLogRecords()).toHaveLength(1);
     expect(item.scheduled).toHaveLength(1);
+  });
+
+  it('counts observed database transactions and repeats separately for concurrent requests without trace sampling', async () => {
+    const item = harness(0);
+    const runRequest = async (method: string, route: string, repeat: boolean) => {
+      const response = fakeResponse();
+      const request = fakeRequest({ method, route: { path: route } });
+      let work: Promise<void> | undefined;
+      item.telemetry.middleware?.(request as never, response as never, () => {
+        work = (async () => {
+          await item.telemetry.traceDatabaseOperation('identity_write', async () => {});
+          if (repeat) {
+            await item.telemetry.traceDatabaseOperation('identity_write', async () => {
+              throw new Error('rolled back');
+            }).catch(() => {});
+          }
+          response.finish();
+        })();
+      });
+      await work;
+    };
+
+    await Promise.all([
+      runRequest('POST', '/members', true),
+      runRequest('GET', '/v1/me/context', false),
+    ]);
+    await item.telemetry.flush();
+
+    const events = item.logs.getFinishedLogRecords().map(({ body }) => {
+      if (typeof body !== 'string') throw new Error('Expected a JSON completion event');
+      return JSON.parse(body);
+    });
+    expect(events).toHaveLength(2);
+    expect(events).toEqual(expect.arrayContaining([
+      expect.objectContaining({ route: '/members', method: 'POST', db_transactions: 2, db_repeated_transactions: 1 }),
+      expect.objectContaining({ route: '/v1/me/context', method: 'GET', db_transactions: 1, db_repeated_transactions: 0 }),
+    ]));
+    expect(events.every((event) => !Object.hasOwn(event, 'trace_id'))).toBe(true);
+    expect(item.spans.getFinishedSpans()).toHaveLength(0);
   });
 
   it('classifies an aborted connection once and never as a completed 2xx', async () => {

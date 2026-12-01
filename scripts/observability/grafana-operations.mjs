@@ -28,11 +28,62 @@ const prometheus = { type: 'prometheus', uid: 'grafanacloud-prom' };
 const loki = { type: 'loki', uid: 'grafanacloud-logs' };
 const serviceSelector = (environment) => `service_name="gymtrack-api",deployment_environment_name="${environment}"`;
 const dashboardSelector = serviceSelector('$environment');
-dashboard.spec.description = 'Gymtrack DEV and PROD operations. API data comes from Grafana OTLP. External checks and database capacity need their own verified data sources.';
+const completionEvents = (environment) => `{${serviceSelector(environment)}} |= \`"event":"http.server.request.completed"\``;
+const completed = completionEvents('$environment');
+const errors = `${completed} |= \`"status_class":"5xx"\``;
+const durations = `${completed} | json duration_seconds="duration_seconds" | unwrap duration_seconds | __error__=""`;
+const routeEvents = `${completed} | json route="route" | __error__="" | route!=""`;
+const routeDurations = `${completed} | json route="route", duration_seconds="duration_seconds" | route!="" | unwrap duration_seconds | __error__=""`;
+const repeatedDatabaseWork = `${completed} | json route="route", method="method", db_repeated_transactions="db_repeated_transactions" | route!="" | db_repeated_transactions > 0 | __error__=""`;
+const browserJob = '{job="gymtrack-${environment}-members"}';
+const percentiles = [0.5, 0.95];
+const lokiTarget = (expr, queryType, refId = 'A', legendFormat) => ({
+  datasource: loki, editorMode: 'code', expr, queryType, refId, legendFormat,
+});
+const errorPercentage = (window) =>
+  `(100 * (sum(count_over_time(${errors}[${window}])) or vector(0))) / sum(count_over_time(${completed}[${window}]))`;
+dashboard.spec.description = 'Gymtrack DEV and PROD operations. Compare request latency and volume, find slow requests and repeated database work, and see how long the synthetic Members journey takes.';
 
 const panels = dashboard.spec.panels;
 const throughput = panels.find(({ id }) => id === 5);
+const prometheusRange = { datasource: prometheus, editorMode: 'code', format: 'time_series', instant: false, range: true, refId: 'A' };
+const updateApiPanel = (id, description, targets) => {
+  Object.assign(panels.find((panel) => panel.id === id), { datasource: loki, description, targets });
+};
+updateApiPanel(1, 'Share of completed requests that returned a response other than 5xx in the selected range.', [
+  lokiTarget(`100 - (${errorPercentage('$__range')})`, 'instant'),
+]);
+updateApiPanel(5, 'Completed requests per second by response class over a rolling five-minute window.', [
+  lokiTarget(`sum by (status_class) (rate(${completed} | json status_class="status_class" | __error__="" | status_class!=""[5m]))`, 'range'),
+]);
+updateApiPanel(6, 'Share of completed requests that returned 5xx over a rolling five-minute window.', [
+  lokiTarget(errorPercentage('5m'), 'range', 'A', '5xx'),
+]);
+updateApiPanel(7, 'p50 is the median. p95 is the time within which 95% of requests completed. Each point uses completed requests from the prior five minutes.', percentiles.map((quantile, index) =>
+  lokiTarget(`quantile_over_time(${quantile}, ${durations}[5m]) by ()`, 'range', index === 0 ? 'A' : 'B', `p${quantile * 100}`),
+));
+updateApiPanel(9, 'p95 over the selected range, ranked for routes with at least five completed requests.', [
+  lokiTarget(`topk(10, (quantile_over_time(0.95, ${routeDurations}[$__range]) by (route)) and on (route) (sum by (route) (count_over_time(${routeEvents}[$__range])) >= 5))`, 'instant'),
+]);
+const rankingOptions = {
+  orientation: 'horizontal',
+  displayMode: 'basic',
+  reduceOptions: { calcs: ['lastNotNull'], fields: '', values: false },
+  showUnfilled: false,
+};
+const slowestRoutes = panels.find(({ id }) => id === 9);
+Object.assign(slowestRoutes, { type: 'bargauge', options: rankingOptions });
+
 const connections = panels.find(({ id }) => id === 4);
+const databaseLatency = panels.find(({ id }) => id === 8);
+databaseLatency.title = 'DB transaction latency p50 & p95';
+databaseLatency.description = 'Application-side transaction latency by operation and outcome, including pool acquisition and transaction overhead. Each reporting instance needs at least two histogram samples in a window.';
+databaseLatency.targets = percentiles.map((quantile, index) => ({
+  ...prometheusRange,
+  refId: index === 0 ? 'A' : 'B',
+  expr: `histogram_quantile(${quantile}, sum by (le, db_operation_name, gymtrack_db_outcome) (rate(gymtrack_db_transaction_duration_seconds_bucket{${dashboardSelector}}[5m])))`,
+  legendFormat: `p${quantile * 100} {{db_operation_name}} ({{gymtrack_db_outcome}})`,
+}));
 connections.title = 'Supabase project metrics';
 connections.description = 'Open the project dashboard for database and pooler metrics. The feed is verified for DEV.';
 connections.options.content = '[Supabase Project dashboard](/d/d402d94e-da48-48e4-ac52-53026b96a000)\n\nDEV feed verified. PROD still needs a project-scoped integration.';
@@ -40,9 +91,9 @@ const additions = [
   {
     id: 11,
     title: 'API 5xx responses by route',
-    description: 'Estimated server error counts per bounded route over the last 15 minutes. Missing series can mean no errors or no telemetry. Check metric freshness above.',
-    expr: `sum by (http_route) (increase(http_server_request_duration_seconds_count{${dashboardSelector},http_response_status_class="5xx"}[15m]))`,
-    legendFormat: '{{http_route}}',
+    description: 'Completed 5xx responses by route over a rolling 15-minute window. An empty chart can mean no errors or no telemetry.',
+    expr: `sum by (route) (count_over_time(${errors} | json route="route" | __error__="" | route!=""[15m]))`,
+    datasource: loki,
     unit: 'short',
   },
   {
@@ -61,16 +112,72 @@ const additions = [
     legendFormat: '{{job}} ({{probe}})',
     unit: 'percent',
   },
+  {
+    id: 17,
+    title: 'Sign-in and Members journey duration',
+    description: 'Elapsed time of a passing synthetic browser run, including sign-in and waiting for Members to be usable. Requires a scheduled Members browser check.',
+    expr: `probe_duration_seconds${browserJob} and on (job, probe, config_version) (probe_success${browserJob} == 1)`,
+    legendFormat: '{{probe}}',
+    unit: 's',
+  },
 ];
-for (const [index, { id, title, description, expr, legendFormat, unit }] of additions.entries()) {
+for (const [index, { id, title, description, expr, legendFormat, unit, datasource = prometheus }] of additions.entries()) {
   const panel = {
     ...throughput,
     id,
     title,
     description,
+    datasource,
     gridPos: { x: (index % 2) * 12, y: 29 + Math.floor(index / 2) * 8, h: 8, w: 12 },
     fieldConfig: { defaults: { noValue: 'No data', unit }, overrides: [] },
-    targets: [{ ...throughput.targets[0], expr, legendFormat }],
+    targets: [datasource === loki ? lokiTarget(expr, 'range') : { ...prometheusRange, expr, legendFormat }],
+  };
+  const priorIndex = panels.findIndex((existing) => existing.id === id);
+  if (priorIndex === -1) panels.push(panel);
+  else panels[priorIndex] = panel;
+}
+
+const performancePanels = [
+  {
+    id: 14,
+    title: 'Most called API routes',
+    description: 'Completed requests by route over the selected time range. Use volume with latency to choose what to investigate first.',
+    expr: `topk(10, sum by (route) (count_over_time(${routeEvents}[$__range])))`,
+    unit: 'short',
+  },
+  {
+    id: 15,
+    title: 'API time spent by route',
+    description: 'Total elapsed request time by route over the selected range. High values can come from slow calls, frequent calls, or both.',
+    expr: `topk(10, sum by (route) (sum_over_time(${routeDurations}[$__range])))`,
+    unit: 's',
+  },
+  {
+    id: 16,
+    title: 'Requests with repeated DB operations',
+    description: 'Counts requests that entered the same observed database transaction type more than once. The repetition is a candidate for investigation and can be intentional.',
+    expr: `topk(10, sum by (route, method) (count_over_time(${repeatedDatabaseWork}[$__range])))`,
+    unit: 'short',
+  },
+  {
+    id: 18,
+    title: 'Slow completed API requests',
+    description: 'Individual requests taking at least one second, including successful ones. Expand an event for transaction counts and copy a sampled trace ID to Tempo Explore.',
+    expr: `${completed} | json duration_seconds="duration_seconds" | duration_seconds >= 1 | __error__=""`,
+    type: 'logs',
+  },
+];
+for (const [index, { id, title, description, expr, unit, type = 'bargauge' }] of performancePanels.entries()) {
+  const template = type === 'logs' ? panels.find((panel) => panel.id === 10) : slowestRoutes;
+  const panel = {
+    ...template,
+    id,
+    title,
+    description,
+    datasource: loki,
+    gridPos: { x: (index % 2) * 12, y: 45 + Math.floor(index / 2) * 8, h: 8, w: 12 },
+    ...(unit ? { fieldConfig: { defaults: { noValue: 'No data', unit }, overrides: [] } } : {}),
+    targets: [lokiTarget(expr, type === 'logs' ? 'range' : 'instant')],
   };
   const priorIndex = panels.findIndex((existing) => existing.id === id);
   if (priorIndex === -1) panels.push(panel);
@@ -131,7 +238,7 @@ function alertRule({ name, value, receiver }, { key, title, expression, threshol
 }
 
 function apiRules(environment) {
-  const completed = `{${serviceSelector(environment.value)}} |= \`"event":"http.server.request.completed"\``;
+  const completed = completionEvents(environment.value);
   const total = `sum(count_over_time(${completed}[10m]))`;
   const errors = `sum(count_over_time(${completed} |= \`"status_class":"5xx"\`[10m]))`;
   const latency = `quantile_over_time(0.95, ${completed} | json duration_seconds="duration_seconds" | unwrap duration_seconds | __error__="" [10m]) by ()`;
