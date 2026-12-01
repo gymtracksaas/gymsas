@@ -15,12 +15,49 @@ const requiredJobs = new Map([
   ['report-start', 'skipped'],
   ['report-finish', 'skipped'],
 ]);
+const pendingStatuses = new Set(['queued', 'in_progress', 'waiting', 'requested', 'pending']);
 
-export function assertSharedJobs({ total_count: count, jobs }) {
-  if (count !== requiredJobs.size || jobs?.length !== count ||
-      new Set(jobs.map(job => job.name)).size !== count ||
-      jobs.some(job => job.status !== 'completed' || requiredJobs.get(job.name) !== job.conclusion)) {
-    throw new Error('GitHub Actions did not return the exact shared validation job set.');
+class SharedJobsMismatch extends Error {
+  constructor(count, jobs, settling) {
+    const observed = Array.isArray(jobs) ? jobs.map(job =>
+      [job?.name, job?.status, job?.conclusion].map(value =>
+        typeof value === 'string' ? value.slice(0, 100) : null)) : [];
+    const total = Number.isSafeInteger(count) ? count : 'invalid';
+    super('GitHub Actions did not return the exact shared validation job set. ' +
+      'Observed total_count=' + total + ', jobs (name, status, conclusion): ' + JSON.stringify(observed));
+    this.settling = settling;
+  }
+}
+
+export function assertSharedJobs(response) {
+  const { total_count: count, jobs } = response ?? {};
+  if (!Number.isSafeInteger(count) || count < 0 || count > requiredJobs.size ||
+      !Array.isArray(jobs) || jobs.length > requiredJobs.size ||
+      new Set(jobs.map(job => job?.name)).size !== jobs.length ||
+      jobs.some(job => {
+        const expected = requiredJobs.get(job?.name);
+        if (expected === undefined) return true;
+        if (job.status === 'completed') return job.conclusion !== expected;
+        return !pendingStatuses.has(job.status) || (job.conclusion !== null && job.conclusion !== expected);
+      })) {
+    throw new SharedJobsMismatch(count, jobs, false);
+  }
+  if (count !== requiredJobs.size || jobs.length !== count ||
+      jobs.some(job => job.status !== 'completed')) {
+    throw new SharedJobsMismatch(count, jobs, true);
+  }
+}
+
+export async function waitForSharedJobs(fetchJobs, retryDelayMs = 3_000) {
+  for (let retries = 0; ; retries++) {
+    const response = await fetchJobs();
+    try {
+      assertSharedJobs(response);
+      return;
+    } catch (error) {
+      if (!(error instanceof SharedJobsMismatch) || !error.settling || retries === 5) throw error;
+      await delay(retryDelayMs);
+    }
   }
 }
 
@@ -72,7 +109,7 @@ async function main() {
       if (run.conclusion !== 'success' || run.run_attempt !== 1) {
         throw new Error('The dispatched GitHub Actions attempt did not pass.');
       }
-      assertSharedJobs(await github('runs/' + runId + '/attempts/1/jobs?per_page=100'));
+      await waitForSharedJobs(() => github('runs/' + runId + '/attempts/1/jobs?per_page=100'));
       console.log('GitHub Actions and Blacksmith passed for ' + sha);
       return;
     }

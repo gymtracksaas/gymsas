@@ -1,6 +1,6 @@
 # E2E and CI verification decision, 1 December 2026
 
-Pilot the 63-case anonymous-access smoke sequentially on Member shard 3 using the harness’s verified build reuse. That shard finished 106 seconds before PostgreSQL, the last required matrix job. The same smoke took 38 seconds locally with verified builds. This is a placement hypothesis from one run. Benchmark it on Blacksmith before changing shard balance, images or runner ownership.
+The 63-case anonymous-access smoke passed on Member shard 3 with verified build reuse. The four-vCPU PostgreSQL job finished in 71 seconds, and Member shard 2 became the slowest required job.
 
 ## Why develop ran twice
 
@@ -55,9 +55,24 @@ The first run took 95.0 s from manifest start to finish, including concurrent AP
 
 [CI workflow PR](https://github.com/EGA-BUILDS/gymtrack-ci-cd/pull/1) adds a sequential smoke step after Member shard 3 on four-shard runs. Discovery and execution inventories must match the result IDs exactly. Every result must pass on its only attempt. The aggregate requires one current-attempt receipt with the source SHA, successful cleanup, 63 distinct passing IDs and the exact three project/spec counts. The four Member receipts still have their independent inventory union check. Local verification at `1f6c512` ran Member shard 3 (26 passed in 117.7 s) followed by smoke (63 passed in 42.1 s, Playwright 37.1 s), with verified build reuse and successful database cleanup. The workflow's receipt generation and gate accepted that run. Fixture tests rejected absent, duplicated, stale, skipped and failed evidence.
 
-The same PR proposes moving `database-validation` from two to four Blacksmith vCPUs. [Run 46472182781 job logs](https://github.com/EGA-BUILDS/gymtrack-ci-cd/actions/runs/46472182781/job/142036780637) show 7 s for job/container start, 9 s for prerequisites, 2 s for checkout, 24 s for pinned toolchain and install (19.3 s for pnpm), 156 s for PostgreSQL acceptance, 2 s for upload and 6 s for teardown/accounting. Acceptance took about 2.7 s to reach the first Vitest start, then 125.06 s for 523 integration cases and 9.06 s for 38 security cases. Migration rehearsal and other acceptance commands used the remainder. The logs do not isolate per-file migration time or measure CPU contention. More cores may reduce contention during the concurrent integration batch. Compare repeated same-head runs and runner minutes before calling this a speedup.
+The same PR moved `database-validation` from two to four Blacksmith vCPUs. [Run 46472182781 job logs](https://github.com/EGA-BUILDS/gymtrack-ci-cd/actions/runs/46472182781/job/142036780637) show 7 s for job/container start, 9 s for prerequisites, 2 s for checkout, 24 s for pinned toolchain and install (19.3 s for pnpm), 156 s for PostgreSQL acceptance, 2 s for upload and 6 s for teardown/accounting. Acceptance took about 2.7 s to reach the first Vitest start, then 125.06 s for 523 integration cases and 9.06 s for 38 security cases. Migration rehearsal and other acceptance commands used the remainder. The logs do not isolate per-file migration time or measure CPU contention. More cores may reduce contention during the concurrent integration batch. The hosted measurements below compare one run per revision.
 
-The application bridge independently checks the exact job set of the first dispatched attempt. Its approval pin still references the active GitHub workflow. Update it to the actual merged GitHub `main` SHA when activating the new gate. The existing bridge rejects a GitHub `main` revision that differs from its pin, so coordinate the two merges and expect the bridge to fail closed during any gap.
+## Hosted results after MR 209
+
+[Actions run 46623607766](https://github.com/EGA-BUILDS/gymtrack-ci-cd/actions/runs/46623607766) passed in 185 s for application SHA `f3a12aa70458531689d522098b2987c7e0d2f622` and workflow SHA `b4ff63d21a4ff6b540fd2a2279d0cab0e09cd0fb`. The database job went from 206 s on the earlier two-vCPU run to 71 s on four vCPUs. Web validation took 126 s and API unit validation took 112 s. Shard 3 ran all 63 smoke cases in a 16 s step, including discovery and receipt generation, and took 129 s overall.
+
+CircleCI pipeline 67 contained one `develop-shared-validation` workflow and one shared dispatch. Bridge job 489 failed while reading `attempts/1/jobs` immediately after the run completed. All 11 expected jobs were present on a later read, including the skipped `report-finish`. The bridge now allows five retries at three-second intervals for missing or pending jobs. It fails immediately on a terminal mismatch and reports observed job names, statuses and conclusions if validation fails. [CircleCI workflow](https://app.circleci.com/workflow/7521ba04-afb3-4e75-ab90-c79c224822c1)
+
+| Member shard | Tests passed | Job | Toolchain and install | Install finish to Chromium headless download finish | API / web build (overlap) | Playwright runner |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 | 27 | 115 s | 8 s | 11 s | 4.8 / 13.8 s | 61.7 s |
+| 2 | 19 | 159 s | 23 s | 32 s | 11.2 / 22.8 s | 54.6 s |
+| 3 | 26 | 129 s | 21 s | 20 s | 8.3 / 19.6 s | 22.8 s |
+| 4 | 19 | 125 s | 17 s | 19 s | 10.0 / 23.4 s | 39.1 s |
+
+The hosted receipts matched all 91 unsharded Member IDs exactly once. Shard 2 ran six authenticated-interaction cases (9.2 s of reported case time), five Member picker cases (13.1 s), two membership validity cases (3.5 s) and one each for cash checkout (4.6 s), Member list (1.9 s), membership deadlines (6.9 s), membership recovery (2.9 s), the Owner journey (5.0 s) and plan lifecycle (3.7 s). Its 44 s gap over shard 1 came from work outside the Playwright runner. Its 34 s gap over shard 4 included about 15.5 s in the runner and about 19 s in the combined toolchain/install and browser setup interval. Those setup timings varied across runners through all four shards. The current split preserves the verified inventory and leaves shard 3 capacity for smoke. These measurements do not establish a faster split. [Shard 2 logs](https://github.com/EGA-BUILDS/gymtrack-ci-cd/actions/runs/46623607766/job/142559509082)
+
+The bridge remains pinned to `b4ff63d21a4ff6b540fd2a2279d0cab0e09cd0fb`. Coordinate activation of the smoke inventory gate with updating the pin to the actual merged GitHub `main` SHA. During any gap, the bridge rejects the workflow revision mismatch.
 
 ## Feature pilot prerequisites
 
