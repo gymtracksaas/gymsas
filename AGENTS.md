@@ -6,7 +6,7 @@ Gymtrack helps Moroccan gym operators manage organizations, sites, members, plan
 
 1. **Deliver one sprint slice at a time:** Inspect git status, current branch and head. Read the approved sprint issue, acceptance criteria, dependencies and blockers. State the user-visible outcome and the smallest complete vertical slice that delivers it. Keep CI, runner, delivery and unrelated cleanup out of feature scope unless they directly block that outcome or have their own approved issue. Preserve unrelated edits; resume the authorized branch or start new work from updated `develop`.
 2. **Trace before editing:** Read [CODE-STANDARDS.md](CODE-STANDARDS.md) and the relevant app `AGENTS.md`. Trace the existing caller, contract, implementation and tests. Extend the nearest established helper instead of creating a parallel path; report any conflict with a security boundary or explicit rule rather than copying it.
-3. **Execute, verify and hand off cleanly:** Follow [task workflow](docs/agents/task-workflow.md) through vertical-slice implementation, verification, self-review and handoff. Check **docs impact on every task** using the [path-to-doc trigger map](docs/agents/task-workflow.md#docs-impact-trigger-map) and update affected owning docs in the same MR. Use [REVIEW.md](REVIEW.md) for exact-revision review, [Git/CI shipping](docs/agents/git-ci-shipping.md) for the merge gate, [delivery runbook](docs/agent-delivery-runbook.md) for DEV coordination and [production rollout runbook](docs/production/rollout.md) for authorized PROD releases. Complete authorized work without repeated confirmation; stop only for a missing product decision or missing authority. Merge readiness alone does not authorize a merge or release unless the user explicitly authorizes autonomous `develop` merging or a specific PROD rollout under [standing authorization](#standing-authorization).
+3. **Execute, verify and hand off cleanly:** Follow [task workflow](docs/agents/workflow.md) through vertical-slice implementation, verification, self-review and handoff. **Keep `docs/` accurate and minimal on every task:** check the [path-to-doc trigger map](docs/agents/workflow.md#docs-impact-trigger-map), update affected owning docs in the same MR, prune stale or superseded sections instead of adding one-off ticket/plan files, and verify links/anchors. Use [REVIEW.md](REVIEW.md) for exact-revision review, [CI/CD & shipping](docs/ci-cd.md) for the merge gate, [delivery runbook](docs/delivery.md) for DEV coordination and [production rollout runbook](docs/production/rollout.md) for authorized PROD releases. Complete authorized work without repeated confirmation; stop only for a missing product decision or missing authority. Merge readiness alone does not authorize a merge or release unless the user explicitly authorizes autonomous `develop` merging or a specific PROD rollout under [standing authorization](#standing-authorization).
 
 Use the local Factory skill for project work.
 
@@ -16,7 +16,7 @@ For tasks that request Grafana or require live Grafana evidence, use GCX and fol
 
 ## Delegation
 
-Work alone by default. Use subagents only when the human request or task prompt explicitly asks for delegation. Before starting any subagent, ask which model to use and wait for the answer unless the user already specified it; never silently inherit, choose or substitute another model. A review requirement does not authorize spawning agents. See [delegation boundaries](docs/agents/agent-execution.md#subagents-are-opt-in).
+Work alone by default. Use subagents only when the human request or task prompt explicitly asks for delegation. Before starting any subagent, ask which model to use and wait for the answer unless the user already specified it; never silently inherit, choose or substitute another model. A review requirement does not authorize spawning agents. See [delegation boundaries](docs/agents/workflow.md#subagents-are-opt-in).
 
 ## Commands
 
@@ -40,7 +40,7 @@ Run from the repository root with the Node and pnpm versions declared in `packag
 | Delivery and script tests | `pnpm test:delivery` |
 | CircleCI status / logs / merge evidence | `pnpm ci:status` / `pnpm ci:logs` / `pnpm ci:evidence` |
 
-Pick your verification path from the [verification decision table](docs/agents/testing-debugging.md#choose-your-verification-path). Routine local testing uses the [changed-test runner](docs/agents/testing-debugging.md#changed-test-runner): `--plan` lists scheduled work, separate commands and prerequisites, while execution runs only selected tests and their prerequisites (run recommended lint/typecheck separately or pass `--with-lint`). Full suites stay in CI.
+Pick your verification path from the [verification decision table](docs/agents/testing.md#choose-your-verification-path). Routine local testing uses the [changed-test runner](docs/agents/testing.md#changed-test-runner-and-focused-checks): `--plan` lists scheduled work, separate commands and prerequisites, while execution runs only selected tests and their prerequisites (run recommended lint/typecheck separately or pass `--with-lint`). Full suites stay in CI.
 
 ## Task map
 
@@ -50,20 +50,16 @@ Pick your verification path from the [verification decision table](docs/agents/t
 | Web journeys, session and API callers | [apps/web/AGENTS.md](apps/web/AGENTS.md) |
 | UI components, styling and accessibility | [docs/UI-UX.md](docs/UI-UX.md) |
 | API operations, auth and transactions | [apps/api/AGENTS.md](apps/api/AGENTS.md) |
-| Payment periods and calendar contracts | [docs/payment-periods.md](docs/payment-periods.md), [docs/payment-periods-api.yaml](docs/payment-periods-api.yaml) |
-| Database security, RLS and grants | [docs/agents/database-security.md](docs/agents/database-security.md) |
+| Domain API notes and OpenAPI contracts | [docs/api-notes.md](docs/api-notes.md), [customer-domain-api-contract.yaml](docs/customer-domain-api-contract.yaml), [payment-periods-api.yaml](docs/payment-periods-api.yaml), [demo-requests-api.yaml](docs/demo-requests-api.yaml) |
+| Architecture, DB security/RLS and stack docs | [docs/agents/architecture.md](docs/agents/architecture.md) |
 | SQL migrations (DEV and PROD) | [docs/database-migrations.md](docs/database-migrations.md) |
-| Verification paths, focused tests and debugging | [docs/agents/testing-debugging.md](docs/agents/testing-debugging.md) |
-| Daily sprint workflow and handoff | [docs/agents/task-workflow.md](docs/agents/task-workflow.md) |
-| Delegation, shells and heavy commands | [docs/agents/agent-execution.md](docs/agents/agent-execution.md) |
+| Verification paths, focused tests and debugging | [docs/agents/testing.md](docs/agents/testing.md) |
+| Workflow, delegation, shells and GitLab tasks | [docs/agents/workflow.md](docs/agents/workflow.md) |
 | Review format and defect reporting | [REVIEW.md](REVIEW.md) |
-| CI architecture, evidence and merge gates | [docs/ci-cd.md](docs/ci-cd.md), [docs/agents/git-ci-shipping.md](docs/agents/git-ci-shipping.md), [docs/simple-delivery.md](docs/simple-delivery.md) |
+| CI/CD, evidence and merge gates | [docs/ci-cd.md](docs/ci-cd.md) |
+| Delivery, DEV coordination and internals | [docs/delivery.md](docs/delivery.md) |
 | Production rollout (one-approval operator runbook) | [docs/production/rollout.md](docs/production/rollout.md) |
-| Grafana and production observability | [docs/observability/grafana-agent.md](docs/observability/grafana-agent.md) |
-| Coordinated DEV SQL and owner delivery | [docs/agent-delivery-runbook.md](docs/agent-delivery-runbook.md) |
-| GitLab issues, templates and linkage | [docs/agents/gitlab-tasks.md](docs/agents/gitlab-tasks.md) |
-| Architecture and design decisions | [docs/agents/architecture-and-design.md](docs/agents/architecture-and-design.md) |
-| Stack ownership and official docs | [docs/agents/dependencies-stack.md](docs/agents/dependencies-stack.md), [docs/agents/official-documentation.md](docs/agents/official-documentation.md) |
+| Observability (Grafana, runtime & web monitoring) | [docs/observability/grafana-agent.md](docs/observability/grafana-agent.md), [docs/observability/runtime-monitoring.md](docs/observability/runtime-monitoring.md), [docs/observability/monitoring-preproduction.md](docs/observability/monitoring-preproduction.md) |
 | Environment configuration | [GitHub config repo](https://github.com/trackgym101/-gymsas-config) (`main`), [config workflow](https://github.com/trackgym101/-gymsas-config/blob/main/docs/WORKFLOW.md) |
 
 ## Standing authorization
@@ -85,4 +81,4 @@ Pick your verification path from the [verification decision table](docs/agents/t
 
 ## Reviewable changes
 
-Do not add explanatory code comments or JSDoc; keep rationale in Markdown docs or the issue/MR. Branch convention: `<type>/<iid>-<description_with_underscores>` using the real GitLab issue number (never invent one). Every MR implementing an issue must include `Refs #<iid>`, and the agent adds the MR URL to the issue. Use `Closes #<iid>` only when merge satisfies the full completion boundary. Ownership: `README` setup, `CONTEXT` domain, `CODE-STANDARDS` coding rules, `AGENTS` routing, `REVIEW` defects; `CLAUDE.md` files import adjacent `AGENTS.md`. Preserve Next.js-managed markers. Markdown guides behavior; executable checks enforce gates.
+Do not add explanatory code comments or JSDoc; keep durable rationale in existing owning Markdown docs and task history/evidence in the GitLab issue/MR (never create one-off plan, audit, or ticket-report files under `docs/`). Review and prune stale doc sections whenever touched behavior changes. Branch convention: `<type>/<iid>-<description_with_underscores>` using the real GitLab issue number (never invent one). Every MR implementing an issue must include `Refs #<iid>`, and the agent adds the MR URL to the issue. Use `Closes #<iid>` only when merge satisfies the full completion boundary. Ownership: `README` setup, `CONTEXT` domain, `CODE-STANDARDS` coding rules, `AGENTS` routing, `REVIEW` defects; `CLAUDE.md` files import adjacent `AGENTS.md`. Preserve Next.js-managed markers. Markdown guides behavior; executable checks enforce gates.

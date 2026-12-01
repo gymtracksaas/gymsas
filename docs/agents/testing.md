@@ -1,0 +1,106 @@
+# Testing, validation and debugging
+
+## Choose your verification path
+
+Always record the exact command, environment, role/path, and outcome.
+
+| Path | Command(s) | Prerequisites & target | What it proves | What it does **not** prove |
+| --- | --- | --- | --- | --- |
+| **1. Focused unit, HTTP & standards** | `node scripts/dev/checks-changed.mjs --plan`, `pnpm checks:changed` (`--test`, `--name`, `--with-lint`), `pnpm lint:standards`, `pnpm lint:web` / `typecheck:web`, `pnpm lint:api` / `typecheck:api`, `pnpm check:contract` | Pinned Node/pnpm; no hosted server/DB | Fast proof of changed logic, validators, mappers, HTTP routing, diff standards | Real PostgreSQL RLS/constraints, rendered browser UX, hosted deployment |
+| **2. Disposable PostgreSQL 17 acceptance** | `pnpm test:database` or `pnpm checks:changed --test apps/api/test/<file>.integration.test.ts` | Local PostgreSQL 17 binaries (loopback-only) | Real SQL migrations, grants, constraints, and RLS under `gymtrack_runtime` | Hosted DEV/PROD state or browser integration |
+| **3. Disposable browser journeys *(default local acceptance)*** | `pnpm qa:journeys` (`--record` for video), or `pnpm checks:changed --test tests/e2e/<file>.spec.ts --project <proj>` | Local web + API + disposable PG 17 + synthetic auth ([tests/e2e/README.md](../../tests/e2e/README.md)) | Rendered controls, desktop/mobile UI, focus, custom-role activation (`RBAC_CUSTOM_ROLE_ACTIONS`), persistence | Hosted Supabase Auth, Vercel routing, provider config |
+| **4. Shared Supabase DEV *(currently blocked)*** | `pnpm dev:api` + `pnpm dev:web` | Verified DEV credentials in `.env`/`.env.local`; owned synthetic fixtures | Real DEV Auth & `gymtrack_runtime` once unblocked | Hosted deployment or hosted acceptance |
+| **5. Hosted acceptance *(owner-controlled by default)*** | Owner verifies deployed URLs & smoke (or authorized agent under [standing authorization](../../AGENTS.md#standing-authorization)) | Live deployment | Live hosted routing, Auth callbacks, environment health | Never inferred from local runs or CI |
+
+### Minimum useful validation by change
+
+- **Docs-only:** link, anchor, command, and consistency checks (no full app build).
+- **Pure domain logic:** focused unit tests for behavior and edge cases.
+- **Web session/routing/UI:** focused web tests + lint/typecheck + disposable browser journey (`pnpm qa:journeys`, including mobile emulation for UI/input changes).
+- **API HTTP contract:** focused API unit/HTTP tests + lint/typecheck + isolated PostgreSQL acceptance whenever business-table access changes.
+- **Database/auth/RLS/migration:** isolated PostgreSQL acceptance with negative tenant/site/role tests + migration/catalog checks.
+- **Delivery script / CI:** `pnpm test:delivery` (or targeted script tests) + exact-head CI evidence.
+
+## Changed-test runner and focused checks
+
+Preview with `node scripts/dev/checks-changed.mjs --plan` before installing
+dependencies or running expensive checks. Routine local testing runs changed or
+targeted tests; full app/repo suites (`check:web`, `check:api`, `check`) stay
+in CI unless diagnosing a broader failure or explicitly requested.
+
+```sh
+node scripts/dev/checks-changed.mjs --plan
+pnpm checks:changed
+pnpm checks:changed --test apps/api/src/auth/supabase-jwt.spec.ts --name "case"
+pnpm checks:changed --test tests/e2e/member-permissions/owner-journey.spec.ts --project chromium-member-permissions
+```
+
+- `--test` is repeatable and replaces automatic selection; `--name` filters
+  cases by regex. Missing files or zero executed tests fail validation.
+- The runner automatically selects coupled guard tests (`.circleci/config.yml`,
+  `globals.css`, `package.json`/`pnpm-lock.yaml`, `docs/*-api*.yaml`, and
+  colocated `scripts/**/*.test.mjs`).
+- `--with-lint` runs recommended lint/typecheck; otherwise run them separately.
+  `pnpm lint:standards` enforces diff comment/TODO and web CSS/overflow guards.
+- Web unit tests use Node `--test` with `--import ./apps/web/test-support/server-only-hook.mjs`;
+  opt-in isolated React client-component browser tests run via
+  `pnpm test:web:browser` (`apps/web/test-support/*.browser.test.mjs`, not part
+  of required CI); API unit/HTTP/DB tests use Vitest; browser journeys use
+  Playwright via `pnpm qa:journeys` (`--reuse-build` / `--rebuild` control build
+  reuse).
+- Base-vs-head regression proof uses `pnpm qa:prove` with the
+  [required arguments](../../tests/e2e/README.md#prove-an-application-regression).
+- Complete logs are written under `.cache/focused-checks/run-*`.
+
+### Focused authentication and authorization smoke
+
+```sh
+pnpm qa:journeys --project=chromium-desktop --project=chromium-mobile --project=api authentication.spec.ts authorization.spec.ts
+```
+
+Expect 63 cases across the three projects (anonymous navigation, sign-in
+redirects, recoverable provider errors, and API authz denials). For hosted CI
+evidence, see [docs/ci-cd.md](../ci-cd.md#shared-workflow-pin-and-smoke).
+
+## Writing behavior tests and isolated DB acceptance
+
+- Reproduce defects through the real changed boundary before fixing; extend the
+  nearest existing test file rather than testing a duplicate mock object.
+- Assert observable behavior and side effects (exact response keys, no write
+  after denial, preserved values on failure). Never add arbitrary sleeps or
+  weaken assertions/grants to make a gate green.
+- For isolated PostgreSQL acceptance, reuse
+  `apps/api/test/support/customer-postgres-harness.ts` and
+  `customer-test-fixtures.ts`. Prove both allowed and denied paths under
+  `gymtrack_runtime`. Never run integration/reset commands against shared DEV
+  or PROD.
+- For new authenticated browser journeys, use the worker fixture in
+  `tests/e2e/member-permissions/journey-fixtures.ts`.
+
+## Local Sonar review
+
+SonarQube Cloud is an optional local diagnostic (not a CI gate):
+
+```sh
+pnpm sonar:pr <iid>
+```
+
+Reads `SONARQUBE_CLI_TOKEN` / `SONARQUBE_CLI_ORG` (or `SONARQUBE_TOKEN` /
+`SONARQUBE_ORG`, env or ignored `.config/sonar/sonarqube.env`) and fetches
+MR-filtered issues for `trackgym101/trackgym101_gymsas`. Reports `UNVERIFIED`
+if the MR scope or exact GitLab head SHA cannot be matched.
+
+## Debugging quick map
+
+| Symptom | Inspect first |
+| --- | --- |
+| Empty rows | Live staff/site state, `gymtrack_runtime` role, transaction-local identity |
+| `401` vs `403` | JWT verification/session expiry vs live authorization |
+| Stale session/logout | Identity-keyed state, context selection, late requests, cache isolation |
+| Wrong environment | [environments.json](../environments.json), exact app/config SHA, runtime env source |
+| Pool exhaustion | `apps/api/src/database/database.service.ts` limits, transaction lifetime |
+| Migration drift | Registered checksums, live history/catalog, last receipt |
+| Cache/hydration issue | Server/client boundary, per-user caching, browser evidence |
+
+Never print secrets when debugging. Report exact commands, SHAs, observed
+outcomes, and remaining unverified surfaces in handoffs.

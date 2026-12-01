@@ -74,12 +74,11 @@ shadcn/ui copies component source into this repository; we own that source.
 `@ui-sdk/react` and `@ui-sdk/core` are approved for behaviours that the installed
 shadcn/Radix controls do not provide cleanly. The first and currently only use is
 the asynchronous member picker on membership creation
-(`dashboard/memberships/_components/member-combobox.tsx`). It is headless, so
+(`apps/web/src/app/dashboard/memberships/_components/member-combobox.tsx`). It is headless, so
 style it with the same semantic tokens; do not add its CSS or a second component
 library. Compare any further proposed use against the installed shadcn/Radix
 component first, and keep server authorization and the Server Action contract in
-the existing request path. The evaluation and boundaries are recorded in
-[the frontend design system](implementation/frontend-design-system.md).
+the existing request path.
 
 ## Design context and optional Impeccable workflow
 
@@ -99,8 +98,8 @@ templates, and keep `pnpm lint:standards` green on all UI edits.
 
 ## Verify and hand off
 
-Follow [focused checks](agents/testing-debugging.md#focused-checks) and the
-[shipping gate](agents/git-ci-shipping.md), rather than duplicating their rules
+Follow [focused checks](agents/testing.md#changed-test-runner-and-focused-checks) and the
+[shipping gate](ci-cd.md), rather than duplicating their rules
 here. For a changed journey, verify narrow and wide layouts, keyboard operation,
 labels/focus, pending and failure behavior, and each theme the journey supports.
 Record checks not run, including browser or shared-DEV acceptance. A successful

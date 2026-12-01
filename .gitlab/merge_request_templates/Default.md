@@ -17,7 +17,7 @@ Refs #<iid>
 
 ## Docs impact
 
-<!-- Update owning docs in this same MR whenever commands, workflows, CI, migrations, API contracts or user journeys change (see docs/agents/task-workflow.md#docs-impact-trigger-map). Write "None — <reason>" only when no documented surface changed. -->
+<!-- Update owning docs in this same MR whenever commands, workflows, CI, migrations, API contracts or user journeys change (see docs/agents/workflow.md#docs-impact-trigger-map). Write "None — <reason>" only when no documented surface changed. -->
 
 - Owning docs updated:
 - If none, why no doc update is required:

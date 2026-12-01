@@ -7,7 +7,7 @@ Open [DEV operations](https://mintkitchen2093.grafana.net/d/gymtrack-operations?
 | API metrics, logs, and traces | Use Vercel project-specific exporter settings and check `service_name="gymtrack-api"` and `deployment_environment_name` in Grafana. API throughput, p50/p95, and route rankings use one Loki event per completed request, including requests from short-lived instances. API alerts evaluate p95 above one second or 5xx above 5% for five minutes with at least 20 completed requests per ten-minute window. |
 | Database and pooler metrics | Open the Supabase Project dashboard and select the exact project. DEV and PROD each need their own project feed. The application's database readiness endpoint checks whether the API can use the database with its runtime role. |
 | External traffic | Five scheduled checks per environment cover the homepage, API health, database readiness, the signed-out web redirect, and API auth rejection. An optional browser check signs into a synthetic organization and opens Members. The dashboard shows the duration of passing runs by probe. |
-| Real app usage and browser errors | [PostHog and Sentry](../monitoring-preproduction.md) collect consented screen and workflow events and sanitized browser errors. Use separate projects per environment. |
+| Real app usage and browser errors | [PostHog and Sentry](monitoring-preproduction.md) collect consented screen and workflow events and sanitized browser errors. Use separate projects per environment. |
 
 ## Investigate slow or frequent calls
 
@@ -24,7 +24,7 @@ Manage hosted settings through the reviewed config repository and CLI workflow i
 
 For the API, set `GYMTRACK_TELEMETRY_MODE=grafana` and `GRAFANA_OTLP_ENDPOINT` and `GRAFANA_OTLP_HEADERS` on the Vercel DEV branch preview. Use `GRAFANA_PROD_OTLP_ENDPOINT` and `GRAFANA_PROD_OTLP_HEADERS` for Production. Provide the exact build SHA through the Vercel system variable `VERCEL_GIT_COMMIT_SHA` or the per-deployment `GYMTRACK_TELEMETRY_RELEASE`. Keep tokens in separate project environment settings or private env files. See the [API env template](../../apps/api/.env.example).
 
-For the web project, set `GYMTRACK_WEB_TELEMETRY_PRODUCTION=true` only in Vercel Production and use the production-specific PostHog and Sentry values in the [web env template](../../apps/web/.env.example). Use a per-deployment full SHA for a CLI build that does not receive the Vercel Git SHA. Start with both telemetry feature flags disabled and follow the [browser telemetry acceptance checklist](../monitoring-preproduction.md#owner-pre-production-acceptance) when enabling one provider.
+For the web project, set `GYMTRACK_WEB_TELEMETRY_PRODUCTION=true` only in Vercel Production and use the production-specific PostHog and Sentry values in the [web env template](../../apps/web/.env.example). Use a per-deployment full SHA for a CLI build that does not receive the Vercel Git SHA. Start with both telemetry feature flags disabled and follow the [browser telemetry acceptance checklist](monitoring-preproduction.md#owner-pre-production-acceptance) when enabling one provider.
 
 Release through the [production rollout](../production/rollout.md) and generate one safe request to each API. In Grafana, check that recent series appear under the correct environment and that a completion log carries the approved release SHA. For app usage, verify that an opted-in browser sends an allowlisted event to the expected PostHog project, and verify that declining consent sends no analytics event.
 

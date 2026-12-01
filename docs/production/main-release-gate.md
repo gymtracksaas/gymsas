@@ -2,7 +2,7 @@
 
 Operator procedure and evidence requirements for releasing a reviewed `develop` revision to `main`, the reviewed production release branch. Start with the [production rollout runbook](rollout.md) for the end-to-end execution sequence.
 
-CircleCI owns the application repository's required GitLab pipeline status (`develop` uses the CircleCI + GitHub Actions/Blacksmith split; `main` runs `protected-branch-validation` on CircleCI); native GitLab execution is disabled and **Pipelines must succeed** stays enabled with skipped pipelines disallowed. Production steps are owner-controlled by default and subject to the [production release authority](../../AGENTS.md#standing-authorization). See [CI/CD architecture](../ci-cd.md), [Git/CI shipping](../agents/git-ci-shipping.md), [cutover and service checks](../agents/circleci-cutover.md) and [delivery](../simple-delivery.md).
+CircleCI owns the application repository's required GitLab pipeline status (`develop` uses the CircleCI + GitHub Actions/Blacksmith split; `main` runs `protected-branch-validation` on CircleCI); native GitLab execution is disabled and **Pipelines must succeed** stays enabled with skipped pipelines disallowed. Production steps are owner-controlled by default and subject to the [production release authority](../../AGENTS.md#standing-authorization). See [CI/CD architecture](../ci-cd.md), [Git/CI shipping](../ci-cd.md), [cutover and service checks](../ci-cd.md) and [delivery](../delivery.md).
 
 ## 1. Preconditions
 

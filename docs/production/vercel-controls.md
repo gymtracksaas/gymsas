@@ -6,10 +6,10 @@ This is a procedure, not hosted evidence. Nothing here proves a live provider se
 
 ## Identify the targets before any action
 
-- Verify the actual Vercel team and **both** projects (web and API) plus the PROD Supabase project from live target evidence and the [environment registry](../environments.md). The app registry records the Supabase database target. Verify the hosted configuration and both deployment targets separately. Never infer a target from a project name, an environment label, an alias or a submitted ID. A client-supplied ID is a requested target, not entitlement.
+- Verify the actual Vercel team and **both** projects (web and API) plus the PROD Supabase project from live target evidence and the [app environment registry](../environments.json). The app registry records the Supabase database target. Verify the hosted configuration and both deployment targets separately. Never infer a target from a project name, an environment label, an alias or a submitted ID. A client-supplied ID is a requested target, not entitlement.
 - Pin the app revision (the merged `main` SHA and its `prod-v*` tag), the config repository SHA and the SQL state **together**. Record them in the issue/MR without credentials or secret values. Branch names, aliases and preview URLs rotate and are not release identity.
 - Variable values live in the active GitHub config repository [`trackgym101/-gymsas-config`](https://github.com/trackgym101/-gymsas-config), as SOPS ciphertext plus `variables.json`, edited with `config:edit prod web` and `config:edit prod api` under its own reviewed [workflow](https://github.com/trackgym101/-gymsas-config/blob/main/docs/WORKFLOW.md). Pin and record that config SHA. Config validation has no decryption identity and does not deploy the app; a config job is not proof of the running app or its values.
-- Runtime database access uses the restricted `gymtrack_runtime` role. `MIGRATION_DATABASE_URL` belongs only to the authorized migration operator process from the approved secret channel; a service-role key or migration credential is never app runtime config. See [delivery](../simple-delivery.md).
+- Runtime database access uses the restricted `gymtrack_runtime` role. `MIGRATION_DATABASE_URL` belongs only to the authorized migration operator process from the approved secret channel; a service-role key or migration credential is never app runtime config. See [delivery](../delivery.md).
 
 ## Access and automatic publication
 
@@ -18,7 +18,7 @@ This is a procedure, not hosted evidence. Nothing here proves a live provider se
 - Protect `prod-v*` tag creation to release operators. A tag names the candidate and carries no publish trigger. Tags must never be used to fire a deployment.
 - Keep staged candidate URLs protected. Until promotion both production domains (`www.gymtrack.space` and `api.gymtrack.space`) stay on their prior deployment, and unauthenticated requests must be denied on staged candidate URLs. Official production custom domains are intentionally public and enforce application authentication (`401` on protected API routes, `307` redirect to `/login` on `/dashboard/*`).
 - Vercel's documented GitHub Deployment Checks integration is not a GitLab/CircleCI gate. Do not substitute a green Vercel status for the application evidence below.
-- Independent review of the exact SHA is by a non-author reviewer, and the MR/CI evidence contract is defined in [Git/CI shipping](../agents/git-ci-shipping.md). Project-wide approval rules are an owner settings action; documentation does not enable them.
+- Independent review of the exact SHA is by a non-author reviewer, and the MR/CI evidence contract is defined in [Git/CI shipping](../ci-cd.md). Project-wide approval rules are an owner settings action; documentation does not enable them.
 
 ## Exact candidate and release gate
 
@@ -30,13 +30,13 @@ This is a procedure, not hosted evidence. Nothing here proves a live provider se
 
 - Stage **each** project from the validated tagged `main` SHA with Production settings and no domain assignment. The supported flows are the dashboard staged-production path with auto-assign disabled, or `vercel --prod --skip-domain` followed by `vercel promote` ([Vercel promotion](https://vercel.com/docs/deployments/promoting-a-deployment), [CLI staging](https://vercel.com/docs/cli/deploying-from-cli#deploying-a-staged-production-build)). Build web and API from the same SHA; never stage from an arbitrary branch head. Record both staged deployment IDs.
 - While the staged pair is protected, verify the deployed identities (SHA, project and config SHA), staged URL protection, candidate web-to-API routing, and one synthetic gym workflow — create and reread one synthetic member using owned fixtures. Anonymous requests must not reach the staged candidate URLs directly. For a release that enables a production telemetry provider, verify its signal from the staged candidate using the [runtime monitoring runbook](../observability/runtime-monitoring.md).
-- If SQL is pending, validate the ordered migrations on DEV and disposable PostgreSQL (`pnpm test:database`) first (and take a local `pg_dump` before destructive/high-risk SQL). Apply PROD SQL only under its authorized procedure and verify the live result before dependent smoke; never run destructive suites against PROD ([database migrations](../database-migrations.md), [delivery](../simple-delivery.md)). A staged build is not proof that the schema or data supports it.
+- If SQL is pending, validate the ordered migrations on DEV and disposable PostgreSQL (`pnpm test:database`) first (and take a local `pg_dump` before destructive/high-risk SQL). Apply PROD SQL only under its authorized procedure and verify the live result before dependent smoke; never run destructive suites against PROD ([database migrations](../database-migrations.md), [delivery](../delivery.md)). A staged build is not proof that the schema or data supports it.
 
 ## Promote the approved pair
 
 - Promote only the recorded, approved staged IDs, manually, after staged checks pass. Promotion is instant and does not rebuild: the staged deployment becomes **Current** and its production domains move to it. Environment values are those baked into the staged build, not values changed afterwards.
 - Coordinate web and API separately. Check the provider job status and served deployment IDs before sending any further command. A promotion request can supersede a promotion already in progress. After recovery from Instant Rollback, recheck auto-assignment on both projects because promoting out of rollback can re-enable it. [Vercel rollback](https://vercel.com/docs/instant-rollback) Repeat public endpoint checks (`/` 200, `/health` 200, `/health/database` 200, `/v1/me/context` 401, `/dashboard/members` 307), owner sign-in, and the synthetic workflow on the real URLs and review web and API errors.
-- Partial promotion: pause and reconcile the pair before any further promotion. Use Instant Rollback only for a deployment that previously served production traffic and only if the prior pair still works with current schema, data and credentials. A rollback does not undo SQL and does not rebuild environment values ([delivery](../simple-delivery.md)). Record how access and writes were contained.
+- Partial promotion: pause and reconcile the pair before any further promotion. Use Instant Rollback only for a deployment that previously served production traffic and only if the prior pair still works with current schema, data and credentials. A rollback does not undo SQL and does not rebuild environment values ([delivery](../delivery.md)). Record how access and writes were contained.
 - Finish only after both official domains serve the approved pair and live public + authenticated smoke pass.
 
 ## Preserving DEV
@@ -46,7 +46,7 @@ Production controls must not disturb the shared DEV environment:
 - Keep `develop` preview deployments, DEV environment variables and DEV aliases working as documented. Disabling production domain auto-assignment is not a change to DEV branch tracking.
 - Keep the gated DEV config-delivery workflow (`CONFIG_DEV_DELIVERY_ENABLED`) unchanged; it is a separate, config-only path and does not deploy the app.
 - Keep DEV telemetry settings and credentials scoped to `develop` previews. Configure any PROD telemetry with production-specific credentials through the reviewed production config. See [runtime monitoring](../observability/runtime-monitoring.md).
-- Any change to a competing DEV auto-publish route belongs only to a tested, owner-run cutover, never as a side effect of production configuration ([delivery](../simple-delivery.md), [supervised delivery](../agent-delivery-runbook.md)).
+- Any change to a competing DEV auto-publish route belongs only to a tested, owner-run cutover, never as a side effect of production configuration ([delivery](../delivery.md)).
 
 ## Release record
 
@@ -60,5 +60,5 @@ Record the following in the **GitLab Release description** on the `prod-v*` tag 
 
 ## References
 
-- [Simple delivery / active routes](../simple-delivery.md) · [Git/CI shipping](../agents/git-ci-shipping.md) · [Environment navigation](../environments.md) · [Database migrations](../database-migrations.md) · [Preproduction monitoring](../monitoring-preproduction.md) · [Supervised agent delivery](../agent-delivery-runbook.md)
+- [Simple delivery / active routes](../delivery.md) · [Git/CI shipping](../ci-cd.md) · [Config environment guide](https://github.com/trackgym101/-gymsas-config/blob/main/docs/ENVIRONMENTS.md) · [Database migrations](../database-migrations.md) · [Preproduction monitoring](../observability/monitoring-preproduction.md) · [Supervised agent delivery](../delivery.md)
 - [Vercel: promoting deployments](https://vercel.com/docs/deployments/promoting-a-deployment) · [Vercel CLI: staged production builds](https://vercel.com/docs/cli/deploying-from-cli#deploying-a-staged-production-build) · [Vercel for GitLab](https://vercel.com/docs/git/vercel-for-gitlab) · [Deployment Checks](https://vercel.com/docs/deployment-checks)
