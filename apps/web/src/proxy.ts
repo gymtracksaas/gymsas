@@ -22,7 +22,12 @@ export default async function proxy(request: NextRequest) {
   const runtimeSupabaseUrl = process.env.GYMTRACK_SUPABASE_URL?.trim();
   const loopbackOverride = runtimeSupabaseUrl && LOOPBACK_ORIGIN.test(runtimeSupabaseUrl) ? runtimeSupabaseUrl : undefined;
   const applyLoopbackCookie = (response: NextResponse) => {
-    if (loopbackOverride) {
+    if (
+      loopbackOverride &&
+      loopbackOverride !== process.env.NEXT_PUBLIC_SUPABASE_URL &&
+      request.method === "GET" &&
+      request.cookies.get(RUNTIME_SUPABASE_COOKIE)?.value !== loopbackOverride
+    ) {
       response.cookies.set(RUNTIME_SUPABASE_COOKIE, loopbackOverride, { path: "/", sameSite: "lax", httpOnly: false });
     }
     return response;
