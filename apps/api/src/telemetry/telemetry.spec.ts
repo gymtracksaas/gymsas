@@ -177,7 +177,7 @@ describe('telemetry disabled mode', () => {
 });
 
 describe('telemetry request observations', () => {
-  it('records one request duration, one count and one root span', async () => {
+  it('records one request duration, count, root span and completion log', async () => {
     const item = harness();
     const response = fakeResponse(200);
     invoke(
@@ -206,7 +206,19 @@ describe('telemetry request observations', () => {
     expect(spans[0]?.resource.attributes['service.instance.id']).toBeUndefined();
 
     const records = item.logs.getFinishedLogRecords();
-    expect(records).toHaveLength(0);
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ severityText: 'INFO' });
+    expect(records[0]?.resource.attributes).toMatchObject({
+      'service.name': 'gymtrack-api',
+      'deployment.environment.name': 'development',
+    });
+    expect(JSON.parse(records[0]?.body as string)).toEqual({
+      event: 'http.server.request.completed',
+      release: 'local-dev',
+      route: '/v1/memberships/:id',
+      status_class: '2xx',
+      duration_seconds: expect.any(Number),
+    });
 
     const metrics = item.metrics.getMetrics();
     const histogram = metrics
@@ -251,6 +263,9 @@ describe('telemetry request observations', () => {
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
     );
     expect(ids[0]).not.toBe(ids[1]);
+    for (const item of [first, second]) {
+      expect(item.logs.getFinishedLogRecords()).toHaveLength(1);
+    }
   });
 
   it('finalizes exactly once when finish and close both fire', async () => {
@@ -263,7 +278,7 @@ describe('telemetry request observations', () => {
     await item.telemetry.flush();
 
     expect(item.spans.getFinishedSpans()).toHaveLength(1);
-    expect(item.logs.getFinishedLogRecords()).toHaveLength(0);
+    expect(item.logs.getFinishedLogRecords()).toHaveLength(1);
     expect(item.scheduled).toHaveLength(1);
   });
 
@@ -305,7 +320,11 @@ describe('telemetry request observations', () => {
     await item.telemetry.flush();
 
     const records = item.logs.getFinishedLogRecords();
-    expect(records).toHaveLength(0);
+    expect(records).toHaveLength(1);
+    expect(JSON.parse(records[0]?.body as string)).toMatchObject({
+      event: 'http.server.request.completed',
+      status_class: '4xx',
+    });
   });
 
   it('uses the unmatched fallback instead of a raw path', async () => {
@@ -348,7 +367,8 @@ describe('telemetry request observations', () => {
     const records = item.logs.getFinishedLogRecords();
     expect(
       records.map((record) => JSON.parse(record.body as string).event),
-    ).toEqual(['http.server.error']);
+    ).toEqual(['http.server.error', 'http.server.request.completed']);
+    expect(JSON.parse(records[1]?.body as string)).toMatchObject({ status_class: '5xx' });
     expect(records[0]).toMatchObject({ severityText: 'ERROR', severityNumber: 17 });
     expect(JSON.parse(records[0]?.body as string)).toEqual({
       event: 'http.server.error',
@@ -421,7 +441,7 @@ describe('telemetry trace trust boundary', () => {
     await item.telemetry.flush();
 
     expect(item.spans.getFinishedSpans()).toHaveLength(0);
-    expect(item.logs.getFinishedLogRecords()).toHaveLength(0);
+    expect(item.logs.getFinishedLogRecords()).toHaveLength(1);
     const histogram = item.metrics
       .getMetrics()
       .flatMap((resource) => resource.scopeMetrics)
@@ -493,7 +513,7 @@ describe('telemetry flushing', () => {
     ).not.toThrow();
     response.finish();
     expect(await telemetry.flush()).toBe(true);
-    expect(logs.getFinishedLogRecords()).toHaveLength(0);
+    expect(logs.getFinishedLogRecords()).toHaveLength(1);
     expect(spans.getFinishedSpans()).toHaveLength(1);
   });
 });
@@ -610,7 +630,10 @@ describe('telemetry concurrent flush coverage', () => {
 
     expect(traceExporter.batches[0]).toEqual(['/health']);
     expect(traceExporter.batches[1]).toEqual(['/v1/health']);
-    expect(logExporter.batches).toEqual([]);
+    expect(logExporter.batches).toMatchObject([
+      [{ event: 'http.server.request.completed', route: '/health' }],
+      [{ event: 'http.server.request.completed', route: '/v1/health' }],
+    ]);
     const counterMetric = metricExporter.batches[1]?.find(
       (metric) => metric.name === 'gymtrack.http.server.request.count',
     );
@@ -716,7 +739,8 @@ describe('telemetry middleware context propagation, dedupe and canary matrix', (
     expect(dbCountMetric?.dataPoints[0]?.attributes['db.operation.name']).toBe('identity_write');
 
     const logs = item.logs.getFinishedLogRecords();
-    expect(logs).toHaveLength(1);
+    expect(logs).toHaveLength(2);
+    expect(logs[1]).toMatchObject({ severityText: 'INFO' });
     expect(logs[0]).toMatchObject({ severityText: 'ERROR', severityNumber: 17 });
     const rawBody = typeof logs[0]?.body === 'string' ? logs[0].body : '';
     const errorPayload = JSON.parse(rawBody) as Record<string, unknown>;
@@ -785,7 +809,8 @@ describe('telemetry middleware context propagation, dedupe and canary matrix', (
 
     await item.telemetry.flush();
     const logs = item.logs.getFinishedLogRecords();
-    expect(logs).toHaveLength(1);
+    expect(logs).toHaveLength(2);
+    expect(logs[1]).toMatchObject({ severityText: 'INFO' });
     expect(logs[0]).toMatchObject({ severityText: 'ERROR', severityNumber: 17 });
     const rawBody = typeof logs[0]?.body === 'string' ? logs[0].body : '';
     expect(JSON.parse(rawBody)).toMatchObject({
@@ -885,7 +910,8 @@ describe('telemetry middleware context propagation, dedupe and canary matrix', (
       expect.objectContaining({ code: 'SERVICE_UNAVAILABLE' }),
     );
     const logs = item.logs.getFinishedLogRecords();
-    expect(logs).toHaveLength(1);
+    expect(logs).toHaveLength(2);
+    expect(logs[1]).toMatchObject({ severityText: 'INFO' });
     expect(logs[0]).toMatchObject({ severityText: 'ERROR', severityNumber: 17 });
     const rawBody = typeof logs[0]?.body === 'string' ? logs[0].body : '';
     expect(JSON.parse(rawBody)).toMatchObject({

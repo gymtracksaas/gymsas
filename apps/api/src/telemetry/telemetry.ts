@@ -459,6 +459,20 @@ function buildTelemetry(
             });
             markRequestErrorReported(request);
           }
+
+          if (!aborted && statusClass !== 'unknown') {
+            logger.emit({
+              severityNumber: SeverityNumber.INFO,
+              severityText: 'INFO',
+              body: JSON.stringify({
+                event: 'http.server.request.completed',
+                release: settings.release,
+                route,
+                status_class: statusClass,
+                duration_seconds: durationSeconds,
+              }),
+            });
+          }
         } catch {} finally {
           try {
             scheduleFlush();

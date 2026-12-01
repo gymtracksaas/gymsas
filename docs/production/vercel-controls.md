@@ -29,7 +29,7 @@ This is a procedure, not hosted evidence. Nothing here proves a live provider se
 ## Stage both projects
 
 - Stage **each** project from the validated tagged `main` SHA with Production settings and no domain assignment. The supported flows are the dashboard staged-production path with auto-assign disabled, or `vercel --prod --skip-domain` followed by `vercel promote` ([Vercel promotion](https://vercel.com/docs/deployments/promoting-a-deployment), [CLI staging](https://vercel.com/docs/cli/deploying-from-cli#deploying-a-staged-production-build)). Build web and API from the same SHA; never stage from an arbitrary branch head. Record both staged deployment IDs.
-- While the staged pair is protected, verify the deployed identities (SHA, project and config SHA), staged URL protection, candidate web-to-API routing, and one synthetic gym workflow — create and reread one synthetic member using owned fixtures. Anonymous requests must not reach the staged candidate URLs directly. Keep monitoring enable switches false in production builds; preproduction telemetry is limited to `develop` previews by [monitoring](../monitoring-preproduction.md).
+- While the staged pair is protected, verify the deployed identities (SHA, project and config SHA), staged URL protection, candidate web-to-API routing, and one synthetic gym workflow — create and reread one synthetic member using owned fixtures. Anonymous requests must not reach the staged candidate URLs directly. For a release that enables a production telemetry provider, verify its signal from the staged candidate using the [runtime monitoring runbook](../observability/runtime-monitoring.md).
 - If SQL is pending, validate the ordered migrations on DEV and disposable PostgreSQL (`pnpm test:database`) first (and take a local `pg_dump` before destructive/high-risk SQL). Apply PROD SQL only under its authorized procedure and verify the live result before dependent smoke; never run destructive suites against PROD ([database migrations](../database-migrations.md), [delivery](../simple-delivery.md)). A staged build is not proof that the schema or data supports it.
 
 ## Promote the approved pair
@@ -45,7 +45,7 @@ Production controls must not disturb the shared DEV environment:
 
 - Keep `develop` preview deployments, DEV environment variables and DEV aliases working as documented. Disabling production domain auto-assignment is not a change to DEV branch tracking.
 - Keep the gated DEV config-delivery workflow (`CONFIG_DEV_DELIVERY_ENABLED`) unchanged; it is a separate, config-only path and does not deploy the app.
-- Do not enable production monitoring or move preproduction telemetry into the release build. `develop` previews remain the only deployments that may enable those integrations ([monitoring](../monitoring-preproduction.md)).
+- Keep DEV telemetry settings and credentials scoped to `develop` previews. Configure any PROD telemetry with production-specific credentials through the reviewed production config. See [runtime monitoring](../observability/runtime-monitoring.md).
 - Any change to a competing DEV auto-publish route belongs only to a tested, owner-run cutover, never as a side effect of production configuration ([delivery](../simple-delivery.md), [supervised delivery](../agent-delivery-runbook.md)).
 
 ## Release record

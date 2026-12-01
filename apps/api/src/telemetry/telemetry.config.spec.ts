@@ -47,17 +47,49 @@ describe('telemetry settings', () => {
   });
 
   it.each([
-    { VERCEL_ENV: 'production' },
     { CI: 'true' },
     { CI: '1' },
     { VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: 'feature/example' },
     { VERCEL_ENV: 'preview' },
+    { VERCEL_ENV: 'production' },
     { VERCEL: '1' },
     { VERCEL_ENV: 'staging' },
   ])('keeps excluded environments disabled: %j', (environment) => {
     expect(
       readTelemetrySettings({ ...environment, GYMTRACK_TELEMETRY_MODE: 'grafana' }),
     ).toMatchObject({ enabled: false, reason: 'environment-excluded' });
+  });
+
+  it('requires production ingestion credentials and a full release SHA', () => {
+    const production = {
+      ...hostedCredentials,
+      VERCEL: '1',
+      VERCEL_ENV: 'production',
+      GYMTRACK_TELEMETRY_RELEASE: 'a'.repeat(40),
+    };
+    expect(readTelemetrySettings(production)).toMatchObject({
+      enabled: false,
+      reason: 'missing-credentials',
+    });
+    const configured = {
+      ...production,
+      GRAFANA_PROD_OTLP_ENDPOINT: hostedCredentials.GRAFANA_OTLP_ENDPOINT,
+      GRAFANA_PROD_OTLP_HEADERS: 'Authorization=Basic synthetic-production',
+    };
+    expect(readTelemetrySettings(configured)).toMatchObject({
+      enabled: true,
+      environment: 'production',
+      release: production.GYMTRACK_TELEMETRY_RELEASE,
+      headers: { Authorization: 'Basic synthetic-production' },
+    });
+    expect(readTelemetrySettings({ ...configured, GYMTRACK_TELEMETRY_RELEASE: 'dev' }))
+      .toMatchObject({ enabled: false, reason: 'invalid-release' });
+    expect(readTelemetrySettings({ ...configured, VERCEL_GIT_COMMIT_SHA: 'b'.repeat(40) }))
+      .toMatchObject({ enabled: true, release: 'b'.repeat(40) });
+    expect(readTelemetrySettings({ ...configured, GYMTRACK_TELEMETRY_MODE: 'off' }))
+      .toMatchObject({ enabled: false, reason: 'mode-off' });
+    expect(readTelemetrySettings({ ...configured, CI: 'true' }))
+      .toMatchObject({ enabled: false, reason: 'environment-excluded' });
   });
 
   it('refuses to run alongside an enabled Observe integration', () => {

@@ -9,6 +9,7 @@ export type TelemetryDisabledReason =
   | 'missing-credentials'
   | 'invalid-endpoint'
   | 'invalid-headers'
+  | 'invalid-release'
   | 'invalid-trace-sample-ratio';
 
 export type TelemetrySettings =
@@ -22,7 +23,7 @@ export type TelemetrySettings =
       endpoint: string;
       headers: Record<string, string>;
       traceSampleRatio: number;
-      environment: string;
+      environment: 'development' | 'production';
       release: string;
     };
 
@@ -41,16 +42,21 @@ export function readTelemetrySettings(
   const rawMode = (env.GYMTRACK_TELEMETRY_MODE ?? 'off').trim() || 'off';
   const requested = rawMode === 'grafana';
 
-  if (env.VERCEL_ENV === 'production' || env.CI === 'true' || env.CI === '1') {
+  if (env.CI === 'true' || env.CI === '1') {
     return disabled(requested, 'environment-excluded');
   }
 
-  const hosted = env.VERCEL_ENV === 'preview';
-  if (hosted && env.VERCEL_GIT_COMMIT_REF !== 'develop') {
+  const production = env.VERCEL_ENV === 'production';
+  const preview = env.VERCEL_ENV === 'preview';
+  if (production && env.VERCEL !== '1') {
+    return disabled(requested, 'environment-excluded');
+  }
+  if (preview && env.VERCEL_GIT_COMMIT_REF !== 'develop') {
     return disabled(requested, 'environment-excluded');
   }
   if (
-    !hosted &&
+    !production &&
+    !preview &&
     (env.VERCEL === '1' || (env.VERCEL_ENV && env.VERCEL_ENV !== 'development'))
   ) {
     return disabled(requested, 'environment-excluded');
@@ -69,19 +75,24 @@ export function readTelemetrySettings(
     return disabled(requested, 'conflicting-observe-enabled');
   }
 
-  const endpointName = hosted
-    ? 'GRAFANA_OTLP_ENDPOINT'
-    : 'GRAFANA_LOCAL_OTLP_ENDPOINT';
-  const headersName = hosted
-    ? 'GRAFANA_OTLP_HEADERS'
-    : 'GRAFANA_LOCAL_OTLP_HEADERS';
-  if (!env[endpointName]?.trim() || !env[headersName]?.trim()) {
+  const credentialPrefix = production ? 'GRAFANA_PROD' : preview ? 'GRAFANA' : 'GRAFANA_LOCAL';
+  const rawEndpoint = env[`${credentialPrefix}_OTLP_ENDPOINT`]?.trim();
+  const rawHeaders = env[`${credentialPrefix}_OTLP_HEADERS`]?.trim();
+  if (!rawEndpoint || !rawHeaders) {
     return disabled(requested, 'missing-credentials');
   }
-  const endpoint = normalizeOtlpEndpoint(env[endpointName]);
+  const endpoint = normalizeOtlpEndpoint(rawEndpoint);
   if (!endpoint) return disabled(requested, 'invalid-endpoint');
-  const headers = parseOtlpHeaders(env[headersName]);
+  const headers = parseOtlpHeaders(rawHeaders);
   if (!headers) return disabled(requested, 'invalid-headers');
+
+  const revision = env.VERCEL_GIT_COMMIT_SHA?.trim();
+  const release = production
+    ? revision || env.GYMTRACK_TELEMETRY_RELEASE?.trim() || ''
+    : preview ? revision || 'unknown-revision' : 'local-dev';
+  if (production && !/^[a-f0-9]{40}$/.test(release)) {
+    return disabled(requested, 'invalid-release');
+  }
 
   const traceSampleRatio = parseTraceSampleRatio(
     env.GYMTRACK_TELEMETRY_TRACE_SAMPLE_RATIO,
@@ -95,10 +106,8 @@ export function readTelemetrySettings(
     endpoint,
     headers,
     traceSampleRatio,
-    environment: 'development',
-    release: hosted
-      ? env.VERCEL_GIT_COMMIT_SHA?.trim() || 'unknown-revision'
-      : 'local-dev',
+    environment: production ? 'production' : 'development',
+    release,
   };
 }
 
