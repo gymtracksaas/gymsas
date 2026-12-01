@@ -146,7 +146,12 @@
         "allowTernary": false
       }
     ],
-    "no-unused-vars": "warn",
+    "no-unused-vars": [
+      "warn",
+      {
+        "reportVarsOnlyUsedAsTypes": true
+      }
+    ],
     "typescript/no-wrapper-object-types": "error",
     "typescript/prefer-as-const": "error",
     "typescript/prefer-namespace-keyword": "error",

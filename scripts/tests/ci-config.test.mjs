@@ -591,6 +591,8 @@ test('the shared CI bridge accepts only the dispatched run for the exact GitLab 
     [{ display_title: 'another revision' }, 1, /identity did not match/],
     [{ head_sha: 'b'.repeat(40) }, 1, /identity did not match/],
     [{ id: 456 }, 1, /identity did not match/],
+    [{ run_attempt: 2 }, 1, /did not pass/],
+    [{ run_attempt: undefined }, 1, /did not pass/],
   ]) {
     const fixture = `
       import assert from 'node:assert/strict';
@@ -609,6 +611,7 @@ test('the shared CI bridge accepts only the dispatched run for the exact GitLab 
           return Response.json({workflow_run_id: 123});
         }
         if (url === actions + 'runs/123/attempts/1/jobs?per_page=100') {
+          assert.equal(${JSON.stringify(expected)}, 0);
           const names = [
             'plan', 'web-validation', 'api-unit-validation', 'database-validation',
             ...[1, 2, 3, 4].map(shard => 'member-browser-validation (' + shard + '/4)'),

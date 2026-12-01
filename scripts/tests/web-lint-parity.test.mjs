@@ -85,3 +85,12 @@ test('web lint warns about relative global location navigation and permits exter
     result.output,
   );
 });
+
+test('web lint warns when a runtime variable is only used in a type query', t => {
+  const result = lintFixture(t, `
+    const sample = 1;
+    export type Sample = typeof sample;
+  `);
+  assert.equal(result.status, 0, result.output);
+  assert.equal(countDiagnostics(result.diagnostics, 'warning', 'eslint(no-unused-vars)'), 1, result.output);
+});
