@@ -25,6 +25,7 @@ Object.assign(environmentVariable, {
 });
 
 const prometheus = { type: 'prometheus', uid: 'grafanacloud-prom' };
+const loki = { type: 'loki', uid: 'grafanacloud-logs' };
 const serviceSelector = (environment) => `service_name="gymtrack-api",deployment_environment_name="${environment}"`;
 const dashboardSelector = serviceSelector('$environment');
 dashboard.spec.description = 'Gymtrack DEV and PROD operations. API data comes from Grafana OTLP. External checks and database capacity need their own verified data sources.';
@@ -76,7 +77,7 @@ for (const [index, { id, title, description, expr, legendFormat, unit }] of addi
   else panels[priorIndex] = panel;
 }
 
-function alertRule({ name, value, receiver }, { key, title, expression, threshold, summary, panelId }) {
+function alertRule({ name, value, receiver }, { key, title, expression, threshold, summary, panelId, datasource = prometheus }) {
   const env = name.toLowerCase();
   return {
     apiVersion: 'rules.alerting.grafana.app/v1beta1',
@@ -92,8 +93,14 @@ function alertRule({ name, value, receiver }, { key, title, expression, threshol
       labels: { env: value, service_name: 'gymtrack-api', severity: 'warning' },
       expressions: {
         A: {
-          datasourceUID: prometheus.uid,
-          model: { editorMode: 'code', expr: expression, instant: true, range: false, refId: 'A' },
+          datasourceUID: datasource.uid,
+          model: {
+            datasource,
+            editorMode: 'code',
+            expr: expression,
+            refId: 'A',
+            ...(datasource === loki ? { queryType: 'instant' } : { instant: true, range: false }),
+          },
           relativeTimeRange: { from: '10m', to: '0s' },
         },
         C: {
@@ -124,17 +131,16 @@ function alertRule({ name, value, receiver }, { key, title, expression, threshol
 }
 
 function apiRules(environment) {
-  const selector = serviceSelector(environment.value);
-  const completed = `${selector},http_response_status_class=~"[1-5]xx"`;
-  const count = (filter) => `sum(increase(http_server_request_duration_seconds_count{${filter}}[10m]))`;
-  const total = count(completed);
-  const errors = count(`${selector},http_response_status_class="5xx"`);
-  const latency = `histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{${completed}}[10m])))`;
+  const completed = `{${serviceSelector(environment.value)}} |= \`"event":"http.server.request.completed"\``;
+  const total = `sum(count_over_time(${completed}[10m]))`;
+  const errors = `sum(count_over_time(${completed} |= \`"status_class":"5xx"\`[10m]))`;
+  const latency = `quantile_over_time(0.95, ${completed} | json duration_seconds="duration_seconds" | unwrap duration_seconds | __error__="" [10m]) by ()`;
   return [
     alertRule(environment, {
       key: 'api-5xx',
       title: 'API server error rate above 5%',
-      expression: `((100 * (${errors} or on() (0 * ${total}))) / clamp_min(${total}, 1)) and on() (${total} >= 20)`,
+      expression: `(100 * (${errors} or vector(0))) / (${total} >= 20)`,
+      datasource: loki,
       threshold: 5,
       panelId: 6,
       summary: 'More than 5% of completed API requests returned 5xx for 5 minutes, with at least 20 completed requests per 10-minute window.',
@@ -143,6 +149,7 @@ function apiRules(environment) {
       key: 'api-latency',
       title: 'API p95 latency above 1 second',
       expression: `${latency} and on() (${total} >= 20)`,
+      datasource: loki,
       threshold: 1,
       panelId: 7,
       summary: 'API p95 exceeded 1 second for 5 minutes, with at least 20 completed requests per 10-minute window.',
@@ -154,21 +161,22 @@ function syntheticRules(environment) {
   const jobs = targets(environment.value).map(({ name }) => `gymtrack-${environment.value}-${name}`);
   const recent = `max_over_time(probe_success{job=~"${jobs.join('|')}"}[15m])`;
   const failing = `sum by (job) (max by (job, probe) (${recent}) == bool 0) >= 2`;
+  const noSuccess = `(1 - max by (job) (${recent}))`;
   const missing = jobs.map((job) => `absent_over_time(probe_success{job="${job}"}[20m])`);
   const members = `probe_success{job="gymtrack-${environment.value}-members"}`;
   return [
     alertRule(environment, {
       key: 'synthetic',
       title: 'External health or auth check failing',
-      expression: [failing, ...missing].join(' or '),
+      expression: [failing, noSuccess, ...missing].join(' or '),
       threshold: 0,
       panelId: 13,
-      summary: 'At least two probes failed all runs in the last 15 minutes for a check, or a scheduled check has stopped reporting for 20 minutes.',
+      summary: 'At least two probes failed every run, or no reporting probe passed a run, in the last 15 minutes. Also fires when a scheduled check has stopped reporting for 20 minutes.',
     }),
     alertRule(environment, {
       key: 'members',
       title: 'Browser sign-in or Members check failing',
-      expression: `(1 - max_over_time(${members}[25m])) or absent_over_time(${members}[30m])`,
+      expression: `(1 - max by (job) (max_over_time(${members}[25m]))) or absent_over_time(${members}[30m])`,
       threshold: 0,
       panelId: 13,
       summary: 'No browser check passed in the last 25 minutes, or the scheduled check has stopped reporting for 30 minutes.',

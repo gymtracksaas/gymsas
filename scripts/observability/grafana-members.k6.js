@@ -1,4 +1,4 @@
-import { check } from 'k6';
+import { check, fail } from 'k6';
 import { browser } from 'k6/browser';
 import http from 'k6/http';
 import secrets from 'k6/secrets';
@@ -12,7 +12,6 @@ export const options = {
       options: { browser: { type: 'chromium' } },
     },
   },
-  thresholds: { checks: ['rate==1'] },
 };
 
 async function addVercelCookies(context, web, secretName) {
@@ -39,7 +38,6 @@ export default async function () {
   const loginSecret = `gymtrack-${environment}-members`;
   const context = await browser.newContext();
   let stage = 'initializing browser';
-  let passed = false;
   try {
     if (bypassSecret) {
       stage = 'opening the protected DEV deployment';
@@ -60,11 +58,11 @@ export default async function () {
     stage = 'loading Members';
     await page.goto(`${web}/dashboard/members`, { waitUntil: 'domcontentloaded' });
     await page.getByLabel('Search members', { exact: true }).waitFor({ state: 'visible' });
-    passed = true;
   } catch {
-    console.error(`Gymtrack browser check failed while ${stage}.`);
+    check(false, { 'signed in and loaded Members': (result) => result });
+    fail(`Gymtrack browser check failed while ${stage}.`);
   } finally {
-    check(passed, { 'signed in and loaded Members': (result) => result });
     await context.close();
   }
+  check(true, { 'signed in and loaded Members': (result) => result });
 }

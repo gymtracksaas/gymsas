@@ -1,8 +1,6 @@
-import { check } from 'k6';
+import { check, fail } from 'k6';
 import http from 'k6/http';
 import secrets from 'k6/secrets';
-
-export const options = { thresholds: { checks: ['rate==1'] } };
 
 export default async function () {
   const { url, status, body, location, bypassSecret } = JSON.parse('__GYMTRACK_TARGET__');
@@ -13,9 +11,10 @@ export default async function () {
     headers: { 'x-vercel-protection-bypass': token },
   });
 
-  check(response, {
+  const passed = check(response, {
     'expected HTTP status': (result) => result.status === status,
     ...(body ? { 'expected health response': (result) => new RegExp(body).test(result.body) } : {}),
     ...(location ? { 'redirects to Gymtrack sign-in': (result) => new RegExp(location).test(result.headers.Location ?? '') } : {}),
   });
+  if (!passed) fail('Gymtrack endpoint did not return the expected response.');
 }
