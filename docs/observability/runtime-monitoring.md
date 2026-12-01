@@ -4,10 +4,19 @@ Open [DEV operations](https://mintkitchen2093.grafana.net/d/gymtrack-operations?
 
 | Signal | Configuration |
 | --- | --- |
-| API metrics, logs, and traces | Use Vercel project-specific exporter settings and check `service_name="gymtrack-api"` and `deployment_environment_name` in Grafana. The dashboard uses Prometheus metrics. The API alerts use one bounded Loki event per completed request and evaluate p95 above one second or 5xx above 5% for five minutes with at least 20 completed requests per ten-minute window. |
+| API metrics, logs, and traces | Use Vercel project-specific exporter settings and check `service_name="gymtrack-api"` and `deployment_environment_name` in Grafana. API throughput, p50/p95, and route rankings use one Loki event per completed request, including requests from short-lived instances. API alerts evaluate p95 above one second or 5xx above 5% for five minutes with at least 20 completed requests per ten-minute window. |
 | Database and pooler metrics | Open the Supabase Project dashboard and select the exact project. DEV and PROD each need their own project feed. The application's database readiness endpoint checks whether the API can use the database with its runtime role. |
-| External traffic | Five scheduled checks per environment cover the homepage, API health, database readiness, the signed-out web redirect, and API auth rejection. An optional browser check signs into a synthetic organization and opens Members. |
+| External traffic | Five scheduled checks per environment cover the homepage, API health, database readiness, the signed-out web redirect, and API auth rejection. An optional browser check signs into a synthetic organization and opens Members. The dashboard shows the duration of passing runs by probe. |
 | Real app usage and browser errors | [PostHog and Sentry](../monitoring-preproduction.md) collect consented screen and workflow events and sanitized browser errors. Use separate projects per environment. |
+
+## Investigate slow or frequent calls
+
+1. Select the environment and time range. Check API p50 for typical duration and p95 for slower requests. Compare periods with similar traffic before and after a change.
+2. Use **Most called API routes** to find high-volume routes. **API time spent by route** sums elapsed request times and highlights where a speedup could affect the most traffic. The slowest routes panel ranks p95 once a route has at least five completed requests in the selected range.
+3. Compare database p50/p95 by transaction operation and outcome. **Requests with repeated DB operations** counts requests that entered the same instrumented transaction type more than once. Review the sampled traces before optimizing because separate transactions of the same type can be intentional. The transaction metrics cover pool acquisition and application transaction time. For individual SQL statements and pool capacity, review the project's Supabase evidence.
+4. Open **Slow completed API requests** for the route, method, release and transaction counts of calls taking at least one second. When an entry has a trace ID, look it up in Tempo to see the timed database spans. Match trace and release when checking whether a fix helped.
+
+The Members journey measures a scheduled test account. Real-user page latency and duplicate calls within a real browser session require browser timing instrumentation. PostHog screen events and Sentry errors cover usage and failures today.
 
 ## App configuration
 
@@ -33,7 +42,7 @@ gcx --context gymtrack resources validate dashboards -p "$output/dashboard.json"
 gcx --context gymtrack dashboards update gymtrack-operations --api-version dashboard.grafana.app/v1 -f "$output/dashboard.json"
 ```
 
-Deploy the API completion event before switching its alert rules. After a safe `/health` request to the candidate deployment, set `RELEASE_SHA` to the approved full SHA and confirm the event arrived in the matching environment. The event contains the route template, response class, release and duration. Its ingestion volume grows with API traffic.
+Deploy the API completion event before switching its alert rules. After a safe `/health` request to the candidate deployment, set `RELEASE_SHA` to the approved full SHA and confirm the event arrived in the matching environment. The event contains the route template, method, response class, release, duration, database transaction counts, and a trace ID when sampled. Older events still populate API latency and route volume. The repeated database work panel needs the newer transaction fields. Event ingestion volume grows with API traffic.
 
 ```bash
 deployment_environment=development # Use production for PROD.

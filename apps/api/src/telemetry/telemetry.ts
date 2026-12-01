@@ -1,6 +1,14 @@
 import { randomUUID } from 'node:crypto';
 
-import { context, SpanKind, SpanStatusCode, trace, type Attributes } from '@opentelemetry/api';
+import {
+  context,
+  createContextKey,
+  SpanKind,
+  SpanStatusCode,
+  TraceFlags,
+  trace,
+  type Attributes,
+} from '@opentelemetry/api';
 import { SeverityNumber } from '@opentelemetry/api-logs';
 import { OTLPLogExporter } from '@opentelemetry/exporter-logs-otlp-proto';
 import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-proto';
@@ -60,6 +68,13 @@ const countInstrument = 'gymtrack.http.server.request.count';
 const errorEvent = 'http.server.error';
 const dbDurationInstrument = 'gymtrack.db.transaction.duration';
 const dbCountInstrument = 'gymtrack.db.transaction.count';
+
+class RequestDatabaseWork {
+  readonly operations = new Set<DatabaseOperationName>();
+  transactions = 0;
+}
+
+const requestDatabaseWorkKey = createContextKey('gymtrack.request.database-work');
 
 export type TelemetryExporters = {
   trace?: SpanExporter;
@@ -326,6 +341,11 @@ function buildTelemetry(
     let spanContext: ReturnType<typeof trace.setSpan> | undefined;
     let startedAt = 0n;
     try {
+      const requestWork = context.active().getValue(requestDatabaseWorkKey);
+      if (requestWork instanceof RequestDatabaseWork) {
+        requestWork.transactions += 1;
+        requestWork.operations.add(operation);
+      }
       dbSpan = tracer.startSpan(
         `db.transaction.${operation}`,
         {
@@ -406,6 +426,7 @@ function buildTelemetry(
         attributes: { 'http.request.method': method },
       });
       let finalized = false;
+      const databaseWork = new RequestDatabaseWork();
 
       const finalize = (aborted: boolean): void => {
         if (finalized) return;
@@ -461,6 +482,7 @@ function buildTelemetry(
           }
 
           if (!aborted && statusClass !== 'unknown') {
+            const { traceId, traceFlags } = span.spanContext();
             logger.emit({
               severityNumber: SeverityNumber.INFO,
               severityText: 'INFO',
@@ -468,8 +490,12 @@ function buildTelemetry(
                 event: 'http.server.request.completed',
                 release: settings.release,
                 route,
+                method,
                 status_class: statusClass,
                 duration_seconds: durationSeconds,
+                db_transactions: databaseWork.transactions,
+                db_repeated_transactions: databaseWork.transactions - databaseWork.operations.size,
+                ...(traceFlags & TraceFlags.SAMPLED ? { trace_id: traceId } : {}),
               }),
             });
           }
@@ -482,7 +508,10 @@ function buildTelemetry(
 
       shape.once('finish', () => finalize(false));
       shape.once('close', () => finalize(!shape.writableEnded));
-      spanContext = trace.setSpan(context.active(), span);
+      spanContext = trace.setSpan(
+        context.active().setValue(requestDatabaseWorkKey, databaseWork),
+        span,
+      );
       setupSucceeded = true;
     } catch {
       setupSucceeded = false;
