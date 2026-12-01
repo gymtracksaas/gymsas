@@ -66,12 +66,13 @@ test('web lint warns about relative global location navigation and permits exter
   const result = lintFixture(t, `
     export function navigate(window: { location: Location }) {
       window.location.assign("/scoped");
-      }
+    }
     export function navigateGlobal() {
       window.location.assign("/members");
+      globalThis.location.assign("/members");
       window.location.assign("https://example.com");
     }
   `);
   assert.equal(result.status, 0, result.output);
-  assert.equal(result.output.match(/warning next-compat\(no-location-assign-relative-destination\)/g)?.length, 1, result.output);
+  assert.equal(result.output.match(/warning next-compat\(no-location-assign-relative-destination\)/g)?.length, 2, result.output);
 });

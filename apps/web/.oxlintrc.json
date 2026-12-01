@@ -35,6 +35,9 @@
     "browser": true,
     "node": true
   },
+  "globals": {
+    "globalThis": "readonly"
+  },
   "settings": {
     "react": {
       "version": "19.2.9"
