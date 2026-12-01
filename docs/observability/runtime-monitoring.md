@@ -11,6 +11,8 @@ Open [DEV operations](https://mintkitchen2093.grafana.net/d/gymtrack-operations?
 
 ## App configuration
 
+Manage hosted settings through the reviewed config repository and CLI workflow in [Vercel production controls](../production/vercel-controls.md#identify-the-targets-before-any-action). Use the private env file for an authorized local smoke or GCX operation.
+
 For the API, set `GYMTRACK_TELEMETRY_MODE=grafana` and `GRAFANA_OTLP_ENDPOINT` and `GRAFANA_OTLP_HEADERS` on the Vercel DEV branch preview. Use `GRAFANA_PROD_OTLP_ENDPOINT` and `GRAFANA_PROD_OTLP_HEADERS` for Production. Provide the exact build SHA through the Vercel system variable `VERCEL_GIT_COMMIT_SHA` or the per-deployment `GYMTRACK_TELEMETRY_RELEASE`. Keep tokens in separate project environment settings or private env files. See the [API env template](../../apps/api/.env.example).
 
 For the web project, set `GYMTRACK_WEB_TELEMETRY_PRODUCTION=true` only in Vercel Production and use the production-specific PostHog and Sentry values in the [web env template](../../apps/web/.env.example). Use a per-deployment full SHA for a CLI build that does not receive the Vercel Git SHA. Start with both telemetry feature flags disabled and follow the [browser telemetry acceptance checklist](../monitoring-preproduction.md#owner-pre-production-acceptance) when enabling one provider.
