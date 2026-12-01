@@ -13,12 +13,17 @@ function lintFixture(t, source) {
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const file = join(directory, 'fixture.tsx');
   writeFileSync(file, source);
-  const result = spawnSync(process.execPath, [join(web, 'node_modules/oxlint/bin/oxlint'), file], {
+  const result = spawnSync(process.execPath, [join(web, 'node_modules/oxlint/bin/oxlint'), '--format=json', file], {
     cwd: web,
     encoding: 'utf8',
   });
   assert.ifError(result.error);
-  return { status: result.status, output: result.stdout + result.stderr };
+  const payload = JSON.parse(result.stdout);
+  return { status: result.status, diagnostics: payload.diagnostics, output: result.stdout + result.stderr };
+}
+
+function countDiagnostics(diagnostics, severity, code) {
+  return diagnostics.filter(item => item.severity === severity && item.code === code).length;
 }
 
 test('web lint rejects typed JSON for dot and bracket access and explicit any', t => {
@@ -30,8 +35,8 @@ test('web lint rejects typed JSON for dot and bracket access and explicit any', 
     }
   `);
   assert.equal(result.status, 1, result.output);
-  assert.equal(result.output.match(/gymtrack\(no-typed-json\)/g)?.length, 2, result.output);
-  assert.match(result.output, /error typescript\(no-explicit-any\)/);
+  assert.equal(countDiagnostics(result.diagnostics, 'error', 'gymtrack(no-typed-json)'), 2, result.output);
+  assert.equal(countDiagnostics(result.diagnostics, 'error', 'typescript(no-explicit-any)'), 1, result.output);
 });
 
 test('web lint accepts unknown payloads in either access syntax', t => {
@@ -43,7 +48,7 @@ test('web lint accepts unknown payloads in either access syntax', t => {
     }
   `);
   assert.equal(result.status, 0, result.output);
-  assert.doesNotMatch(result.output, /no-typed-json/);
+  assert.equal(countDiagnostics(result.diagnostics, 'error', 'gymtrack(no-typed-json)'), 0, result.output);
 });
 
 test('web lint preserves Hooks and JSX key errors and Next and accessibility warnings', t => {
@@ -56,10 +61,10 @@ test('web lint preserves Hooks and JSX key errors and Next and accessibility war
     }
   `);
   assert.equal(result.status, 1, result.output);
-  assert.match(result.output, /error react-hooks\(rules-of-hooks\)/);
-  assert.match(result.output, /error react\(jsx-key\)/);
-  assert.match(result.output, /warning next\(no-img-element\)/);
-  assert.match(result.output, /warning jsx-a11y\(alt-text\)/);
+  assert.equal(countDiagnostics(result.diagnostics, 'error', 'react-hooks(rules-of-hooks)'), 1, result.output);
+  assert.equal(countDiagnostics(result.diagnostics, 'error', 'react(jsx-key)'), 1, result.output);
+  assert.equal(countDiagnostics(result.diagnostics, 'warning', 'next(no-img-element)'), 1, result.output);
+  assert.equal(countDiagnostics(result.diagnostics, 'warning', 'jsx-a11y(alt-text)'), 1, result.output);
 });
 
 test('web lint warns about relative global location navigation and permits external navigation', t => {
@@ -74,5 +79,9 @@ test('web lint warns about relative global location navigation and permits exter
     }
   `);
   assert.equal(result.status, 0, result.output);
-  assert.equal(result.output.match(/warning next-compat\(no-location-assign-relative-destination\)/g)?.length, 2, result.output);
+  assert.equal(
+    countDiagnostics(result.diagnostics, 'warning', 'next-compat(no-location-assign-relative-destination)'),
+    2,
+    result.output,
+  );
 });
