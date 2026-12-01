@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { classifyProof, proofExit } from './journey-results.mjs';
+import { classifyProof, pairProofScreenshots, proofExit } from './journey-results.mjs';
 import { pnpmPath } from './pnpm-path.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -25,10 +25,20 @@ mkdirSync(parent, { recursive: true });
 const output = mkdtempSync(join(parent, 'proof-'));
 const git = (...values) => execFileSync('git', ['-C', root, ...values], { encoding: 'utf8' }).trim();
 const pnpm = pnpmPath();
-const proof = { target, expectedError, repeats, args, sides: {}, exitCode: 2, worktrees: [], note: 'Proof worktrees are retained for inspection; only application code/builds vary. Current test harness and fixtures are used on both sides.' };
+const proof = { target, expectedError, repeats, args, sides: {}, screenshots: [], exitCode: 2, worktrees: [], note: 'Proof worktrees are retained for inspection; only application code/builds vary. Current test harness and fixtures are used on both sides.' };
+function formatScreenshots(pairs) {
+  if (!pairs.length) return '- No proof screenshots recorded.';
+  return pairs.map(pair => {
+    const baseLink = pair.base ? `[base](<${pair.base}>)` : 'missing-base';
+    const headLink = pair.head ? `[head](<${pair.head}>)` : 'missing-head';
+    const scope = [pair.project, ...pair.test].filter(Boolean).join(' > ');
+    return `- attempt ${pair.attempt} · \`${pair.label}\`${scope ? ` (${scope})` : ''}: ${pair.status} — ${baseLink} vs ${headLink}`;
+  }).join('\n');
+}
 function persist() {
+  proof.screenshots = pairProofScreenshots(proof.sides.base?.attempts ?? [], proof.sides.head?.attempts ?? [], output);
   writeFileSync(join(output, 'proof.json'), JSON.stringify(proof, null, 2));
-  writeFileSync(join(output, 'proof.md'), `# Regression proof\n\nExit: ${proof.exitCode} (0 proven, 1 not proven, 2 setup failed, 3 assertion not reached)\n\nTarget step: ${target}\n\n${Object.entries(proof.sides).map(([name, side]) => `- ${name}: ${side.classification}; [attempts](${name}/)`).join('\n')}\n\n${proof.note}\n`);
+  writeFileSync(join(output, 'proof.md'), `# Regression proof\n\nExit: ${proof.exitCode} (0 proven, 1 not proven, 2 setup failed, 3 assertion not reached)\n\nTarget step: ${target}\n\n${Object.entries(proof.sides).map(([name, side]) => `- ${name}: ${side.classification}; [attempts](${name}/)`).join('\n')}\n\n## Screenshots\n\n${formatScreenshots(proof.screenshots)}\n\n${proof.note}\n`);
 }
 try {
   for (const [name, ref] of [['base', baseRef], ['head', headRef]]) {
@@ -48,8 +58,10 @@ try {
       const manifestPath = join(sideOutput, 'manifest.json');
       const manifest = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, 'utf8')) : undefined;
       const stepsPath = join(sideOutput, 'steps.json');
+      const attachmentsPath = join(sideOutput, 'attachments.json');
+      const attachments = existsSync(attachmentsPath) ? JSON.parse(readFileSync(attachmentsPath, 'utf8')) : [];
       const side = manifest?.summary ? { ...manifest, steps: existsSync(stepsPath) ? JSON.parse(readFileSync(stepsPath, 'utf8')) : [] } : undefined;
-      attempts.push({ classification: run.status === manifest?.exitCode ? classifyProof(side, target, expectedError) : 'setup', source: manifest?.source, processExitCode: run.status, output: sideOutput });
+      attempts.push({ attempt, classification: run.status === manifest?.exitCode ? classifyProof(side, target, expectedError) : 'setup', source: manifest?.source, processExitCode: run.status, output: sideOutput, attachments });
       proof.sides[name] = { attempts, classification: attempts.some(value => value.classification === 'setup') ? 'setup' : attempts.every(value => value.classification === attempts[0].classification) ? attempts[0].classification : 'scenario' };
       persist();
     }

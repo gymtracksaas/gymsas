@@ -338,6 +338,13 @@ skips, cleanup errors and startup failures do not prove the regression. Exit cod
 0 proven (base assertion fails/head passes), 1 not proven, 2 setup failed, 3 scenario
 stopped outside the target assertion. Inspect `proof.json`/`proof.md` and both side
 manifests; do not equate the classifier's unit tests with a real base/head proof.
+
+For visual UI regressions, call `captureProofScreenshot(page, testInfo, 'checkpoint-label')`
+from `tests/e2e/proof-screenshot.ts` immediately before the failing assertion. It only
+captures when `GYMTRACK_E2E_EVIDENCE=record` (set by `qa:prove` / `--record`), leaving
+ordinary CI capture settings unchanged. `journey-reporter.ts` indexes PNG attachments in
+`attachments.json`, and `qa:prove` pairs `proof:*` checkpoints by attempt, project, test
+and label in `proof.json` and `proof.md` (flagging any missing base or head counterpart).
 Failed polling attempts are accepted only beneath a completed successful expectation,
 using recorded step identities. Earlier terminal failures still reject the proof.
 Proof worktrees are retained under `.cache/journey-proof/` for inspection; remove
