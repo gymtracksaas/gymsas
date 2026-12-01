@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { assertSharedJobs } from './github-shared-validation.mjs';
+import { assertSharedJobs, waitForSharedJobs } from './github-shared-validation.mjs';
 
 const jobs = [
   'plan', 'web-validation', 'api-unit-validation', 'database-validation',
@@ -25,4 +25,61 @@ test('shared validation rejects missing, duplicate, skipped or failed required j
     assert.throws(() => assertSharedJobs({ total_count: invalid.length, jobs: invalid }), /exact shared validation job set/);
   }
   assert.throws(() => assertSharedJobs({ total_count: jobs.length + 1, jobs }), /exact shared validation job set/);
+});
+
+test('shared validation retries while report-finish is absent or queued', async () => {
+  const snapshots = [
+    jobs.slice(0, -1),
+    [...jobs.slice(0, -1), { name: 'report-finish', status: 'queued', conclusion: null }],
+    jobs,
+  ];
+  let requests = 0;
+  await waitForSharedJobs(async () => {
+    const snapshot = snapshots[requests++];
+    return { total_count: snapshot.length, jobs: snapshot };
+  }, 0);
+  assert.equal(requests, 3);
+});
+
+test('shared validation immediately rejects terminal mismatches, non-report-finish omissions, and invalid pending states', async () => {
+  for (const snapshot of [
+    jobs.slice(1),
+    [{ ...jobs[0], status: 'waiting', conclusion: null }, ...jobs.slice(1)],
+    [{ ...jobs[0], status: 'queued', conclusion: 'success' }, ...jobs.slice(1)],
+    [{ ...jobs[0], conclusion: 'failure' }, ...jobs.slice(1)],
+    [{ ...jobs[0], conclusion: 'cancelled' }, ...jobs.slice(1)],
+    [{ ...jobs[0], conclusion: 'skipped' }, ...jobs.slice(1)],
+  ]) {
+    let requests = 0;
+    await assert.rejects(waitForSharedJobs(async () => {
+      requests++;
+      return { total_count: snapshot.length, jobs: snapshot };
+    }, 0), /exact shared validation job set/);
+    assert.equal(requests, 1);
+  }
+});
+
+test('shared validation redacts unexpected job fields in diagnostics', async () => {
+  const marker = 'sensitive-unexpected-marker';
+  const invalid = [{ name: marker, status: marker, conclusion: marker }, ...jobs.slice(1)];
+  await assert.rejects(
+    waitForSharedJobs(async () => ({ total_count: invalid.length, jobs: invalid }), 0),
+    error => {
+      assert.doesNotMatch(error.message, new RegExp(marker));
+      assert.match(error.message, /\["unexpected","unexpected","unexpected"\]/);
+      return true;
+    },
+  );
+});
+
+test('shared validation fails after five retries with the last observed job states', async () => {
+  let requests = 0;
+  await assert.rejects(waitForSharedJobs(async () => {
+    requests++;
+    const snapshot = requests === 1
+      ? jobs.slice(0, -1)
+      : [...jobs.slice(0, -1), { name: 'report-finish', status: 'in_progress', conclusion: null }];
+    return { total_count: snapshot.length, jobs: snapshot };
+  }, 0), /total_count=11.*report-finish.*in_progress.*null/);
+  assert.equal(requests, 6);
 });
