@@ -13,7 +13,7 @@ export type LocalAuthServer = {
   close: () => Promise<void>;
 };
 
-export const LOCAL_AUTH_PORT = 5599;
+export const LOCAL_AUTH_PORT = Number(process.env.GYMTRACK_E2E_AUTH_PORT || 5599);
 export const LOCAL_AUTH_URL = `http://127.0.0.1:${LOCAL_AUTH_PORT}`;
 
 const KEY_ID = 'gymtrack-local-fixture-key';

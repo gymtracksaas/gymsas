@@ -193,7 +193,7 @@ export function sanitizeApiErrorCode(value: unknown): string | undefined {
 }
 
 function resolveApiUrl(path: string): string | null {
-  const base = process.env.NEXT_PUBLIC_API_URL?.trim();
+  const base = process.env.GYMTRACK_API_URL?.trim() || process.env.NEXT_PUBLIC_API_URL?.trim();
   if (!base) return null;
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
   let end = base.length;

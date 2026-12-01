@@ -314,7 +314,11 @@ Auth and mail remain external-provider doubles.
 
 Inspect `manifest.json` for source SHA plus dirty-patch digest, build identity,
 command, toolchain and counts. `steps.json` records assertions; `server-logs/`
-retains a bounded tail per owned process; `lifecycle.jsonl` records cleanup attempts.
+retains a bounded tail per owned process; `lifecycle.jsonl` records cleanup attempts;
+`startup.json` (and per-worker `startup-<pid>.json`) records versioned loopback origins
+and readiness metadata without secrets. Pass `--ephemeral-ports` (or
+`GYMTRACK_E2E_EPHEMERAL_PORTS=1`) to `pnpm qa:journeys` to allocate free loopback ports
+dynamically while preserving `--reuse-build` and fixed-port `qa:prove` compatibility.
 Failures start as **unclassified**: inspect the assertion, server output and stored
 rows before calling it an app bug, test bug or environment failure. Cleanup is a
 separate outcome; a passing assertion never establishes cleanup success. Logs and

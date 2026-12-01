@@ -1,6 +1,6 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -11,9 +11,9 @@ import { LOCAL_MAIL_KEY, startLocalMailServer, type LocalMailServer } from './lo
 import { grantablePermissionKeys } from '../../../apps/api/src/authorization/permission-catalog.ts';
 import { implementedActions } from '../../../apps/api/src/authorization/implemented-actions.ts';
 
-export const LOCAL_API_PORT = 5601;
+export const LOCAL_API_PORT = Number(process.env.GYMTRACK_E2E_API_PORT || 5601);
 export const LOCAL_API_URL = `http://127.0.0.1:${LOCAL_API_PORT}`;
-export const LOCAL_WEB_PORT = 5600;
+export const LOCAL_WEB_PORT = Number(process.env.GYMTRACK_E2E_WEB_PORT || 5600);
 export const LOCAL_WEB_URL = `http://127.0.0.1:${LOCAL_WEB_PORT}`;
 const APP_ROOT = process.env.GYMTRACK_E2E_APP_ROOT || process.cwd();
 
@@ -491,6 +491,11 @@ export async function startLocalMemberHarness(
       });
       await waitForServer(`${LOCAL_WEB_URL}/login`, 'web server', 90_000, web);
     }
+
+    writeStartupReceipt({
+      withWeb: Boolean(options.withWeb),
+      ephemeralPorts: LOCAL_WEB_PORT !== 5600 || LOCAL_API_PORT !== 5601 || LOCAL_AUTH_URL !== 'http://127.0.0.1:5599',
+    });
 
     let stopped = false;
     return {
@@ -1167,6 +1172,40 @@ const READY_SETTLE_MS = 500;
  * have been built against the same local origins this harness serves. The
  * runner script performs that build with exactly these values.
  */
+function writeStartupReceipt(state: { withWeb: boolean; ephemeralPorts: boolean }): void {
+  const artifactRoot = process.env.E2E_ARTIFACT_ROOT;
+  if (!artifactRoot) return;
+  const root = resolve(artifactRoot);
+  mkdirSync(root, { recursive: true });
+  const payload = JSON.stringify(
+    {
+      version: 1,
+      workerPid: process.pid,
+      startedAt: new Date().toISOString(),
+      ephemeralPorts: state.ephemeralPorts,
+      origins: {
+        ...(state.withWeb ? { web: LOCAL_WEB_URL } : {}),
+        api: LOCAL_API_URL,
+        auth: LOCAL_AUTH_URL,
+      },
+      ready: {
+        web: state.withWeb,
+        api: true,
+        auth: true,
+        database: true,
+      },
+    },
+    null,
+    2,
+  );
+  for (const name of [`startup-${process.pid}.json`, 'startup.json']) {
+    const target = join(root, name);
+    const temporary = `${target}.${process.pid}.${randomUUID()}.tmp`;
+    writeFileSync(temporary, payload, { mode: 0o600 });
+    renameSync(temporary, target);
+  }
+}
+
 function startWebProcess(): OwnedChild {
   const entry = join(
     APP_ROOT,
@@ -1179,6 +1218,8 @@ function startWebProcess(): OwnedChild {
     entry,
     ['start', 'apps/web', '--hostname', '127.0.0.1', '--port', String(LOCAL_WEB_PORT)],
     {
+      GYMTRACK_API_URL: LOCAL_API_URL,
+      GYMTRACK_SUPABASE_URL: LOCAL_AUTH_URL,
       NEXT_PUBLIC_API_URL: LOCAL_API_URL,
       NEXT_PUBLIC_SUPABASE_URL: LOCAL_AUTH_URL,
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: LOCAL_PUBLISHABLE_KEY,
