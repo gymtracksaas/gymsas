@@ -118,6 +118,7 @@ When changing a script, update its owning command reference and CI callers toget
 | Command | Needs a server/database? | Data target and use |
 |---|---|---|
 | `pnpm lint:standards` | No | Checks changed diff lines for explanatory comments/TODOs and checks web CSS/overflow guards. |
+| `pnpm test:web:browser` | Local Chromium (no server/DB/Next build) | Opt-in isolated React client-component browser tests (`apps/web/test-support/*.browser.test.mjs`) using a disposable `await using` mount helper; not part of required CI. |
 | `pnpm qa:journeys` | Disposable local PostgreSQL 17 + Chromium | Default local authenticated browser acceptance (local web + API + disposable PG + synthetic auth); `--record` captures video. |
 | `pnpm qa:prove` | Disposable local PostgreSQL 17 + Chromium | Base-vs-head regression proof. Supply the [required arguments](../../tests/e2e/README.md#prove-an-application-regression), including `--base`, `--assertion-step`, `--expected-error` and a test spec with an exact grep. |
 | `pnpm check:web`, `pnpm check:api`, `pnpm check` | No hosted server; unit/HTTP tests use mocks or in-process app setup. `pnpm check` also includes delivery/script tests. | Full pipelines used by CI; available for justified local diagnosis, not routine local handoff prerequisites. |
