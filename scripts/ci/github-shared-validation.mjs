@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 const repository = 'EGA-BUILDS/gymtrack-ci-cd';
 const workflowId = 435677871;
 const workflowBranch = 'main';
-const workflowSha = 'b4ff63d21a4ff6b540fd2a2279d0cab0e09cd0fb';
+const workflowSha = 'd2e629b4fa578a1974465fdadff001ec277c551d';
 const requiredJobs = new Map([
   ['plan', 'success'],
   ['web-validation', 'success'],
@@ -15,13 +15,20 @@ const requiredJobs = new Map([
   ['report-start', 'skipped'],
   ['report-finish', 'skipped'],
 ]);
-const pendingStatuses = new Set(['queued', 'in_progress', 'waiting', 'requested', 'pending']);
+const pendingStatuses = new Set(['pending', 'queued', 'in_progress']);
+const knownStatuses = new Set(['completed', 'pending', 'queued', 'in_progress', 'waiting', 'requested']);
+const knownConclusions = new Set([
+  'success', 'failure', 'cancelled', 'skipped', 'timed_out',
+  'action_required', 'neutral', 'stale', 'startup_failure',
+]);
 
 class SharedJobsMismatch extends Error {
   constructor(count, jobs, settling) {
-    const observed = Array.isArray(jobs) ? jobs.map(job =>
-      [job?.name, job?.status, job?.conclusion].map(value =>
-        typeof value === 'string' ? value.slice(0, 100) : null)) : [];
+    const observed = Array.isArray(jobs) ? jobs.map(job => [
+      requiredJobs.has(job?.name) ? job.name : 'unexpected',
+      knownStatuses.has(job?.status) ? job.status : 'unexpected',
+      job?.conclusion === null ? null : knownConclusions.has(job?.conclusion) ? job.conclusion : 'unexpected',
+    ]) : [];
     const total = Number.isSafeInteger(count) ? count : 'invalid';
     super('GitHub Actions did not return the exact shared validation job set. ' +
       'Observed total_count=' + total + ', jobs (name, status, conclusion): ' + JSON.stringify(observed));
@@ -31,19 +38,20 @@ class SharedJobsMismatch extends Error {
 
 export function assertSharedJobs(response) {
   const { total_count: count, jobs } = response ?? {};
+  const names = Array.isArray(jobs) ? new Set(jobs.map(job => job?.name)) : new Set();
+  const missing = [...requiredJobs.keys()].filter(name => !names.has(name));
   if (!Number.isSafeInteger(count) || count < 0 || count > requiredJobs.size ||
-      !Array.isArray(jobs) || jobs.length > requiredJobs.size ||
-      new Set(jobs.map(job => job?.name)).size !== jobs.length ||
+      !Array.isArray(jobs) || jobs.length !== count || names.size !== jobs.length ||
+      missing.some(name => name !== 'report-finish') ||
       jobs.some(job => {
         const expected = requiredJobs.get(job?.name);
         if (expected === undefined) return true;
         if (job.status === 'completed') return job.conclusion !== expected;
-        return !pendingStatuses.has(job.status) || (job.conclusion !== null && job.conclusion !== expected);
+        return !pendingStatuses.has(job.status) || job.conclusion !== null;
       })) {
     throw new SharedJobsMismatch(count, jobs, false);
   }
-  if (count !== requiredJobs.size || jobs.length !== count ||
-      jobs.some(job => job.status !== 'completed')) {
+  if (missing.length > 0 || jobs.some(job => job.status !== 'completed')) {
     throw new SharedJobsMismatch(count, jobs, true);
   }
 }

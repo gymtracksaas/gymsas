@@ -2,7 +2,7 @@
 
 **CircleCI runs application validation and owns the required GitLab pipeline status.** GitLab hosts the application repository (`trackgym101/gymsas`) and enforces **Pipelines must succeed** (skipped pipelines disallowed). On `develop`, CircleCI dispatches web, API unit, isolated PostgreSQL, and sharded Member Playwright checks to GitHub Actions and Blacksmith while keeping API HTTP and delivery validation on CircleCI. Vercel deployments and configuration delivery run on separate paths.
 
-The shared bridge checks the first dispatched attempt and exact job set. After the run completes, it retries the attempt’s job list up to five times at three-second intervals when expected jobs are missing or still settling. A terminal mismatch fails immediately. See the [verification handoff](ci/e2e-verification-handoff.md#hosted-results-after-mr-209) for hosted timings, smoke evidence and the workflow pin.
+The shared bridge checks the first dispatched attempt and exact job set. After the run completes, it retries the attempt’s job list up to five times at three-second intervals only when `report-finish` is missing or a required job is still `pending`, `queued`, or `in_progress` with a `null` conclusion. Any other omission or terminal mismatch fails immediately with allowlisted diagnostics. See the [verification handoff](ci/e2e-verification-handoff.md#hosted-results-after-mr-209) for hosted timings, smoke evidence and the workflow pin.
 
 ## Application CI workflows
 
