@@ -1,4 +1,4 @@
-<!-- For features, improvements, refactors, documentation and chores. Follow docs/agents/gitlab-tasks.md. -->
+<!-- For features, improvements, refactors, documentation and chores. Follow docs/agents/workflow.md. -->
 
 ## Goal
 
@@ -65,7 +65,7 @@
 
 ## Completion evidence
 
-<!-- Fill during implementation, never preclaim results. Follow REVIEW.md and docs/agents/git-ci-shipping.md. -->
+<!-- Fill during implementation, never preclaim results. Follow REVIEW.md and docs/ci-cd.md. -->
 
 - MR URL and exact candidate SHA:
 - Acceptance criterion → actual result/evidence or unresolved gap:

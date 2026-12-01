@@ -1,18 +1,18 @@
 openapi: 3.1.0
 info:
-  title: Gymtrack payment-period preparation
+  title: Gymtrack payments and membership periods API
   version: 0.1.0
   description: |
-    Implemented period generation and financial reads for GYM-56.
-    Active Owners can configure a personal cash code with fresh password authentication,
-    collect a full cash payment and reverse a receipt with an audited reason.
+    Implemented period generation, financial reads, cash summaries, cash PIN
+    configuration/policy, cash collection, receipt reversal, and renewal APIs.
     All responses use Cache-Control private, no-store. Money uses integer strings.
     List dates select intersecting coverage, including for receipt lists.
 
-    Authorization (GYM-93): every operation declares its exact catalogue action
-    and is enforced against the live staff membership, the live site
-    assignments and the live organization state. Legacy Owner and Manager
-    behaviour is unchanged. A custom role is denied unless the deployment has
+    Authorization (GYM-93): custom-role-enabled operations declare their exact
+    catalogue actions and are enforced against the live staff membership, live
+    site assignments, and live organization state; cash PIN policy and receipt
+    reversal remain Owner-only. Legacy Owner and Manager behaviour is unchanged.
+    A custom role is denied unless the deployment has
     activated the exact action in the custom-role rollout, which is disabled by
     default, and unless the role stores that exact grant.
     The period reads require periods.read. The receipt reads require
@@ -110,7 +110,7 @@ paths:
         Requires the custom-role action memberships.create with the read
         co-grants periods.generate, memberships.read and plans.read; legacy
         Owners and assigned Managers keep their existing behaviour, and the
-        deadlines list/export stay Owner-only. start always equals
+        deadlines export stays Owner-only. start always equals
         defaultStart, so a late renewal starts today and an early renewal
         starts the day after coverage. expiredOn is the recorded end date when
         late and null otherwise.

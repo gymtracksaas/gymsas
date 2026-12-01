@@ -63,5 +63,5 @@ Defaults match Moroccan gym operations: `MAD` currency and `Africa/Casablanca` t
 - [CONTEXT.md](CONTEXT.md) — Detailed domain vocabulary, access matrix, and open domain decisions.
 - [DESIGN.md](DESIGN.md) — Visual tokens, typography, component styling, layout, and UI guardrails.
 - [AGENTS.md](AGENTS.md) — Engineering workflow, verification commands, and security boundaries.
-- [docs/UI-UX.md](docs/UI-UX.md) and [docs/implementation/frontend-design-system.md](docs/implementation/frontend-design-system.md) — Web component architecture and shadcn/UI rules.
+- [docs/UI-UX.md](docs/UI-UX.md) — Web component architecture and shadcn/UI rules.
 - [supabase/migrations/](supabase/migrations/) — Authoritative database schema, constraints, and RLS policies.

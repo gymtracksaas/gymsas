@@ -1,6 +1,6 @@
 # Review guidance
 
-Find defects that could break the change's intended behavior. Read the linked issue, [CODE-STANDARDS.md](CODE-STANDARDS.md), relevant contracts and changed callers. [Git/CI shipping](docs/agents/git-ci-shipping.md) owns merge gates and approval policy; [agent delivery](docs/agent-delivery-runbook.md) owns delivery coordination. This guide does not authorize a merge, deployment or subagent.
+Find defects that could break the change's intended behavior. Read the linked issue, [CODE-STANDARDS.md](CODE-STANDARDS.md), relevant contracts and changed callers. [Git/CI shipping](docs/ci-cd.md) owns merge gates and approval policy; [agent delivery](docs/delivery.md) owns delivery coordination. This guide does not authorize a merge, deployment or subagent.
 
 ## Review the exact change
 
@@ -29,6 +29,6 @@ Authors fix each substantive finding or record why it does not apply. Recheck th
 
 When automated reviewers are explicitly requested, use fresh context and bounded scope. After three fix/review rounds, stop repeating patches and reassess the approach with the task owner. Do not install review automation or spawn agents merely because review is required.
 
-Independent human approval is the default for the exact final revision. Follow [Git/CI shipping](docs/agents/git-ci-shipping.md#record-review-or-an-owner-exception) to record the reviewer or an explicit owner exception. Record agent review separately from human approval. Every later push needs renewed evidence.
+Independent human approval is the default for the exact final revision. Follow [Git/CI shipping](docs/ci-cd.md#record-review-or-an-owner-exception) to record the reviewer or an explicit owner exception. Record agent review separately from human approval. Every later push needs renewed evidence.
 
-CI-001 initiative MRs targeting `develop` (`#41`, tasks `#42`–`#50`) may use the narrowly scoped autonomous review gate in [Git/CI shipping](docs/agents/git-ci-shipping.md#ci-001-initiative-review-policy); every other change keeps the default independent human review.
+CI-001 initiative MRs targeting `develop` (`#41`, tasks `#42`–`#50`) may use the narrowly scoped autonomous review gate in [Git/CI shipping](docs/ci-cd.md#record-review-or-an-owner-exception); every other change keeps the default independent human review.

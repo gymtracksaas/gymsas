@@ -19,7 +19,7 @@ simulated in the two recovery tests; the application routes and API are real.
 
 This suite exercises existing application behavior. For disposable full-stack
 execution and recordings, start with the [native journey quickstart](#native-windows-and-agent-quickstart).
-The [November 2026 audit](../../docs/qa/PLAYWRIGHT_E2E_AUDIT_2026-11-13.md) is a historical source snapshot; the journey guidance below supersedes its inventory where coverage has since been added. The general smoke projects are separate from the authenticated journey selection and are not executed by the required Member browser CI job.
+On `develop`, the four-shard CI route runs focused anonymous-access smoke after Member shard 3. See [smoke coverage and evidence](../../docs/ci-cd.md#shared-workflow-pin-and-smoke).
 Preparation for
 [GYM-95](https://linear.app/egawilldoit/issue/GYM-95) does not run browser or
 provider acceptance; future acceptance remains GYM-88 / its operational issues.
@@ -62,7 +62,7 @@ No preparation result establishes fixture state, Auth reachability or acceptance
 Use the root Node/pnpm versions. On first setup or when dependency state requires
 it, run `pnpm install --frozen-lockfile`; install the matching browser when absent
 with `pnpm exec playwright install chromium` (Linux CI: `--with-deps chromium`).
-Follow [agent execution](../../docs/agents/agent-execution.md) for opt-in
+Follow [agent execution](../../docs/agents/workflow.md) for opt-in
 delegation, per-machine heavy-job coordination and Windows/Linux shell handling.
 Do not reinstall dependencies or browsers before every run.
 Build the actual candidate with `pnpm build:web` and `pnpm build:api` **before**
@@ -446,6 +446,6 @@ pnpm qa:journeys --record owner-journey.spec.ts
 pnpm qa:journeys --record --project=chromium-journey-mobile owner-journey.spec.ts
 ```
 
-Hosted telemetry privacy, revision attribution, serverless delivery and event usage require the separate [DEV trial checklist](../../docs/observe-dev-trial.md).
+Hosted telemetry privacy, revision attribution, serverless delivery and event usage require the separate [Observe hosted trial checklist](../../docs/observability/monitoring-preproduction.md#api-observe-hosted-trial-evidence).
 
 `expectContainedViewport` requires a populated row before asserting overflow, preventing empty-table false greens.

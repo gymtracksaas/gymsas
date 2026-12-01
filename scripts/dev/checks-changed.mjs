@@ -225,7 +225,7 @@ export function commandDecisions(paths, files, options = {}) {
   const highDriftDocsTrigger = path => /^(?:\.circleci\/config\.yml|\.gitlab-ci\.yml|scripts\/(?:ci|db|dev)\/|supabase\/migrations\/|package\.json$|apps\/api\/src\/modules\/|apps\/(?:web|api)\/vercel\.json$|docs\/environments\.json$)/.test(path);
   const hasDocUpdate = paths.some(path => documentation(path) || /^docs\/.*-api.*\.yaml$/.test(path) || /^apps\/(?:web|api)\/AGENTS\.md$/.test(path));
   if (!docsOnly && !hasDocUpdate && paths.some(highDriftDocsTrigger)) {
-    add('docs impact', 'REVIEW', 'High-drift workflow, CI, migration, command or API module paths changed with no doc update. Check docs/agents/task-workflow.md#docs-impact-trigger-map and update owning docs in this MR.');
+    add('docs impact', 'REVIEW', 'High-drift workflow, CI, migration, command or API module paths changed with no doc update. Check docs/agents/workflow.md#docs-impact-trigger-map and update owning docs in this MR.');
   }
   return decisions;
 }

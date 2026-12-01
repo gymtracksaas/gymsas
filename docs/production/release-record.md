@@ -2,7 +2,7 @@
 
 One record per release. Copy this template into the **GitLab Release description** on the `prod-v*` tag and link it from the release MR. Do not maintain a parallel `.factory/` rollout ledger or commit operational receipts into the repository. Write `N/A` with a reason when a field does not apply. Leave no blank cells in the tables. Keep credentials, keys and tokens out of the record. This is a fillable template, not a completed release.
 
-The flow follows the [production rollout runbook](rollout.md). Related guides: [CI/CD architecture](../ci-cd.md), [CI and merge rules](../agents/git-ci-shipping.md), [migration guidance](../database-migrations.md), [delivery configuration](../simple-delivery.md), [environment registry](../environments.md).
+The flow follows the [production rollout runbook](rollout.md). Related guides: [CI/CD architecture](../ci-cd.md), [CI and merge rules](../ci-cd.md), [migration guidance](../database-migrations.md), [delivery configuration](../delivery.md), [app environment registry](../environments.json).
 
 ## How to use the decision gates
 

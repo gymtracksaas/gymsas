@@ -3,8 +3,8 @@ info:
   title: Gymsas Customer Domain
   version: 1.0.0
   description: >-
-    Frozen GYM-39 contract for GYM-40, GYM-41, GYM-42, GYM-43 and GYM-38.
-    These operations are future endpoints; GYM-39 registers no business controller.
+    Implemented customer-domain API contract for Members, Membership Plans,
+    Memberships, and custom roles.
     Member maps to app.customers, not an Auth User or staff membership.
     Every operation requires a verified Supabase JWT and a live organization staff
     membership. X-Organization-Id requests a scope and grants no permission.
@@ -16,19 +16,18 @@ info:
     assigns no staff member.
     An organization-defined custom role reaches only the operations its granted
     catalogue actions allow, and only while the deployment activates those
-    actions; a Membership write additionally requires the Member and Plan reads
-    it depends on, and a Membership agreement correction additionally requires
-    a role that can observe the membership's billing coverage. The per-operation
-    dependency matrix is documented in
-    docs/architecture/gym-92-membership-permissions.md.
+    actions. Membership operations below describe any additional read grants
+    and the restrictions on agreement corrections.
     Platform Admin alone grants no access. Suspended organizations retain reads
     according to RLS; all mutations require active organization status.
     PostgreSQL RLS is the final guard. No physical deletion is supported.
-    List responses are exactly {items, limit, offset, hasMore}. There is no
-    total: hasMore is computed by fetching one extra authorized row.
+    Core customer-domain list responses are {items, limit, offset, hasMore} (the
+    membership-deadlines list in docs/api-notes.md returns {items, hasMore}).
+    There is no total: hasMore is computed by fetching one extra authorized row.
     GET /members allows only limit, offset, q, siteId, status.
     GET /membership-plans allows only limit, offset, q, isActive.
-    GET /memberships allows only limit, offset, siteId, memberId, status;
+    GET /memberships allows only limit, offset, siteId, memberId, status,
+    effectiveStatus, include;
     planId is not a membership list filter and is rejected as 400 because it
     remains valid in the resource, POST /memberships and PATCH
     /memberships/{membershipId}.
@@ -289,11 +288,16 @@ paths:
     get:
       operationId: listMemberships
       description: >-
-        include=relations adds minimal authorized member and plan summaries to
-        each item. All reads include site-date validity; status remains the
-        recorded value. effectiveStatus filters validity before pagination,
-        independently of the existing recorded-status filter.
-        Unreadable related records are null; pagination still counts memberships.
+        Requires memberships.read for custom roles. Filtering by memberId also
+        requires members.read and an in-scope member. Without include, items use
+        MembershipRead. include=relations adds member (id, firstName, lastName)
+        and plan (id, name) through scoped left joins in the same authenticated
+        transaction and page query. Each relation is null independently if
+        missing, out of scope or unreadable under its own effective read grant.
+        Expansion preserves the membership rows and pagination without requiring
+        either related read grant. All reads include site-date validity; status
+        remains the recorded value. effectiveStatus filters validity before
+        pagination, independently of the recorded-status filter.
       parameters:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
@@ -328,6 +332,9 @@ paths:
         "503": *unavailable
     post:
       operationId: createMembership
+      description: >-
+        Custom roles require memberships.create, memberships.read, members.read
+        and plans.read, with all four actions granted and activated.
       requestBody:
         required: true
         content:
@@ -397,11 +404,9 @@ paths:
         together with the memberships.read echo co-grant this route requires
         may change only the recorded status of an existing membership: a plan
         or date correction is refused with 403 FORBIDDEN, uniformly, and never
-        reveals whether the agreement carries billing coverage, because such a
-        role cannot observe app.membership_periods. That narrowing is pending
-        GYM-93, which owns the custom-role branch on the periods. The full
-        dependency matrix per operation is documented in
-        docs/architecture/gym-92-membership-permissions.md.
+        reveals whether the agreement carries billing coverage. The correction
+        guard excludes custom roles even when they hold financial grants.
+        A custom-role request naming a plan also requires plans.read.
       requestBody:
         required: true
         content:

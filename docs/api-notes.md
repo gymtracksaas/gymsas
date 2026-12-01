@@ -1,0 +1,155 @@
+# Domain API notes
+
+Shared customer-domain routes require a verified Supabase bearer token and
+`X-Organization-Id`, return static error payloads, and set
+`Cache-Control: private, no-store`. Organization selection narrows the request;
+live staff scope, site assignments, organization status, and PostgreSQL RLS
+establish access. Suspended organizations retain permitted reads; writes
+require an active organization.
+
+Machine-validated OpenAPI specifications live in:
+- [customer-domain-api-contract.yaml](customer-domain-api-contract.yaml)
+- [payment-periods-api.yaml](payment-periods-api.yaml)
+- [demo-requests-api.yaml](demo-requests-api.yaml)
+
+## Payment periods and cash operations
+
+Full operation shapes are specified in [payment-periods-api.yaml](payment-periods-api.yaml).
+
+| Method & route | Behavior |
+| --- | --- |
+| `POST /membership-periods` | Create one complete calendar period (`{ membershipId, periodIndex }` 0–10000; optional `exemptReason` for free plans). Requires 16–200 char `Idempotency-Key`. |
+| `GET /membership-periods`, `GET /membership-periods/:id` | List/read authorized periods and derived state (`cancelled`, `exempt`, `paid`, `overdue`, `unpaid`). |
+| `GET /payments`, `GET /payments/:id` | List/read immutable cash receipts (coverage filters `dateFrom`/`dateTo`; collection filters `receivedFrom`/`receivedTo`, `recordedByAuthUserId`). |
+| `GET /payments/summary` | Net cash summary (Today / This Week / This Month in collected site timezone; excludes reversed payments and reports reversal counts/amounts by `reversed_at`). |
+| `POST /payments/cash-code` | Create/replace the authenticated staff member's personal cash PIN after fresh same-user password verification (stored as salted scrypt verifier). |
+| `PATCH /payments/cash-pin-policy` | Toggle whether the organization requires a personal cash PIN on collection (Owner-only). |
+| `POST /payments` | Collect full cash payment with `Idempotency-Key` (and cash PIN when required by organization policy). |
+| `POST /payments/:id/reversals` | Reverse a settlement with reason, `Idempotency-Key`, and cash PIN when required (Owner-only). |
+
+### Financial authorization and custom roles
+
+| Operation | Action | Required co-grants |
+| --- | --- | --- |
+| `GET /membership-periods`, `GET /membership-periods/:id` | `periods.read` | none |
+| `GET /payments`, `GET /payments/:id` | `payments.read` | `periods.read` |
+| `GET /payments/summary` | `payments.summary.read` | none |
+| `POST /membership-periods` | `periods.generate` | `periods.read`, `memberships.read`, `members.read` |
+
+- Custom roles require both the stored grant and deployment activation in
+  `RBAC_CUSTOM_ROLE_ACTIONS` (disabled by default). Missing grants return `403`.
+- Legacy Managers receive `403` on `/payments/summary`; custom roles see only
+  assigned sites.
+- **Cash PIN enforcement:** Controlled by the organization Owner via
+  `PATCH /payments/cash-pin-policy`. Five wrong PIN attempts lock checkout for
+  15 minutes scoped to the **organization and Auth user** across that
+  organization's sites; failed guesses commit their counter before returning
+  the error.
+- **Calendar & legacy rules:** Money uses base-10 integer strings in MAD minor
+  units. Period boundaries anchor on the agreement's original start and
+  captured snapshot interval (e.g. `2028-01-31` → `[2028-01-31, 2028-02-29)`,
+  `[2028-02-29, 2028-03-31)`). Due date equals `startsOn` (zero grace);
+  overdue requires `dueDate < site today`. Once a period exists, plan/date
+  edits to that agreement are rejected (custom roles are uniformly refused
+  plan/date corrections on memberships with `403`).
+
+## Membership deadlines and renewal
+
+### `GET /membership-deadlines`
+
+Returns `200 { items, hasMore }`.
+
+- **Query:** `view=today|upcoming|overdue|expired` (default `today`), optional
+  UUID `siteId`, `limit` (1–100, default 25), `offset` (0–100000, default 0).
+- **Authorization:** Owners read organization-wide; Managers read assigned
+  sites; custom roles need `memberships.read` + `members.read` (plus
+  `periods.read` for `overdue`). Inaccessible `siteId` returns `403`.
+- **Item fields:** `membershipId`, nullable `periodId`, `name`, `memberNumber`
+  (`GT-` + 6+ digit bigint sequence), nullable `phone`, `site`, nullable `plan`,
+  `planId`, `date`, `paymentState` (`paid`, `unpaid`, `overdue`, `exempt`,
+  `review`). Plan name and period projections apply independent `plans.read`
+  and `periods.read` gates.
+- **Date rules:** `today`/`upcoming` (tomorrow through +7 days) match
+  recorded-active end dates in site timezone; `overdue` matches unsettled
+  periods with `dueDate < site today`; `expired` matches manually expired or
+  past-end recorded-active agreements unless another recorded-active agreement
+  for the same org/site/member ends today or later. Sorted by `date`,
+  `membershipId` ascending (descending for `expired`), then `periodId`
+  ascending.
+
+### `GET /membership-deadlines/export`
+
+Owner-only. Accepts `view` and optional `siteId`. Streams `text/csv; charset=utf-8`
+with attachment filename, six French display columns, UTF-8 BOM, semicolon
+delimiters, and formula neutralization (omits `phone`, internal IDs, and
+amounts).
+
+### `GET` and `POST /membership-deadlines/{membershipId}/renewal`
+
+- **`GET`** returns `{ start, defaultStart, contiguousStart, todayStart, isLate, expiredOn, planId, plans }`.
+  `start` equals `defaultStart` (site today if late, else day after old end).
+  Allowed for Owners, assigned Managers, and custom roles with
+  `memberships.create`, `periods.generate`, `memberships.read`, `plans.read`.
+- **`POST`** returns `201`. Requires `planId`, `startDate`, inclusive `endDate`,
+  and exact two-decimal string `price`, plus optional `collectCash` and `pin`.
+  Returns `{ id, periodId }`, or `{ id, periodId, receipt }` when
+  `collectCash: true` (requires 16–200 char `Idempotency-Key` and
+  `payments.collect` for custom roles). Validates active plan/price, start
+  after old end, anniversary end date, and no overlapping non-cancelled
+  same-plan agreement under the organization write lock.
+
+## Membership validity
+
+`status` is the recorded manual state; `validity.status` is the effective state
+computed on every `GET` from one server instant using the site's current
+timezone (`validity: { status, localDate, timezone, evaluatedAt }`). `POST`
+(`201`) and `PATCH` (`200`) return recorded fields only; reads never mutate
+stored data.
+
+| Recorded status | Site-local date | Effective status |
+| --- | --- | --- |
+| active | Before start date | `scheduled` (Upcoming) |
+| active | Start date through end date inclusive | `active` |
+| active | After end date | `expired` |
+| expired / suspended / cancelled | Any date | Same recorded status |
+
+- `GET /memberships` accepts `limit`, `offset`, `siteId`, `memberId`, `status`,
+  `effectiveStatus`, and `include=relations` (filtering precedes pagination;
+  `include=relations` adds nullable `member: { id, firstName, lastName }` and
+  `plan: { id, name }`).
+- `GET /memberships/{membershipId}` accepts `include=relations`, adding
+  `relations.member` and `relations.plan` with `access: granted|denied|missing`
+  checked independently.
+- Web validates server-returned `localDate`/`status` within one calendar day of
+  `evaluatedAt` without recomputing site dates locally.
+
+## Owner site management
+
+Owner-only routes (`Cache-Control: private, no-store`):
+
+| Method | Path | Success |
+| --- | --- | --- |
+| GET | `/sites` | `200 { items, siteLimit: 2 }` ordered by name then ID (no query params) |
+| POST | `/sites` | `201` created site |
+| PATCH | `/sites/{siteId}` | `200` updated site |
+
+- Both writes require trimmed nonblank `name` (<=150 chars, no NUL) and
+  optional named IANA `timezone` (<=50 chars; defaults to org timezone on
+  create, current site timezone on edit).
+- Returns `404` for edit ID outside selected org, `409 ORGANIZATION_NOT_ACTIVE`
+  on inactive writes, `409 SITE_LIMIT_REACHED` on create at quota (edits stay
+  allowed at quota). `owner_save_site` serializes quota checks via the shared
+  organization write lock and audits in-transaction.
+
+## Staff workspace context and credential recovery
+
+- **`GET /v1/me/context`** separates workspace membership, operational sites
+  (`{ id, name, timezone }`), and business authorization. Empty site lists are
+  valid; malformed context renders `unavailable`; `/no-sites` handles an active
+  Manager with zero operational sites. Recognizes Owners, Managers, and
+  rollout-recognized custom roles.
+- **`POST /v1/me/password-change/resume`** takes `{}` and returns
+  `201 { changed: true }`. Verifies the provider receipt for the principal,
+  matches generation/operation/mutation against the Owner or staff anchor, and
+  atomically completes the gate, sets the cutoff, clears the marker, and audits
+  without issuing a second provider password write.
