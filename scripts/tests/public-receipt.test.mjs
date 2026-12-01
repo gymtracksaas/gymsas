@@ -53,6 +53,7 @@ test('publication drops malformed phases and omits an empty phase list', () => {
     { ...valid, command: 'build:api' },
     { ...valid, command: ['build:api-private'] },
     { ...valid, command: ['exec', 'playwright', 'install'] },
+    { ...valid, command: ['exec', 'playwright', 'test', '--list', '--reporter=json'] },
     ...[NaN, Infinity, -1, '1', null].map(durationMs => ({ ...valid, durationMs })),
     ...[undefined, Infinity, 0.5, '0'].map(exitCode => ({ ...valid, exitCode })),
   ];

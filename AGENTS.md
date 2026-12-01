@@ -23,7 +23,7 @@ Run from the repository root with the Node and pnpm versions declared in `packag
 | Install dependencies | `pnpm install --frozen-lockfile` |
 | Preview selected checks (no install/run) | `node scripts/dev/checks-changed.mjs --plan` |
 | Run changed or targeted tests | `pnpm checks:changed` *(supports `--test <path>`, `--name "<regex>"`, `--with-lint`)* |
-| Diff standards check (comments, CSS/UI guards) | `pnpm lint:standards` |
+| Diff standards check (add `--full` to force web CSS/UI guards locally) | `pnpm lint:standards` |
 | Web lint / typecheck | `pnpm lint:web` / `pnpm typecheck:web` |
 | API lint / typecheck | `pnpm lint:api` / `pnpm typecheck:api` |
 | E2E lint / typecheck | `pnpm lint:e2e` / `pnpm typecheck:e2e` |
@@ -36,7 +36,7 @@ Run from the repository root with the Node and pnpm versions declared in `packag
 | Delivery and script tests | `pnpm test:delivery` |
 | CircleCI status / logs / merge evidence | `pnpm ci:status` / `pnpm ci:logs` / `pnpm ci:evidence` |
 
-Pick your verification path from the [verification decision table](docs/agents/testing-debugging.md#choose-your-verification-path). Routine local testing uses the [changed-test runner](docs/agents/testing-debugging.md#changed-test-runner): `--plan` prints RUN/SKIP/REVIEW recommendations, while execution runs only selected tests and their prerequisites (run recommended lint/typecheck separately or pass `--with-lint`). Full suites stay in CI.
+Pick your verification path from the [verification decision table](docs/agents/testing-debugging.md#choose-your-verification-path). Routine local testing uses the [changed-test runner](docs/agents/testing-debugging.md#changed-test-runner): `--plan` lists scheduled work, separate commands and prerequisites, while execution runs only selected tests and their prerequisites (run recommended lint/typecheck separately or pass `--with-lint`). Full suites stay in CI.
 
 ## Task map
 
