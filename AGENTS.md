@@ -10,6 +10,10 @@ Gymtrack helps Moroccan gym operators manage organizations, sites, members, plan
 
 Use the local Factory skill for project work.
 
+## Grafana and production observability
+
+For tasks that request Grafana or require live Grafana evidence, use GCX and follow the [Grafana Agent Operations Guide](docs/observability/grafana-agent.md). Verify access from your execution environment. If access fails, report the blocker and stop only the Grafana-dependent work. Routine code changes and local tests proceed without checking Grafana. Read-only Grafana investigations may run autonomously once access is verified. Grafana changes require explicit authorization for the targeted resources.
+
 ## Delegation
 
 Work alone by default. Use subagents only when the human request or task prompt explicitly asks for delegation. Before starting any subagent, ask which model to use and wait for the answer unless the user already specified it; never silently inherit, choose or substitute another model. A review requirement does not authorize spawning agents. See [delegation boundaries](docs/agents/agent-execution.md#subagents-are-opt-in).
@@ -55,6 +59,7 @@ Pick your verification path from the [verification decision table](docs/agents/t
 | Review format and defect reporting | [REVIEW.md](REVIEW.md) |
 | CI architecture, evidence and merge gates | [docs/ci-cd.md](docs/ci-cd.md), [docs/agents/git-ci-shipping.md](docs/agents/git-ci-shipping.md), [docs/simple-delivery.md](docs/simple-delivery.md) |
 | Production rollout (one-approval operator runbook) | [docs/production/rollout.md](docs/production/rollout.md) |
+| Grafana and production observability | [docs/observability/grafana-agent.md](docs/observability/grafana-agent.md) |
 | Coordinated DEV SQL and owner delivery | [docs/agent-delivery-runbook.md](docs/agent-delivery-runbook.md) |
 | GitLab issues, templates and linkage | [docs/agents/gitlab-tasks.md](docs/agents/gitlab-tasks.md) |
 | Architecture and design decisions | [docs/agents/architecture-and-design.md](docs/agents/architecture-and-design.md) |
