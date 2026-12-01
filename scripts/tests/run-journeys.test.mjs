@@ -44,7 +44,19 @@ function fixture(t) {
     import { syncBuiltinESMExports } from 'node:module';
     const exec = childProcess.execFileSync;
     childProcess.execFileSync = (file, ...args) => /pg_ctl(?:[.]exe)?$/.test(file) ? 'pg_ctl (PostgreSQL) 17.4' : exec(file, ...args);
-    net.createServer = () => ({ once() {}, listen(port, ready) { ready(); }, close(done) { done(); } });
+    let nextPort = 41000;
+    net.createServer = () => {
+      let bound = 0;
+      return {
+        once() {},
+        listen(port, hostOrReady, maybeReady) {
+          bound = port === 0 ? nextPort++ : port;
+          (typeof hostOrReady === 'function' ? hostOrReady : maybeReady)();
+        },
+        address() { return { port: bound }; },
+        close(done) { done(); },
+      };
+    };
     syncBuiltinESMExports();
   `);
   for (const program of ['initdb', 'pg_ctl', 'psql']) put(`pg/${program}${process.platform === 'win32' ? '.exe' : ''}`, '');
@@ -99,4 +111,16 @@ test('a failed cold API build prevents the web build and database startup', t =>
   assert.ok(manifest.phases[0].command.includes('--list'));
   assert.deepEqual(manifest.phases[1].command, ['build:api']);
   assert.equal(existsSync(join(output, 'build-web.log')), false);
+});
+
+test('--ephemeral-ports allocates distinct dynamic loopback ports without mutating build provenance', t => {
+  const root = fixture(t);
+  const output = join(root, '.cache', 'ephemeral-ports');
+  const result = runJourney(root, output, ['--project=selected', '--ephemeral-ports', '--rebuild'], 'pg', ['--import', './prerequisites.mjs']);
+  assert.equal(result.status, 23, result.error ?? result.stderr);
+  const manifest = JSON.parse(readFileSync(join(output, 'manifest.json'), 'utf8'));
+  assert.equal(manifest.ephemeralPorts, true);
+  const allocated = [manifest.ports.auth, manifest.ports.web, manifest.ports.api];
+  assert.equal(new Set(allocated).size, 3);
+  for (const port of allocated) assert.ok(Number.isInteger(port) && port > 0);
 });
