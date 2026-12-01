@@ -196,6 +196,11 @@ export function commandDecisions(paths, files) {
   add('dependencies', manifestInputs ? 'RUN' : shared ? 'REVIEW' : 'SKIP', manifestInputs ? 'Manifest or lockfile inputs changed; verify lockfile/manifest consistency without mutating tracked files before push.' : shared ? 'Compiler/toolchain inputs changed. Diagnose dependency state; install only if required.' : 'Do not install routinely. Execution preflight blocks missing/stale dependencies without installing.', manifestInputs ? ['pnpm install --frozen-lockfile --lockfile-only'] : []);
   add('full suites', 'SKIP', 'Run in required CI; broaden locally only for an explicit diagnostic reason.');
   if (!docsOnly && paths.some(path => /(?:auth|permission|supabase|migration|schema|sql|database)/i.test(path))) add('security/database acceptance', 'REVIEW', 'Select real isolated database and permission/browser proof for the changed boundary; focused tests cannot waive it.');
+  const highDriftDocsTrigger = path => /^(?:\.circleci\/config\.yml|\.gitlab-ci\.yml|scripts\/(?:ci|db|dev)\/|supabase\/migrations\/|package\.json$|apps\/api\/src\/modules\/|apps\/(?:web|api)\/vercel\.json$|docs\/environments\.json$)/.test(path);
+  const hasDocUpdate = paths.some(path => documentation(path) || /^docs\/.*-api.*\.yaml$/.test(path) || /^apps\/(?:web|api)\/AGENTS\.md$/.test(path));
+  if (!docsOnly && !hasDocUpdate && paths.some(highDriftDocsTrigger)) {
+    add('docs impact', 'REVIEW', 'High-drift workflow, CI, migration, command or API module paths changed with no doc update. Check docs/agents/task-workflow.md#docs-impact-trigger-map and update owning docs in this MR.');
+  }
   return decisions;
 }
 

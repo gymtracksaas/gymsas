@@ -58,13 +58,27 @@ Follow [completion and validation handling](agent-execution.md#observe-completio
 
 When blocked, stop only the dependent action and continue independent authorized work. Before asking for help, inspect local configuration and the owning guide without printing secrets, then report the failed prerequisite, observed evidence, safe recovery attempted and smallest owner action needed.
 
-## 4. Self-review and merge readiness
+## 4. Self-review, docs impact and merge readiness
+
+### Docs impact trigger map
+
+Before pushing or opening an MR, check whether your changed paths touch any documented behavior and update the owning doc in the **same MR** (also surfaced as a `REVIEW` item by `node scripts/dev/checks-changed.mjs --plan`):
+
+| Changed paths | Owning docs to check and update |
+|---|---|
+| `.circleci/config.yml`, `.gitlab-ci.yml`, `scripts/ci/*` | [docs/ci-cd.md](../ci-cd.md), [git-ci-shipping.md](git-ci-shipping.md), [docs/production/main-release-gate.md](../production/main-release-gate.md) |
+| `supabase/migrations/*`, `scripts/db/*` | [docs/database-migrations.md](../database-migrations.md), [docs/production/database-release.md](../production/database-release.md), and `reviewedSelectColumns` in `scripts/db/runtime-contract.mjs` |
+| `package.json` scripts or `scripts/dev/*` | Root [AGENTS.md](../../AGENTS.md) (`## Commands`), [testing-debugging.md](testing-debugging.md) |
+| `apps/api/src/modules/*` (routes, DTOs, auth, contracts) | Matching OpenAPI / domain contract in `docs/*-api*.yaml` or `docs/*.md`, plus [CONTEXT.md](../../CONTEXT.md) when domain scope changes |
+| `apps/web/src/app/*` or UI patterns | [apps/web/AGENTS.md](../../apps/web/AGENTS.md), [docs/UI-UX.md](../UI-UX.md), or affected journey doc |
+| `apps/*/vercel.json`, `docs/environments.json`, production scripts | [docs/production/rollout.md](../production/rollout.md), [docs/production/vercel-controls.md](../production/vercel-controls.md) |
 
 Run a **fail-closed pre-MR self-check** on your exact diff before pushing or requesting review:
 
 - [ ] No hardcoded secrets, tokens, credentials or env dumps in diff or logs.
 - [ ] Every changed endpoint/action authorizes first, verifies live tenant/site/role entitlement and uses explicit input/write/output allowlists.
 - [ ] No debug logs, unreasoned `any`, explanatory code comments or unrelated edits.
+- [ ] Affected owning docs are updated in this same MR (or explicitly verified `None` with reason in the MR `## Docs impact` section).
 - [ ] Every acceptance criterion has concrete observed evidence (or a named blocker) in the MR `## Outcome` table.
 
 Open or update the MR using [.gitlab/merge_request_templates/Default.md](../../.gitlab/merge_request_templates/Default.md). Every issue MR must include `Refs #<iid>` (or full cross-project URL), and the agent must add the MR URL to the issue. Use `Closes #<iid>` only when merge satisfies the full completion boundary (never assume automatic closure into `develop`). Use [Git/CI shipping](git-ci-shipping.md) as the canonical merge gate:

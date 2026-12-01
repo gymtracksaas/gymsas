@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { latestRegisteredCatalog, loadCatalog } from './verify-state.mjs';
 import {
   latestRuntimeCatalogVersion,
@@ -143,6 +144,8 @@ selectedColumns['20261122185855'] = selectedColumns['20261122141115'];
 selectedColumns['20261122221037'] = selectedColumns['20261122185855'];
 selectedColumns['20261122230156'] = selectedColumns['20261122221037'];
 selectedColumns['20261123201503'] = selectedColumns['20261122230156'];
+selectedColumns['20261128221426'] = selectedColumns['20261123201503'];
+selectedColumns['20261129023853'] = selectedColumns['20261128221426'];
 
 // The reviewed column-scoped SELECT grants of the financial boundary, written
 // out here INDEPENDENTLY of the implementation's pin map.
@@ -468,5 +471,18 @@ test('keeps the role, ownership, RLS and schema privilege checks enforced at the
     const state = realistic();
     state.schemas.find(row => row.name === name).create = true;
     assert.throws(() => verifyRuntimeProof(state, financialVersion));
+  }
+});
+
+test('every registered catalog version from 20261019170000 onward has an explicit column-SELECT pin', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../../supabase/migrations/manifest.json', import.meta.url), 'utf8'));
+  const versions = Object.keys(manifest)
+    .map(name => name.slice(0, 14))
+    .filter(version => version >= restrictedVersion)
+    .sort((a, b) => a.localeCompare(b));
+  assert.ok(versions.length > 0);
+  for (const version of versions) {
+    assert.notEqual(reviewedSelectColumnsFor(version), undefined, `missing reviewedSelectColumns pin for ${version}`);
+    assert.equal(verifyRuntimeProof(proof(version), version), true, version);
   }
 });

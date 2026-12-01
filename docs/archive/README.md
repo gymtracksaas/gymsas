@@ -5,3 +5,4 @@ These documents preserve dated investigation, incidents and decisions. They do n
 - [Wave 0 evidence](wave-0/evidence.md) and [superseded checklist](wave-0/implementation-checklist.md)
 - [DEV admin schema incident, 2026-10-02](incidents/2026-10-02-dev-admin-schema-drift.md)
 - [Foundation and Sonar evidence, 2026-10-04](foundation-evidence-2026-10-04.md)
+- [First production release specification (superseded by `docs/production/rollout.md`)](production-release-spec.md)

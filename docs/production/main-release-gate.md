@@ -1,12 +1,12 @@
 # Main release gate
 
-Operator procedure and evidence requirements for releasing a reviewed `develop` revision to `main`, the reviewed production release branch. The release owner verifies the evidence before authorizing each step.
+Operator procedure and evidence requirements for releasing a reviewed `develop` revision to `main`, the reviewed production release branch. Start with the [production rollout runbook](rollout.md) for the end-to-end execution sequence.
 
-CircleCI is the application repository's only CI runner; native GitLab execution is disabled and **Pipelines must succeed** stays enabled with skipped pipelines disallowed. Production steps are owner-controlled by default and subject to the [production release authority](../../AGENTS.md#standing-authorization). See [Git/CI shipping](../agents/git-ci-shipping.md), [cutover and service checks](../agents/circleci-cutover.md) and [delivery](../simple-delivery.md).
+CircleCI owns the application repository's required GitLab pipeline status (`develop` uses the CircleCI + GitHub Actions/Blacksmith split; `main` runs `protected-branch-validation` on CircleCI); native GitLab execution is disabled and **Pipelines must succeed** stays enabled with skipped pipelines disallowed. Production steps are owner-controlled by default and subject to the [production release authority](../../AGENTS.md#standing-authorization). See [CI/CD architecture](../ci-cd.md), [Git/CI shipping](../agents/git-ci-shipping.md), [cutover and service checks](../agents/circleci-cutover.md) and [delivery](../simple-delivery.md).
 
 ## 1. Preconditions
 
-- The candidate is a reviewed `develop` head. Independent review of that exact SHA by a non-author is complete; a later push requires fresh CI and renewed review.
+- The candidate is a reviewed `develop` head. Independent review of that exact SHA is recorded, or when working solo the owner's explicit rollout authorization in the conversation serves as release sign-off; a later push requires fresh CI and renewed sign-off.
 - Record the candidate SHA from `git rev-parse <ref>`; never rely on a pasted or assumed SHA. No old, preview or prior-revision evidence certifies a new revision.
 - Keep **Pipelines must succeed** enabled and skipped pipelines disallowed. Never disable a merge check to work around missing CI.
 
@@ -16,12 +16,12 @@ The expected workflow depends on the source branch:
 
 | MR | Workflow for the current source SHA | Required jobs |
 | --- | --- | --- |
-| Feature branch → `develop` | `pilot-validation` | Six validation jobs, `candidate-catalog`, and `validation-gate` |
-| `develop` → `main` | `protected-branch-validation` | Six validation jobs and `validation-gate` |
+| Feature branch → `develop` | `pilot-validation` | Six CircleCI validation jobs, `candidate-catalog`, and `validation-gate` (8 jobs) |
+| `develop` → `main` | `develop-shared-validation` | `github-shared-validation` (verified GitHub Actions/Blacksmith run & receipts for the exact SHA), `api-e2e-validation`, `delivery-validation`, and `validation-gate` (4 CircleCI jobs) |
 
 For either MR:
 
-- Verify the current MR source SHA and the CircleCI workflow/config revision. Every required job must appear exactly once, finish successfully, and belong to the same pipeline and project. The six validation jobs are `web-validation`, `api-unit-validation`, `api-e2e-validation`, `delivery-validation`, `database-validation`, and `member-browser-validation`.
+- Verify the current MR source SHA and the CircleCI workflow/config revision. Every required job must appear exactly once, finish successfully, and belong to the same pipeline and project. For `pilot-validation` (and merged `main`'s `protected-branch-validation`), the six validation jobs are `web-validation`, `api-unit-validation`, `api-e2e-validation`, `delivery-validation`, `database-validation`, and `member-browser-validation`. For `develop-shared-validation`, also verify the linked GitHub Actions run, matrix jobs, and browser receipts referenced by `github-shared-validation`.
 - For each job that checks out code, verify that its checkout SHA equals `CIRCLE_SHA1` for the candidate. Require terminal success from `validation-gate`, which has no checkout and depends on the six validation jobs. Verify the required jobs individually.
 - The CircleCI external status must belong to that MR's selected current-head pipeline and ref. A Vercel-only or otherwise unrelated green status is not validation.
 - Missing, failed, canceled, skipped, pending, stale or incorrectly associated CircleCI evidence blocks the merge decision even if the UI appears green. MR validation certifies the source revision, not the merge result.
