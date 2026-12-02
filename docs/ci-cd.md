@@ -23,8 +23,8 @@ target. MR events, tags (`prod-v*`), and reserved branches
 - `api-unit-validation`: API lint, typecheck, unit tests, and build.
 - `api-e2e-validation`: API HTTP tests.
 - `delivery-validation`: OpenAPI contracts, delivery script tests, and SQL/catalog history.
-- `database-validation`: disposable PostgreSQL 17 acceptance (RLS/access). Runs on `small`.
-- `member-browser-validation`: E2E lint/typecheck + bounded Member Playwright journey in a disposable stack (`medium` executor; four CircleCI shards on feature branches, four Blacksmith shards on `develop`, one CircleCI runner on `main`).
+- `database-validation`: disposable PostgreSQL 17 acceptance (RLS/access). Runs on `small` with a frozen API workspace install.
+- `member-browser-validation`: E2E lint/typecheck + bounded Member Playwright journey in a disposable stack (`medium` executor; four CircleCI shards on feature branches, four Blacksmith shards on `develop`, one CircleCI runner on `main`). Feature shards build the API and web concurrently before starting their disposable acceptance stack.
 - `candidate-catalog`: regenerates candidate catalogs and verifies determinism (feature branches only).
 - `validation-gate`: CircleCI no-op aggregator with required job dependencies; CircleCI supplies the final external GitLab pipeline status.
 

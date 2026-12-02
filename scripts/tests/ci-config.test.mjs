@@ -335,7 +335,7 @@ test('every build job preserves exact checkout, pins, frozen install and cache s
 
     const steps = stepsOf(job, true);
     const restoreIndex = steps.findIndex(step => step.restore_cache);
-    const installIndex = steps.findIndex(step => step.run?.command === 'pnpm install --frozen-lockfile');
+    const installIndex = steps.findIndex(step => step.run?.command.startsWith('pnpm install --frozen-lockfile'));
     assert.ok(restoreIndex >= 0 && restoreIndex < installIndex, `${name} must restore before install`);
     const keys = steps[restoreIndex].restore_cache.keys;
     assert.equal(keys.length, 1, `${name} has no cross-scope fallback`);

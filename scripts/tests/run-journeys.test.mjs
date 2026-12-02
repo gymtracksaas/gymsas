@@ -36,6 +36,7 @@ function fixture(t) {
     if (args[0] === '--version') console.log('11.15.0');
     else if (args[0] === 'exec' && args.includes('--list')) process.exitCode = spawnSync(process.execPath, [${JSON.stringify(cli)}, ...args.slice(2)], { stdio: 'inherit' }).status ?? 1;
     else if (args[0] === 'build:api') process.exitCode = 23;
+    else if (args[0] === 'build:web') process.exitCode = 0;
     else throw new Error('Unexpected command: ' + args.join(' '));
   `);
   put('prerequisites.mjs', `
@@ -111,6 +112,18 @@ test('a failed cold API build prevents the web build and database startup', t =>
   assert.ok(manifest.phases[0].command.includes('--list'));
   assert.deepEqual(manifest.phases[1].command, ['build:api']);
   assert.equal(existsSync(join(output, 'build-web.log')), false);
+});
+
+test('parallel builds complete before a failed build stops browser acceptance', t => {
+  const root = fixture(t);
+  const output = join(root, '.cache', 'parallel-build');
+  const args = ['--project=selected', '--rebuild', '--parallel-builds'];
+  const result = runJourney(root, output, args, 'pg', ['--import', './prerequisites.mjs']);
+  assert.equal(result.status, 23, result.error ?? result.stderr);
+  const manifest = JSON.parse(readFileSync(join(output, 'manifest.json'), 'utf8'));
+  assert.equal(manifest.cleanup, 'no resources started');
+  assert.deepEqual(manifest.phases.slice(1).map(phase => phase.command[0]).sort(), ['build:api', 'build:web']);
+  assert.doesNotMatch(result.stderr, /Database startup reached/);
 });
 
 test('--ephemeral-ports allocates distinct dynamic loopback ports without mutating build provenance', t => {

@@ -232,7 +232,7 @@ jobs:
           command: |
             set -eu
             apt-get update -qq
-            apt-get install -y -qq git openssh-client ca-certificates curl xz-utils openssl
+            apt-get install -y -qq --no-install-recommends git openssh-client ca-certificates curl xz-utils openssl
       - checkout
       - run:
           name: Verify checkout revision
@@ -283,7 +283,7 @@ jobs:
                   - pnpm-v2-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
       - run:
           name: Install frozen application dependencies
-          command: pnpm install --frozen-lockfile
+          command: pnpm install --frozen-lockfile --prefer-offline --filter api...
       - run:
           name: Isolated PostgreSQL acceptance
           command: |
@@ -339,7 +339,7 @@ jobs:
           command: |
             set -eu
             apt-get update -qq
-            apt-get install -y -qq git openssh-client ca-certificates curl xz-utils
+            apt-get install -y -qq --no-install-recommends git openssh-client ca-certificates curl xz-utils
       - checkout
       - run:
           name: Verify checkout revision
@@ -367,7 +367,7 @@ jobs:
                   - pnpm-v2-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
       - run:
           name: Install frozen application dependencies
-          command: pnpm install --frozen-lockfile
+          command: pnpm install --frozen-lockfile --prefer-offline
       - when:
           condition: << parameters.use_feature_cache >>
           steps:
@@ -425,7 +425,7 @@ jobs:
             test "$node_index" -ge 0 && test "$node_index" -lt "$node_total" || exit 1
             shard_args=()
             if [ "$node_total" -gt 1 ]; then
-              shard_args+=("--shard=$((node_index + 1))/$node_total")
+              shard_args+=("--parallel-builds" "--shard=$((node_index + 1))/$node_total")
             fi
             # The deadline wraps the runner itself, so the termination signal
             # reaches the journey process tree directly instead of stopping at
