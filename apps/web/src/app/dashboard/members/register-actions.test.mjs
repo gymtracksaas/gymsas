@@ -313,7 +313,7 @@ test("a mid-session cash-code requirement is a recovery signal, not a dead end",
   const refused = await registerAndCollectAction({ message: null }, registrationForm());
   assert.equal(refused.outcomeUnknown, undefined);
   assert.equal(refused.code, "CASH_CODE_REQUIRED", "the state carries the recovery signal");
-  assert.match(refused.message, /cash code/);
+  assert.match(refused.message, /“Set my cash code”/);
   assert.equal(registerCalls().length, 1);
   assert.deepEqual(probe.revalidated, []);
 

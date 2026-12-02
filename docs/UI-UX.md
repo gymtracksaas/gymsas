@@ -70,6 +70,9 @@ shadcn/ui copies component source into this repository; we own that source.
 - Returning from a member profile with the breadcrumb or Back to Members
   restores the search, site, status and page carried from the Members list.
   A profile opened directly returns to the default Members view.
+- In the Members action row, Set my cash code opens personal code setup.
+  Register & collect cash opens registration. The registration form uses the
+  same English setup label when it asks for a cash code.
 - Staff details shows organization-wide site access for the protected Owner.
   For other staff accounts, it shows their assigned site names or No site access.
 - Create role displays catalog task names, availability and prerequisites together.

@@ -3,6 +3,7 @@
 import { requestCustomerApi, type CustomerApiResult } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 
+import { cashCodeCopy, type CashCodeLocale } from "./cash-code-copy.ts";
 import { canCollectCash, canReadCashReceipts, canRenewWithCollect } from "./contracts";
 import { parseRenewalOptions, parseRenewalResult } from "./renewal-contract";
 import { renewalAttemptBody, type RenewalAttempt } from "./renewal-attempt";
@@ -37,12 +38,17 @@ function message<T>(result: CustomerApiResult<T>): CheckoutOutcome<T> {
     ...(result.code ? { code: result.code } : {}) };
 }
 
-export async function configureCode(org: string, pin: string, password: string) {
-  return message(await requestCustomerApi({ organizationId: org, authorizeOrganization: canCollectCash, method: "POST", path: "/payments/cash-code",
+export async function configureCode(org: string, pin: string, password: string, locale: CashCodeLocale = "fr"): Promise<CheckoutOutcome<true>> {
+  const result = await requestCustomerApi({ organizationId: org, authorizeOrganization: canCollectCash, method: "POST", path: "/payments/cash-code",
     body: { pin, password }, validateResponse: value => {
       if (record(value).configured !== true) throw Error("Missing confirmation");
-      return true;
-    } }));
+      return true as const;
+    } });
+  if (result.ok || locale !== "en") return message(result);
+  const copy = cashCodeCopy.en;
+  if (result.code === "REAUTH_REQUIRED") return { ok: false, message: copy.reauth };
+  if (result.failure === "forbidden") return { ok: false, message: copy.forbidden };
+  return { ok: false, message: result.failure === "uncertain-mutation" ? copy.uncertain : copy.unavailable };
 }
 
 export async function loadPeriod(org: string, id: string) {
