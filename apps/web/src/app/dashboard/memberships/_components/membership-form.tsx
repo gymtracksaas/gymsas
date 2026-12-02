@@ -28,7 +28,7 @@ export function MembershipForm({ action, organizationId, siteId, sites, memberPi
   organizationId: string;
   siteId?: string;
   sites?: Array<{ id: string; name: string }>;
-  memberPicker?: { siteId: string; defaultQuery?: string };
+  memberPicker?: boolean;
   plans: Array<{ id: string; name: string; price: string; currency: string; isActive: boolean }>;
   membership?: Membership;
   selectedMember?: { id: string; name: string };
@@ -43,7 +43,7 @@ export function MembershipForm({ action, organizationId, siteId, sites, memberPi
     {selectedMember ? <div><input name="memberId" type="hidden" value={selectedMember.id} /><p className="text-sm text-foreground">Member: {selectedMember.name}</p></div> : null}
     {membership ? <input name="membershipId" type="hidden" value={membership.id} /> : <input name="siteId" type="hidden" value={siteId ?? ""} />}
     {!membership && siteId && sites ? <p className="rounded-lg border border-border bg-card px-4 py-3 text-sm text-foreground/80">Site: {sites.find((site) => site.id === siteId)?.name ?? "Authorized site"}.</p> : null}
-    {!membership && memberPicker ? <MemberCombobox key={`${organizationId}:${memberPicker.siteId}`} defaultQuery={memberPicker.defaultQuery} organizationId={organizationId} siteId={memberPicker.siteId} /> : null}
+    {!membership && memberPicker && siteId ? <MemberCombobox key={`${organizationId}:${siteId}`} organizationId={organizationId} siteId={siteId} /> : null}
     {agreementLocked && membership ? <div><input name="planId" type="hidden" value={membership.planId} /><p className="text-sm text-foreground">Plan: {plans.find((plan) => plan.id.toLowerCase() === membership.planId.toLowerCase())?.name ?? "Current plan"}</p></div> :
       <div><label className="block text-sm font-medium text-foreground" htmlFor="planId">Plan</label><select className={INPUT} {...planChoice} id="planId" name="planId" required><option disabled value="">Choose a plan</option>{plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.name} · {plan.price} {plan.currency}{plan.isActive ? "" : " · inactive"}</option>)}</select></div>}
     <div><label className="block text-sm font-medium text-foreground" htmlFor="startDate">Start date</label><input className={INPUT} defaultValue={membership?.startDate ?? ""} id="startDate" name="startDate" readOnly={Boolean(agreementLocked)} required type="date" /></div>

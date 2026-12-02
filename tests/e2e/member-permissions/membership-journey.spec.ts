@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { captureProofScreenshot } from '../proof-screenshot.ts';
 import { test, expect } from './journey-fixtures.ts';
-import { signIn, chooseMembershipMember, expectNoMembershipMember } from './browser-steps.ts';
+import { signIn, signOut, chooseMembershipMember, expectNoMembershipMember } from './browser-steps.ts';
 import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_WEB_URL } from './local-harness.ts';
 
 test.setTimeout(120_000);
@@ -22,6 +23,108 @@ function columnText(row: Record<string, unknown> | undefined, key: string): stri
   if (typeof value !== 'string') throw new Error(`expected text column ${key}`);
   return value;
 }
+
+const activePlanPath = "/membership-plans?limit=100&offset=0&isActive=true";
+type PlanTraffic = { requests: string[]; fail: boolean };
+const planTest = test.extend<{}, { planTraffic: PlanTraffic }>({
+  planTraffic: [{ requests: [], fail: false }, { scope: "worker" }],
+  webApiResponseStatus: async ({ planTraffic }, use) => {
+    await use(({ method, path }) => {
+      if (method === "GET" && (path === "/membership-plans" || path.startsWith("/membership-plans?"))) {
+        planTraffic.requests.push(path);
+        if (planTraffic.fail) return 503;
+      }
+    });
+  },
+});
+
+planTest('Add membership explains empty plan results and keeps the dialog context when clearing search', async ({ page, acceptance, planTraffic }, testInfo) => {
+  const { harness } = acceptance;
+  const { owner, manager } = JOURNEY_FIXTURES;
+  const organization = randomUUID();
+  const site = randomUUID();
+  const staffMembership = randomUUID();
+  const member = randomUUID();
+  const plan = randomUUID();
+  const listPath = `/dashboard/memberships?organization=${organization}`;
+  const createPath = `/dashboard/memberships/new?organization=${organization}&siteId=${site}`;
+  harness.adminSql(`
+    INSERT INTO app.organizations(id, name, slug, status) VALUES ('${organization}', 'Membership test', 'membership-${organization}', 'active');
+    INSERT INTO app.staff_memberships(organization_id, auth_user_id, role) VALUES ('${organization}', '${owner.userId}', 'owner');
+    INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role) VALUES ('${staffMembership}', '${organization}', '${manager.userId}', 'manager');
+    INSERT INTO app.sites(id, organization_id, name, timezone) VALUES ('${site}', '${organization}', 'Membership site', 'Africa/Casablanca');
+    INSERT INTO app.site_assignments(organization_id, staff_membership_id, site_id) VALUES ('${organization}', '${staffMembership}', '${site}');
+    INSERT INTO app.customers(id, organization_id, site_id, first_name, last_name, status) VALUES ('${member}', '${organization}', '${site}', 'Mina', 'Test', 'active');
+  `);
+
+  await signIn(page, manager);
+  await page.goto(listPath);
+  await page.getByRole('link', { name: 'Add membership', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Create membership' });
+  const siteField = dialog.getByRole('combobox', { name: 'Site', exact: true });
+  await expect(dialog.getByText('Choose a site to see its members.')).toBeVisible();
+  const beforeSite = planTraffic.requests.length;
+  await siteField.selectOption(site);
+  await expect(page).toHaveURL(createPath);
+  await test.step('explain the empty active catalog to Staff', async () => {
+    await captureProofScreenshot(page, testInfo, 'staff-empty-catalog');
+    await expect(dialog.getByRole('heading', { name: 'No active membership plans' }), 'staff see active plan setup guidance').toBeVisible();
+  });
+  await expect(dialog.getByText('Ask an owner to add or reactivate a plan before creating a membership.')).toBeVisible();
+  await expect(dialog.getByRole('link', { name: 'Go to Plans' })).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Create membership' })).toHaveCount(0);
+  expect(planTraffic.requests.slice(beforeSite), 'site selection needs only its normal active plan request').toEqual([activePlanPath]);
+
+  await signOut(page);
+  await expect(page).toHaveURL(/\/$/);
+  harness.adminSql(`
+    INSERT INTO app.membership_plans(id, organization_id, name, duration_months, price, is_active) VALUES ('${plan}', '${organization}', 'Monthly', 1, 300, false);
+  `);
+  await signIn(page, owner);
+  await page.goto(createPath);
+  await expect(page.getByRole('heading', { name: 'No active membership plans' })).toBeVisible();
+  await captureProofScreenshot(page, testInfo, 'owner-inactive-catalog');
+  await page.getByRole('link', { name: 'Go to Plans' }).click();
+  await expect(page).toHaveURL(`/dashboard/plans?organization=${organization}`);
+
+  planTraffic.fail = true;
+  await page.goto(createPath);
+  await expect(page.getByRole('heading', { name: 'Memberships unavailable' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /No (matching )?active/ })).toHaveCount(0);
+  planTraffic.fail = false;
+
+  harness.adminSql(`UPDATE app.membership_plans SET is_active=true WHERE id='${plan}';`);
+  await page.goto(listPath);
+  await page.getByRole('link', { name: 'Add membership', exact: true }).click();
+  await siteField.selectOption(site);
+  const memberField = dialog.getByRole('combobox', { name: 'Active member' });
+  await memberField.fill('Mina');
+  const planSearch = dialog.getByRole('textbox', { name: 'Find plan', exact: true });
+  const beforeSearch = planTraffic.requests.length;
+  await planSearch.fill('No such plan');
+  await expect(dialog.getByRole('heading', { name: 'No matching active plans' })).toBeVisible();
+  expect(planTraffic.requests.slice(beforeSearch), 'a filtered empty result needs a single filtered request').toEqual([`${activePlanPath}&q=No+such+plan`]);
+  await captureProofScreenshot(page, testInfo, 'owner-no-matching-plans');
+
+  const beforeClear = planTraffic.requests.length;
+  await dialog.getByRole('link', { name: 'Clear search' }).click();
+  await expect(page).toHaveURL(createPath);
+  await expect(siteField).toHaveValue(site);
+  await expect(planSearch).toHaveValue('');
+  await expect(memberField).toHaveValue('Mina');
+  await expect(dialog.getByRole('option', { name: 'Monthly · 300.00 MAD' })).toHaveCount(1);
+  expect(planTraffic.requests.slice(beforeClear), 'clearing uses the normal unfiltered plan request').toEqual([activePlanPath]);
+
+  await planSearch.fill('Monthly');
+  await expect(page).toHaveURL(`${createPath}&planQ=Monthly`);
+  await chooseMembershipMember(page, 'Mina', 'Mina Test');
+  await dialog.getByLabel('Plan', { exact: true }).selectOption(plan);
+  await dialog.getByLabel('Start date', { exact: true }).fill(dayOffset(0));
+  await dialog.getByLabel('End date', { exact: true }).fill(dayOffset(30));
+  await dialog.getByRole('button', { name: 'Create membership', exact: true }).click();
+  await expect(page).toHaveURL(/\/dashboard\/memberships\/[0-9a-f-]{36}/);
+  expect(harness.queryRows(`SELECT id FROM app.memberships WHERE customer_id='${member}' AND membership_plan_id='${plan}'`)).toHaveLength(1);
+});
 
 test('standard creation filters member choices by site and saves only the chosen member and plan (regression: cross-site member leakage and wrong-plan save)', async ({ page, acceptance }) => {
   const owner = JOURNEY_FIXTURES.owner;
