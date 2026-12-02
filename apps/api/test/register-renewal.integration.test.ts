@@ -84,6 +84,7 @@ async function businessRowCounts(org: string) {
 
 beforeAll(async () => {
   harness = await startCustomerPostgres({ isolation: 'template' });
+  await harness.admin`UPDATE app.sites SET timezone = 'America/Sao_Paulo' WHERE id = ${siteOne}`;
   await harness.admin`
     INSERT INTO auth.users VALUES (${collector}), (${limitedCollector}), (${noPlansCollector})`;
   await harness.admin`
