@@ -103,13 +103,69 @@ test('member search, site and status filters survive pagination and can be clear
 
     await test.step('rapid typing coalesces into one filtered list request', async () => {
       const search = filters.getByLabel('Search members', { exact: true });
+      const startQuery = 'coalesce-start';
+      await search.fill(startQuery);
+      await expect(page).toHaveURL((url) => url.searchParams.get('q') === startQuery);
+      await expect(page.getByRole('status').filter({ hasText: 'Updating results...' })).toHaveCount(0);
+
       await search.fill('');
-      const before = listRequests.length;
+      await expect(page).toHaveURL((url) => url.searchParams.get('q') === '');
+      await expect(page.getByRole('status').filter({ hasText: 'Updating results...' })).toHaveCount(0);
+
+      const rscRequests: string[] = [];
+      const onRscRequest = (request: any) => {
+        const url = new URL(request.url());
+        if (request.method() === 'GET' && url.pathname === '/dashboard/members') rscRequests.push(request.url());
+      };
+      page.on('request', onRscRequest);
+      const beforeUpstream = listRequests.length;
+      const beforeRsc = rscRequests.length;
+      await search.evaluate((field) => {
+        (window as any).__lastInputTs = performance.now();
+        field.addEventListener('input', () => { (window as any).__lastInputTs = performance.now(); }, { passive: true });
+      });
       await search.pressSequentially(prefix, { delay: 30 });
       await expect(page).toHaveURL((url) => url.searchParams.get('q') === prefix);
       await expect(page.getByRole('status').filter({ hasText: 'Updating results...' })).toHaveCount(0);
-      const requestCount = listRequests.length - before;
-      expect(requestCount, 'rapid typing should coalesce into one filtered list request').toBe(1);
+      const lastKeypressToSettledMs = await page.evaluate(() => performance.now() - (window as any).__lastInputTs);
+      page.off('request', onRscRequest);
+      const upstreamCount = listRequests.length - beforeUpstream;
+      const rscCount = rscRequests.length - beforeRsc;
+      await test.info().attach('Rapid typing coalescing', {
+        body: JSON.stringify({ upstreamCount, rscCount, lastKeypressToSettledMs }),
+        contentType: 'application/json',
+      });
+      expect(upstreamCount, 'rapid typing should coalesce into one filtered list request').toBe(1);
+    });
+
+    await test.step('held older transition applies after newer request commits', async () => {
+      const search = filters.getByLabel('Search members', { exact: true });
+      const older = 'held-older';
+      const newer = 'held-newer';
+      await search.fill(older);
+      await expect(page).toHaveURL((url) => url.searchParams.get('q') === older);
+      await expect(page.getByRole('status').filter({ hasText: 'Updating results...' })).toHaveCount(0);
+
+      const newerQuery = (url: URL) => url.pathname === '/dashboard/members' && url.searchParams.get('q') === newer;
+      let releaseSlowRequest!: () => void;
+      const slowRequest = new Promise<void>((resolve) => { releaseSlowRequest = resolve; });
+      await page.route(newerQuery, async (route) => {
+        await slowRequest;
+        await route.continue();
+      });
+      try {
+        await search.fill(newer);
+        await search.press('Enter');
+        await page.waitForRequest((request) => newerQuery(new URL(request.url())));
+        await search.fill(older);
+        releaseSlowRequest();
+        await expect(page).toHaveURL((url) => url.searchParams.get('q') === older, { timeout: 5000 });
+        await expect(search).toHaveValue(older);
+        await expect(page.getByRole('status').filter({ hasText: 'Updating results...' })).toHaveCount(0);
+      } finally {
+        await page.unrouteAll({ behavior: 'ignoreErrors' });
+        releaseSlowRequest();
+      }
     });
 
     await test.step('page through exactly the active primary-site matches', async () => {

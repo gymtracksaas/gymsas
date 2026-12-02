@@ -46,6 +46,10 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
   const isComposing = useRef(false);
   const compositionEndQuery = useRef<string | null>(null);
   const draftQuery = useRef<string | null>(null);
+  const queryRef = useRef(query);
+  useEffect(() => {
+    queryRef.current = query;
+  }, [query]);
 
   function cancelDebounce() {
     if (debounceTimer.current) {
@@ -112,7 +116,7 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
   function apply() {
     if (!form.current) return;
     const next = serializeForm(form.current);
-    if (next === (requestedQuery.current ?? query)) {
+    if (next === (requestedQuery.current ?? queryRef.current)) {
       draftQuery.current = null;
       return;
     }
