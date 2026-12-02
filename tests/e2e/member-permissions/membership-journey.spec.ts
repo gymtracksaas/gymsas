@@ -75,6 +75,8 @@ planTest('Add membership explains empty plan results and keeps the dialog contex
   await expect(dialog.getByRole('button', { name: 'Create membership' })).toHaveCount(0);
   expect(planTraffic.requests.slice(beforeSite), 'site selection needs only its normal active plan request').toEqual([activePlanPath]);
 
+  await dialog.getByRole('link', { name: 'Back to memberships' }).click();
+  await expect(dialog).toBeHidden();
   await signOut(page);
   await expect(page).toHaveURL(/\/$/);
   harness.adminSql(`
