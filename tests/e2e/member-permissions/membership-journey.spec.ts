@@ -116,10 +116,13 @@ planTest('Add membership explains empty plan results and keeps the dialog contex
   await expect(memberField).toHaveValue('Mina');
   await expect(dialog.getByRole('option', { name: 'Monthly · 300.00 MAD' })).toHaveCount(1);
   expect(planTraffic.requests.slice(beforeClear), 'clearing uses the normal unfiltered plan request').toEqual([activePlanPath]);
+  await captureProofScreenshot(page, testInfo, 'owner-cleared-plan-search');
 
   await planSearch.fill('Monthly');
   await expect(page).toHaveURL(`${createPath}&planQ=Monthly`);
-  await chooseMembershipMember(page, 'Mina', 'Mina Test');
+  await dialog.getByRole('button', { name: 'Show members' }).click();
+  await dialog.getByRole('option', { name: 'Mina Test', exact: false }).click();
+  await expect(memberField).toHaveValue('Mina Test');
   await dialog.getByLabel('Plan', { exact: true }).selectOption(plan);
   await dialog.getByLabel('Start date', { exact: true }).fill(dayOffset(0));
   await dialog.getByLabel('End date', { exact: true }).fill(dayOffset(30));
