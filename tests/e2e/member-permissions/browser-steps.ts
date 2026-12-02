@@ -15,7 +15,10 @@ export async function signIn(
   await expect(page.getByRole("heading", { level: 1 }).filter({
     hasNotText: /^(Sign in|Choosing your workspace)$/,
   }).first()).toBeVisible({ timeout: 30_000 });
-  await expect(page).toHaveURL(/\/(dashboard|select-organization|admin|no-access|start)(?:\/|\?|$)/);
+  await expect(page).toHaveURL(url =>
+    /^\/(dashboard|select-organization|admin|no-access|start)(?:\/|$)/.test(url.pathname) &&
+    url.searchParams.get("entry") !== "login",
+  );
 }
 
 export async function signOut(page: Page): Promise<void> {

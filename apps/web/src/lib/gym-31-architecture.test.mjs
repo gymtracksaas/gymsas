@@ -542,7 +542,9 @@ test("password login uses a fresh document and keeps invitations on /start", () 
   assert.match(form, /"\/dashboard\?entry=login"/);
   assert.match(form, /AUTH_ENTRY_PATH/);
   const landing = readCode("app/dashboard/_components/direct-login-invitation.tsx");
-  assert.match(landing, /invitation === "present".*window\.location\.replace\("\/start"\)/);
+  assert.match(landing, /invitation === "unknown"\) return/);
+  assert.match(landing, /pending === "present".*router\.replace\("\/start"\)/);
+  assert.match(landing, /pending === "absent".*router\.replace\("\/dashboard"\)/);
 });
 
 test(
@@ -760,7 +762,7 @@ test(
 test(
   "every role-shell page derives its data from the canonical context via workspace bootstrap",
   () => {
-    assert.match(read("lib/api/workspace-bootstrap.ts"), /resolveWorkspaceBootstrap\(getMeContext, getCredentialOnboarding\)/);
+    assert.match(read("lib/api/workspace-bootstrap.ts"), /resolveWorkspaceBootstrap\(getMeContext, getCredentialOnboarding, checkOnboardingDuringContextOutage\)/);
     for (const rel of [
       "app/dashboard/page.tsx",
       "app/no-access/page.tsx",

@@ -12,19 +12,23 @@ export type WorkspaceBootstrap =
   | { kind: "denied" }
   | { kind: "unauthenticated" }
   | { kind: "session_invalidated" }
-  | { kind: "unavailable" };
+  | { kind: "unavailable"; onboardingVerified?: true };
 
 export async function resolveWorkspaceBootstrap(
   loadContext: typeof getMeContext,
   loadOnboarding: typeof getCredentialOnboarding,
+  checkOnboardingDuringContextOutage = false,
 ): Promise<WorkspaceBootstrap> {
   const context = await loadContext();
   if (!context.ok) {
     if (context.code === "SESSION_INVALIDATED" || context.reauthenticate) {
       return { kind: "session_invalidated" };
     }
-    if (context.reason !== "forbidden") return { kind: context.reason };
-    if (!context.code) return { kind: "denied" };
+    if (context.reason === "forbidden") {
+      if (!context.code) return { kind: "denied" };
+    } else if (context.reason !== "unavailable" || !checkOnboardingDuringContextOutage) {
+      return { kind: context.reason };
+    }
   } else if (!context.context.organizations.some(
     ({ role, status }) => role === "owner" && status === "provisioning",
   )) {
@@ -39,9 +43,11 @@ export async function resolveWorkspaceBootstrap(
   if (status.credentialState !== "none" && status.credentialState !== "completed") {
     return { kind: "credential_required", status };
   }
-  return context.ok ? { kind: "ready", context: context.context } : { kind: "denied" };
+  if (context.ok) return { kind: "ready", context: context.context };
+  if (context.reason === "unavailable") return { kind: "unavailable", onboardingVerified: true };
+  return { kind: "denied" };
 }
 
-export const getWorkspaceBootstrap = cache(() =>
-  resolveWorkspaceBootstrap(getMeContext, getCredentialOnboarding),
+export const getWorkspaceBootstrap = cache((checkOnboardingDuringContextOutage = false) =>
+  resolveWorkspaceBootstrap(getMeContext, getCredentialOnboarding, checkOnboardingDuringContextOutage),
 );

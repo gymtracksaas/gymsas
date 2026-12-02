@@ -17,11 +17,15 @@ export type DatabaseOperationName =
   | 'credential_onboarding'
   | 'customer_scope';
 
+export type DatabaseTimingRecorder = (phase: 'acquire' | 'finish', elapsedMs: number) => void;
+
+export const skipDatabaseTiming: DatabaseTimingRecorder = () => undefined;
+
 export type TelemetryRuntime = {
   reportUnexpectedError(input: UnexpectedErrorInput): void;
   traceDatabaseOperation<T>(
     operation: DatabaseOperationName,
-    work: () => Promise<T>,
+    work: (recordTiming: DatabaseTimingRecorder) => Promise<T>,
   ): Promise<T>;
 };
 

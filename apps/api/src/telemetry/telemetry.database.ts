@@ -1,14 +1,14 @@
-import { trace } from '@opentelemetry/api';
-
 import {
   getActiveTelemetryRuntime,
+  skipDatabaseTiming,
+  type DatabaseTimingRecorder,
   type DatabaseOperationName,
   type TelemetryRuntime,
 } from './telemetry.runtime.js';
 
 export async function runObservedDatabaseTransaction<T>(
   operation: DatabaseOperationName,
-  work: () => Promise<T>,
+  work: (recordTiming: DatabaseTimingRecorder) => Promise<T>,
 ): Promise<T> {
   let runtime: TelemetryRuntime | undefined;
   try {
@@ -17,7 +17,7 @@ export async function runObservedDatabaseTransaction<T>(
     runtime = undefined;
   }
   if (!runtime) {
-    return work();
+    return work(skipDatabaseTiming);
   }
   return runtime.traceDatabaseOperation(operation, work);
 }
@@ -27,12 +27,12 @@ export async function runTimedDatabaseTransaction<T, Tx>(
   transaction: (callback: (tx: Tx) => Promise<T>) => Promise<T>,
   work: (tx: Tx) => Promise<T>,
 ): Promise<T> {
-  return runObservedDatabaseTransaction(operation, async () => {
+  return runObservedDatabaseTransaction(operation, async (recordTiming) => {
     const startedAt = performance.now();
     let callbackExitedAt: number | undefined;
     try {
       return await transaction(async (tx) => {
-        recordDatabasePhase('acquire', performance.now() - startedAt);
+        recordTiming('acquire', performance.now() - startedAt);
         try {
           return await work(tx);
         } finally {
@@ -41,16 +41,8 @@ export async function runTimedDatabaseTransaction<T, Tx>(
       });
     } finally {
       if (callbackExitedAt !== undefined) {
-        recordDatabasePhase('finish', performance.now() - callbackExitedAt);
+        recordTiming('finish', performance.now() - callbackExitedAt);
       }
     }
   });
-}
-
-function recordDatabasePhase(phase: 'acquire' | 'finish', elapsedMs: number): void {
-  try {
-    trace.getActiveSpan()?.setAttribute(`gymtrack.db.${phase}_ms`, elapsedMs);
-  } catch {
-    return;
-  }
 }

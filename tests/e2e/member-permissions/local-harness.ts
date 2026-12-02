@@ -389,6 +389,7 @@ export type HarnessStageContext = {
 
 export type HarnessOptions = {
   withWeb?: boolean;
+  webApiUrl?: string;
   templatePort?: number;
   /** Test seam invoked as each resource is acquired. */
   onStage?: (stage: HarnessStage, context: HarnessStageContext) => void;
@@ -483,7 +484,7 @@ export async function startLocalMemberHarness(
     await waitForServer(`${LOCAL_API_URL}/health/database`, 'API database readiness', 60_000, api);
 
     if (options.withWeb) {
-      const web = startWebProcess();
+      const web = startWebProcess(options.webApiUrl);
       owned.own('web process', () => stopOwnedChild(web));
       options.onStage?.('web-started', {
         clusterPort: cluster.port,
@@ -1206,7 +1207,7 @@ function writeStartupReceipt(state: { withWeb: boolean; ephemeralPorts: boolean 
   }
 }
 
-function startWebProcess(): OwnedChild {
+function startWebProcess(apiUrl = LOCAL_API_URL): OwnedChild {
   const entry = join(
     APP_ROOT,
     'apps/web/node_modules/next/dist/bin/next',
@@ -1218,7 +1219,7 @@ function startWebProcess(): OwnedChild {
     entry,
     ['start', 'apps/web', '--hostname', '127.0.0.1', '--port', String(LOCAL_WEB_PORT)],
     {
-      GYMTRACK_API_URL: LOCAL_API_URL,
+      GYMTRACK_API_URL: apiUrl,
       GYMTRACK_SUPABASE_URL: LOCAL_AUTH_URL,
       NEXT_PUBLIC_API_URL: LOCAL_API_URL,
       NEXT_PUBLIC_SUPABASE_URL: LOCAL_AUTH_URL,

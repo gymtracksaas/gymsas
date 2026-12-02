@@ -250,13 +250,13 @@ export default async function DashboardPage({
                 <QuickMemberSearch organizationId={organization.id} />
               </Card>
 
-              {canReadCashSummary(organization) ? (
+              {!directLogin && canReadCashSummary(organization) ? (
                 <Suspense fallback={<WidgetSkeleton title="Cash overview" />}>
                   <CashWidget ledgerHref={ledgerHref} organizationId={organization.id} />
                 </Suspense>
               ) : null}
 
-              {canViewDeadlines(organization) ? (
+              {!directLogin && canViewDeadlines(organization) ? (
                 <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
                   <Suspense fallback={<WidgetSkeleton title="Expiring soon" />}>
                     <DeadlineWidget organizationId={organization.id} view="upcoming" />

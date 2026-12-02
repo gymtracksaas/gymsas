@@ -23,7 +23,7 @@ import { PasswordChangeForm } from "./password-change-form";
 export const dynamic = "force-dynamic";
 
 export default async function StartPage() {
-  const bootstrap = await getWorkspaceBootstrap();
+  const bootstrap = await getWorkspaceBootstrap(true);
   if (bootstrap.kind === "session_invalidated") redirect("/login?reauth=1");
   if (bootstrap.kind === "credential_required") {
     const status = bootstrap.status;
@@ -71,7 +71,7 @@ export default async function StartPage() {
       </StartFrame>
     );
   }
-  if (bootstrap.kind === "unavailable") {
+  if (bootstrap.kind === "unavailable" && !bootstrap.onboardingVerified) {
     return (
       <StartFrame
         eyebrow={APP_EYEBROW}

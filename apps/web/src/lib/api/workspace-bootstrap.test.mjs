@@ -47,3 +47,16 @@ test("an expired session during the onboarding lookup requires a fresh sign-in",
     async () => ({ kind: "unauthenticated" }),
   ), { kind: "session_invalidated" });
 });
+
+test("start distinguishes a context outage from an unknown or gated credential", async () => {
+  const contextUnavailable = async () => ({ ok: false, reason: "unavailable" });
+  const clearStatus = { credentialState: "none", nextStep: "workspace" };
+  const gatedStatus = { credentialState: "revoked", nextStep: "await_admin_reissue" };
+  for (const [onboarding, expected] of [
+    [{ kind: "loaded", status: clearStatus }, { kind: "unavailable", onboardingVerified: true }],
+    [{ kind: "loaded", status: gatedStatus }, { kind: "credential_required", status: gatedStatus }],
+    [{ kind: "unavailable" }, { kind: "unavailable" }],
+  ]) {
+    assert.deepEqual(await resolveWorkspaceBootstrap(contextUnavailable, async () => onboarding, true), expected);
+  }
+});

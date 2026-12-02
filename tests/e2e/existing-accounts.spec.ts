@@ -57,7 +57,7 @@ for (const role of roles) {
     }
     await login(page, role);
     if ((role === "OWNER" || role === "MANAGER") && context.organizations.length === 1 && !context.platformAdmin) {
-      await expect(page).toHaveURL(/\/dashboard\?entry=login$/);
+      await expect(page).toHaveURL(/\/dashboard$/);
     }
     if (role !== "ADMIN") {
       await page.goto(
