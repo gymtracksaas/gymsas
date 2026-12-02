@@ -29,8 +29,8 @@ target. MR events, tags (`prod-v*`), and reserved branches
 - `validation-gate`: CircleCI no-op aggregator with required job dependencies; CircleCI supplies the final external GitLab pipeline status.
 
 Jobs verify `CIRCLE_SHA1`. Jobs that install application dependencies use pinned Node/pnpm versions with
-`--frozen-lockfile`, and receives no migration, runtime, SOPS, deployment, or
-GitLab API credentials. Feature jobs cache the pnpm store (written only by
+`--frozen-lockfile`. Feature jobs have no migration, runtime, SOPS,
+deployment, or GitLab API credentials. Feature jobs cache the pnpm store (written only by
 `web-validation`) and Chromium (7-day retention); protected workflows install
 cold without project caches.
 

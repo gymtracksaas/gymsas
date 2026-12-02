@@ -26,7 +26,7 @@ base="$merge_bases"
 
 diff_file="$(mktemp)"
 trap 'rm -f -- "$diff_file"' EXIT
-if ! git diff --raw -z --no-renames --no-ext-diff --no-textconv "$base" "$head_sha" -- > "$diff_file"; then
+if ! git diff --raw -z --no-renames --no-ext-diff --no-textconv --ignore-submodules=none "$base" "$head_sha" -- > "$diff_file"; then
   report ran unreadable-diff
 fi
 [[ -s "$diff_file" ]] || report ran empty-diff
