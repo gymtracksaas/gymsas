@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { Page } from '@playwright/test';
 import { captureProofScreenshot } from '../proof-screenshot.ts';
 import { ownerFunctionalTest, expect } from './journey-fixtures.ts';
-import { membersUrl, signIn, signOut } from './browser-steps.ts';
+import { membersUrl, signIn } from './browser-steps.ts';
+import { identityContextOptions } from './evidence.ts';
 import { JOURNEY_FIXTURES, JOURNEY_SITES } from './local-harness.ts';
 
 const test = ownerFunctionalTest.extend<{}, { listRequests: string[] }>({
@@ -16,7 +17,7 @@ const test = ownerFunctionalTest.extend<{}, { listRequests: string[] }>({
 
 test.setTimeout(120_000);
 
-test('member search, site and status filters survive pagination and can be cleared', async ({ page, acceptance, listRequests }, testInfo) => {
+test('member search, site and status filters survive pagination and can be cleared', async ({ page, acceptance, browser, listRequests }, testInfo) => {
   const owner = JOURNEY_FIXTURES.owner;
   const primary = JOURNEY_SITES.primary;
   const secondary = JOURNEY_SITES.secondary;
@@ -188,42 +189,49 @@ test('member search, site and status filters survive pagination and can be clear
     });
 
     await test.step('keep Staff site scope and profile membership pagination independent', async () => {
-      await signOut(page);
-      await expect(page).toHaveURL(/\/$/);
-      await signIn(page, JOURNEY_FIXTURES.manager);
-      await page.goto(expectedList.href);
-      await expectRestoredList(page);
-      await expect(page.getByRole('option', { name: secondary.name })).toHaveCount(0);
-      await page.getByRole('link', { name: 'View member', exact: true }).click();
-      await expect(page.getByRole('heading', { name: `${prefix} Active0`, exact: true })).toBeVisible();
-      const back = page.getByRole('link', { name: 'Back to Members', exact: true });
-      const profilePage = new URL(page.url());
-      profilePage.searchParams.set('membershipOffset', '25');
-      await page.goto(profilePage.href);
-      const membershipPages = page.getByRole('navigation', { name: 'Membership pages' });
-      await expect(membershipPages).toContainText('Showing 25–25');
-      await membershipPages.getByRole('link', { name: 'Previous page', exact: true }).click();
-      await expect(membershipPages).toContainText('Showing 0–0');
-      const before = listRequests.length;
-      await back.click();
-      await expectRestoredList(page);
-      expect(listRequests.slice(before), 'Staff return issues one scoped filtered request').toEqual([expectedRequest]);
-      await captureProofScreenshot(page, testInfo, 'staff-members-return');
-
-      await page.goto(href(oldestId));
-      await back.click();
-      await expect(page).toHaveURL(membersUrl(owner.organizationId));
-      await expect(page.getByLabel('Search members', { exact: true })).toHaveValue('');
-
-      await page.goto(`${href(oldestId)}&status=invalid`);
-      await back.click();
-      await expect(page.getByText('Check the member details and try again.')).toBeVisible();
-
-      for (const site of [secondary, foreign]) {
-        await page.goto(`${href(oldestId)}&siteId=${site.id}`);
+      const staffContext = await browser.newContext({
+        ...identityContextOptions(),
+        storageState: { cookies: [], origins: [] },
+      });
+      try {
+        const staffPage = await staffContext.newPage();
+        await signIn(staffPage, JOURNEY_FIXTURES.manager);
+        await staffPage.goto(expectedList.href);
+        await expectRestoredList(staffPage);
+        await expect(staffPage.getByRole('option', { name: secondary.name })).toHaveCount(0);
+        await staffPage.getByRole('link', { name: 'View member', exact: true }).click();
+        await expect(staffPage.getByRole('heading', { name: `${prefix} Active0`, exact: true })).toBeVisible();
+        const back = staffPage.getByRole('link', { name: 'Back to Members', exact: true });
+        const profilePage = new URL(staffPage.url());
+        profilePage.searchParams.set('membershipOffset', '25');
+        await staffPage.goto(profilePage.href);
+        const membershipPages = staffPage.getByRole('navigation', { name: 'Membership pages' });
+        await expect(membershipPages).toContainText('Showing 25–25');
+        await membershipPages.getByRole('link', { name: 'Previous page', exact: true }).click();
+        await expect(membershipPages).toContainText('Showing 0–0');
+        const before = listRequests.length;
         await back.click();
-        await expect(page.getByText('You do not have access to this organization or site.')).toBeVisible();
-        await expect(page.getByRole('link', { name: 'View member', exact: true })).toHaveCount(0);
+        await expectRestoredList(staffPage);
+        expect(listRequests.slice(before), 'Staff return issues one scoped filtered request').toEqual([expectedRequest]);
+        await captureProofScreenshot(staffPage, testInfo, 'staff-members-return');
+
+        await staffPage.goto(href(oldestId));
+        await back.click();
+        await expect(staffPage).toHaveURL(membersUrl(owner.organizationId));
+        await expect(staffPage.getByLabel('Search members', { exact: true })).toHaveValue('');
+
+        await staffPage.goto(`${href(oldestId)}&status=invalid`);
+        await back.click();
+        await expect(staffPage.getByText('Check the member details and try again.')).toBeVisible();
+
+        for (const site of [secondary, foreign]) {
+          await staffPage.goto(`${href(oldestId)}&siteId=${site.id}`);
+          await back.click();
+          await expect(staffPage.getByText('You do not have access to this organization or site.')).toBeVisible();
+          await expect(staffPage.getByRole('link', { name: 'View member', exact: true })).toHaveCount(0);
+        }
+      } finally {
+        await staffContext.close();
       }
     });
   } finally {
