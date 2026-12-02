@@ -1,6 +1,7 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer as createHttpServer, request as httpRequest } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -390,6 +391,7 @@ export type HarnessStageContext = {
 export type HarnessOptions = {
   withWeb?: boolean;
   templatePort?: number;
+  webApiResponseStatus?: (request: { method: string; path: string }) => number | undefined;
   /** Test seam invoked as each resource is acquired. */
   onStage?: (stage: HarnessStage, context: HarnessStageContext) => void;
   /**
@@ -483,7 +485,9 @@ export async function startLocalMemberHarness(
     await waitForServer(`${LOCAL_API_URL}/health/database`, 'API database readiness', 60_000, api);
 
     if (options.withWeb) {
-      const web = startWebProcess();
+      const proxy = options.webApiResponseStatus ? await startWebApiProxy(options.webApiResponseStatus) : undefined;
+      if (proxy) owned.own('web API proxy', proxy.close);
+      const web = startWebProcess(proxy?.origin);
       owned.own('web process', () => stopOwnedChild(web));
       options.onStage?.('web-started', {
         clusterPort: cluster.port,
@@ -1206,7 +1210,40 @@ function writeStartupReceipt(state: { withWeb: boolean; ephemeralPorts: boolean 
   }
 }
 
-function startWebProcess(): OwnedChild {
+async function startWebApiProxy(responseStatus: NonNullable<HarnessOptions['webApiResponseStatus']>) {
+  const server = createHttpServer((incoming, response) => {
+    const method = incoming.method ?? 'GET';
+    const path = incoming.url ?? '/';
+    const override = responseStatus({ method, path });
+    if (override !== undefined) {
+      response.writeHead(override, { 'content-type': 'application/json' });
+      response.end('{}');
+      return;
+    }
+    const upstream = httpRequest({ hostname: '127.0.0.1', port: LOCAL_API_PORT, method, path, headers: incoming.headers }, result => {
+      response.writeHead(result.statusCode ?? 502, result.headers);
+      result.pipe(response);
+    });
+    upstream.on('error', () => {
+      if (!response.headersSent) response.writeHead(502);
+      response.end();
+    });
+    response.on('close', () => upstream.destroy());
+    incoming.pipe(upstream);
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Missing loopback API proxy port.');
+  return {
+    origin: `http://127.0.0.1:${address.port}`,
+    close: (): Promise<void> => new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve())),
+  };
+}
+
+function startWebProcess(serverApiUrl = LOCAL_API_URL): OwnedChild {
   const entry = join(
     APP_ROOT,
     'apps/web/node_modules/next/dist/bin/next',
@@ -1218,7 +1255,7 @@ function startWebProcess(): OwnedChild {
     entry,
     ['start', 'apps/web', '--hostname', '127.0.0.1', '--port', String(LOCAL_WEB_PORT)],
     {
-      GYMTRACK_API_URL: LOCAL_API_URL,
+      GYMTRACK_API_URL: serverApiUrl,
       GYMTRACK_SUPABASE_URL: LOCAL_AUTH_URL,
       NEXT_PUBLIC_API_URL: LOCAL_API_URL,
       NEXT_PUBLIC_SUPABASE_URL: LOCAL_AUTH_URL,
