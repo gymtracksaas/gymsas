@@ -32,8 +32,6 @@ describe('new provisioning identity HTTP boundary', () => {
     const text = dialect.sqlToQuery(query).sql;
     if (text.includes('credential_gate_allows_business_access'))
       return [{ allowed: false, organizationStatus: 'provisioning' }];
-    if (text.includes('credential_onboarding_organization_status'))
-      return [{ status: 'provisioning' }];
     if (text.includes('owner_first_site'))
       return [{ result: { state: 'ready', timezone: 'Africa/Casablanca' } }];
     throw new Error('Unexpected business query');
@@ -42,7 +40,7 @@ describe('new provisioning identity HTTP boundary', () => {
     const tx = {
       execute,
       select: () => ({
-        from: () => ({ where: () => ({ limit: async () => [gate] }) }),
+        from: () => ({ where: () => ({ limit: async () => [{ ...gate, organizationStatus: 'provisioning' }] }) }),
       }),
     };
     const database = {
