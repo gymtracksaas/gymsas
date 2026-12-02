@@ -1,16 +1,27 @@
 import { randomUUID } from 'node:crypto';
-import { ownerFunctionalTest as test, expect } from './journey-fixtures.ts';
-import { membersUrl } from './browser-steps.ts';
+import type { Page } from '@playwright/test';
+import { captureProofScreenshot } from '../proof-screenshot.ts';
+import { ownerFunctionalTest, expect } from './journey-fixtures.ts';
+import { membersUrl, signIn, signOut } from './browser-steps.ts';
 import { JOURNEY_FIXTURES, JOURNEY_SITES } from './local-harness.ts';
+
+const test = ownerFunctionalTest.extend<{}, { listRequests: string[] }>({
+  listRequests: [[], { scope: 'worker' }],
+  webApiResponseStatus: async ({ listRequests }, use) => {
+    await use(({ method, path }) => {
+      if (method === 'GET' && path.startsWith('/members?')) listRequests.push(path);
+    });
+  },
+});
 
 test.setTimeout(120_000);
 
-test('member search, site and status filters survive pagination and can be cleared', async ({ page, acceptance }) => {
+test('member search, site and status filters survive pagination and can be cleared', async ({ page, acceptance, listRequests }, testInfo) => {
   const owner = JOURNEY_FIXTURES.owner;
   const primary = JOURNEY_SITES.primary;
   const secondary = JOURNEY_SITES.secondary;
   const foreign = JOURNEY_SITES.foreign;
-  const prefix = `List${randomUUID()}`;
+  const prefix = `QA List ${randomUUID().slice(0, 8)}`;
   const oldestId = randomUUID();
   const activeIds = [oldestId, ...Array.from({ length: 25 }, () => randomUUID())];
   const inactiveId = randomUUID();
@@ -18,8 +29,26 @@ test('member search, site and status filters survive pagination and can be clear
   const foreignId = randomUUID();
   const ids = [...activeIds, inactiveId, secondaryId, foreignId];
   const href = (id: string) => `/dashboard/members/${id}?organization=${owner.organizationId}`;
+  const identityHref = (id: string) => new RegExp(`^${href(id).replace('?', '\\?')}(?:&|$)`);
+  const profile = page.getByRole('heading', { name: `${prefix} Active0`, exact: true });
   const links = page.getByRole('link', { name: 'View member', exact: true });
   const filters = page.getByRole('form', { name: 'Filter members', exact: true });
+  const expectedList = new URL(membersUrl(owner.organizationId));
+  expectedList.searchParams.set('q', prefix);
+  expectedList.searchParams.set('siteId', primary.id);
+  expectedList.searchParams.set('status', 'active');
+  expectedList.searchParams.set('offset', '25');
+  const expectedRequest = `/members?${new URLSearchParams({ limit: '25', offset: '25', q: prefix, siteId: primary.id, status: 'active' })}`;
+
+  async function expectRestoredList(currentPage: Page) {
+    await expect(currentPage, 'the profile return restores the filtered Members page').toHaveURL(expectedList.href);
+    await expect(currentPage.getByLabel('Search members', { exact: true })).toHaveValue(prefix);
+    await expect(currentPage.getByLabel('Site', { exact: true })).toHaveValue(primary.id);
+    await expect(currentPage.getByLabel('Status', { exact: true })).toHaveValue('active');
+    await expect(currentPage.getByRole('link', { name: 'View member', exact: true })).toHaveCount(1);
+    await expect(currentPage.getByRole('link', { name: 'View member', exact: true })).toHaveAttribute('href', identityHref(oldestId));
+    await expect(currentPage.getByRole('navigation', { name: 'Member pages' })).toContainText('Showing 26–26');
+  }
 
   try {
     await test.step('arrange two pages plus excluded site, organization and status records', async () => {
@@ -74,7 +103,11 @@ test('member search, site and status filters survive pagination and can be clear
     await test.step('page through exactly the active primary-site matches', async () => {
       const expectedFirstPage = activeIds.slice(1).reverse().map(href);
       await expect(links, 'the first filtered page contains 25 members').toHaveCount(25);
-      await expect.poll(() => links.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('href'))), {
+      const identities = () => links.evaluateAll((nodes) => nodes.map((node) => {
+        const url = new URL((node as HTMLAnchorElement).href);
+        return `${url.pathname}?organization=${url.searchParams.get('organization')}`;
+      }));
+      await expect.poll(identities, {
         message: 'page one contains the arranged identities in newest-first order',
       }).toEqual(expectedFirstPage);
       const next = page.getByRole('link', { name: 'Next page', exact: true });
@@ -84,23 +117,53 @@ test('member search, site and status filters survive pagination and can be clear
         url.searchParams.get('q') === prefix && url.searchParams.get('siteId') === primary.id &&
         url.searchParams.get('status') === 'active' && url.searchParams.get('offset') === '25');
       await expect(links, 'only the final matching member remains').toHaveCount(1);
-      await expect(links, 'page two contains the oldest matching identity').toHaveAttribute('href', href(oldestId));
+      await expect(links, 'page two contains the oldest matching identity').toHaveAttribute('href', identityHref(oldestId));
       await expect(next, 'the final page has no next control').toHaveCount(0);
+    });
+
+    await test.step('restore the filtered Members page from Back to Members', async () => {
+      await links.click();
+      await expect(profile).toBeVisible();
+      const before = listRequests.length;
+      await page.getByRole('link', { name: 'Back to Members', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Members', exact: true })).toBeVisible();
+      await captureProofScreenshot(page, testInfo, 'members-return');
+      await expectRestoredList(page);
+      expect(listRequests.slice(before), 'Back to Members issues one filtered list request').toEqual([expectedRequest]);
+    });
+
+    await test.step('repeat the profile visit and return through the breadcrumb and native Back', async () => {
+      await links.click();
+      await expect(profile).toBeVisible();
+      const before = listRequests.length;
+      await page.getByRole('navigation', { name: 'Breadcrumb', exact: true }).getByRole('link', { name: 'Members', exact: true }).click();
+      await expectRestoredList(page);
+      expect(listRequests.slice(before), 'the breadcrumb issues one filtered list request').toEqual([expectedRequest]);
+      await links.click();
+      await expect(profile).toBeVisible();
+      const beforeNativeBack = listRequests.length;
+      await page.goBack();
+      await expectRestoredList(page);
+      expect([[], [expectedRequest]]).toContainEqual(listRequests.slice(beforeNativeBack));
+    });
+
+    await test.step('return from page two to the first page of the same results', async () => {
+      const expectedFirstPage = activeIds.slice(1).reverse().map(identityHref);
       await page.getByRole('link', { name: 'Previous page', exact: true }).click();
       await expect(links, 'Previous returns to the same 25 records').toHaveCount(25);
       await expect.poll(() => links.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('href'))), {
         message: 'backward pagination preserves the original record set',
-      }).toEqual(expectedFirstPage);
+      }).toEqual(expectedFirstPage.map((expected) => expect.stringMatching(expected)));
     });
 
     await test.step('change status and site without leaking other records', async () => {
       await filters.getByLabel('Status', { exact: true }).selectOption({ label: 'Inactive' });
       await expect(links, 'status filtering returns one inactive member').toHaveCount(1);
-      await expect(links, 'the inactive result is the arranged primary-site member').toHaveAttribute('href', href(inactiveId));
+      await expect(links, 'the inactive result is the arranged primary-site member').toHaveAttribute('href', identityHref(inactiveId));
       await filters.getByLabel('Site', { exact: true }).selectOption({ label: secondary.name });
       await filters.getByLabel('Status', { exact: true }).selectOption({ label: 'Active' });
       await expect(links, 'site filtering returns one active secondary-site member').toHaveCount(1);
-      await expect(links, 'the secondary result excludes the foreign organization').toHaveAttribute('href', href(secondaryId));
+      await expect(links, 'the secondary result excludes the foreign organization').toHaveAttribute('href', identityHref(secondaryId));
     });
 
     await test.step('recover from empty search results by clearing filters', async () => {
@@ -122,6 +185,46 @@ test('member search, site and status filters survive pagination and can be clear
       await expect(filters.getByLabel('Status', { exact: true }), 'status is cleared').toHaveValue('');
       await expect(page.getByRole('heading', { name: 'No matching members', exact: true }), 'the list recovers from its empty state').toHaveCount(0);
       await expect(links, 'the cleared list contains records again').toHaveCount(25);
+    });
+
+    await test.step('keep Staff site scope and profile membership pagination independent', async () => {
+      await signOut(page);
+      await expect(page).toHaveURL(/\/$/);
+      await signIn(page, JOURNEY_FIXTURES.manager);
+      await page.goto(expectedList.href);
+      await expectRestoredList(page);
+      await expect(page.getByRole('option', { name: secondary.name })).toHaveCount(0);
+      await page.getByRole('link', { name: 'View member', exact: true }).click();
+      await expect(page.getByRole('heading', { name: `${prefix} Active0`, exact: true })).toBeVisible();
+      const back = page.getByRole('link', { name: 'Back to Members', exact: true });
+      const profilePage = new URL(page.url());
+      profilePage.searchParams.set('membershipOffset', '25');
+      await page.goto(profilePage.href);
+      const membershipPages = page.getByRole('navigation', { name: 'Membership pages' });
+      await expect(membershipPages).toContainText('Showing 25–25');
+      await membershipPages.getByRole('link', { name: 'Previous page', exact: true }).click();
+      await expect(membershipPages).toContainText('Showing 0–0');
+      const before = listRequests.length;
+      await back.click();
+      await expectRestoredList(page);
+      expect(listRequests.slice(before), 'Staff return issues one scoped filtered request').toEqual([expectedRequest]);
+      await captureProofScreenshot(page, testInfo, 'staff-members-return');
+
+      await page.goto(href(oldestId));
+      await back.click();
+      await expect(page).toHaveURL(membersUrl(owner.organizationId));
+      await expect(page.getByLabel('Search members', { exact: true })).toHaveValue('');
+
+      await page.goto(`${href(oldestId)}&status=invalid`);
+      await back.click();
+      await expect(page.getByText('Check the member details and try again.')).toBeVisible();
+
+      for (const site of [secondary, foreign]) {
+        await page.goto(`${href(oldestId)}&siteId=${site.id}`);
+        await back.click();
+        await expect(page.getByText('You do not have access to this organization or site.')).toBeVisible();
+        await expect(page.getByRole('link', { name: 'View member', exact: true })).toHaveCount(0);
+      }
     });
   } finally {
     acceptance.harness.adminSql(`DELETE FROM app.customers WHERE id IN (${ids.map((id) => `'${id}'`).join(',')});`);

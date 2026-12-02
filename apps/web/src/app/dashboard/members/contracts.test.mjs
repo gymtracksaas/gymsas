@@ -10,6 +10,7 @@ import {
   customGrantedPermissions,
   memberDetailHref,
   memberFailureMessage,
+  memberListHref,
   memberPageResponseValidator,
   memberResponseValidator,
   validateMember,
@@ -64,6 +65,18 @@ test("member page response enforces requested page bounds and organization per i
 
 test("member detail destination carries only organization context, never fake mutation success", () => {
   assert.equal(memberDetailHref(MEMBER.id, ORG), `/dashboard/members/${MEMBER.id}?organization=${ORG}`);
+});
+
+test("member navigation round-trips only list filters and keeps profile pagination separate", () => {
+  const filters = { q: "QA & List + Page", siteId: SITE_A, status: "active", offset: "25" };
+  const profile = new URL(memberDetailHref(MEMBER.id, ORG, filters, 50), "https://gym.test");
+  assert.deepEqual(Object.fromEntries(profile.searchParams), { organization: ORG, ...filters, membershipOffset: "50" });
+  const list = new URL(memberListHref(ORG, {
+    ...Object.fromEntries(profile.searchParams), organization: "untrusted", returnTo: "https://other.test",
+  }), "https://gym.test");
+  assert.equal(list.pathname, "/dashboard/members");
+  assert.deepEqual(Object.fromEntries(list.searchParams), { organization: ORG, ...filters });
+  assert.equal(memberListHref(ORG, { status: ["active", "inactive"], offset: "" }), `/dashboard/members?organization=${ORG}&status=active&status=inactive&offset=`);
 });
 
 test("member validators reject malformed ids, statuses, contacts, and page envelopes", () => {
