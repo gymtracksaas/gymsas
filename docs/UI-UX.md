@@ -42,8 +42,11 @@ shadcn/ui copies component source into this repository; we own that source.
 
 - The dashboard shows verified workspace navigation and actions while cash overview
   and deadline lists load. Each section has its own loading and failure state.
-  On direct sign-in, the browser checks for a pending staff invitation before
-  opening the dashboard with its live widgets.
+  On direct sign-in, the dashboard shows a loading shell while the browser checks
+  for a pending staff invitation. The server then verifies the workspace once
+  and streams the authorized dashboard and widgets. During a context outage,
+  the outage screen still detects invitations if credential onboarding confirms
+  access is ungated.
 
 - Use semantic classes such as `bg-background`, `text-foreground`, `bg-primary`,
   `text-muted-foreground`, `border-border` and `ring-ring` for new or migrated UI.

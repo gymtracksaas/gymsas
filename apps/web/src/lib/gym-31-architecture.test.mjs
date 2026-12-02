@@ -543,8 +543,9 @@ test("password login uses a fresh document and keeps invitations on /start", () 
   assert.match(form, /AUTH_ENTRY_PATH/);
   const landing = readCode("app/dashboard/_components/direct-login-invitation.tsx");
   assert.match(landing, /invitation === "unknown"\) return/);
-  assert.match(landing, /pending === "present".*router\.replace\("\/start"\)/);
-  assert.match(landing, /pending === "absent".*router\.replace\("\/dashboard"\)/);
+  assert.match(landing, /router\.replace\(stage === "outage" \? "\/invite" : "\/start"\)/);
+  assert.match(landing, /router\.replace\("\/dashboard\?entry=login&invitation=checked"\)/);
+  assert.match(landing, /window\.history\.replaceState\(null, "", "\/dashboard"\)/);
 });
 
 test(

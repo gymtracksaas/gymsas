@@ -20,7 +20,8 @@ import {
   type DashboardNavKey,
 } from "./_components/dashboard-navigation";
 import { WorkspaceScope, WorkspaceScopeClear } from "./_components/dashboard-shell";
-import { DirectLoginInvitation } from "./_components/direct-login-invitation";
+import { ClearDirectLoginUrl, DirectLoginInvitation } from "./_components/direct-login-invitation";
+import DashboardLoading from "./loading";
 import { QuickMemberSearch } from "./_components/quick-member-search";
 import { CheckoutWorkspace, CodeButton, RenewButton } from "./deadlines/checkout-dialog";
 import { canCollectCash, canReadCashSummary, canRegisterAndCollect, canViewDeadlines, paymentLabels, PLAN_UNKNOWN_LABEL } from "./deadlines/contracts";
@@ -48,6 +49,7 @@ export const dynamic = "force-dynamic";
 interface DashboardSearchParams {
   organization?: string | string[];
   entry?: string | string[];
+  invitation?: string | string[];
 }
 
 const DASHBOARD_LIST_NOTICE = "This list is temporarily unavailable. Try again from the dashboard.";
@@ -57,8 +59,19 @@ export default async function DashboardPage({
 }: {
   searchParams: Promise<DashboardSearchParams>;
 }) {
-  const [result, params] = await Promise.all([getWorkspaceBootstrap(), searchParams]);
+  const params = await searchParams;
+  const directLogin = params.entry === "login";
+  if (directLogin && params.invitation !== "checked") {
+    return (
+      <>
+        <WorkspaceScopeClear />
+        <DirectLoginInvitation stage="check" />
+        <DashboardLoading />
+      </>
+    );
+  }
 
+  const result = await getWorkspaceBootstrap(directLogin);
   if (result.kind !== "ready") {
     if (result.kind === "session_invalidated") redirect("/login?reauth=1");
     if (result.kind === "unauthenticated") redirect("/login");
@@ -68,6 +81,7 @@ export default async function DashboardPage({
     return (
       <AppScreen eyebrow={APP_EYEBROW} width="wide">
         <WorkspaceScopeClear />
+        {directLogin && result.onboardingVerified ? <DirectLoginInvitation stage="outage" /> : null}
         <StateCardView
           headingId="dashboard-state"
           headingLevel={1}
@@ -77,7 +91,6 @@ export default async function DashboardPage({
     );
   }
 
-  const directLogin = params.entry === "login";
   if (directLogin && (result.context.platformAdmin || result.context.organizations.length !== 1)) {
     redirect("/start");
   }
@@ -126,7 +139,7 @@ export default async function DashboardPage({
       organizationCount={view.organizationCount}
       showSwitchOrganization={view.organizationCount > 1}
     >
-      {directLogin ? <DirectLoginInvitation /> : null}
+      {directLogin ? <ClearDirectLoginUrl /> : null}
       <main className="min-w-0">
         <div className={DASHBOARD_CONTAINER}>
             <div
@@ -250,13 +263,13 @@ export default async function DashboardPage({
                 <QuickMemberSearch organizationId={organization.id} />
               </Card>
 
-              {!directLogin && canReadCashSummary(organization) ? (
+              {canReadCashSummary(organization) ? (
                 <Suspense fallback={<WidgetSkeleton title="Cash overview" />}>
                   <CashWidget ledgerHref={ledgerHref} organizationId={organization.id} />
                 </Suspense>
               ) : null}
 
-              {!directLogin && canViewDeadlines(organization) ? (
+              {canViewDeadlines(organization) ? (
                 <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
                   <Suspense fallback={<WidgetSkeleton title="Expiring soon" />}>
                     <DeadlineWidget organizationId={organization.id} view="upcoming" />

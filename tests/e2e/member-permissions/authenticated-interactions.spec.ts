@@ -111,7 +111,7 @@ async function replaceAccessToken(context: BrowserContext, accessToken: string) 
   await context.addCookies([{ ...first, name, value }]);
 }
 
-test("login waits for hydration before accepting credentials", async ({ page }) => {
+test("login waits for hydration and loads the dashboard with one context request", async ({ page, traffic }) => {
   let releaseScripts!: () => void;
   const scripts = new Promise<void>(resolve => { releaseScripts = resolve; });
   const pattern = /\/_next\/static\/.*\.js(?:\?|$)/;
@@ -135,8 +135,17 @@ test("login waits for hydration before accepting credentials", async ({ page }) 
     await expect(submit).toBeEnabled();
     await email.fill(JOURNEY_FIXTURES.owner.email);
     await password.fill(FIXTURE_PASSWORD);
+    const contextBefore = traffic.count(watchedPaths.context);
+    const onboardingBefore = traffic.count(watchedPaths.onboarding);
     await submit.click();
     await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(page.getByRole("link", { name: "Open the cash ledger" })).toBeVisible();
+    for (const title of ["Expiring soon", "Expired"]) {
+      await expect(page.getByRole("region", { name: title, exact: true })
+        .getByRole("link", { name: "View all" })).toBeVisible();
+    }
+    expect(traffic.count(watchedPaths.context) - contextBefore).toBe(1);
+    expect(traffic.count(watchedPaths.onboarding) - onboardingBefore).toBe(0);
   } finally {
     releaseScripts();
     await page.unrouteAll({ behavior: "wait" });
@@ -192,7 +201,8 @@ test("a second tab can save an invitation before dashboard hydration without sta
   try {
     await page.getByRole("button", { name: "Sign in", exact: true }).click({ noWaitAfter: true });
     await expect(page).toHaveURL(/\/dashboard\?entry=login$/);
-    await expect(page.getByRole("heading", { name: "Front desk" })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Loading dashboard" })).toBeAttached();
+    await expect(page.getByRole("heading", { name: "Front desk" })).toHaveCount(0);
     await savePendingInvitation(sibling);
     releaseScripts();
     await expect(page).toHaveURL(/\/invite$/);
@@ -201,6 +211,30 @@ test("a second tab can save an invitation before dashboard hydration without sta
   } finally {
     releaseScripts();
     await page.unrouteAll({ behavior: "wait" });
+    await sibling.close();
+  }
+});
+
+test("direct login still detects a late invitation during a context-only outage", async ({ page, context, traffic }) => {
+  const sibling = await context.newPage();
+  await sibling.goto("/login");
+  const onboardingBefore = traffic.count(watchedPaths.onboarding);
+  const widgets = [watchedPaths.summary, watchedPaths.ledger, watchedPaths.deadlines];
+  const widgetCounts = widgets.map(path => traffic.count(path));
+  traffic.responses.set(watchedPaths.context, { status: 503, body: { code: "SERVICE_UNAVAILABLE" } });
+  try {
+    await page.goto("/login");
+    await page.getByLabel("Email", { exact: true }).fill(JOURNEY_FIXTURES.owner.email);
+    await page.getByLabel("Password", { exact: true }).fill(FIXTURE_PASSWORD);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Dashboard is temporarily unavailable" })).toBeVisible();
+    expect(traffic.count(watchedPaths.onboarding) - onboardingBefore).toBe(1);
+    await expect(page.getByRole("heading", { name: "Front desk" })).toHaveCount(0);
+    await savePendingInvitation(sibling);
+    await expect(page).toHaveURL(/\/invite$/);
+    expect(widgets.map(path => traffic.count(path))).toEqual(widgetCounts);
+  } finally {
+    traffic.responses.delete(watchedPaths.context);
     await sibling.close();
   }
 });
@@ -231,15 +265,8 @@ for (const [role, fixture] of [
   ["credential-gated", JOURNEY_FIXTURES.owner],
 ] as const) {
   test(`${role} dashboard and ledger dispatch no revenue requests`, async ({ page, traffic }) => {
-    let summaryBefore = traffic.count(watchedPaths.summary);
-    let ledgerBefore = traffic.count(watchedPaths.ledger);
-    await signIn(page, fixture);
-    await expect(page).toHaveURL(/\/dashboard$/);
-    if (fixture === JOURNEY_FIXTURES.owner) {
-      await expect(page.getByRole("link", { name: "Open the cash ledger" })).toBeVisible();
-      summaryBefore = traffic.count(watchedPaths.summary);
-      ledgerBefore = traffic.count(watchedPaths.ledger);
-    }
+    const summaryBefore = traffic.count(watchedPaths.summary);
+    const ledgerBefore = traffic.count(watchedPaths.ledger);
     if (role === "denied") traffic.responses.set(watchedPaths.context, { status: 403, body: { code: "FORBIDDEN" } });
     if (role === "credential-gated") {
       traffic.responses.set(watchedPaths.context, { status: 403, body: { code: "CREDENTIAL_REVOKED" } });
@@ -249,12 +276,15 @@ for (const [role, fixture] of [
       });
     }
     try {
-      await page.goto("/dashboard");
+      await signIn(page, fixture);
       if (role === "denied") await expect(page).toHaveURL(/\/no-access$/);
       else if (role === "credential-gated") {
         await expect(page.getByRole("heading", { name: "Credential access revoked" })).toBeVisible();
       }
-      else await expect(page.getByRole("heading", { name: "Front desk" })).toBeVisible();
+      else {
+        await expect(page).toHaveURL(/\/dashboard$/);
+        await expect(page.getByRole("heading", { name: "Front desk" })).toBeVisible();
+      }
       await page.goto(`/dashboard/payments?organization=${fixture.organizationId}`);
       await expect(page.getByRole("heading", { name: "Caisse", exact: true })).toBeHidden();
       expect(traffic.count(watchedPaths.summary)).toBe(summaryBefore);
