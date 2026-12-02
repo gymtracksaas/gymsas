@@ -365,7 +365,7 @@ test('every build job preserves exact checkout, pins, frozen install and cache s
   // The acceptance output is stored, always: a failing job must stay
   // diagnosable from the artifact store, because the job log is not
   // retrievable with the project token.
-  const acceptanceLog = db.steps.find(step => step.store_artifacts);
+  const acceptanceLog = db.steps.find(step => step.store_artifacts?.destination === 'database-validation');
   assert.ok(acceptanceLog, 'the database validation stores its acceptance output');
   assert.equal(acceptanceLog.store_artifacts.when, 'always');
   assert.equal(acceptanceLog.store_artifacts.path, '/tmp/isolated-acceptance.log');
@@ -633,4 +633,18 @@ test('the shared CI bridge accepts only the dispatched run for the exact GitLab 
     assert.equal(result.status, expected, result.stderr);
     assert.match(result.stdout + result.stderr, error);
   }
+});
+
+test('database skip can only halt a feature job and follows publication of its verdict', () => {
+  const db = circle.jobs['database-validation'];
+  const feature = stepsOf(db, true);
+  const classify = feature.findIndex(step => step.run?.command.includes('database-validation-diff.sh'));
+  const receipt = feature.findIndex(step => step.store_artifacts?.destination === 'database-skip-receipt');
+  const halt = feature.findIndex(step => step.run?.command.includes('step halt'));
+  const toolchain = feature.findIndex(step => step.run?.name === 'Install pinned application toolchain');
+  assert.ok(classify > 0 && classify < receipt && receipt < halt && halt < toolchain);
+  const protectedCommands = stepsOf(db, false).map(step => step.run?.command).join('\n');
+  assert.doesNotMatch(protectedCommands, /database-validation-diff|step halt/);
+  assert.match(protectedCommands, /test-isolated\.sh/);
+  assert.ok(jobNamesOf(circle.workflows['develop-shared-validation']).includes('github-shared-validation'));
 });

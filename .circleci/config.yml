@@ -242,6 +242,29 @@ jobs:
             test -n "${CIRCLE_SHA1:-}"
             test "$actual" = "$CIRCLE_SHA1"
             printf 'CircleCI checkout verified: %s\n' "$actual"
+      - when:
+          condition: << parameters.use_feature_cache >>
+          steps:
+            - run:
+                name: Classify the complete feature diff
+                command: |
+                  set -eu
+                  if ! bash scripts/ci/database-validation-diff.sh "$CIRCLE_SHA1" > /tmp/database-decision; then
+                    printf 'ran %s - classifier-unavailable\n' "$CIRCLE_SHA1" > /tmp/database-decision
+                  fi
+                  if grep -q '^skipped ' /tmp/database-decision; then
+                    printf 'skipped — eligible diff\n'
+                    cp /tmp/database-decision /tmp/database-skip-receipt
+                  fi
+            - store_artifacts:
+                path: /tmp/database-skip-receipt
+                destination: database-skip-receipt
+            - run:
+                name: End eligible feature database job
+                command: |
+                  if test -f /tmp/database-skip-receipt; then
+                    circleci-agent step halt
+                  fi
       - run:
           name: Install pinned application toolchain
           command: |
@@ -265,7 +288,15 @@ jobs:
           name: Isolated PostgreSQL acceptance
           command: |
             set -o pipefail
+            set -eu
             ./scripts/db/test-isolated.sh 2>&1 | tee /tmp/isolated-acceptance.log
+            if test -f /tmp/database-decision; then
+              cp /tmp/database-decision /tmp/database-run-receipt
+              cat /tmp/database-run-receipt
+            fi
+      - store_artifacts:
+          path: /tmp/database-run-receipt
+          destination: database-run-receipt
       # The acceptance output is stored as an artifact, ALWAYS, so a failing
       # job is diagnosable from the artifact store. The job log itself is not
       # retrievable with the project token, so a stored copy is the only
