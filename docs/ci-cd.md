@@ -24,7 +24,7 @@ target. MR events, tags (`prod-v*`), and reserved branches
 - `api-e2e-validation`: API HTTP tests.
 - `delivery-validation`: OpenAPI contracts, delivery script tests, and SQL/catalog history.
 - `database-validation`: disposable PostgreSQL 17 acceptance (RLS/access). Runs on `small`.
-- `member-browser-validation`: E2E lint/typecheck + bounded Member Playwright journey in a disposable stack (`medium` executor; sharded across 4 Blacksmith runners on `develop`).
+- `member-browser-validation`: E2E lint/typecheck + bounded Member Playwright journey in a disposable stack (`medium` executor; four CircleCI shards on feature branches, four Blacksmith shards on `develop`, one CircleCI runner on `main`).
 - `candidate-catalog`: regenerates candidate catalogs and verifies determinism (feature branches only).
 - `validation-gate`: CircleCI no-op aggregator with required job dependencies; CircleCI supplies the final external GitLab pipeline status.
 
@@ -33,6 +33,12 @@ Jobs verify `CIRCLE_SHA1`. Jobs that install application dependencies use pinned
 deployment, or GitLab API credentials. Feature jobs cache the pnpm store (written only by
 `web-validation`) and Chromium (7-day retention); protected workflows install
 cold without project caches.
+
+Feature browser shards share one required CircleCI job. Each shard uses its own
+disposable stack, and node zero runs browser lint and typecheck once. CircleCI
+keeps a browser receipt for each node. Use all four receipts to compare total
+coverage with the unsharded baseline and compare workflow wall time separately
+from aggregate executor time.
 
 ## Feature database eligibility
 
