@@ -7,6 +7,7 @@ import {
   discoverCircleConfig,
   discoverCircleToken,
   encodeProjectSlugPath,
+  fetchDatabaseReceipt,
   fetchJobDetail,
   fetchWorkflowsForPipeline,
   formatEvidenceMarkdown,
@@ -19,6 +20,33 @@ import {
   resolvePipelineAndWorkflow,
   shaMatchesPipeline,
 } from './circleci-inspect.mjs';
+
+test('database receipt follows a provider download redirect without forwarding the API token', async (t) => {
+  const artifact = 'https://output.circle-artifacts.com/path';
+  const storage = 'https://circleci-tasks-prod.s3.us-east-1.amazonaws.com/path';
+  const mock = t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.href === artifact) {
+      assert.deepEqual(options.headers, { 'Circle-Token': 'test-token' });
+      assert.equal(options.redirect, 'manual');
+      return new Response(null, { status: 302, headers: { Location: storage } });
+    }
+    assert.equal(url.href, storage);
+    assert.equal(options.headers, undefined);
+    assert.equal(options.redirect, 'error');
+    return new Response('bound receipt');
+  });
+  assert.equal(await fetchDatabaseReceipt(artifact, 'test-token'), 'bound receipt');
+  assert.equal(mock.mock.callCount(), 2);
+});
+
+test('database receipt rejects storage redirects outside the provider bucket', async (t) => {
+  const fetcher = t.mock.method(globalThis, 'fetch', async () => new Response(null, {
+    status: 302,
+    headers: { Location: 'https://other-bucket.s3.us-east-1.amazonaws.com/path' },
+  }));
+  await assert.rejects(fetchDatabaseReceipt('https://output.circle-artifacts.com/path', 'test-token'), /download has an untrusted URL/);
+  assert.equal(fetcher.mock.callCount(), 1);
+});
 
 test('token discovery prefers process.env.CIRCLE_TOKEN', () => {
   const result = discoverCircleToken({ CIRCLE_TOKEN: 'secret-token' }, { cwd: process.cwd() });
