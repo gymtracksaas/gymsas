@@ -22,6 +22,15 @@ function isTextInput(target: EventTarget | null): target is HTMLInputElement {
   return target.type === "" || target.type === "text" || target.type === "search";
 }
 
+function serializeForm(form: HTMLFormElement | null): string {
+  if (!form) return "";
+  const params = new URLSearchParams();
+  for (const [name, value] of new FormData(form)) {
+    if (typeof value === "string" && value) params.set(name, value);
+  }
+  return params.toString();
+}
+
 export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
   ComponentProps<"form">, "children" | "className" | "aria-labelledby"
 > & { refreshCurrentPage?: boolean }) {
@@ -35,7 +44,8 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
   const requestedQuery = useRef<string | null>(null);
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isComposing = useRef(false);
-  const compositionJustEnded = useRef(false);
+  const compositionEndQuery = useRef<string | null>(null);
+  const draftQuery = useRef<string | null>(null);
 
   function cancelDebounce() {
     if (debounceTimer.current) {
@@ -47,9 +57,10 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
   useEffect(() => {
     function cancelPending() {
       requestedQuery.current = null;
+      draftQuery.current = null;
+      compositionEndQuery.current = null;
       cancelDebounce();
       isComposing.current = false;
-      compositionJustEnded.current = false;
     }
 
     function cancelOnNavigation(event: MouseEvent) {
@@ -81,10 +92,21 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
     const appliedOwnQuery = requestedQuery.current === query;
     if (appliedOwnQuery) {
       requestedQuery.current = null;
-    } else if (requestedQuery.current !== null) {
+      draftQuery.current = null;
+      compositionEndQuery.current = null;
       return;
     }
-    if (!appliedOwnQuery && form.current) restoreFilters(form.current, new URLSearchParams(query));
+    const hasQueuedDraft = draftQuery.current !== null && draftQuery.current !== query;
+    if (hasQueuedDraft || isComposing.current) {
+      if (requestedQuery.current !== null && requestedQuery.current !== query) {
+        requestedQuery.current = null;
+      }
+      return;
+    }
+    if (requestedQuery.current !== null && requestedQuery.current !== query) {
+      requestedQuery.current = null;
+    }
+    if (form.current) restoreFilters(form.current, new URLSearchParams(query));
   }, [isPending, pathname, query]);
 
   function apply() {
@@ -94,8 +116,12 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
       if (typeof value === "string" && value) params.set(name, value);
     }
     const next = params.toString();
-    if (next === (requestedQuery.current ?? query)) return;
+    if (next === (requestedQuery.current ?? query)) {
+      draftQuery.current = null;
+      return;
+    }
 
+    draftQuery.current = null;
     requestedQuery.current = next;
     const href = window.location.pathname + "?" + next;
     startTransition(() => {
@@ -115,6 +141,13 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
 
   function scheduleApply() {
     cancelDebounce();
+    const params = new URLSearchParams();
+    if (form.current) {
+      for (const [name, value] of new FormData(form.current)) {
+        if (typeof value === "string" && value) params.set(name, value);
+      }
+    }
+    draftQuery.current = params.toString();
     debounceTimer.current = setTimeout(() => {
       debounceTimer.current = null;
       apply();
@@ -129,16 +162,19 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
         method="get"
         onCompositionStart={() => {
           isComposing.current = true;
-          compositionJustEnded.current = false;
+          compositionEndQuery.current = null;
+          draftQuery.current = null;
           cancelDebounce();
         }}
         onChange={(event) => {
           if (isComposing.current) return;
           if (event.nativeEvent instanceof InputEvent && event.nativeEvent.isComposing) return;
-          if (compositionJustEnded.current) {
-            compositionJustEnded.current = false;
+          const currentQuery = serializeForm(form.current);
+          if (compositionEndQuery.current !== null && compositionEndQuery.current === currentQuery) {
+            compositionEndQuery.current = null;
             return;
           }
+          compositionEndQuery.current = null;
           if (isTextInput(event.target)) {
             scheduleApply();
           } else {
@@ -159,11 +195,12 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
         }}
         onCompositionEnd={() => {
           isComposing.current = false;
-          compositionJustEnded.current = true;
+          compositionEndQuery.current = serializeForm(form.current);
           applyNow();
         }}
         onSubmit={(event) => {
           event.preventDefault();
+          if (isComposing.current) return;
           applyNow();
         }}
       >
