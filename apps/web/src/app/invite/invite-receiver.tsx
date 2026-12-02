@@ -99,7 +99,6 @@ export default function InviteReceiver() {
         // then re-enter through /start so the new membership is picked up.
         clearPendingInvitation();
         router.replace("/start");
-        router.refresh();
         return;
       }
       if (acceptInvitationDisposition(result) === "clear") clearPendingInvitation();

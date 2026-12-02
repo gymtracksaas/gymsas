@@ -57,7 +57,6 @@ export default function SignupForm({ authenticated }: { authenticated: boolean }
   useEffect(() => {
     if (!authenticated) return;
     router.replace(postAuthDestination(hasPendingInvitation()));
-    router.refresh();
   }, [authenticated, router]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -88,7 +87,6 @@ export default function SignupForm({ authenticated }: { authenticated: boolean }
       }
       if (result.kind === "session-established") {
         router.replace(result.destination);
-        router.refresh();
         return;
       }
       setMessage(result.message);

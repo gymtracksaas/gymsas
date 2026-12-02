@@ -40,7 +40,6 @@ export function FirstSiteForm({ timezone, sessionRevision }: { timezone: string;
       if (outcome === "completed") {
         captureProductEvent({ event: "first_site_completion_observed" }, epoch);
         router.replace("/dashboard");
-        router.refresh();
       } else {
         captureProductEvent({ event: "first_site_submit_failed", reason: outcome }, epoch);
       }
