@@ -3,7 +3,7 @@ import { Suspense } from "react";
 
 import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
-import { canEditMemberSite, memberResponseValidator, memberEditHref, validUuid, type Member } from "../contracts";
+import { canEditMemberSite, memberResponseValidator, memberEditHref, memberListHref, validUuid, type Member, type MemberListFilters } from "../contracts";
 import { MemberFailure } from "../_components/member-state";
 import { MembershipRowsSkeleton } from "@/app/dashboard/_components/loading-skeletons";
 import { MembersWorkspace } from "../_components/members-workspace";
@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
 
 export default async function MemberDetailPage({ params, searchParams }: {
   params: Promise<{ memberId: string }>;
-  searchParams: Promise<{ organization?: string | string[]; membershipOffset?: string | string[] }>;
+  searchParams: Promise<MemberListFilters & { organization?: string | string[]; membershipOffset?: string | string[] }>;
 }) {
   const [{ memberId }, query] = await Promise.all([params, searchParams]);
   const selection = await selectedOrganization(query.organization, `/dashboard/members/${encodeURIComponent(memberId)}`);
@@ -45,7 +45,7 @@ export default async function MemberDetailPage({ params, searchParams }: {
   const canReadMembershipsForMember = canReadMemberships(organization);
   const site = organization.sites.find((entry) => entry.id.toLowerCase() === member.siteId.toLowerCase());
 
-  const listHref = `/dashboard/members?organization=${encodeURIComponent(result.organizationId)}`;
+  const listHref = memberListHref(result.organizationId, query);
   const memberName = `${member.firstName} ${member.lastName}`;
 
   return <MembersWorkspace organization={organization} trail={[{ label: "Members", href: listHref }, { label: memberName }]}>
@@ -76,7 +76,7 @@ export default async function MemberDetailPage({ params, searchParams }: {
       <div className="flex flex-wrap gap-3">
         <CodeButton />
         {canEdit ? <Link className="inline-flex min-h-11 items-center rounded-lg bg-primary px-4 font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={memberEditHref(member.id, result.organizationId)} scroll={false}>Edit member</Link> : null}
-        <Link className="inline-flex min-h-11 items-center rounded-lg border border-border px-4 no-underline font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={listHref}>Back to Members</Link>
+        <Link className="inline-flex min-h-11 items-center rounded-lg border border-border px-4 no-underline font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={listHref} prefetch={false}>Back to Members</Link>
       </div>
     </Card>
 
@@ -93,6 +93,7 @@ export default async function MemberDetailPage({ params, searchParams }: {
               organizationId={result.organizationId}
               memberId={member.id}
               offsetValue={query.membershipOffset}
+              listFilters={query}
               rowAction={(membership) => (
                 <RenewButton
                   membership={{

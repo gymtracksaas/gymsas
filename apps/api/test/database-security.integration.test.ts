@@ -250,7 +250,7 @@ beforeAll(async () => {
   database = new DatabaseService(
     new ConfigService({ DATABASE_URL: databaseUrl }),
   );
-  me = new MeService(database, new PlatformAdminService());
+  me = new MeService(new CredentialGateService(database));
   platformAdminGuard = new PlatformAdminGuard(
     database,
     new PlatformAdminService(),

@@ -97,7 +97,7 @@ describe('DemoRequestScopedExceptionFilter telemetry', () => {
   ): TelemetryRuntime {
     return {
       reportUnexpectedError,
-      traceDatabaseOperation: async (_operation, work) => work(),
+      traceDatabaseOperation: async (_operation, work) => work(() => undefined),
     };
   }
 

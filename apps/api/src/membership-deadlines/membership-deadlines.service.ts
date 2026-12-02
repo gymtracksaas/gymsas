@@ -114,6 +114,9 @@ function deadlineRows(tx: DatabaseTransaction, scope: CustomerScope, filters: De
     .$dynamic();
 }
 
+export const deadlinePermission = { resource: 'memberships', permission: 'memberships.read' } as const;
+export const deadlineMemberPermission = { resource: 'members', permission: 'members.read' } as const;
+
 @Injectable()
 export class MembershipDeadlinesService {
   constructor(
@@ -127,26 +130,27 @@ export class MembershipDeadlinesService {
       user,
       {
         organizationHeader,
-        resource: 'memberships',
-        permission: 'memberships.read',
+        ...deadlinePermission,
         ...(filters.siteId === undefined ? {} : { siteId: filters.siteId }),
-        alsoRequireAcross: [{ resource: 'members', permission: 'members.read' }],
+        alsoRequireAcross: [deadlineMemberPermission],
         rbacRollout: this.rbacRollout,
       },
-      async (tx, scope) => {
-        await this.assertSite(tx, scope, filters);
-        if (filters.view === 'overdue' && !isCustomerPermissionEffective(
-          scope,
-          { resource: 'memberships', permission: 'periods.read' },
-          this.rbacRollout,
-        )) {
-          throw new CustomerDomainError('FORBIDDEN');
-        }
-        const rows = deadlineRows(tx, scope, filters, this.rbacRollout);
-        const items: DeadlineRow[] = await rows.limit(page.limit + 1).offset(page.offset);
-        return { items: items.slice(0, page.limit), hasMore: items.length > page.limit };
-      },
+      (tx, scope) => this.readPage(tx, scope, filters, page),
     );
+  }
+
+  async readPage(tx: DatabaseTransaction, scope: CustomerScope, filters: DeadlineFilters, page: Pagination) {
+    await this.assertSite(tx, scope, filters);
+    if (filters.view === 'overdue' && !isCustomerPermissionEffective(
+      scope,
+      { resource: 'memberships', permission: 'periods.read' },
+      this.rbacRollout,
+    )) {
+      throw new CustomerDomainError('FORBIDDEN');
+    }
+    const items: DeadlineRow[] = await deadlineRows(tx, scope, filters, this.rbacRollout)
+      .limit(page.limit + 1).offset(page.offset);
+    return { items: items.slice(0, page.limit), hasMore: items.length > page.limit };
   }
 
   export(user: AuthenticatedUser, organizationHeader: unknown, filters: DeadlineFilters) {

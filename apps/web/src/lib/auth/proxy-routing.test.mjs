@@ -213,3 +213,11 @@ test("every session-scoped header present on the session response is carried ove
   assert.deepEqual(Object.keys(plan.headers).sort(), ["cache-control", "expires", "pragma"]);
   assert.equal(plan.headers.pragma, "no-cache");
 });
+
+test("an invalidated API session can reach reauthentication with a signed cookie", () => {
+  assert.deepEqual(decideProxyRoute({
+    pathname: "/login",
+    authenticated: true,
+    reauthenticate: true,
+  }), { kind: "pass" });
+});

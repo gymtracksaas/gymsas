@@ -111,9 +111,9 @@ export function createServerClient(url, publishableKey, options) {
   probe.clientArgs.push({ url, publishableKey });
   return {
     auth: {
-      async getClaims() {
+      async getClaims(token) {
         probe.counts.claims += 1;
-        return probe.claims();
+        return probe.claims(token);
       },
       async getSession() {
         probe.counts.session += 1;
@@ -358,55 +358,40 @@ test("an unauthenticated request resolves to null once per render", async () => 
 
   assert.deepEqual(results, [null, null, null]);
   assert.equal(probe.counts.client, 1);
-  assert.equal(probe.counts.session, 0, "no session lookup without verified claims");
+  assert.equal(probe.counts.session, 1);
+  assert.equal(probe.counts.claims, 0, "no token to verify");
 });
 
 test("an expired or signature-invalid token resolves to null", async () => {
+  probe.session = () => sessionOk("bad-token");
   probe.claims = () => ({ data: null, error: Object.assign(new Error("jwt expired"), { name: "AuthInvalidJwtError" }) });
-  const endRender = beginRender();
 
   assert.equal(await getVerifiedAuth(), null);
-  endRender();
-  assert.equal(probe.counts.client, 1);
-  assert.equal(probe.counts.session, 0);
+  assert.equal(probe.counts.session, 1);
+  assert.equal(probe.counts.claims, 1);
 });
 
 test("verified claims without a usable subject resolve to null", async () => {
-  const endRender = beginRender();
-
-  probe.claims = () => ({ data: { claims: { sub: "", email: "x@example.test" } }, error: null });
-  assert.equal(await getVerifiedAuth(), null);
-
-  probe.claims = () => ({ data: { claims: { email: "x@example.test" } }, error: null });
-  assert.equal(await getVerifiedAuth(), null);
-
-  endRender();
-  assert.equal(probe.counts.session, 0, "identity requires claims.sub");
+  probe.session = () => sessionOk("token-a");
+  for (const sub of ["", undefined]) {
+    probe.claims = () => claimsOk({ sub });
+    assert.equal(await getVerifiedAuth(), null);
+  }
+  assert.equal(probe.counts.claims, 2);
 });
 
 for (const code of ["refresh_token_not_found", "refresh_token_already_used", "session_expired"]) {
   test(`${code} resolves to signed out at either authentication stage`, async () => {
     const error = Object.assign(new Error("session rejected"), { code });
-    probe.claims = () => ({ data: null, error });
-    assert.equal(await getVerifiedAuth(), null);
-    assert.equal(probe.counts.session, 0);
-    probe.claims = () => claimsOk();
     probe.session = () => ({ data: { session: null }, error });
     assert.equal(await getVerifiedAuth(), null);
+    assert.equal(probe.counts.claims, 0);
+    probe.session = () => sessionOk("token-a");
+    probe.claims = () => ({ data: null, error });
+    assert.equal(await getVerifiedAuth(), null);
+    assert.equal(probe.counts.claims, 1);
   });
 }
-
-test("verified claims without a session access token resolve to null", async () => {
-  probe.claims = () => claimsOk();
-  probe.session = () => ({ data: { session: null }, error: null });
-  const endRender = beginRender();
-
-  assert.equal(await getVerifiedAuth(), null);
-  endRender();
-
-  assert.equal(probe.counts.claims, 1);
-  assert.equal(probe.counts.session, 1);
-});
 
 test("a session with an empty access token resolves to null", async () => {
   probe.claims = () => claimsOk();
@@ -431,10 +416,10 @@ test("identity comes from verified claims, never from the session user object", 
   assert.equal(auth.accessToken, "token-a");
 });
 
-test("verification runs before the session lookup", async () => {
+test("the session is read once and its exact token is verified before forwarding", async () => {
   const order = [];
-  probe.claims = () => {
-    order.push("getClaims");
+  probe.claims = (token) => {
+    order.push(["getClaims", token]);
     return claimsOk();
   };
   probe.session = () => {
@@ -443,10 +428,11 @@ test("verification runs before the session lookup", async () => {
   };
   const endRender = beginRender();
 
-  await getVerifiedAuth();
+  const auth = await getVerifiedAuth();
   endRender();
 
-  assert.deepEqual(order, ["getClaims", "getSession"]);
+  assert.deepEqual(order, ["getSession", ["getClaims", "token-a"]]);
+  assert.equal(auth.accessToken, "token-a");
 });
 
 test("a claim without a usable email omits the email field", async () => {
@@ -531,6 +517,7 @@ test("getRequestAuth maps the memoized identity without re-resolving it", async 
 });
 
 test("getRequestAuth preserves unexpected Auth infrastructure failures as unavailable", async () => {
+  probe.session = () => sessionOk("token-a");
   probe.claims = () => ({ data: null, error: new Error("temporary Auth network failure") });
   const endRender = beginRender();
   assert.deepEqual(await getRequestAuth(), {

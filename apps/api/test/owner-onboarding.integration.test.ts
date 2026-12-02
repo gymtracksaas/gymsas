@@ -1,9 +1,11 @@
 import { CredentialGateService } from '../src/auth/credential-gate.service.js';
 import { CredentialOnboardingService } from '../src/credentials/credential-onboarding.service.js';
 import { withCustomerRead } from '../src/customer-domain/scope/customer-scope.js';
-import { ConfigService } from '@nestjs/config';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 import { AdminProvisioningService } from '../src/admin-provisioning/admin-provisioning.service.js';
 import { AdminAuditService } from '../src/admin-provisioning/admin-audit.service.js';
+import { MeModule } from '../src/me/me.module.js';
+import { DashboardOverviewModule } from '../src/dashboard-overview/dashboard-overview.module.js';
 import { MeService } from '../src/me/me.service.js';
 import { PlatformAdminService } from '../src/platform-admin/platform-admin.service.js';
 import { type INestApplication } from '@nestjs/common';
@@ -15,7 +17,7 @@ import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { OwnerOnboardingModule } from '../src/owner-onboarding/owner-onboarding.module.js';
 import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   customerFixture,
   startCustomerPostgres,
@@ -30,7 +32,13 @@ describe('restricted-runtime Owner first-site command', () => {
   beforeAll(async () => {
     harness = await startCustomerPostgres({ isolation: 'template' });
     const module = await Test.createTestingModule({
-      imports: [DatabaseModule, OwnerOnboardingModule],
+      imports: [
+        ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }),
+        DatabaseModule,
+        OwnerOnboardingModule,
+        MeModule,
+        DashboardOverviewModule,
+      ],
     })
       .overrideProvider(DatabaseService)
       .useValue(harness.database)
@@ -48,7 +56,7 @@ describe('restricted-runtime Owner first-site command', () => {
     }
   });
 
-  async function seed(state = 'completed', claimedVersion = 0, approvedVersion = 1) {
+  async function seed(state = 'completed', claimedVersion = 0, approvedVersion = 1, expired = false) {
     const actor = randomUUID(),
       org = randomUUID(),
       operation = randomUUID(),
@@ -63,8 +71,9 @@ describe('restricted-runtime Owner first-site command', () => {
       VALUES (${application},'Owner','owner@example.ma','+212612345678','Onboarding','approved',${approvedVersion},now(),${actor},${org.replaceAll('-', '').repeat(2)},${'a'.repeat(64)})`;
     await harness.admin`INSERT INTO private.provisioning_operations(id,application_id,claimed_decision_version,organization_id,reserved_principal_id,auth_user_id,membership_id,status,stage)
       VALUES (${operation},${application},${claimedVersion},${org},${actor},${actor},${membership},'finalized','finalized')`;
+    const hoursSinceIssue = expired ? 73 : 1;
     await harness.admin`INSERT INTO private.credential_gates(auth_user_id,generation,state,organization_id,operation_id,issued_at,expires_at,invalid_before,completed_at,revoked_at)
-      VALUES (${actor},1,${state},${org},${operation},now()-interval '1 hour',now()+interval '71 hours',now()-interval '30 minutes',${state == 'completed' ? new Date(Date.now() - 1800000) : null},${state == 'revoked' ? new Date() : null})`;
+      VALUES (${actor},1,${state},${org},${operation},now()-${hoursSinceIssue}::integer*interval '1 hour',now()+(72-${hoursSinceIssue}::integer)*interval '1 hour',now()-interval '30 minutes',${state == 'completed' ? new Date(Date.now() - 1800000) : null},${state == 'revoked' ? new Date() : null})`;
     return { actor, org, operation, membership };
   }
   async function command(
@@ -297,6 +306,60 @@ describe('restricted-runtime Owner first-site command', () => {
       audits: 2,
     });
   });
+  it.each([
+    { state: 'change_required', status: 403, code: 'PASSWORD_CHANGE_REQUIRED' },
+    { state: 'change_required', expired: true, status: 403, code: 'PASSWORD_CHANGE_EXPIRED' },
+    { state: 'revoked', status: 403, code: 'CREDENTIAL_REVOKED' },
+    { state: 'completed', staleGeneration: true, status: 401, code: 'SESSION_INVALIDATED' },
+    { state: 'completed', staleCutoff: true, status: 401, code: 'SESSION_INVALIDATED' },
+    { state: 'completed', status: 403, code: 'ORGANIZATION_SETUP_REQUIRED' },
+    { state: 'completed', databaseFailure: true, status: 503, code: 'CREDENTIAL_STATUS_UNAVAILABLE' },
+  ])('rejects $code on both hot reads before any business reads', async (scenario) => {
+    const f = await seed(scenario.state, 0, 1, scenario.expired);
+    identity = {
+      id: f.actor,
+      issuedAt: Math.floor(Date.now() / 1000) - (scenario.staleCutoff ? 3600 : 0),
+      credentialGeneration: scenario.staleGeneration ? 0 : 1,
+    };
+
+    const withIdentity = harness.database.withIdentity.bind(harness.database);
+    const execute = vi.fn();
+    const select = vi.fn();
+    const observed = vi.spyOn(harness.database, 'withIdentity').mockImplementation(
+      (userId, work) => withIdentity(userId, async (tx) => {
+        const originalExecute = tx.execute.bind(tx);
+        const query = vi.spyOn(tx, 'execute').mockImplementation((statement) => {
+          execute();
+          return originalExecute(scenario.databaseFailure ? sql`SELECT 1 / 0` : statement);
+        });
+        const projection = vi.spyOn(tx, 'select').mockImplementation(select);
+        try {
+          return await work(tx);
+        } finally {
+          query.mockRestore();
+          projection.mockRestore();
+        }
+      }),
+    );
+    try {
+      for (const path of ['/v1/me/context', '/dashboard-overview']) {
+        observed.mockClear();
+        execute.mockClear();
+        const response = await request(app.getHttpServer())
+          .get(path)
+          .set('authorization', 'Bearer synthetic')
+          .set('x-organization-id', f.org)
+          .expect(scenario.status);
+        expect(response.body).toMatchObject({ code: scenario.code });
+        expect(observed).toHaveBeenCalledOnce();
+        expect(execute).toHaveBeenCalledOnce();
+        expect(select).not.toHaveBeenCalled();
+      }
+    } finally {
+      observed.mockRestore();
+    }
+  });
+
   it('preserves Admin site creation and zero-site Manager context', async () => {
     const admin = new AdminProvisioningService(
       harness.database,
@@ -313,7 +376,7 @@ describe('restricted-runtime Owner first-site command', () => {
       name: 'Admin addition',
       timezone: 'Africa/Casablanca',
     });
-    const me = new MeService(harness.database, new PlatformAdminService());
+    const me = new MeService(new CredentialGateService(harness.database));
     const manager = await me.getContext({
       id: customerFixture.zeroSiteManager,
     });
@@ -329,9 +392,20 @@ describe('restricted-runtime Owner first-site command', () => {
       },
     ]);
     const f = await seed();
-    expect((await me.getContext({ id: f.actor })).organizations).toEqual([]);
+    const user = { id: f.actor, credentialGeneration: 1, issuedAt: Math.floor(Date.now() / 1000) };
+    await expect(me.getContext(user)).rejects.toMatchObject({
+      response: { code: 'ORGANIZATION_SETUP_REQUIRED' },
+    });
     const created = await command(f.actor, 'Atlas');
-    expect((await me.getContext({ id: f.actor })).organizations).toEqual([
+    identity = user;
+    const withIdentity = vi.spyOn(harness.database, 'withIdentity');
+    const response = await request(app.getHttpServer())
+      .get('/v1/me/context')
+      .set('authorization', 'Bearer synthetic')
+      .expect(200);
+    expect(withIdentity).toHaveBeenCalledOnce();
+    withIdentity.mockRestore();
+    expect(response.body.organizations).toEqual([
       {
         id: f.org,
         name: 'Onboarding',

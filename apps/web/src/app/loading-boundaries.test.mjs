@@ -35,7 +35,7 @@ const PREFETCHED_LINKS = [
   ["admin/organizations/_components/organization-directory-table.tsx", "organizationDetailHref"],
   ["admin/organizations/page.tsx", "organizationDirectoryHref"],
   ["admin/applications/page.tsx", "applicationQueueHref"],
-  ["dashboard/members/page.tsx", "dashboard/members/"],
+  ["dashboard/members/page.tsx", "memberDetailHref"],
   ["dashboard/staff/page.tsx", "dashboard/staff/"],
   ["dashboard/memberships/_components/membership-list.tsx", "workspaceHref"],
 ];

@@ -71,12 +71,13 @@ export type ProxyDecision =
 export function decideProxyRoute(input: {
   pathname: string;
   authenticated: boolean;
+  reauthenticate?: boolean;
 }): ProxyDecision {
   const { pathname, authenticated } = input;
 
   // Only redirect away from /login when authenticated, so an anonymous visitor
   // can always sign in and the hop cannot bounce.
-  if (authenticated && pathname === "/login") {
+  if (authenticated && pathname === "/login" && !input.reauthenticate) {
     return { kind: "redirect", pathname: "/start" };
   }
 

@@ -46,6 +46,9 @@ export default async function StaffDetailPage({ params, searchParams }: {
     .map((siteId) => organization.sites.find((site) => site.id.toLowerCase() === siteId.toLowerCase())?.name)
     .filter((name): name is string => typeof name === "string");
   const deactivated = staff.status === "deactivated";
+  const siteAccess = staff.role === "owner" && !deactivated
+    ? "All sites · Owner"
+    : activeSites.join(", ") || "No site access";
   const listHref = staffListHref(result.organizationId);
 
   return (
@@ -81,7 +84,7 @@ export default async function StaffDetailPage({ params, searchParams }: {
           <Detail label="Access" value={deactivated ? "Revoked" : "Active"} />
           <Detail label="Auth account" value={staff.authUserId} />
           <Detail label="Staff membership" value={staff.id} />
-          <Detail label="Site access" value={activeSites.length ? activeSites.join(", ") : "No site access"} />
+          <Detail label="Site access" value={siteAccess} />
           <Detail label="Deactivated at" value={staff.revokedAt ?? "Not deactivated"} />
         </dl>
 

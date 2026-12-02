@@ -50,6 +50,13 @@ function serializedDatabase(
     await previous;
     try {
       const tx = {
+        select: () => ({
+          from: () => ({
+            where: () => ({
+              limit: async () => [{ gate: state.gate, organizationStatus: null }],
+            }),
+          }),
+        }),
         execute: async () => [{ status: eligibilityStatuses.shift() ?? 'eligible' }],
         update: () => ({
           set: (values: Partial<CredentialGateRow>) => ({
@@ -347,10 +354,10 @@ describe('minimal credential onboarding status', () => {
   it.each(['change_required', 'completed'] as const)(
     'keeps provisioning status available with %s credentials and no business query',
     async (state) => {
-      const execute = vi.fn(async () => [{ status: 'provisioning' }]);
+      const limit = vi.fn(async () => [{ gate: gate({ state }), organizationStatus: 'provisioning' }]);
       const database = {
         withIdentity: async (_id: string, work: (tx: any) => unknown) =>
-          work({ execute }),
+          work({ select: () => ({ from: () => ({ where: () => ({ limit }) }) }) }),
       };
       const service = new CredentialOnboardingService(
         database as never,
@@ -364,7 +371,7 @@ describe('minimal credential onboarding status', () => {
         nextStep:
           state === 'completed' ? 'create_first_site' : 'change_password',
       });
-      expect(execute).toHaveBeenCalledOnce();
+      expect(limit).toHaveBeenCalledOnce();
     },
   );
 });

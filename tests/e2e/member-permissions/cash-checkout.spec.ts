@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { captureProofScreenshot } from "../proof-screenshot.ts";
 import { expect, noCustomActionsTest as test } from "./journey-fixtures.ts";
-import { signIn } from "./browser-steps.ts";
+import { signIn, signOut } from "./browser-steps.ts";
 import { FIXTURE_PASSWORD } from "./local-auth-server.ts";
 import { JOURNEY_FIXTURES, LOCAL_API_URL } from "./local-harness.ts";
 
@@ -16,6 +17,240 @@ function renewalEnd(start: string) {
   date.setUTCDate(Math.min(day, date.getUTCDate()) - 1);
   return date.toISOString().slice(0, 10);
 }
+
+const activePlanPath = "/membership-plans?limit=100&offset=0&isActive=true";
+type RegistrationTraffic = { planRequests: string[]; registrationPosts: number; failCatalog: boolean };
+const registrationTest = test.extend<{}, { traffic: RegistrationTraffic }>({
+  traffic: [{ planRequests: [], registrationPosts: 0, failCatalog: false }, { scope: "worker" }],
+  webApiResponseStatus: async ({ traffic }, use) => {
+    await use(({ method, path }) => {
+      if (method === "POST" && path === "/members/register-and-collect") traffic.registrationPosts += 1;
+      if (method === "GET" && (path === "/membership-plans" || path.startsWith("/membership-plans?"))) {
+        traffic.planRequests.push(path);
+        if (path === activePlanPath && traffic.failCatalog) return 503;
+      }
+    });
+  },
+});
+
+const cashCopyTest = test.extend<{}, { cashCopyRequests: string[] }>({
+  cashCopyRequests: [[], { scope: "worker" }],
+  webApiResponseStatus: async ({ cashCopyRequests }, use) => {
+    await use(({ method, path }) => {
+      cashCopyRequests.push(`${method} ${path}`);
+    });
+  },
+});
+
+cashCopyTest("Members cash actions use consistent English for Staff and Owner", async ({ page, acceptance, cashCopyRequests }, testInfo) => {
+  const { harness } = acceptance;
+  const { manager, owner } = JOURNEY_FIXTURES;
+  const organization = randomUUID();
+  const site = randomUUID();
+  const staffMembership = randomUUID();
+  const plan = randomUUID();
+  const membersPath = `/dashboard/members?organization=${organization}`;
+  const registerPath = `/dashboard/members/register?organization=${organization}`;
+  const cashCodeName = /^(Set my cash code|Mon code de caisse)$/;
+  const labels: Record<string, string | null> = {};
+  const traffic: Record<string, string[]> = {};
+  harness.adminSql(`
+    INSERT INTO app.organizations(id, name, slug, status) VALUES ('${organization}', 'Cash action test', 'cash-action-${organization}', 'active');
+    INSERT INTO app.staff_memberships(organization_id, auth_user_id, role) VALUES ('${organization}', '${owner.userId}', 'owner');
+    INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role) VALUES ('${staffMembership}', '${organization}', '${manager.userId}', 'manager');
+    INSERT INTO app.sites(id, organization_id, name, timezone) VALUES ('${site}', '${organization}', 'Cash action site', 'Africa/Casablanca');
+    INSERT INTO app.site_assignments(organization_id, staff_membership_id, site_id) VALUES ('${organization}', '${staffMembership}', '${site}');
+    INSERT INTO app.membership_plans(id, organization_id, name, duration_months, price) VALUES ('${plan}', '${organization}', 'Monthly', 1, 300);
+  `);
+
+  for (const { actor, role, width } of [{ actor: manager, role: "staff", width: 375 }, { actor: owner, role: "owner", width: 1280 }]) {
+    await page.setViewportSize({ width, height: 900 });
+    await signIn(page, actor);
+    const listStart = cashCopyRequests.length;
+    await page.goto(membersPath);
+    const header = page.locator("header").filter({ has: page.getByRole("heading", { name: "Members", exact: true }) });
+    const codeButton = header.getByRole("button", { name: cashCodeName });
+    const registerLink = header.getByRole("link", { name: "Register & collect cash", exact: true });
+    const addMember = header.getByRole("button", { name: "Add member" });
+    await expect(codeButton).toBeVisible();
+    await expect(registerLink).toBeVisible();
+    await expect(addMember).toBeVisible();
+    for (const action of [codeButton, registerLink, addMember]) {
+      const box = await action.boundingBox();
+      expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
+      expect(box ? box.x + box.width : Infinity).toBeLessThanOrEqual(width);
+    }
+    labels[`${role} cash-code button`] = await codeButton.textContent();
+    await captureProofScreenshot(page, testInfo, `${role}-members-actions`);
+    await codeButton.press("Enter");
+    const dialog = page.getByRole("dialog", { name: cashCodeName });
+    const password = dialog.getByLabel(/^(Gymtrack password|Mot de passe Gymtrack)$/);
+    await expect(password).toBeFocused();
+    labels[`${role} cash-code dialog`] = await dialog.getByRole("heading").textContent();
+    await captureProofScreenshot(page, testInfo, `${role}-cash-code-dialog`, { fullPage: false });
+    traffic[`${role} members and code dialog`] = cashCopyRequests.slice(listStart);
+    if (actor === owner) {
+      const setupStart = cashCopyRequests.length;
+      const code = dialog.getByLabel(/^(New 4-digit cash code|Nouveau code à 4 chiffres)$/);
+      const confirmation = dialog.getByLabel(/^(Confirm the new code|Confirmer le nouveau code)$/);
+      const save = dialog.getByRole("button", { name: /^(Save my cash code|Enregistrer mon code)$/ });
+      await password.fill("incorrect-fixture-password");
+      await code.fill("5614");
+      await confirmation.fill("5614");
+      await save.click();
+      const status = dialog.getByRole("status");
+      await expect(status).toHaveText(/^(Your password couldn’t be verified\.|Votre mot de passe n’a pas été confirmé\.)$/);
+      labels["owner cash-code reauthentication error"] = await status.textContent();
+      await password.fill(FIXTURE_PASSWORD);
+      await code.fill("5614");
+      await confirmation.fill("5614");
+      await save.click();
+      await expect(status).toHaveText(/^(Your cash code was saved\.|Votre code de caisse a été enregistré\.)$/);
+      labels["owner cash-code confirmation"] = await status.textContent();
+      await dialog.getByRole("button", { name: /^(Close|Fermer)$/ }).click();
+      traffic["owner cash-code setup"] = cashCopyRequests.slice(setupStart);
+      expect(harness.queryRows(`SELECT 1 FROM private.staff_cash_pin_verifiers
+        WHERE organization_id='${organization}' AND auth_user_id='${owner.userId}'`)).toHaveLength(1);
+    } else {
+      await page.keyboard.press("Escape");
+    }
+    await expect(dialog).toHaveCount(0);
+    await expect(page).toHaveURL(membersPath);
+
+    const registerStart = cashCopyRequests.length;
+    await registerLink.press("Enter");
+    await expect(page).toHaveURL(registerPath);
+    await expect(page.getByRole("heading", { name: "Register a member & collect cash" })).toBeVisible();
+    const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb" });
+    await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText("Register & collect cash");
+    await expect(breadcrumb.getByRole("link", { name: "Members" })).toHaveAttribute("href", membersPath);
+    await page.getByLabel("Plan", { exact: true }).selectOption(plan);
+    traffic[`${role} registration navigation`] = cashCopyRequests.slice(registerStart);
+    if (actor === manager) {
+      await captureProofScreenshot(page, testInfo, "staff-registration");
+      harness.adminSql(`INSERT INTO app.organization_cash_settings(organization_id, cash_pin_required, updated_by_auth_user_id)
+        VALUES ('${organization}', true, '${owner.userId}');`);
+      await page.getByLabel("First name", { exact: true }).fill("Test");
+      await page.getByLabel("Last name", { exact: true }).fill("Member");
+      const recoveryStart = cashCopyRequests.length;
+      await page.getByRole("button", { name: "Confirm Cash Received" }).click();
+      const recovery = page.getByRole("alert").filter({ hasText: "4-digit cash code" });
+      await expect(recovery).toBeVisible();
+      const setup = page.getByRole("button", { name: cashCodeName });
+      await expect(setup).toBeVisible();
+      labels["staff recovery button"] = await setup.textContent();
+      labels["staff recovery hint"] = await page.locator("#register-pin-hint").textContent();
+      labels["staff recovery alert"] = await recovery.textContent();
+      await setup.scrollIntoViewIfNeeded();
+      await captureProofScreenshot(page, testInfo, "staff-cash-code-recovery", { fullPage: false });
+      await setup.press("Enter");
+      await expect(dialog).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      await expect(page).toHaveURL(registerPath);
+      await expect(page.getByLabel("First name", { exact: true })).toHaveValue("Test");
+      traffic["staff registration recovery"] = cashCopyRequests.slice(recoveryStart);
+      expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(0);
+    }
+    await signOut(page);
+    await expect(page).toHaveURL(/\/$/);
+  }
+
+  await testInfo.attach("cash-action-api-requests", { body: JSON.stringify(traffic), contentType: "application/json" });
+  await test.step("use the same English label on both cash-code entry points", () => {
+    expect(labels, "Members and recovery use the same English cash-code action").toEqual({
+      "staff cash-code button": "Set my cash code",
+      "staff cash-code dialog": "Set my cash code",
+      "staff recovery button": "Set my cash code",
+      "staff recovery hint": expect.stringContaining("Set my cash code"),
+      "staff recovery alert": expect.stringContaining("Set my cash code"),
+      "owner cash-code button": "Set my cash code",
+      "owner cash-code dialog": "Set my cash code",
+      "owner cash-code reauthentication error": "Your password couldn’t be verified.",
+      "owner cash-code confirmation": "Your cash code was saved.",
+    });
+  });
+});
+
+registrationTest("cash registration explains unavailable plans before asking for member details", async ({ page, acceptance, traffic }, testInfo) => {
+  const { harness } = acceptance;
+  const { owner, manager } = JOURNEY_FIXTURES;
+  const organization = randomUUID();
+  const site = randomUUID();
+  const secondSite = randomUUID();
+  const managerMembership = randomUUID();
+  const plan = randomUUID();
+  const registerPath = `/dashboard/members/register?organization=${organization}`;
+  harness.adminSql(`
+    INSERT INTO app.organizations(id, name, slug, status) VALUES ('${organization}', 'Registration test', 'registration-${organization}', 'active');
+    INSERT INTO app.staff_memberships(organization_id, auth_user_id, role) VALUES ('${organization}', '${owner.userId}', 'owner');
+    INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role) VALUES ('${managerMembership}', '${organization}', '${manager.userId}', 'manager');
+    INSERT INTO app.sites(id, organization_id, name, timezone) VALUES ('${site}', '${organization}', 'Registration site', 'Africa/Casablanca');
+    INSERT INTO app.sites(id, organization_id, name, timezone) VALUES ('${secondSite}', '${organization}', 'Second registration site', 'Africa/Casablanca');
+    INSERT INTO app.site_assignments(organization_id, staff_membership_id, site_id) VALUES ('${organization}', '${managerMembership}', '${site}');
+  `);
+
+  await signIn(page, manager);
+  const planRequestsBeforeRegistration = traffic.planRequests.length;
+  await page.goto(registerPath);
+  await expect(page.getByRole("heading", { name: "Register a member & collect cash" })).toBeVisible();
+  await test.step("show the staff plan blocker before personal information", async () => {
+    await captureProofScreenshot(page, testInfo, "staff-without-active-plans");
+    await expect(page.getByRole("heading", { name: "No active membership plans" }), "the plan blocker appears before personal information").toBeVisible();
+  });
+  await expect(page.getByText("Ask an owner to add or reactivate a plan", { exact: false })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Go to Plans" })).toHaveCount(0);
+  await expect(page.getByLabel("First name", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Confirm Cash Received" })).toHaveCount(0);
+  expect(traffic.planRequests.slice(planRequestsBeforeRegistration), "the blocked navigation makes one active plan request").toEqual([activePlanPath]);
+  expect(traffic.registrationPosts, "the blocked Staff flow sends no registration mutation").toBe(0);
+  expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(0);
+
+  await signOut(page);
+  await expect(page).toHaveURL(/\/$/);
+  harness.adminSql(`INSERT INTO app.membership_plans(id, organization_id, name, duration_months, price, is_active)
+    VALUES ('${plan}', '${organization}', 'Monthly', 1, 300, false);`);
+  await signIn(page, owner);
+  await page.goto(registerPath);
+  await expect(page.getByRole("heading", { name: "No active membership plans" })).toBeVisible();
+  await captureProofScreenshot(page, testInfo, "owner-with-inactive-plan");
+  await page.getByRole("link", { name: "Go to Plans" }).click();
+  await expect(page).toHaveURL(`/dashboard/plans?organization=${organization}`);
+  await expect(page.getByRole("heading", { name: "Membership plans" })).toBeVisible();
+
+  traffic.failCatalog = true;
+  await page.goto(registerPath);
+  await expect(page.getByRole("heading", { name: "Members are unavailable" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "No active membership plans" })).toHaveCount(0);
+  traffic.failCatalog = false;
+
+  harness.adminSql(`UPDATE app.membership_plans SET is_active=true WHERE id='${plan}';`);
+  const planRequestsBeforeOwnerRegistration = traffic.planRequests.length;
+  await page.goto(registerPath);
+  await page.getByLabel("Site", { exact: true }).selectOption(site);
+  await page.getByLabel("Plan", { exact: true }).selectOption(plan);
+  expect(traffic.planRequests.slice(planRequestsBeforeOwnerRegistration), "changing site uses the already loaded plan catalog").toEqual([activePlanPath]);
+  await page.getByLabel("First name", { exact: true }).fill("Test");
+  await page.getByLabel("Last name", { exact: true }).fill("Registration");
+  harness.adminSql(`UPDATE app.membership_plans SET is_active=false WHERE id='${plan}';`);
+  await page.getByRole("button", { name: "Confirm Cash Received" }).click();
+  await expect(page.getByRole("alert").filter({
+    hasText: "This registration conflicts with the current member or plan records.",
+  })).toBeVisible();
+  expect(harness.queryRows(`SELECT id FROM app.customers WHERE organization_id='${organization}'`)).toHaveLength(0);
+  expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(0);
+
+  harness.adminSql(`UPDATE app.membership_plans SET is_active=true WHERE id='${plan}';`);
+  await page.goto(registerPath);
+  await page.getByLabel("Site", { exact: true }).selectOption(site);
+  await page.getByLabel("Plan", { exact: true }).selectOption(plan);
+  await page.getByLabel("First name", { exact: true }).fill("Test");
+  await page.getByLabel("Last name", { exact: true }).fill("Registration");
+  await page.getByRole("button", { name: "Confirm Cash Received" }).click();
+  await expect(page.getByRole("link", { name: "Open the member record" })).toBeVisible();
+  expect(traffic.registrationPosts).toBe(2);
+  expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(1);
+});
 
 test("Owner confirms cash with a personal code, corrects a receipt and renews once", async ({ page, request, acceptance }) => {
   const owner = JOURNEY_FIXTURES.owner;

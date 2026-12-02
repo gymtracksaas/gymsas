@@ -160,7 +160,7 @@ test("the Admin layout authorizes from the canonical context, with no second par
   const layout = readTest("../../app/admin/layout.tsx");
   const stripped = source("../../app/admin/layout.tsx");
 
-  assert.match(stripped, /getMeContext\(\)/, "the layout must read the canonical context");
+  assert.match(stripped, /getWorkspaceBootstrap\(\)/, "the layout must read the shared workspace bootstrap");
   assert.match(stripped, /decideAdminAccess\(/, "the layout must delegate to the shared decision");
   // No capability parsing of its own.
   assert.equal(/platformAdmin/.test(stripped), false, "the layout must not parse the capability");

@@ -14,7 +14,8 @@ import { MemberFailure } from "./_components/member-state";
 import { MembersWorkspace } from "./_components/members-workspace";
 import { canRegisterAndCollect } from "../deadlines/contracts";
 import { CheckoutWorkspace, CodeButton } from "../deadlines/checkout-dialog";
-import { canCreateMember, canFilterBySite, memberPageResponseValidator, validUuid, type MemberPage } from "./contracts";
+import { canCreateMember, canFilterBySite, memberDetailHref, memberListHref, memberPageResponseValidator, validUuid, type MemberListFilters, type MemberPage } from "./contracts";
+import { REGISTER_COLLECT_LABEL } from "./register-contract";
 import { selectedOrganization } from "./workspace";
 
 export const dynamic = "force-dynamic";
@@ -29,12 +30,8 @@ const PAGE_LINK_CLASS =
 const SELECT_CLASS =
   "h-11 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
 
-interface SearchParams {
+interface SearchParams extends MemberListFilters {
   organization?: string | string[];
-  q?: string | string[];
-  siteId?: string | string[];
-  status?: string | string[];
-  offset?: string | string[];
 }
 
 export default async function MembersPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
@@ -74,19 +71,21 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   const registerHref = canRegisterAndCollect(organization)
     ? `/dashboard/members/register?organization=${encodeURIComponent(result.organizationId)}`
     : null;
-  const next = result.data.hasMore ? `/dashboard/members?organization=${encodeURIComponent(result.organizationId)}&offset=${offset + LIMIT}${q ? `&q=${encodeURIComponent(q)}` : ""}${siteId ? `&siteId=${encodeURIComponent(siteId)}` : ""}${status ? `&status=${status}` : ""}` : null;
-  const previous = offset > 0 ? `/dashboard/members?organization=${encodeURIComponent(result.organizationId)}&offset=${Math.max(0, offset - LIMIT)}${q ? `&q=${encodeURIComponent(q)}` : ""}${siteId ? `&siteId=${encodeURIComponent(siteId)}` : ""}${status ? `&status=${status}` : ""}` : null;
+  const filters = { q: q || undefined, siteId: siteId || undefined, status: status || undefined };
+  const next = result.data.hasMore ? memberListHref(result.organizationId, { ...filters, offset: String(offset + LIMIT) }) : null;
+  const previous = offset > 0 ? memberListHref(result.organizationId, { ...filters, offset: String(Math.max(0, offset - LIMIT)) }) : null;
+  const profileFilters = { ...filters, offset: offset > 0 ? String(offset) : undefined };
 
   return (
     <MembersWorkspace organization={organization}>
-      <CheckoutWorkspace organization={organization}>
+      <CheckoutWorkspace organization={organization} cashCodeLocale="en">
       <PageHeader
         actions={
           <>
             <CodeButton />
             {registerHref ? (
               <Link className={PAGE_LINK_CLASS} href={registerHref}>
-                Register &amp; collect cash
+                {REGISTER_COLLECT_LABEL}
               </Link>
             ) : null}
             {canCreate ? (
@@ -164,7 +163,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 sm:col-span-2 lg:col-span-4">
             <Link data-clear-filters
               className={LINK_CLASS}
-              href={`/dashboard/members?organization=${encodeURIComponent(result.organizationId)}`}
+              href={memberListHref(result.organizationId)}
             >
               Clear filters
             </Link>
@@ -201,7 +200,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
                 </div>
                 <Link
                   className={LINK_CLASS}
-                  href={`/dashboard/members/${encodeURIComponent(member.id)}?organization=${encodeURIComponent(result.organizationId)}`}
+                  href={memberDetailHref(member.id, result.organizationId, profileFilters)}
                   prefetch={false}
                 >
                   View member

@@ -207,6 +207,19 @@ test("the catalogue carries what each operation needs and what it may not do", (
   );
 });
 
+test("role creation resolves prerequisites from the catalog and describes missing labels", () => {
+  const add = permission({ requires: ["members.read", "plans.read", "unknown.read"] });
+  const labels = new Map([
+    ["members.read", "View members"],
+    ["plans.read", "View membership plans"],
+  ]);
+  assert.equal(
+    permissionRequirementLabel(add, labels),
+    "Requires View members, View membership plans, another permission that isn’t listed",
+  );
+  assert.equal(permissionRequirementLabel(permission({}), labels), null);
+});
+
 test("unimplemented, implemented-but-disabled and active permissions are three distinct states", () => {
   const ownerOnly = permission({ key: "plans.create", grantable: false, implemented: false });
   const unavailable = permission({ key: "memberships.read", implemented: false });

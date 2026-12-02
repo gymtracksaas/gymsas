@@ -40,6 +40,17 @@ shadcn/ui copies component source into this repository; we own that source.
 
 ## Visual and interaction rules
 
+- The login form announces “Signing in…” while submitting credentials and
+  “Opening workspace…” during navigation. On password sign-in, the dashboard
+  shows a loading shell while the browser checks for a pending staff invitation.
+  After one context request, the browser checks for a pending invitation again
+  before requesting the dashboard overview. The workspace navigation, shortcuts,
+  and member search render while the overview streams authorized sections. Both
+  deadline sections can finish while cash is loading. Each section has its own
+  loading and failure state. During
+  a context outage, the outage screen still detects invitations if credential
+  onboarding confirms access is ungated.
+
 - Use semantic classes such as `bg-background`, `text-foreground`, `bg-primary`,
   `text-muted-foreground`, `border-border` and `ring-ring` for new or migrated UI.
   Change theme values in global CSS rather than scattering raw colors, inline
@@ -56,6 +67,16 @@ shadcn/ui copies component source into this repository; we own that source.
 - Label inputs, associate inline errors with their fields, and expose pending
   state without false success or duplicate submission. Reuse current validation;
   installing shadcn does not require React Hook Form or Zod.
+- Returning from a member profile with the breadcrumb or Back to Members
+  restores the search, site, status and page carried from the Members list.
+  A profile opened directly returns to the default Members view.
+- In the Members action row, Set my cash code opens personal code setup.
+  Register & collect cash opens registration. The registration form uses the
+  same English setup label when it asks for a cash code.
+- Staff details shows organization-wide site access for the protected Owner.
+  For other staff accounts, it shows their assigned site names or No site access.
+- Create role displays catalog task names, availability and prerequisites together.
+  Requirements are explained beside the checkbox and never selected automatically.
 - Preserve component accessibility props, ARIA relationships, keyboard handling,
   focus visibility and dialog focus restoration. Give icon-only buttons an
   accessible name. Use `lucide-react` icons with consistent sizing, normally
@@ -79,6 +100,11 @@ style it with the same semantic tokens; do not add its CSS or a second component
 library. Compare any further proposed use against the installed shadcn/Radix
 component first, and keep server authorization and the Server Action contract in
 the existing request path.
+
+In Add membership, a blank plan search with no active results prompts the Owner
+to manage plans and asks other staff to contact an Owner. A search with no matches
+offers Clear search, which keeps the dialog, selected site and member search.
+A plan load failure uses the membership error state.
 
 ## Design context and optional Impeccable workflow
 

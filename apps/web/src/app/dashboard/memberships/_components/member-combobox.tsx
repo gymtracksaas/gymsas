@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
 import { Check, ChevronDown, Loader2, Search, UserRound } from "lucide-react";
 import { useAsyncOptions } from "@ui-sdk/react/async-options";
 import {
@@ -28,19 +28,26 @@ const SEARCH_BUTTON_CLASS = "min-h-10 rounded-md border border-current px-3 font
 const INPUT_CLASS =
   "h-11 w-full rounded-lg border border-border bg-background py-2 pr-10 pl-9 text-base text-foreground shadow-xs transition-colors placeholder:text-muted-foreground focus:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60 sm:text-sm";
 
+const MemberSearchContext = createContext<{ query: string; setQuery: (query: string) => void } | null>(null);
+
+export function MembershipMemberSearch({ children, initialQuery }: { children: ReactNode; initialQuery: string }) {
+  const [query, setQuery] = useState(initialQuery);
+  return <MemberSearchContext.Provider value={{ query, setQuery }}>{children}</MemberSearchContext.Provider>;
+}
+
 export function MemberCombobox({
   organizationId,
   siteId,
-  defaultQuery = "",
   disabled = false,
   required = true,
 }: {
   organizationId: string;
   siteId: string;
-  defaultQuery?: string;
   disabled?: boolean;
   required?: boolean;
 }) {
+  const memberSearch = useContext(MemberSearchContext);
+  const [defaultQuery] = useState(() => memberSearch?.query ?? "");
   const input = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const load = useCallback(
@@ -92,7 +99,10 @@ export function MemberCombobox({
           if (query === "") details.cancel();
           return;
         }
-        if (details.reason !== "item-press") options.setQuery(query);
+        if (details.reason !== "item-press") {
+          options.setQuery(query);
+          memberSearch?.setQuery(query);
+        }
       }}
       open={open}
       required={required}

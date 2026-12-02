@@ -2,13 +2,14 @@
 
 import { useState, useSyncExternalStore } from "react";
 import type { FormEvent } from "react";
-import { useRouter } from "next/navigation";
+import { flushSync } from "react-dom";
 import { ArrowRight } from "lucide-react";
 
 import { FORM_SUBMIT_CLASS } from "@/components/actions";
 import { StatusMessage } from "@/components/status";
 import { TextField } from "@/components/text-field";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
+import { readPendingInvitationSnapshot } from "@/lib/invitations/pending-invitation-browser";
 import { AUTH_ENTRY_PATH } from "@/lib/auth/auth-flow";
 import { errorMessageFor, fieldsFor, submitLabel } from "@/lib/ui/auth";
 
@@ -17,18 +18,19 @@ function subscribeToHydration() {
 }
 
 export default function LoginForm() {
-  const router = useRouter();
   const hydrated = useSyncExternalStore(subscribeToHydration, () => true, () => false);
   const fields = fieldsFor("login");
   const [values, setValues] = useState<Record<string, string>>({ email: "", password: "" });
   const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
+  const [stage, setStage] = useState<"idle" | "signing-in" | "opening-workspace">("idle");
+  const pending = stage !== "idle";
+  const label = stage === "opening-workspace" ? "Opening workspace…" : submitLabel("login", pending);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;
     setError(null);
-    setPending(true);
+    setStage("signing-in");
     try {
       const supabase = createBrowserSupabaseClient();
       const { error: signInError } = await supabase.auth.signInWithPassword({
@@ -37,13 +39,16 @@ export default function LoginForm() {
       });
       if (signInError) {
         setError(errorMessageFor("login"));
-        setPending(false);
+        setStage("idle");
         return;
       }
-      router.replace(AUTH_ENTRY_PATH);
+      flushSync(() => setStage("opening-workspace"));
+      window.location.replace(
+        readPendingInvitationSnapshot() === "absent" ? "/dashboard?entry=login" : AUTH_ENTRY_PATH,
+      );
     } catch {
       setError(errorMessageFor("login"));
-      setPending(false);
+      setStage("idle");
     }
   }
 
@@ -79,11 +84,11 @@ export default function LoginForm() {
         disabled={pending || !hydrated}
         type="submit"
       >
-        {submitLabel("login", pending)}
+        {label}
         <ArrowRight aria-hidden="true" className="ml-2 size-4 shrink-0" />
       </button>
       <p aria-live="polite" className="sr-only" role="status">
-        {pending ? submitLabel("login", true) : ""}
+        {pending ? label : ""}
       </p>
     </form>
   );

@@ -43,6 +43,11 @@ access denial. Suspended Managers can receive an empty operational site list
 while still being eligible for historical reads determined by customer APIs.
 Context results are rendering hints and must be refreshed as access changes; they are not reusable authorization tokens. The Member and Membership list pages reconcile the empty site list with permitted historical reads by suppressing the site filter when the context exposes no site choices; the domain APIs still determine which records are readable and still deny writes and out-of-scope sites. Hiding a filter never widens authorization. The intended convention for **new application** API routes is unversioned; migration of existing `/v1` consumers needs coordinated code and tests. Supabase `/auth/v1` is a provider path and remains separate.
 
+The dashboard fetches the **Dashboard Overview** for the selected organization.
+Its deadline and cash sections use their existing live permissions. The context
+and overview each check the live credential gate and run their allowed reads
+in one read-only identity transaction.
+
 Public gym acquisition is the Book a Demo request flow (`POST /demo-requests`,
 unversioned and anonymous): it stores one pending request and creates no Auth
 user, organization or staff membership. New gyms use application approval,
