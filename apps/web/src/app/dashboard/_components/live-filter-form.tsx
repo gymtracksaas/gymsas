@@ -34,6 +34,8 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
   const [isPending, startTransition] = useTransition();
   const requestedQuery = useRef<string | null>(null);
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isComposing = useRef(false);
+  const compositionJustEnded = useRef(false);
 
   function cancelDebounce() {
     if (debounceTimer.current) {
@@ -46,6 +48,8 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
     function cancelPending() {
       requestedQuery.current = null;
       cancelDebounce();
+      isComposing.current = false;
+      compositionJustEnded.current = false;
     }
 
     function cancelOnNavigation(event: MouseEvent) {
@@ -75,7 +79,11 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
   useEffect(() => {
     if (isPending || pathname !== formPathname.current) return;
     const appliedOwnQuery = requestedQuery.current === query;
-    requestedQuery.current = null;
+    if (appliedOwnQuery) {
+      requestedQuery.current = null;
+    } else if (requestedQuery.current !== null) {
+      return;
+    }
     if (!appliedOwnQuery && form.current) restoreFilters(form.current, new URLSearchParams(query));
   }, [isPending, pathname, query]);
 
@@ -119,8 +127,18 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
         {...props}
         ref={form}
         method="get"
+        onCompositionStart={() => {
+          isComposing.current = true;
+          compositionJustEnded.current = false;
+          cancelDebounce();
+        }}
         onChange={(event) => {
+          if (isComposing.current) return;
           if (event.nativeEvent instanceof InputEvent && event.nativeEvent.isComposing) return;
+          if (compositionJustEnded.current) {
+            compositionJustEnded.current = false;
+            return;
+          }
           if (isTextInput(event.target)) {
             scheduleApply();
           } else {
@@ -128,12 +146,20 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
           }
         }}
         onKeyDown={(event) => {
-          if (event.key === "Enter" && isTextInput(event.target)) {
+          if (
+            event.key === "Enter" &&
+            isTextInput(event.target) &&
+            !isComposing.current &&
+            !(event.nativeEvent instanceof KeyboardEvent && event.nativeEvent.isComposing) &&
+            event.keyCode !== 229
+          ) {
             event.preventDefault();
             applyNow();
           }
         }}
         onCompositionEnd={() => {
+          isComposing.current = false;
+          compositionJustEnded.current = true;
           applyNow();
         }}
         onSubmit={(event) => {
