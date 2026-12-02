@@ -32,6 +32,7 @@ const output = resolve(option('--output', process.env.E2E_ARTIFACT_ROOT || join(
 const record = flag('--record');
 const ephemeralPorts = flag('--ephemeral-ports') || process.env.GYMTRACK_E2E_EPHEMERAL_PORTS === '1';
 const reuse = flag('--reuse-build');
+const parallelBuilds = flag('--parallel-builds');
 const rebuild = flag('--rebuild');
 if (reuse && rebuild) throw new Error('--reuse-build and --rebuild are mutually exclusive');
 const selectedFiles = [];
@@ -209,12 +210,20 @@ try {
   const preparation = await prepareBuild(appRoot, buildEnv, reuse ? 'reuse' : rebuild ? 'rebuild' : 'auto', async () => {
     const started = performance.now();
     try {
-      for (const target of ['api', 'web']) {
+      const build = async target => {
         const code = await run([`build:${target}`], appRoot, `build-${target}.log`, buildEnv);
         if (code !== 0) {
           manifest.exitCode = code;
           throw new Error(`${target} build failed (${code})`);
         }
+      };
+      if (parallelBuilds) {
+        const results = await Promise.allSettled(['api', 'web'].map(build));
+        const failed = results.find(result => result.status === 'rejected');
+        if (failed) throw failed.reason;
+      } else {
+        await build('api');
+        await build('web');
       }
     } finally {
       manifest.buildDurationMs = performance.now() - started;

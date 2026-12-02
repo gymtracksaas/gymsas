@@ -23,16 +23,49 @@ target. MR events, tags (`prod-v*`), and reserved branches
 - `api-unit-validation`: API lint, typecheck, unit tests, and build.
 - `api-e2e-validation`: API HTTP tests.
 - `delivery-validation`: OpenAPI contracts, delivery script tests, and SQL/catalog history.
-- `database-validation`: disposable PostgreSQL 17 acceptance (RLS/access). Runs on `small`.
-- `member-browser-validation`: E2E lint/typecheck + bounded Member Playwright journey in a disposable stack (`medium` executor; sharded across 4 Blacksmith runners on `develop`).
+- `database-validation`: disposable PostgreSQL 17 acceptance (RLS/access). Runs on `small` with a frozen API workspace install.
+- `member-browser-validation`: E2E lint/typecheck + bounded Member Playwright journey in a disposable stack (`medium` executor; four CircleCI shards on feature branches, four Blacksmith shards on `develop`, one CircleCI runner on `main`). Feature shards build the API and web concurrently before starting their disposable acceptance stack.
 - `candidate-catalog`: regenerates candidate catalogs and verifies determinism (feature branches only).
 - `validation-gate`: CircleCI no-op aggregator with required job dependencies; CircleCI supplies the final external GitLab pipeline status.
 
-Every job verifies `CIRCLE_SHA1`, uses pinned Node/pnpm versions with
-`--frozen-lockfile`, and receives no migration, runtime, SOPS, deployment, or
-GitLab API credentials. Feature jobs cache the pnpm store (written only by
+Jobs verify `CIRCLE_SHA1`. Jobs that install application dependencies use pinned Node/pnpm versions with
+`--frozen-lockfile`. Feature jobs have no migration, runtime, SOPS,
+deployment, or GitLab API credentials. Feature jobs cache the pnpm store (written only by
 `web-validation`) and Chromium (7-day retention); protected workflows install
 cold without project caches.
+
+Feature browser shards share one required CircleCI job. Each shard uses its own
+disposable stack, and node zero runs browser lint and typecheck once. CircleCI
+keeps a browser receipt for each node. Use all four receipts to compare total
+coverage with the unsharded baseline and compare workflow wall time separately
+from aggregate executor time.
+
+## Feature database eligibility
+
+The feature workflow keeps `database-validation` required. Before installing
+the application toolchain it compares the exact checkout with its unique
+merge base against a fresh fetch of the project's `origin/develop`. The
+classifier's explicit allowlist starts with the public landing page's CSS
+module and the UI, CI, and testing Markdown guides. All other paths, file
+type or executable mode changes, empty diffs, and uncertain Git results
+require isolated PostgreSQL acceptance. Deletions are included and a rename
+is evaluated as a deletion plus an addition. `main` and the shared
+`develop` workflow always run their existing database acceptance.
+
+The CircleCI job publishes one verdict artifact. `database-run-receipt`
+accompanies the isolated acceptance log. `database-skip-receipt` records
+`skipped`, candidate SHA, merge base, and `eligible-diff`. Use
+`pnpm ci:evidence --sha <candidate> --branch <branch>` from a clean,
+current protected-policy checkout that has the candidate commit available.
+It checks the database job's artifacts and independently classifies the exact
+candidate against fresh `develop`. It rejects missing, stale or inconsistent
+receipts. A skip must use the CircleCI config and classifier committed at
+the trusted merge base. Rebase and run CI again if a changed base invalidates
+a receipt. Legacy runs must have the database acceptance log.
+
+The offline delivery collector still requires its independently approved
+compiled configuration digest. Keep skip-capable feature configurations out
+of that collector's approved policy until it can verify the skip receipt.
 
 ## Shared workflow pin and smoke
 
