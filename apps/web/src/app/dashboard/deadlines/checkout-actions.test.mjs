@@ -38,7 +38,7 @@ module.registerHooks({
   },
 });
 
-const { collectCash, renew, reverseCash } = await import("./checkout-actions.ts");
+const { collectCash, configureCode, renew, reverseCash } = await import("./checkout-actions.ts");
 const { captureRenewalAttempt } = await import("./renewal-attempt.ts");
 
 const API_URL = "https://api.example.test";
@@ -117,6 +117,14 @@ beforeEach(() => {
 
 const dispatched = (fragment, method = "POST") =>
   calls.filter((call) => call.url.includes(fragment) && call.method === method);
+
+test("English cash-code setup still checks permission before sending the code", async () => {
+  organization = { ...organization, role: "custom", customRole: customRole(["members.read"]) };
+
+  const result = await configureCode(ORGANIZATION_ID, "5614", "fixture-password", "en");
+  assert.deepEqual(result, { ok: false, message: "You don’t have permission to set a cash code." });
+  assert.equal(dispatched("/payments/cash-code").length, 0);
+});
 
 test("a manager may collect cash but never reverse a receipt", async () => {
   organization = { ...organization, role: "manager" };

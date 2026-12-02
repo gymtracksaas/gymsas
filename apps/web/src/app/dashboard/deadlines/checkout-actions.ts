@@ -3,7 +3,7 @@
 import { requestCustomerApi, type CustomerApiResult } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 
-import { cashCodeCopy, type CashCodeLocale } from "./cash-code-copy";
+import { cashCodeCopy, type CashCodeLocale } from "./cash-code-copy.ts";
 import { canCollectCash, canReadCashReceipts, canRenewWithCollect } from "./contracts";
 import { parseRenewalOptions, parseRenewalResult } from "./renewal-contract";
 import { renewalAttemptBody, type RenewalAttempt } from "./renewal-attempt";
