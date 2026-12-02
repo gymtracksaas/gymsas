@@ -75,6 +75,17 @@ for (const [name, edits, verdict, reason] of [
   });
 }
 
+test('Git settings cannot hide a changed submodule alongside eligible docs', t => {
+  const f = fixture(t);
+  f.git('config', 'diff.ignoreSubmodules', 'all');
+  f.write(docs);
+  f.git('add', docs);
+  f.git('update-index', '--add', '--cacheinfo', `160000,${f.base},unknown-submodule`);
+  f.git('commit', '-qm', 'docs and gitlink');
+  const head = f.git('rev-parse', 'HEAD');
+  assert.equal(f.classify(head), `ran ${head} ${f.base} ineligible-diff`);
+});
+
 test('a previously fetched develop cannot authorize a skip when the live fetch fails', t => {
   const f = fixture(t);
   f.write(docs);
