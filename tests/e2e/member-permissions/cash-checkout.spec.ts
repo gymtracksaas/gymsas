@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { captureProofScreenshot } from "../proof-screenshot.ts";
 import { expect, noCustomActionsTest as test } from "./journey-fixtures.ts";
-import { signIn } from "./browser-steps.ts";
+import { signIn, signOut } from "./browser-steps.ts";
 import { FIXTURE_PASSWORD } from "./local-auth-server.ts";
 import { JOURNEY_FIXTURES, LOCAL_API_URL } from "./local-harness.ts";
 
@@ -16,6 +17,101 @@ function renewalEnd(start: string) {
   date.setUTCDate(Math.min(day, date.getUTCDate()) - 1);
   return date.toISOString().slice(0, 10);
 }
+
+const activePlanPath = "/membership-plans?limit=100&offset=0&isActive=true";
+type RegistrationTraffic = { planRequests: string[]; registrationPosts: number; failCatalog: boolean };
+const registrationTest = test.extend<{}, { traffic: RegistrationTraffic }>({
+  traffic: [{ planRequests: [], registrationPosts: 0, failCatalog: false }, { scope: "worker" }],
+  webApiResponseStatus: async ({ traffic }, use) => {
+    await use(({ method, path }) => {
+      if (method === "POST" && path === "/members/register-and-collect") traffic.registrationPosts += 1;
+      if (method === "GET" && (path === "/membership-plans" || path.startsWith("/membership-plans?"))) {
+        traffic.planRequests.push(path);
+        if (path === activePlanPath && traffic.failCatalog) return 503;
+      }
+    });
+  },
+});
+
+registrationTest("cash registration explains unavailable plans before asking for member details", async ({ page, acceptance, traffic }, testInfo) => {
+  const { harness } = acceptance;
+  const { owner, manager } = JOURNEY_FIXTURES;
+  const organization = randomUUID();
+  const site = randomUUID();
+  const secondSite = randomUUID();
+  const managerMembership = randomUUID();
+  const plan = randomUUID();
+  const registerPath = `/dashboard/members/register?organization=${organization}`;
+  harness.adminSql(`
+    INSERT INTO app.organizations(id, name, slug, status) VALUES ('${organization}', 'Registration test', 'registration-${organization}', 'active');
+    INSERT INTO app.staff_memberships(organization_id, auth_user_id, role) VALUES ('${organization}', '${owner.userId}', 'owner');
+    INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role) VALUES ('${managerMembership}', '${organization}', '${manager.userId}', 'manager');
+    INSERT INTO app.sites(id, organization_id, name, timezone) VALUES ('${site}', '${organization}', 'Registration site', 'Africa/Casablanca');
+    INSERT INTO app.sites(id, organization_id, name, timezone) VALUES ('${secondSite}', '${organization}', 'Second registration site', 'Africa/Casablanca');
+    INSERT INTO app.site_assignments(organization_id, staff_membership_id, site_id) VALUES ('${organization}', '${managerMembership}', '${site}');
+  `);
+
+  await signIn(page, manager);
+  const planRequestsBeforeRegistration = traffic.planRequests.length;
+  await page.goto(registerPath);
+  await expect(page.getByRole("heading", { name: "Register a member & collect cash" })).toBeVisible();
+  await test.step("show the staff plan blocker before personal information", async () => {
+    await captureProofScreenshot(page, testInfo, "staff-without-active-plans");
+    await expect(page.getByRole("heading", { name: "No active membership plans" }), "the plan blocker appears before personal information").toBeVisible();
+  });
+  await expect(page.getByText("Ask an owner to add or reactivate a plan", { exact: false })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Go to Plans" })).toHaveCount(0);
+  await expect(page.getByLabel("First name", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Confirm Cash Received" })).toHaveCount(0);
+  expect(traffic.planRequests.slice(planRequestsBeforeRegistration), "the blocked navigation makes one active plan request").toEqual([activePlanPath]);
+  expect(traffic.registrationPosts, "the blocked Staff flow sends no registration mutation").toBe(0);
+  expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(0);
+
+  await signOut(page);
+  await expect(page).toHaveURL(/\/$/);
+  harness.adminSql(`INSERT INTO app.membership_plans(id, organization_id, name, duration_months, price, is_active)
+    VALUES ('${plan}', '${organization}', 'Monthly', 1, 300, false);`);
+  await signIn(page, owner);
+  await page.goto(registerPath);
+  await expect(page.getByRole("heading", { name: "No active membership plans" })).toBeVisible();
+  await captureProofScreenshot(page, testInfo, "owner-with-inactive-plan");
+  await page.getByRole("link", { name: "Go to Plans" }).click();
+  await expect(page).toHaveURL(`/dashboard/plans?organization=${organization}`);
+  await expect(page.getByRole("heading", { name: "Membership plans" })).toBeVisible();
+
+  traffic.failCatalog = true;
+  await page.goto(registerPath);
+  await expect(page.getByRole("heading", { name: "Members are unavailable" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "No active membership plans" })).toHaveCount(0);
+  traffic.failCatalog = false;
+
+  harness.adminSql(`UPDATE app.membership_plans SET is_active=true WHERE id='${plan}';`);
+  const planRequestsBeforeOwnerRegistration = traffic.planRequests.length;
+  await page.goto(registerPath);
+  await page.getByLabel("Site", { exact: true }).selectOption(site);
+  await page.getByLabel("Plan", { exact: true }).selectOption(plan);
+  expect(traffic.planRequests.slice(planRequestsBeforeOwnerRegistration), "changing site uses the already loaded plan catalog").toEqual([activePlanPath]);
+  await page.getByLabel("First name", { exact: true }).fill("Test");
+  await page.getByLabel("Last name", { exact: true }).fill("Registration");
+  harness.adminSql(`UPDATE app.membership_plans SET is_active=false WHERE id='${plan}';`);
+  await page.getByRole("button", { name: "Confirm Cash Received" }).click();
+  await expect(page.getByRole("alert").filter({
+    hasText: "This registration conflicts with the current member or plan records.",
+  })).toBeVisible();
+  expect(harness.queryRows(`SELECT id FROM app.customers WHERE organization_id='${organization}'`)).toHaveLength(0);
+  expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(0);
+
+  harness.adminSql(`UPDATE app.membership_plans SET is_active=true WHERE id='${plan}';`);
+  await page.goto(registerPath);
+  await page.getByLabel("Site", { exact: true }).selectOption(site);
+  await page.getByLabel("Plan", { exact: true }).selectOption(plan);
+  await page.getByLabel("First name", { exact: true }).fill("Test");
+  await page.getByLabel("Last name", { exact: true }).fill("Registration");
+  await page.getByRole("button", { name: "Confirm Cash Received" }).click();
+  await expect(page.getByRole("link", { name: "Open the member record" })).toBeVisible();
+  expect(traffic.registrationPosts).toBe(2);
+  expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(1);
+});
 
 test("Owner confirms cash with a personal code, corrects a receipt and renews once", async ({ page, request, acceptance }) => {
   const owner = JOURNEY_FIXTURES.owner;

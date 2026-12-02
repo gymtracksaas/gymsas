@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
-import { ActionLink } from "@/components/actions";
+import { ActionLink, actionClass } from "@/components/actions";
+import { EmptyState } from "@/components/empty-state";
 import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { getMeContext } from "@/lib/api/me-context";
@@ -70,6 +71,37 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
   }
   if (plansResult.data.items.some((item) => item.organizationId.toLowerCase() !== organizationId.toLowerCase() || !item.isActive)) {
     return <MemberFailure failure="contract-error" />;
+  }
+
+  if (plansResult.data.items.length === 0) {
+    const isOwner = organization.role === "owner";
+    return (
+      <MembersWorkspace organization={organization} trail={trail}>
+        <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl">
+          Register a member &amp; collect cash
+        </h1>
+        <EmptyState
+          title="No active membership plans"
+          description={isOwner
+            ? "Add or reactivate a plan before registering a member with cash."
+            : "Ask an owner to add or reactivate a plan before registering a member with cash."}
+          action={(
+            <>
+              {isOwner ? (
+                <Link
+                  className={actionClass("primary")}
+                  href={`/dashboard/plans?organization=${encodeURIComponent(organization.id)}`}
+                  prefetch={false}
+                >
+                  Go to Plans
+                </Link>
+              ) : null}
+              <ActionLink emphasis="secondary" href={listHref}>Back to Members</ActionLink>
+            </>
+          )}
+        />
+      </MembersWorkspace>
+    );
   }
 
   return (
