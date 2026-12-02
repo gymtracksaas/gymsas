@@ -15,6 +15,7 @@ import { MembersWorkspace } from "./_components/members-workspace";
 import { canRegisterAndCollect } from "../deadlines/contracts";
 import { CheckoutWorkspace, CodeButton } from "../deadlines/checkout-dialog";
 import { canCreateMember, canFilterBySite, memberDetailHref, memberListHref, memberPageResponseValidator, validUuid, type MemberListFilters, type MemberPage } from "./contracts";
+import { REGISTER_COLLECT_LABEL } from "./register-contract";
 import { selectedOrganization } from "./workspace";
 
 export const dynamic = "force-dynamic";
@@ -77,14 +78,14 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
 
   return (
     <MembersWorkspace organization={organization}>
-      <CheckoutWorkspace organization={organization}>
+      <CheckoutWorkspace organization={organization} cashCodeLocale="en">
       <PageHeader
         actions={
           <>
             <CodeButton />
             {registerHref ? (
               <Link className={PAGE_LINK_CLASS} href={registerHref}>
-                Register &amp; collect cash
+                {REGISTER_COLLECT_LABEL}
               </Link>
             ) : null}
             {canCreate ? (

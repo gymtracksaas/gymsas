@@ -5,6 +5,7 @@ import { createContext, useContext, useEffect, useState, useTransition, type For
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { cashCodeCopy, type CashCodeLocale } from "./cash-code-copy";
 import { collectCash, configureCode, getReceipt, loadPeriod, renew, renewalOptions, reverseCash } from "./checkout-actions";
 import { canCollectCash, canReadCashReceipts, canRenewWithCollect, canReverseCash, type Deadline } from "./contracts";
 import { checkoutOperation } from "./checkout-flow";
@@ -27,6 +28,7 @@ type WorkspaceValue = {
   canReverse: boolean;
   cashPinRequired: boolean;
   hasCashPin: boolean;
+  cashCodeLocale: CashCodeLocale;
 };
 const Workspace = createContext<WorkspaceValue | null>(null);
 const selectClass = "h-11 w-full rounded-lg border border-border bg-background px-3";
@@ -36,7 +38,11 @@ function money(amount: string) {
   return digits.slice(0, -2) + "," + digits.slice(-2) + " MAD";
 }
 
-export function CheckoutWorkspace({ organization, children }: { organization: MeContextOrganization; children: ReactNode }) {
+export function CheckoutWorkspace({ organization, children, cashCodeLocale = "fr" }: {
+  organization: MeContextOrganization;
+  children: ReactNode;
+  cashCodeLocale?: CashCodeLocale;
+}) {
   const [task, setTask] = useState<Task | null>(null);
   const value: WorkspaceValue = {
     open: setTask,
@@ -46,6 +52,7 @@ export function CheckoutWorkspace({ organization, children }: { organization: Me
     canReverse: canReverseCash(organization),
     cashPinRequired: organization.cashPinRequired,
     hasCashPin: organization.hasCashPin,
+    cashCodeLocale,
   };
   return <Workspace.Provider value={value}>{children}{task &&
     <CheckoutDialog key={task.kind === "code" ? "code" : task.kind + task.row.membershipId + (task.kind === "cash" ? task.row.periodId ?? "" : "")}
@@ -55,7 +62,9 @@ export function CheckoutWorkspace({ organization, children }: { organization: Me
 export function CodeButton() {
   const workspace = useContext(Workspace);
   if (!workspace?.canCollect) return null;
-  return <Button className="h-10 px-4 max-sm:h-11" type="button" variant="outline" onClick={() => workspace.open({ kind: "code" })}>Mon code de caisse</Button>;
+  return <Button className="h-10 px-4 max-sm:h-11" type="button" variant="outline" onClick={() => workspace.open({ kind: "code" })}>
+    {cashCodeCopy[workspace.cashCodeLocale].title}
+  </Button>;
 }
 
 export function RenewButton({ membership, className }: { membership: RenewalTarget; className?: string }) {
@@ -84,6 +93,8 @@ function CheckoutDialog({ org, task, dismiss }: { org: string; task: Task; dismi
   const open = workspace?.open ?? (() => undefined);
   const cashPinRequired = workspace?.cashPinRequired ?? false;
   const hasCashPin = workspace?.hasCashPin ?? false;
+  const cashCodeLocale = workspace?.cashCodeLocale ?? "fr";
+  const dialogCopy = cashCodeCopy[task.kind === "code" ? cashCodeLocale : "fr"];
   const [period, setPeriod] = useState<Loaded<typeof loadPeriod>>();
   const [options, setOptions] = useState<Loaded<typeof renewalOptions>>();
   const [receipt, setReceipt] = useState<Receipt>();
@@ -148,16 +159,16 @@ function CheckoutDialog({ org, task, dismiss }: { org: string; task: Task; dismi
     const form = event.currentTarget;
     const data = new FormData(form);
     const pin = pinShown ? String(data.get("pin") ?? "") : null;
-    if (task.kind === "code" && pin !== data.get("confirmation")) { setNotice("Les deux codes sont différents."); return; }
+    if (task.kind === "code" && pin !== data.get("confirmation")) { setNotice(dialogCopy.mismatch); return; }
     form.querySelectorAll<HTMLInputElement>('input[type="password"]').forEach(input => { input.value = ""; });
     setNotice("");
     startTransition(async () => {
       try {
         const operation = checkoutOperation(task, correction, !!receipt);
         if (operation === "code") {
-          const result = await configureCode(org, pin ?? "", String(data.get("password")));
+          const result = await configureCode(org, pin ?? "", String(data.get("password")), cashCodeLocale);
           if (!result.ok) return setNotice(result.message);
-          setNotice("Votre code de caisse a été enregistré.");
+          setNotice(dialogCopy.saved);
         } else if (operation === "correction" && receipt) {
           const result = await reverseCash(org, key, receipt.id, String(data.get("reason")), pin);
           if (!result.ok) {
@@ -196,20 +207,20 @@ function CheckoutDialog({ org, task, dismiss }: { org: string; task: Task; dismi
         } else { return; }
         setDone(true);
         router.refresh();
-      } catch { setNotice("Réponse indisponible. Vérifiez le résultat en réessayant."); }
+      } catch { setNotice(dialogCopy.uncertain); }
     });
   }
 
   const canCollect = period && !receipt && !period.paymentId && ["unpaid", "overdue"].includes(period.state);
   const ready = !done && (task.kind === "code" || !!canCollect || correction || (task.kind === "renew" && !!plan && !!end));
-  const title = task.kind === "code" ? "Mon code de caisse" : task.kind === "renew" ? "Renouveler l’abonnement" :
+  const title = task.kind === "code" ? dialogCopy.title : task.kind === "renew" ? "Renouveler l’abonnement" :
     correction ? "Corriger l’encaissement" : receipt ? "Reçu d’encaissement" : "Confirmer l’encaissement";
   return <Dialog.Root open onOpenChange={open => { if (!open && !pending) dismiss(); }}>
     <Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-40 bg-black/70" />
       <Dialog.Content className="fixed inset-x-0 bottom-0 z-50 max-h-[90dvh] overflow-y-auto rounded-t-2xl border bg-card p-6 shadow-xl sm:inset-auto sm:top-1/2 sm:left-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl">
         <Dialog.Title className="text-xl font-semibold">{title}</Dialog.Title>
         <Dialog.Description className="my-2 text-sm text-muted-foreground">{task.kind === "code" ?
-          "Votre mot de passe Gymtrack est requis pour créer ou remplacer votre code personnel." :
+          dialogCopy.description :
           task.row.name + (task.row.memberNumber ? " · " + task.row.memberNumber : "") + " · " + task.row.site}</Dialog.Description>
         {task.kind === "cash" && period && <p className="my-3">Espèces · <strong>{money(period.amount)}</strong><br/>
           Du {frenchDate(period.from)} au {frenchDate(new Date(Date.parse(period.until + "T00:00:00Z") - 86400000).toISOString().slice(0,10))}</p>}
@@ -221,7 +232,7 @@ function CheckoutDialog({ org, task, dismiss }: { org: string; task: Task; dismi
         {pinFallback && task.kind !== "code" &&
           <Button type="button" variant="outline" onClick={() => open({ kind: "code" })}>Configurer mon code de caisse</Button>}
         <form onSubmit={submit} className="mt-4 space-y-4">
-          {task.kind === "code" && !done && <label className="block">Mot de passe Gymtrack<Input name="password" autoComplete="current-password" type="password" required /></label>}
+          {task.kind === "code" && !done && <label className="block">{dialogCopy.password}<Input name="password" autoComplete="current-password" type="password" required /></label>}
           {task.kind === "renew" && options && !done && <>
             {options.isLate && <div className="rounded-lg border border-warning-border bg-warning/40 px-3 py-2 text-sm">
               <p>Expiré le {frenchDate(options.expiredOn ?? options.todayStart)} — commencer aujourd’hui ou le {frenchDate(options.contiguousStart)} ?</p>
@@ -236,16 +247,16 @@ function CheckoutDialog({ org, task, dismiss }: { org: string; task: Task; dismi
             {end && <p>Fin de validité le <strong>{frenchDate(end)}</strong></p>}
           </>}
           {correction && <label className="block">Motif de correction<Input name="reason" required maxLength={500}/></label>}
-          {ready && pinShown && <label className="block">{task.kind === "code" ? "Nouveau code à 4 chiffres" : "Code de caisse"}
+          {ready && pinShown && <label className="block">{task.kind === "code" ? dialogCopy.code : "Code de caisse"}
             <Input name="pin" type="password" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} autoComplete="off" required /></label>}
           {ready && pinShown && !hasCashPin && task.kind !== "code" &&
             <p className="text-sm text-muted-foreground">Aucun code de caisse n’est encore enregistré pour votre compte.</p>}
-          {task.kind === "code" && !done && <label className="block">Confirmer le nouveau code<Input name="confirmation" type="password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} autoComplete="off" required /></label>}
-          <p role="status" aria-live="polite">{pending ? "Enregistrement…" : notice || (task.kind !== "code" && !options && !period ? "Chargement…" : "")}</p>
-          <div className="flex flex-wrap gap-2">{ready && <Button type="submit" disabled={pending}>{task.kind === "code" ? "Enregistrer mon code" :
+          {task.kind === "code" && !done && <label className="block">{dialogCopy.confirmation}<Input name="confirmation" type="password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} autoComplete="off" required /></label>}
+          <p role="status" aria-live="polite">{pending ? dialogCopy.saving : notice || (task.kind !== "code" && !options && !period ? "Chargement…" : "")}</p>
+          <div className="flex flex-wrap gap-2">{ready && <Button type="submit" disabled={pending}>{task.kind === "code" ? dialogCopy.save :
             task.kind === "renew" ? free ? "Confirmer la formule gratuite" : "Confirmer le renouvellement" :
               correction ? "Confirmer la correction" : "Confirmer les " + money(period!.amount)}</Button>}
-            <Button type="button" variant="outline" disabled={pending} onClick={dismiss}>{done || receipt && !correction ? "Fermer" : "Annuler"}</Button>
+            <Button type="button" variant="outline" disabled={pending} onClick={dismiss}>{done || receipt && !correction ? dialogCopy.close : dialogCopy.cancel}</Button>
           </div>
         </form>
       </Dialog.Content></Dialog.Portal>

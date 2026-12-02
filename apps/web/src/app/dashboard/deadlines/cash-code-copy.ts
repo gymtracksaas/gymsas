@@ -1,0 +1,35 @@
+export const cashCodeCopy = {
+  en: {
+    title: "Set my cash code",
+    description: "Enter your Gymtrack password to set or change your personal cash code.",
+    password: "Gymtrack password",
+    code: "New 4-digit cash code",
+    confirmation: "Confirm the new code",
+    mismatch: "The two codes don’t match.",
+    saved: "Your cash code was saved.",
+    saving: "Saving…",
+    save: "Save my cash code",
+    cancel: "Cancel",
+    close: "Close",
+    reauth: "Your password couldn’t be verified.",
+    forbidden: "You don’t have permission to set a cash code.",
+    uncertain: "We couldn’t confirm whether your cash code was saved. Try again to verify the result.",
+    unavailable: "We couldn’t save your cash code. Check your access and try again.",
+  },
+  fr: {
+    title: "Mon code de caisse",
+    description: "Votre mot de passe Gymtrack est requis pour créer ou remplacer votre code personnel.",
+    password: "Mot de passe Gymtrack",
+    code: "Nouveau code à 4 chiffres",
+    confirmation: "Confirmer le nouveau code",
+    mismatch: "Les deux codes sont différents.",
+    saved: "Votre code de caisse a été enregistré.",
+    saving: "Enregistrement…",
+    save: "Enregistrer mon code",
+    cancel: "Annuler",
+    close: "Fermer",
+    uncertain: "Réponse indisponible. Vérifiez le résultat en réessayant.",
+  },
+} as const;
+
+export type CashCodeLocale = keyof typeof cashCodeCopy;

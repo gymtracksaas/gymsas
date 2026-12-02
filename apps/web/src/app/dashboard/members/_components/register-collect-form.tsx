@@ -7,6 +7,7 @@ import { FORM_SUBMIT_CLASS } from "@/components/actions";
 import { registerAndCollectAction, type RegisterCollectFormState } from "../actions";
 import { memberDetailHref, memberListHref } from "../contracts";
 import { registerPinRequired, replayableRegistration, retryBlocked } from "../register-contract";
+import { cashCodeCopy } from "../../deadlines/cash-code-copy";
 import { CodeButton } from "../../deadlines/checkout-dialog";
 import { membershipWindow, siteToday } from "../../deadlines/receipt";
 import { ReceiptSummaryCard } from "../../deadlines/receipt-summary";
@@ -138,7 +139,7 @@ export function RegisterCollectForm({
             <p className={HINT} id="register-pin-hint">
               {hasCashPin
                 ? "Your personal cash code confirms this collection."
-                : "Cash collection on paid plans needs your personal cash code. Configure it here before confirming."}
+                : `Cash collection on paid plans needs your personal cash code. Choose “${cashCodeCopy.en.title}” before confirming.`}
             </p>
             {!hasCashPin ? <CodeButton /> : null}
             <input aria-describedby="register-pin-hint" autoComplete="off" className={INPUT} id="register-pin" inputMode="numeric" maxLength={4} minLength={4} name="pin" pattern="[0-9]{4}" required type="password" />
