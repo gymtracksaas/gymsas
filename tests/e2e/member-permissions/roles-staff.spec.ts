@@ -181,7 +181,7 @@ siteAccessTest("Staff details shows the viewed account's effective site access",
     await page.locator(`a[href="${staffDetailUrl(owner.staffMembershipId)}"]`).click();
     await expect(page.getByText("Owner (protected)", { exact: true })).toBeVisible();
     await expect(siteAccess).toBeInViewport();
-    expect(detailRequests.toSorted()).toEqual([
+    expect([...detailRequests].sort()).toEqual([
       `GET /staff/${owner.staffMembershipId}`,
       "GET /v1/me/context",
     ]);
