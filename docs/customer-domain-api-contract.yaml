@@ -427,6 +427,46 @@ paths:
         "409": *conflict
         "500": *internal
         "503": *unavailable
+  /dashboard-overview:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    get:
+      operationId: getDashboardOverview
+      description: >-
+        Reads the first six upcoming and expired deadlines and the cash summary
+        for the verified organization and assigned sites. Each section uses the
+        permissions of its standalone route. After credential and scope checks
+        succeed, the response streams one JSON object per newline, with deadline
+        sections before summary. Unauthorized sections are omitted. A null
+        value indicates that the section query failed independently.
+      responses:
+        "200":
+          description: Dashboard sections
+          headers: *cache
+          content:
+            application/x-ndjson:
+              schema: { type: string }
+              x-ndjson-line-schema:
+                $ref: "#/components/schemas/DashboardOverviewLine"
+        "400": *bad
+        "401":
+          description: Authentication required or SESSION_INVALIDATED
+          headers: *cache
+          content: &overviewErrors
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/Error"
+                  - $ref: "#/components/schemas/CredentialGateError"
+        "403":
+          description: Outside organization scope or PASSWORD_CHANGE_REQUIRED, PASSWORD_CHANGE_EXPIRED, CREDENTIAL_REVOKED, or ORGANIZATION_SETUP_REQUIRED
+          headers: *cache
+          content: *overviewErrors
+        "500": *internal
+        "503":
+          description: Service unavailable or CREDENTIAL_STATUS_UNAVAILABLE
+          headers: *cache
+          content: *overviewErrors
   /membership-deadlines:
     parameters:
       - $ref: "#/components/parameters/Organization"
@@ -590,6 +630,34 @@ components:
       headers: *cache
       content: *errorContent
   schemas:
+    DashboardOverviewLine:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      maxProperties: 1
+      properties:
+        upcoming:
+          oneOf:
+            - $ref: "#/components/schemas/MembershipDeadlinePage"
+            - { type: "null" }
+        expired:
+          oneOf:
+            - $ref: "#/components/schemas/MembershipDeadlinePage"
+            - { type: "null" }
+        summary:
+          oneOf:
+            - $ref: "./payment-periods-api.yaml#/components/schemas/CashSummary"
+            - { type: "null" }
+    CredentialGateError:
+      type: object
+      additionalProperties: false
+      required: [statusCode, code, message]
+      properties:
+        statusCode: { type: integer, enum: [401, 403, 503] }
+        code:
+          type: string
+          enum: [SESSION_INVALIDATED, PASSWORD_CHANGE_REQUIRED, PASSWORD_CHANGE_EXPIRED, CREDENTIAL_REVOKED, ORGANIZATION_SETUP_REQUIRED, CREDENTIAL_STATUS_UNAVAILABLE]
+        message: { type: string }
     MembershipDeadlinePage:
       type: object
       additionalProperties: false

@@ -20,15 +20,14 @@ import {
   type DashboardNavKey,
 } from "./_components/dashboard-navigation";
 import { WorkspaceScope, WorkspaceScopeClear } from "./_components/dashboard-shell";
-import { ClearDirectLoginUrl, DirectLoginInvitation } from "./_components/direct-login-invitation";
+import { DirectLoginInvitation, DirectLoginOverview } from "./_components/direct-login-invitation";
 import DashboardLoading from "./loading";
 import { QuickMemberSearch } from "./_components/quick-member-search";
 import { CheckoutWorkspace, CodeButton, RenewButton } from "./deadlines/checkout-dialog";
 import { canCollectCash, canReadCashSummary, canRegisterAndCollect, canViewDeadlines, paymentLabels, PLAN_UNKNOWN_LABEL } from "./deadlines/contracts";
 import { ReminderButtons } from "./deadlines/reminder-buttons";
 import { formatMad } from "./deadlines/receipt";
-import { listDeadlines } from "./deadlines/data";
-import { loadCashSummary } from "./payments/data";
+import { loadDashboardOverview } from "./payments/data";
 import type { CashBucket, CashSummary } from "./payments/summary-contracts";
 
 /** Certified outage headline. A service problem is never phrased as no access. */
@@ -37,7 +36,7 @@ const DASHBOARD_SERVICE_PROBLEM_TITLE = "Dashboard is temporarily unavailable";
 /** One horizontal box for the top bar and the page content. */
 const DASHBOARD_CONTAINER = "max-w-[90rem]";
 
-const DASHBOARD_DEADLINE_LIMIT = 6;
+type OverviewRequest = ReturnType<typeof loadDashboardOverview>;
 
 const DASHBOARD_PADDING = "px-4 sm:px-6 lg:px-8";
 
@@ -127,10 +126,20 @@ export default async function DashboardPage({
     ? `/dashboard/members/register?organization=${organizationQuery}`
     : null;
   const ledgerHref = isOwner ? `/dashboard/payments?organization=${organizationQuery}` : null;
+  const showCash = canReadCashSummary(organization);
+  const showDeadlines = canViewDeadlines(organization);
+  const sessionRevision = (await cookies()).get(SESSION_REVISION_COOKIE)?.value ?? null;
+  const organizationId = organization.id;
+  const identityId = result.context.user.id;
+  const widgetOptions = { organizationId, identityId, showCash, showDeadlines, ledgerHref };
+  async function openOverview() {
+    "use server";
+    return dashboardWidgets(widgetOptions);
+  }
 
   return (
     <WorkspaceScope
-      sessionRevision={(await cookies()).get(SESSION_REVISION_COOKIE)?.value ?? null}
+      sessionRevision={sessionRevision}
       organizationId={organization.id}
       organizationName={view.organizationName}
       role={organization.role}
@@ -139,7 +148,6 @@ export default async function DashboardPage({
       organizationCount={view.organizationCount}
       showSwitchOrganization={view.organizationCount > 1}
     >
-      {directLogin ? <ClearDirectLoginUrl /> : null}
       <main className="min-w-0">
         <div className={DASHBOARD_CONTAINER}>
             <div
@@ -263,22 +271,13 @@ export default async function DashboardPage({
                 <QuickMemberSearch organizationId={organization.id} />
               </Card>
 
-              {canReadCashSummary(organization) ? (
-                <Suspense fallback={<WidgetSkeleton title="Cash overview" />}>
-                  <CashWidget ledgerHref={ledgerHref} organizationId={organization.id} />
-                </Suspense>
-              ) : null}
-
-              {canViewDeadlines(organization) ? (
-                <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
-                  <Suspense fallback={<WidgetSkeleton title="Expiring soon" />}>
-                    <DeadlineWidget organizationId={organization.id} view="upcoming" />
-                  </Suspense>
-                  <Suspense fallback={<WidgetSkeleton title="Expired" />}>
-                    <DeadlineWidget organizationId={organization.id} view="expired" />
-                  </Suspense>
-                </div>
-              ) : null}
+              {directLogin ? (
+                <DirectLoginOverview openOverview={openOverview} fallback={dashboardWidgetLayout(
+                  showCash ? <WidgetSkeleton title="Cash overview" /> : null,
+                  showDeadlines ? <WidgetSkeleton title="Expiring soon" /> : null,
+                  showDeadlines ? <WidgetSkeleton title="Expired" /> : null,
+                )} />
+              ) : dashboardWidgets(widgetOptions)}
 
               <div className="grid gap-4 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:items-start">
                 <Card aria-labelledby="sites-heading" className="gap-4 rounded-2xl p-5">
@@ -429,6 +428,48 @@ function QuickAccessTile({
   );
 }
 
+function dashboardWidgetLayout(cash: ReactNode, upcoming: ReactNode, expired: ReactNode) {
+  return (
+    <>
+      {cash}
+      {upcoming || expired ? (
+        <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
+          {upcoming}
+          {expired}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function dashboardWidgets({ organizationId, identityId, showCash, showDeadlines, ledgerHref }: {
+  organizationId: string;
+  identityId: string;
+  showCash: boolean;
+  showDeadlines: boolean;
+  ledgerHref: string | null;
+}) {
+  if (!showCash && !showDeadlines) return null;
+  const overview = loadDashboardOverview(organizationId, identityId, { showCash, showDeadlines });
+  return dashboardWidgetLayout(
+    showCash ? (
+      <Suspense fallback={<WidgetSkeleton title="Cash overview" />}>
+        <CashWidget ledgerHref={ledgerHref} overview={overview} />
+      </Suspense>
+    ) : null,
+    showDeadlines ? (
+      <Suspense fallback={<WidgetSkeleton title="Expiring soon" />}>
+        <DeadlineWidget organizationId={organizationId} overview={overview} view="upcoming" />
+      </Suspense>
+    ) : null,
+    showDeadlines ? (
+      <Suspense fallback={<WidgetSkeleton title="Expired" />}>
+        <DeadlineWidget organizationId={organizationId} overview={overview} view="expired" />
+      </Suspense>
+    ) : null,
+  );
+}
+
 function WidgetSkeleton({ title }: { title: string }) {
   return (
     <section aria-label={title} aria-busy="true" className="flex flex-col gap-3">
@@ -440,12 +481,14 @@ function WidgetSkeleton({ title }: { title: string }) {
 
 async function DeadlineWidget({
   organizationId,
+  overview,
   view,
 }: {
   organizationId: string;
+  overview: OverviewRequest;
   view: "upcoming" | "expired";
 }) {
-  const list = await listDeadlines(organizationId, { view }, 0, DASHBOARD_DEADLINE_LIMIT);
+  const list = await overview[view];
   const expired = view === "expired";
   return (
     <DeadlineList
@@ -458,9 +501,9 @@ async function DeadlineWidget({
   );
 }
 
-async function CashWidget({ organizationId, ledgerHref }: { organizationId: string; ledgerHref: string | null }) {
-  const summary = await loadCashSummary(organizationId);
-  return summary.ok ? <CashOverview ledgerHref={ledgerHref} summary={summary.data} /> : (
+async function CashWidget({ overview, ledgerHref }: { overview: OverviewRequest; ledgerHref: string | null }) {
+  const summary = await overview.summary;
+  return summary ? <CashOverview ledgerHref={ledgerHref} summary={summary} /> : (
     <section aria-label="Cash overview" className="flex flex-col gap-3">
       <h2 className="text-base font-semibold">Cash overview</h2>
       <p className="rounded-2xl border border-border bg-card px-4 py-3 text-sm leading-relaxed text-muted-foreground" role="status">
@@ -477,7 +520,7 @@ function DeadlineList({
   kind,
   organizationId,
 }: {
-  list: Awaited<ReturnType<typeof listDeadlines>>;
+  list: Awaited<OverviewRequest["upcoming"]>;
   title: string;
   empty: string;
   kind: "expiring" | "expired";
@@ -496,17 +539,17 @@ function DeadlineList({
           View all
         </Link>
       </div>
-      {!list.ok ? (
+      {!list ? (
         <p className="rounded-2xl border border-border bg-card px-4 py-3 text-sm leading-relaxed text-muted-foreground" role="status">
           {DASHBOARD_LIST_NOTICE}
         </p>
-      ) : list.data.items.length === 0 ? (
+      ) : list.items.length === 0 ? (
         <p className="rounded-2xl border border-border bg-card px-4 py-3 text-sm leading-relaxed text-muted-foreground">
           {empty}
         </p>
       ) : (
         <ul className="flex flex-col gap-2">
-          {list.data.items.map((item) => (
+          {list.items.map((item) => (
             <li
               className="flex min-w-0 flex-col gap-2 rounded-xl border border-border bg-background px-3.5 py-3"
               key={item.membershipId}

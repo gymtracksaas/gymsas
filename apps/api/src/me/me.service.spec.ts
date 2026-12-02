@@ -1,4 +1,4 @@
-import type { DatabaseService } from '../database/database.service.js';
+import type { CredentialGateService } from '../auth/credential-gate.service.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import { MeService } from './me.service.js';
 
@@ -44,10 +44,10 @@ function contextQuery(
 }
 
 function createService(execute: ReturnType<typeof vi.fn>, rollout?: RbacRolloutState) {
-  const databaseService = {
-    withIdentity: vi.fn((_id, work) => work({ execute })),
-  } as unknown as DatabaseService;
-  return new MeService(databaseService, rollout);
+  const credentialGate = {
+    withAllowedIdentityRead: vi.fn((_id, work) => work({ execute })),
+  } as unknown as CredentialGateService;
+  return new MeService(credentialGate, rollout);
 }
 
 describe('MeService', () => {

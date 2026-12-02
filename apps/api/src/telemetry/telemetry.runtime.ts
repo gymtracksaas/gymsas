@@ -15,7 +15,10 @@ export type DatabaseOperationName =
   | 'me_context'
   | 'identity_bind'
   | 'credential_onboarding'
-  | 'customer_scope';
+  | 'customer_scope'
+  | 'dashboard_upcoming'
+  | 'dashboard_expired'
+  | 'dashboard_cash_summary';
 
 export type DatabaseTimingRecorder = (phase: 'acquire' | 'finish', elapsedMs: number) => void;
 

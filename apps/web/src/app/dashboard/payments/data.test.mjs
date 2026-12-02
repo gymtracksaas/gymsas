@@ -20,6 +20,7 @@ globalThis.__ledgerProbe = {
 
 module.registerHooks({
   resolve(specifier, context, nextResolve) {
+    if (specifier === "@/lib/api/server-api") return nextResolve(new URL("server-api.ts", API_LIBRARY_PATH).href, context);
     if (specifier === "@/lib/api/customer-api") return { url: CUSTOMER_API_PATH, shortCircuit: true };
     if (specifier === "./auth.ts" && context.parentURL?.startsWith(API_LIBRARY_PATH)) {
       return { url: "test-stub:api-auth", shortCircuit: true };
@@ -36,7 +37,7 @@ module.registerHooks({
 });
 
 const { canReadCashSummary } = await import("../deadlines/contracts.ts");
-const { listLedgerAssistants, listPayments, loadCashSummary } = await import("./data.ts");
+const { listLedgerAssistants, listPayments, loadDashboardOverview } = await import("./data.ts");
 
 const API_URL = "https://api.example.test";
 process.env.NEXT_PUBLIC_API_URL = API_URL;
@@ -61,6 +62,11 @@ const custom = (permissions) => organization({
 });
 
 const bucket = { count: 1, netAmountMinor: "30000", reversedCount: 0, reversedAmountMinor: "0" };
+const overviewResponse = (...sections) => new Response(
+  sections.map(section => JSON.stringify(section) + "\n").join(""),
+  { headers: { "content-type": "application/x-ndjson" } },
+);
+
 const summaryPayload = () => ({
   currency: "MAD",
   today: bucket, week: bucket, month: bucket,
@@ -110,9 +116,13 @@ beforeEach(() => {
         platformAdmin: false,
       });
     }
-    if (url.includes("/payments/summary")) return Response.json(summaryPayload());
+    if (url.endsWith("/dashboard-overview")) return overviewResponse(
+      { upcoming: { items: [], hasMore: false } },
+      { expired: { items: [], hasMore: false } },
+      { summary: summaryPayload() },
+    );
     if (url.includes("/payments?")) return Response.json({ items: [], limit: 25, offset: 0, hasMore: false });
-    if (url.includes("/membership-deadlines?")) return Response.json({ items: [], limit: 6, offset: 0, hasMore: false });
+    if (url.includes("/membership-deadlines?")) return Response.json({ items: [], hasMore: false });
     if (url.includes("/staff?")) return staffPage([], 0, false);
     throw new Error("unexpected dispatch to " + url);
   };
@@ -120,42 +130,47 @@ beforeEach(() => {
 
 const dispatched = (fragment) => calls.filter((call) => call.url.includes(fragment) && !call.url.includes("/v1/me/context"));
 
-test("an owner fetches the revenue summary", async () => {
-  const result = await loadCashSummary(ORGANIZATION_ID);
-  assert.equal(result.ok, true);
-  assert.equal(result.data.today.netAmountMinor, "30000");
-  assert.equal(dispatched("/payments/summary").length, 1);
+test("an owner fetches all three sections with one overview request", async () => {
+  const result = loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true });
+  assert.equal((await result.summary).today.netAmountMinor, "30000");
+  assert.deepEqual((await result.upcoming).items, []);
+  assert.deepEqual((await result.expired).items, []);
+  assert.equal(dispatched("/dashboard-overview").length, 1);
+  assert.equal(dispatched("/payments/summary").length, 0);
+  assert.equal(dispatched("/membership-deadlines").length, 0);
 });
 
-test("dashboard summary permission excludes revenue-private roles", async () => {
+test("Manager and custom non-revenue roles discard summary fields", async () => {
   for (const role of [
     organization({ role: "manager" }),
     custom(["payments.collect", "periods.read", "memberships.read", "members.read"]),
   ]) {
+    currentOrganization = role;
     assert.equal(canReadCashSummary(role), false);
+    const result = loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: canReadCashSummary(role) });
+    assert.deepEqual((await result.upcoming).items, []);
+    assert.equal(await result.summary, null);
   }
 });
 
-test("a refused or denied summary result never carries totals", async () => {
-  currentOrganization = organization({ role: "manager" });
-  const refused = await loadCashSummary(ORGANIZATION_ID);
-  assert.equal(refused.ok, false, "the manager's payload is discarded, even if the API answered");
+test("an invalid or omitted section leaves valid sibling data available", async () => {
+  const fallback = respond;
+  respond = ({ url }) => url.endsWith("/dashboard-overview")
+    ? overviewResponse({ upcoming: { items: [], hasMore: false } }, { summary: {} })
+    : fallback({ url });
+  const result = loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true });
+  assert.deepEqual((await result.upcoming).items, []);
+  assert.equal(await result.expired, null);
+  assert.equal(await result.summary, null);
+});
 
-  currentOrganization = organization({ role: "owner" });
-  respond = ({ url }) => {
-    if (url.endsWith("/v1/me/context")) {
-      return Response.json({
-        user: { id: id(10), email: "staff@example.test" },
-        organizations: [currentOrganization],
-        platformAdmin: false,
-      });
-    }
-    return Response.json({ code: "FORBIDDEN", message: "forbidden" }, { status: 403 });
-  };
-  const denied = await loadCashSummary(ORGANIZATION_ID);
-  assert.equal(denied.ok, false);
-  assert.equal(denied.failure, "forbidden", "a mid-session 403 is a graceful refusal, not an outage");
-  assert.equal("data" in denied, false);
+test("an overview denied after context resolution carries no data", async () => {
+  const fallback = respond;
+  respond = ({ url }) => url.endsWith("/dashboard-overview")
+    ? Response.json({ code: "FORBIDDEN", message: "forbidden" }, { status: 403 })
+    : fallback({ url });
+  const result = loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true });
+  assert.deepEqual(await Promise.all(Object.values(result)), [null, null, null]);
 });
 
 test("the ledger list carries the site and assistant filters", async () => {

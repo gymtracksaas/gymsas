@@ -1,3 +1,4 @@
+import { CredentialGateService } from '../src/auth/credential-gate.service.js';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { randomUUID } from 'node:crypto';
@@ -144,7 +145,7 @@ beforeAll(async () => {
       { provide: RegisterAndCollectService, useValue: new RegisterAndCollectService(database) },
       { provide: MembershipPlansReadService, useValue: new MembershipPlansReadService(database, rollout) },
       { provide: MembershipPlansWriteService, useValue: new MembershipPlansWriteService(database) },
-      { provide: MeService, useValue: new MeService(database) },
+      { provide: MeService, useValue: new MeService(new CredentialGateService(database)) },
     ],
   }).compile();
   app = module.createNestApplication();

@@ -298,6 +298,11 @@ export async function readPayment(
   return paymentResource(row);
 }
 
+export const cashSummaryPermission = {
+  resource: 'payments-summary',
+  permission: 'payments.summary.read',
+} as const;
+
 type SummaryGrain = {
   siteId: string;
   siteName: string;
@@ -599,12 +604,14 @@ export class FinancialReadService {
     return this.read(
       user,
       organizationId,
-      { resource: 'payments-summary', permission: 'payments.summary.read' },
-      async (tx, scope) => {
-        if (scope.role === 'owner') await bindStaffAdminScope(tx, scope);
-        return summarize(await summaryRows(tx, scope));
-      },
+      cashSummaryPermission,
+      (tx, scope) => this.readSummary(tx, scope),
     );
+  }
+
+  async readSummary(tx: DatabaseTransaction, scope: CustomerScope) {
+    if (scope.role === 'owner') await bindStaffAdminScope(tx, scope);
+    return summarize(await summaryRows(tx, scope));
   }
 
   async period(user: AuthenticatedUser, organizationId: string, id: string) {

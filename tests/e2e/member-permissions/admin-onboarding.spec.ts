@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { BrowserContext, Page } from "@playwright/test";
 
 import { expect, test } from "./journey-fixtures.ts";
-import { JOURNEY_FIXTURES, type MemberAcceptanceHarness } from "./local-harness.ts";
+import { JOURNEY_FIXTURES, LOCAL_API_URL, type MemberAcceptanceHarness } from "./local-harness.ts";
 
 test.setTimeout(180_000);
 
@@ -257,13 +257,37 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
       const temporaryPassword = acceptance.mail.credentialFor(applicant.email);
       const replacementPassword = `Owner-Atlas-${Date.now()}!`;
 
+      let temporaryToken: string | undefined;
+      await ownerPage.route("**/auth/v1/token?**", async (route) => {
+        if (route.request().method() !== "POST") {
+          await route.continue();
+          return;
+        }
+        const response = await route.fetch();
+        if (response.ok()) {
+          temporaryToken = asString((await response.json()).access_token, "access_token");
+        }
+        await route.fulfill({ response });
+      });
       await test.step("sign in with the provisioned credential", async () => {
         await signIn(ownerPage, applicant.email, temporaryPassword);
         await expect(
           ownerPage.getByRole("heading", { name: "Credential onboarding" }),
         ).toBeVisible({ timeout: 30_000 });
       });
+      await ownerPage.unroute("**/auth/v1/token?**");
       const temporarySessionCookies = await ownerContext.cookies();
+      const bearer = asString(temporaryToken, "temporary access token");
+      const verifyHotReadDenials = async (status: number, code: string) => {
+        for (const path of ["/v1/me/context", "/dashboard-overview"]) {
+          const response = await ownerContext.request.get(`${LOCAL_API_URL}${path}`, {
+            headers: { Authorization: `Bearer ${bearer}`, "X-Organization-Id": organizationId },
+          });
+          expect(response.status(), path).toBe(status);
+          expect(await response.json(), path).toMatchObject({ code });
+        }
+      };
+      await verifyHotReadDenials(403, "PASSWORD_CHANGE_REQUIRED");
 
       await test.step("change the temporary password", async () => {
         await ownerPage.getByLabel("Current temporary password").fill(temporaryPassword);
@@ -295,6 +319,7 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
       });
 
       await test.step("an invalidated session offers recovery without a redirect loop", async () => {
+        await verifyHotReadDenials(401, "SESSION_INVALIDATED");
         const staleContext = await browser.newContext(identityContextOptions());
         try {
           await staleContext.addCookies(temporarySessionCookies);
