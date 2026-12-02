@@ -117,7 +117,7 @@ type ContextDenialCode = (typeof CONTEXT_DENIAL_CODES)[number];
 
 export type MeContextResult =
   | { ok: true; context: MeContext }
-  | { ok: false; reason: MeContextFailureReason; code?: ContextDenialCode };
+  | { ok: false; reason: MeContextFailureReason; code?: ContextDenialCode; reauthenticate?: true };
 
 export interface MeContextRequestAuth {
   user: MeContextUser | null;
@@ -353,7 +353,9 @@ export async function getMeContextForAuth(
     const reason = meContextReasonForFailure(result);
     const code = CONTEXT_DENIAL_CODES.find((allowed) => allowed === result.error.code &&
       (result.error.status === 403 || (allowed === "SESSION_INVALIDATED" && result.error.status === 401)));
-    return { ok: false, reason, ...(code ? { code } : {}) };
+    if (code) return { ok: false, reason, code };
+    if (reason === "unauthenticated") return { ok: false, reason, reauthenticate: true };
+    return { ok: false, reason };
   }
 
   const context = normalizeContext(result.data, { id: user.id, email: user.email });

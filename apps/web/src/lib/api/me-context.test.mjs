@@ -69,7 +69,9 @@ test("401 and 403 retain their auth failure mappings; server and network errors 
         assert.equal(init.headers["x-vercel-protection-bypass"], undefined);
         return new Response("", { status });
       });
-      assert.deepEqual(result, { ok: false, reason });
+      assert.deepEqual(result, status === 401
+        ? { ok: false, reason, reauthenticate: true }
+        : { ok: false, reason });
     }
 
     const networkFailure = await getMeContextForAuth(auth, async () => {
@@ -708,7 +710,9 @@ test("getMeContext maps a 403 to forbidden and a 401 to unauthenticated", async 
         resolveAuth: async () => auth,
         fetcher: async () => new Response("", { status }),
       });
-      assert.deepEqual(result, { ok: false, reason });
+      assert.deepEqual(result, status === 401
+        ? { ok: false, reason, reauthenticate: true }
+        : { ok: false, reason });
     }
   });
 });

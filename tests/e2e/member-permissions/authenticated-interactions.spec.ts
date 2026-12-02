@@ -74,7 +74,7 @@ test("dashboard actions render while the cash overview query is blocked", async 
     ]);
 
     await page.goto("/dashboard", { waitUntil: "commit" });
-    await expect(page.getByRole("heading", { name: "Operational workspace" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "New member & cash" })).toBeVisible();
     await expect(page.getByLabel("Find a member")).toBeVisible();
     await expect(page.getByRole("region", { name: "Cash overview" })).toHaveAttribute("aria-busy", "true");
   } finally {

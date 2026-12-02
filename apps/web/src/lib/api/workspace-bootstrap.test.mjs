@@ -12,6 +12,7 @@ test("ready and terminal context outcomes avoid the onboarding request", async (
     [{ ok: false, reason: "forbidden" }, { kind: "denied" }],
     [{ ok: false, reason: "unavailable" }, { kind: "unavailable" }],
     [{ ok: false, reason: "unauthenticated" }, { kind: "unauthenticated" }],
+    [{ ok: false, reason: "unauthenticated", reauthenticate: true }, { kind: "session_invalidated" }],
     [{ ok: false, reason: "unauthenticated", code: "SESSION_INVALIDATED" }, { kind: "session_invalidated" }],
   ]) {
     assert.deepEqual(await resolveWorkspaceBootstrap(async () => result, async () => {
@@ -38,4 +39,11 @@ test("credential states stay gated and a completed provisioning owner is sent to
     async () => ({ ok: true, context: context([{ role: "owner", status: "provisioning" }]) }),
     async () => ({ kind: "loaded", status: { credentialState: "completed", nextStep: "create_first_site" } }),
   ), { kind: "first_site_required" });
+});
+
+test("an expired session during the onboarding lookup requires a fresh sign-in", async () => {
+  assert.deepEqual(await resolveWorkspaceBootstrap(
+    async () => ({ ok: false, reason: "forbidden", code: "PASSWORD_CHANGE_REQUIRED" }),
+    async () => ({ kind: "unauthenticated" }),
+  ), { kind: "session_invalidated" });
 });

@@ -20,7 +20,9 @@ export async function resolveWorkspaceBootstrap(
 ): Promise<WorkspaceBootstrap> {
   const context = await loadContext();
   if (!context.ok) {
-    if (context.code === "SESSION_INVALIDATED") return { kind: "session_invalidated" };
+    if (context.code === "SESSION_INVALIDATED" || context.reauthenticate) {
+      return { kind: "session_invalidated" };
+    }
     if (context.reason !== "forbidden") return { kind: context.reason };
     if (!context.code) return { kind: "denied" };
   } else if (!context.context.organizations.some(
@@ -30,6 +32,7 @@ export async function resolveWorkspaceBootstrap(
   }
 
   const onboarding = await loadOnboarding();
+  if (onboarding.kind === "unauthenticated") return { kind: "session_invalidated" };
   if (onboarding.kind !== "loaded") return onboarding;
   const { status } = onboarding;
   if (status.nextStep === "create_first_site") return { kind: "first_site_required" };
