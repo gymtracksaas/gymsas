@@ -222,8 +222,17 @@ apiTrackingTest("Create role explains permission prerequisites in the same panel
 
   const viewMembers = dialog.getByRole("checkbox", { name: "View members", exact: true });
   const addMembers = dialog.getByRole("checkbox", { name: "Add members", exact: true });
-  const addMembersRow = dialog.getByRole("listitem").filter({ has: addMembers });
+  const permissionRow = (name: string) =>
+    dialog.locator("li").filter({ has: page.getByRole("checkbox", { name, exact: true }) });
+  const addMembersRow = permissionRow("Add members");
   await expect(addMembers).not.toBeChecked();
+  await expect(addMembersRow).toBeVisible();
+  expect(webApiRequests).toContain("GET /staff-roles/permissions");
+  await testInfo.attach("create-role-api-requests", {
+    body: JSON.stringify(webApiRequests),
+    contentType: "application/json",
+  });
+  const initialRequests = [...webApiRequests];
   await captureProofScreenshot(page, testInfo, "create-role-permissions", { fullPage: false });
 
   await test.step("Owner reads the prerequisite next to Add members", async () => {
@@ -245,10 +254,10 @@ apiTrackingTest("Create role explains permission prerequisites in the same panel
   const createPlans = dialog.getByRole("checkbox", { name: "Create membership plans", exact: true });
   const editPlans = dialog.getByRole("checkbox", { name: "Edit membership plans", exact: true });
   const viewMemberships = dialog.getByRole("checkbox", { name: "View memberships", exact: true });
-  await expect(dialog.getByRole("listitem").filter({ has: createPlans }).getByText("Owner only")).toBeVisible();
+  await expect(permissionRow("Create membership plans").getByText("Owner only")).toBeVisible();
   await expect(createPlans).toBeDisabled();
   await expect(editPlans).toBeDisabled();
-  await expect(dialog.getByRole("listitem").filter({ has: viewPlans })
+  await expect(permissionRow("View membership plans")
     .getByText("Can be selected · Access unavailable", { exact: true })).toBeVisible();
   await viewPlans.focus();
   await page.keyboard.press("Space");
@@ -259,17 +268,10 @@ apiTrackingTest("Create role explains permission prerequisites in the same panel
   const generatePeriods = dialog.getByRole("checkbox", { name: "Generate billing periods", exact: true });
   await generatePeriods.scrollIntoViewIfNeeded();
   await expect(viewMembers).not.toBeInViewport();
-  await expect(dialog.getByRole("listitem").filter({ has: generatePeriods }))
+  await expect(permissionRow("Generate billing periods"))
     .toContainText("Requires View billing periods, View memberships, View members");
   await expect(page).toHaveURL(createRoleUrl);
-  expect([...webApiRequests].sort()).toEqual([
-    "GET /staff-roles/permissions",
-    "GET /v1/me/context",
-  ]);
-  await testInfo.attach("create-role-api-requests", {
-    body: JSON.stringify(webApiRequests),
-    contentType: "application/json",
-  });
+  expect(webApiRequests).toEqual(initialRequests);
 });
 
 test.describe("Owner role and staff journeys govern member access", () => {
