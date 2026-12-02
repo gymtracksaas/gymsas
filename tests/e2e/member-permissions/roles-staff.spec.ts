@@ -13,6 +13,7 @@ import {
   expectNoAddMemberControl,
   membersUrl,
   newMemberUrl,
+  signIn,
 } from "./browser-steps.ts";
 
 const FIXTURE_PASSWORD = "local-fixture-password";
@@ -42,14 +43,7 @@ function staffDetailUrl(staffMembershipId: string): string {
 async function signInWithPassword(page: Page, email: string, password: string): Promise<void> {
   // This journey signs in repeatedly; /login redirects an existing session.
   await page.goto("/logout");
-  await page.goto("/login");
-  await page.getByLabel("Email", { exact: true }).fill(email);
-  await page.getByLabel("Password", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page, `sign-in reaches a workspace route for ${email}`).toHaveURL(
-    /\/(start|dashboard|select-organization)/,
-    { timeout: 30_000 },
-  );
+  await signIn(page, { email }, password);
 }
 
 function idFromDetailUrl(url: string): string {
@@ -309,7 +303,6 @@ test.describe("Owner role and staff journeys govern member access", () => {
 
           const freshPage = staffPage;
           await signInWithPassword(freshPage, staffEmail, temporaryPassword);
-          await freshPage.goto("/start");
           await expect(
             freshPage.getByRole("heading", { name: "Credential onboarding", exact: true }),
             "first sign-in requires the password change",

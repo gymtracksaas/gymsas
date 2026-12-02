@@ -144,7 +144,7 @@ beforeAll(async () => {
       { provide: RegisterAndCollectService, useValue: new RegisterAndCollectService(database) },
       { provide: MembershipPlansReadService, useValue: new MembershipPlansReadService(database, rollout) },
       { provide: MembershipPlansWriteService, useValue: new MembershipPlansWriteService(database) },
-      { provide: MeService, useValue: new MeService(database, new PlatformAdminService()) },
+      { provide: MeService, useValue: new MeService(database) },
     ],
   }).compile();
   app = module.createNestApplication();

@@ -1,9 +1,99 @@
+import { spawn } from "node:child_process";
+import { createServer, request as sendHttp } from "node:http";
+import { once } from "node:events";
 import { randomUUID } from "node:crypto";
-import type { BrowserContext } from "@playwright/test";
-import { noCustomActionsTest as test, expect } from "./journey-fixtures.ts";
+import { test as baseTest, expect, type BrowserContext, type Page } from "@playwright/test";
 import { addMemberControl, membersUrl, signIn, signOut } from "./browser-steps.ts";
-import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_WEB_URL } from "./local-harness.ts";
+import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_API_URL, LOCAL_WEB_URL, journeyTemplatePort, pgProgram, startMemberAcceptanceHarness, type MemberAcceptanceHarness } from "./local-harness.ts";
 import { FIXTURE_PASSWORD } from "./local-auth-server.ts";
+
+const watchedPaths = {
+  context: "/v1/me/context",
+  onboarding: "/v1/me/onboarding",
+  summary: "/payments/summary",
+  ledger: "/payments",
+  deadlines: "/membership-deadlines",
+};
+
+type ApiTraffic = {
+  count(path: string): number;
+  responses: Map<string, { status: number; body: object }>;
+  requests: Map<string, number>;
+};
+
+const test = baseTest.extend<{}, { traffic: ApiTraffic; acceptance: MemberAcceptanceHarness }>({
+  baseURL: LOCAL_WEB_URL,
+  traffic: [
+    {
+      requests: new Map(),
+      responses: new Map(),
+      count(this: ApiTraffic, path) {
+        return this.requests.get(path) ?? 0;
+      },
+    },
+    { scope: "worker" },
+  ],
+  acceptance: [
+    async ({ traffic }, use) => {
+      const server = createServer((incoming, outgoing) => {
+        const target = new URL(LOCAL_API_URL);
+        const incomingUrl = new URL(`http://localhost${incoming.url ?? "/"}`);
+        target.pathname = incomingUrl.pathname;
+        target.search = incomingUrl.search;
+        const path = target.pathname;
+        traffic.requests.set(path, traffic.count(path) + 1);
+        const override = traffic.responses.get(path);
+        if (override) {
+          outgoing.writeHead(override.status, { "content-type": "application/json" });
+          outgoing.end(JSON.stringify(override.body));
+          return;
+        }
+        const upstream = sendHttp(target, { method: incoming.method, headers: incoming.headers }, (response) => {
+          outgoing.writeHead(response.statusCode ?? 502, response.headers);
+          response.pipe(outgoing);
+        });
+        upstream.on("error", () => {
+          outgoing.statusCode = 502;
+          outgoing.end();
+        });
+        outgoing.on("close", () => upstream.destroy());
+        incoming.pipe(upstream);
+      });
+      server.listen(0, "127.0.0.1");
+      await once(server, "listening");
+      try {
+        const address = server.address();
+        if (!address || typeof address === "string") throw new Error("Local API proxy has no TCP port");
+        const acceptance = await startMemberAcceptanceHarness(["members.read"], {
+          templatePort: journeyTemplatePort(),
+          webApiUrl: `http://127.0.0.1:${address.port}`,
+        });
+        try {
+          await use(acceptance);
+        } finally {
+          await acceptance.stop();
+        }
+      } finally {
+        server.close();
+        server.closeAllConnections();
+        await once(server, "close");
+      }
+    },
+    { scope: "worker", auto: true, timeout: 300_000 },
+  ],
+});
+
+async function savePendingInvitation(page: Page) {
+  await page.evaluate(() => {
+    const createdAt = Date.now();
+    localStorage.setItem("gymtrack:pending-invitation:v1", JSON.stringify({
+      version: 1,
+      token: "a".repeat(43),
+      createdAt,
+      expiresAt: createdAt + 60_000,
+    }));
+  });
+}
 
 async function replaceAccessToken(context: BrowserContext, accessToken: string) {
   const cookies = (await context.cookies()).filter(cookie => /^sb-.+-auth-token(?:\.\d+)?$/.test(cookie.name));
@@ -21,7 +111,7 @@ async function replaceAccessToken(context: BrowserContext, accessToken: string) 
   await context.addCookies([{ ...first, name, value }]);
 }
 
-test("login waits for hydration before accepting credentials", async ({ page }) => {
+test("login waits for hydration and loads the dashboard with one context request", async ({ page, traffic }) => {
   let releaseScripts!: () => void;
   const scripts = new Promise<void>(resolve => { releaseScripts = resolve; });
   const pattern = /\/_next\/static\/.*\.js(?:\?|$)/;
@@ -45,11 +135,191 @@ test("login waits for hydration before accepting credentials", async ({ page }) 
     await expect(submit).toBeEnabled();
     await email.fill(JOURNEY_FIXTURES.owner.email);
     await password.fill(FIXTURE_PASSWORD);
+    const contextBefore = traffic.count(watchedPaths.context);
+    const onboardingBefore = traffic.count(watchedPaths.onboarding);
     await submit.click();
-    await expect(page).toHaveURL(/\/dashboard(?:\/|\?|$)/);
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(page.getByRole("link", { name: "Open the cash ledger" })).toBeVisible();
+    for (const title of ["Expiring soon", "Expired"]) {
+      await expect(page.getByRole("region", { name: title, exact: true })
+        .getByRole("link", { name: "View all" })).toBeVisible();
+    }
+    expect(traffic.count(watchedPaths.context) - contextBefore).toBe(1);
+    expect(traffic.count(watchedPaths.onboarding) - onboardingBefore).toBe(0);
   } finally {
     releaseScripts();
     await page.unrouteAll({ behavior: "wait" });
+  }
+});
+
+test("dashboard actions render while the cash overview query is blocked", async ({ page, acceptance }) => {
+  await signIn(page, JOURNEY_FIXTURES.owner);
+  await page.waitForLoadState("load");
+
+  const lock = spawn(pgProgram("psql"), [
+    "-X", "-qAt", "-v", "ON_ERROR_STOP=1", acceptance.harness.adminDatabaseUrl,
+  ], {
+    stdio: ["pipe", "pipe", "ignore"],
+    env: Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^PG/i.test(name))),
+  });
+  const closed = once(lock, "close");
+  try {
+    lock.stdin.write("BEGIN; LOCK TABLE app.payments IN ACCESS EXCLUSIVE MODE; SELECT 1;\n");
+    await Promise.race([
+      once(lock.stdout, "data"),
+      closed.then(() => { throw new Error("Could not acquire the disposable payments lock"); }),
+    ]);
+
+    await page.goto("/dashboard", { waitUntil: "commit" });
+    await expect(page.getByRole("link", { name: "New member & cash" })).toBeVisible();
+    await expect(page.getByLabel("Find a member")).toBeVisible();
+    await expect(page.getByRole("region", { name: "Cash overview" })).toHaveAttribute("aria-busy", "true");
+  } finally {
+    lock.stdin.end("ROLLBACK;\n");
+    await closed;
+  }
+  await expect(page.getByRole("heading", { name: "Cash overview" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open the cash ledger" })).toBeVisible();
+});
+
+test("a second tab can save an invitation before dashboard hydration without starting widgets", async ({ page, context, traffic }) => {
+  const sibling = await context.newPage();
+  await sibling.goto("/login");
+  await page.goto("/login");
+  await page.getByLabel("Email", { exact: true }).fill(JOURNEY_FIXTURES.owner.email);
+  await page.getByLabel("Password", { exact: true }).fill(FIXTURE_PASSWORD);
+
+  let releaseScripts!: () => void;
+  const scripts = new Promise<void>(resolve => { releaseScripts = resolve; });
+  const pattern = /\/_next\/static\/.*\.js(?:\?|$)/;
+  await page.route(pattern, async route => {
+    await scripts;
+    await route.continue();
+  });
+  const summaryBefore = traffic.count(watchedPaths.summary);
+  const deadlinesBefore = traffic.count(watchedPaths.deadlines);
+  try {
+    await page.getByRole("button", { name: "Sign in", exact: true }).click({ noWaitAfter: true });
+    await expect(page).toHaveURL(/\/dashboard\?entry=login$/);
+    await expect(page.getByRole("status").filter({ hasText: "Loading dashboard" })).toBeAttached();
+    await expect(page.getByRole("heading", { name: "Front desk" })).toHaveCount(0);
+    await savePendingInvitation(sibling);
+    releaseScripts();
+    await expect(page).toHaveURL(/\/invite$/);
+    expect(traffic.count(watchedPaths.summary)).toBe(summaryBefore);
+    expect(traffic.count(watchedPaths.deadlines)).toBe(deadlinesBefore);
+  } finally {
+    releaseScripts();
+    await page.unrouteAll({ behavior: "wait" });
+    await sibling.close();
+  }
+});
+
+test("direct login still detects a late invitation during a context-only outage", async ({ page, context, traffic }) => {
+  const sibling = await context.newPage();
+  await sibling.goto("/login");
+  const onboardingBefore = traffic.count(watchedPaths.onboarding);
+  const widgets = [watchedPaths.summary, watchedPaths.ledger, watchedPaths.deadlines];
+  const widgetCounts = widgets.map(path => traffic.count(path));
+  traffic.responses.set(watchedPaths.context, { status: 503, body: { code: "SERVICE_UNAVAILABLE" } });
+  try {
+    await page.goto("/login");
+    await page.getByLabel("Email", { exact: true }).fill(JOURNEY_FIXTURES.owner.email);
+    await page.getByLabel("Password", { exact: true }).fill(FIXTURE_PASSWORD);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Dashboard is temporarily unavailable" })).toBeVisible();
+    expect(traffic.count(watchedPaths.onboarding) - onboardingBefore).toBe(1);
+    await expect(page.getByRole("heading", { name: "Front desk" })).toHaveCount(0);
+    await savePendingInvitation(sibling);
+    await expect(page).toHaveURL(/\/invite$/);
+    expect(widgets.map(path => traffic.count(path))).toEqual(widgetCounts);
+  } finally {
+    traffic.responses.delete(watchedPaths.context);
+    await sibling.close();
+  }
+});
+
+test("a context-only outage keeps workspace access closed and lets a pending invitation win", async ({ page, traffic }) => {
+  await signIn(page, JOURNEY_FIXTURES.owner);
+  await expect(page).toHaveURL(/\/dashboard$/);
+  const onboardingBefore = traffic.count(watchedPaths.onboarding);
+  traffic.responses.set(watchedPaths.context, { status: 503, body: { code: "SERVICE_UNAVAILABLE" } });
+  try {
+    await page.goto("/start");
+    await expect(page.getByRole("heading", { name: "We could not load your workspaces" })).toBeVisible();
+    await expect(page).toHaveURL(/\/start$/);
+    expect(traffic.count(watchedPaths.onboarding)).toBeGreaterThan(onboardingBefore);
+
+    await savePendingInvitation(page);
+    await page.reload();
+    await expect(page).toHaveURL(/\/invite$/);
+  } finally {
+    traffic.responses.delete(watchedPaths.context);
+  }
+});
+
+for (const [role, fixture] of [
+  ["Manager", JOURNEY_FIXTURES.manager],
+  ["custom staff", JOURNEY_FIXTURES.scopedStaff],
+  ["denied", JOURNEY_FIXTURES.owner],
+  ["credential-gated", JOURNEY_FIXTURES.owner],
+] as const) {
+  test(`${role} dashboard and ledger dispatch no revenue requests`, async ({ page, traffic }) => {
+    const summaryBefore = traffic.count(watchedPaths.summary);
+    const ledgerBefore = traffic.count(watchedPaths.ledger);
+    if (role === "denied") traffic.responses.set(watchedPaths.context, { status: 403, body: { code: "FORBIDDEN" } });
+    if (role === "credential-gated") {
+      traffic.responses.set(watchedPaths.context, { status: 403, body: { code: "CREDENTIAL_REVOKED" } });
+      traffic.responses.set(watchedPaths.onboarding, {
+        status: 200,
+        body: { credentialState: "revoked", nextStep: "await_admin_reissue", canChangePassword: false, expiresAt: null },
+      });
+    }
+    try {
+      await signIn(page, fixture);
+      if (role === "denied") await expect(page).toHaveURL(/\/no-access$/);
+      else if (role === "credential-gated") {
+        await expect(page.getByRole("heading", { name: "Credential access revoked" })).toBeVisible();
+      }
+      else {
+        await expect(page).toHaveURL(/\/dashboard$/);
+        await expect(page.getByRole("heading", { name: "Front desk" })).toBeVisible();
+      }
+      await page.goto(`/dashboard/payments?organization=${fixture.organizationId}`);
+      await expect(page.getByRole("heading", { name: "Caisse", exact: true })).toBeHidden();
+      expect(traffic.count(watchedPaths.summary)).toBe(summaryBefore);
+      expect(traffic.count(watchedPaths.ledger)).toBe(ledgerBefore);
+    } finally {
+      traffic.responses.delete(watchedPaths.context);
+      traffic.responses.delete(watchedPaths.onboarding);
+    }
+  });
+}
+
+test("Owner dashboard isolates a failed cash widget and the ledger still loads", async ({ page, traffic }) => {
+  await signIn(page, JOURNEY_FIXTURES.owner);
+  await expect(page.getByRole("link", { name: "Open the cash ledger" })).toBeVisible();
+  const summaryBefore = traffic.count(watchedPaths.summary);
+  const ledgerBefore = traffic.count(watchedPaths.ledger);
+  traffic.responses.set(watchedPaths.summary, { status: 503, body: { code: "SERVICE_UNAVAILABLE" } });
+  try {
+    await page.goto("/dashboard");
+    await expect(page.getByRole("region", { name: "Cash overview" }).getByRole("status"))
+      .toContainText("temporarily unavailable");
+    expect(traffic.count(watchedPaths.summary)).toBe(summaryBefore + 1);
+    for (const title of ["Expiring soon", "Expired"]) {
+      const sibling = page.getByRole("region", { name: title, exact: true });
+      await expect(sibling.getByRole("link", { name: "View all" })).toBeVisible();
+      await expect(sibling.getByText(/temporarily unavailable/)).toHaveCount(0);
+    }
+    await page.getByLabel("Find a member").fill("nobodymatches");
+    await page.getByRole("button", { name: "Search", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "No matching members" })).toBeVisible();
+    await page.goto(`/dashboard/payments?organization=${JOURNEY_FIXTURES.owner.organizationId}`);
+    await expect(page.getByRole("heading", { name: "Caisse", exact: true })).toBeVisible();
+    expect(traffic.count(watchedPaths.ledger)).toBe(ledgerBefore + 1);
+  } finally {
+    traffic.responses.delete(watchedPaths.summary);
   }
 });
 

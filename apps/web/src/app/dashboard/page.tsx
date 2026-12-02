@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { SESSION_REVISION_COOKIE } from "@/lib/auth/session-revision";
@@ -10,8 +10,8 @@ import { StateCardView } from "@/components/state-card";
 import { StatusPill } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { getCredentialOnboarding } from "@/lib/api/credential-onboarding";
-import { getMeContext } from "@/lib/api/me-context";
+import { getWorkspaceBootstrap } from "@/lib/api/workspace-bootstrap";
+import { Skeleton } from "./_components/loading-skeletons";
 import { APP_EYEBROW, serviceProblemState } from "@/lib/ui/presentation";
 import { dashboardViewFor } from "@/lib/ui/staff-shell";
 import { resolveStaffOrganization } from "@/lib/ui/staff-workspace-routing";
@@ -20,32 +20,24 @@ import {
   type DashboardNavKey,
 } from "./_components/dashboard-navigation";
 import { WorkspaceScope, WorkspaceScopeClear } from "./_components/dashboard-shell";
+import { ClearDirectLoginUrl, DirectLoginInvitation } from "./_components/direct-login-invitation";
+import DashboardLoading from "./loading";
 import { QuickMemberSearch } from "./_components/quick-member-search";
 import { CheckoutWorkspace, CodeButton, RenewButton } from "./deadlines/checkout-dialog";
-import { canCollectCash, canRegisterAndCollect, paymentLabels, PLAN_UNKNOWN_LABEL } from "./deadlines/contracts";
+import { canCollectCash, canReadCashSummary, canRegisterAndCollect, canViewDeadlines, paymentLabels, PLAN_UNKNOWN_LABEL } from "./deadlines/contracts";
 import { ReminderButtons } from "./deadlines/reminder-buttons";
 import { formatMad } from "./deadlines/receipt";
-import { loadDashboardHomeData, type DashboardHomeData } from "./payments/data";
+import { listDeadlines } from "./deadlines/data";
+import { loadCashSummary } from "./payments/data";
 import type { CashBucket, CashSummary } from "./payments/summary-contracts";
-
-/**
- * Owner / manager dashboard landing screen.
- *
- * Server component; the `?organization=` query value is never trusted on its
- * own — it is validated against the request-scoped `/v1/me/context` result on
- * every request. Membership and plan tools live in their own routes.
- *
- * Presentation only: every failure mapping, redirect and site filter below is
- * unchanged from the certified GYM-31 shell. The frame is rendered by this page
- * rather than a `layout.tsx` so sibling routes under `/dashboard/*` keep their
- * current chrome.
- */
 
 /** Certified outage headline. A service problem is never phrased as no access. */
 const DASHBOARD_SERVICE_PROBLEM_TITLE = "Dashboard is temporarily unavailable";
 
 /** One horizontal box for the top bar and the page content. */
 const DASHBOARD_CONTAINER = "max-w-[90rem]";
+
+const DASHBOARD_DEADLINE_LIMIT = 6;
 
 const DASHBOARD_PADDING = "px-4 sm:px-6 lg:px-8";
 
@@ -56,6 +48,8 @@ export const dynamic = "force-dynamic";
 
 interface DashboardSearchParams {
   organization?: string | string[];
+  entry?: string | string[];
+  invitation?: string | string[];
 }
 
 const DASHBOARD_LIST_NOTICE = "This list is temporarily unavailable. Try again from the dashboard.";
@@ -65,14 +59,29 @@ export default async function DashboardPage({
 }: {
   searchParams: Promise<DashboardSearchParams>;
 }) {
-  const result = await getMeContext();
+  const params = await searchParams;
+  const directLogin = params.entry === "login";
+  if (directLogin && params.invitation !== "checked") {
+    return (
+      <>
+        <WorkspaceScopeClear />
+        <DirectLoginInvitation stage="check" />
+        <DashboardLoading />
+      </>
+    );
+  }
 
-  if (!result.ok) {
-    if (result.reason === "unauthenticated") redirect("/login");
-    if (result.reason === "forbidden") redirect("/no-access");
+  const result = await getWorkspaceBootstrap(directLogin);
+  if (result.kind !== "ready") {
+    if (result.kind === "session_invalidated") redirect("/login?reauth=1");
+    if (result.kind === "unauthenticated") redirect("/login");
+    if (result.kind === "denied") redirect("/no-access");
+    if (result.kind === "credential_required") redirect("/start");
+    if (result.kind === "first_site_required") redirect("/onboarding/first-site");
     return (
       <AppScreen eyebrow={APP_EYEBROW} width="wide">
         <WorkspaceScopeClear />
+        {directLogin && result.onboardingVerified ? <DirectLoginInvitation stage="outage" /> : null}
         <StateCardView
           headingId="dashboard-state"
           headingLevel={1}
@@ -82,9 +91,13 @@ export default async function DashboardPage({
     );
   }
 
+  if (directLogin && (result.context.platformAdmin || result.context.organizations.length !== 1)) {
+    redirect("/start");
+  }
+
   const selection = resolveStaffOrganization(
     result.context.organizations,
-    (await searchParams).organization,
+    params.organization,
   );
   if (selection.kind === "no-membership") redirect("/no-access");
   if (selection.kind === "choose") redirect("/select-organization");
@@ -95,11 +108,6 @@ export default async function DashboardPage({
     redirect("/dashboard");
   }
   const organization = selection.organization;
-  if (organization.role === "owner" && organization.status === "provisioning") {
-    const onboarding = await getCredentialOnboarding();
-    if (onboarding.kind === "loaded" && onboarding.status.nextStep === "create_first_site") redirect("/onboarding/first-site");
-  }
-
   // Never redirect the whole workspace for an empty operational site list.
   // Its meaning depends on the selected organization's lifecycle and role;
   // shared staff-shell presentation describes the correct state.
@@ -120,8 +128,6 @@ export default async function DashboardPage({
     : null;
   const ledgerHref = isOwner ? `/dashboard/payments?organization=${organizationQuery}` : null;
 
-  const { upcoming, expired, summary } = await loadDashboardHomeData(organization);
-
   return (
     <WorkspaceScope
       sessionRevision={(await cookies()).get(SESSION_REVISION_COOKIE)?.value ?? null}
@@ -133,6 +139,7 @@ export default async function DashboardPage({
       organizationCount={view.organizationCount}
       showSwitchOrganization={view.organizationCount > 1}
     >
+      {directLogin ? <ClearDirectLoginUrl /> : null}
       <main className="min-w-0">
         <div className={DASHBOARD_CONTAINER}>
             <div
@@ -256,35 +263,20 @@ export default async function DashboardPage({
                 <QuickMemberSearch organizationId={organization.id} />
               </Card>
 
-              {summary ? (
-                summary.ok ? (
-                  <CashOverview ledgerHref={ledgerHref} summary={summary.data} />
-                ) : (
-                  <p
-                    className="rounded-2xl border border-border bg-card px-4 py-3 text-sm leading-relaxed text-muted-foreground"
-                    role="status"
-                  >
-                    {DASHBOARD_LIST_NOTICE}
-                  </p>
-                )
+              {canReadCashSummary(organization) ? (
+                <Suspense fallback={<WidgetSkeleton title="Cash overview" />}>
+                  <CashWidget ledgerHref={ledgerHref} organizationId={organization.id} />
+                </Suspense>
               ) : null}
 
-              {upcoming ? (
+              {canViewDeadlines(organization) ? (
                 <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
-                  <DeadlineList
-                    empty="No membership expires in the next 7 days."
-                    kind="expiring"
-                    list={upcoming}
-                    organizationId={organization.id}
-                    title="Expiring soon"
-                  />
-                  <DeadlineList
-                    empty="No expired membership needs renewal."
-                    kind="expired"
-                    list={expired}
-                    organizationId={organization.id}
-                    title="Expired"
-                  />
+                  <Suspense fallback={<WidgetSkeleton title="Expiring soon" />}>
+                    <DeadlineWidget organizationId={organization.id} view="upcoming" />
+                  </Suspense>
+                  <Suspense fallback={<WidgetSkeleton title="Expired" />}>
+                    <DeadlineWidget organizationId={organization.id} view="expired" />
+                  </Suspense>
                 </div>
               ) : null}
 
@@ -437,6 +429,47 @@ function QuickAccessTile({
   );
 }
 
+function WidgetSkeleton({ title }: { title: string }) {
+  return (
+    <section aria-label={title} aria-busy="true" className="flex flex-col gap-3">
+      <h2 className="text-base font-semibold">{title}</h2>
+      <Skeleton className="h-20 rounded-2xl" />
+    </section>
+  );
+}
+
+async function DeadlineWidget({
+  organizationId,
+  view,
+}: {
+  organizationId: string;
+  view: "upcoming" | "expired";
+}) {
+  const list = await listDeadlines(organizationId, { view }, 0, DASHBOARD_DEADLINE_LIMIT);
+  const expired = view === "expired";
+  return (
+    <DeadlineList
+      empty={expired ? "No expired membership needs renewal." : "No membership expires in the next 7 days."}
+      kind={expired ? "expired" : "expiring"}
+      list={list}
+      organizationId={organizationId}
+      title={expired ? "Expired" : "Expiring soon"}
+    />
+  );
+}
+
+async function CashWidget({ organizationId, ledgerHref }: { organizationId: string; ledgerHref: string | null }) {
+  const summary = await loadCashSummary(organizationId);
+  return summary.ok ? <CashOverview ledgerHref={ledgerHref} summary={summary.data} /> : (
+    <section aria-label="Cash overview" className="flex flex-col gap-3">
+      <h2 className="text-base font-semibold">Cash overview</h2>
+      <p className="rounded-2xl border border-border bg-card px-4 py-3 text-sm leading-relaxed text-muted-foreground" role="status">
+        {DASHBOARD_LIST_NOTICE}
+      </p>
+    </section>
+  );
+}
+
 function DeadlineList({
   list,
   title,
@@ -444,7 +477,7 @@ function DeadlineList({
   kind,
   organizationId,
 }: {
-  list: DashboardHomeData["upcoming"];
+  list: Awaited<ReturnType<typeof listDeadlines>>;
   title: string;
   empty: string;
   kind: "expiring" | "expired";
@@ -463,11 +496,7 @@ function DeadlineList({
           View all
         </Link>
       </div>
-      {!list ? (
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          {DASHBOARD_LIST_NOTICE}
-        </p>
-      ) : !list.ok ? (
+      {!list.ok ? (
         <p className="rounded-2xl border border-border bg-card px-4 py-3 text-sm leading-relaxed text-muted-foreground" role="status">
           {DASHBOARD_LIST_NOTICE}
         </p>

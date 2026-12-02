@@ -68,6 +68,7 @@ export default async function proxy(request: NextRequest) {
   const decision = decideProxyRoute({
     pathname: request.nextUrl.pathname,
     authenticated,
+    reauthenticate: request.nextUrl.searchParams.get("reauth") === "1",
   });
 
   if (decision.kind === "redirect") {

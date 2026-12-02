@@ -359,6 +359,7 @@ function rowsFor(
           id: membership.id,
           role: membership.role,
           customRoleId: membership.customRoleId,
+          organizationStatus: fixture.organizationStatus,
         },
       ];
     }

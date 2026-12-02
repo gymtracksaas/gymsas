@@ -188,7 +188,7 @@ async function buildApp(rollout: RbacRolloutState): Promise<INestApplication> {
       { provide: StaffWriteService, useValue: new StaffWriteService(database) },
       {
         provide: MeService,
-        useValue: new MeService(database, new PlatformAdminService(), rollout),
+        useValue: new MeService(database, rollout),
       },
     ],
   }).compile();

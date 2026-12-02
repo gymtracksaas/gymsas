@@ -2,13 +2,13 @@
 
 import { useState, useSyncExternalStore } from "react";
 import type { FormEvent } from "react";
-import { useRouter } from "next/navigation";
 import { ArrowRight } from "lucide-react";
 
 import { FORM_SUBMIT_CLASS } from "@/components/actions";
 import { StatusMessage } from "@/components/status";
 import { TextField } from "@/components/text-field";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
+import { readPendingInvitationSnapshot } from "@/lib/invitations/pending-invitation-browser";
 import { AUTH_ENTRY_PATH } from "@/lib/auth/auth-flow";
 import { errorMessageFor, fieldsFor, submitLabel } from "@/lib/ui/auth";
 
@@ -17,7 +17,6 @@ function subscribeToHydration() {
 }
 
 export default function LoginForm() {
-  const router = useRouter();
   const hydrated = useSyncExternalStore(subscribeToHydration, () => true, () => false);
   const fields = fieldsFor("login");
   const [values, setValues] = useState<Record<string, string>>({ email: "", password: "" });
@@ -40,7 +39,9 @@ export default function LoginForm() {
         setPending(false);
         return;
       }
-      router.replace(AUTH_ENTRY_PATH);
+      window.location.replace(
+        readPendingInvitationSnapshot() === "absent" ? "/dashboard?entry=login" : AUTH_ENTRY_PATH,
+      );
     } catch {
       setError(errorMessageFor("login"));
       setPending(false);

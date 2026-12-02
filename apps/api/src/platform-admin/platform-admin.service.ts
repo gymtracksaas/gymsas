@@ -10,14 +10,19 @@ export class PlatformAdminService {
     authUserId: string,
   ): Promise<boolean> {
     const [row] = await tx.execute<{ eligible: boolean }>(sql`
-      SELECT EXISTS (
-        SELECT 1
-        FROM private.platform_admins
-        WHERE auth_user_id = ${authUserId}
-          AND revoked_at IS NULL
-      ) AS eligible
+      SELECT ${platformAdminEligibility(authUserId)} AS eligible
     `);
 
     return row?.eligible === true;
   }
+}
+
+export function platformAdminEligibility(authUserId: string) {
+  return sql`EXISTS (
+        SELECT 1
+        FROM private.platform_admins
+        WHERE auth_user_id = ${authUserId}
+          AND revoked_at IS NULL
+      )
+  `;
 }
