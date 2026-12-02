@@ -147,7 +147,15 @@ Owner-only routes (`Cache-Control: private, no-store`):
   (`{ id, name, timezone }`), and business authorization. Empty site lists are
   valid; malformed context renders `unavailable`; `/no-sites` handles an active
   Manager with zero operational sites. Recognizes Owners, Managers, and
-  rollout-recognized custom roles.
+  rollout-recognized custom roles. The live credential decision and the context
+  projection run on the same read-only identity transaction.
+- **`GET /dashboard-overview`** requires `X-Organization-Id` and accepts no query
+  parameters. It evaluates the live credential gate before resolving customer
+  scope in the same read-only transaction. It returns up to six upcoming and six
+  expired deadlines and the existing cash summary. Each section requires the
+  permissions of its standalone route. A section is null when unauthorized and
+  omitted when its query fails. Gate denials retain their 401 or 403 code and
+  a gate lookup failure returns `503 CREDENTIAL_STATUS_UNAVAILABLE`.
 - **`POST /v1/me/password-change/resume`** takes `{}` and returns
   `201 { changed: true }`. Verifies the provider receipt for the principal,
   matches generation/operation/mutation against the Owner or staff anchor, and

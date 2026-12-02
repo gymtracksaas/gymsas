@@ -2,10 +2,10 @@ import "server-only";
 
 import { createCustomerApiRequester, requestCustomerApi, type CustomerFailure } from "@/lib/api/customer-api";
 
-import { canReadCashSummary } from "../deadlines/contracts";
+import { canReadCashSummary, canViewDeadlines, deadlinePage } from "../deadlines/contracts";
 import { staffPageResponseValidator, type StaffPage } from "../staff/contracts";
 import { canViewLedger, ledgerPage, ledgerQuery, type LedgerFilters } from "./contracts";
-import { cashSummary, type CashSummary } from "./summary-contracts";
+import { cashSummary } from "./summary-contracts";
 
 export const PAYMENTS_PATH = "/dashboard/payments";
 export const LEDGER_PAGE_SIZE = 25;
@@ -23,13 +23,42 @@ export function listPayments(organizationId: string, filters: LedgerFilters, off
   });
 }
 
-export function loadCashSummary(organizationId: string) {
-  return requestCustomerApi<CashSummary>({
-    path: "/payments/summary",
+function parseSection<T>(value: unknown, parse: (value: unknown) => T): T | null {
+  if (value == null) return null;
+  try {
+    return parse(value);
+  } catch {
+    return null;
+  }
+}
+
+function dashboardOverview(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Invalid dashboard overview");
+  }
+  const { upcoming, expired, cashSummary: cash } = value as Record<string, unknown>;
+  return {
+    upcoming: parseSection(upcoming, deadlinePage),
+    expired: parseSection(expired, deadlinePage),
+    cashSummary: parseSection(cash, cashSummary),
+  };
+}
+
+export async function loadDashboardOverview(organizationId: string) {
+  const result = await requestCustomerApi({
+    path: "/dashboard-overview",
     organizationId,
-    validateResponse: cashSummary,
-    authorizeOrganization: canReadCashSummary,
+    validateResponse: dashboardOverview,
+    authorizeOrganization: (organization) => canViewDeadlines(organization) || canReadCashSummary(organization),
   });
+  if (!result.ok) return null;
+
+  const canSeeDeadlines = canViewDeadlines(result.organization);
+  return {
+    upcoming: canSeeDeadlines ? result.data.upcoming : null,
+    expired: canSeeDeadlines ? result.data.expired : null,
+    cashSummary: canReadCashSummary(result.organization) ? result.data.cashSummary : null,
+  };
 }
 
 export type LedgerAssistantsResult =

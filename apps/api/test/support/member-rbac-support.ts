@@ -1,3 +1,4 @@
+import { CredentialGateService } from '../../src/auth/credential-gate.service.js';
 /**
  * Shared setup for the custom-role acceptance suites.
  *
@@ -130,7 +131,7 @@ export async function buildRbacTestApp(options: {
       { provide: FinancialReadService, useValue: new FinancialReadService(database, rollout) },
       { provide: StaffReadService, useValue: new StaffReadService(database) },
       { provide: StaffWriteService, useValue: new StaffWriteService(database) },
-      { provide: MeService, useValue: new MeService(database, rollout) },
+      { provide: MeService, useValue: new MeService(new CredentialGateService(database), rollout) },
     ],
   }).compile();
   const target = module.createNestApplication();

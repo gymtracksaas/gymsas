@@ -16,17 +16,6 @@
 export type StaffRole = 'owner' | 'manager' | 'custom';
 export type OrganizationStatus = 'provisioning' | 'active' | 'suspended';
 
-/**
- * Authenticated identity as provided by Agent 2's CurrentUser() decorator
- * (expected path: `../auth/current-user.decorator.js`).
- * `request.user.id` is the Supabase auth user id. Email is included only when
- * the verified JWT carries it.
- */
-export type AuthenticatedUser = {
-  id: string;
-  email?: string | null;
-};
-
 export type ContextSite = {
   id: string;
   name: string;

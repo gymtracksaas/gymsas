@@ -16,6 +16,7 @@ import { MembersModule } from './members/members.module.js';
 import { MembershipPlansModule } from './membership-plans/membership-plans.module.js';
 import { MembershipDeadlinesModule } from './membership-deadlines/membership-deadlines.module.js';
 import { MembershipsModule } from './memberships/memberships.module.js';
+import { DashboardOverviewModule } from './dashboard-overview/dashboard-overview.module.js';
 import { PaymentsModule } from './payments/payments.module.js';
 import { SitesModule } from './sites/sites.module.js';
 import { StaffModule } from './staff/staff.module.js';
@@ -40,6 +41,7 @@ import { DemoRequestScopedExceptionFilter } from './demo-requests/demo-requests.
     MembershipsModule,
     MembershipDeadlinesModule,
     PaymentsModule,
+    DashboardOverviewModule,
     StaffModule,
     SitesModule,
     StaffRolesModule,

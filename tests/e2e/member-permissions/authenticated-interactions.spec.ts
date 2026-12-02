@@ -10,6 +10,7 @@ import { FIXTURE_PASSWORD } from "./local-auth-server.ts";
 const watchedPaths = {
   context: "/v1/me/context",
   onboarding: "/v1/me/onboarding",
+  overview: "/dashboard-overview",
   summary: "/payments/summary",
   ledger: "/payments",
   deadlines: "/membership-deadlines",
@@ -111,9 +112,24 @@ async function replaceAccessToken(context: BrowserContext, accessToken: string) 
   await context.addCookies([{ ...first, name, value }]);
 }
 
-test("login waits for hydration and loads the dashboard with one context request", async ({ page, traffic }) => {
+test("login waits for hydration, announces progress, and loads the dashboard with two API requests", async ({ page, traffic }) => {
   let releaseScripts!: () => void;
   const scripts = new Promise<void>(resolve => { releaseScripts = resolve; });
+  let releaseProvider!: () => void;
+  const provider = new Promise<void>(resolve => { releaseProvider = resolve; });
+  await page.addInitScript(() => {
+    if (location.pathname !== "/login") return;
+    new MutationObserver(() => {
+      const status = document.querySelector('p[role="status"][aria-live="polite"]');
+      if (status?.textContent === "Opening workspace…") {
+        sessionStorage.setItem("observed-login-handoff", status.textContent);
+      }
+    }).observe(document, { childList: true, subtree: true, characterData: true });
+  });
+  await page.route("**/auth/v1/token?**", async route => {
+    await provider;
+    await route.continue();
+  });
   const pattern = /\/_next\/static\/.*\.js(?:\?|$)/;
   await page.route(pattern, async route => {
     await scripts;
@@ -135,18 +151,31 @@ test("login waits for hydration and loads the dashboard with one context request
     await expect(submit).toBeEnabled();
     await email.fill(JOURNEY_FIXTURES.owner.email);
     await password.fill(FIXTURE_PASSWORD);
-    const contextBefore = traffic.count(watchedPaths.context);
-    const onboardingBefore = traffic.count(watchedPaths.onboarding);
-    await submit.click();
+    const before = new Map(traffic.requests);
+    await submit.click({ noWaitAfter: true });
+    const progress = page.getByRole("status").filter({ hasText: /Signing in|Opening workspace/ });
+    await expect(progress).toHaveText("Signing in…");
+    await expect(email).toBeDisabled();
+    await expect(password).toBeDisabled();
+    releaseProvider();
     await expect(page).toHaveURL(/\/dashboard$/);
+    expect(await page.evaluate(() => sessionStorage.getItem("observed-login-handoff"))).toBe("Opening workspace…");
     await expect(page.getByRole("link", { name: "Open the cash ledger" })).toBeVisible();
     for (const title of ["Expiring soon", "Expired"]) {
       await expect(page.getByRole("region", { name: title, exact: true })
         .getByRole("link", { name: "View all" })).toBeVisible();
     }
-    expect(traffic.count(watchedPaths.context) - contextBefore).toBe(1);
-    expect(traffic.count(watchedPaths.onboarding) - onboardingBefore).toBe(0);
+    const loginRequests = Object.fromEntries(
+      [...traffic.requests]
+        .map(([path, count]) => [path, count - (before.get(path) ?? 0)] as const)
+        .filter(([, count]) => count > 0),
+    );
+    expect(loginRequests).toEqual({
+      [watchedPaths.context]: 1,
+      [watchedPaths.overview]: 1,
+    });
   } finally {
+    releaseProvider();
     releaseScripts();
     await page.unrouteAll({ behavior: "wait" });
   }
@@ -154,7 +183,8 @@ test("login waits for hydration and loads the dashboard with one context request
 
 test("dashboard actions render while the cash overview query is blocked", async ({ page, acceptance }) => {
   await signIn(page, JOURNEY_FIXTURES.owner);
-  await page.waitForLoadState("load");
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page.getByRole("link", { name: "Open the cash ledger" })).toBeVisible();
 
   const lock = spawn(pgProgram("psql"), [
     "-X", "-qAt", "-v", "ON_ERROR_STOP=1", acceptance.harness.adminDatabaseUrl,
@@ -198,6 +228,7 @@ test("a second tab can save an invitation before dashboard hydration without sta
   });
   const summaryBefore = traffic.count(watchedPaths.summary);
   const deadlinesBefore = traffic.count(watchedPaths.deadlines);
+  const overviewBefore = traffic.count(watchedPaths.overview);
   try {
     await page.getByRole("button", { name: "Sign in", exact: true }).click({ noWaitAfter: true });
     await expect(page).toHaveURL(/\/dashboard\?entry=login$/);
@@ -208,6 +239,7 @@ test("a second tab can save an invitation before dashboard hydration without sta
     await expect(page).toHaveURL(/\/invite$/);
     expect(traffic.count(watchedPaths.summary)).toBe(summaryBefore);
     expect(traffic.count(watchedPaths.deadlines)).toBe(deadlinesBefore);
+    expect(traffic.count(watchedPaths.overview)).toBe(overviewBefore);
   } finally {
     releaseScripts();
     await page.unrouteAll({ behavior: "wait" });
@@ -219,7 +251,7 @@ test("direct login still detects a late invitation during a context-only outage"
   const sibling = await context.newPage();
   await sibling.goto("/login");
   const onboardingBefore = traffic.count(watchedPaths.onboarding);
-  const widgets = [watchedPaths.summary, watchedPaths.ledger, watchedPaths.deadlines];
+  const widgets = [watchedPaths.overview, watchedPaths.summary, watchedPaths.ledger, watchedPaths.deadlines];
   const widgetCounts = widgets.map(path => traffic.count(path));
   traffic.responses.set(watchedPaths.context, { status: 503, body: { code: "SERVICE_UNAVAILABLE" } });
   try {
@@ -266,6 +298,7 @@ for (const [role, fixture] of [
 ] as const) {
   test(`${role} dashboard and ledger dispatch no revenue requests`, async ({ page, traffic }) => {
     const summaryBefore = traffic.count(watchedPaths.summary);
+    const overviewBefore = traffic.count(watchedPaths.overview);
     const ledgerBefore = traffic.count(watchedPaths.ledger);
     if (role === "denied") traffic.responses.set(watchedPaths.context, { status: 403, body: { code: "FORBIDDEN" } });
     if (role === "credential-gated") {
@@ -284,7 +317,13 @@ for (const [role, fixture] of [
       else {
         await expect(page).toHaveURL(/\/dashboard$/);
         await expect(page.getByRole("heading", { name: "Front desk" })).toBeVisible();
+        await expect(page.getByRole("region", { name: "Cash overview" })).toHaveCount(0);
+        if (role === "Manager") {
+          await expect(page.getByRole("region", { name: "Expiring soon", exact: true })
+            .getByRole("link", { name: "View all" })).toBeVisible();
+        }
       }
+      expect(traffic.count(watchedPaths.overview) - overviewBefore).toBe(role === "Manager" ? 1 : 0);
       await page.goto(`/dashboard/payments?organization=${fixture.organizationId}`);
       await expect(page.getByRole("heading", { name: "Caisse", exact: true })).toBeHidden();
       expect(traffic.count(watchedPaths.summary)).toBe(summaryBefore);
@@ -299,14 +338,18 @@ for (const [role, fixture] of [
 test("Owner dashboard isolates a failed cash widget and the ledger still loads", async ({ page, traffic }) => {
   await signIn(page, JOURNEY_FIXTURES.owner);
   await expect(page.getByRole("link", { name: "Open the cash ledger" })).toBeVisible();
-  const summaryBefore = traffic.count(watchedPaths.summary);
+  const overviewBefore = traffic.count(watchedPaths.overview);
   const ledgerBefore = traffic.count(watchedPaths.ledger);
-  traffic.responses.set(watchedPaths.summary, { status: 503, body: { code: "SERVICE_UNAVAILABLE" } });
+  const deadlinePage = { items: [], hasMore: false };
+  traffic.responses.set(watchedPaths.overview, {
+    status: 200,
+    body: { upcoming: deadlinePage, expired: deadlinePage },
+  });
   try {
     await page.goto("/dashboard");
     await expect(page.getByRole("region", { name: "Cash overview" }).getByRole("status"))
       .toContainText("temporarily unavailable");
-    expect(traffic.count(watchedPaths.summary)).toBe(summaryBefore + 1);
+    expect(traffic.count(watchedPaths.overview)).toBe(overviewBefore + 1);
     for (const title of ["Expiring soon", "Expired"]) {
       const sibling = page.getByRole("region", { name: title, exact: true });
       await expect(sibling.getByRole("link", { name: "View all" })).toBeVisible();
@@ -319,7 +362,7 @@ test("Owner dashboard isolates a failed cash widget and the ledger still loads",
     await expect(page.getByRole("heading", { name: "Caisse", exact: true })).toBeVisible();
     expect(traffic.count(watchedPaths.ledger)).toBe(ledgerBefore + 1);
   } finally {
-    traffic.responses.delete(watchedPaths.summary);
+    traffic.responses.delete(watchedPaths.overview);
   }
 });
 

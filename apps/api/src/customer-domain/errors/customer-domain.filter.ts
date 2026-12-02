@@ -5,6 +5,7 @@ import {
   type ExceptionFilter,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import { CredentialGateReadException } from '../../auth/credential-gate.service.js';
 import {
   CustomerDomainError,
   type CustomerErrorCode,
@@ -42,7 +43,7 @@ export class CustomerDomainExceptionFilter implements ExceptionFilter {
     setCustomerCacheControl(response);
     const safe =
       error instanceof HttpException
-        ? error instanceof CustomerDomainError
+        ? error instanceof CustomerDomainError || error instanceof CredentialGateReadException
           ? error
           : new CustomerDomainError(errorCode(error))
         : translateCustomerDatabaseError(error);

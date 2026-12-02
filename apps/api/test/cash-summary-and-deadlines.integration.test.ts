@@ -1,9 +1,12 @@
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { sql } from 'drizzle-orm';
 
 import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
 import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
+import { DashboardOverviewController } from '../src/dashboard-overview/dashboard-overview.controller.js';
+import { DashboardOverviewService } from '../src/dashboard-overview/dashboard-overview.service.js';
 import { DatabaseService } from '../src/database/database.service.js';
 import { realCredentialGateProvider } from './support/credential-gate-test-double.js';
 import {
@@ -277,9 +280,10 @@ async function buildApp(
   db: DatabaseService = database,
 ): Promise<INestApplication> {
   const module = await Test.createTestingModule({
-    controllers: [MembershipPeriodsController, PaymentsController, MembershipDeadlinesController],
+    controllers: [DashboardOverviewController, MembershipPeriodsController, PaymentsController, MembershipDeadlinesController],
     providers: [
       SupabaseJwtGuard,
+      DashboardOverviewService,
       { provide: SupabaseJwtService, useValue: { verify: verifyJwt } },
       realCredentialGateProvider(db),
       { provide: RbacRolloutState, useValue: rollout },
@@ -507,6 +511,69 @@ const emailOfForOwner = (authUserId: string) =>
     : authUserId === uAssistantB
       ? emailAssistantB
       : null;
+
+describe('dashboard overview', () => {
+  it('reads Owner sections on one identity transaction using the existing projections', async () => {
+    const tx = vi.spyOn(database, 'withIdentity');
+    try {
+      const overview = await api(app, 'owner').get('/dashboard-overview').expect(200);
+      expect(tx).toHaveBeenCalledOnce();
+      for (const view of ['upcoming', 'expired'] as const) {
+        const page = await api(app, 'owner').get(`/membership-deadlines?view=${view}&limit=6`).expect(200);
+        expect(overview.body[view]).toEqual(page.body);
+      }
+      const cash = await api(app, 'owner').get('/payments/summary').expect(200);
+      expect(overview.body.cashSummary).toEqual(cash.body);
+    } finally {
+      tx.mockRestore();
+    }
+  });
+
+  it.each(['manager', 'deadlines', 'collectOnly'])(
+    'returns no revenue and skips the financial query for %s',
+    async (principal) => {
+      const cash = vi.spyOn(app.get(FinancialReadService), 'readSummary');
+      const deadlines = vi.spyOn(app.get(MembershipDeadlinesService), 'readPage');
+      try {
+        const overview = await api(app, principal).get('/dashboard-overview').expect(200);
+        expect(overview.body.cashSummary).toBeNull();
+        expect(cash).not.toHaveBeenCalled();
+        if (principal === 'collectOnly') {
+          expect(overview.body.upcoming).toBeNull();
+          expect(overview.body.expired).toBeNull();
+          expect(deadlines).not.toHaveBeenCalled();
+        } else {
+          expect(overview.body.upcoming).toMatchObject({ items: expect.any(Array), hasMore: expect.any(Boolean) });
+          expect(overview.body.expired).toMatchObject({ items: expect.any(Array), hasMore: expect.any(Boolean) });
+          expect(deadlines).toHaveBeenCalledTimes(2);
+        }
+      } finally {
+        cash.mockRestore();
+        deadlines.mockRestore();
+      }
+    },
+  );
+
+  it('keeps sibling queries usable after a section fails in PostgreSQL', async () => {
+    const deadlines = vi.spyOn(app.get(MembershipDeadlinesService), 'readPage')
+      .mockImplementationOnce(async (tx) => {
+        await tx.execute(sql`SELECT 1 / 0`);
+        throw new Error('Expected PostgreSQL to reject the query');
+      });
+    try {
+      const overview = await api(app, 'owner').get('/dashboard-overview').expect(200);
+      expect(overview.body).not.toHaveProperty('upcoming');
+      expect(overview.body.expired).toMatchObject({ items: expect.any(Array), hasMore: expect.any(Boolean) });
+      expect(overview.body.cashSummary).toHaveProperty('today');
+    } finally {
+      deadlines.mockRestore();
+    }
+  });
+
+  it('denies a foreign organization before entering any section', async () => {
+    await api(app, 'foreign', atlas).get('/dashboard-overview').expect(403).expect(forbiddenBody);
+  });
+});
 
 describe('issue 62 cash summary (AC1, AC2)', () => {
   let boundaries: Map<string, SiteBoundaries>;

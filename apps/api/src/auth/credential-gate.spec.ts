@@ -46,12 +46,63 @@ function queryRow(overrides: Record<string, unknown> = {}) {
 
 function serviceWithRows(rows: unknown[]) {
   const execute = vi.fn(async () => rows);
-  const database = {
-    withIdentity: async (_id: string, work: (tx: unknown) => unknown) =>
-      work({ execute }),
-  } as unknown as DatabaseService;
-  return { service: new CredentialGateService(database), execute };
+  const tx = { execute };
+  const withIdentity = vi.fn(async (_id: string, work: (tx: unknown) => unknown) => work(tx));
+  const database = { withIdentity } as unknown as DatabaseService;
+  return { service: new CredentialGateService(database), execute, tx, withIdentity };
 }
+
+describe('withAllowedIdentityRead', () => {
+  const user = { id: 'user-1', credentialGeneration: 1, issuedAt: Math.floor(NOW.getTime() / 1000) + 1 };
+
+  it('runs the live gate before invoking work with the same transaction', async () => {
+    const { service, tx, execute, withIdentity } = serviceWithRows([queryRow({ authUserId: null })]);
+    const work = vi.fn(async (identityTx) => {
+      expect(identityTx).toBe(tx);
+      expect(execute).toHaveBeenCalledOnce();
+      return 'result';
+    });
+    await expect(service.withAllowedIdentityRead(user, work)).resolves.toBe('result');
+    expect(withIdentity).toHaveBeenCalledExactlyOnceWith(user.id, expect.any(Function));
+    expect(work).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    [queryRow({ expiresAt: new Date('2100-01-01') }), 403, PASSWORD_CHANGE_REQUIRED_CODE],
+    [queryRow({ expiresAt: new Date('2000-01-01') }), 403, PASSWORD_CHANGE_EXPIRED_CODE],
+    [queryRow({ state: 'revoked' }), 403, CREDENTIAL_REVOKED_CODE],
+    [queryRow({ state: 'completed', generation: 2 }), 401, SESSION_INVALIDATED_CODE],
+    [queryRow({ state: 'completed', invalidBefore: new Date(NOW.getTime() + 1000) }), 401, SESSION_INVALIDATED_CODE],
+    [queryRow({ state: 'completed', organizationStatus: 'provisioning' }), 403, 'ORGANIZATION_SETUP_REQUIRED'],
+  ] as const)('denies before invoking work (%s)', async (row, status, code) => {
+    const { service, withIdentity, execute } = serviceWithRows([row]);
+    const work = vi.fn();
+    await expect(service.withAllowedIdentityRead(user, work)).rejects.toMatchObject({
+      status,
+      response: { code },
+    });
+    expect(withIdentity).toHaveBeenCalledOnce();
+    expect(execute).toHaveBeenCalledOnce();
+    expect(work).not.toHaveBeenCalled();
+  });
+
+  it.each(['withIdentity', 'execute'] as const)('maps %s failure to an unavailable gate', async (stage) => {
+    const gate = serviceWithRows([]);
+    gate[stage].mockRejectedValueOnce(new Error('internal database failure'));
+    const work = vi.fn();
+    await expect(gate.service.withAllowedIdentityRead(user, work)).rejects.toMatchObject({
+      status: 503,
+      response: { code: 'CREDENTIAL_STATUS_UNAVAILABLE' },
+    });
+    expect(work).not.toHaveBeenCalled();
+  });
+
+  it('preserves errors from authorized business work', async () => {
+    const { service } = serviceWithRows([queryRow({ authUserId: null })]);
+    const error = new Error('business failure');
+    await expect(service.withAllowedIdentityRead(user, async () => { throw error; })).rejects.toBe(error);
+  });
+});
 
 describe('live provisioning business access', () => {
   it.each([false, true])(

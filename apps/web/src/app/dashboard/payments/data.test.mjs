@@ -36,7 +36,7 @@ module.registerHooks({
 });
 
 const { canReadCashSummary } = await import("../deadlines/contracts.ts");
-const { listLedgerAssistants, listPayments, loadCashSummary } = await import("./data.ts");
+const { listLedgerAssistants, listPayments, loadDashboardOverview } = await import("./data.ts");
 
 const API_URL = "https://api.example.test";
 process.env.NEXT_PUBLIC_API_URL = API_URL;
@@ -110,9 +110,13 @@ beforeEach(() => {
         platformAdmin: false,
       });
     }
-    if (url.includes("/payments/summary")) return Response.json(summaryPayload());
+    if (url.endsWith("/dashboard-overview")) return Response.json({
+      upcoming: { items: [], hasMore: false },
+      expired: { items: [], hasMore: false },
+      cashSummary: summaryPayload(),
+    });
     if (url.includes("/payments?")) return Response.json({ items: [], limit: 25, offset: 0, hasMore: false });
-    if (url.includes("/membership-deadlines?")) return Response.json({ items: [], limit: 6, offset: 0, hasMore: false });
+    if (url.includes("/membership-deadlines?")) return Response.json({ items: [], hasMore: false });
     if (url.includes("/staff?")) return staffPage([], 0, false);
     throw new Error("unexpected dispatch to " + url);
   };
@@ -120,42 +124,46 @@ beforeEach(() => {
 
 const dispatched = (fragment) => calls.filter((call) => call.url.includes(fragment) && !call.url.includes("/v1/me/context"));
 
-test("an owner fetches the revenue summary", async () => {
-  const result = await loadCashSummary(ORGANIZATION_ID);
-  assert.equal(result.ok, true);
-  assert.equal(result.data.today.netAmountMinor, "30000");
-  assert.equal(dispatched("/payments/summary").length, 1);
+test("an owner fetches all three sections with one overview request", async () => {
+  const result = await loadDashboardOverview(ORGANIZATION_ID);
+  assert.equal(result.cashSummary.today.netAmountMinor, "30000");
+  assert.deepEqual(result.upcoming.items, []);
+  assert.deepEqual(result.expired.items, []);
+  assert.equal(dispatched("/dashboard-overview").length, 1);
+  assert.equal(dispatched("/payments/summary").length, 0);
+  assert.equal(dispatched("/membership-deadlines").length, 0);
 });
 
-test("dashboard summary permission excludes revenue-private roles", async () => {
+test("Manager and custom non-revenue roles discard summary fields", async () => {
   for (const role of [
     organization({ role: "manager" }),
     custom(["payments.collect", "periods.read", "memberships.read", "members.read"]),
   ]) {
+    currentOrganization = role;
     assert.equal(canReadCashSummary(role), false);
+    const result = await loadDashboardOverview(ORGANIZATION_ID);
+    assert.deepEqual(result.upcoming.items, []);
+    assert.equal(result.cashSummary, null);
   }
 });
 
-test("a refused or denied summary result never carries totals", async () => {
-  currentOrganization = organization({ role: "manager" });
-  const refused = await loadCashSummary(ORGANIZATION_ID);
-  assert.equal(refused.ok, false, "the manager's payload is discarded, even if the API answered");
+test("an invalid or omitted section leaves valid sibling data available", async () => {
+  const fallback = respond;
+  respond = ({ url }) => url.endsWith("/dashboard-overview")
+    ? Response.json({ upcoming: { items: [], hasMore: false }, cashSummary: {} })
+    : fallback({ url });
+  const result = await loadDashboardOverview(ORGANIZATION_ID);
+  assert.deepEqual(result.upcoming.items, []);
+  assert.equal(result.expired, null);
+  assert.equal(result.cashSummary, null);
+});
 
-  currentOrganization = organization({ role: "owner" });
-  respond = ({ url }) => {
-    if (url.endsWith("/v1/me/context")) {
-      return Response.json({
-        user: { id: id(10), email: "staff@example.test" },
-        organizations: [currentOrganization],
-        platformAdmin: false,
-      });
-    }
-    return Response.json({ code: "FORBIDDEN", message: "forbidden" }, { status: 403 });
-  };
-  const denied = await loadCashSummary(ORGANIZATION_ID);
-  assert.equal(denied.ok, false);
-  assert.equal(denied.failure, "forbidden", "a mid-session 403 is a graceful refusal, not an outage");
-  assert.equal("data" in denied, false);
+test("an overview denied after context resolution carries no data", async () => {
+  const fallback = respond;
+  respond = ({ url }) => url.endsWith("/dashboard-overview")
+    ? Response.json({ code: "FORBIDDEN", message: "forbidden" }, { status: 403 })
+    : fallback({ url });
+  assert.equal(await loadDashboardOverview(ORGANIZATION_ID), null);
 });
 
 test("the ledger list carries the site and assistant filters", async () => {

@@ -1,3 +1,4 @@
+import { CredentialGateService } from '../src/auth/credential-gate.service.js';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { sql } from 'drizzle-orm';
@@ -120,7 +121,7 @@ beforeAll(async () => {
       { provide: MembershipsReadService, useValue: new MembershipsReadService(database) },
       { provide: MembershipsWriteService, useValue: new MembershipsWriteService(database) },
       { provide: FinancialReadService, useValue: new FinancialReadService(database) },
-      { provide: MeService, useValue: new MeService(database) },
+      { provide: MeService, useValue: new MeService(new CredentialGateService(database)) },
     ],
   }).compile();
   app = module.createNestApplication();

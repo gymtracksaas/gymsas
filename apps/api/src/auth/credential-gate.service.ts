@@ -1,6 +1,7 @@
 import {
   ForbiddenException,
   Injectable,
+  HttpException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { eq, sql } from 'drizzle-orm';
@@ -120,7 +121,7 @@ export function decideGateAccess(
 }
 
 /** Build the HTTP exception of a denial without exposing any row detail. */
-export function credentialGateException(denial: CredentialGateDenial): Error {
+export function credentialGateException(denial: CredentialGateDenial): HttpException {
   const body = { statusCode: denial.status, code: denial.code };
   if (denial.status === 401) {
     return new UnauthorizedException({
@@ -140,6 +141,8 @@ export function credentialGateException(denial: CredentialGateDenial): Error {
             : 'A password change is required',
   });
 }
+
+export class CredentialGateReadException extends HttpException {}
 
 export const credentialGateProjection = {
   authUserId: credentialGates.authUserId,
@@ -198,62 +201,92 @@ export class CredentialGateService {
    * an "allow".
    */
   async evaluate(user: AuthenticatedUser): Promise<CredentialGateDecision> {
-    return this.database.withIdentity(user.id, async (tx) => {
-      const [row] = await tx.execute<{
-        authUserId: string | null;
-        generation: number | null;
-        state: string | null;
-        organizationId: string | null;
-        operationId: string | null;
-        staffOperationId: string | null;
-        issuedAt: Date | string | null;
-        expiresAt: Date | string | null;
-        invalidBefore: Date | string | null;
-        completedAt: Date | string | null;
-        revokedAt: Date | string | null;
-        mutationId: string | null;
-        mutationKind: string | null;
-        mutationStatus: string | null;
-        mutationGeneration: number | null;
-        allowed: boolean | null;
-        organizationStatus: string | null;
-      }>(sql`
-        SELECT
-          g.auth_user_id AS "authUserId",
-          g.generation,
-          g.state,
-          g.organization_id AS "organizationId",
-          g.operation_id AS "operationId",
-          g.staff_operation_id AS "staffOperationId",
-          g.issued_at AS "issuedAt",
-          g.expires_at AS "expiresAt",
-          g.invalid_before AS "invalidBefore",
-          g.completed_at AS "completedAt",
-          g.revoked_at AS "revokedAt",
-          g.mutation_id AS "mutationId",
-          g.mutation_kind AS "mutationKind",
-          g.mutation_status AS "mutationStatus",
-          g.mutation_generation AS "mutationGeneration",
-          private.credential_gate_allows_business_access() AS allowed,
-          private.credential_onboarding_organization_status() AS "organizationStatus"
-        FROM (SELECT 1) AS anchor
-        LEFT JOIN private.credential_gates g ON g.auth_user_id = ${user.id}
-        LIMIT 1
-      `);
-      const decision = decideGateAccess(
-        gateFromQuery(row),
-        user.issuedAt,
-        user.credentialGeneration,
-        new Date(),
-      );
-      if (decision.kind === 'deny') return decision;
-      return row?.allowed === true &&
-        (row.organizationStatus === null ||
-          row.organizationStatus === 'active' ||
-          row.organizationStatus === 'suspended')
-        ? decision
-        : { kind: 'deny', status: 403, code: ORGANIZATION_SETUP_REQUIRED_CODE };
-    });
+    return this.database.withIdentity(user.id, (tx) => this.evaluateInTransaction(tx, user));
+  }
+
+  async withAllowedIdentityRead<T>(
+    user: AuthenticatedUser,
+    work: (tx: DatabaseTransaction) => Promise<T>,
+  ): Promise<T> {
+    let gateEvaluated = false;
+    try {
+      return await this.database.withIdentity(user.id, async (tx) => {
+        const decision = await this.evaluateInTransaction(tx, user);
+        gateEvaluated = true;
+        if (decision.kind === 'deny') {
+          const denial = credentialGateException(decision);
+          throw new CredentialGateReadException(denial.getResponse(), denial.getStatus());
+        }
+        return work(tx);
+      });
+    } catch (error) {
+      if (gateEvaluated) throw error;
+      throw new CredentialGateReadException({
+        statusCode: 503,
+        code: 'CREDENTIAL_STATUS_UNAVAILABLE',
+        message: 'Credential status is unavailable',
+      }, 503);
+    }
+  }
+
+  private async evaluateInTransaction(
+    tx: DatabaseTransaction,
+    user: AuthenticatedUser,
+  ): Promise<CredentialGateDecision> {
+    const [row] = await tx.execute<{
+      authUserId: string | null;
+      generation: number | null;
+      state: string | null;
+      organizationId: string | null;
+      operationId: string | null;
+      staffOperationId: string | null;
+      issuedAt: Date | string | null;
+      expiresAt: Date | string | null;
+      invalidBefore: Date | string | null;
+      completedAt: Date | string | null;
+      revokedAt: Date | string | null;
+      mutationId: string | null;
+      mutationKind: string | null;
+      mutationStatus: string | null;
+      mutationGeneration: number | null;
+      allowed: boolean | null;
+      organizationStatus: string | null;
+    }>(sql`
+      SELECT
+        g.auth_user_id AS "authUserId",
+        g.generation,
+        g.state,
+        g.organization_id AS "organizationId",
+        g.operation_id AS "operationId",
+        g.staff_operation_id AS "staffOperationId",
+        g.issued_at AS "issuedAt",
+        g.expires_at AS "expiresAt",
+        g.invalid_before AS "invalidBefore",
+        g.completed_at AS "completedAt",
+        g.revoked_at AS "revokedAt",
+        g.mutation_id AS "mutationId",
+        g.mutation_kind AS "mutationKind",
+        g.mutation_status AS "mutationStatus",
+        g.mutation_generation AS "mutationGeneration",
+        private.credential_gate_allows_business_access() AS allowed,
+        private.credential_onboarding_organization_status() AS "organizationStatus"
+      FROM (SELECT 1) AS anchor
+      LEFT JOIN private.credential_gates g ON g.auth_user_id = ${user.id}
+      LIMIT 1
+    `);
+    const decision = decideGateAccess(
+      gateFromQuery(row),
+      user.issuedAt,
+      user.credentialGeneration,
+      new Date(),
+    );
+    if (decision.kind === 'deny') return decision;
+    return row?.allowed === true &&
+      (row.organizationStatus === null ||
+        row.organizationStatus === 'active' ||
+        row.organizationStatus === 'suspended')
+      ? decision
+      : { kind: 'deny', status: 403, code: ORGANIZATION_SETUP_REQUIRED_CODE };
   }
 }
 
