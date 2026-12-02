@@ -39,8 +39,15 @@ describe('new provisioning identity HTTP boundary', () => {
   beforeAll(async () => {
     const tx = {
       execute,
-      select: () => ({
-        from: () => ({ where: () => ({ limit: async () => [{ ...gate, organizationStatus: 'provisioning' }] }) }),
+      select: (projection: Record<string, unknown>) => ({
+        from: () => ({
+          where: () => ({
+            limit: async () =>
+              'organizationStatus' in projection
+                ? [{ gate, organizationStatus: 'provisioning' }]
+                : [gate],
+          }),
+        }),
       }),
     };
     const database = {
