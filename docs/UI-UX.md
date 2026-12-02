@@ -69,6 +69,8 @@ shadcn/ui copies component source into this repository; we own that source.
   A profile opened directly returns to the default Members view.
 - Staff details shows organization-wide site access for the protected Owner.
   For other staff accounts, it shows their assigned site names or No site access.
+- Create role displays catalog task names, availability and prerequisites together.
+  Requirements are explained beside the checkbox and never selected automatically.
 - Preserve component accessibility props, ARIA relationships, keyboard handling,
   focus visibility and dialog focus restoration. Give icon-only buttons an
   accessible name. Use `lucide-react` icons with consistent sizing, normally

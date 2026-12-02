@@ -25,11 +25,11 @@ const organizationId = JOURNEY_ORGANIZATIONS.primary.id;
 const primarySite = JOURNEY_SITES.primary;
 const secondarySite = JOURNEY_SITES.secondary;
 
-const siteAccessTest = test.extend<{}, { detailRequests: string[] }>({
-  detailRequests: [[], { scope: "worker" }],
-  webApiResponseStatus: async ({ detailRequests }, use) => {
+const apiTrackingTest = test.extend<{}, { webApiRequests: string[] }>({
+  webApiRequests: [[], { scope: "worker" }],
+  webApiResponseStatus: async ({ webApiRequests }, use) => {
     await use(({ method, path }) => {
-      detailRequests.push(`${method} ${path}`);
+      webApiRequests.push(`${method} ${path}`);
     });
   },
 });
@@ -146,8 +146,8 @@ function readStaffRow(
   };
 }
 
-siteAccessTest("Staff details shows the viewed account's effective site access", async ({
-  page, browser, acceptance, detailRequests,
+apiTrackingTest("Staff details shows the viewed account's effective site access", async ({
+  page, browser, acceptance, webApiRequests,
 }, testInfo) => {
   const { owner, manager, zeroSiteManager } = JOURNEY_FIXTURES;
   const ownerAssignment = `staff_membership_id = '${owner.staffMembershipId}' AND site_id = '${primarySite.id}'`;
@@ -177,16 +177,16 @@ siteAccessTest("Staff details shows the viewed account's effective site access",
     await expect(page.getByRole("region", { name: owner.organizationName })
       .getByText(/you can act in every site of this organization/i)).toBeVisible();
     await page.goto(staffUrl());
-    detailRequests.length = 0;
+    webApiRequests.length = 0;
     await page.locator(`a[href="${staffDetailUrl(owner.staffMembershipId)}"]`).click();
     await expect(page.getByText("Owner (protected)", { exact: true })).toBeVisible();
     await expect(siteAccess).toBeInViewport();
-    expect([...detailRequests].sort()).toEqual([
+    expect([...webApiRequests].sort()).toEqual([
       `GET /staff/${owner.staffMembershipId}`,
       "GET /v1/me/context",
     ]);
     await testInfo.attach("staff-detail-api-requests", {
-      body: JSON.stringify(detailRequests),
+      body: JSON.stringify(webApiRequests),
       contentType: "application/json",
     });
     await captureProofScreenshot(page, testInfo, "owner-staff-site-access", { fullPage: false });
@@ -198,6 +198,78 @@ siteAccessTest("Staff details shows the viewed account's effective site access",
   } finally {
     acceptance.harness.adminSql(`UPDATE app.site_assignments SET revoked_at = NULL WHERE ${ownerAssignment}`);
   }
+});
+
+apiTrackingTest("Create role explains permission prerequisites in the same panel", async ({
+  page, webApiRequests,
+}, testInfo) => {
+  const { owner, manager } = JOURNEY_FIXTURES;
+  const createRoleUrl = `/dashboard/roles/new?organization=${organizationId}`;
+
+  await signIn(page, manager);
+  await page.goto(createRoleUrl);
+  await expect(page.getByText("Only the gym Owner can manage roles.")).toBeVisible();
+  await expect(page.getByRole("checkbox")).toHaveCount(0);
+
+  await signInWithPassword(page, owner.email, FIXTURE_PASSWORD);
+  await page.goto(rolesUrl());
+  await expect(page.getByRole("heading", { name: "Roles", exact: true })).toBeVisible();
+  webApiRequests.length = 0;
+  await page.getByRole("link", { name: "Create role" }).click();
+  const dialog = page.getByRole("dialog", { name: "Create a role" });
+  await expect(dialog).toBeVisible();
+  await expect(page).toHaveURL(createRoleUrl);
+
+  const viewMembers = dialog.getByRole("checkbox", { name: "View members", exact: true });
+  const addMembers = dialog.getByRole("checkbox", { name: "Add members", exact: true });
+  const addMembersRow = dialog.getByRole("listitem").filter({ has: addMembers });
+  await expect(addMembers).not.toBeChecked();
+  await captureProofScreenshot(page, testInfo, "create-role-permissions", { fullPage: false });
+
+  await test.step("Owner reads the prerequisite next to Add members", async () => {
+    await expect(addMembersRow, "Add members uses the catalog prerequisite label")
+      .toContainText("Requires View members");
+  });
+  await expect(addMembersRow.getByText("Available", { exact: true })).toBeVisible();
+  await expect(addMembersRow).not.toContainText(/members\.(create|read)/);
+  await expect(addMembers).toHaveAccessibleDescription("Available Requires View members");
+
+  await viewMembers.focus();
+  await page.keyboard.press("Tab");
+  await expect(addMembers).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(addMembers).toBeChecked();
+  await expect(viewMembers).not.toBeChecked();
+
+  const viewPlans = dialog.getByRole("checkbox", { name: "View membership plans", exact: true });
+  const createPlans = dialog.getByRole("checkbox", { name: "Create membership plans", exact: true });
+  const editPlans = dialog.getByRole("checkbox", { name: "Edit membership plans", exact: true });
+  const viewMemberships = dialog.getByRole("checkbox", { name: "View memberships", exact: true });
+  await expect(dialog.getByRole("listitem").filter({ has: createPlans }).getByText("Owner only")).toBeVisible();
+  await expect(createPlans).toBeDisabled();
+  await expect(editPlans).toBeDisabled();
+  await expect(dialog.getByRole("listitem").filter({ has: viewPlans })
+    .getByText("Can be selected · Access unavailable", { exact: true })).toBeVisible();
+  await viewPlans.focus();
+  await page.keyboard.press("Space");
+  await expect(viewPlans).toBeChecked();
+  await page.keyboard.press("Tab");
+  await expect(viewMemberships).toBeFocused();
+
+  const generatePeriods = dialog.getByRole("checkbox", { name: "Generate billing periods", exact: true });
+  await generatePeriods.scrollIntoViewIfNeeded();
+  await expect(viewMembers).not.toBeInViewport();
+  await expect(dialog.getByRole("listitem").filter({ has: generatePeriods }))
+    .toContainText("Requires View billing periods, View memberships, View members");
+  await expect(page).toHaveURL(createRoleUrl);
+  expect([...webApiRequests].sort()).toEqual([
+    "GET /staff-roles/permissions",
+    "GET /v1/me/context",
+  ]);
+  await testInfo.attach("create-role-api-requests", {
+    body: JSON.stringify(webApiRequests),
+    contentType: "application/json",
+  });
 });
 
 test.describe("Owner role and staff journeys govern member access", () => {
