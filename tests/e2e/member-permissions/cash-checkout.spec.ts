@@ -3,7 +3,7 @@ import { captureProofScreenshot } from "../proof-screenshot.ts";
 import { expect, noCustomActionsTest as test } from "./journey-fixtures.ts";
 import { signIn, signOut } from "./browser-steps.ts";
 import { FIXTURE_PASSWORD } from "./local-auth-server.ts";
-import { JOURNEY_FIXTURES, LOCAL_API_URL, journeyTemplatePort, startMemberAcceptanceHarness } from "./local-harness.ts";
+import { JOURNEY_FIXTURES, LOCAL_API_URL } from "./local-harness.ts";
 
 const siteToday = () =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Casablanca", year: "numeric", month: "2-digit", day: "2-digit" })
@@ -22,23 +22,15 @@ const activePlanPath = "/membership-plans?limit=100&offset=0&isActive=true";
 type RegistrationTraffic = { planRequests: string[]; registrationPosts: number; failCatalog: boolean };
 const registrationTest = test.extend<{}, { traffic: RegistrationTraffic }>({
   traffic: [{ planRequests: [], registrationPosts: 0, failCatalog: false }, { scope: "worker" }],
-  acceptance: [async ({ activatedActions, traffic }, use) => {
-    const acceptance = await startMemberAcceptanceHarness(activatedActions, {
-      templatePort: journeyTemplatePort(),
-      webApiResponseStatus: ({ method, path }) => {
-        if (method === "POST" && path === "/members/register-and-collect") traffic.registrationPosts += 1;
-        if (method === "GET" && (path === "/membership-plans" || path.startsWith("/membership-plans?"))) {
-          traffic.planRequests.push(path);
-          if (path === activePlanPath && traffic.failCatalog) return 503;
-        }
-      },
+  webApiResponseStatus: async ({ traffic }, use) => {
+    await use(({ method, path }) => {
+      if (method === "POST" && path === "/members/register-and-collect") traffic.registrationPosts += 1;
+      if (method === "GET" && (path === "/membership-plans" || path.startsWith("/membership-plans?"))) {
+        traffic.planRequests.push(path);
+        if (path === activePlanPath && traffic.failCatalog) return 503;
+      }
     });
-    try {
-      await use(acceptance);
-    } finally {
-      await acceptance.stop();
-    }
-  }, { scope: "worker", timeout: 300_000 }],
+  },
 });
 
 registrationTest("cash registration explains unavailable plans before asking for member details", async ({ page, acceptance, traffic }, testInfo) => {
@@ -110,6 +102,11 @@ registrationTest("cash registration explains unavailable plans before asking for
   expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(0);
 
   harness.adminSql(`UPDATE app.membership_plans SET is_active=true WHERE id='${plan}';`);
+  await page.goto(registerPath);
+  await page.getByLabel("Site", { exact: true }).selectOption(site);
+  await page.getByLabel("Plan", { exact: true }).selectOption(plan);
+  await page.getByLabel("First name", { exact: true }).fill("Test");
+  await page.getByLabel("Last name", { exact: true }).fill("Registration");
   await page.getByRole("button", { name: "Confirm Cash Received" }).click();
   await expect(page.getByRole("link", { name: "Open the member record" })).toBeVisible();
   expect(traffic.registrationPosts).toBe(2);
