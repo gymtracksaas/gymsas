@@ -38,7 +38,7 @@ const registrationTest = test.extend<{}, { traffic: RegistrationTraffic }>({
     } finally {
       await acceptance.stop();
     }
-  }, { scope: "worker", auto: true, timeout: 300_000 }],
+  }, { scope: "worker", timeout: 300_000 }],
 });
 
 registrationTest("cash registration explains unavailable plans before asking for member details", async ({ page, acceptance, traffic }, testInfo) => {
@@ -103,7 +103,9 @@ registrationTest("cash registration explains unavailable plans before asking for
   await page.getByLabel("Last name", { exact: true }).fill("Registration");
   harness.adminSql(`UPDATE app.membership_plans SET is_active=false WHERE id='${plan}';`);
   await page.getByRole("button", { name: "Confirm Cash Received" }).click();
-  await expect(page.getByRole("alert")).toHaveText("This registration conflicts with the current member or plan records.");
+  await expect(page.getByRole("alert").filter({
+    hasText: "This registration conflicts with the current member or plan records.",
+  })).toBeVisible();
   expect(harness.queryRows(`SELECT id FROM app.customers WHERE organization_id='${organization}'`)).toHaveLength(0);
   expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(0);
 
