@@ -101,6 +101,17 @@ test('member search, site and status filters survive pagination and can be clear
       }
     });
 
+    await test.step('rapid typing coalesces into one filtered list request', async () => {
+      const search = filters.getByLabel('Search members', { exact: true });
+      await search.fill('');
+      const before = listRequests.length;
+      await search.pressSequentially(prefix, { delay: 30 });
+      await expect(page).toHaveURL((url) => url.searchParams.get('q') === prefix);
+      await expect(page.getByRole('status').filter({ hasText: 'Updating results...' })).toHaveCount(0);
+      const requestCount = listRequests.length - before;
+      expect(requestCount, 'rapid typing should coalesce into one filtered list request').toBe(1);
+    });
+
     await test.step('page through exactly the active primary-site matches', async () => {
       const expectedFirstPage = activeIds.slice(1).reverse().map(href);
       await expect(links, 'the first filtered page contains 25 members').toHaveCount(25);

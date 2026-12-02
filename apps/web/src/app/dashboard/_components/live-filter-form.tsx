@@ -92,8 +92,8 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
     const appliedOwnQuery = requestedQuery.current === query;
     if (appliedOwnQuery) {
       requestedQuery.current = null;
-      draftQuery.current = null;
       compositionEndQuery.current = null;
+      if (!debounceTimer.current) draftQuery.current = null;
       return;
     }
     const hasQueuedDraft = draftQuery.current !== null && draftQuery.current !== query;
@@ -111,11 +111,7 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
 
   function apply() {
     if (!form.current) return;
-    const params = new URLSearchParams();
-    for (const [name, value] of new FormData(form.current)) {
-      if (typeof value === "string" && value) params.set(name, value);
-    }
-    const next = params.toString();
+    const next = serializeForm(form.current);
     if (next === (requestedQuery.current ?? query)) {
       draftQuery.current = null;
       return;
@@ -141,13 +137,7 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
 
   function scheduleApply() {
     cancelDebounce();
-    const params = new URLSearchParams();
-    if (form.current) {
-      for (const [name, value] of new FormData(form.current)) {
-        if (typeof value === "string" && value) params.set(name, value);
-      }
-    }
-    draftQuery.current = params.toString();
+    draftQuery.current = serializeForm(form.current);
     debounceTimer.current = setTimeout(() => {
       debounceTimer.current = null;
       apply();
@@ -169,12 +159,14 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
         onChange={(event) => {
           if (isComposing.current) return;
           if (event.nativeEvent instanceof InputEvent && event.nativeEvent.isComposing) return;
-          const currentQuery = serializeForm(form.current);
-          if (compositionEndQuery.current !== null && compositionEndQuery.current === currentQuery) {
+          if (compositionEndQuery.current !== null) {
+            const currentQuery = serializeForm(form.current);
+            if (compositionEndQuery.current === currentQuery) {
+              compositionEndQuery.current = null;
+              return;
+            }
             compositionEndQuery.current = null;
-            return;
           }
-          compositionEndQuery.current = null;
           if (isTextInput(event.target)) {
             scheduleApply();
           } else {
