@@ -3,6 +3,8 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useSyncExternalStore, useTransition, type ComponentProps } from "react";
 
+const TEXT_FILTER_DEBOUNCE_MS = 150;
+
 function subscribeToHydration() {
   return () => undefined;
 }
@@ -13,6 +15,11 @@ function restoreFilters(form: HTMLFormElement, params: URLSearchParams) {
       field.value = params.get(field.name) ?? field.dataset.defaultFilterValue ?? "";
     }
   }
+}
+
+function isTextInput(target: EventTarget | null): target is HTMLInputElement {
+  if (!(target instanceof HTMLInputElement)) return false;
+  return target.type === "" || target.type === "text" || target.type === "search";
 }
 
 export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
@@ -26,10 +33,19 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
   const form = useRef<HTMLFormElement>(null);
   const [isPending, startTransition] = useTransition();
   const requestedQuery = useRef<string | null>(null);
+  const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  function cancelDebounce() {
+    if (debounceTimer.current) {
+      clearTimeout(debounceTimer.current);
+      debounceTimer.current = null;
+    }
+  }
 
   useEffect(() => {
     function cancelPending() {
       requestedQuery.current = null;
+      cancelDebounce();
     }
 
     function cancelOnNavigation(event: MouseEvent) {
@@ -47,6 +63,12 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
     return () => {
       window.removeEventListener("popstate", cancelPending);
       document.removeEventListener("click", cancelOnNavigation, true);
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      cancelDebounce();
     };
   }, []);
 
@@ -78,6 +100,19 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
     });
   }
 
+  function applyNow() {
+    cancelDebounce();
+    apply();
+  }
+
+  function scheduleApply() {
+    cancelDebounce();
+    debounceTimer.current = setTimeout(() => {
+      debounceTimer.current = null;
+      apply();
+    }, TEXT_FILTER_DEBOUNCE_MS);
+  }
+
   return (
     <div>
       <form
@@ -85,12 +120,25 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
         ref={form}
         method="get"
         onChange={(event) => {
-          if (!(event.nativeEvent instanceof InputEvent && event.nativeEvent.isComposing)) apply();
+          if (event.nativeEvent instanceof InputEvent && event.nativeEvent.isComposing) return;
+          if (isTextInput(event.target)) {
+            scheduleApply();
+          } else {
+            applyNow();
+          }
         }}
-        onCompositionEnd={apply}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && isTextInput(event.target)) {
+            event.preventDefault();
+            applyNow();
+          }
+        }}
+        onCompositionEnd={() => {
+          applyNow();
+        }}
         onSubmit={(event) => {
           event.preventDefault();
-          apply();
+          applyNow();
         }}
       >
         <fieldset className="contents" disabled={!hydrated}>
