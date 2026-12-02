@@ -64,6 +64,9 @@ shadcn/ui copies component source into this repository; we own that source.
 - Label inputs, associate inline errors with their fields, and expose pending
   state without false success or duplicate submission. Reuse current validation;
   installing shadcn does not require React Hook Form or Zod.
+- Returning from a member profile with the breadcrumb or Back to Members
+  restores the search, site, status and page carried from the Members list.
+  A profile opened directly returns to the default Members view.
 - Preserve component accessibility props, ARIA relationships, keyboard handling,
   focus visibility and dialog focus restoration. Give icon-only buttons an
   accessible name. Use `lucide-react` icons with consistent sizing, normally

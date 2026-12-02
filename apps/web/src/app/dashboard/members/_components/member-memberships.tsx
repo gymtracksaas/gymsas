@@ -1,12 +1,14 @@
 import type { CustomerApiRequester } from "@/lib/api/customer-api";
 import { membershipRelationsPageValidator } from "../../memberships/relations";
 import { membershipFailureMessage } from "../../memberships/contracts";
-import { MEMBERSHIP_PAGE_SIZE, pageOffset, workspaceHref } from "../../memberships/navigation";
+import { MEMBERSHIP_PAGE_SIZE, pageOffset } from "../../memberships/navigation";
 import { MembershipList, MembershipPagination } from "../../memberships/_components/membership-list";
+import { memberDetailHref, type MemberListFilters } from "../contracts";
 
-export async function MemberMemberships({ request, organizationId, memberId, offsetValue, rowAction }: {
+export async function MemberMemberships({ request, organizationId, memberId, offsetValue, listFilters, rowAction }: {
   request: CustomerApiRequester;
   organizationId: string; memberId: string; offsetValue?: string | string[];
+  listFilters: MemberListFilters;
   rowAction?: Parameters<typeof MembershipList>[0]["rowAction"];
 }) {
   let offset: number;
@@ -21,6 +23,6 @@ export async function MemberMemberships({ request, organizationId, memberId, off
   return <div className="space-y-4">
     {result.data.items.length ? <MembershipList appearance="workspace" items={result.data.items} organizationId={organizationId} rowAction={rowAction} /> : <p className="text-sm text-muted-foreground">No memberships on this page.</p>}
     <MembershipPagination appearance="workspace" count={result.data.items.length} hasMore={result.data.hasMore} limit={MEMBERSHIP_PAGE_SIZE} offset={offset}
-      href={(membershipOffset) => workspaceHref(`/dashboard/members/${memberId}`, organizationId, { membershipOffset })} />
+      href={(membershipOffset) => memberDetailHref(memberId, organizationId, listFilters, membershipOffset)} />
   </div>;
 }

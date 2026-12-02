@@ -114,12 +114,32 @@ export function memberFailureMessage(failure: CustomerFailure, code?: string): s
   }
 }
 
-export function memberListHref(organizationId: string, query = ""): string {
-  return `/dashboard/members?organization=${encodeURIComponent(organizationId)}${query}`;
+const memberListFilterKeys = ["q", "siteId", "status", "offset"] as const;
+export type MemberListFilters = Partial<Record<(typeof memberListFilterKeys)[number], string | string[]>>;
+
+function memberNavigationQuery(organizationId: string, filters: MemberListFilters) {
+  const query = new URLSearchParams({ organization: organizationId });
+  for (const key of memberListFilterKeys) {
+    const value = filters[key];
+    if (Array.isArray(value)) {
+      for (const entry of value) query.append(key, entry);
+    } else if (value !== undefined) {
+      query.set(key, value);
+    }
+  }
+  return query;
 }
 
-export function memberDetailHref(memberId: string, organizationId: string): string {
-  return `/dashboard/members/${encodeURIComponent(memberId)}?organization=${encodeURIComponent(organizationId)}`;
+export function memberListHref(organizationId: string, filters: MemberListFilters = {}): string {
+  return `/dashboard/members?${memberNavigationQuery(organizationId, filters)}`;
+}
+
+export function memberDetailHref(
+  memberId: string, organizationId: string, filters: MemberListFilters = {}, membershipOffset?: number,
+): string {
+  const query = memberNavigationQuery(organizationId, filters);
+  if (membershipOffset !== undefined) query.set("membershipOffset", String(membershipOffset));
+  return `/dashboard/members/${encodeURIComponent(memberId)}?${query}`;
 }
 
 export function memberEditHref(memberId: string, organizationId: string): string {
