@@ -534,39 +534,19 @@ test(
   },
 );
 
-test(
-  "login converges on /start instead of picking a destination itself",
-  () => {
-    const form = read(
-      "app/login/login-form.tsx",
-    );
-
-    assert.equal(
-      form.includes(
-        'router.push("/dashboard")',
-      ),
-      false,
-      "login must not hard-code /dashboard",
-    );
-
-    assert.equal(
-      form.includes("AUTH_ENTRY_PATH"),
-      true,
-    );
-
-    assert.equal(
-      form.includes("signInWithPassword"),
-      true,
-      "login architecture is unchanged",
-    );
-
-    assert.equal(
-      form.includes("PendingInvitation"),
-      false,
-      "login must not duplicate pending-store routing",
-    );
-  },
-);
+test("password login uses a fresh document and keeps invitations on /start", () => {
+  const form = readCode("app/login/login-form.tsx");
+  assert.match(form, /signInWithPassword/);
+  assert.match(form, /window\.location\.replace\(/);
+  assert.match(form, /readPendingInvitationSnapshot\(\) === "absent"/);
+  assert.match(form, /"\/dashboard\?entry=login"/);
+  assert.match(form, /AUTH_ENTRY_PATH/);
+  const landing = readCode("app/dashboard/_components/direct-login-invitation.tsx");
+  assert.match(landing, /invitation === "unknown"\) return/);
+  assert.match(landing, /router\.replace\(stage === "outage" \? "\/invite" : "\/start"\)/);
+  assert.match(landing, /router\.replace\("\/dashboard\?entry=login&invitation=checked"\)/);
+  assert.match(landing, /window\.history\.replaceState\(null, "", "\/dashboard"\)/);
+});
 
 test(
   "signup uses the publishable browser client only",
@@ -675,17 +655,17 @@ test(
 
     assert.match(
       code,
-      /reason === "unauthenticated"\) redirect\("\/login"\)/,
+      /kind === "unauthenticated"\) redirect\("\/login"\)/,
     );
 
     assert.match(
       code,
-      /reason === "forbidden"\) redirect\("\/no-access"\)/,
+      /kind === "denied"\) redirect\("\/no-access"\)/,
     );
 
     assert.equal(
       code.includes(
-        'reason === "unavailable"',
+        'kind === "unavailable"',
       ),
       false,
       "no explicit unavailable redirect expected",
@@ -699,7 +679,7 @@ test(
     );
 
     assert.equal(
-      /reason === "forbidden"\)[\s\S]{0,400}reason === "unavailable"\)/.test(
+      /kind === "denied"\)[\s\S]{0,400}kind === "unavailable"\)/.test(
         code,
       ),
       false,
@@ -716,12 +696,12 @@ test(
 
     assert.match(
       code,
-      /reason === "unauthenticated"\) redirect\("\/login"\)/,
+      /kind === "unauthenticated"\) redirect\("\/login"\)/,
     );
 
     assert.match(
       code,
-      /reason === "unavailable"\) \{/,
+      /kind === "unavailable"\) \{/,
     );
 
     assert.equal(
@@ -732,7 +712,7 @@ test(
     );
 
     assert.equal(
-      /reason === "unavailable"\) redirect/.test(
+      /kind === "unavailable"\) redirect/.test(
         code,
       ),
       false,
@@ -751,13 +731,13 @@ test(
 
       assert.match(
         code,
-        /reason === "unauthenticated"\) redirect\("\/login"\)/,
+        /kind === "unauthenticated"\) redirect\("\/login"\)/,
         rel,
       );
 
       assert.match(
         code,
-        /reason === "forbidden"\) redirect\("\/no-access"\)/,
+        /kind === "denied"\) redirect\("\/no-access"\)/,
         rel,
       );
 
@@ -770,7 +750,7 @@ test(
       );
 
       assert.equal(
-        /reason === "unavailable"\) redirect/.test(
+        /kind === "unavailable"\) redirect/.test(
           code,
         ),
         false,
@@ -781,8 +761,9 @@ test(
 );
 
 test(
-  "every role-shell page still derives its data from getMeContext",
+  "every role-shell page derives its data from the canonical context via workspace bootstrap",
   () => {
+    assert.match(read("lib/api/workspace-bootstrap.ts"), /resolveWorkspaceBootstrap\(getMeContext, getCredentialOnboarding, checkOnboardingDuringContextOutage\)/);
     for (const rel of [
       "app/dashboard/page.tsx",
       "app/no-access/page.tsx",
@@ -791,7 +772,7 @@ test(
       "app/start/page.tsx",
     ]) {
       assert.equal(
-        read(rel).includes("getMeContext"),
+        read(rel).includes("getWorkspaceBootstrap"),
         true,
         rel,
       );

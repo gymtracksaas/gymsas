@@ -73,7 +73,7 @@ const UNAVAILABLE_BRANCH = SPLIT_AT > 0 ? SHELL_SOURCE.slice(SPLIT_AT) : "";
 
 test("the Admin layout is the only Platform Admin authorization boundary", () => {
   const layout = code(read(LAYOUT));
-  assert.match(layout, /getMeContext\(\)/, "the layout must read the canonical context");
+  assert.match(layout, /getWorkspaceBootstrap\(\)/, "the layout must read the shared workspace bootstrap");
   assert.match(layout, /decideAdminAccess\(/, "the layout must use the shared decision");
   assert.match(layout, /adminShellState\(/, "the layout must use the shared render mapping");
   // No capability parsing, no second context read, no transport of its own.
@@ -96,14 +96,16 @@ test("no file under /admin other than the layout decides access", () => {
   }
 });
 
-test("the layout redirects only through the shared mapping, never from a literal", () => {
+test("the layout uses the shared access mapping and only redirects early for workspace gates", () => {
   const layout = code(read(LAYOUT));
-  // One redirect, and its target is whatever the shared model decided. The
-  // literals `/login` and `/no-access` live in the model, so no page can invent a
-  // destination for an authorization outcome.
-  assert.deepEqual(layout.match(/redirect\(/g), ["redirect("]);
   assert.match(layout, /redirect\(state\.href\)/);
-  assert.equal(/redirect\(["'`]/.test(layout), false);
+  const redirects = [...layout.matchAll(/bootstrap\.kind === "([^"]+)"\) redirect\("([^"]+)"\)/g)];
+  assert.deepEqual(redirects.map(([, kind, path]) => [kind, path]), [
+    ["session_invalidated", "/login?reauth=1"],
+    ["credential_required", "/start"],
+    ["first_site_required", "/onboarding/first-site"],
+  ]);
+  assert.equal(layout.match(/redirect\(/g).length, redirects.length + 1);
 
   const model = code(read(MODEL));
   assert.match(model, /href: "\/login"/);

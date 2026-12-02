@@ -245,8 +245,8 @@ test("sign-in and sign-up keep their certified authentication behaviour", () => 
   const login = code("app/login/login-form.tsx");
   assert.match(login, /signInWithPassword/);
   assert.match(login, /AUTH_ENTRY_PATH/);
-  assert.equal(login.includes('"/dashboard"'), false, "login must not pick its own destination");
-  assert.equal(login.includes("PendingInvitation"), false, "login must not duplicate /start routing");
+  assert.match(login, /window\.location\.replace\(/);
+  assert.match(login, /readPendingInvitationSnapshot\(\) === "absent" \? "\/dashboard\?entry=login" : AUTH_ENTRY_PATH/);
 
   const signup = code("app/signup/signup-form.tsx");
   assert.match(signup, /createBrowserSupabaseClient/);
@@ -273,9 +273,9 @@ test("the workspace chooser renders both workspaces explicitly", () => {
 
 test("the dashboard keeps failure mapping and never denies an entire workspace for no sites", () => {
   const page = code("app/dashboard/page.tsx");
-  assert.match(page, /reason === "unauthenticated"\) redirect\("\/login"\)/);
-  assert.match(page, /reason === "forbidden"\) redirect\("\/no-access"\)/);
-  assert.equal(page.includes('reason === "unavailable"'), false);
+  assert.match(page, /kind === "unauthenticated"\) redirect\("\/login"\)/);
+  assert.match(page, /kind === "session_invalidated"\) redirect\("\/login\?reauth=1"\)/);
+  assert.match(page, /kind === "denied"\) redirect\("\/no-access"\)/);
   assert.doesNotMatch(page, /redirect\("\/no-sites"\)/);
   assert.match(page, /resolveStaffOrganization\(/);
   assert.match(page, /redirect\("\/select-organization"\)/);
@@ -289,7 +289,7 @@ test("the dashboard keeps failure mapping and never denies an entire workspace f
 
 test("the recovery screens keep their certified outage wording and stay apart", () => {
   const noAccess = code("app/no-access/page.tsx");
-  assert.match(noAccess, /reason === "unavailable"\) \{/);
+  assert.match(noAccess, /kind === "unavailable"\) \{/);
   assert.match(noAccess, /Access check is temporarily unavailable/);
   assert.match(noAccess, /noAccessState\(\)/);
 

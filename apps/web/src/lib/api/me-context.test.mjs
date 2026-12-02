@@ -69,7 +69,9 @@ test("401 and 403 retain their auth failure mappings; server and network errors 
         assert.equal(init.headers["x-vercel-protection-bypass"], undefined);
         return new Response("", { status });
       });
-      assert.deepEqual(result, { ok: false, reason });
+      assert.deepEqual(result, status === 401
+        ? { ok: false, reason, reauthenticate: true }
+        : { ok: false, reason });
     }
 
     const networkFailure = await getMeContextForAuth(auth, async () => {
@@ -708,7 +710,9 @@ test("getMeContext maps a 403 to forbidden and a 401 to unauthenticated", async 
         resolveAuth: async () => auth,
         fetcher: async () => new Response("", { status }),
       });
-      assert.deepEqual(result, { ok: false, reason });
+      assert.deepEqual(result, status === 401
+        ? { ok: false, reason, reauthenticate: true }
+        : { ok: false, reason });
     }
   });
 });
@@ -720,5 +724,30 @@ test("getMeContext is unavailable when the API base URL is not configured", asyn
       fetcher: async () => Response.json(platformAdminPayload(false)),
     });
     assert.deepEqual(result, { ok: false, reason: "unavailable" });
+  });
+});
+
+test("context preserves only allowlisted gate codes on authentication failures", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: API_URL }, async () => {
+    for (const code of [
+      "PASSWORD_CHANGE_REQUIRED",
+      "PASSWORD_CHANGE_EXPIRED",
+      "CREDENTIAL_REVOKED",
+      "SESSION_INVALIDATED",
+      "ORGANIZATION_SETUP_REQUIRED",
+    ]) {
+      const response = () => Response.json({ code }, { status: 403 });
+      assert.deepEqual(await getMeContextForAuth(auth, async () => response()), {
+        ok: false, reason: "forbidden", code,
+      });
+    }
+    const invalidated = () => Response.json({ code: "SESSION_INVALIDATED" }, { status: 401 });
+    assert.deepEqual(await getMeContextForAuth(auth, async () => invalidated()), {
+      ok: false, reason: "unauthenticated", code: "SESSION_INVALIDATED",
+    });
+    const unknown = () => Response.json({ code: "UNKNOWN" }, { status: 403 });
+    assert.deepEqual(await getMeContextForAuth(auth, async () => unknown()), {
+      ok: false, reason: "forbidden",
+    });
   });
 });

@@ -90,6 +90,17 @@ test("every MeContext outcome maps to a routing status without leaking context d
   });
 });
 
+test("a coded denial keeps the start projection free of API details", () => {
+  const context = toStartRoutingContext({
+    ok: false,
+    reason: "forbidden",
+    code: "ORGANIZATION_SETUP_REQUIRED",
+  });
+  assert.deepEqual(context, { status: "forbidden" });
+  assert.equal(decideStartRoute({ context, hasPendingInvitation: false }), "forbidden");
+  assert.equal(decideStartRoute({ context, hasPendingInvitation: true }), "invite");
+});
+
 test("the client-side projection carries only a boolean and a count", () => {
   const context = {
     user: { id: "user-1", email: "owner@example.com" },

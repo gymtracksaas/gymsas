@@ -72,7 +72,7 @@ function harness(rows: unknown[][]) {
 }
 describe('live customer scope', () => {
   it('owners use only the explicitly selected organization in a dual-org identity', async () => {
-    const h = harness([[{ id: org, role: 'owner', customRoleId: null }], [{ status: 'active' }]]);
+    const h = harness([[{ id: org, role: 'owner', customRoleId: null, organizationStatus: 'active' }]]);
     await withCustomerRead(
       h.database,
       user,
@@ -107,8 +107,7 @@ describe('live customer scope', () => {
   });
   it('locks before rereading authorization and status, then invokes write work', async () => {
     const h = harness([
-      [{ id: org, role: 'manager', customRoleId: null }],
-      [{ status: 'active' }],
+      [{ id: org, role: 'manager', customRoleId: null, organizationStatus: 'active' }],
       [{ siteId: org }],
     ]);
     await withCustomerWrite(
@@ -121,12 +120,12 @@ describe('live customer scope', () => {
         h.order.push('mutation');
       },
     );
-    expect(h.order).toEqual(['mutex', 'read', 'read', 'read', 'mutation']);
+    expect(h.order).toEqual(['mutex', 'read', 'read', 'mutation']);
   });
   it.each(['suspended', 'provisioning'])(
     'rejects writes in %s organization',
     async (status) => {
-      const h = harness([[{ id: org, role: 'owner', customRoleId: null }], [{ status }]]);
+      const h = harness([[{ id: org, role: 'owner', customRoleId: null, organizationStatus: status }]]);
       await expect(
         withCustomerWrite(
           h.database,
@@ -206,8 +205,7 @@ describe('live customer scope', () => {
 
   it('resolves a custom role through its granted catalogue keys, never a role name', async () => {
     const h = harness([
-      [{ id: 'm-custom', role: null, customRoleId: 'role-1' }],
-      [{ status: 'active' }],
+      [{ id: 'm-custom', role: null, customRoleId: 'role-1', organizationStatus: 'active' }],
       [{ key: 'members.read' }, { key: 'plans.update' }],
       [{ siteId: org }],
     ]);
@@ -231,8 +229,7 @@ describe('live customer scope', () => {
 
   it('denies a contradictory membership that carries both role representations', async () => {
     const h = harness([
-      [{ id: 'm-corrupt', role: 'manager', customRoleId: 'role-1' }],
-      [{ status: 'active' }],
+      [{ id: 'm-corrupt', role: 'manager', customRoleId: 'role-1', organizationStatus: 'active' }],
     ]);
     await expect(
       withCustomerRead(
@@ -246,7 +243,7 @@ describe('live customer scope', () => {
 
   it('denies an unknown legacy role and a null role with no custom role', async () => {
     for (const role of ['superadmin', null]) {
-      const h = harness([[{ id: 'm-x', role, customRoleId: null }], [{ status: 'active' }]]);
+      const h = harness([[{ id: 'm-x', role, customRoleId: null, organizationStatus: 'active' }]]);
       await expect(
         withCustomerRead(
           h.database,
@@ -477,8 +474,7 @@ describe('custom-role action authorization (the GYM-81 decision surface)', () =>
       rbacRollout: writesEnabled,
     };
     const grantRows = (keys: string[]) => [
-      [{ id: 'm-custom', role: null, customRoleId: 'role-1' }],
-      [{ status: 'active' }],
+      [{ id: 'm-custom', role: null, customRoleId: 'role-1', organizationStatus: 'active' }],
       keys.map((key) => ({ key })),
       [{ siteId: org }],
     ];
@@ -498,8 +494,7 @@ describe('custom-role action authorization (the GYM-81 decision surface)', () =>
     // legacy branch ignores catalogue keys.
     for (const role of ['owner', 'manager'] as const) {
       const legacy = harness([
-        [{ id: 'm-legacy', role, customRoleId: null }],
-        [{ status: 'active' }],
+        [{ id: 'm-legacy', role, customRoleId: null, organizationStatus: 'active' }],
         ...(role === 'owner' ? [] : [[{ siteId: org }]]),
       ]);
       const legacyWork = vi.fn();
@@ -531,8 +526,7 @@ describe('custom-role action authorization (the GYM-81 decision surface)', () =>
       rbacRollout: membershipActions,
     };
     const grantRows = (keys: string[]) => [
-      [{ id: 'm-custom', role: null, customRoleId: 'role-1' }],
-      [{ status: 'active' }],
+      [{ id: 'm-custom', role: null, customRoleId: 'role-1', organizationStatus: 'active' }],
       keys.map((key) => ({ key })),
       [{ siteId: org }],
     ];
@@ -590,8 +584,7 @@ describe('custom-role action authorization (the GYM-81 decision surface)', () =>
     // co-grants: the legacy branch ignores catalogue keys.
     for (const role of ['owner', 'manager'] as const) {
       const legacy = harness([
-        [{ id: 'm-legacy', role, customRoleId: null }],
-        [{ status: 'active' }],
+        [{ id: 'm-legacy', role, customRoleId: null, organizationStatus: 'active' }],
         ...(role === 'owner' ? [] : [[{ siteId: org }]]),
       ]);
       const legacyWork = vi.fn();

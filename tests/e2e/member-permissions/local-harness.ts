@@ -29,7 +29,7 @@ const PG_BIN = process.env.GYMTRACK_TEST_PG_BIN ?? (process.platform === 'win32'
   ? join(process.env.ProgramFiles ?? 'C:\\Program Files', 'PostgreSQL', '17', 'bin')
   : '/usr/lib/postgresql/17/bin');
 
-function pgProgram(name: string): string {
+export function pgProgram(name: string): string {
   return join(PG_BIN, process.platform === 'win32' ? `${name}.exe` : name);
 }
 
@@ -390,6 +390,7 @@ export type HarnessStageContext = {
 
 export type HarnessOptions = {
   withWeb?: boolean;
+  webApiUrl?: string;
   templatePort?: number;
   webApiResponseStatus?: (request: { method: string; path: string }) => number | undefined;
   /** Test seam invoked as each resource is acquired. */
@@ -487,7 +488,7 @@ export async function startLocalMemberHarness(
     if (options.withWeb) {
       const proxy = options.webApiResponseStatus ? await startWebApiProxy(options.webApiResponseStatus) : undefined;
       if (proxy) owned.own('web API proxy', proxy.close);
-      const web = startWebProcess(proxy?.origin);
+      const web = startWebProcess(options.webApiUrl ?? proxy?.origin);
       owned.own('web process', () => stopOwnedChild(web));
       options.onStage?.('web-started', {
         clusterPort: cluster.port,

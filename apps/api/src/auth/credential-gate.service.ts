@@ -141,6 +141,38 @@ export function credentialGateException(denial: CredentialGateDenial): Error {
   });
 }
 
+export const credentialGateProjection = {
+  authUserId: credentialGates.authUserId,
+  generation: credentialGates.generation,
+  state: credentialGates.state,
+  organizationId: credentialGates.organizationId,
+  operationId: credentialGates.operationId,
+  staffOperationId: credentialGates.staffOperationId,
+  issuedAt: credentialGates.issuedAt,
+  expiresAt: credentialGates.expiresAt,
+  invalidBefore: credentialGates.invalidBefore,
+  completedAt: credentialGates.completedAt,
+  revokedAt: credentialGates.revokedAt,
+  mutationId: credentialGates.mutationId,
+  mutationKind: credentialGates.mutationKind,
+  mutationStatus: credentialGates.mutationStatus,
+  mutationGeneration: credentialGates.mutationGeneration,
+};
+
+export function normalizeCredentialGate(
+  row: Pick<typeof credentialGates.$inferSelect, keyof typeof credentialGateProjection> | undefined,
+): CredentialGateRow | null {
+  if (!row) return null;
+  if (
+    row.state !== 'change_required' &&
+    row.state !== 'completed' &&
+    row.state !== 'revoked'
+  ) {
+    return { ...row, state: 'change_required' };
+  }
+  return { ...row, state: row.state };
+}
+
 @Injectable()
 export class CredentialGateService {
   constructor(private readonly database: DatabaseService) {}
@@ -152,37 +184,12 @@ export class CredentialGateService {
     lock = false,
   ): Promise<CredentialGateRow | null> {
     const query = tx
-      .select({
-        authUserId: credentialGates.authUserId,
-        generation: credentialGates.generation,
-        state: credentialGates.state,
-        organizationId: credentialGates.organizationId,
-        operationId: credentialGates.operationId,
-        staffOperationId: credentialGates.staffOperationId,
-        issuedAt: credentialGates.issuedAt,
-        expiresAt: credentialGates.expiresAt,
-        invalidBefore: credentialGates.invalidBefore,
-        completedAt: credentialGates.completedAt,
-        revokedAt: credentialGates.revokedAt,
-        mutationId: credentialGates.mutationId,
-        mutationKind: credentialGates.mutationKind,
-        mutationStatus: credentialGates.mutationStatus,
-        mutationGeneration: credentialGates.mutationGeneration,
-      })
+      .select(credentialGateProjection)
       .from(credentialGates)
       .where(eq(credentialGates.authUserId, authUserId))
       .limit(1);
     const [row] = lock ? await query.for('update') : await query;
-    if (!row) return null;
-    if (
-      row.state !== 'change_required' &&
-      row.state !== 'completed' &&
-      row.state !== 'revoked'
-    ) {
-      // A state outside the closed vocabulary is corruption, not an unlock.
-      return { ...row, state: 'change_required' };
-    }
-    return { ...row, state: row.state };
+    return normalizeCredentialGate(row);
   }
 
   /**

@@ -834,7 +834,7 @@ describe('telemetry middleware context propagation, dedupe and canary matrix', (
       reportUnexpectedError: () => {
         throw new Error('reporter boom');
       },
-      traceDatabaseOperation: async (_operation, work) => work(),
+      traceDatabaseOperation: async (_operation, work) => work(() => undefined),
     });
     const { reportFilterUnexpectedError } = await import('./telemetry.errors.js');
     const request = fakeRequest({ method: 'GET', route: { path: '/members' } });

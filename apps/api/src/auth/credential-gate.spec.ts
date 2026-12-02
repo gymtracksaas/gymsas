@@ -81,6 +81,24 @@ describe('live provisioning business access', () => {
     },
   );
 
+  it('invalidates a completed generation at the cutoff when the query returns timestamp strings', async () => {
+    const { service, execute } = serviceWithRows([
+      queryRow({
+        state: 'completed',
+        completedAt: NOW.toISOString(),
+        invalidBefore: NOW.toISOString(),
+      }),
+    ]);
+    expect(
+      await service.evaluate({
+        id: 'user-1',
+        credentialGeneration: 1,
+        issuedAt: Math.floor(NOW.getTime() / 1000),
+      }),
+    ).toEqual({ kind: 'deny', status: 401, code: SESSION_INVALIDATED_CODE });
+    expect(execute).toHaveBeenCalledOnce();
+  });
+
   it('denies provisioning even if the older business predicate allows it', async () => {
     const { service } = serviceWithRows([
       queryRow({ authUserId: null, organizationStatus: 'provisioning' }),

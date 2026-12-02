@@ -6,7 +6,7 @@ import { ActionLink } from "@/components/actions";
 import { AppScreen } from "@/components/app-screen";
 import { StateCardView } from "@/components/state-card";
 import { SectionNote, StatusPill } from "@/components/status";
-import { getMeContext } from "@/lib/api/me-context";
+import { getWorkspaceBootstrap } from "@/lib/api/workspace-bootstrap";
 import { APP_EYEBROW, serviceProblemState } from "@/lib/ui/presentation";
 import { organizationOptions, organizationPickerCopy } from "@/lib/ui/staff-shell";
 
@@ -25,11 +25,14 @@ const PICKER_SERVICE_PROBLEM_TITLE = "Organizations are temporarily unavailable"
 export const dynamic = "force-dynamic";
 
 export default async function SelectOrganizationPage() {
-  const result = await getMeContext();
+  const result = await getWorkspaceBootstrap();
 
-  if (!result.ok) {
-    if (result.reason === "unauthenticated") redirect("/login");
-    if (result.reason === "forbidden") redirect("/no-access");
+  if (result.kind === "session_invalidated") redirect("/login?reauth=1");
+  if (result.kind === "credential_required") redirect("/start");
+  if (result.kind === "first_site_required") redirect("/onboarding/first-site");
+  if (result.kind !== "ready") {
+    if (result.kind === "unauthenticated") redirect("/login");
+    if (result.kind === "denied") redirect("/no-access");
     return (
       <AppScreen eyebrow={APP_EYEBROW} width="wide">
         <StateCardView

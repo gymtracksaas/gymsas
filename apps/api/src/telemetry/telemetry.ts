@@ -49,6 +49,8 @@ import {
   isRequestErrorReported,
   markRequestErrorReported,
   setActiveTelemetryRuntime,
+  skipDatabaseTiming,
+  type DatabaseTimingRecorder,
   type DatabaseOperationName,
   type UnexpectedErrorInput,
 } from './telemetry.runtime.js';
@@ -93,7 +95,7 @@ export type Telemetry = {
   reportUnexpectedError(input: UnexpectedErrorInput): void;
   traceDatabaseOperation<T>(
     operation: DatabaseOperationName,
-    work: () => Promise<T>,
+    work: (recordTiming: DatabaseTimingRecorder) => Promise<T>,
   ): Promise<T>;
   flush(): Promise<boolean>;
   shutdown(): Promise<void>;
@@ -110,7 +112,7 @@ type ActiveTelemetry = {
   reportUnexpectedError: (input: UnexpectedErrorInput) => void;
   traceDatabaseOperation: <T>(
     operation: DatabaseOperationName,
-    work: () => Promise<T>,
+    work: (recordTiming: DatabaseTimingRecorder) => Promise<T>,
   ) => Promise<T>;
   flush: () => Promise<boolean>;
   shutdown: () => Promise<void>;
@@ -335,19 +337,21 @@ function buildTelemetry(
 
   const traceDatabaseOperation = async <T>(
     operation: DatabaseOperationName,
-    work: () => Promise<T>,
+    work: (recordTiming: DatabaseTimingRecorder) => Promise<T>,
   ): Promise<T> => {
+    const isTransaction = operation === 'identity_read' ||
+      operation === 'identity_write' || operation === 'anonymous_write';
     let dbSpan: ReturnType<typeof tracer.startSpan> | undefined;
     let spanContext: ReturnType<typeof trace.setSpan> | undefined;
     let startedAt = 0n;
     try {
       const requestWork = context.active().getValue(requestDatabaseWorkKey);
-      if (requestWork instanceof RequestDatabaseWork) {
+      if (isTransaction && requestWork instanceof RequestDatabaseWork) {
         requestWork.transactions += 1;
         requestWork.operations.add(operation);
       }
       dbSpan = tracer.startSpan(
-        `db.transaction.${operation}`,
+        `db.${isTransaction ? 'transaction' : 'operation'}.${operation}`,
         {
           kind: SpanKind.CLIENT,
           attributes: {
@@ -363,9 +367,19 @@ function buildTelemetry(
       try {
         dbSpan?.end();
       } catch {}
-      return work();
+      return work(skipDatabaseTiming);
     }
 
+    const transactionSpan = dbSpan;
+    const recordTiming: DatabaseTimingRecorder = isTransaction
+      ? (phase, elapsedMs) => {
+          try {
+            transactionSpan.setAttribute(`gymtrack.db.${phase}_ms`, elapsedMs);
+          } catch {
+            return;
+          }
+        }
+      : skipDatabaseTiming;
     let result!: T;
     let failed = false;
     let workError: unknown;
@@ -373,14 +387,14 @@ function buildTelemetry(
     try {
       result = await context.with(spanContext, () => {
         invoked = true;
-        return work();
+        return work(recordTiming);
       });
     } catch (error) {
       if (!invoked) {
         try {
           dbSpan.end();
         } catch {}
-        return work();
+        return work(skipDatabaseTiming);
       }
       failed = true;
       workError = error;
@@ -394,14 +408,17 @@ function buildTelemetry(
       if (failed) {
         dbSpan.setStatus({ code: SpanStatusCode.ERROR });
       }
-      dbDuration.record(durationSeconds, {
-        'db.operation.name': operation,
-        'gymtrack.db.outcome': outcome,
-      });
-      dbCount.add(1, {
-        'db.operation.name': operation,
-        'gymtrack.db.outcome': outcome,
-      });
+      dbSpan.setAttribute('gymtrack.db.duration_ms', durationSeconds * 1000);
+      if (isTransaction) {
+        dbDuration.record(durationSeconds, {
+          'db.operation.name': operation,
+          'gymtrack.db.outcome': outcome,
+        });
+        dbCount.add(1, {
+          'db.operation.name': operation,
+          'gymtrack.db.outcome': outcome,
+        });
+      }
     } catch {} finally {
       try {
         dbSpan.end();

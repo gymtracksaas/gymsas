@@ -313,7 +313,7 @@ describe('restricted-runtime Owner first-site command', () => {
       name: 'Admin addition',
       timezone: 'Africa/Casablanca',
     });
-    const me = new MeService(harness.database, new PlatformAdminService());
+    const me = new MeService(harness.database);
     const manager = await me.getContext({
       id: customerFixture.zeroSiteManager,
     });

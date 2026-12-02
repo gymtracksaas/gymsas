@@ -1,24 +1,58 @@
 import type { DatabaseService } from '../database/database.service.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
-import type { PlatformAdminService } from '../platform-admin/platform-admin.service.js';
 import { MeService } from './me.service.js';
 
-function createService(
-  execute: ReturnType<typeof vi.fn>,
-  platformAdmin = false,
+type MembershipFixture = {
+  membership_id: string;
+  organization_id: string;
+  organization_name: string;
+  organization_status: string;
+  role: string | null;
+  custom_role_id?: string;
+  custom_role_name?: string;
+};
+type SiteFixture = { id: string; name: string; timezone: string } &
+  ({ organization_id: string } | { membership_id: string });
+type PinFixture = { organization_id: string; cash_pin_required: boolean; has_cash_pin: boolean };
+
+function contextQuery(
+  memberships: MembershipFixture[],
+  options: { platformAdmin?: boolean; sites?: SiteFixture[]; pins?: PinFixture[]; permissions?: string[] } = {},
 ) {
+  return vi.fn().mockResolvedValue([{
+    platformAdmin: options.platformAdmin ?? false,
+    memberships: memberships.map((membership) => {
+      const pin = options.pins?.find((row) => row.organization_id === membership.organization_id);
+      return {
+        id: membership.organization_id,
+        name: membership.organization_name,
+        status: membership.organization_status,
+        role: membership.role,
+        customRoleId: membership.custom_role_id ?? null,
+        customRoleName: membership.custom_role_name ?? null,
+        permissions: options.permissions ?? [],
+        sites: options.sites?.filter((site) =>
+          'organization_id' in site
+            ? site.organization_id === membership.organization_id
+            : site.membership_id === membership.membership_id,
+        ).map(({ id, name, timezone }) => ({ id, name, timezone })) ?? [],
+        cashPinRequired: pin?.cash_pin_required ?? false,
+        hasCashPin: pin?.has_cash_pin ?? false,
+      };
+    }),
+  }]);
+}
+
+function createService(execute: ReturnType<typeof vi.fn>, rollout?: RbacRolloutState) {
   const databaseService = {
     withIdentity: vi.fn((_id, work) => work({ execute })),
   } as unknown as DatabaseService;
-  const platformAdminService = {
-    isEligible: vi.fn().mockResolvedValue(platformAdmin),
-  } as unknown as PlatformAdminService;
-  return new MeService(databaseService, platformAdminService);
+  return new MeService(databaseService, rollout);
 }
 
 describe('MeService', () => {
   it('returns an empty organization list for an identity with no memberships', async () => {
-    const execute = vi.fn().mockResolvedValue([]);
+    const execute = contextQuery([]);
     const service = createService(execute);
 
     await expect(service.getContext({ id: 'user-1' })).resolves.toEqual({
@@ -30,7 +64,7 @@ describe('MeService', () => {
   });
 
   it('returns the live Platform Admin flag independently of staff memberships', async () => {
-    const service = createService(vi.fn().mockResolvedValue([]), true);
+    const service = createService(contextQuery([], { platformAdmin: true }));
 
     await expect(service.getContext({ id: 'platform-user' })).resolves.toEqual({
       user: { id: 'platform-user' },
@@ -47,25 +81,21 @@ describe('MeService', () => {
       organization_name: `Gym ${index}`,
       organization_status: 'active',
     }));
-    const execute = vi.fn()
-      .mockResolvedValueOnce(memberships)
-      .mockResolvedValueOnce([{ organization_id: 'org-0', id: 'owner-site', name: 'Owner site', timezone: 'UTC' }])
-      .mockResolvedValueOnce([{ membership_id: 'membership-1', id: 'staff-site', name: 'Staff site', timezone: 'UTC' }])
-      .mockResolvedValueOnce([]);
+    const execute = contextQuery(memberships, { sites: [
+      { organization_id: 'org-0', id: 'owner-site', name: 'Owner site', timezone: 'UTC' },
+      { membership_id: 'membership-1', id: 'staff-site', name: 'Staff site', timezone: 'UTC' },
+    ] });
 
     const result = await createService(execute).getContext({ id: 'user-1' });
 
-    expect(execute).toHaveBeenCalledTimes(4);
+    expect(execute).toHaveBeenCalledTimes(1);
     expect(result.organizations[0]?.sites).toEqual([{ id: 'owner-site', name: 'Owner site', timezone: 'UTC' }]);
     expect(result.organizations[1]?.sites).toEqual([{ id: 'staff-site', name: 'Staff site', timezone: 'UTC' }]);
     expect(result.organizations[2]?.sites).toEqual([]);
   });
 
   it('gives owners all org sites and managers only assigned sites', async () => {
-    const execute = vi
-      .fn()
-      // Active memberships for the user.
-      .mockResolvedValueOnce([
+    const execute = contextQuery([
         {
           membership_id: 'm-owner',
           organization_id: 'org-atlas',
@@ -80,17 +110,11 @@ describe('MeService', () => {
           organization_name: 'Rif',
           organization_status: 'active',
         },
-      ])
-      // Owner org sites.
-      .mockResolvedValueOnce([
+      ], { sites: [
         { organization_id: 'org-atlas', id: 'site-a1', name: 'Atlas One', timezone: 'Africa/Casablanca' },
         { organization_id: 'org-atlas', id: 'site-a2', name: 'Atlas Two', timezone: 'Africa/Casablanca' },
-      ])
-      // Manager assigned sites.
-      .mockResolvedValueOnce([
         { membership_id: 'm-manager', id: 'site-r1', name: 'Rif One', timezone: 'Africa/Casablanca' },
-      ])
-      .mockResolvedValueOnce([]);
+      ] });
     const service = createService(execute);
 
     await expect(
@@ -135,9 +159,7 @@ describe('MeService', () => {
   });
 
   it('returns sites: [] for a manager with no assignments', async () => {
-    const execute = vi
-      .fn()
-      .mockResolvedValueOnce([
+    const execute = contextQuery([
         {
           membership_id: 'm-manager',
           organization_id: 'org-rif',
@@ -145,9 +167,7 @@ describe('MeService', () => {
           organization_name: 'Rif',
           organization_status: 'active',
         },
-      ])
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([]);
+      ]);
     const service = createService(execute);
 
     await expect(service.getContext({ id: 'user-1' })).resolves.toEqual({
@@ -168,7 +188,7 @@ describe('MeService', () => {
   });
 
   it('fails closed on unknown roles (grants no organization context)', async () => {
-    const execute = vi.fn().mockResolvedValueOnce([
+    const execute = contextQuery([
       {
         membership_id: 'm-x',
         organization_id: 'org-atlas',
@@ -186,7 +206,7 @@ describe('MeService', () => {
   });
 
   it('filters by the JWT identity only (no org/role from the caller)', async () => {
-    const execute = vi.fn().mockResolvedValue([]);
+    const execute = contextQuery([]);
     const service = createService(execute);
 
     await service.getContext({ id: 'jwt-user-id' });
@@ -201,7 +221,7 @@ describe('MeService', () => {
   });
 
   it('returns provisioning owner context without operational sites', async () => {
-    const execute = vi.fn().mockResolvedValueOnce([
+    const execute = contextQuery([
       {
         membership_id: 'm-owner',
         organization_id: 'org-new',
@@ -209,8 +229,7 @@ describe('MeService', () => {
         organization_name: 'New Gym',
         organization_status: 'provisioning',
       },
-    ])
-      .mockResolvedValueOnce([]);
+    ]);
     const service = createService(execute);
 
     await expect(service.getContext({ id: 'owner-1' })).resolves.toMatchObject({
@@ -226,13 +245,11 @@ describe('MeService', () => {
         },
       ],
     });
-    expect(execute).toHaveBeenCalledTimes(2);
+    expect(execute).toHaveBeenCalledTimes(1);
   });
 
   it('retains limited site read context for suspended owners', async () => {
-    const execute = vi
-      .fn()
-      .mockResolvedValueOnce([
+    const execute = contextQuery([
         {
           membership_id: 'm-owner',
           organization_id: 'org-paused',
@@ -240,11 +257,9 @@ describe('MeService', () => {
           organization_name: 'Paused Gym',
           organization_status: 'suspended',
         },
-      ])
-      .mockResolvedValueOnce([
+      ], { sites: [
         { organization_id: 'org-paused', id: 'site-old', name: 'Old Site', timezone: 'UTC' },
-      ])
-      .mockResolvedValueOnce([]);
+      ] });
     const service = createService(execute);
 
     await expect(service.getContext({ id: 'owner-1' })).resolves.toMatchObject({
@@ -258,13 +273,13 @@ describe('MeService', () => {
         },
       ],
     });
-    expect(execute).toHaveBeenCalledTimes(3);
+    expect(execute).toHaveBeenCalledTimes(1);
   });
 
   it.each(['provisioning', 'suspended'] as const)(
     'returns no operational sites to %s managers',
     async (organization_status) => {
-      const execute = vi.fn().mockResolvedValueOnce([
+      const execute = contextQuery([
         {
           membership_id: 'm-manager',
           organization_id: 'org-paused',
@@ -272,8 +287,7 @@ describe('MeService', () => {
           organization_name: 'Paused Gym',
           organization_status,
         },
-      ])
-      .mockResolvedValueOnce([]);
+      ]);
       const service = createService(execute);
 
       await expect(
@@ -288,14 +302,12 @@ describe('MeService', () => {
           },
         ],
       });
-      expect(execute).toHaveBeenCalledTimes(2);
+      expect(execute).toHaveBeenCalledTimes(1);
     },
   );
 
   it('reports the organization PIN toggle and the caller PIN state per organization', async () => {
-    const execute = vi
-      .fn()
-      .mockResolvedValueOnce([
+    const execute = contextQuery([
         {
           membership_id: 'm-owner',
           organization_id: 'org-atlas',
@@ -303,18 +315,16 @@ describe('MeService', () => {
           organization_name: 'Atlas',
           organization_status: 'active',
         },
-      ])
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([
+      ], { pins: [
         { organization_id: 'org-atlas', cash_pin_required: true, has_cash_pin: true },
-      ]);
+      ] });
 
     await expect(createService(execute).getContext({ id: 'owner-1' })).resolves.toMatchObject({
       organizations: [
         { id: 'org-atlas', cashPinRequired: true, hasCashPin: true },
       ],
     });
-    const query = execute.mock.calls[2]?.[0] as { queryChunks?: unknown[] };
+    const query = execute.mock.calls[0]?.[0] as { queryChunks?: unknown[] };
     const { text, params } = flattenSql(query);
     expect(text).toContain('organization_cash_settings');
     expect(text).toContain('staff_cash_pins');
@@ -322,7 +332,7 @@ describe('MeService', () => {
   });
 
   it('fails closed on an unknown organization status', async () => {
-    const execute = vi.fn().mockResolvedValueOnce([
+    const execute = contextQuery([
       {
         membership_id: 'm-owner',
         organization_id: 'org-atlas',
@@ -352,29 +362,10 @@ describe('MeService custom roles (GYM-81 additive context)', () => {
   };
 
   function createCustomService(rollout: RbacRolloutState) {
-    const execute = vi
-      .fn()
-      .mockResolvedValueOnce([customMembership])
-      .mockResolvedValueOnce([
-        { membership_id: 'm-custom', id: 'site-a1', name: 'Atlas One', timezone: 'UTC' },
-      ])
-      .mockResolvedValueOnce([]);
-    // Includes an Owner-locked key: it must never surface as a capability.
-    const where = vi.fn().mockResolvedValue([
-      { staffRoleId: 'role-1', key: 'members.read' },
-      { staffRoleId: 'role-1', key: 'plans.update' },
-    ]);
-    const tx = {
-      execute,
-      select: vi.fn(() => ({ from: vi.fn(() => ({ where })) })),
-    };
-    const databaseService = {
-      withIdentity: vi.fn((_id, work) => work(tx)),
-    } as unknown as DatabaseService;
-    const platformAdminService = {
-      isEligible: vi.fn().mockResolvedValue(false),
-    } as unknown as PlatformAdminService;
-    return new MeService(databaseService, platformAdminService, rollout);
+    return createService(contextQuery([customMembership], {
+      sites: [{ membership_id: 'm-custom', id: 'site-a1', name: 'Atlas One', timezone: 'UTC' }],
+      permissions: ['members.read', 'plans.update'],
+    }), rollout);
   }
 
   it('surfaces a custom role additively when enforcement is activated', async () => {
@@ -413,33 +404,10 @@ describe('MeService custom roles (GYM-81 additive context)', () => {
     // The role stores read + create + update, but this deployment activates
     // only members.read: context must carry the effective set so the web
     // offers no control the API would deny.
-    const execute = vi
-      .fn()
-      .mockResolvedValueOnce([customMembership])
-      .mockResolvedValueOnce([
-        { membership_id: 'm-custom', id: 'site-a1', name: 'Atlas One', timezone: 'UTC' },
-      ])
-      .mockResolvedValueOnce([]);
-    const where = vi.fn().mockResolvedValue([
-      { staffRoleId: 'role-1', key: 'members.read' },
-      { staffRoleId: 'role-1', key: 'members.create' },
-      { staffRoleId: 'role-1', key: 'members.update' },
-    ]);
-    const tx = {
-      execute,
-      select: vi.fn(() => ({ from: vi.fn(() => ({ where })) })),
-    };
-    const databaseService = {
-      withIdentity: vi.fn((_id, work) => work(tx)),
-    } as unknown as DatabaseService;
-    const platformAdminService = {
-      isEligible: vi.fn().mockResolvedValue(false),
-    } as unknown as PlatformAdminService;
-    const service = new MeService(
-      databaseService,
-      platformAdminService,
-      new RbacRolloutState(['members.read']),
-    );
+    const service = createService(contextQuery([customMembership], {
+      sites: [{ membership_id: 'm-custom', id: 'site-a1', name: 'Atlas One', timezone: 'UTC' }],
+      permissions: ['members.read', 'members.create', 'members.update'],
+    }), new RbacRolloutState(['members.read']));
 
     const result = await service.getContext({ id: 'user-1' });
     expect(result.organizations).toEqual([

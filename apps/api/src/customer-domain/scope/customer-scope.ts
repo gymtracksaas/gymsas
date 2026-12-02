@@ -19,6 +19,7 @@ import {
   staffRolePermissions,
   staffRoles,
 } from '../../database/schema/index.js';
+import { runObservedDatabaseTransaction } from '../../telemetry/telemetry.database.js';
 import { acquireOrganizationMutex } from '../../admin-provisioning/organization-write-lock.js';
 import { CustomerDomainError } from '../errors/customer-domain.error.js';
 import { organizationHeader, uuid } from '../validation/scalars.js';
@@ -67,27 +68,23 @@ export async function resolveScope(
   authUserId: string,
   organizationId: string,
 ): Promise<CustomerScope> {
-  const [membership] = await tx
+  const [membership] = await runObservedDatabaseTransaction('customer_scope', async () => tx
     .select({
       id: staffMemberships.id,
       role: staffMemberships.role,
       customRoleId: staffMemberships.customRoleId,
+      organizationStatus: organizations.status,
     })
     .from(staffMemberships)
+    .innerJoin(organizations, eq(organizations.id, staffMemberships.organizationId))
     .where(
       and(
         eq(staffMemberships.organizationId, organizationId),
         eq(staffMemberships.authUserId, authUserId),
         isNull(staffMemberships.revokedAt),
       ),
-    );
+    ));
   if (!membership) throw new CustomerDomainError('FORBIDDEN');
-
-  const [organization] = await tx
-    .select({ status: organizations.status })
-    .from(organizations)
-    .where(eq(organizations.id, organizationId));
-  if (!organization) throw new CustomerDomainError('FORBIDDEN');
 
   let role: CustomerScope['role'];
   let permissions: ReadonlySet<PermissionKey> = NO_PERMISSIONS;
@@ -128,7 +125,7 @@ export async function resolveScope(
     organizationId,
     role,
     permissions,
-    organizationStatus: organization.status,
+    organizationStatus: membership.organizationStatus,
     siteIds: assignments.map((entry) => entry.siteId),
   };
 }
