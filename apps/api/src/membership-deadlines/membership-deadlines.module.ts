@@ -9,5 +9,6 @@ import { RenewalService } from './renewal.service.js';
   imports: [AuthModule, AuthorizationModule],
   controllers: [MembershipDeadlinesController],
   providers: [MembershipDeadlinesService, RenewalService],
+  exports: [MembershipDeadlinesService],
 })
 export class MembershipDeadlinesModule {}

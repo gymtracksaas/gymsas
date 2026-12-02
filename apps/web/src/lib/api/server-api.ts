@@ -177,7 +177,7 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3
 function requiresOrganization(path: string): boolean {
   const pathname = path.split(/[?#]/, 1)[0] ?? path;
   const normalized = pathname.startsWith("/") ? pathname : `/${pathname}`;
-  return ["/members", "/membership-plans", "/memberships", "/membership-deadlines", "/payments", "/membership-periods"].some(
+  return ["/dashboard-overview", "/members", "/membership-plans", "/memberships", "/membership-deadlines", "/payments", "/membership-periods"].some(
     (prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`),
   );
 }
@@ -498,4 +498,19 @@ export async function tryRequestGymtrackDeadlineCsv(
   } catch (error) {
     return { ok: false, error: toGymtrackApiError(error) };
   }
+}
+
+export async function requestGymtrackDashboardOverview(organizationId: string, identityId: string) {
+  const auth = await defaultResolveAuth();
+  if (auth.user?.id !== identityId) return null;
+
+  const response = await fetchGymtrackApi("/dashboard-overview", {
+    organizationId,
+    resolveAuth: async () => auth,
+  }, AbortSignal.timeout(10_000));
+  if (response.headers.get("content-type")?.split(";", 1)[0] !== "application/x-ndjson") {
+    await response.body?.cancel();
+    return null;
+  }
+  return response.body;
 }

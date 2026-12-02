@@ -3,11 +3,11 @@ import { sql } from 'drizzle-orm';
 
 import { isGrantablePermissionKey } from '../authorization/permission-catalog.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
-import { DatabaseService } from '../database/database.service.js';
+import type { AuthenticatedUser } from '../auth/auth-user.js';
+import { CredentialGateService } from '../auth/credential-gate.service.js';
 import { platformAdminEligibility } from '../platform-admin/platform-admin.service.js';
 import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 import type {
-  AuthenticatedUser,
   ContextOrganization,
   ContextSite,
   MeContextResponse,
@@ -17,7 +17,7 @@ import type {
 @Injectable()
 export class MeService {
   constructor(
-    private readonly databaseService: DatabaseService,
+    private readonly credentialGate: CredentialGateService,
     /**
      * Custom-role memberships are surfaced only while custom-role enforcement
      * is activated. With the default disabled state a custom membership is not
@@ -28,7 +28,7 @@ export class MeService {
   ) {}
 
   async getContext(user: AuthenticatedUser): Promise<MeContextResponse> {
-    return this.databaseService.withIdentity(user.id, async (tx) => {
+    return this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       const [row] = await runObservedDatabaseTransaction('me_context', () =>
         tx.execute<ContextRow>(sql`
           SELECT ${platformAdminEligibility(user.id)} AS "platformAdmin",

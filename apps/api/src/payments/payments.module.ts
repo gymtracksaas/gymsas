@@ -18,5 +18,6 @@ import { CashCommandService } from './cash-command.service.js';
   imports: [DatabaseModule, AuthModule, AuthorizationModule],
   controllers: [MembershipPeriodsController, PaymentsController, CashCommandController],
   providers: [FinancialReadService, FinancialWriteService, CashCommandService],
+  exports: [FinancialReadService],
 })
 export class PaymentsModule {}
