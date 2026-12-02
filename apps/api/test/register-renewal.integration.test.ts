@@ -84,6 +84,12 @@ async function businessRowCounts(org: string) {
 
 beforeAll(async () => {
   harness = await startCustomerPostgres({ isolation: 'template' });
+  // Use a suite-local zone whose offset is stable and identically resolved by
+  // both PostgreSQL and Node ICU tzdata, so the site-local day oracle (PG now())
+  // agrees with the API runtime (Africa/Casablanca tzdata versions diverge
+  // between the two runtimes near midnight). The scenario dates below assume
+  // this zone's local day matches the runner's UTC day.
+  await harness.admin`UPDATE app.sites SET timezone = 'America/Sao_Paulo' WHERE id = ${siteOne}`;
   await harness.admin`
     INSERT INTO auth.users VALUES (${collector}), (${limitedCollector}), (${noPlansCollector})`;
   await harness.admin`
