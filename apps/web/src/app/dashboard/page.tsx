@@ -30,17 +30,6 @@ import { listDeadlines } from "./deadlines/data";
 import { loadCashSummary } from "./payments/data";
 import type { CashBucket, CashSummary } from "./payments/summary-contracts";
 
-/**
- * Owner / manager dashboard landing screen.
- *
- * Server component; the `?organization=` query value is never trusted on its
- * own — it is validated against the request-scoped `/v1/me/context` result on
- * every request. Membership and plan tools live in their own routes.
- *
- * The page verifies workspace access before rendering the shell and starting
- * the permitted widgets.
- */
-
 /** Certified outage headline. A service problem is never phrased as no access. */
 const DASHBOARD_SERVICE_PROBLEM_TITLE = "Dashboard is temporarily unavailable";
 
