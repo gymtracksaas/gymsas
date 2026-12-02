@@ -67,6 +67,8 @@ shadcn/ui copies component source into this repository; we own that source.
 - Returning from a member profile with the breadcrumb or Back to Members
   restores the search, site, status and page carried from the Members list.
   A profile opened directly returns to the default Members view.
+- Staff details shows organization-wide site access for the protected Owner.
+  For other staff accounts, it shows their assigned site names or No site access.
 - Preserve component accessibility props, ARIA relationships, keyboard handling,
   focus visibility and dialog focus restoration. Give icon-only buttons an
   accessible name. Use `lucide-react` icons with consistent sizing, normally

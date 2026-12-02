@@ -2,6 +2,7 @@ import { identityContextOptions } from "./evidence.ts";
 import { randomUUID } from "node:crypto";
 import { expect, memberActionsTest as test } from "./journey-fixtures.ts";
 import type { Page } from "@playwright/test";
+import { captureProofScreenshot } from "../proof-screenshot.ts";
 import {
   JOURNEY_FIXTURES,
   JOURNEY_ORGANIZATIONS,
@@ -23,6 +24,15 @@ const OWNER_ONLY_KEYS = ["plans.create", "plans.update"] as const;
 const organizationId = JOURNEY_ORGANIZATIONS.primary.id;
 const primarySite = JOURNEY_SITES.primary;
 const secondarySite = JOURNEY_SITES.secondary;
+
+const siteAccessTest = test.extend<{}, { detailRequests: string[] }>({
+  detailRequests: [[], { scope: "worker" }],
+  webApiResponseStatus: async ({ detailRequests }, use) => {
+    await use(({ method, path }) => {
+      detailRequests.push(`${method} ${path}`);
+    });
+  },
+});
 
 function rolesUrl(): string {
   return `/dashboard/roles?organization=${encodeURIComponent(organizationId)}`;
@@ -135,6 +145,60 @@ function readStaffRow(
     status,
   };
 }
+
+siteAccessTest("Staff details shows the viewed account's effective site access", async ({
+  page, browser, acceptance, detailRequests,
+}, testInfo) => {
+  const { owner, manager, zeroSiteManager } = JOURNEY_FIXTURES;
+  const ownerAssignment = `staff_membership_id = '${owner.staffMembershipId}' AND site_id = '${primarySite.id}'`;
+  const siteAccess = page.locator("dl > div").filter({
+    has: page.getByText("Site access", { exact: true }),
+  }).locator("dd");
+
+  const staffContext = await browser.newContext(identityContextOptions());
+  try {
+    const staffPage = await staffContext.newPage();
+    await signIn(staffPage, manager);
+    await staffPage.goto(staffDetailUrl(owner.staffMembershipId));
+    await expect(staffPage.getByText("Only the gym Owner can manage staff.")).toBeVisible();
+  } finally {
+    await staffContext.close();
+  }
+
+  await signIn(page, owner);
+  await page.goto(staffDetailUrl(manager.staffMembershipId));
+  await expect(siteAccess).toHaveText(primarySite.name);
+  await page.goto(staffDetailUrl(zeroSiteManager.staffMembershipId));
+  await expect(siteAccess).toHaveText("No site access");
+
+  acceptance.harness.adminSql(`UPDATE app.site_assignments SET revoked_at = now() WHERE ${ownerAssignment}`);
+  try {
+    await page.goto(`/dashboard?organization=${organizationId}`);
+    await expect(page.getByRole("region", { name: owner.organizationName })
+      .getByText(/you can act in every site of this organization/i)).toBeVisible();
+    await page.goto(staffUrl());
+    detailRequests.length = 0;
+    await page.locator(`a[href="${staffDetailUrl(owner.staffMembershipId)}"]`).click();
+    await expect(page.getByText("Owner (protected)", { exact: true })).toBeVisible();
+    await expect(siteAccess).toBeInViewport();
+    expect(detailRequests.toSorted()).toEqual([
+      `GET /staff/${owner.staffMembershipId}`,
+      "GET /v1/me/context",
+    ]);
+    await testInfo.attach("staff-detail-api-requests", {
+      body: JSON.stringify(detailRequests),
+      contentType: "application/json",
+    });
+    await captureProofScreenshot(page, testInfo, "owner-staff-site-access", { fullPage: false });
+
+    await test.step("protected Owner site access is organization-wide", async () => {
+      await expect(siteAccess, "Owner details shows access to every site").toHaveText("All sites · Owner");
+    });
+    await expect(page.getByRole("heading", { name: "Deactivate staff access" })).toHaveCount(0);
+  } finally {
+    acceptance.harness.adminSql(`UPDATE app.site_assignments SET revoked_at = NULL WHERE ${ownerAssignment}`);
+  }
+});
 
 test.describe("Owner role and staff journeys govern member access", () => {
   test("Owner manages role changes, staff reassignment and live revocation", async ({
