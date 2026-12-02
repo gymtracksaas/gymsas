@@ -162,6 +162,27 @@ export async function fetchText(url, token) {
   return response.text();
 }
 
+export async function fetchDatabaseReceipt(url, token) {
+  const artifact = new URL(url);
+  if (artifact.protocol !== 'https:' || artifact.username || artifact.password || artifact.port ||
+      !/^(?:[a-z0-9-]+\.)?circle-artifacts\.com$/.test(artifact.hostname)) {
+    throw new Error('Database verdict artifact has an untrusted URL.');
+  }
+  const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  let response = await fetch(artifact, { headers: { 'Circle-Token': token }, redirect: 'manual', signal });
+  if ([302, 303, 307, 308].includes(response.status)) {
+    const location = response.headers.get('location');
+    const download = location ? new URL(location) : null;
+    if (!download || download.protocol !== 'https:' || download.username || download.password || download.port ||
+        !/^circleci-tasks-prod\.s3\.[a-z0-9-]+\.amazonaws\.com$/.test(download.hostname)) {
+      throw new Error('Database verdict download has an untrusted URL.');
+    }
+    response = await fetch(download, { redirect: 'error', signal });
+  }
+  if (!response.ok) throw new Error(`Database verdict download returned HTTP ${response.status}.`);
+  return response.text();
+}
+
 export async function fetchAllWorkflowJobs(workflowId, token) {
   const jobs = [];
   let pageToken = null;
@@ -241,12 +262,7 @@ async function verifyFeatureDatabaseEvidence({ pipeline, jobs, sha, cwd, token, 
   if (receipts.length !== 1 || logs.length > 1) {
     throw new Error('Missing or ambiguous database verdict artifact.');
   }
-  const artifact = new URL(receipts[0].url);
-  if (artifact.protocol !== 'https:' || artifact.username || artifact.password || artifact.port ||
-      !/^(?:[a-z0-9-]+\.)?circle-artifacts\.com$/.test(artifact.hostname)) {
-    throw new Error('Database verdict artifact has an untrusted URL.');
-  }
-  const receipt = await fetchText(artifact, token);
+  const receipt = await fetchDatabaseReceipt(receipts[0].url, token);
   const ran = receipts[0].path === 'database-run-receipt' && logs.length === 1;
   let expectedSkip;
   if (receipts[0].path === 'database-skip-receipt' && logs.length === 0) {
