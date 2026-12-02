@@ -1,10 +1,14 @@
 import { LiveFilterForm } from "@/app/dashboard/_components/live-filter-form";
 import type { ReactNode } from "react";
+import Link from "next/link";
 import { FormCancelLink, FormDialogBody } from "@/app/dashboard/_components/dashboard-form-dialog";
+import { actionClass } from "@/components/actions";
+import { EmptyState } from "@/components/empty-state";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { WorkspaceShell } from "../../_components/workspace-shell";
 import { MembershipFailure } from "../_components/membership-state";
+import { MembershipMemberSearch } from "../_components/member-combobox";
 import { MembershipForm } from "../_components/membership-form";
 import { PrefilledMembership } from "../_components/prefilled-membership";
 import { createMembershipAction } from "../actions";
@@ -89,7 +93,9 @@ async function StandardCreation({ organizationId, filters, inDialog }: { organiz
   if (organization.status !== "active") return <CreationWorkspace inDialog={inDialog} organization={organization} organizationId={organizationId}><p className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground">This organization is read-only while it is in the {organization.status} state.</p></CreationWorkspace>;
   return <CreationWorkspace inDialog={inDialog} organization={organization} organizationId={organizationId}>
     <ChoiceFilters organization={organization} filters={filters} inDialog={inDialog} />
-    <CreationForm organization={organization} siteId={filters.siteId} defaultMemberQuery={filters.memberQ} plans={plansResult.data.items} />
+    <MembershipMemberSearch key={`${organization.id}:${filters.siteId}`} initialQuery={filters.memberQ}>
+      <CreationForm organization={organization} filters={filters} plans={plansResult.data.items} />
+    </MembershipMemberSearch>
     <div>
       <FormCancelLink className={WORKSPACE_LINK} href={workspaceHref("/dashboard/memberships", organizationId)}>Back to memberships</FormCancelLink>
     </div>
@@ -106,15 +112,41 @@ function ChoiceFilters({ organization, filters, inDialog }: { organization: MeCo
   </LiveFilterForm>;
 }
 
-function CreationForm({ organization, siteId, defaultMemberQuery, plans }: {
-  organization: MeContextOrganization; siteId: string; defaultMemberQuery: string;
+function CreationForm({ organization, filters, plans }: {
+  organization: MeContextOrganization; filters: CreationFilters;
   plans: Array<{ id: string; name: string; price: string; currency: string; isActive: boolean }>;
 }) {
-  const site = organization.sites.find((entry) => entry.id.toLowerCase() === siteId);
+  const site = organization.sites.find((entry) => entry.id.toLowerCase() === filters.siteId);
   if (!site) return <p className="rounded-2xl border border-border bg-card p-5 text-sm text-muted-foreground">Choose a site to see its members.</p>;
+  if (!plans.length) {
+    if (filters.planQ) {
+      return <EmptyState
+        title="No matching active plans"
+        description="Try a different search or clear the search to see active plans."
+        action={<Link
+          className={actionClass("secondary")}
+          href={workspaceHref(PATH, organization.id, { siteId: site.id, memberQ: filters.memberQ })}
+          prefetch={false}
+          replace
+          scroll={false}
+        >Clear search</Link>}
+      />;
+    }
+    const isOwner = organization.role === "owner";
+    return <EmptyState
+      title="No active membership plans"
+      description={isOwner
+        ? "Add or reactivate a plan before creating a membership."
+        : "Ask an owner to add or reactivate a plan before creating a membership."}
+      action={isOwner ? <Link
+        className={actionClass("primary")}
+        href={workspaceHref("/dashboard/plans", organization.id)}
+        prefetch={false}
+      >Go to Plans</Link> : undefined}
+    />;
+  }
   return <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 sm:p-7">
     <p className="text-sm text-muted-foreground">Choose the start and end dates for this membership.</p>
-    {!plans.length ? <p className="text-sm text-muted-foreground">No matching active plans. Use the plan search above to find a record.</p> : null}
-    {plans.length > 0 ? <MembershipForm action={createMembershipAction} organizationId={organization.id} siteId={site.id} sites={organization.sites} memberPicker={{ siteId: site.id, defaultQuery: defaultMemberQuery }} plans={plans} /> : null}
+    <MembershipForm action={createMembershipAction} organizationId={organization.id} siteId={site.id} sites={organization.sites} memberPicker plans={plans} />
   </section>;
 }

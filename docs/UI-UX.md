@@ -88,6 +88,11 @@ library. Compare any further proposed use against the installed shadcn/Radix
 component first, and keep server authorization and the Server Action contract in
 the existing request path.
 
+In Add membership, a blank plan search with no active results prompts the Owner
+to manage plans and asks other staff to contact an Owner. A search with no matches
+offers Clear search, which keeps the dialog, selected site and member search.
+A plan load failure uses the membership error state.
+
 ## Design context and optional Impeccable workflow
 
 Root [PRODUCT.md](../PRODUCT.md) and [DESIGN.md](../DESIGN.md) summarize
