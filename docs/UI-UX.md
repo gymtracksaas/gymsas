@@ -43,9 +43,11 @@ shadcn/ui copies component source into this repository; we own that source.
 - The login form announces “Signing in…” while submitting credentials and
   “Opening workspace…” during navigation. On password sign-in, the dashboard
   shows a loading shell while the browser checks for a pending staff invitation.
-  After one context request, the verified workspace navigation, shortcuts, and
-  member search render while a single overview request loads authorized cash and
-  deadline sections. Each section has its own loading and failure state. During
+  After one context request, the browser checks for a pending invitation again
+  before requesting the dashboard overview. The workspace navigation, shortcuts,
+  and member search render while the overview streams authorized sections. Both
+  deadline sections can finish while cash is loading. Each section has its own
+  loading and failure state. During
   a context outage, the outage screen still detects invitations if credential
   onboarding confirms access is ungated.
 

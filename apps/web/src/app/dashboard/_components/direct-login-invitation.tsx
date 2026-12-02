@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import {
   readPendingInvitationSnapshot,
@@ -27,9 +27,24 @@ export function DirectLoginInvitation({ stage }: { stage: "check" | "outage" }) 
   return null;
 }
 
-export function ClearDirectLoginUrl() {
+export function DirectLoginOverview({ openOverview, fallback }: {
+  openOverview: () => Promise<ReactNode>;
+  fallback: ReactNode;
+}) {
+  const router = useRouter();
+  const started = useRef(false);
+  const [widgets, setWidgets] = useState<ReactNode>(fallback);
   useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    if (readPendingInvitationSnapshot() === "present") {
+      router.replace("/invite");
+      return;
+    }
+    void openOverview().then(setWidgets, () => {
+      setWidgets(<p role="status">Dashboard widgets are temporarily unavailable.</p>);
+    });
     window.history.replaceState(null, "", "/dashboard");
-  }, []);
-  return null;
+  }, [openOverview, router]);
+  return widgets;
 }

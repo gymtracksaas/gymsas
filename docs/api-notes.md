@@ -152,10 +152,12 @@ Owner-only routes (`Cache-Control: private, no-store`):
 - **`GET /dashboard-overview`** requires `X-Organization-Id` and accepts no query
   parameters. It evaluates the live credential gate before resolving customer
   scope in the same read-only transaction. It returns up to six upcoming and six
-  expired deadlines and the existing cash summary. Each section requires the
-  permissions of its standalone route. A section is null when unauthorized and
-  omitted when its query fails. Gate denials retain their 401 or 403 code and
-  a gate lookup failure returns `503 CREDENTIAL_STATUS_UNAVAILABLE`.
+  expired deadlines and the existing cash summary. The API flushes each section
+  as one NDJSON line, with upcoming and expired deadlines before the cash
+  summary. Each section requires the permissions of its standalone route.
+  Unauthorized sections are omitted. A failed query produces a null section.
+  Gate denials retain their 401 or 403 code and a gate lookup failure returns
+  `503 CREDENTIAL_STATUS_UNAVAILABLE`.
 - **`POST /v1/me/password-change/resume`** takes `{}` and returns
   `201 { changed: true }`. Verifies the provider receipt for the principal,
   matches generation/operation/mutation against the Owner or staff anchor, and

@@ -254,8 +254,12 @@ def validate_customer():
     check(params("/memberships", "get") == ["effectiveStatus", "include", "limit", "memberId", "offset", "siteId", "status"],
           f"membership list query keys: {params('/memberships', 'get')}")
     check(params("/dashboard-overview", "get") == [], "overview accepts no query parameters")
-    overview = doc["components"]["schemas"]["DashboardOverview"]
-    check(set(overview["properties"]) == {"upcoming", "expired", "cashSummary"},
+    media = doc["paths"]["/dashboard-overview"]["get"]["responses"]["200"]["content"]
+    check(set(media) == {"application/x-ndjson"}, "overview streams NDJSON")
+    overview = resolve(media["application/x-ndjson"]["x-ndjson-line-schema"])
+    check(overview["minProperties"] == overview["maxProperties"] == 1,
+          "each overview line carries exactly one section")
+    check(set(overview["properties"]) == {"upcoming", "expired", "summary"},
           "overview section names")
     check(not overview.get("required") and all(
         {"type": "null"} in section["oneOf"] for section in overview["properties"].values()

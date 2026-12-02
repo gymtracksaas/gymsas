@@ -20,6 +20,7 @@ globalThis.__ledgerProbe = {
 
 module.registerHooks({
   resolve(specifier, context, nextResolve) {
+    if (specifier === "@/lib/api/server-api") return nextResolve(new URL("server-api.ts", API_LIBRARY_PATH).href, context);
     if (specifier === "@/lib/api/customer-api") return { url: CUSTOMER_API_PATH, shortCircuit: true };
     if (specifier === "./auth.ts" && context.parentURL?.startsWith(API_LIBRARY_PATH)) {
       return { url: "test-stub:api-auth", shortCircuit: true };
@@ -61,6 +62,11 @@ const custom = (permissions) => organization({
 });
 
 const bucket = { count: 1, netAmountMinor: "30000", reversedCount: 0, reversedAmountMinor: "0" };
+const overviewResponse = (...sections) => new Response(
+  sections.map(section => JSON.stringify(section) + "\n").join(""),
+  { headers: { "content-type": "application/x-ndjson" } },
+);
+
 const summaryPayload = () => ({
   currency: "MAD",
   today: bucket, week: bucket, month: bucket,
@@ -110,11 +116,11 @@ beforeEach(() => {
         platformAdmin: false,
       });
     }
-    if (url.endsWith("/dashboard-overview")) return Response.json({
-      upcoming: { items: [], hasMore: false },
-      expired: { items: [], hasMore: false },
-      cashSummary: summaryPayload(),
-    });
+    if (url.endsWith("/dashboard-overview")) return overviewResponse(
+      { upcoming: { items: [], hasMore: false } },
+      { expired: { items: [], hasMore: false } },
+      { summary: summaryPayload() },
+    );
     if (url.includes("/payments?")) return Response.json({ items: [], limit: 25, offset: 0, hasMore: false });
     if (url.includes("/membership-deadlines?")) return Response.json({ items: [], hasMore: false });
     if (url.includes("/staff?")) return staffPage([], 0, false);
@@ -125,10 +131,10 @@ beforeEach(() => {
 const dispatched = (fragment) => calls.filter((call) => call.url.includes(fragment) && !call.url.includes("/v1/me/context"));
 
 test("an owner fetches all three sections with one overview request", async () => {
-  const result = await loadDashboardOverview(ORGANIZATION_ID);
-  assert.equal(result.cashSummary.today.netAmountMinor, "30000");
-  assert.deepEqual(result.upcoming.items, []);
-  assert.deepEqual(result.expired.items, []);
+  const result = loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true });
+  assert.equal((await result.summary).today.netAmountMinor, "30000");
+  assert.deepEqual((await result.upcoming).items, []);
+  assert.deepEqual((await result.expired).items, []);
   assert.equal(dispatched("/dashboard-overview").length, 1);
   assert.equal(dispatched("/payments/summary").length, 0);
   assert.equal(dispatched("/membership-deadlines").length, 0);
@@ -141,21 +147,21 @@ test("Manager and custom non-revenue roles discard summary fields", async () => 
   ]) {
     currentOrganization = role;
     assert.equal(canReadCashSummary(role), false);
-    const result = await loadDashboardOverview(ORGANIZATION_ID);
-    assert.deepEqual(result.upcoming.items, []);
-    assert.equal(result.cashSummary, null);
+    const result = loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: canReadCashSummary(role) });
+    assert.deepEqual((await result.upcoming).items, []);
+    assert.equal(await result.summary, null);
   }
 });
 
 test("an invalid or omitted section leaves valid sibling data available", async () => {
   const fallback = respond;
   respond = ({ url }) => url.endsWith("/dashboard-overview")
-    ? Response.json({ upcoming: { items: [], hasMore: false }, cashSummary: {} })
+    ? overviewResponse({ upcoming: { items: [], hasMore: false } }, { summary: {} })
     : fallback({ url });
-  const result = await loadDashboardOverview(ORGANIZATION_ID);
-  assert.deepEqual(result.upcoming.items, []);
-  assert.equal(result.expired, null);
-  assert.equal(result.cashSummary, null);
+  const result = loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true });
+  assert.deepEqual((await result.upcoming).items, []);
+  assert.equal(await result.expired, null);
+  assert.equal(await result.summary, null);
 });
 
 test("an overview denied after context resolution carries no data", async () => {
@@ -163,7 +169,8 @@ test("an overview denied after context resolution carries no data", async () => 
   respond = ({ url }) => url.endsWith("/dashboard-overview")
     ? Response.json({ code: "FORBIDDEN", message: "forbidden" }, { status: 403 })
     : fallback({ url });
-  assert.equal(await loadDashboardOverview(ORGANIZATION_ID), null);
+  const result = loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true });
+  assert.deepEqual(await Promise.all(Object.values(result)), [null, null, null]);
 });
 
 test("the ledger list carries the site and assistant filters", async () => {

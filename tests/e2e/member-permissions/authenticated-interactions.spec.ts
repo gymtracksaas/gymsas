@@ -18,7 +18,8 @@ const watchedPaths = {
 
 type ApiTraffic = {
   count(path: string): number;
-  responses: Map<string, { status: number; body: object }>;
+  responses: Map<string, { status: number; body: object | string }>;
+  holdContext?: { received: () => void; release: Promise<void> };
   requests: Map<string, number>;
 };
 
@@ -45,13 +46,24 @@ const test = baseTest.extend<{}, { traffic: ApiTraffic; acceptance: MemberAccept
         traffic.requests.set(path, traffic.count(path) + 1);
         const override = traffic.responses.get(path);
         if (override) {
-          outgoing.writeHead(override.status, { "content-type": "application/json" });
-          outgoing.end(JSON.stringify(override.body));
+          const streamed = typeof override.body === "string";
+          outgoing.writeHead(override.status, { "content-type": streamed ? "application/x-ndjson" : "application/json" });
+          outgoing.end(streamed ? override.body : JSON.stringify(override.body));
           return;
         }
         const upstream = sendHttp(target, { method: incoming.method, headers: incoming.headers }, (response) => {
-          outgoing.writeHead(response.statusCode ?? 502, response.headers);
-          response.pipe(outgoing);
+          const forward = () => {
+            outgoing.writeHead(response.statusCode ?? 502, response.headers);
+            outgoing.flushHeaders();
+            response.pipe(outgoing);
+          };
+          const hold = path === watchedPaths.context ? traffic.holdContext : undefined;
+          if (hold && response.statusCode === 200) {
+            hold.received();
+            void hold.release.then(forward);
+          } else {
+            forward();
+          }
         });
         upstream.on("error", () => {
           outgoing.statusCode = 502;
@@ -181,10 +193,9 @@ test("login waits for hydration, announces progress, and loads the dashboard wit
   }
 });
 
-test("dashboard actions render while the cash overview query is blocked", async ({ page, acceptance }) => {
-  await signIn(page, JOURNEY_FIXTURES.owner);
-  await expect(page).toHaveURL(/\/dashboard$/);
-  await expect(page.getByRole("link", { name: "Open the cash ledger" })).toBeVisible();
+test("both deadline cards render during Owner login while cash is blocked", async ({ page, acceptance, traffic }) => {
+  const contextBefore = traffic.count(watchedPaths.context);
+  const overviewBefore = traffic.count(watchedPaths.overview);
 
   const lock = spawn(pgProgram("psql"), [
     "-X", "-qAt", "-v", "ON_ERROR_STOP=1", acceptance.harness.adminDatabaseUrl,
@@ -200,9 +211,17 @@ test("dashboard actions render while the cash overview query is blocked", async 
       closed.then(() => { throw new Error("Could not acquire the disposable payments lock"); }),
     ]);
 
-    await page.goto("/dashboard", { waitUntil: "commit" });
+    await signIn(page, JOURNEY_FIXTURES.owner);
+    await expect(page).toHaveURL(/\/dashboard$/);
     await expect(page.getByRole("link", { name: "New member & cash" })).toBeVisible();
     await expect(page.getByLabel("Find a member")).toBeVisible();
+    for (const title of ["Expiring soon", "Expired"]) {
+      const deadline = page.getByRole("region", { name: title, exact: true });
+      await expect(deadline.getByRole("link", { name: "View all" })).toBeVisible();
+      await expect(deadline.getByText(/temporarily unavailable/)).toHaveCount(0);
+    }
+    expect(traffic.count(watchedPaths.context) - contextBefore).toBe(1);
+    expect(traffic.count(watchedPaths.overview) - overviewBefore).toBe(1);
     await expect(page.getByRole("region", { name: "Cash overview" })).toHaveAttribute("aria-busy", "true");
   } finally {
     lock.stdin.end("ROLLBACK;\n");
@@ -243,6 +262,35 @@ test("a second tab can save an invitation before dashboard hydration without sta
   } finally {
     releaseScripts();
     await page.unrouteAll({ behavior: "wait" });
+    await sibling.close();
+  }
+});
+
+test("a pending invitation saved during successful context loading wins before overview dispatch", async ({ page, context, traffic }) => {
+  const sibling = await context.newPage();
+  try {
+    await sibling.goto("/login");
+    let markReceived!: () => void;
+    const received = new Promise<void>(resolve => { markReceived = resolve; });
+    let releaseContext!: () => void;
+    const release = new Promise<void>(resolve => { releaseContext = resolve; });
+    traffic.holdContext = { received: markReceived, release };
+    const overviewBefore = traffic.count(watchedPaths.overview);
+    try {
+      await page.goto("/login");
+      await page.getByLabel("Email", { exact: true }).fill(JOURNEY_FIXTURES.owner.email);
+      await page.getByLabel("Password", { exact: true }).fill(FIXTURE_PASSWORD);
+      await page.getByRole("button", { name: "Sign in", exact: true }).click({ noWaitAfter: true });
+      await received;
+      await savePendingInvitation(sibling);
+      releaseContext();
+      await expect(page).toHaveURL(/\/invite$/);
+      expect(traffic.count(watchedPaths.overview)).toBe(overviewBefore);
+    } finally {
+      releaseContext();
+      delete traffic.holdContext;
+    }
+  } finally {
     await sibling.close();
   }
 });
@@ -343,7 +391,7 @@ test("Owner dashboard isolates a failed cash widget and the ledger still loads",
   const deadlinePage = { items: [], hasMore: false };
   traffic.responses.set(watchedPaths.overview, {
     status: 200,
-    body: { upcoming: deadlinePage, expired: deadlinePage },
+    body: [JSON.stringify({ upcoming: deadlinePage }), JSON.stringify({ expired: deadlinePage }), JSON.stringify({ summary: null }), ""].join("\n"),
   });
   try {
     await page.goto("/dashboard");

@@ -435,15 +435,19 @@ paths:
       description: >-
         Reads the first six upcoming and expired deadlines and the cash summary
         for the verified organization and assigned sites. Each section uses the
-        permissions of its standalone route. A null section is unauthorized.
-        A section can be omitted when its query fails independently.
+        permissions of its standalone route. After credential and scope checks
+        succeed, the response streams one JSON object per newline, with deadline
+        sections before summary. Unauthorized sections are omitted. A null
+        value indicates that the section query failed independently.
       responses:
         "200":
           description: Dashboard sections
           headers: *cache
           content:
-            application/json:
-              schema: { $ref: "#/components/schemas/DashboardOverview" }
+            application/x-ndjson:
+              schema: { type: string }
+              x-ndjson-line-schema:
+                $ref: "#/components/schemas/DashboardOverviewLine"
         "400": *bad
         "401":
           description: Authentication required or SESSION_INVALIDATED
@@ -626,9 +630,11 @@ components:
       headers: *cache
       content: *errorContent
   schemas:
-    DashboardOverview:
+    DashboardOverviewLine:
       type: object
       additionalProperties: false
+      minProperties: 1
+      maxProperties: 1
       properties:
         upcoming:
           oneOf:
@@ -638,7 +644,7 @@ components:
           oneOf:
             - $ref: "#/components/schemas/MembershipDeadlinePage"
             - { type: "null" }
-        cashSummary:
+        summary:
           oneOf:
             - $ref: "./payment-periods-api.yaml#/components/schemas/CashSummary"
             - { type: "null" }

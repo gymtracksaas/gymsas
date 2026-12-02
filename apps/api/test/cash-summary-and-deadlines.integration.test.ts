@@ -512,18 +512,25 @@ const emailOfForOwner = (authUserId: string) =>
       ? emailAssistantB
       : null;
 
+function overviewSections(text: string): Record<string, unknown> {
+  const lines = text.trim().split('\n').filter(Boolean);
+  return Object.assign({}, ...lines.map((line) => JSON.parse(line)));
+}
+
 describe('dashboard overview', () => {
   it('reads Owner sections on one identity transaction using the existing projections', async () => {
     const tx = vi.spyOn(database, 'withIdentity');
     try {
-      const overview = await api(app, 'owner').get('/dashboard-overview').expect(200);
+      const overview = await api(app, 'owner').get('/dashboard-overview').expect(200).expect('Content-Type', /application\/x-ndjson/);
+      const sections = overviewSections(overview.text);
+      expect(Object.keys(sections)).toEqual(['upcoming', 'expired', 'summary']);
       expect(tx).toHaveBeenCalledOnce();
       for (const view of ['upcoming', 'expired'] as const) {
         const page = await api(app, 'owner').get(`/membership-deadlines?view=${view}&limit=6`).expect(200);
-        expect(overview.body[view]).toEqual(page.body);
+        expect(sections[view]).toEqual(page.body);
       }
       const cash = await api(app, 'owner').get('/payments/summary').expect(200);
-      expect(overview.body.cashSummary).toEqual(cash.body);
+      expect(sections.summary).toEqual(cash.body);
     } finally {
       tx.mockRestore();
     }
@@ -536,15 +543,16 @@ describe('dashboard overview', () => {
       const deadlines = vi.spyOn(app.get(MembershipDeadlinesService), 'readPage');
       try {
         const overview = await api(app, principal).get('/dashboard-overview').expect(200);
-        expect(overview.body.cashSummary).toBeNull();
+        const sections = overviewSections(overview.text);
+        expect(sections.summary).toBeUndefined();
         expect(cash).not.toHaveBeenCalled();
         if (principal === 'collectOnly') {
-          expect(overview.body.upcoming).toBeNull();
-          expect(overview.body.expired).toBeNull();
+          expect(sections.upcoming).toBeUndefined();
+          expect(sections.expired).toBeUndefined();
           expect(deadlines).not.toHaveBeenCalled();
         } else {
-          expect(overview.body.upcoming).toMatchObject({ items: expect.any(Array), hasMore: expect.any(Boolean) });
-          expect(overview.body.expired).toMatchObject({ items: expect.any(Array), hasMore: expect.any(Boolean) });
+          expect(sections.upcoming).toMatchObject({ items: expect.any(Array), hasMore: expect.any(Boolean) });
+          expect(sections.expired).toMatchObject({ items: expect.any(Array), hasMore: expect.any(Boolean) });
           expect(deadlines).toHaveBeenCalledTimes(2);
         }
       } finally {
@@ -562,9 +570,10 @@ describe('dashboard overview', () => {
       });
     try {
       const overview = await api(app, 'owner').get('/dashboard-overview').expect(200);
-      expect(overview.body).not.toHaveProperty('upcoming');
-      expect(overview.body.expired).toMatchObject({ items: expect.any(Array), hasMore: expect.any(Boolean) });
-      expect(overview.body.cashSummary).toHaveProperty('today');
+      const sections = overviewSections(overview.text);
+      expect(sections.upcoming).toBeNull();
+      expect(sections.expired).toMatchObject({ items: expect.any(Array), hasMore: expect.any(Boolean) });
+      expect(sections.summary).toHaveProperty('today');
     } finally {
       deadlines.mockRestore();
     }

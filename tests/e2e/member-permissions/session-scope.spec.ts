@@ -71,11 +71,12 @@ test.describe("session scope isolation", () => {
     });
     const allowed = await overview(manager.organizationId);
     expect(allowed.status()).toBe(200);
-    expect(await allowed.json()).toMatchObject({
-      upcoming: { items: expect.any(Array), hasMore: expect.any(Boolean) },
-      expired: { items: expect.any(Array), hasMore: expect.any(Boolean) },
-      cashSummary: null,
-    });
+    expect(allowed.headers()["content-type"]).toContain("application/x-ndjson");
+    const sections = (await allowed.text()).trimEnd().split("\n").map(line => JSON.parse(line));
+    expect(sections).toEqual([
+      { upcoming: expect.objectContaining({ items: expect.any(Array), hasMore: expect.any(Boolean) }) },
+      { expired: expect.objectContaining({ items: expect.any(Array), hasMore: expect.any(Boolean) }) },
+    ]);
     const foreign = await overview(JOURNEY_ORGANIZATIONS.secondary.id);
     expect(foreign.status()).toBe(403);
     expect(await foreign.json()).toMatchObject({ code: "FORBIDDEN" });

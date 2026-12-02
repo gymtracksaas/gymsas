@@ -27,7 +27,13 @@ export class DashboardOverviewService {
     private readonly financial: FinancialReadService,
   ) {}
 
-  read(user: AuthenticatedUser, organization: unknown, requestUrl: string) {
+  read(
+    user: AuthenticatedUser,
+    organization: unknown,
+    requestUrl: string,
+    start: () => void,
+    write: (section: object) => void,
+  ) {
     return this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       const organizationId = organizationHeader(organization);
       queryRecord(rawCustomerQuery(requestUrl), []);
@@ -36,16 +42,17 @@ export class DashboardOverviewService {
         && isCustomerPermissionEffective(scope, deadlineMemberPermission, this.rbacRollout);
       const canReadCash = isCustomerPermissionEffective(scope, cashSummaryPermission, this.rbacRollout);
 
-      const upcoming = canReadDeadlines
-        ? await readSection(tx, 'dashboard_upcoming', (section) => this.deadlines.readPage(section, scope, { view: 'upcoming' }, deadlinePage))
-        : null;
-      const expired = canReadDeadlines
-        ? await readSection(tx, 'dashboard_expired', (section) => this.deadlines.readPage(section, scope, { view: 'expired' }, deadlinePage))
-        : null;
-      const cashSummary = canReadCash
-        ? await readSection(tx, 'dashboard_cash_summary', (section) => this.financial.readSummary(section, scope))
-        : null;
-      return { upcoming, expired, cashSummary };
+      start();
+      if (canReadDeadlines) {
+        const upcoming = await readSection(tx, 'dashboard_upcoming', (section) => this.deadlines.readPage(section, scope, { view: 'upcoming' }, deadlinePage));
+        write({ upcoming: upcoming ?? null });
+        const expired = await readSection(tx, 'dashboard_expired', (section) => this.deadlines.readPage(section, scope, { view: 'expired' }, deadlinePage));
+        write({ expired: expired ?? null });
+      }
+      if (canReadCash) {
+        const summary = await readSection(tx, 'dashboard_cash_summary', (section) => this.financial.readSummary(section, scope));
+        write({ summary: summary ?? null });
+      }
     });
   }
 }
