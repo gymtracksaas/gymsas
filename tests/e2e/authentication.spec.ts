@@ -3,7 +3,7 @@ import { expect, test } from "./smoke-fixtures";
 test("AUTH-04 anonymous dashboard request returns to login without arbitrary redirect", async ({
   page,
 }) => {
-  await page.goto("/dashboard?next=https://untrusted.invalid");
+  await page.goto("/dashboard?entry=login&next=https://untrusted.invalid");
   await expect(page).toHaveURL(/\/login$/);
   await expect(
     page.getByRole("heading", { name: "Sign in", exact: true }),

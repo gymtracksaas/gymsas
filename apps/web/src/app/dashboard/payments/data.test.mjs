@@ -35,7 +35,8 @@ module.registerHooks({
   },
 });
 
-const { listLedgerAssistants, listPayments, loadCashSummary, loadDashboardHomeData } = await import("./data.ts");
+const { canReadCashSummary } = await import("../deadlines/contracts.ts");
+const { listLedgerAssistants, listPayments, loadCashSummary } = await import("./data.ts");
 
 const API_URL = "https://api.example.test";
 process.env.NEXT_PUBLIC_API_URL = API_URL;
@@ -126,47 +127,13 @@ test("an owner fetches the revenue summary", async () => {
   assert.equal(dispatched("/payments/summary").length, 1);
 });
 
-test("the dashboard loader performs zero summary requests for revenue-private roles", async () => {
+test("dashboard summary permission excludes revenue-private roles", async () => {
   for (const role of [
     organization({ role: "manager" }),
     custom(["payments.collect", "periods.read", "memberships.read", "members.read"]),
   ]) {
-    calls.length = 0;
-    const loaded = await loadDashboardHomeData(role);
-    assert.equal(loaded.summary, null, `${role.role} receives no summary result at all`);
-    assert.equal(dispatched("/payments/summary").length, 0,
-      `${role.role} never triggers GET /payments/summary`);
-    assert.equal(dispatched("/payments?").length, 0, `${role.role} never triggers the ledger`);
-    assert.ok(loaded.upcoming && loaded.expired, `${role.role} still loads the action lists`);
-    assert.equal(dispatched("/membership-deadlines?").length, 2);
+    assert.equal(canReadCashSummary(role), false);
   }
-});
-
-test("the dashboard loader fetches every allowed source for an owner", async () => {
-  const loaded = await loadDashboardHomeData(organization());
-  assert.ok(loaded.upcoming?.ok);
-  assert.ok(loaded.expired?.ok);
-  assert.equal(loaded.summary?.ok, true);
-  assert.equal(dispatched("/payments/summary").length, 1);
-  assert.equal(dispatched("/membership-deadlines?").length, 2);
-});
-
-test("a mid-session refusal reaches the dashboard with a notice state and no totals", async () => {
-  respond = ({ url }) => {
-    if (url.endsWith("/v1/me/context")) {
-      return Response.json({
-        user: { id: id(10), email: "staff@example.test" },
-        organizations: [currentOrganization],
-        platformAdmin: false,
-      });
-    }
-    return Response.json({ code: "FORBIDDEN", message: "forbidden" }, { status: 403 });
-  };
-  const loaded = await loadDashboardHomeData(organization());
-  assert.ok(loaded.summary);
-  assert.equal(loaded.summary.ok, false, "the refusal renders the notice branch, not totals");
-  assert.equal("data" in loaded.summary, false);
-  assert.equal(loaded.summary.failure, "forbidden");
 });
 
 test("a refused or denied summary result never carries totals", async () => {

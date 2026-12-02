@@ -337,17 +337,19 @@ function buildTelemetry(
     operation: DatabaseOperationName,
     work: () => Promise<T>,
   ): Promise<T> => {
+    const isTransaction = operation === 'identity_read' ||
+      operation === 'identity_write' || operation === 'anonymous_write';
     let dbSpan: ReturnType<typeof tracer.startSpan> | undefined;
     let spanContext: ReturnType<typeof trace.setSpan> | undefined;
     let startedAt = 0n;
     try {
       const requestWork = context.active().getValue(requestDatabaseWorkKey);
-      if (requestWork instanceof RequestDatabaseWork) {
+      if (isTransaction && requestWork instanceof RequestDatabaseWork) {
         requestWork.transactions += 1;
         requestWork.operations.add(operation);
       }
       dbSpan = tracer.startSpan(
-        `db.transaction.${operation}`,
+        `db.${isTransaction ? 'transaction' : 'operation'}.${operation}`,
         {
           kind: SpanKind.CLIENT,
           attributes: {
@@ -394,14 +396,17 @@ function buildTelemetry(
       if (failed) {
         dbSpan.setStatus({ code: SpanStatusCode.ERROR });
       }
-      dbDuration.record(durationSeconds, {
-        'db.operation.name': operation,
-        'gymtrack.db.outcome': outcome,
-      });
-      dbCount.add(1, {
-        'db.operation.name': operation,
-        'gymtrack.db.outcome': outcome,
-      });
+      dbSpan.setAttribute('gymtrack.db.duration_ms', durationSeconds * 1000);
+      if (isTransaction) {
+        dbDuration.record(durationSeconds, {
+          'db.operation.name': operation,
+          'gymtrack.db.outcome': outcome,
+        });
+        dbCount.add(1, {
+          'db.operation.name': operation,
+          'gymtrack.db.outcome': outcome,
+        });
+      }
     } catch {} finally {
       try {
         dbSpan.end();

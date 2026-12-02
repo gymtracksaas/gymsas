@@ -11,7 +11,11 @@ export type UnexpectedErrorInput = {
 export type DatabaseOperationName =
   | 'identity_read'
   | 'identity_write'
-  | 'anonymous_write';
+  | 'anonymous_write'
+  | 'me_context'
+  | 'identity_bind'
+  | 'credential_onboarding'
+  | 'customer_scope';
 
 export type TelemetryRuntime = {
   reportUnexpectedError(input: UnexpectedErrorInput): void;

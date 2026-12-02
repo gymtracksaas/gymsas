@@ -105,9 +105,19 @@ export interface MeContext {
 
 export type MeContextFailureReason = "unauthenticated" | "unavailable" | "forbidden";
 
+const CONTEXT_DENIAL_CODES = [
+  "PASSWORD_CHANGE_REQUIRED",
+  "PASSWORD_CHANGE_EXPIRED",
+  "CREDENTIAL_REVOKED",
+  "SESSION_INVALIDATED",
+  "ORGANIZATION_SETUP_REQUIRED",
+] as const;
+
+type ContextDenialCode = (typeof CONTEXT_DENIAL_CODES)[number];
+
 export type MeContextResult =
   | { ok: true; context: MeContext }
-  | { ok: false; reason: MeContextFailureReason };
+  | { ok: false; reason: MeContextFailureReason; code?: ContextDenialCode };
 
 export interface MeContextRequestAuth {
   user: MeContextUser | null;
@@ -340,7 +350,10 @@ export async function getMeContextForAuth(
   });
 
   if (!result.ok) {
-    return { ok: false, reason: meContextReasonForFailure(result) };
+    const reason = meContextReasonForFailure(result);
+    const code = CONTEXT_DENIAL_CODES.find((allowed) => allowed === result.error.code &&
+      (result.error.status === 403 || (allowed === "SESSION_INVALIDATED" && result.error.status === 401)));
+    return { ok: false, reason, ...(code ? { code } : {}) };
   }
 
   const context = normalizeContext(result.data, { id: user.id, email: user.email });

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { decideAdminAccess } from "@/lib/api/admin-access";
-import { getMeContext } from "@/lib/api/me-context";
+import { getWorkspaceBootstrap } from "@/lib/api/workspace-bootstrap";
 import { AdminShell, AdminUnavailableState } from "./_components/admin-shell";
 import { adminShellState } from "./_components/admin-shell-model";
 
@@ -55,7 +55,15 @@ export const metadata: Metadata = {
 };
 
 export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
-  const state = adminShellState(decideAdminAccess(await getMeContext()));
+  const bootstrap = await getWorkspaceBootstrap();
+  if (bootstrap.kind === "session_invalidated") redirect("/login?reauth=1");
+  if (bootstrap.kind === "credential_required") redirect("/start");
+  if (bootstrap.kind === "first_site_required") redirect("/onboarding/first-site");
+  const state = adminShellState(decideAdminAccess(
+    bootstrap.kind === "ready"
+      ? { ok: true, context: bootstrap.context }
+      : { ok: false, reason: bootstrap.kind === "denied" ? "forbidden" : bootstrap.kind },
+  ));
 
   if (state.kind === "redirect") redirect(state.href);
 

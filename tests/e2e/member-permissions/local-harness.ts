@@ -28,7 +28,7 @@ const PG_BIN = process.env.GYMTRACK_TEST_PG_BIN ?? (process.platform === 'win32'
   ? join(process.env.ProgramFiles ?? 'C:\\Program Files', 'PostgreSQL', '17', 'bin')
   : '/usr/lib/postgresql/17/bin');
 
-function pgProgram(name: string): string {
+export function pgProgram(name: string): string {
   return join(PG_BIN, process.platform === 'win32' ? `${name}.exe` : name);
 }
 

@@ -1,0 +1,41 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { resolveWorkspaceBootstrap } from "./workspace-bootstrap.ts";
+
+const context = (organizations) => ({ user: { id: "user-1" }, platformAdmin: false, organizations });
+
+test("ready and terminal context outcomes avoid the onboarding request", async () => {
+  const active = context([{ role: "owner", status: "active" }]);
+  for (const [result, expected] of [
+    [{ ok: true, context: active }, { kind: "ready", context: active }],
+    [{ ok: false, reason: "forbidden" }, { kind: "denied" }],
+    [{ ok: false, reason: "unavailable" }, { kind: "unavailable" }],
+    [{ ok: false, reason: "unauthenticated" }, { kind: "unauthenticated" }],
+    [{ ok: false, reason: "unauthenticated", code: "SESSION_INVALIDATED" }, { kind: "session_invalidated" }],
+  ]) {
+    assert.deepEqual(await resolveWorkspaceBootstrap(async () => result, async () => {
+      assert.fail("unexpected onboarding request");
+    }), expected);
+  }
+});
+
+test("credential states stay gated and a completed provisioning owner is sent to first-site setup", async () => {
+  for (const [credentialState, code] of [
+    ["change_required", "PASSWORD_CHANGE_REQUIRED"],
+    ["expired", "PASSWORD_CHANGE_EXPIRED"],
+    ["revoked", "CREDENTIAL_REVOKED"],
+    ["superseded", "PASSWORD_CHANGE_REQUIRED"],
+  ]) {
+    const status = { credentialState, nextStep: "await_admin_reissue" };
+    assert.deepEqual(await resolveWorkspaceBootstrap(
+      async () => ({ ok: false, reason: "forbidden", code }),
+      async () => ({ kind: "loaded", status }),
+    ), { kind: "credential_required", status });
+  }
+
+  assert.deepEqual(await resolveWorkspaceBootstrap(
+    async () => ({ ok: true, context: context([{ role: "owner", status: "provisioning" }]) }),
+    async () => ({ kind: "loaded", status: { credentialState: "completed", nextStep: "create_first_site" } }),
+  ), { kind: "first_site_required" });
+});

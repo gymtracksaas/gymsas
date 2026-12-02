@@ -120,7 +120,7 @@ beforeAll(async () => {
       { provide: MembershipsReadService, useValue: new MembershipsReadService(database) },
       { provide: MembershipsWriteService, useValue: new MembershipsWriteService(database) },
       { provide: FinancialReadService, useValue: new FinancialReadService(database) },
-      { provide: MeService, useValue: new MeService(database, new PlatformAdminService()) },
+      { provide: MeService, useValue: new MeService(database) },
     ],
   }).compile();
   app = module.createNestApplication();

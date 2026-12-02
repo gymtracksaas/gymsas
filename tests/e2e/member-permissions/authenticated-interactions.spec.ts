@@ -1,8 +1,10 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { randomUUID } from "node:crypto";
 import type { BrowserContext } from "@playwright/test";
 import { noCustomActionsTest as test, expect } from "./journey-fixtures.ts";
 import { addMemberControl, membersUrl, signIn, signOut } from "./browser-steps.ts";
-import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_WEB_URL } from "./local-harness.ts";
+import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_WEB_URL, pgProgram } from "./local-harness.ts";
 import { FIXTURE_PASSWORD } from "./local-auth-server.ts";
 
 async function replaceAccessToken(context: BrowserContext, accessToken: string) {
@@ -46,11 +48,41 @@ test("login waits for hydration before accepting credentials", async ({ page }) 
     await email.fill(JOURNEY_FIXTURES.owner.email);
     await password.fill(FIXTURE_PASSWORD);
     await submit.click();
-    await expect(page).toHaveURL(/\/dashboard(?:\/|\?|$)/);
+    await expect(page).toHaveURL(/\/dashboard\?entry=login$/);
   } finally {
     releaseScripts();
     await page.unrouteAll({ behavior: "wait" });
   }
+});
+
+test("dashboard actions render while the cash overview query is blocked", async ({ page, acceptance }) => {
+  await signIn(page, JOURNEY_FIXTURES.owner);
+  await page.waitForLoadState("load");
+
+  const lock = spawn(pgProgram("psql"), [
+    "-X", "-qAt", "-v", "ON_ERROR_STOP=1", acceptance.harness.adminDatabaseUrl,
+  ], {
+    stdio: ["pipe", "pipe", "ignore"],
+    env: Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^PG/i.test(name))),
+  });
+  const closed = once(lock, "close");
+  try {
+    lock.stdin.write("BEGIN; LOCK TABLE app.payments IN ACCESS EXCLUSIVE MODE; SELECT 1;\n");
+    await Promise.race([
+      once(lock.stdout, "data"),
+      closed.then(() => { throw new Error("Could not acquire the disposable payments lock"); }),
+    ]);
+
+    await page.goto("/dashboard", { waitUntil: "commit" });
+    await expect(page.getByRole("heading", { name: "Operational workspace" })).toBeVisible();
+    await expect(page.getByLabel("Find a member")).toBeVisible();
+    await expect(page.getByRole("region", { name: "Cash overview" })).toHaveAttribute("aria-busy", "true");
+  } finally {
+    lock.stdin.end("ROLLBACK;\n");
+    await closed;
+  }
+  await expect(page.getByRole("heading", { name: "Cash overview" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open the cash ledger" })).toBeVisible();
 });
 
 test("an expired access token refreshes across tabs and revoked refresh cannot submit an open form", async ({ page, context, acceptance }) => {

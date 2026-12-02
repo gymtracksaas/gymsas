@@ -75,6 +75,7 @@ test.describe("session scope isolation", () => {
     let primaryMemberId = "";
     try {
       await signIn(page, multi);
+      await expect(page).toHaveURL(/\/select-organization$/);
       await test.step("arrange a distinct record in the primary organization", async () => {
         await createMemberAtSite(page, primary.id, JOURNEY_SITES.primary.id, primaryFirst);
         primaryMemberId = memberIdFromDetailUrl(page.url());

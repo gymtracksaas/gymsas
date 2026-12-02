@@ -12,7 +12,7 @@ import {
   type DatabaseOperationName,
   type TelemetryRuntime,
 } from './telemetry.runtime.js';
-import { runObservedDatabaseTransaction } from './telemetry.database.js';
+import { runObservedDatabaseTransaction, runTimedDatabaseTransaction } from './telemetry.database.js';
 import { createTelemetry } from './telemetry.js';
 
 function runtimeStub(
@@ -54,6 +54,31 @@ describe('runObservedDatabaseTransaction', () => {
     const result = await runObservedDatabaseTransaction(operation, work);
     expect(result).toBe(42);
     expect(spy).toHaveBeenCalledWith(operation, work);
+  });
+
+  it.each(['commit', 'rollback'])('records acquire and finish time on %s', async (outcome) => {
+    const failure = new Error('transaction failed');
+    const setAttribute = vi.fn();
+    vi.spyOn(trace, 'getActiveSpan').mockReturnValue({ setAttribute } as unknown as ReturnType<typeof trace.getActiveSpan>);
+    vi.spyOn(performance, 'now')
+      .mockReturnValueOnce(10)
+      .mockReturnValueOnce(15)
+      .mockReturnValueOnce(25)
+      .mockReturnValueOnce(28);
+    const result = runTimedDatabaseTransaction(
+      'identity_read',
+      (work) => work(undefined),
+      async () => {
+        if (outcome === 'rollback') throw failure;
+        return 'committed';
+      },
+    );
+    if (outcome === 'rollback') await expect(result).rejects.toBe(failure);
+    else await expect(result).resolves.toBe('committed');
+    expect(setAttribute.mock.calls).toEqual([
+      ['gymtrack.db.acquire_ms', 5],
+      ['gymtrack.db.finish_ms', 3],
+    ]);
   });
 
   it('executes work once when telemetry span setup throws', async () => {

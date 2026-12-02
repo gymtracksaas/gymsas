@@ -304,8 +304,10 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
           await stalePage.goto("/onboarding/first-site");
           await expect(stalePage.getByRole("heading", { name: "Sign in again", exact: true })).toBeVisible();
           await expect(stalePage.getByRole("button", { name: "Create first site" })).toHaveCount(0);
-          await stalePage.getByRole("button", { name: "Sign out", exact: true }).click();
-          await stalePage.goto("/login");
+          for (const path of ["/dashboard?entry=login", "/start", "/admin", "/select-organization"]) {
+            await stalePage.goto(path);
+            await expect(stalePage).toHaveURL(/\/login\?reauth=1$/);
+          }
           await expect(stalePage.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
         } finally {
           await staleContext.close();

@@ -10,6 +10,8 @@ import { and, eq, sql } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import {
   CredentialGateService,
+  credentialGateProjection,
+  normalizeCredentialGate,
   type CredentialGateRow,
   PASSWORD_CHANGE_EXPIRED_CODE,
 } from '../auth/credential-gate.service.js';
@@ -17,6 +19,7 @@ import { AuthAdminService } from '../auth-admin/auth-admin.service.js';
 import { AdminAuditService } from '../admin-provisioning/admin-audit.service.js';
 import { DatabaseService } from '../database/database.service.js';
 import { credentialGates } from '../database/schema/credential-gates.schema.js';
+import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 import { isAcceptableNewPassword } from './temporary-password.js';
 
 /**
@@ -96,7 +99,18 @@ export class CredentialOnboardingService {
   /** The one allowlisted read while the gate is set. */
   async getStatus(user: AuthenticatedUser): Promise<OnboardingStatus> {
     return this.database.withIdentity(user.id, async (tx) => {
-      const gate = await this.gates.read(tx, user.id);
+      const [row] = await runObservedDatabaseTransaction('credential_onboarding', async () =>
+        tx.select({
+          gate: credentialGateProjection,
+          organizationStatus: sql<OnboardingStatus['organizationStatus']>`
+            private.credential_onboarding_organization_status()
+          `,
+        })
+          .from(credentialGates)
+          .where(eq(credentialGates.authUserId, user.id))
+          .limit(1),
+      );
+      const gate = normalizeCredentialGate(row?.gate);
       if (gate === null) {
         return {
           credentialState: 'none',
@@ -107,12 +121,7 @@ export class CredentialOnboardingService {
         };
       }
 
-      // This projection stays available while the restrictive business policy
-      // hides memberships and organizations, including after password change.
-      const [row] = await tx.execute<{ status: OnboardingStatus['organizationStatus'] }>(sql`
-        SELECT private.credential_onboarding_organization_status() AS status
-      `);
-      const organizationStatus = row?.status ?? null;
+      const organizationStatus = row?.organizationStatus ?? null;
 
       // The signed Auth claim binds this session to the provider-side
       // generation. It fails closed if a delayed/unknown Auth request races an

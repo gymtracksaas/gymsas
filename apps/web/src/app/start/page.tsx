@@ -2,8 +2,7 @@ import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
 
 import { ActionLink, ActionRow, LogoutForm } from "@/components/actions";
-import { getCredentialOnboarding } from "@/lib/api/credential-onboarding";
-import { getMeContext } from "@/lib/api/me-context";
+import { getWorkspaceBootstrap } from "@/lib/api/workspace-bootstrap";
 import { toStartRoutingContext } from "@/lib/auth/start-routing";
 import { APP_EYEBROW } from "@/lib/ui/presentation";
 import StartRouter from "./start-router";
@@ -24,12 +23,14 @@ import { PasswordChangeForm } from "./password-change-form";
 export const dynamic = "force-dynamic";
 
 export default async function StartPage() {
-  const onboarding = await getCredentialOnboarding();
-  if (onboarding.kind === "loaded" && ["change_required", "expired", "revoked", "superseded"].includes(onboarding.status.credentialState)) {
-    const state = onboarding.status.credentialState;
-    const reconcile = onboarding.status.nextStep === "reconcile_password_change";
-    const expiredAt = onboarding.status.expiresAt
-      ? new Date(onboarding.status.expiresAt).toLocaleString("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })
+  const bootstrap = await getWorkspaceBootstrap();
+  if (bootstrap.kind === "session_invalidated") redirect("/login?reauth=1");
+  if (bootstrap.kind === "credential_required") {
+    const status = bootstrap.status;
+    const state = status.credentialState;
+    const reconcile = status.nextStep === "reconcile_password_change";
+    const expiredAt = status.expiresAt
+      ? new Date(status.expiresAt).toLocaleString("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })
       : null;
     return (
       <StartFrame
@@ -37,7 +38,7 @@ export default async function StartPage() {
         lead="This account must complete credential onboarding before opening any Gymtrack workspace."
         title={state === "change_required" ? reconcile ? "Confirm your password change" : "Credential onboarding" : state === "expired" ? "Temporary password expired" : state === "superseded" ? "Credential replaced" : "Credential access revoked"}
       >
-        {state === "change_required" && (onboarding.status.canChangePassword || reconcile) ? (
+        {state === "change_required" && (status.canChangePassword || reconcile) ? (
           <div className="rounded-2xl border border-border bg-card p-5 sm:p-6">
             <p className="text-[15px] leading-relaxed text-muted-foreground">
               {reconcile
@@ -70,7 +71,7 @@ export default async function StartPage() {
       </StartFrame>
     );
   }
-  if (onboarding.kind === "unavailable") {
+  if (bootstrap.kind === "unavailable") {
     return (
       <StartFrame
         eyebrow={APP_EYEBROW}
@@ -90,10 +91,14 @@ export default async function StartPage() {
       </StartFrame>
     );
   }
-  if (onboarding.kind === "loaded" && onboarding.status.nextStep === "create_first_site") {
+  if (bootstrap.kind === "first_site_required") {
     redirect("/onboarding/first-site");
   }
-  const context = toStartRoutingContext(await getMeContext());
+  const context = toStartRoutingContext(
+    bootstrap.kind === "ready"
+      ? { ok: true, context: bootstrap.context }
+      : { ok: false, reason: bootstrap.kind === "denied" ? "forbidden" : bootstrap.kind },
+  );
   return (
     <StartFrame
       eyebrow={APP_EYEBROW}
