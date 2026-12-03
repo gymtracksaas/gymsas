@@ -155,8 +155,24 @@ and [standing authorization](../AGENTS.md#standing-authorization)).
 
 | Path | Current owner |
 | --- | --- |
-| DEV previews | Vercel Git integration (independent of CircleCI) |
+| DEV previews | Vercel Git integration on `develop` (independent of CircleCI) |
 | PROD rollout | [production/rollout.md](production/rollout.md) and [production/database-release.md](production/database-release.md) |
 | Environment config | [`trackgym101/-gymsas-config`](https://github.com/trackgym101/-gymsas-config) (`main`, GitHub Actions) |
 | SQL migrations | [database-migrations.md](database-migrations.md) |
 | Delivery routes & internals | [delivery.md](delivery.md) |
+
+## Vercel Git deployments
+
+Both versioned project configs enable automatic Git deployments only for `develop`.
+Feature branches, including slash-named branches, and `main` do not trigger Git
+deployments. Protected `develop` receives changes through merge; both web and API
+then build for DEV. CircleCI validation and the native GitLab merge gate remain
+required. Existing failed statuses on earlier commits are historical and are not
+cleared by this policy.
+
+After rollout, verify that a new feature revision creates no failing web or API
+Vercel deployment check and that both projects deploy the resulting merged
+`develop` SHA. The policy is versioned configuration, not proof of hosted behavior.
+To restore the prior branch policy, revert the configuration change on both
+projects through a reviewed MR; retain `main` Git suppression and the manual
+paired PROD staging procedure. See [Vercel Git configuration](https://vercel.com/docs/project-configuration/git-configuration).

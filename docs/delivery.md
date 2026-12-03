@@ -15,8 +15,8 @@ For PROD releases, use [production/rollout.md](production/rollout.md).
 - **CI vs. deployment:** CircleCI (and the `develop` GitHub Actions/Blacksmith
   bridge) runs validation only — no CI job applies hosted SQL or deploys the
   app. Native GitLab runner jobs are disabled. Vercel Git integration builds DEV
-  previews independently; GitHub Actions owns config-only DEV sync gated by
-  `CONFIG_DEV_DELIVERY_ENABLED=true`.
+  previews from `develop` independently; feature branches do not deploy. GitHub
+  Actions owns config-only DEV sync gated by `CONFIG_DEV_DELIVERY_ENABLED=true`.
 - **SQL migrations:** The guarded manual premerge DEV procedure in
   [database-migrations.md](database-migrations.md) remains authoritative.
 - **Target registry:** [environments.json](environments.json) maps the verified
