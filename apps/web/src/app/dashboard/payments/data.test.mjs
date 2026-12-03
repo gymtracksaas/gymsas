@@ -101,8 +101,8 @@ let respond = () => {
 
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (url, init = {}) => {
-  calls.push({ method: (init.method ?? "GET").toUpperCase(), url: String(url) });
-  return respond({ method: (init.method ?? "GET").toUpperCase(), url: String(url) });
+  calls.push({ method: (init.method ?? "GET").toUpperCase(), url: String(url), headers: init.headers });
+  return respond({ method: (init.method ?? "GET").toUpperCase(), url: String(url), headers: init.headers });
 };
 
 beforeEach(() => {
@@ -323,6 +323,45 @@ test("searchLedgerCollectors is refused for a non-owner", async () => {
   const result = await searchLedgerCollectors({ organizationId: ORGANIZATION_ID, query: "", offset: 0 });
   assert.equal(result.ok, false);
   assert.equal("items" in result, false);
+});
+
+test("resolveLedgerCollector keeps a held old-organization lookup from shadowing a newer one", async () => {
+  const otherOrganizationId = id(5);
+  const otherOrganization = organization({ id: otherOrganizationId });
+
+  let releaseFirst = () => {};
+  const heldFirst = new Promise(resolve => { releaseFirst = resolve; });
+  let staffCalls = 0;
+
+  respond = async ({ url, headers }) => {
+    if (url.endsWith("/v1/me/context")) {
+      return Response.json({
+        user: { id: id(10), email: "staff@example.test" },
+        organizations: [currentOrganization, otherOrganization],
+        platformAdmin: false,
+      });
+    }
+    if (url.includes("/staff?")) {
+      staffCalls += 1;
+      const callNo = staffCalls;
+      const organizationId = new Headers(headers ?? {}).get("x-organization-id");
+      if (callNo === 1) await heldFirst;
+      const authUserId = organizationId === otherOrganizationId.toLowerCase() ? id(200) : id(100);
+      return Response.json({ items: [staffMember(1, { authUserId, organizationId })], limit: 1, offset: 0, hasMore: false });
+    }
+    throw new Error("unexpected dispatch to " + url);
+  };
+
+  currentOrganization = organization();
+  const firstPromise = resolveLedgerCollector(ORGANIZATION_ID, id(100));
+  await new Promise(resolve => setTimeout(resolve, 10));
+  const second = await resolveLedgerCollector(otherOrganizationId, id(200));
+  assert.equal(second.ok, true);
+  if (second.ok) assert.equal(second.collector?.authUserId, id(200));
+  releaseFirst();
+  const first = await firstPromise;
+  assert.equal(first.ok, true);
+  if (first.ok) assert.equal(first.collector?.authUserId, id(100));
 });
 
 after(() => {
