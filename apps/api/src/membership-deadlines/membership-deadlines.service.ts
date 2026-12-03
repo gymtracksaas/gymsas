@@ -116,6 +116,14 @@ function deadlineRows(tx: DatabaseTransaction, scope: CustomerScope, filters: De
     .$dynamic();
 }
 
+export const DEADLINE_EXPORT_MAX_ROWS = 60_000;
+
+export async function boundedDeadlineExport(query: { limit: (count: number) => PromiseLike<DeadlineRow[]> }) {
+  const rows = await query.limit(DEADLINE_EXPORT_MAX_ROWS + 1);
+  if (rows.length > DEADLINE_EXPORT_MAX_ROWS) throw new CustomerDomainError('DEADLINE_EXPORT_TOO_LARGE');
+  return rows;
+}
+
 export const deadlinePermission = { resource: 'memberships', permission: 'memberships.read' } as const;
 export const deadlineMemberPermission = { resource: 'members', permission: 'members.read' } as const;
 
@@ -166,7 +174,7 @@ export class MembershipDeadlinesService {
       { organizationHeader, resource: 'membership-deadlines' },
       async (tx, scope) => {
         await this.assertSite(tx, scope, filters);
-        return await deadlineRows(tx, scope, filters, this.rbacRollout);
+        return boundedDeadlineExport(deadlineRows(tx, scope, filters, this.rbacRollout));
       },
     );
   }

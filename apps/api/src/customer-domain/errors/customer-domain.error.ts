@@ -6,6 +6,7 @@ export const customerErrorDefinitions = {
   INVALID_MEMBER_EMAIL: [400, 'Bad Request', 'Invalid member email'],
   UNAUTHENTICATED: [401, 'Unauthorized', 'Not authenticated'],
   FORBIDDEN: [403, 'Forbidden', 'Access denied'],
+  DEADLINE_EXPORT_TOO_LARGE: [413, 'Payload Too Large', 'Too many rows to export'],
   CASH_CODE_REQUIRED: [409, 'Conflict', 'Configure a personal cash code first'],
   CASH_CODE_INVALID: [403, 'Forbidden', 'Cash code refused'],
   CASH_CODE_LOCKED: [429, 'Too Many Requests', 'Cash code temporarily locked'],

@@ -514,7 +514,7 @@ paths:
       - $ref: "#/components/parameters/Organization"
     get:
       operationId: exportMembershipDeadlines
-      description: Owner-only UTF-8 CSV attachment containing all matching rows in list order.
+      description: Owner-only UTF-8 CSV attachment containing up to 60,000 matching data rows in list order.
       parameters:
         - *deadlineView
         - $ref: "#/components/parameters/SiteFilter"
@@ -531,6 +531,21 @@ paths:
         "400": *bad
         "401": *unauth
         "403": *forbidden
+        "413":
+          description: Export exceeds 60,000 data rows (DEADLINE_EXPORT_TOO_LARGE); no CSV is sent.
+          headers:
+            <<: *cache
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [statusCode, error, code, message]
+                properties:
+                  statusCode: { type: integer, enum: [413] }
+                  error: { type: string, enum: [Payload Too Large] }
+                  code: { type: string, enum: [DEADLINE_EXPORT_TOO_LARGE] }
+                  message: { type: string }
         "500": *internal
         "503": *unavailable
 components:

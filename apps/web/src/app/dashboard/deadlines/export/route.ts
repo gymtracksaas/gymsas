@@ -21,6 +21,9 @@ export async function GET(request: Request) {
 
   const result = await exportDeadlines(params.organization, filters, request.signal);
   if (!result.ok) {
+    if (result.status === 413 && result.code === "DEADLINE_EXPORT_TOO_LARGE") {
+      return Response.json({ code: "DEADLINE_EXPORT_TOO_LARGE" }, { status: 413, headers });
+    }
     const status = failureStatuses[result.failure] ?? 503;
     return new Response(status === 403 ? "Accès refusé." : "L’export des échéances est indisponible.", { status, headers });
   }

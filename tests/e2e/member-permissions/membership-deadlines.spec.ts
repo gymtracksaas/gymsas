@@ -201,6 +201,13 @@ test("Owner views local membership deadlines, exports all matching rows and sees
     await expect(page.getByText("Aucune échéance", { exact: true })).toBeVisible();
     await expect(page.getByRole("alert").filter({ hasText: "L’export des échéances est indisponible." })).toHaveCount(0);
 
+    await page.route("**/dashboard/deadlines/export?*", async route => {
+      await route.fulfill({ status: 413, contentType: "application/json", body: JSON.stringify({ code: "DEADLINE_EXPORT_TOO_LARGE" }) });
+    });
+    await page.getByRole("button", { name: "Exporter en CSV" }).click();
+    await expect(page.getByRole("alert")).toContainText("Affinez vos filtres et réessayez.");
+    await page.unroute("**/dashboard/deadlines/export?*");
+
     harness.adminSql(`
       UPDATE app.membership_plans SET name='Abonnement annuel standard pour les nouveaux adhérents' WHERE id='${planId}';
       INSERT INTO app.customers(organization_id,site_id,first_name,last_name)

@@ -517,6 +517,21 @@ test("deadline export forwards the unread body and propagates client abort", asy
   });
 });
 
+test("deadline export preserves the typed size rejection", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    const result = await tryRequestGymtrackDeadlineCsv("/membership-deadlines/export", {
+      organizationId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      resolveAuth: authenticated,
+      fetcher: async () => Response.json({ code: "DEADLINE_EXPORT_TOO_LARGE" }, { status: 413 }),
+    }, new AbortController().signal);
+    assert.equal(result.ok, false);
+    if (!result.ok) {
+      assert.equal(result.error.status, 413);
+      assert.equal(result.error.code, "DEADLINE_EXPORT_TOO_LARGE");
+    }
+  });
+});
+
 test("a pre-aborted caller signal is reported as cancelled without dispatch", async () => {
   await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
     const controller = new AbortController();
