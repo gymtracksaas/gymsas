@@ -59,10 +59,10 @@ test('native GitLab execution stays disabled for every event', () => {
   for (const [, job] of jobs) assert.deepEqual(job.rules, [{ when: 'never' }]);
 });
 
-test('Vercel web and API disable Git deployments from main while preserving other branches', () => {
+test('Vercel web and API enable Git deployments only for develop', () => {
   for (const app of ['web', 'api']) {
     const config = JSON.parse(readFileSync(new URL(`../../apps/${app}/vercel.json`, import.meta.url), 'utf8'));
-    assert.deepEqual(config.git?.deploymentEnabled, { main: false }, app);
+    assert.deepEqual(config.git?.deploymentEnabled, { '**': false, develop: true, main: false }, app);
   }
 });
 
