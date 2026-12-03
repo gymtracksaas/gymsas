@@ -86,7 +86,6 @@ describe('Platform Admin application review routes (e2e)', () => {
 
   it('answers 401 without an identity and 403 without current Admin eligibility', async () => {
     const cases: Array<[string, string]> = [
-      ['get', '/admin/applications'],
       ['get', `/admin/applications/${application.id}`],
       ['post', `/admin/applications/${application.id}/reject`],
     ];
@@ -129,11 +128,6 @@ describe('Platform Admin application review routes (e2e)', () => {
   it('validates the identifier, the status filter and the page window', async () => {
     const invalid: Array<[string, string]> = [
       ['/admin/applications/not-a-uuid', 'get'],
-      ['/admin/applications?status=archived', 'get'],
-      ['/admin/applications?limit=0', 'get'],
-      ['/admin/applications?limit=101', 'get'],
-      ['/admin/applications?limit=1.5', 'get'],
-      ['/admin/applications?offset=-1', 'get'],
     ];
     for (const [path, method] of invalid) {
       await request(app.getHttpServer())[method as 'get'](path)

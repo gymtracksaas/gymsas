@@ -1,7 +1,20 @@
 import { ConfigService } from '@nestjs/config';
+import { InMemoryLogRecordExporter } from '@opentelemetry/sdk-logs';
+import { InMemorySpanExporter } from '@opentelemetry/sdk-trace-node';
+import { AggregationTemporality, InMemoryMetricExporter } from '@opentelemetry/sdk-metrics';
+import { readTelemetrySettings } from '../src/telemetry/telemetry.config.js';
+import { createTelemetry } from '../src/telemetry/telemetry.js';
+import { setActiveTelemetryRuntime } from '../src/telemetry/telemetry.runtime.js';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import { AdminApplicationsController } from '../src/admin-applications/admin-applications.controller.js';
+import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
+import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
+import { PlatformAdminGuard } from '../src/platform-admin/platform-admin.guard.js';
 import postgres from 'postgres';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { CredentialGateService } from '../src/auth/credential-gate.service.js';
 import { AdminApplicationsService } from '../src/admin-applications/admin-applications.service.js';
 import { AdminAuditService } from '../src/admin-provisioning/admin-audit.service.js';
 import { DatabaseService } from '../src/database/database.service.js';
@@ -47,6 +60,7 @@ describe('Platform Admin application review against real PostgreSQL', () => {
       harness.database,
       new PlatformAdminService(),
       new AdminAuditService(),
+      new CredentialGateService(harness.database),
     );
     runtime = postgres({
       host: '127.0.0.1',
@@ -94,11 +108,190 @@ describe('Platform Admin application review against real PostgreSQL', () => {
     return Number(row.count);
   }
 
+  it('compares credential revocation after the gate in the original and candidate paths', async () => {
+    const user = { id: customerFixture.platformOnly };
+    const gate = new CredentialGateService(harness.database);
+    const issued = new Date();
+    const revoke = async () => {
+      await harness.admin`INSERT INTO private.credential_gates
+        (auth_user_id, generation, state, organization_id, issued_at, expires_at, invalid_before, revoked_at)
+        VALUES (${user.id}, 1, 'revoked', ${customerFixture.atlas}, ${issued},
+          ${new Date(issued.getTime() + 72 * 60 * 60 * 1000)}, ${issued}, ${issued})`;
+    };
+    const applicationId = await createApplication();
+    try {
+      expect((await gate.evaluate(user)).kind).toBe('allow');
+      await revoke();
+      const original = await service.get(user.id, applicationId);
+      await harness.admin`DELETE FROM private.credential_gates WHERE auth_user_id = ${user.id}`;
+      const originalRead = gate.withAllowedIdentityRead.bind(gate);
+      const intercept = vi.spyOn(gate, 'withAllowedIdentityRead').mockImplementation(
+        (identity, work) => originalRead(identity, async (tx) => {
+          await revoke();
+          return work(tx);
+        }),
+      );
+      try {
+        const candidate = new AdminApplicationsService(harness.database, new PlatformAdminService(), new AdminAuditService(), gate);
+        expect(original.id).toBe(applicationId);
+        await expect(candidate.list(user, { status: 'pending' })).rejects.toMatchObject({ status: 403 });
+      } finally {
+        intercept.mockRestore();
+      }
+    } finally {
+      await harness.admin`DELETE FROM private.credential_gates WHERE auth_user_id = ${user.id}`;
+    }
+  });
+
+  it('denies credentials revoked before the gate', async () => {
+    const user = { id: customerFixture.platformOnly };
+    const issued = new Date();
+    try {
+      await harness.admin`INSERT INTO private.credential_gates
+        (auth_user_id, generation, state, organization_id, issued_at, expires_at, invalid_before, revoked_at)
+        VALUES (${user.id}, 1, 'revoked', ${customerFixture.atlas}, ${issued},
+          ${new Date(issued.getTime() + 72 * 60 * 60 * 1000)}, ${issued}, ${issued})`;
+      const gate = new CredentialGateService(harness.database);
+      expect(await gate.evaluate(user)).toMatchObject({ kind: 'deny', status: 403 });
+      await expect(service.list(user, {})).rejects.toMatchObject({ status: 403 });
+    } finally {
+      await harness.admin`DELETE FROM private.credential_gates WHERE auth_user_id = ${user.id}`;
+    }
+  });
+
+  it('preserves stale credential denial before list validation', async () => {
+    const issued = new Date(Date.now() - 60_000);
+    const cutoff = new Date(Date.now() - 30_000);
+    const user = { id: customerFixture.platformOnly, credentialGeneration: 1, issuedAt: Math.floor(issued.getTime() / 1000) };
+    try {
+      await harness.admin`INSERT INTO private.credential_gates
+        (auth_user_id, generation, state, organization_id, issued_at, expires_at, invalid_before, completed_at)
+        VALUES (${user.id}, 1, 'completed', ${customerFixture.atlas}, ${issued},
+          ${new Date(issued.getTime() + 72 * 60 * 60 * 1000)}, ${cutoff}, ${cutoff})`;
+      const gate = new CredentialGateService(harness.database);
+      expect(await gate.evaluate(user)).toMatchObject({ kind: 'deny', status: 401 });
+      await expect(service.list(user, { status: 'invalid' })).rejects.toMatchObject({ status: 401 });
+      await expect(service.list({ ...user, issuedAt: Math.floor(Date.now() / 1000) }, {})).resolves.toHaveProperty('applications');
+    } finally {
+      await harness.admin`DELETE FROM private.credential_gates WHERE auth_user_id = ${user.id}`;
+    }
+  });
+
+  it('denies platform-admin revocation between eligibility checks', async () => {
+    const user = { id: customerFixture.platformOnly };
+    const platformAdmins = new PlatformAdminService();
+    expect(await harness.database.withIdentity(user.id, (tx) => platformAdmins.isEligible(tx, user.id))).toBe(true);
+    await harness.admin`UPDATE private.platform_admins SET revoked_at = now() WHERE auth_user_id = ${user.id}`;
+    try {
+      await expect(service.get(user.id, '00000000-0000-4000-8000-000000000000')).rejects.toMatchObject({ status: 403 });
+    } finally {
+      await harness.admin`UPDATE private.platform_admins SET revoked_at = NULL WHERE auth_user_id = ${user.id}`;
+    }
+    const original = platformAdmins.isEligible.bind(platformAdmins);
+    let checks = 0;
+    const intercept = vi.spyOn(platformAdmins, 'isEligible').mockImplementation(async (tx, id) => {
+      const eligible = await original(tx, id);
+      if (++checks === 1) {
+        await harness.admin`UPDATE private.platform_admins SET revoked_at = now() WHERE auth_user_id = ${user.id}`;
+      }
+      return eligible;
+    });
+    const candidate = new AdminApplicationsService(harness.database, platformAdmins, new AdminAuditService(), new CredentialGateService(harness.database));
+    try {
+      await expect(candidate.list(user, {})).rejects.toMatchObject({ status: 403 });
+      expect(checks).toBe(2);
+    } finally {
+      intercept.mockRestore();
+      await harness.admin`UPDATE private.platform_admins SET revoked_at = NULL WHERE auth_user_id = ${user.id}`;
+    }
+  });
+
+  it('enforces list authorization and validation through the HTTP boundary', async () => {
+    const httpDatabase = new DatabaseService(new ConfigService({
+      DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${harness.port}/${harness.databaseName}?max=1`,
+    }));
+    const module = await Test.createTestingModule({
+      controllers: [AdminApplicationsController],
+      providers: [
+        SupabaseJwtGuard, PlatformAdminGuard, PlatformAdminService, AdminAuditService,
+        { provide: DatabaseService, useValue: httpDatabase },
+        { provide: CredentialGateService, useValue: new CredentialGateService(httpDatabase) },
+        { provide: SupabaseJwtService, useValue: { verify: async (token: string) => ({ id: token === 'admin' ? customerFixture.platformOnly : customerFixture.atlasOwner }) } },
+        AdminApplicationsService,
+      ],
+    }).compile();
+    const app = module.createNestApplication();
+    const settings = readTelemetrySettings({
+      GYMTRACK_TELEMETRY_MODE: 'grafana',
+      GRAFANA_LOCAL_OTLP_ENDPOINT: 'https://otlp-gateway-prod-eu-west-0.grafana.net/otlp',
+      GRAFANA_LOCAL_OTLP_HEADERS: 'Authorization=Basic synthetic',
+    });
+    if (!settings.enabled) throw new Error('Expected telemetry to be enabled');
+    const logs = new InMemoryLogRecordExporter();
+    const telemetry = createTelemetry(settings, {
+      exporters: { log: logs, trace: new InMemorySpanExporter(), metric: new InMemoryMetricExporter(AggregationTemporality.CUMULATIVE) },
+      waitUntil: () => {},
+    });
+    if (!telemetry.middleware) throw new Error('Expected telemetry middleware');
+    app.use(telemetry.middleware);
+    setActiveTelemetryRuntime(telemetry);
+    await app.init();
+    try {
+      await request(app.getHttpServer()).get('/admin/applications').expect(401);
+      await request(app.getHttpServer()).get('/admin/applications?status=archived').set('Authorization', 'Bearer owner').expect(403);
+      for (const query of ['status=archived', 'limit=0', 'limit=101', 'limit=1.5', 'offset=-1']) {
+        await request(app.getHttpServer()).get(`/admin/applications?${query}`).set('Authorization', 'Bearer admin').expect(400);
+      }
+      const denied = await request(app.getHttpServer()).get('/admin/applications?status=archived').set('Authorization', 'Bearer owner');
+      const detail = await request(app.getHttpServer()).get('/admin/applications/not-a-uuid').set('Authorization', 'Bearer owner');
+      const reject = await request(app.getHttpServer()).post('/admin/applications/not-a-uuid/reject').set('Authorization', 'Bearer owner').send({});
+      expect(detail.status).toBe(denied.status);
+      expect(reject.status).toBe(denied.status);
+      expect(detail.body).toEqual(denied.body);
+      expect(reject.body).toEqual(denied.body);
+      expect(detail.headers['cache-control']).toBe(denied.headers['cache-control']);
+      const issued = new Date();
+      try {
+        await harness.admin`INSERT INTO private.credential_gates
+          (auth_user_id, generation, state, organization_id, issued_at, expires_at, invalid_before, revoked_at)
+          VALUES (${customerFixture.platformOnly}, 1, 'revoked', ${customerFixture.atlas}, ${issued},
+            ${new Date(issued.getTime() + 72 * 60 * 60 * 1000)}, ${issued}, ${issued})`;
+        const listDenied = await request(app.getHttpServer()).get('/admin/applications?status=invalid').set('Authorization', 'Bearer admin');
+        const detailDenied = await request(app.getHttpServer()).get('/admin/applications/not-a-uuid').set('Authorization', 'Bearer admin');
+        expect(listDenied.status).toBe(403);
+        expect(listDenied.body).toEqual(detailDenied.body);
+        expect(listDenied.headers['cache-control']).toBe(detailDenied.headers['cache-control']);
+      } finally {
+        await harness.admin`DELETE FROM private.credential_gates WHERE auth_user_id = ${customerFixture.platformOnly}`;
+      }
+      const failure = vi.spyOn(httpDatabase, 'withIdentity').mockRejectedValueOnce(new Error('gate unavailable'));
+      try {
+        const unavailable = await request(app.getHttpServer()).get('/admin/applications').set('Authorization', 'Bearer admin').expect(503);
+        expect(unavailable.body.code).toBe('CREDENTIAL_STATUS_UNAVAILABLE');
+      } finally {
+        failure.mockRestore();
+      }
+      await request(app.getHttpServer()).get('/admin/applications?status=pending').set('Authorization', 'Bearer admin').expect(200);
+      await telemetry.flush();
+      const events = logs.getFinishedLogRecords().map(({ body }) => {
+        if (typeof body !== 'string') throw new Error('Expected JSON telemetry');
+        return JSON.parse(body);
+      });
+      expect(events).toEqual(expect.arrayContaining([
+        expect.objectContaining({ route: '/admin/applications', status_class: '2xx', db_transactions: 1, db_repeated_transactions: 0 }),
+      ]));
+    } finally {
+      await app.close();
+      await telemetry.shutdown();
+      setActiveTelemetryRuntime(undefined);
+    }
+  });
+
   it('lists the queue with explicit fields, a total and a deterministic order', async () => {
     const first = await createApplication();
     const second = await createApplication();
 
-    const page = await service.list(customerFixture.platformOnly, 'pending', 25, 0);
+    const page = await service.list({ id: customerFixture.platformOnly }, { status: 'pending', limit: '25', offset: '0' });
     expect(page.total).toBeGreaterThanOrEqual(2);
     const ids = page.applications.map((application) => application.id);
     expect(ids).toContain(first);
@@ -121,6 +314,21 @@ describe('Platform Admin application review against real PostgreSQL', () => {
       expect(JSON.stringify(application)).not.toContain('idempotency');
       expect(JSON.stringify(application)).not.toContain('fingerprint');
     }
+  });
+
+  it('filters pending, rejected and all applications consistently', async () => {
+    const pendingId = await createApplication();
+    const rejectedId = await createApplication();
+    const user = { id: customerFixture.platformOnly };
+    await service.reject(user.id, rejectedId, 0);
+    const pending = await service.list(user, { status: 'pending' });
+    const rejected = await service.list(user, { status: 'rejected' });
+    const all = await service.list(user, { status: 'all' });
+    expect(pending.applications.map((row) => row.id)).toContain(pendingId);
+    expect(pending.applications.map((row) => row.id)).not.toContain(rejectedId);
+    expect(rejected.applications.map((row) => row.id)).toContain(rejectedId);
+    expect(rejected.applications.map((row) => row.id)).not.toContain(pendingId);
+    expect(all.total).toBeGreaterThanOrEqual(2);
   });
 
   it('reads one application for a verified Platform Admin', async () => {
@@ -148,7 +356,7 @@ describe('Platform Admin application review against real PostgreSQL', () => {
   it('denies a caller without current Platform Admin eligibility', async () => {
     const id = await createApplication();
     for (const actor of [customerFixture.atlasOwner, customerFixture.atlasManager]) {
-      await expect(service.list(actor, 'pending', 25, 0)).rejects.toMatchObject({
+      await expect(service.list({ id: actor }, { status: 'pending', limit: '25', offset: '0' })).rejects.toMatchObject({
         status: 403,
       });
       await expect(service.get(actor, id)).rejects.toMatchObject({ status: 403 });
@@ -162,7 +370,7 @@ describe('Platform Admin application review against real PostgreSQL', () => {
     await harness.admin`INSERT INTO private.platform_admins(auth_user_id, revoked_at)
       VALUES (${revoked}, now())`;
     const id = await createApplication();
-    await expect(service.list(revoked, 'pending', 25, 0)).rejects.toMatchObject({
+    await expect(service.list({ id: revoked }, { status: 'pending', limit: '25', offset: '0' })).rejects.toMatchObject({
       status: 403,
     });
     await expect(service.reject(revoked, id, 0)).rejects.toMatchObject({ status: 403 });
@@ -223,6 +431,7 @@ describe('Platform Admin application review against real PostgreSQL', () => {
       secondDatabase,
       new PlatformAdminService(),
       new AdminAuditService(),
+      new CredentialGateService(secondDatabase),
     );
     try {
       const results = await Promise.allSettled([
@@ -262,9 +471,9 @@ describe('Platform Admin application review against real PostgreSQL', () => {
 
   it('pages through more than fifty applications with a stable order', async () => {
     await createApplications(60);
-    const first = await service.list(customerFixture.platformOnly, 'pending', 25, 0);
-    const second = await service.list(customerFixture.platformOnly, 'pending', 25, 25);
-    const third = await service.list(customerFixture.platformOnly, 'pending', 25, 50);
+    const first = await service.list({ id: customerFixture.platformOnly }, { status: 'pending', limit: '25', offset: '0' });
+    const second = await service.list({ id: customerFixture.platformOnly }, { status: 'pending', limit: '25', offset: '25' });
+    const third = await service.list({ id: customerFixture.platformOnly }, { status: 'pending', limit: '25', offset: '50' });
     expect(first.total).toBeGreaterThanOrEqual(60);
     expect(first.applications).toHaveLength(25);
     expect(second.applications).toHaveLength(25);
@@ -274,7 +483,7 @@ describe('Platform Admin application review against real PostgreSQL', () => {
     );
     expect(new Set(seen).size).toBe(seen.length);
     // The same query twice returns the same rows in the same order.
-    const again = await service.list(customerFixture.platformOnly, 'pending', 25, 0);
+    const again = await service.list({ id: customerFixture.platformOnly }, { status: 'pending', limit: '25', offset: '0' });
     expect(again.applications.map((application) => application.id)).toEqual(
       first.applications.map((application) => application.id),
     );
