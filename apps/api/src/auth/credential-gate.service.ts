@@ -229,6 +229,23 @@ export class CredentialGateService {
     }
   }
 
+  async assertAllowedInTransaction(tx: DatabaseTransaction, user: AuthenticatedUser): Promise<void> {
+    let decision: CredentialGateDecision;
+    try {
+      decision = await this.evaluateInTransaction(tx, user);
+    } catch {
+      throw new CredentialGateReadException({
+        statusCode: 503,
+        code: 'CREDENTIAL_STATUS_UNAVAILABLE',
+        message: 'Credential status is unavailable',
+      }, 503);
+    }
+    if (decision.kind === 'deny') {
+      const denial = credentialGateException(decision);
+      throw new CredentialGateReadException(denial.getResponse(), denial.getStatus());
+    }
+  }
+
   private async evaluateInTransaction(
     tx: DatabaseTransaction,
     user: AuthenticatedUser,
