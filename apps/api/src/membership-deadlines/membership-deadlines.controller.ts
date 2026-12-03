@@ -6,6 +6,7 @@ import { deadlinesCsvChunks } from './deadlines-csv.js';
 import type { Request } from 'express';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
+import { CredentialGateExempt } from '../auth/auth.module.js';
 import { CustomerDomainHttp, invalidRequest, pagination, queryRecord, rawCustomerQuery, uuid } from '../customer-domain/index.js';
 import { MembershipDeadlinesService, type DeadlineFilters } from './membership-deadlines.service.js';
 
@@ -32,9 +33,14 @@ export class MembershipDeadlinesController {
   }
 
   @Get()
+  @CredentialGateExempt()
   list(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') organization: unknown, @Req() request: Request) {
-    const query = queryRecord(rawCustomerQuery(request.originalUrl), ['view', 'siteId', 'offset', 'limit']);
-    return this.deadlines.list(user, organization, deadlineFilters(query), pagination(query));
+    return this.deadlines.listForRequest(user, () => {
+      const query = queryRecord(rawCustomerQuery(request.originalUrl), ['view', 'siteId', 'offset', 'limit']);
+      const filters = deadlineFilters(query);
+      const page = pagination(query);
+      return { organizationId: organizationHeader(organization), filters, page };
+    });
   }
 
   @Get('export')

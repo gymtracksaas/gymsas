@@ -14,6 +14,7 @@ import type { Request } from 'express';
 
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
+import { CredentialGateExempt } from '../auth/auth.module.js';
 import {
   createMembership,
   CustomerDomainHttp,
@@ -58,16 +59,16 @@ export class MembershipsController {
   }
 
   @Get()
+  @CredentialGateExempt()
   list(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') rawOrganizationId: unknown,
     @Req() request: Request,
   ) {
-    return this.reads.list(
-      user,
-      this.organizationId(rawOrganizationId),
-      this.listQuery(request),
-    );
+    return this.reads.listForRequest(user, () => ({
+      organizationId: this.organizationId(rawOrganizationId),
+      query: this.listQuery(request),
+    }));
   }
 
   @Get(':membershipId')

@@ -18,7 +18,9 @@ export type DatabaseOperationName =
   | 'customer_scope'
   | 'dashboard_upcoming'
   | 'dashboard_expired'
-  | 'dashboard_cash_summary';
+  | 'dashboard_cash_summary'
+  | 'staff_admin_scope_bind'
+  | 'payments_ledger';
 
 export type DatabaseTimingRecorder = (phase: 'acquire' | 'finish', elapsedMs: number) => void;
 
