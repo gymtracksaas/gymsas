@@ -25,10 +25,6 @@ export function isMainRef(ref) {
   return value === 'main' || value === 'master' || value === 'refs/heads/main' || value === 'refs/heads/master' || value === 'origin/main' || value === 'origin/master' || value === 'refs/remotes/origin/main' || value === 'refs/remotes/origin/master';
 }
 
-export function isGitLabProvider(provider) {
-  return String(provider ?? '').trim().toLowerCase() === 'gitlab';
-}
-
 export function classifyPath(filePath) {
   const raw = String(filePath ?? '');
   const candidate = raw.startsWith('./') ? raw.slice(2) : raw;
@@ -91,17 +87,8 @@ export function isShallowRepository(cwd) {
   try {
     return git(cwd, ['rev-parse', '--is-shallow-repository']).trim() === 'true';
   } catch {
-    try {
-      return existsSync(join(cwd, '.git', 'shallow'));
-    } catch {
-      return false;
-    }
+    return true;
   }
-}
-
-export function resolveBaseRef(cwd, preferred) {
-  if (!preferred) return null;
-  return refExists(cwd, preferred) ? preferred : null;
 }
 
 export function resolveMergeBaseSafe(cwd, baseRef) {
@@ -133,31 +120,95 @@ export function resolveMergeBaseSafe(cwd, baseRef) {
 
 export function getChangedFiles(cwd, mergeBase) {
   if (!mergeBase) throw new Error('Missing merge base.');
-  const output = git(cwd, ['diff', '--name-status', '-z', mergeBase, 'HEAD']);
-  const tokens = output.split('\0');
-  const files = [];
-  let i = 0;
-  while (i < tokens.length) {
-    const status = tokens[i++];
-    if (status === undefined || status === '') continue;
-    if (status.startsWith('R') || status.startsWith('C')) {
-      const oldPath = tokens[i++];
-      const newPath = tokens[i++];
-      if (oldPath) files.push(oldPath);
-      if (newPath && newPath !== oldPath) files.push(newPath);
-    } else {
-      const path = tokens[i++];
-      if (path) files.push(path);
+  const output = git(cwd, ['diff', '--name-only', '--no-renames', '-z', mergeBase, 'HEAD']);
+  return output.split('\0').filter(Boolean);
+}
+
+const BINDING_ENV_NAMES = [
+  'VERCEL_GITLAB_PREVIEW_BINDING',
+  'VERCEL_PREVIEW_BINDING',
+  'VERCEL_GITLAB_TARGET_BINDING',
+  'VERCEL_PREVIEW_TARGET_BINDING',
+  'VERCEL_MR_BINDING',
+  'VERCEL_PREVIEW_BINDING_JSON',
+  'PREVIEW_BINDING',
+];
+
+function normalizeKey(key) {
+  return String(key ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function asObject(value) {
+  if (value && typeof value === 'object' && !Array.isArray(value)) return value;
+  if (typeof value === 'string') {
+    try {
+      const parsed = JSON.parse(value);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+    } catch {
     }
   }
-  const seen = new Set();
-  const unique = [];
-  for (const file of files) {
-    if (seen.has(file)) continue;
-    seen.add(file);
-    unique.push(file);
+  return null;
+}
+
+function container(obj, names) {
+  if (!obj || typeof obj !== 'object') return null;
+  const normalizedNames = names.map(normalizeKey);
+  for (const [key, value] of Object.entries(obj)) {
+    if (normalizedNames.includes(normalizeKey(key)) && value && typeof value === 'object' && !Array.isArray(value)) {
+      return value;
+    }
   }
-  return unique;
+  return null;
+}
+
+function field(obj, candidates) {
+  if (!obj || typeof obj !== 'object') return undefined;
+  const normalizedCandidates = candidates.map(normalizeKey);
+  for (const [key, value] of Object.entries(obj)) {
+    if (normalizedCandidates.includes(normalizeKey(key))) return value;
+  }
+  return undefined;
+}
+
+function firstDefined(...values) {
+  for (const value of values) {
+    if (value !== undefined && value !== null && String(value).trim() !== '') return value;
+  }
+  return undefined;
+}
+
+function readBindingInput(opts, env) {
+  if (opts && opts.binding !== undefined) {
+    const obj = asObject(opts.binding);
+    if (obj) return obj;
+  }
+  for (const name of BINDING_ENV_NAMES) {
+    const raw = env[name];
+    if (raw && String(raw).trim()) {
+      const obj = asObject(raw);
+      if (obj) return obj;
+    }
+  }
+  return null;
+}
+
+function isPreviewTrigger(value) {
+  if (value === true) return true;
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLowerCase();
+    return normalized === 'preview' || normalized === 'true' || normalized === '1';
+  }
+  if (value && typeof value === 'object') {
+    return isPreviewTrigger(
+      value.preview ?? value.isPreview ?? value.trigger ?? value.environment ??
+      value.deployment ?? value.type ?? value.VERCEL_ENV
+    );
+  }
+  return false;
+}
+
+function fullSha(value) {
+  return /^[0-9a-f]{40}$/i.test(String(value ?? '').trim());
 }
 
 function buildResult(reason, details = {}) {
@@ -176,7 +227,6 @@ function buildResult(reason, details = {}) {
     changedFiles: details.changedFiles ?? [],
     classification: details.classification ?? { web: [], api: [], shared: [], unknown: [] },
     buildCpuAvoided: false,
-    potentialBuildCpuAvoided: false,
     deploymentSlotAvoided: false,
   };
 }
@@ -197,29 +247,7 @@ function skipResult(reason, details = {}) {
     changedFiles: details.changedFiles ?? [],
     classification: details.classification ?? { web: [], api: [], shared: [], unknown: [] },
     buildCpuAvoided: true,
-    potentialBuildCpuAvoided: true,
     deploymentSlotAvoided: false,
-  };
-}
-
-function readTargetEnv(env) {
-  return {
-    ref:
-      env.VERCEL_GIT_TARGET_REF ||
-      env.PREVIEW_TARGET_REF ||
-      env.TARGET_REF ||
-      env.GITLAB_MERGE_REQUEST_TARGET_BRANCH ||
-      env.MERGE_REQUEST_TARGET_BRANCH ||
-      env.GITLAB_TARGET_BRANCH ||
-      '',
-    sha:
-      env.VERCEL_GIT_TARGET_SHA ||
-      env.PREVIEW_TARGET_SHA ||
-      env.TARGET_SHA ||
-      env.GITLAB_MERGE_REQUEST_TARGET_SHA ||
-      env.MERGE_REQUEST_TARGET_SHA ||
-      env.GITLAB_TARGET_SHA ||
-      '',
   };
 }
 
@@ -229,25 +257,129 @@ export function decidePreviewBuild(options = {}) {
   const cwdInput = opts.cwd ?? process.cwd();
   const repoRoot = resolveRepoRoot(cwdInput);
   const project = normalizeProject(opts.project ?? env.VERCEL_PROJECT_NAME ?? env.PROJECT);
-  const ref = String(opts.ref ?? opts.branch ?? env.VERCEL_GIT_COMMIT_REF ?? '').trim();
-  const provider = String(opts.provider ?? env.VERCEL_GIT_PROVIDER ?? '').trim();
-  const sourceSha = String(opts.sourceSha ?? opts.commitSha ?? env.VERCEL_GIT_COMMIT_SHA ?? '').trim();
-  const mrId = String(opts.pullRequestId ?? opts.mergeRequestId ?? env.VERCEL_GIT_PULL_REQUEST_ID ?? '').trim();
 
-  const envTarget = readTargetEnv(env);
-  const targetRef = String(opts.targetRef ?? opts.target ?? opts.base ?? opts.baseRef ?? envTarget.ref ?? '').trim();
-  const targetSha = String(opts.targetSha ?? opts.targetCommit ?? opts.baseSha ?? envTarget.sha ?? '').trim();
+  const binding = readBindingInput(opts, env);
+  if (!binding) {
+    return buildResult('missing trusted preview binding; fail open', {
+      failOpen: true,
+      project,
+    });
+  }
 
-  const shallowOverride = opts.isShallow ?? opts.shallow;
-  const changedFilesInput = opts.changedFiles ?? opts.files ?? opts.changedPaths ?? opts.paths;
+  const srcContainer = container(binding, ['source', 'head', 'from', 'sourceCommit']);
+  const tgtContainer = container(binding, ['target', 'base', 'to', 'targetCommit']);
+  const mrContainer = container(binding, ['mergeRequest', 'merge_request', 'pullRequest', 'pull_request', 'mr', 'request']);
+  const triggerContainer = container(binding, ['trigger', 'preview', 'environment', 'deployment', 'vercel']);
+
+  const bindingProvider = firstDefined(
+    field(binding, ['provider', 'gitProvider', 'vercelProvider']),
+    field(triggerContainer, ['provider', 'gitProvider'])
+  );
+  const bindingProject = firstDefined(
+    field(binding, ['project', 'projectIdentity', 'projectName', 'vercelProject']),
+    field(triggerContainer, ['project', 'projectName'])
+  );
+  const bindingMrId = firstDefined(
+    field(mrContainer, ['id', 'iid', 'mergeRequestId', 'merge_request_id', 'pullRequestId', 'pull_request_id', 'mrId', 'mr_id']),
+    field(binding, ['pullRequestId', 'pull_request_id', 'mergeRequestId', 'merge_request_id', 'mrId', 'mr_id', 'mergeRequest', 'pullRequest'])
+  );
+  const bindingSourceRef = firstDefined(
+    field(srcContainer, ['ref', 'branch', 'name', 'sourceRef', 'source_ref', 'commitRef', 'headRef']),
+    field(binding, ['sourceRef', 'source_ref', 'sourceBranch', 'source_branch', 'headRef', 'head_ref', 'source', 'ref', 'branch'])
+  );
+  const bindingSourceSha = firstDefined(
+    field(srcContainer, ['sha', 'commitSha', 'commit', 'sourceSha', 'source_sha', 'headSha', 'head_sha']),
+    field(binding, ['sourceSha', 'source_sha', 'sourceCommitSha', 'source_commit_sha', 'sourceCommit', 'headSha', 'head_sha', 'commitSha', 'commit_sha'])
+  );
+  const bindingTargetRef = firstDefined(
+    field(tgtContainer, ['ref', 'branch', 'name', 'targetRef', 'target_ref', 'baseRef', 'base_ref']),
+    field(binding, ['targetRef', 'target_ref', 'targetBranch', 'target_branch', 'baseRef', 'base_ref', 'baseBranch', 'base_branch', 'target', 'base'])
+  );
+  const bindingTargetSha = firstDefined(
+    field(tgtContainer, ['sha', 'commitSha', 'commit', 'targetSha', 'target_sha', 'baseSha', 'base_sha']),
+    field(binding, ['targetSha', 'target_sha', 'targetCommitSha', 'target_commit_sha', 'targetCommit', 'baseSha', 'base_sha', 'baseCommit', 'base_commit'])
+  );
+  const bindingTrigger = firstDefined(
+    field(triggerContainer, ['preview', 'isPreview', 'trigger', 'environment', 'deployment', 'type', 'VERCEL_ENV']),
+    field(binding, ['preview', 'isPreview', 'trigger', 'environment', 'deployment', 'type'])
+  );
+
+  const nativeProvider = String(env.VERCEL_GIT_PROVIDER ?? '').trim();
+  const nativeRef = String(env.VERCEL_GIT_COMMIT_REF ?? '').trim();
+  const nativeSha = String(env.VERCEL_GIT_COMMIT_SHA ?? '').trim();
+  const nativeMrId = String(env.VERCEL_GIT_PULL_REQUEST_ID ?? '').trim();
+  const nativeEnv = String(env.VERCEL_ENV ?? '').trim();
+
+  if (String(bindingProvider ?? '').trim().toLowerCase() !== 'gitlab' ||
+      nativeProvider.toLowerCase() !== 'gitlab' ||
+      String(bindingProvider).trim().toLowerCase() !== nativeProvider.toLowerCase()) {
+    return buildResult('provider mismatch or non-GitLab context; fail open', {
+      failOpen: true,
+      project,
+    });
+  }
+
+  if (bindingProject !== undefined && normalizeProject(bindingProject) !== project) {
+    return buildResult('project identity mismatch; fail open', {
+      failOpen: true,
+      project,
+    });
+  }
+
+  if (!bindingMrId || String(bindingMrId).trim() !== nativeMrId || !nativeMrId) {
+    return buildResult('merge request identity mismatch; fail open', {
+      failOpen: true,
+      project,
+    });
+  }
+
+  if (!bindingSourceRef || String(bindingSourceRef).trim() !== nativeRef || !nativeRef) {
+    return buildResult('source ref mismatch; fail open', {
+      failOpen: true,
+      project,
+    });
+  }
+
+  if (!fullSha(bindingSourceSha) || !fullSha(nativeSha) ||
+      String(bindingSourceSha).trim().toLowerCase() !== nativeSha.toLowerCase()) {
+    return buildResult('source SHA mismatch; fail open', {
+      failOpen: true,
+      project,
+    });
+  }
+
+  if (!bindingTargetRef || !String(bindingTargetRef).trim()) {
+    return buildResult('missing trusted target ref; fail open', {
+      failOpen: true,
+      project,
+    });
+  }
+
+  if (!fullSha(bindingTargetSha)) {
+    return buildResult('missing trusted target SHA; fail open', {
+      failOpen: true,
+      project,
+    });
+  }
+
+  if (nativeEnv.toLowerCase() !== 'preview' || !isPreviewTrigger(bindingTrigger)) {
+    return buildResult('not a verified preview trigger; fail open', {
+      failOpen: true,
+      project,
+    });
+  }
+
+  const ref = String(bindingSourceRef).trim();
+  const targetRef = String(bindingTargetRef).trim();
+  const targetSha = String(bindingTargetSha).trim();
+  const sourceSha = String(bindingSourceSha).trim();
 
   if (isDevelopRef(ref)) {
     return buildResult('develop always builds previews', {
       failOpen: false,
       project,
       ref,
-      base: targetRef || undefined,
-      changedFiles: Array.isArray(changedFilesInput) ? [...changedFilesInput] : [],
+      base: targetRef,
     });
   }
 
@@ -256,8 +388,7 @@ export function decidePreviewBuild(options = {}) {
       failOpen: false,
       project,
       ref,
-      base: targetRef || undefined,
-      changedFiles: Array.isArray(changedFilesInput) ? [...changedFilesInput] : [],
+      base: targetRef,
     });
   }
 
@@ -265,86 +396,54 @@ export function decidePreviewBuild(options = {}) {
   try {
     headSha = git(repoRoot, ['rev-parse', 'HEAD']).trim();
   } catch {
-    headSha = '';
+    return buildResult('cannot resolve HEAD; fail open', {
+      failOpen: true,
+      project,
+      ref,
+      base: targetRef,
+    });
   }
-  if (sourceSha && headSha && sourceSha !== headSha) {
+  if (!fullSha(sourceSha) || sourceSha.toLowerCase() !== headSha.toLowerCase()) {
     return buildResult('source SHA does not match HEAD; fail open', {
       failOpen: true,
       project,
       ref,
-      base: targetRef || undefined,
-      changedFiles: Array.isArray(changedFilesInput) ? [...changedFilesInput] : [],
+      base: targetRef,
     });
   }
 
-  if (!mrId) {
-    return buildResult('ordinary push without merge request identity; fail open', {
-      failOpen: true,
-      project,
-      ref,
-      base: targetRef || undefined,
-      changedFiles: Array.isArray(changedFilesInput) ? [...changedFilesInput] : [],
-    });
-  }
-
-  if (!isGitLabProvider(provider)) {
-    return buildResult('indistinguishable or non-GitLab provider context; fail open', {
-      failOpen: true,
-      project,
-      ref,
-      base: targetRef || undefined,
-      changedFiles: Array.isArray(changedFilesInput) ? [...changedFilesInput] : [],
-    });
-  }
-
-  const shallow = typeof shallowOverride === 'boolean'
-    ? shallowOverride
-    : isShallowRepository(repoRoot);
-  if (shallow) {
+  if (isShallowRepository(repoRoot)) {
     return buildResult('shallow repository; fail open', {
       failOpen: true,
       project,
       ref,
-      base: targetRef || undefined,
-      changedFiles: Array.isArray(changedFilesInput) ? [...changedFilesInput] : [],
+      base: targetRef,
     });
   }
 
-  if (!targetRef) {
-    return buildResult('missing trusted target ref; fail open', {
-      failOpen: true,
-      project,
-      ref,
-      base: targetRef || undefined,
-      changedFiles: Array.isArray(changedFilesInput) ? [...changedFilesInput] : [],
-    });
-  }
-  const resolvedTarget = resolveBaseRef(repoRoot, targetRef);
+  const resolvedTarget = refExists(repoRoot, targetRef) ? targetRef : null;
   if (!resolvedTarget) {
     return buildResult('unresolved target ref; fail open', {
       failOpen: true,
       project,
       ref,
       base: targetRef,
-      changedFiles: Array.isArray(changedFilesInput) ? [...changedFilesInput] : [],
     });
   }
-  if (targetSha) {
-    let targetCommit = '';
-    try {
-      targetCommit = git(repoRoot, ['rev-parse', `${resolvedTarget}^{commit}`]).trim();
-    } catch {
-      targetCommit = '';
-    }
-    if (!targetCommit || targetCommit !== targetSha) {
-      return buildResult('target SHA mismatch; fail open', {
-        failOpen: true,
-        project,
-        ref,
-        base: targetRef,
-        changedFiles: Array.isArray(changedFilesInput) ? [...changedFilesInput] : [],
-      });
-    }
+
+  let targetCommit = '';
+  try {
+    targetCommit = git(repoRoot, ['rev-parse', `${resolvedTarget}^{commit}`]).trim();
+  } catch {
+    targetCommit = '';
+  }
+  if (!targetCommit || targetCommit.toLowerCase() !== targetSha.toLowerCase()) {
+    return buildResult('target SHA mismatch; fail open', {
+      failOpen: true,
+      project,
+      ref,
+      base: targetRef,
+    });
   }
 
   const mergeBaseResult = resolveMergeBaseSafe(repoRoot, resolvedTarget);
@@ -355,14 +454,13 @@ export function decidePreviewBuild(options = {}) {
       ref,
       base: targetRef,
       mergeBase: mergeBaseResult.mergeBase,
-      changedFiles: Array.isArray(changedFilesInput) ? [...changedFilesInput] : [],
     });
   }
   const mergeBase = mergeBaseResult.mergeBase;
 
   let changedFiles;
-  if (Array.isArray(changedFilesInput)) {
-    changedFiles = [...changedFilesInput];
+  if (Array.isArray(opts.changedFiles)) {
+    changedFiles = [...opts.changedFiles];
   } else {
     try {
       changedFiles = getChangedFiles(repoRoot, mergeBase);
@@ -378,10 +476,21 @@ export function decidePreviewBuild(options = {}) {
   }
 
   const classification = classifyPaths(changedFiles);
-  const changedCount = changedFiles.length;
 
   if (classification.unknown.length > 0) {
     return buildResult('unclassified changed path; fail open', {
+      failOpen: true,
+      project,
+      ref,
+      base: targetRef,
+      mergeBase,
+      changedFiles,
+      classification,
+    });
+  }
+
+  if (changedFiles.length === 0) {
+    return buildResult('no changed paths; fail open', {
       failOpen: true,
       project,
       ref,
@@ -404,18 +513,6 @@ export function decidePreviewBuild(options = {}) {
     });
   }
 
-  if (changedCount === 0) {
-    return buildResult('no changed paths; fail open', {
-      failOpen: true,
-      project,
-      ref,
-      base: targetRef,
-      mergeBase,
-      changedFiles,
-      classification,
-    });
-  }
-
   if (project === 'web') {
     if (classification.web.length > 0) {
       return buildResult('web paths changed', {
@@ -428,7 +525,7 @@ export function decidePreviewBuild(options = {}) {
         classification,
       });
     }
-    if (classification.api.length === changedCount) {
+    if (classification.api.length === changedFiles.length) {
       return skipResult('API-only changes do not affect the web preview', {
         project,
         ref,
@@ -461,7 +558,7 @@ export function decidePreviewBuild(options = {}) {
         classification,
       });
     }
-    if (classification.web.length === changedCount) {
+    if (classification.web.length === changedFiles.length) {
       return skipResult('web-only changes do not affect the API preview', {
         project,
         ref,
@@ -500,33 +597,17 @@ async function main() {
     const { values } = parseArgs({
       options: {
         project: { type: 'string' },
-        ref: { type: 'string' },
-        provider: { type: 'string' },
-        cwd: { type: 'string' },
-        'target-ref': { type: 'string' },
-        'target-sha': { type: 'string' },
-        'source-sha': { type: 'string' },
-        'pull-request-id': { type: 'string' },
-        base: { type: 'string' },
         json: { type: 'boolean' },
       },
       allowPositionals: true,
     });
 
-    const cwd = values.cwd || process.cwd();
     const project = values.project || (values.positionals && values.positionals[0]);
-    const targetRef = values['target-ref'] || values.base;
+    if (!project) {
+      throw new Error('Missing --project web|api');
+    }
 
-    const result = decidePreviewBuild({
-      project,
-      ref: values.ref,
-      provider: values.provider,
-      cwd,
-      targetRef,
-      targetSha: values['target-sha'],
-      sourceSha: values['source-sha'],
-      pullRequestId: values['pull-request-id'],
-    });
+    const result = decidePreviewBuild({ project });
 
     if (values.json) {
       console.log(JSON.stringify(result, null, 2));

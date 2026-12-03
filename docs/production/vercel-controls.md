@@ -92,7 +92,10 @@ verified against the checked-out commit.
 
 Hosted limitation: Vercel performs a shallow clone (`--depth=10`), so target
 refs are normally absent and the console invocation builds. This is expected
-and fail-safe; it is not a defect. Build CPU avoidance is a potential
+and fail-safe; it is not a defect. Hosted skips require an owner-established
+trusted per-event binding (provider/project identity, MR id, source branch and
+full SHA, target ref and full SHA, and positive preview-trigger proof) plus a
+full (non-shallow) checkout; that integration is not claimed to exist yet. Build CPU avoidance is a potential
 estimate only; deployment-slot avoidance remains `false` for this mechanism
 because Ignored Build Step cancellations still count toward Vercel
 deployment/concurrency limits. True slot avoidance requires provider-level Git

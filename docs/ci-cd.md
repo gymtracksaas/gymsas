@@ -168,7 +168,7 @@ Gymtrack uses one fail-open ignored-build-step policy for GitLab previews on bot
 Behavior:
 
 - develop always builds (exit code 1). This includes direct pushes and merges.
-- main/master stays skipped (exit code 0) to preserve Git suppression.
+- main/master returns BUILD (exit code 1): suppression is owned by Vercel Git settings (`git.deploymentEnabled.main=false`), and the filter does not cancel it.
 - Feature MRs compare from the verified target merge base at repository root.
 - Shared/transitive inputs (root configs, lockfiles, packages/, supabase/, scripts/, docs/) build both projects.
 - Web-only changes skip the API preview; API-only changes skip the web preview.
