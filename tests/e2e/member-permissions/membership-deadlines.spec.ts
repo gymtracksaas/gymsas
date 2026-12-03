@@ -201,13 +201,6 @@ test("Owner views local membership deadlines, exports all matching rows and sees
     await expect(page.getByText("Aucune échéance", { exact: true })).toBeVisible();
     await expect(page.getByRole("alert").filter({ hasText: "L’export des échéances est indisponible." })).toHaveCount(0);
 
-    await page.route("**/dashboard/deadlines/export?*", async route => {
-      await route.fulfill({ status: 413, contentType: "application/json", body: JSON.stringify({ code: "DEADLINE_EXPORT_TOO_LARGE" }) });
-    });
-    await page.getByRole("button", { name: "Exporter en CSV" }).click();
-    await expect(page.getByRole("alert")).toContainText("Affinez vos filtres et réessayez.");
-    await page.unroute("**/dashboard/deadlines/export?*");
-
     harness.adminSql(`
       UPDATE app.membership_plans SET name='Abonnement annuel standard pour les nouveaux adhérents' WHERE id='${planId}';
       INSERT INTO app.customers(organization_id,site_id,first_name,last_name)
@@ -257,6 +250,43 @@ test("Owner views local membership deadlines, exports all matching rows and sees
     });
     expect(large.bytes).toBeGreaterThan(4_500_000);
     expect(large.chunks).toBeGreaterThan(1);
+
+    harness.adminSql(`
+      WITH added AS (
+        INSERT INTO app.customers(organization_id,site_id,first_name,last_name)
+        SELECT '${organizationId}','${otherSiteId}', 'Overflow', 'Member ' || item
+        FROM generate_series(1,10000) AS item
+        RETURNING id,organization_id,site_id
+      )
+      INSERT INTO app.memberships(organization_id,site_id,customer_id,membership_plan_id,start_date,end_date,status)
+        SELECT organization_id,site_id,id,'${planId}',
+          (now() AT TIME ZONE 'Etc/GMT+11')::date - 5, (now() AT TIME ZONE 'Etc/GMT+11')::date,'active'
+        FROM added;
+    `);
+    const rejectedApi = await request.get(`${api}/export?siteId=${otherSiteId}&view=today`, { headers });
+    expect(rejectedApi.status()).toBe(413);
+    expect(rejectedApi.headers()["content-type"]).toContain("application/json");
+    expect(rejectedApi.headers()["cache-control"]).toContain("no-store");
+    expect(rejectedApi.headers()["content-disposition"]).toBeUndefined();
+    expect(await rejectedApi.json()).toMatchObject({ code: "DEADLINE_EXPORT_TOO_LARGE" });
+    expect(await rejectedApi.text()).not.toContain("Nom complet");
+
+    const rejectedRelay = await page.evaluate(async url => {
+      const response = await fetch(url);
+      return { status: response.status, type: response.headers.get("content-type"),
+        cache: response.headers.get("cache-control"), disposition: response.headers.get("content-disposition"),
+        body: await response.text() };
+    }, largeExport);
+    expect(rejectedRelay.status).toBe(413);
+    expect(rejectedRelay.type).toContain("application/json");
+    expect(rejectedRelay.cache).toContain("no-store");
+    expect(rejectedRelay.disposition).toBeNull();
+    expect(JSON.parse(rejectedRelay.body)).toEqual({ code: "DEADLINE_EXPORT_TOO_LARGE" });
+    expect(rejectedRelay.body).not.toContain("Nom complet");
+    await view.selectOption("today");
+    await expect(page).toHaveURL(({ searchParams }) => searchParams.get("view") === "today" || !searchParams.has("view"));
+    await page.getByRole("button", { name: "Exporter en CSV" }).click();
+    await expect(page.getByRole("alert")).toContainText("Affinez vos filtres et réessayez.");
 
     harness.adminSql(`UPDATE app.staff_memberships SET revoked_at=now() WHERE organization_id='${organizationId}'`);
     expect((await request.get(api, { headers })).status()).toBe(403);
