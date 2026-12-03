@@ -88,6 +88,7 @@ export default function SignupForm({ authenticated }: { authenticated: boolean }
       }
       if (result.kind === "session-established") {
         router.replace(result.destination);
+        router.refresh();
         return;
       }
       setMessage(result.message);

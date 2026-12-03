@@ -4,12 +4,18 @@ import type { BrowserContext, Page } from "@playwright/test";
 
 import { expect, test as journeyTest } from "./journey-fixtures.ts";
 
-const test = journeyTest.extend<{}, { contextRequests: string[] }>({
+const test = journeyTest.extend<{}, { contextRequests: string[]; contextCompletions: Array<{ method: string; path: string; status: number }> }>({
   contextRequests: [[], { scope: "worker" }],
+  contextCompletions: [[], { scope: "worker" }],
   webApiResponseStatus: async ({ contextRequests: requests }, use) => {
     await use(({ method, path }) => {
       if (method === "GET" && path.startsWith("/v1/me/context")) requests.push(path);
       return undefined;
+    });
+  },
+  webApiResponseCompletion: async ({ contextCompletions: completions }, use) => {
+    await use(({ method, path, status }) => {
+      if (method === "GET" && path.startsWith("/v1/me/context")) completions.push({ method, path, status });
     });
   },
 });
@@ -176,6 +182,7 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
     page,
     browser,
     contextRequests,
+    contextCompletions,
   }, testInfo) => {
     const applicant = uniqueApplicant("approve");
 
@@ -355,19 +362,25 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
           ownerPage.getByRole("heading", { name: "Create your first site" }),
         ).toBeVisible();
         await ownerPage.getByLabel("Site name").fill(`Atlas Casa ${Date.now()}`);
-        const before = contextRequests.length;
+        const attemptStart = contextRequests.length;
+        const completionStart = contextCompletions.length;
         await ownerPage.getByRole("button", { name: "Create first site" }).click();
         await expect(ownerPage, "first site unlocks the dashboard").toHaveURL(/\/dashboard/, { timeout: 30_000 });
         await expect(
-          ownerPage.getByRole("heading", { name: applicant.gymName, exact: true }),
+          ownerPage.locator("#dashboard-heading"),
           "the dashboard renders the provisioned organization after first-site completion",
         ).toBeVisible({ timeout: 30_000 });
-        const after = contextRequests.length;
-        const transitionRequests = contextRequests.slice(before, after);
+        await expect(ownerPage.locator("#dashboard-heading")).toContainText(applicant.gymName);
+        const attemptEnd = contextRequests.length;
+        const completionEnd = contextCompletions.length;
+        const transitionAttempts = contextRequests.slice(attemptStart, attemptEnd);
+        const transitionCompletions = contextCompletions.slice(completionStart, completionEnd);
+        const successfulCompletions = transitionCompletions.filter((entry) => entry.status >= 200 && entry.status < 300).length;
         await testInfo.attach("first-site completion upstream /v1/me/context count", {
-          body: JSON.stringify({ count: transitionRequests.length, paths: transitionRequests }),
+          body: JSON.stringify({ attempts: transitionAttempts.length, completions: transitionCompletions.length, successful: successfulCompletions }),
           contentType: "application/json",
         });
+        console.log(`first-site completion upstream /v1/me/context: attempts=${transitionAttempts.length} completions=${transitionCompletions.length} successful=${successfulCompletions}`);
         const organizations = acceptance.harness.queryRows(
           `SELECT status FROM app.organizations WHERE id = '${organizationId}'`,
         );
