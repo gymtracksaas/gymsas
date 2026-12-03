@@ -15,17 +15,20 @@ export type JourneyWorkerFixtures = {
   acceptance: MemberAcceptanceHarness;
   activatedActions: readonly string[];
   webApiResponseStatus: HarnessOptions["webApiResponseStatus"];
+  webApiResponseCompletion: HarnessOptions["webApiResponseCompletion"];
 };
 
 export const test = baseTest.extend<{}, JourneyWorkerFixtures>({
   baseURL: LOCAL_WEB_URL,
   activatedActions: [DEFAULT_ACTIVATED_ACTIONS, { option: true, scope: "worker" }],
   webApiResponseStatus: [undefined, { option: true, scope: "worker" }],
+  webApiResponseCompletion: [undefined, { option: true, scope: "worker" }],
   acceptance: [
-    async ({ activatedActions, webApiResponseStatus }, use) => {
+    async ({ activatedActions, webApiResponseStatus, webApiResponseCompletion }, use) => {
       const acceptance = await startMemberAcceptanceHarness(activatedActions, {
         templatePort: journeyTemplatePort(),
         webApiResponseStatus,
+        webApiResponseCompletion,
       });
       try {
         await use(acceptance);

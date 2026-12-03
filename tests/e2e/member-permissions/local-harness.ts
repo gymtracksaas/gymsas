@@ -393,6 +393,7 @@ export type HarnessOptions = {
   webApiUrl?: string;
   templatePort?: number;
   webApiResponseStatus?: (request: { method: string; path: string }) => number | undefined;
+  webApiResponseCompletion?: (response: { method: string; path: string; status: number }) => void;
   /** Test seam invoked as each resource is acquired. */
   onStage?: (stage: HarnessStage, context: HarnessStageContext) => void;
   /**
@@ -486,7 +487,10 @@ export async function startLocalMemberHarness(
     await waitForServer(`${LOCAL_API_URL}/health/database`, 'API database readiness', 60_000, api);
 
     if (options.withWeb) {
-      const proxy = options.webApiResponseStatus ? await startWebApiProxy(options.webApiResponseStatus) : undefined;
+      const proxy =
+        options.webApiResponseStatus || options.webApiResponseCompletion
+          ? await startWebApiProxy(options.webApiResponseStatus, options.webApiResponseCompletion)
+          : undefined;
       if (proxy) owned.own('web API proxy', proxy.close);
       const web = startWebProcess(options.webApiUrl ?? proxy?.origin);
       owned.own('web process', () => stopOwnedChild(web));
@@ -1211,19 +1215,27 @@ function writeStartupReceipt(state: { withWeb: boolean; ephemeralPorts: boolean 
   }
 }
 
-async function startWebApiProxy(responseStatus: NonNullable<HarnessOptions['webApiResponseStatus']>) {
+async function startWebApiProxy(
+  responseStatus?: HarnessOptions['webApiResponseStatus'],
+  responseCompletion?: HarnessOptions['webApiResponseCompletion'],
+) {
   const server = createHttpServer((incoming, response) => {
     const method = incoming.method ?? 'GET';
     const path = incoming.url ?? '/';
-    const override = responseStatus({ method, path });
+    const override = responseStatus ? responseStatus({ method, path }) : undefined;
+    const notifyCompletion = () => {
+      if (responseCompletion) responseCompletion({ method, path, status: response.statusCode ?? 0 });
+    };
     if (override !== undefined) {
       response.writeHead(override, { 'content-type': 'application/json' });
+      response.on('finish', notifyCompletion);
       response.end('{}');
       return;
     }
     const upstream = httpRequest({ hostname: '127.0.0.1', port: LOCAL_API_PORT, method, path, headers: incoming.headers }, result => {
       response.writeHead(result.statusCode ?? 502, result.headers);
       result.pipe(response);
+      response.on('finish', notifyCompletion);
     });
     upstream.on('error', () => {
       if (!response.headersSent) response.writeHead(502);

@@ -1,6 +1,5 @@
 "use client";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import type { FirstSiteActionResult } from "@/lib/api/first-site";
 import { createFirstSiteAction } from "./actions";
 import { TelemetryScreen } from "@/app/_components/telemetry-screen";
@@ -24,7 +23,6 @@ function resultTone(result: FirstSiteActionResult): string {
 }
 
 export function FirstSiteForm({ timezone, sessionRevision }: { timezone: string; sessionRevision: string | null }) {
-  const router = useRouter();
   const [name, setName] = useState("");
   const [zone, setZone] = useState(timezone);
   const [pending, setPending] = useState(false);
@@ -39,8 +37,7 @@ export function FirstSiteForm({ timezone, sessionRevision }: { timezone: string;
       setResult(outcome);
       if (outcome === "completed") {
         captureProductEvent({ event: "first_site_completion_observed" }, epoch);
-        router.replace("/dashboard");
-        router.refresh();
+        window.location.replace("/dashboard");
       } else {
         captureProductEvent({ event: "first_site_submit_failed", reason: outcome }, epoch);
       }

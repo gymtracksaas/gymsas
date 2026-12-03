@@ -534,6 +534,11 @@ test(
   },
 );
 
+test("first-site completion uses a fresh document for dashboard content", () => {
+  const firstSite = readCode("app/onboarding/first-site/first-site-form.tsx");
+  assert.match(firstSite, /window\.location\.replace\(\s*"\/dashboard"\s*\)/);
+});
+
 test("password login uses a fresh document and keeps invitations on /start", () => {
   const form = readCode("app/login/login-form.tsx");
   assert.match(form, /signInWithPassword/);
