@@ -2,7 +2,17 @@ import { identityContextOptions } from "./evidence.ts";
 import { randomUUID } from "node:crypto";
 import type { BrowserContext, Page } from "@playwright/test";
 
-import { expect, test } from "./journey-fixtures.ts";
+import { expect, test as journeyTest } from "./journey-fixtures.ts";
+
+const test = journeyTest.extend<{}, { contextRequests: string[] }>({
+  contextRequests: [[], { scope: "worker" }],
+  webApiResponseStatus: async ({ contextRequests: requests }, use) => {
+    await use(({ method, path }) => {
+      if (method === "GET" && path.startsWith("/v1/me/context")) requests.push(path);
+      return undefined;
+    });
+  },
+});
 import { JOURNEY_FIXTURES, LOCAL_API_URL, type MemberAcceptanceHarness } from "./local-harness.ts";
 
 test.setTimeout(180_000);
@@ -165,7 +175,8 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
     acceptance,
     page,
     browser,
-  }) => {
+    contextRequests,
+  }, testInfo) => {
     const applicant = uniqueApplicant("approve");
 
     await test.step("submit and open the pending application", async () => {
@@ -344,8 +355,19 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
           ownerPage.getByRole("heading", { name: "Create your first site" }),
         ).toBeVisible();
         await ownerPage.getByLabel("Site name").fill(`Atlas Casa ${Date.now()}`);
+        const before = contextRequests.length;
         await ownerPage.getByRole("button", { name: "Create first site" }).click();
         await expect(ownerPage, "first site unlocks the dashboard").toHaveURL(/\/dashboard/, { timeout: 30_000 });
+        await expect(
+          ownerPage.getByRole("heading", { name: applicant.gymName, exact: true }),
+          "the dashboard renders the provisioned organization after first-site completion",
+        ).toBeVisible({ timeout: 30_000 });
+        const after = contextRequests.length;
+        const transitionRequests = contextRequests.slice(before, after);
+        await testInfo.attach("first-site completion upstream /v1/me/context count", {
+          body: JSON.stringify({ count: transitionRequests.length, paths: transitionRequests }),
+          contentType: "application/json",
+        });
         const organizations = acceptance.harness.queryRows(
           `SELECT status FROM app.organizations WHERE id = '${organizationId}'`,
         );

@@ -534,18 +534,19 @@ test(
   },
 );
 
-test("post-mutation redirects use a fresh document where the destination may be cached", () => {
-  const invite = readCode("app/invite/invite-receiver.tsx");
-  assert.match(invite, /window\.location\.replace\(\s*"\/start"\s*\)/);
-  assert.equal(invite.includes("router.refresh()"), false);
-
+test("first-site completion uses a fresh document for dashboard content", () => {
   const firstSite = readCode("app/onboarding/first-site/first-site-form.tsx");
   assert.match(firstSite, /window\.location\.replace\(\s*"\/dashboard"\s*\)/);
+});
+
+test("invite and signup mutation redirects stay client-side without a redundant refresh", () => {
+  const invite = readCode("app/invite/invite-receiver.tsx");
+  assert.match(invite, /router\.replace\(\s*"\/start"\s*\)/);
+  assert.equal(invite.includes("router.refresh()"), false);
 
   const signup = readCode("app/signup/signup-form.tsx");
-  assert.match(signup, /window\.location\.replace\(result\.destination\)/);
-  // An already-authenticated visitor keeps an explicit refresh because the
-  // decision route may already be cached from an earlier visit.
+  assert.match(signup, /router\.replace\(result\.destination\)/);
+  assert.equal(signup.includes("window.location.replace(result.destination)"), false);
   assert.match(signup, /router\.replace\(postAuthDestination\(hasPendingInvitation\(\)\)\)/);
   assert.match(signup, /router\.refresh\(\)/);
 });
