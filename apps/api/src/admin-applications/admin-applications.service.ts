@@ -10,10 +10,10 @@ import { DatabaseService } from '../database/database.service.js';
 import { demoRequests } from '../database/schema/demo-requests.schema.js';
 import { PlatformAdminService } from '../platform-admin/platform-admin.service.js';
 import { AdminAuditService } from '../admin-provisioning/admin-audit.service.js';
-import type {
-  AdminApplicationStatus,
-  AdminApplicationStatusFilter,
-} from './admin-applications.validation.js';
+import { CredentialGateService } from '../auth/credential-gate.service.js';
+import type { AuthenticatedUser } from '../auth/auth-user.js';
+import { adminApplicationPagination, adminApplicationStatusFilter } from './admin-applications.validation.js';
+import type { AdminApplicationStatus } from './admin-applications.validation.js';
 
 /**
  * The explicit projection of an application.
@@ -86,6 +86,7 @@ export class AdminApplicationsService {
     private readonly database: DatabaseService,
     private readonly platformAdmins: PlatformAdminService,
     private readonly audit: AdminAuditService,
+    private readonly credentialGate: CredentialGateService,
   ) {}
 
   /**
@@ -97,13 +98,16 @@ export class AdminApplicationsService {
    * and the same filter, so the browser can show the real number of rows.
    */
   async list(
-    authUserId: string,
-    status: AdminApplicationStatusFilter,
-    limit: number,
-    offset: number,
+    user: AuthenticatedUser,
+    query: { status?: unknown; limit?: unknown; offset?: unknown },
   ): Promise<AdminApplicationList> {
-    return this.database.withIdentity(authUserId, async (tx) => {
-      if (!(await this.platformAdmins.isEligible(tx, authUserId))) {
+    return this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+      if (!(await this.platformAdmins.isEligible(tx, user.id))) {
+        throw new ForbiddenException('Platform Admin access required');
+      }
+      const status = adminApplicationStatusFilter(query.status);
+      const { limit, offset } = adminApplicationPagination(query);
+      if (!(await this.platformAdmins.isEligible(tx, user.id))) {
         throw new ForbiddenException('Platform Admin access required');
       }
       const conditions =
@@ -119,6 +123,7 @@ export class AdminApplicationsService {
         .select({ count: sql<number>`count(*)::int` })
         .from(demoRequests)
         .where(conditions);
+      await this.credentialGate.assertAllowedInTransaction(tx, user);
       return {
         applications: rows.map(toApplication),
         total: Number(total?.count ?? 0),
