@@ -652,3 +652,37 @@ test("timeout winning before a later caller abort is not classified as cancellat
     if (!result.ok) assert.equal(result.error.code, NETWORK_FAILURE_CODE);
   });
 });
+
+test("caller abort that wins before a later timeout is still cancellation on body parse", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    const originalTimeout = AbortSignal.timeout;
+    const timeoutController = new AbortController();
+    AbortSignal.timeout = () => timeoutController.signal;
+    const callerController = new AbortController();
+    try {
+      const resultPromise = tryRequestGymtrackApi("/v1/me/context", {
+        resolveAuth: authenticated,
+        fetcher: async () => {
+          callerController.abort();
+          setTimeout(() => timeoutController.abort(), 0);
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers({ "content-type": "application/json" }),
+            body: null,
+            json: async () => {
+              await new Promise((resolve) => setTimeout(resolve, 10));
+              throw new SyntaxError("bad json");
+            },
+          };
+        },
+        signal: callerController.signal,
+      });
+      const result = await resultPromise;
+      assert.equal(result.ok, false);
+      if (!result.ok) assert.equal(result.error.code, REQUEST_CANCELLED_CODE);
+    } finally {
+      AbortSignal.timeout = originalTimeout;
+    }
+  });
+});
