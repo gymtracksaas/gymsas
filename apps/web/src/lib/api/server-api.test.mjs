@@ -605,19 +605,55 @@ test("auth-time abort is reported as cancelled without dispatch", async () => {
   });
 });
 
-test("a non-OK upstream response aborted during dispatch is classified as cancellation", async () => {
+test("a held non-OK error body that rejects on abort is classified as cancellation", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    const controller = new AbortController();
+    const resultPromise = tryRequestGymtrackApi("/v1/me/context", {
+      resolveAuth: authenticated,
+      fetcher: async () => {
+        controller.abort();
+        const stream = new ReadableStream({
+          start(controllerStream) {
+            const onAbort = () => {
+              try {
+                controllerStream.error(new DOMException("aborted", "AbortError"));
+              } catch {
+              }
+            };
+            if (controller.signal.aborted) onAbort();
+            else controller.signal.addEventListener("abort", onAbort, { once: true });
+          },
+        });
+        return new Response(stream, {
+          status: 500,
+          headers: { "content-type": "application/json" },
+        });
+      },
+      signal: controller.signal,
+    });
+    const result = await resultPromise;
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.error.code, REQUEST_CANCELLED_CODE);
+  });
+});
+
+test("a valid decoded non-OK response is preserved even if the caller aborts late", async () => {
   await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
     const controller = new AbortController();
     const result = await tryRequestGymtrackApi("/v1/me/context", {
       resolveAuth: authenticated,
       fetcher: async () => {
-        controller.abort();
-        return Response.json({ code: "BOOM" }, { status: 500 });
+        const response = Response.json({ code: "BOOM" }, { status: 500 });
+        queueMicrotask(() => controller.abort());
+        return response;
       },
       signal: controller.signal,
     });
     assert.equal(result.ok, false);
-    if (!result.ok) assert.equal(result.error.code, REQUEST_CANCELLED_CODE);
+    if (!result.ok) {
+      assert.equal(result.error.status, 500);
+      assert.equal(result.error.code, "BOOM");
+    }
   });
 });
 
