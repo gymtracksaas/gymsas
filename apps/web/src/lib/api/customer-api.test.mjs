@@ -1001,3 +1001,30 @@ test("a pre-aborted caller signal returns a cancelled result without dispatch", 
     if (!result.ok) assert.equal(result.code, "REQUEST_CANCELLED");
   });
 });
+
+test("auth-time abort returns a cancelled result without dispatch", async () => {
+  await withApiEnv(async () => {
+    const controller = new AbortController();
+    let called = false;
+    const resultPromise = requestCustomerApi({
+      path: "/members",
+      organizationId: ORG_A,
+      validateResponse: (value) => value,
+      signal: controller.signal,
+    }, {
+      resolveAuth: async () => {
+        await new Promise((resolve) => controller.signal.addEventListener("abort", resolve, { once: true }));
+        return auth;
+      },
+      fetcher: async () => {
+        called = true;
+        return customerResponse();
+      },
+    });
+    controller.abort();
+    const result = await resultPromise;
+    assert.equal(called, false);
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.code, "REQUEST_CANCELLED");
+  });
+});

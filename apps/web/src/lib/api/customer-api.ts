@@ -323,11 +323,8 @@ export function createCustomerApiRequester(
       if (callerSignal?.aborted) {
         return Promise.resolve({ ok: false as const, error: new GymtrackApiError("unavailable", "cancelled", { status: 0, code: REQUEST_CANCELLED_CODE }) });
       }
-      if (request.deadlineCsvSignal?.aborted) {
-        return Promise.resolve({ ok: false as const, error: new GymtrackApiError("unavailable", "cancelled", { status: 0, code: REQUEST_CANCELLED_CODE }) });
-      }
       return request.deadlineCsvSignal
-        ? tryRequestGymtrackDeadlineCsv(request.path, { ...transport, signal: request.deadlineCsvSignal })
+        ? tryRequestGymtrackDeadlineCsv(request.path, transport, request.deadlineCsvSignal)
         : tryRequestGymtrackApi<unknown>(request.path, { ...transport, signal: callerSignal });
     };
 
@@ -340,7 +337,6 @@ export function createCustomerApiRequester(
     }
 
     const [verified, result] = await Promise.all([getVerifiedContext(), dispatch()]);
-    if (callerSignal?.aborted) return preDispatchFailure("unavailable", REQUEST_CANCELLED_CODE);
     const access = resolveOrganization(verified);
     if (!access.ok) return access.result;
     return complete(access.organization, result);

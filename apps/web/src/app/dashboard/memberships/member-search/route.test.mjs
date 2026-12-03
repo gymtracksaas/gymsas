@@ -40,3 +40,20 @@ test("pre-aborted request returns 499 without parsing", async () => {
   const response = await POST(request);
   assert.equal(response.status, 499);
 });
+test("body parse cancellation returns 499", async () => {
+  const controller = new AbortController();
+  const body = new ReadableStream({
+    pull(streamController) {
+      controller.abort();
+      streamController.error(new DOMException("aborted", "AbortError"));
+    },
+  });
+  const request = new Request("http://localhost/api", {
+    method: "POST",
+    body,
+    signal: controller.signal,
+    duplex: "half",
+  });
+  const response = await POST(request);
+  assert.equal(response.status, 499);
+});

@@ -508,8 +508,7 @@ test("deadline export forwards the unread body and propagates client abort", asy
         assert.equal(new Headers(init.headers).get("authorization"), `Bearer ${ACCESS_TOKEN}`);
         return new Response(body, { headers: { "content-type": "text/csv; charset=utf-8" } });
       },
-      signal: client.signal,
-    });
+    }, client.signal);
     assert.equal(result.ok, true);
     assert.equal(result.data, body);
     assert.equal(body.locked, false);
@@ -580,5 +579,76 @@ test("a 5xx response keeps its status and code", async () => {
       assert.equal(result.error.status, 500);
       assert.equal(result.error.code, "BOOM");
     }
+  });
+});
+
+test("auth-time abort is reported as cancelled without dispatch", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    const controller = new AbortController();
+    let called = false;
+    const resultPromise = tryRequestGymtrackApi("/v1/me/context", {
+      resolveAuth: async () => {
+        await new Promise((resolve) => controller.signal.addEventListener("abort", resolve, { once: true }));
+        return { user: { id: "user-1", email: "owner@example.com" }, accessToken: ACCESS_TOKEN };
+      },
+      fetcher: async () => {
+        called = true;
+        return Response.json({ ok: true });
+      },
+      signal: controller.signal,
+    });
+    controller.abort();
+    const result = await resultPromise;
+    assert.equal(called, false);
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.error.code, REQUEST_CANCELLED_CODE);
+  });
+});
+
+test("a non-OK upstream response aborted during dispatch is classified as cancellation", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    const controller = new AbortController();
+    const result = await tryRequestGymtrackApi("/v1/me/context", {
+      resolveAuth: authenticated,
+      fetcher: async () => {
+        controller.abort();
+        return Response.json({ code: "BOOM" }, { status: 500 });
+      },
+      signal: controller.signal,
+    });
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.error.code, REQUEST_CANCELLED_CODE);
+  });
+});
+
+test("a response body parse aborted during dispatch is classified as cancellation", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    const controller = new AbortController();
+    const result = await tryRequestGymtrackApi("/v1/me/context", {
+      resolveAuth: authenticated,
+      fetcher: async () => {
+        controller.abort();
+        return new Response("not json", { status: 200, headers: { "content-type": "application/json" } });
+      },
+      signal: controller.signal,
+    });
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.error.code, REQUEST_CANCELLED_CODE);
+  });
+});
+
+test("timeout winning before a later caller abort is not classified as cancellation", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    const controller = new AbortController();
+    const result = await tryRequestGymtrackApi("/v1/me/context", {
+      resolveAuth: authenticated,
+      fetcher: async () => {
+        setTimeout(() => controller.abort(), 0);
+        throw new DOMException("timeout", "TimeoutError");
+      },
+      signal: controller.signal,
+    });
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.error.code, NETWORK_FAILURE_CODE);
   });
 });
