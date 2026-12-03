@@ -331,6 +331,8 @@ test("resolveLedgerCollector keeps a held old-organization lookup from shadowing
 
   let releaseFirst = () => {};
   const heldFirst = new Promise(resolve => { releaseFirst = resolve; });
+  let resolveFirstStarted = () => {};
+  const firstStarted = new Promise(resolve => { resolveFirstStarted = resolve; });
   let staffCalls = 0;
 
   respond = async ({ url, headers }) => {
@@ -345,7 +347,10 @@ test("resolveLedgerCollector keeps a held old-organization lookup from shadowing
       staffCalls += 1;
       const callNo = staffCalls;
       const organizationId = new Headers(headers ?? {}).get("x-organization-id");
-      if (callNo === 1) await heldFirst;
+      if (callNo === 1) {
+        resolveFirstStarted();
+        await heldFirst;
+      }
       const authUserId = organizationId === otherOrganizationId.toLowerCase() ? id(200) : id(100);
       return Response.json({ items: [staffMember(1, { authUserId, organizationId })], limit: 1, offset: 0, hasMore: false });
     }
@@ -354,14 +359,18 @@ test("resolveLedgerCollector keeps a held old-organization lookup from shadowing
 
   currentOrganization = organization();
   const firstPromise = resolveLedgerCollector(ORGANIZATION_ID, id(100));
-  await new Promise(resolve => setTimeout(resolve, 10));
-  const second = await resolveLedgerCollector(otherOrganizationId, id(200));
-  assert.equal(second.ok, true);
-  if (second.ok) assert.equal(second.collector?.authUserId, id(200));
-  releaseFirst();
-  const first = await firstPromise;
-  assert.equal(first.ok, true);
-  if (first.ok) assert.equal(first.collector?.authUserId, id(100));
+  try {
+    await firstStarted;
+    const second = await resolveLedgerCollector(otherOrganizationId, id(200));
+    assert.equal(second.ok, true);
+    if (second.ok) assert.equal(second.collector?.authUserId, id(200));
+    releaseFirst();
+    const first = await firstPromise;
+    assert.equal(first.ok, true);
+    if (first.ok) assert.equal(first.collector?.authUserId, id(100));
+  } finally {
+    releaseFirst();
+  }
 });
 
 after(() => {

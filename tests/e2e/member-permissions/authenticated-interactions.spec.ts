@@ -418,24 +418,32 @@ test("Owner dashboard isolates a failed cash widget and the ledger still loads",
 test("Owner payments collector lookup stays lazy and commits the exact filter", async ({ page, traffic }) => {
   const owner = JOURNEY_FIXTURES.owner;
   const primary = JOURNEY_SITES.primary;
+  const managerCollector = new RegExp(JOURNEY_FIXTURES.manager.userId);
   await signIn(page, owner);
-  await page.goto(`/dashboard/payments?organization=${owner.organizationId}`);
-  await expect(page.getByRole("heading", { name: "Caisse", exact: true })).toBeVisible();
 
   const staffBefore = traffic.count(watchedPaths.staff);
   const ledgerBefore = traffic.count(watchedPaths.ledger);
+
+  await page.goto(`/dashboard/payments?organization=${owner.organizationId}`);
+  await expect(page.getByRole("heading", { name: "Caisse", exact: true })).toBeVisible();
+  await expect(page.getByLabel("Site", { exact: true })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Show collectors", exact: true })).toBeEnabled();
+
   expect(traffic.count(watchedPaths.staff) - staffBefore, "unfiltered ledger hydration fetches no staff").toBe(0);
-  expect(traffic.count(watchedPaths.ledger) - ledgerBefore).toBe(1);
+  expect(traffic.count(watchedPaths.ledger) - ledgerBefore, "unfiltered ledger hydration fetches the ledger once").toBe(1);
 
   await page.getByLabel("Site", { exact: true }).selectOption(primary.id);
   await expect(page).toHaveURL(new RegExp(`siteId=${primary.id}`));
+  await expect(page.getByRole("heading", { name: "Caisse", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Show collectors", exact: true })).toBeEnabled();
 
   const staffOpenBefore = traffic.count(watchedPaths.staff);
   await page.getByRole("button", { name: "Show collectors", exact: true }).click();
   await expect.poll(() => traffic.count(watchedPaths.staff) - staffOpenBefore, { timeout: 20_000 }).toBe(1);
-  await expect(page.getByRole("option", { name: /journey-manager@example\.test/i })).toBeVisible();
+  const managerOption = page.getByRole("option", { name: managerCollector });
+  await expect(managerOption).toBeVisible();
 
-  await page.keyboard.press("ArrowDown");
+  await managerOption.focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(new RegExp(`recordedByAuthUserId=${JOURNEY_FIXTURES.manager.userId}`));
   await expect(page).toHaveURL(new RegExp(`siteId=${primary.id}`));
