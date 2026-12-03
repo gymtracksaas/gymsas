@@ -82,11 +82,10 @@ export class PaymentsController {
     @Headers('x-organization-id') org: unknown,
     @Req() request: Request,
   ) {
-    return this.reads.payments(
-      user,
-      organizationHeader(org),
-      paymentsQuery(rawCustomerQuery(request.originalUrl)),
-    );
+    return this.reads.paymentsForRequest(user, () => ({
+      organizationId: organizationHeader(org),
+      query: paymentsQuery(rawCustomerQuery(request.originalUrl)),
+    }));
   }
 
   @Get('summary')

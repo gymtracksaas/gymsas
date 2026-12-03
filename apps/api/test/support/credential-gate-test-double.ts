@@ -12,10 +12,9 @@ import type { DatabaseService, DatabaseTransaction } from '../../src/database/da
 export const allowAllCredentialGate = {
   evaluate: async () => ({ kind: 'allow' as const }),
   read: async () => null,
-  withAllowedIdentityRead: async <T>(
-    _user: { id: string },
-    work: (tx: unknown) => Promise<T>,
-  ): Promise<T> => work(undefined),
+  withAllowedIdentityRead: async (): Promise<never> => {
+    throw new Error('A transaction-aware credential gate double is required');
+  },
 };
 
 export function allowAllCredentialGateFor(database: DatabaseService) {

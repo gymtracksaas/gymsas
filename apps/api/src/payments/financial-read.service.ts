@@ -1,4 +1,4 @@
-import { Injectable, Optional } from '@nestjs/common';
+import { HttpException, Injectable } from '@nestjs/common';
 import { and, desc, eq, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
@@ -551,7 +551,6 @@ export class FinancialReadService {
   constructor(
     private readonly database: DatabaseService,
     private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
-    @Optional()
     private readonly credentialGate: CredentialGateService = new CredentialGateService(
       database,
     ),
@@ -587,8 +586,16 @@ export class FinancialReadService {
     organizationId: string,
     query: PaymentQuery,
   ) {
+    return this.paymentsForRequest(user, () => ({ organizationId, query }));
+  }
+
+  async paymentsForRequest(
+    user: AuthenticatedUser,
+    input: () => { organizationId: string; query: PaymentQuery },
+  ) {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+        const { organizationId, query } = input();
         const scope = await resolveScope(tx, user.id, organizationId);
         assertCustomerPermission(
           scope,
@@ -628,7 +635,9 @@ export class FinancialReadService {
         );
       });
     } catch (error) {
-      if (error instanceof CredentialGateReadException) throw error;
+      if (error instanceof CredentialGateReadException) {
+        throw new HttpException(error.getResponse(), error.getStatus());
+      }
       throw translateCustomerDatabaseError(error);
     }
   }
