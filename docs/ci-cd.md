@@ -84,6 +84,33 @@ conclusion.
   See [agents/testing.md](agents/testing.md#focused-authentication-and-authorization-smoke)
   for local invocation.
 
+## Candidate migration to full GitHub validation
+
+CircleCI remains the required gate until the replacement is accepted and
+activated. Keep standalone GitHub runs in `report_status=false` mode.
+
+The proposed full-profile [verifier and publisher](../scripts/ci/github-full-validation.mjs)
+must run in a protected GitLab configuration at a pinned revision, without
+checking out candidate code on the verifier runner. That configuration
+supplies the canonical MR pipeline ID, dispatches the approved immutable
+GitHub revision, records the returned run ID, and fetches the run and
+attempt-specific job inventory directly from GitHub. A separately trusted
+observer must attest to actual test execution and cleanup and sign the
+receipts for that dispatch. The policy owns the observer public key and
+expected test IDs. It must never derive either from candidate output. Keep
+both the observer signing key and the GitLab status-write credential outside
+the application jobs. Signing self-reported artifacts does not establish
+test execution.
+
+The native GitLab verifier job must fail if any proof is missing or if the
+status publisher fails. The supplemental status uses the exact pipeline ID
+and a distinct Blacksmith context. A previous CircleCI failure stays recorded.
+Before activation, test missing and failed jobs, stale runs, forged evidence
+and mismatched pipeline IDs against a disposable MR, and verify the actual
+GitLab merge decision. Keep **Pipelines must succeed** enabled. Preserve
+`develop-shared-validation` and the existing `main` release pipeline. Disable
+duplicate feature CircleCI triggers only after the replacement is accepted.
+
 ## Verify CircleCI from a local checkout
 
 Use the built-in helpers (`scripts/ci/circleci-inspect.mjs`) — they handle

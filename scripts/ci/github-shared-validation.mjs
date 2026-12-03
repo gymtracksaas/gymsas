@@ -5,7 +5,7 @@ const repository = 'EGA-BUILDS/gymtrack-ci-cd';
 const workflowId = 435677871;
 const workflowBranch = 'main';
 const workflowSha = 'd2e629b4fa578a1974465fdadff001ec277c551d';
-const requiredJobs = new Map([
+const sharedJobs = new Map([
   ['plan', 'success'],
   ['web-validation', 'success'],
   ['api-unit-validation', 'success'],
@@ -15,6 +15,12 @@ const requiredJobs = new Map([
   ['report-start', 'skipped'],
   ['report-finish', 'skipped'],
 ]);
+const fullJobs = new Map([
+  ...sharedJobs,
+  ['api-e2e-validation', 'success'],
+  ['delivery-validation', 'success'],
+  ['candidate-catalog', 'success'],
+]);
 const pendingStatuses = new Set(['pending', 'queued', 'in_progress']);
 const knownStatuses = new Set(['completed', 'pending', 'queued', 'in_progress', 'waiting', 'requested']);
 const knownConclusions = new Set([
@@ -23,20 +29,28 @@ const knownConclusions = new Set([
 ]);
 
 class SharedJobsMismatch extends Error {
-  constructor(count, jobs, settling) {
+  constructor(count, jobs, settling, requiredJobs, profile) {
     const observed = Array.isArray(jobs) ? jobs.map(job => [
       requiredJobs.has(job?.name) ? job.name : 'unexpected',
       knownStatuses.has(job?.status) ? job.status : 'unexpected',
       job?.conclusion === null ? null : knownConclusions.has(job?.conclusion) ? job.conclusion : 'unexpected',
     ]) : [];
     const total = Number.isSafeInteger(count) ? count : 'invalid';
-    super('GitHub Actions did not return the exact shared validation job set. ' +
+    super('GitHub Actions did not return the exact ' + profile + ' validation job set. ' +
       'Observed total_count=' + total + ', jobs (name, status, conclusion): ' + JSON.stringify(observed));
     this.settling = settling;
   }
 }
 
 export function assertSharedJobs(response) {
+  assertValidationJobs(response, sharedJobs, 'shared');
+}
+
+export function assertFullJobs(response) {
+  assertValidationJobs(response, fullJobs, 'full');
+}
+
+function assertValidationJobs(response, requiredJobs, profile) {
   const { total_count: count, jobs } = response ?? {};
   const names = Array.isArray(jobs) ? new Set(jobs.map(job => job?.name)) : new Set();
   const missing = [...requiredJobs.keys()].filter(name => !names.has(name));
@@ -49,10 +63,10 @@ export function assertSharedJobs(response) {
         if (job.status === 'completed') return job.conclusion !== expected;
         return !pendingStatuses.has(job.status) || job.conclusion !== null;
       })) {
-    throw new SharedJobsMismatch(count, jobs, false);
+    throw new SharedJobsMismatch(count, jobs, false, requiredJobs, profile);
   }
   if (missing.length > 0 || jobs.some(job => job.status !== 'completed')) {
-    throw new SharedJobsMismatch(count, jobs, true);
+    throw new SharedJobsMismatch(count, jobs, true, requiredJobs, profile);
   }
 }
 
@@ -69,6 +83,22 @@ export async function waitForSharedJobs(fetchJobs, retryDelayMs = 3_000) {
   }
 }
 
+export function assertValidationRun(run, { runId, sourceRef, sha, profile, approvedWorkflowSha }) {
+  if (!Number.isSafeInteger(runId) || runId < 1 || !/^refs\/heads\/.+/.test(sourceRef ?? '') ||
+      !/^[a-f0-9]{40}$/.test(sha ?? '') || !/^[a-f0-9]{40}$/.test(approvedWorkflowSha ?? '') ||
+      !['shared', 'full'].includes(profile)) {
+    throw new Error('Missing trusted dispatch binding.');
+  }
+  const title = 'Gymtrack · ' + sourceRef + ' · ' + sha + ' · ' + profile + ' · browser ×4';
+  if (run?.id !== runId || run.workflow_id !== workflowId || run.event !== 'workflow_dispatch' ||
+      run.head_branch !== workflowBranch || run.head_sha !== approvedWorkflowSha || run.display_title !== title) {
+    throw new Error('GitHub Actions run identity did not match the dispatched source and workflow.');
+  }
+  if (run.status !== 'completed' || run.conclusion !== 'success' || run.run_attempt !== 1) {
+    throw new Error('The dispatched GitHub Actions attempt did not pass.');
+  }
+}
+
 async function main() {
   const { CIRCLE_SHA1: sha, CIRCLE_BRANCH: branch, GITHUB_ACTIONS_BRIDGE_TOKEN: token } = process.env;
   if (!/^[a-f0-9]{40}$/.test(sha ?? '') || branch !== 'develop' || !token) {
@@ -76,7 +106,6 @@ async function main() {
   }
 
   const sourceRef = 'refs/heads/' + branch;
-  const title = 'Gymtrack · ' + sourceRef + ' · ' + sha + ' · shared · browser ×4';
 
   async function github(path, body) {
     const response = await fetch('https://api.github.com/repos/' + repository + '/actions/' + path, {
@@ -110,13 +139,7 @@ async function main() {
   while (Date.now() < deadline) {
     const run = await github('runs/' + runId);
     if (run.status === 'completed') {
-      if (run.id !== runId || run.workflow_id !== workflowId || run.event !== 'workflow_dispatch' ||
-          run.head_branch !== workflowBranch || run.head_sha !== workflowSha || run.display_title !== title) {
-        throw new Error('GitHub Actions run identity did not match the dispatched source and workflow.');
-      }
-      if (run.conclusion !== 'success' || run.run_attempt !== 1) {
-        throw new Error('The dispatched GitHub Actions attempt did not pass.');
-      }
+      assertValidationRun(run, { runId, sourceRef, sha, profile: 'shared', approvedWorkflowSha: workflowSha });
       await waitForSharedJobs(() => github('runs/' + runId + '/attempts/1/jobs?per_page=100'));
       console.log('GitHub Actions and Blacksmith passed for ' + sha);
       return;
