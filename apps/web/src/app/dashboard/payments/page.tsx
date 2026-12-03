@@ -42,14 +42,15 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
   if (!filters || !Number.isSafeInteger(offset) || offset < 0 || offset > 100000) return <Unavailable />;
 
   const ledger = await listPayments(organizationId, filters, offset);
-  const selectedCollector = filters.recordedByAuthUserId
-    ? await resolveLedgerCollector(organizationId, filters.recordedByAuthUserId)
-    : null;
-  const selectedCollectorLabel = selectedCollector?.ok ? selectedCollector.collector?.label ?? null : null;
   if (!ledger.ok) {
     if (ledger.failure === "unauthenticated") redirect("/login");
     return <Unavailable denied={ledger.failure === "forbidden"} />;
   }
+
+  const selectedCollector = filters.recordedByAuthUserId
+    ? await resolveLedgerCollector(organizationId, filters.recordedByAuthUserId)
+    : null;
+  const selectedCollectorLabel = selectedCollector?.ok ? selectedCollector.collector?.label ?? null : null;
 
   const canReverse = canReverseCash(organization);
   const siteName = (siteId: string) =>

@@ -7,13 +7,11 @@ import { requestGymtrackDashboardOverview } from "@/lib/api/server-api";
 import { deadlinePage } from "../deadlines/contracts";
 import { staffPageResponseValidator, type StaffPage } from "../staff/contracts";
 import { canViewLedger, ledgerPage, ledgerQuery, type LedgerFilters } from "./contracts";
+import { COLLECTOR_SEARCH_LIMIT, COLLECTOR_SEARCH_MAX_QUERY, type CollectorSearchOption, type CollectorSearchOutcome } from "./collector-search-contract";
 import { cashSummary } from "./summary-contracts";
 
 export const PAYMENTS_PATH = "/dashboard/payments";
 export const LEDGER_PAGE_SIZE = 25;
-
-const STAFF_PAGE_SIZE = 100;
-const STAFF_PAGE_CAP = 10;
 
 export function listPayments(organizationId: string, filters: LedgerFilters, offset: number) {
   const query = ledgerQuery(filters, offset, LEDGER_PAGE_SIZE);
@@ -80,40 +78,10 @@ export function loadDashboardOverview(
   return { upcoming: upcoming.promise, expired: expired.promise, summary: summary.promise };
 }
 
-export type LedgerAssistantsResult =
-  | { ok: true; assistants: Array<{ authUserId: string; label: string }> }
-  | { ok: false; failure: CustomerFailure };
-
-export async function listLedgerAssistants(organizationId: string): Promise<LedgerAssistantsResult> {
-  const request = createCustomerApiRequester();
-  const assistants: Array<{ authUserId: string; label: string }> = [];
-  let offset = 0;
-  for (let page = 0; page < STAFF_PAGE_CAP; page += 1) {
-    const result = await request<StaffPage>({
-      path: `/staff?limit=${STAFF_PAGE_SIZE}&offset=${offset}`,
-      organizationId,
-      validateResponse: staffPageResponseValidator(organizationId, STAFF_PAGE_SIZE, offset),
-      authorizeOrganization: (organization) => organization.role === "owner",
-    });
-    if (!result.ok) return { ok: false, failure: result.failure };
-    for (const member of result.data.items) {
-      assistants.push({
-        authUserId: member.authUserId,
-        label: member.displayName ?? member.contactEmail ?? member.authUserId,
-      });
-    }
-    if (!result.data.hasMore) return { ok: true, assistants };
-    offset += STAFF_PAGE_SIZE;
-  }
-  return { ok: true, assistants };
-}
-
-import { COLLECTOR_SEARCH_LIMIT, COLLECTOR_SEARCH_MAX_QUERY, type CollectorSearchOption, type CollectorSearchOutcome } from "./collector-search-contract";
-
 export type LedgerCollector = { authUserId: string; label: string };
 
 export type LedgerCollectorResult =
-  | { ok: true; collector: LedgerCollector | null; assistant: LedgerCollector | null; assistants: LedgerCollector[] }
+  | { ok: true; collector: LedgerCollector | null }
   | { ok: false; failure: CustomerFailure };
 
 function collectorLabel(member: { displayName: string | null; contactEmail: string | null; authUserId: string }): string {
@@ -122,26 +90,16 @@ function collectorLabel(member: { displayName: string | null; contactEmail: stri
 
 export async function resolveLedgerCollector(organizationId: string, authUserId: string): Promise<LedgerCollectorResult> {
   const request = createCustomerApiRequester();
-  let offset = 0;
-  for (let page = 0; page < STAFF_PAGE_CAP; page += 1) {
-    const result = await request<StaffPage>({
-      path: `/staff?limit=${STAFF_PAGE_SIZE}&offset=${offset}`,
-      organizationId,
-      validateResponse: staffPageResponseValidator(organizationId, STAFF_PAGE_SIZE, offset),
-      authorizeOrganization: (organization) => organization.role === "owner",
-    });
-    if (!result.ok) return { ok: false, failure: result.failure };
-    const found = result.data.items.find((member) => member.authUserId === authUserId);
-    if (found) {
-      const collector = { authUserId: found.authUserId, label: collectorLabel(found) };
-      return { ok: true, collector, assistant: collector, assistants: [collector] };
-    }
-    if (!result.data.hasMore) {
-      return { ok: true, collector: null, assistant: null, assistants: [] };
-    }
-    offset += STAFF_PAGE_SIZE;
-  }
-  return { ok: true, collector: null, assistant: null, assistants: [] };
+  const result = await request<StaffPage>({
+    path: `/staff?limit=1&offset=0&authUserId=${encodeURIComponent(authUserId)}`,
+    organizationId,
+    validateResponse: staffPageResponseValidator(organizationId, 1, 0),
+    authorizeOrganization: (organization) => organization.role === "owner",
+  });
+  if (!result.ok) return { ok: false, failure: result.failure };
+  const found = result.data.items.find((member) => member.authUserId === authUserId);
+  if (!found) return { ok: true, collector: null };
+  return { ok: true, collector: { authUserId: found.authUserId, label: collectorLabel(found) } };
 }
 
 export async function searchLedgerCollectors(input: unknown): Promise<CollectorSearchOutcome> {
@@ -201,11 +159,3 @@ function staffFailureMessage(failure: CustomerFailure): string {
     case "unavailable": return "Staff administration is temporarily unavailable. Try again shortly.";
   }
 }
-
-export const getLedgerCollector = resolveLedgerCollector;
-export const lookupLedgerCollector = resolveLedgerCollector;
-export const getLedgerAssistant = resolveLedgerCollector;
-export const lookupLedgerAssistant = resolveLedgerCollector;
-export const fetchLedgerCollector = resolveLedgerCollector;
-export const searchLedgerAssistants = searchLedgerCollectors;
-export const listLedgerCollectors = resolveLedgerCollector;

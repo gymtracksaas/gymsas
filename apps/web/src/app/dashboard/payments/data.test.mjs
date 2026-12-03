@@ -37,7 +37,7 @@ module.registerHooks({
 });
 
 const { canReadCashSummary } = await import("../deadlines/contracts.ts");
-const { listLedgerAssistants, listPayments, loadDashboardOverview } = await import("./data.ts");
+const { listPayments, loadDashboardOverview, resolveLedgerCollector } = await import("./data.ts");
 
 const API_URL = "https://api.example.test";
 process.env.NEXT_PUBLIC_API_URL = API_URL;
@@ -186,67 +186,6 @@ test("a non-owner is refused the ledger list", async () => {
   const result = await listPayments(ORGANIZATION_ID, {}, 0);
   assert.equal(result.ok, false, "the manager's ledger payload is discarded");
   assert.equal("data" in result, false);
-});
-
-test("the assistant directory keeps deactivated collectors and pages to its end", async () => {
-  respond = ({ url }) => {
-    if (url.endsWith("/v1/me/context")) {
-      return Response.json({
-        user: { id: id(10), email: "staff@example.test" },
-        organizations: [currentOrganization],
-        platformAdmin: false,
-      });
-    }
-    if (url.includes("offset=0")) {
-      return staffPage([
-        staffMember(21, { status: "deactivated", revokedAt: "2026-06-01T00:00:00.000Z" }),
-        staffMember(22),
-      ], 0, true);
-    }
-    if (url.includes("offset=100")) {
-      return staffPage([staffMember(23)], 100, false);
-    }
-    throw new Error("unexpected staff page " + url);
-  };
-
-  const result = await listLedgerAssistants(ORGANIZATION_ID);
-  assert.equal(result.ok, true);
-  if (!result.ok) return;
-  assert.deepEqual(result.assistants, [
-    { authUserId: id(121), label: "Assistant 21" },
-    { authUserId: id(122), label: "Assistant 22" },
-    { authUserId: id(123), label: "Assistant 23" },
-  ], "a deactivated collector stays selectable");
-  assert.equal(dispatched("/staff?").length, 2, "the directory pages until hasMore is false");
-  assert.equal(dispatched("/staff?").some((call) => call.url.includes("offset=100")), true);
-});
-
-test("the assistant directory stops at its bounded page cap", async () => {
-  respond = ({ url }) => {
-    if (url.endsWith("/v1/me/context")) {
-      return Response.json({
-        user: { id: id(10), email: "staff@example.test" },
-        organizations: [currentOrganization],
-        platformAdmin: false,
-      });
-    }
-    const offset = Number(new URL(url).searchParams.get("offset"));
-    return staffPage([staffMember(21 + offset / 100)], offset, true);
-  };
-
-  const result = await listLedgerAssistants(ORGANIZATION_ID);
-  assert.equal(result.ok, true);
-  if (!result.ok) return;
-  assert.equal(result.assistants.length, 10, "at most the bounded page count is loaded");
-  assert.equal(dispatched("/staff?").length, 10);
-});
-
-test("a non-owner is refused the assistant directory without keeping a payload", async () => {
-  currentOrganization = organization({ role: "manager" });
-  const result = await listLedgerAssistants(ORGANIZATION_ID);
-  assert.equal(result.ok, false);
-  assert.equal("assistants" in result, false);
-  assert.equal(dispatched("/staff?").length, 1, "the loop stops at the refused first page");
 });
 
 after(() => {

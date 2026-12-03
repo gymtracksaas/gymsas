@@ -57,7 +57,7 @@ export function LedgerCollectorCombobox({
     debounce: 250,
     minLength: 0,
     query: "",
-    immediate: true,
+    immediate: false,
   });
 
   const items = options.status === "error"
@@ -86,7 +86,12 @@ export function LedgerCollectorCombobox({
         filter={false}
         items={visibleItems}
         name="recordedByAuthUserId"
-        onOpenChange={setOpen}
+        onOpenChange={(nextOpen) => {
+          setOpen(nextOpen);
+          if (nextOpen && options.status === "idle" && options.items.length === 0) {
+            options.reload();
+          }
+        }}
         onQueryChange={(query, details) => {
           if (details.reason === "focus-out" || details.reason === "outside-press") {
             if (query === "") details.cancel();
@@ -96,12 +101,19 @@ export function LedgerCollectorCombobox({
             options.setQuery(query);
           }
         }}
+        onValueChange={(value) => {
+          const hidden = document.querySelector<HTMLInputElement>('input[type="hidden"][name="recordedByAuthUserId"]');
+          if (hidden) {
+            hidden.value = value ?? "";
+            hidden.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+        }}
         open={open}
         status={options.status}
       >
         <div className="relative">
           <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-          <ComboboxInput className={INPUT_CLASS} ref={input} placeholder="Search collectors" />
+          <ComboboxInput className={INPUT_CLASS} id="ledger-assistant" ref={input} placeholder="Search collectors" />
           <ComboboxTrigger aria-label="Show collectors" className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-lg text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
             {options.status === "loading" ? <Loader2 aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" /> : <ChevronDown aria-hidden="true" className="size-4" />}
           </ComboboxTrigger>
