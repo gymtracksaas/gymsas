@@ -97,7 +97,7 @@ export async function resolveLedgerCollector(organizationId: string, authUserId:
     authorizeOrganization: (organization) => organization.role === "owner",
   });
   if (!result.ok) return { ok: false, failure: result.failure };
-  const found = result.data.items.find((member) => member.authUserId === authUserId);
+  const found = result.data.items.find((member) => member.authUserId.toLowerCase() === authUserId.toLowerCase());
   if (!found) return { ok: true, collector: null };
   return { ok: true, collector: { authUserId: found.authUserId, label: collectorLabel(found) } };
 }

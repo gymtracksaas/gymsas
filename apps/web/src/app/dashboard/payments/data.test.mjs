@@ -37,7 +37,7 @@ module.registerHooks({
 });
 
 const { canReadCashSummary } = await import("../deadlines/contracts.ts");
-const { listPayments, loadDashboardOverview, resolveLedgerCollector } = await import("./data.ts");
+const { listPayments, loadDashboardOverview, resolveLedgerCollector, searchLedgerCollectors } = await import("./data.ts");
 
 const API_URL = "https://api.example.test";
 process.env.NEXT_PUBLIC_API_URL = API_URL;
@@ -186,6 +186,142 @@ test("a non-owner is refused the ledger list", async () => {
   const result = await listPayments(ORGANIZATION_ID, {}, 0);
   assert.equal(result.ok, false, "the manager's ledger payload is discarded");
   assert.equal("data" in result, false);
+});
+
+test("listing payments makes no eager staff calls", async () => {
+  const result = await listPayments(ORGANIZATION_ID, {}, 0);
+  assert.equal(result.ok, true);
+  assert.equal(dispatched("/staff?").length, 0);
+});
+
+test("resolveLedgerCollector normalizes UUID casing and returns the matching collector", async () => {
+  respond = ({ url }) => {
+    if (url.endsWith("/v1/me/context")) {
+      return Response.json({ user: { id: id(10), email: "staff@example.test" }, organizations: [currentOrganization], platformAdmin: false });
+    }
+    if (url.includes("/staff?")) {
+      const parsed = new URL(url);
+      assert.equal(parsed.searchParams.get("authUserId"), id(3).toUpperCase());
+      return Response.json({ items: [staffMember(3, { authUserId: id(3).toUpperCase() })], limit: 1, offset: 0, hasMore: false });
+    }
+    throw new Error("unexpected dispatch to " + url);
+  };
+  const result = await resolveLedgerCollector(ORGANIZATION_ID, id(3).toUpperCase());
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.deepEqual(result.collector, { authUserId: id(3).toUpperCase(), label: "Assistant 3" });
+});
+
+test("resolveLedgerCollector returns null for a historical deactivated identity match", async () => {
+  respond = ({ url }) => {
+    if (url.endsWith("/v1/me/context")) {
+      return Response.json({ user: { id: id(10), email: "staff@example.test" }, organizations: [currentOrganization], platformAdmin: false });
+    }
+    if (url.includes("/staff?")) {
+      return Response.json({ items: [staffMember(7, { status: "deactivated", revokedAt: "2026-06-01T00:00:00.000Z" })], limit: 1, offset: 0, hasMore: false });
+    }
+    throw new Error("unexpected dispatch to " + url);
+  };
+  const result = await resolveLedgerCollector(ORGANIZATION_ID, id(107));
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(result.collector?.authUserId, id(107));
+});
+
+test("resolveLedgerCollector propagates lookup failures", async () => {
+  respond = ({ url }) => {
+    if (url.endsWith("/v1/me/context")) {
+      return Response.json({ user: { id: id(10), email: "staff@example.test" }, organizations: [currentOrganization], platformAdmin: false });
+    }
+    if (url.includes("/staff?")) {
+      return Response.json({ code: "FORBIDDEN", message: "forbidden" }, { status: 403 });
+    }
+    throw new Error("unexpected dispatch to " + url);
+  };
+  const result = await resolveLedgerCollector(ORGANIZATION_ID, id(3));
+  assert.equal(result.ok, false);
+  assert.equal("collector" in result, false);
+});
+
+test("resolveLedgerCollector is refused for a non-owner", async () => {
+  currentOrganization = organization({ role: "manager" });
+  respond = ({ url }) => {
+    if (url.endsWith("/v1/me/context")) {
+      return Response.json({ user: { id: id(10), email: "staff@example.test" }, organizations: [currentOrganization], platformAdmin: false });
+    }
+    if (url.includes("/staff?")) {
+      return Response.json({ code: "FORBIDDEN", message: "forbidden" }, { status: 403 });
+    }
+    throw new Error("unexpected dispatch to " + url);
+  };
+  const result = await resolveLedgerCollector(ORGANIZATION_ID, id(3));
+  assert.equal(result.ok, false);
+  assert.equal("collector" in result, false);
+});
+
+test("resolveLedgerCollector uses the selected organization", async () => {
+  const otherOrganizationId = id(5);
+  const otherOrganization = organization({ id: otherOrganizationId });
+  currentOrganization = otherOrganization;
+  respond = ({ url }) => {
+    if (url.endsWith("/v1/me/context")) {
+      return Response.json({ user: { id: id(10), email: "staff@example.test" }, organizations: [currentOrganization], platformAdmin: false });
+    }
+    if (url.includes("/staff?")) {
+      return Response.json({ items: [], limit: 1, offset: 0, hasMore: false });
+    }
+    throw new Error("unexpected dispatch to " + url);
+  };
+  const result = await resolveLedgerCollector(otherOrganizationId, id(3));
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(result.collector, null);
+});
+
+test("searchLedgerCollectors pages on demand and keeps deactivated collectors", async () => {
+  respond = ({ url }) => {
+    if (url.endsWith("/v1/me/context")) {
+      return Response.json({ user: { id: id(10), email: "staff@example.test" }, organizations: [currentOrganization], platformAdmin: false });
+    }
+    const parsed = new URL(url);
+    const offset = Number(parsed.searchParams.get("offset") ?? "0");
+    if (offset === 0) {
+      return staffPage([
+        staffMember(21, { status: "deactivated", revokedAt: "2026-06-01T00:00:00.000Z" }),
+        staffMember(22),
+      ], 0, true);
+    }
+    if (offset === 100) {
+      return staffPage([staffMember(23)], 100, false);
+    }
+    throw new Error("unexpected staff page " + url);
+  };
+  const first = await searchLedgerCollectors({ organizationId: ORGANIZATION_ID, query: "", offset: 0 });
+  assert.equal(first.ok, true);
+  if (!first.ok) return;
+  assert.equal(first.hasMore, true);
+  assert.equal(first.items.length, 2);
+  const second = await searchLedgerCollectors({ organizationId: ORGANIZATION_ID, query: "", offset: 100 });
+  assert.equal(second.ok, true);
+  if (!second.ok) return;
+  assert.equal(second.hasMore, false);
+  assert.equal(second.items.length, 1);
+});
+
+test("searchLedgerCollectors is refused for a non-owner", async () => {
+  currentOrganization = organization({ role: "manager" });
+  respond = ({ url }) => {
+    if (url.endsWith("/v1/me/context")) {
+      return Response.json({ user: { id: id(10), email: "staff@example.test" }, organizations: [currentOrganization], platformAdmin: false });
+    }
+    if (url.includes("/staff?")) {
+      return Response.json({ code: "FORBIDDEN", message: "forbidden" }, { status: 403 });
+    }
+    throw new Error("unexpected dispatch to " + url);
+  };
+  const result = await searchLedgerCollectors({ organizationId: ORGANIZATION_ID, query: "", offset: 0 });
+  assert.equal(result.ok, false);
+  assert.equal("items" in result, false);
 });
 
 after(() => {

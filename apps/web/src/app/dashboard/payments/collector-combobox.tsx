@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
+
+import { useLiveFilterForm } from "../_components/live-filter-form";
 import { Check, ChevronDown, Loader2, Search } from "lucide-react";
 import { useAsyncOptions } from "@ui-sdk/react/async-options";
 import {
@@ -34,6 +36,7 @@ export function LedgerCollectorCombobox({
   selectedLabel: string;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  const liveFilterForm = useLiveFilterForm();
   const [open, setOpen] = useState(false);
   const load = useCallback(
     async (query: string, { signal, page }: { signal: AbortSignal; page: number }) => {
@@ -80,12 +83,12 @@ export function LedgerCollectorCombobox({
   return (
     <div className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56">
       <label htmlFor="ledger-assistant">Encaissé par</label>
+      <input type="hidden" name="recordedByAuthUserId" data-live-filter="true" defaultValue={selectedAuthUserId ?? ""} />
       <Combobox<string>
         autoHighlight="always"
-        defaultValue={selectedAuthUserId}
+        value={selectedAuthUserId ?? ""}
         filter={false}
         items={visibleItems}
-        name="recordedByAuthUserId"
         onOpenChange={(nextOpen) => {
           setOpen(nextOpen);
           if (nextOpen && options.status === "idle" && options.items.length === 0) {
@@ -102,11 +105,7 @@ export function LedgerCollectorCombobox({
           }
         }}
         onValueChange={(value) => {
-          const hidden = document.querySelector<HTMLInputElement>('input[type="hidden"][name="recordedByAuthUserId"]');
-          if (hidden) {
-            hidden.value = value ?? "";
-            hidden.dispatchEvent(new Event("change", { bubbles: true }));
-          }
+          liveFilterForm?.commitField("recordedByAuthUserId", value ?? "");
         }}
         open={open}
         status={options.status}
@@ -125,7 +124,7 @@ export function LedgerCollectorCombobox({
               Retry
             </button>
           </div>
-        ) : options.hasMore && visibleItems.length > 0 ? (
+        ) : options.hasMore ? (
           <button className="mt-2 self-start text-sm min-h-10 rounded-md border border-current px-3 font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" disabled={options.status === "loading"} type="button" onClick={() => resume(options.loadMore)}>
             Load more collectors
           </button>
@@ -144,7 +143,7 @@ export function LedgerCollectorCombobox({
           </ComboboxStatus>
           <ComboboxEmpty className="px-3 py-6 text-center text-sm text-muted-foreground">
             {(state) =>
-              options.status === "idle" && state.empty
+              options.status === "idle" && state.empty && !options.hasMore
                 ? state.query
                   ? `No collectors match “${state.query}”.`
                   : "No collectors are available."
