@@ -107,3 +107,105 @@ export async function listLedgerAssistants(organizationId: string): Promise<Ledg
   }
   return { ok: true, assistants };
 }
+
+import { COLLECTOR_SEARCH_LIMIT, COLLECTOR_SEARCH_MAX_QUERY, type CollectorSearchOption, type CollectorSearchOutcome } from "./collector-search-contract";
+
+export type LedgerCollector = { authUserId: string; label: string };
+
+export type LedgerCollectorResult =
+  | { ok: true; collector: LedgerCollector | null; assistant: LedgerCollector | null; assistants: LedgerCollector[] }
+  | { ok: false; failure: CustomerFailure };
+
+function collectorLabel(member: { displayName: string | null; contactEmail: string | null; authUserId: string }): string {
+  return member.displayName?.trim() || member.contactEmail?.trim() || member.authUserId;
+}
+
+export async function resolveLedgerCollector(organizationId: string, authUserId: string): Promise<LedgerCollectorResult> {
+  const request = createCustomerApiRequester();
+  let offset = 0;
+  for (let page = 0; page < STAFF_PAGE_CAP; page += 1) {
+    const result = await request<StaffPage>({
+      path: `/staff?limit=${STAFF_PAGE_SIZE}&offset=${offset}`,
+      organizationId,
+      validateResponse: staffPageResponseValidator(organizationId, STAFF_PAGE_SIZE, offset),
+      authorizeOrganization: (organization) => organization.role === "owner",
+    });
+    if (!result.ok) return { ok: false, failure: result.failure };
+    const found = result.data.items.find((member) => member.authUserId === authUserId);
+    if (found) {
+      const collector = { authUserId: found.authUserId, label: collectorLabel(found) };
+      return { ok: true, collector, assistant: collector, assistants: [collector] };
+    }
+    if (!result.data.hasMore) {
+      return { ok: true, collector: null, assistant: null, assistants: [] };
+    }
+    offset += STAFF_PAGE_SIZE;
+  }
+  return { ok: true, collector: null, assistant: null, assistants: [] };
+}
+
+export async function searchLedgerCollectors(input: unknown): Promise<CollectorSearchOutcome> {
+  const narrowed = narrowCollectorSearchInput(input);
+  if (!narrowed) {
+    return { ok: false, message: "Check the collector search and try again." };
+  }
+  const { organizationId, query, offset } = narrowed;
+  const result = await createCustomerApiRequester()({
+    path: `/staff?limit=${COLLECTOR_SEARCH_LIMIT}&offset=${offset}`,
+    organizationId,
+    validateResponse: staffPageResponseValidator(organizationId, COLLECTOR_SEARCH_LIMIT, offset),
+    authorizeOrganization: (organization) => organization.role === "owner",
+  });
+  if (!result.ok) {
+    return { ok: false, message: staffFailureMessage(result.failure) };
+  }
+  const normalizedQuery = query.trim().toLowerCase();
+  const items: CollectorSearchOption[] = result.data.items
+    .filter((member) => {
+      if (!normalizedQuery) return true;
+      const label = collectorLabel(member).toLowerCase();
+      return label.includes(normalizedQuery) || member.authUserId.toLowerCase().includes(normalizedQuery);
+    })
+    .map((member) => ({
+      value: member.authUserId,
+      label: collectorLabel(member),
+      detail: member.status === "deactivated" ? "Deactivated collector" : "Active collector",
+    }));
+  return { ok: true, items, hasMore: result.data.hasMore };
+}
+
+function narrowCollectorSearchInput(input: unknown): { organizationId: string; query: string; offset: number } | null {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
+  const record = input as Record<string, unknown>;
+  const organizationId = typeof record.organizationId === "string" ? record.organizationId.toLowerCase() : "";
+  const query = typeof record.query === "string" ? record.query : "";
+  const offset = record.offset;
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  if (!UUID.test(organizationId) || query.trim().length > COLLECTOR_SEARCH_MAX_QUERY ||
+      typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0 || offset > 100000) {
+    return null;
+  }
+  return { organizationId, query: query.trim(), offset };
+}
+
+function staffFailureMessage(failure: CustomerFailure): string {
+  switch (failure) {
+    case "unauthenticated": return "Your session has ended. Sign in again.";
+    case "forbidden": return "Only the gym Owner can manage staff.";
+    case "validation": return "Check the staff details and try again.";
+    case "not-found": return "This staff member is unavailable in the selected organization.";
+    case "organization-inactive": return "This organization is read-only while it is inactive.";
+    case "conflict": return "This change conflicts with the current staff record.";
+    case "uncertain-mutation": return "We could not confirm whether the staff change was saved. Reload before trying again.";
+    case "contract-error": return "The service returned an unexpected staff response.";
+    case "unavailable": return "Staff administration is temporarily unavailable. Try again shortly.";
+  }
+}
+
+export const getLedgerCollector = resolveLedgerCollector;
+export const lookupLedgerCollector = resolveLedgerCollector;
+export const getLedgerAssistant = resolveLedgerCollector;
+export const lookupLedgerAssistant = resolveLedgerCollector;
+export const fetchLedgerCollector = resolveLedgerCollector;
+export const searchLedgerAssistants = searchLedgerCollectors;
+export const listLedgerCollectors = resolveLedgerCollector;
