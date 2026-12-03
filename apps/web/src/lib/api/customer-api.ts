@@ -3,6 +3,8 @@
 import {
   tryRequestGymtrackApi,
   tryRequestGymtrackDeadlineCsv,
+  REQUEST_CANCELLED_CODE,
+  GymtrackApiError,
   type GymtrackApiAuth,
   type GymtrackApiFetcher,
 } from "./server-api.ts";
@@ -62,6 +64,10 @@ export interface CustomerApiRequest<T = unknown> {
   idempotencyKey?: string;
   validateResponse: ResponseValidator<T>;
   deadlineCsvSignal?: AbortSignal;
+  signal?: AbortSignal;
+  requestSignal?: AbortSignal;
+  clientSignal?: AbortSignal;
+  abortSignal?: AbortSignal;
   /** Feature rule on fresh context: a mutation awaits it before dispatch; a read races it and discards a refused payload. */
   authorizeOrganization?: (organization: MeContextOrganization) => boolean;
   requestGeneration?: string | number;
@@ -205,10 +211,23 @@ export function createCustomerApiRequester(
   ): Promise<CustomerApiResult<T>> {
     const method = request.method ?? "GET";
     const mutation = method === "POST" || method === "PATCH";
-    const preDispatchFailure = (reason: CustomerFailure): CustomerApiResult<never> => failure(reason, {
+    const callerSignal =
+      request.signal ??
+      request.requestSignal ??
+      request.clientSignal ??
+      request.abortSignal ??
+      request.deadlineCsvSignal;
+    const preDispatchFailure = (
+      reason: CustomerFailure,
+      code?: string,
+    ): CustomerApiResult<never> => failure(reason, {
       requestGeneration: request.requestGeneration,
+      ...(code ? { code } : {}),
       ...(mutation ? { mutationOutcome: "not-dispatched" as const } : {}),
     });
+    if (callerSignal?.aborted) {
+      return preDispatchFailure("unavailable", REQUEST_CANCELLED_CODE);
+    }
     const selection = request.organizationId;
     if (!isCustomerPath(request.path) || (request.deadlineCsvSignal &&
       (method !== "GET" || request.path.split("?", 1)[0] !== "/membership-deadlines/export"))) {
@@ -219,6 +238,7 @@ export function createCustomerApiRequester(
     }
 
     const auth = await getVerifiedAuthSnapshot();
+    if (callerSignal?.aborted) return preDispatchFailure("unavailable", REQUEST_CANCELLED_CODE);
     if (!auth) return preDispatchFailure("unavailable");
     if (auth.failure === "unavailable") return preDispatchFailure("unavailable");
     if (!auth.user || !auth.accessToken) return preDispatchFailure("unauthenticated");
@@ -307,18 +327,25 @@ export function createCustomerApiRequester(
       resolveAuth: async () => auth,
       ...(deps.fetcher ? { fetcher: deps.fetcher } : {}),
     };
-    const dispatch = () => request.deadlineCsvSignal
-      ? tryRequestGymtrackDeadlineCsv(request.path, transport, request.deadlineCsvSignal)
-      : tryRequestGymtrackApi<unknown>(request.path, transport);
+    const dispatch = () => {
+      if (callerSignal?.aborted) {
+        return Promise.resolve({ ok: false as const, error: new GymtrackApiError("unavailable", "cancelled", { status: 0, code: REQUEST_CANCELLED_CODE }) });
+      }
+      return request.deadlineCsvSignal
+        ? tryRequestGymtrackDeadlineCsv(request.path, transport, request.deadlineCsvSignal)
+        : tryRequestGymtrackApi<unknown>(request.path, transport, callerSignal);
+    };
 
     if (mutation || request.deadlineCsvSignal) {
       const verified = await getVerifiedContext();
+      if (callerSignal?.aborted) return preDispatchFailure("unavailable", REQUEST_CANCELLED_CODE);
       const access = resolveOrganization(verified);
       if (!access.ok) return access.result;
       return complete(access.organization, await dispatch());
     }
 
     const [verified, result] = await Promise.all([getVerifiedContext(), dispatch()]);
+    if (callerSignal?.aborted) return preDispatchFailure("unavailable", REQUEST_CANCELLED_CODE);
     const access = resolveOrganization(verified);
     if (!access.ok) return access.result;
     return complete(access.organization, result);

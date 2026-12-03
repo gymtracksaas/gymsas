@@ -43,6 +43,9 @@ export const VERCEL_PROTECTION_BYPASS_HEADER = "x-vercel-protection-bypass";
 export const API_URL_UNCONFIGURED_CODE = "API_URL_UNCONFIGURED";
 export const MALFORMED_RESPONSE_CODE = "MALFORMED_RESPONSE";
 export const NETWORK_FAILURE_CODE = "NETWORK_FAILURE";
+export const REQUEST_CANCELLED_CODE = "REQUEST_CANCELLED";
+export const CALLER_CANCELLED_CODE = REQUEST_CANCELLED_CODE;
+export const CLIENT_CANCELLED_CODE = REQUEST_CANCELLED_CODE;
 export const NO_SESSION_CODE = "NO_SESSION";
 
 /** Status used when the API base URL is missing from the runtime config. */
@@ -132,6 +135,10 @@ export interface GymtrackApiRequestInit {
   organizationId?: string;
   /** Defaults to the global `fetch`. */
   fetcher?: GymtrackApiFetcher;
+  signal?: AbortSignal;
+  requestSignal?: AbortSignal;
+  clientSignal?: AbortSignal;
+  abortSignal?: AbortSignal;
   /** Defaults to `getRequestAuth()` (request-scoped verified Supabase session). */
   resolveAuth?: GymtrackApiAuthResolver;
 }
@@ -232,6 +239,7 @@ async function readErrorCode(response: Response): Promise<string | undefined> {
 async function fetchGymtrackApi(
   path: string,
   init: GymtrackApiRequestInit,
+  clientSignalParam?: AbortSignal,
   streamSignal?: AbortSignal,
 ): Promise<Response> {
   const url = resolveApiUrl(path);
@@ -281,11 +289,21 @@ async function fetchGymtrackApi(
     }
     headers["x-organization-id"] = init.organizationId.toLowerCase();
   }
+  const callerSignal =
+    clientSignalParam ??
+    init.signal ??
+    init.requestSignal ??
+    init.clientSignal ??
+    init.abortSignal;
+  const composedCallerSignal = callerSignal
+    ? AbortSignal.any([callerSignal, AbortSignal.timeout(10_000)])
+    : null;
+  const upstreamSignal = streamSignal ?? composedCallerSignal ?? AbortSignal.timeout(10_000);
   const requestInit: RequestInit = {
     method: init.method ?? "GET",
     headers,
     cache: "no-store",
-    signal: streamSignal ?? AbortSignal.timeout(10_000),
+    signal: upstreamSignal,
     ...(streamSignal ? { redirect: "error" } : {}),
   };
   if (init.body !== undefined) {
@@ -309,6 +327,12 @@ async function fetchGymtrackApi(
   } catch {
     // The rejection may embed the request (and therefore the bearer token or
     // the request body). It is discarded rather than re-thrown.
+    if (callerSignal?.aborted) {
+      throw new GymtrackApiError("unavailable", "Gymtrack API request was cancelled.", {
+        status: NO_RESPONSE_STATUS,
+        code: REQUEST_CANCELLED_CODE,
+      });
+    }
     throw new GymtrackApiError("unavailable", "Gymtrack API request failed.", {
       status: NO_RESPONSE_STATUS,
       code: NETWORK_FAILURE_CODE,
@@ -330,12 +354,25 @@ async function fetchGymtrackApi(
 async function performGymtrackApiRequest<T>(
   path: string,
   init: GymtrackApiRequestInit,
+  clientSignal?: AbortSignal,
 ): Promise<{ status: number; data: T }> {
-  const response = await fetchGymtrackApi(path, init);
+  const signal =
+    clientSignal ??
+    init.signal ??
+    init.requestSignal ??
+    init.clientSignal ??
+    init.abortSignal;
+  const response = await fetchGymtrackApi(path, init, signal);
   let data: unknown;
   try {
     data = await response.json();
   } catch {
+    if (signal?.aborted) {
+      throw new GymtrackApiError("unavailable", "Gymtrack API request was cancelled.", {
+        status: NO_RESPONSE_STATUS,
+        code: REQUEST_CANCELLED_CODE,
+      });
+    }
     throw new GymtrackApiError(
       "unavailable",
       "Gymtrack API returned an unreadable response.",
@@ -353,8 +390,9 @@ async function performGymtrackApiRequest<T>(
 export async function requestGymtrackApi<T = unknown>(
   path: string,
   init: GymtrackApiRequestInit = {},
+  clientSignal?: AbortSignal,
 ): Promise<T> {
-  const { data } = await performGymtrackApiRequest<T>(path, init);
+  const { data } = await performGymtrackApiRequest<T>(path, init, clientSignal);
   return data;
 }
 
@@ -469,9 +507,10 @@ export async function requestGymtrackPublicApi(
 export async function tryRequestGymtrackApi<T = unknown>(
   path: string,
   init: GymtrackApiRequestInit = {},
+  clientSignal?: AbortSignal,
 ): Promise<GymtrackApiResult<T>> {
   try {
-    const { status, data } = await performGymtrackApiRequest<T>(path, init);
+    const { status, data } = await performGymtrackApiRequest<T>(path, init, clientSignal);
     return { ok: true, status, data };
   } catch (error) {
     return { ok: false, error: toGymtrackApiError(error) };
@@ -486,7 +525,7 @@ export async function tryRequestGymtrackDeadlineCsv(
 ): Promise<GymtrackApiResult<ReadableStream<Uint8Array>>> {
   try {
     const signal = AbortSignal.any([clientSignal, AbortSignal.timeout(120_000)]);
-    const response = await fetchGymtrackApi(path, init, signal);
+    const response = await fetchGymtrackApi(path, init, undefined, signal);
     const mediaType = response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
     if (response.status !== 200 || mediaType !== "text/csv" || !response.body) {
       await response.body?.cancel();
@@ -507,7 +546,7 @@ export async function requestGymtrackDashboardOverview(organizationId: string, i
   const response = await fetchGymtrackApi("/dashboard-overview", {
     organizationId,
     resolveAuth: async () => auth,
-  }, AbortSignal.timeout(10_000));
+  }, undefined, AbortSignal.timeout(10_000));
   if (response.headers.get("content-type")?.split(";", 1)[0] !== "application/x-ndjson") {
     await response.body?.cancel();
     return null;

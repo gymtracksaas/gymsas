@@ -58,6 +58,16 @@ Record the following in the **GitLab Release description** on the `prod-v*` tag 
 - Both project identities with staged and promoted deployment IDs, and before/after domain targets.
 - Staged protection checks, live public + authenticated smoke results, partial-failure or incident actions, and final decision.
 
+## Route handler cancellation (versioned config)
+
+The versioned Vercel configuration (`apps/web/vercel.json`, `apps/api/vercel.json`) contains only region and Git deployment settings; it defines no route-cancellation, function-timeout, or request-abort option. Cancelling superseded member-search requests is therefore handled entirely in application code: `apps/web/src/app/dashboard/memberships/member-search/route.ts` forwards `request.signal` through `searchMembers` and the customer/server transport, where it is composed with the existing 10 s upstream timeout.
+
+What remains for owner authorization and preview observation (not done by this MR):
+
+- No provider setting is changed by this MR. Any future change to Vercel function duration or cancellation behavior must be made through the reviewed config/deployment process and recorded in this document and the release record.
+- Hosted cancellation is not claimed from local tests. An owner must observe a superseded `/members` (member-search) request on an authorized preview deployment and record the evidence before claiming hosted cancellation.
+- Preview observation must use the protected staged/preview URL and verified authenticated session; anonymous requests must not reach the candidate.
+
 ## References
 
 - [Simple delivery / active routes](../delivery.md) · [Git/CI shipping](../ci-cd.md) · [Config environment guide](https://github.com/trackgym101/-gymsas-config/blob/main/docs/ENVIRONMENTS.md) · [Database migrations](../database-migrations.md) · [Preproduction monitoring](../observability/monitoring-preproduction.md) · [Supervised agent delivery](../delivery.md)
