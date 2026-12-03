@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
 import { CredentialGateService } from '../src/auth/credential-gate.service.js';
-import { allowAllCredentialGate } from './support/credential-gate-test-double.js';
+import { allowAllCredentialGateFor } from './support/credential-gate-test-double.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
 import { DatabaseModule } from '../src/database/database.module.js';
@@ -189,11 +189,15 @@ async function financialApp(options: {
     controllers: [MembershipPeriodsController, PaymentsController, CashCommandController],
     providers: [
       SupabaseJwtGuard,
-      { provide: CredentialGateService, useValue: allowAllCredentialGate },
+      { provide: CredentialGateService, useValue: allowAllCredentialGateFor(harness.database) },
       { provide: SupabaseJwtService, useValue: { verify } },
       {
         provide: FinancialReadService,
-        useValue: new FinancialReadService(harness.database, rollout),
+        useValue: new FinancialReadService(
+          harness.database,
+          rollout,
+          allowAllCredentialGateFor(harness.database) as unknown as CredentialGateService,
+        ),
       },
       {
         provide: FinancialWriteService,
