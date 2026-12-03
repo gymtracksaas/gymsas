@@ -65,9 +65,6 @@ export interface CustomerApiRequest<T = unknown> {
   validateResponse: ResponseValidator<T>;
   deadlineCsvSignal?: AbortSignal;
   signal?: AbortSignal;
-  requestSignal?: AbortSignal;
-  clientSignal?: AbortSignal;
-  abortSignal?: AbortSignal;
   /** Feature rule on fresh context: a mutation awaits it before dispatch; a read races it and discards a refused payload. */
   authorizeOrganization?: (organization: MeContextOrganization) => boolean;
   requestGeneration?: string | number;
@@ -211,12 +208,7 @@ export function createCustomerApiRequester(
   ): Promise<CustomerApiResult<T>> {
     const method = request.method ?? "GET";
     const mutation = method === "POST" || method === "PATCH";
-    const callerSignal =
-      request.signal ??
-      request.requestSignal ??
-      request.clientSignal ??
-      request.abortSignal ??
-      request.deadlineCsvSignal;
+    const callerSignal = request.signal;
     const preDispatchFailure = (
       reason: CustomerFailure,
       code?: string,
@@ -331,9 +323,12 @@ export function createCustomerApiRequester(
       if (callerSignal?.aborted) {
         return Promise.resolve({ ok: false as const, error: new GymtrackApiError("unavailable", "cancelled", { status: 0, code: REQUEST_CANCELLED_CODE }) });
       }
+      if (request.deadlineCsvSignal?.aborted) {
+        return Promise.resolve({ ok: false as const, error: new GymtrackApiError("unavailable", "cancelled", { status: 0, code: REQUEST_CANCELLED_CODE }) });
+      }
       return request.deadlineCsvSignal
-        ? tryRequestGymtrackDeadlineCsv(request.path, transport, request.deadlineCsvSignal)
-        : tryRequestGymtrackApi<unknown>(request.path, transport, callerSignal);
+        ? tryRequestGymtrackDeadlineCsv(request.path, { ...transport, signal: request.deadlineCsvSignal })
+        : tryRequestGymtrackApi<unknown>(request.path, { ...transport, signal: callerSignal });
     };
 
     if (mutation || request.deadlineCsvSignal) {

@@ -978,3 +978,26 @@ test("unconfigured transport and unauthenticated auth never dispatch the custome
     else process.env.NEXT_PUBLIC_API_URL = previousUrl;
   }
 });
+
+test("a pre-aborted caller signal returns a cancelled result without dispatch", async () => {
+  await withApiEnv(async () => {
+    const controller = new AbortController();
+    controller.abort();
+    let called = false;
+    const result = await requestCustomerApi({
+      path: "/members",
+      organizationId: ORG_A,
+      validateResponse: (value) => value,
+      signal: controller.signal,
+    }, {
+      resolveAuth: async () => auth,
+      fetcher: async () => {
+        called = true;
+        return customerResponse();
+      },
+    });
+    assert.equal(called, false);
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.code, "REQUEST_CANCELLED");
+  });
+});

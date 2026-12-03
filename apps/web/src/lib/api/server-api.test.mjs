@@ -7,6 +7,7 @@ import {
   MALFORMED_RESPONSE_CODE,
   NETWORK_FAILURE_CODE,
   NO_SESSION_CODE,
+  REQUEST_CANCELLED_CODE,
   PUBLIC_DEMO_REQUEST_PATH,
   requestGymtrackPublicApi,
   sanitizeApiErrorCode,
@@ -507,11 +508,77 @@ test("deadline export forwards the unread body and propagates client abort", asy
         assert.equal(new Headers(init.headers).get("authorization"), `Bearer ${ACCESS_TOKEN}`);
         return new Response(body, { headers: { "content-type": "text/csv; charset=utf-8" } });
       },
-    }, client.signal);
+      signal: client.signal,
+    });
     assert.equal(result.ok, true);
     assert.equal(result.data, body);
     assert.equal(body.locked, false);
     client.abort();
     assert.equal(upstreamSignal.aborted, true);
+  });
+});
+
+test("a pre-aborted caller signal is reported as cancelled without dispatch", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    const controller = new AbortController();
+    controller.abort();
+    let called = false;
+    const result = await tryRequestGymtrackApi("/v1/me/context", {
+      resolveAuth: authenticated,
+      fetcher: async () => {
+        called = true;
+        return Response.json({ ok: true });
+      },
+      signal: controller.signal,
+    });
+    assert.equal(called, false);
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.error.code, REQUEST_CANCELLED_CODE);
+  });
+});
+
+test("an in-flight abort is classified as cancellation, not a network failure", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    const controller = new AbortController();
+    const resultPromise = tryRequestGymtrackApi("/v1/me/context", {
+      resolveAuth: authenticated,
+      fetcher: async (_url, init) => {
+        controller.abort();
+        throw new DOMException("aborted", "AbortError");
+      },
+      signal: controller.signal,
+    });
+    const result = await resultPromise;
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.error.code, REQUEST_CANCELLED_CODE);
+  });
+});
+
+test("timeout classification is unchanged when the caller signal is not aborted", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    const controller = new AbortController();
+    const result = await tryRequestGymtrackApi("/v1/me/context", {
+      resolveAuth: authenticated,
+      fetcher: async () => {
+        throw new DOMException("timeout", "TimeoutError");
+      },
+      signal: controller.signal,
+    });
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.error.code, NETWORK_FAILURE_CODE);
+  });
+});
+
+test("a 5xx response keeps its status and code", async () => {
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test" }, async () => {
+    const result = await tryRequestGymtrackApi("/v1/me/context", {
+      resolveAuth: authenticated,
+      fetcher: async () => Response.json({ code: "BOOM" }, { status: 500 }),
+    });
+    assert.equal(result.ok, false);
+    if (!result.ok) {
+      assert.equal(result.error.status, 500);
+      assert.equal(result.error.code, "BOOM");
+    }
   });
 });

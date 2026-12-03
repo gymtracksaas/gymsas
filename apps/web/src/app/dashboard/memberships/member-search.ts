@@ -9,10 +9,8 @@ import { MEMBER_SEARCH_LIMIT, type MemberSearchOption, type MemberSearchOutcome 
 
 export async function searchMembers(
   input: unknown,
-  signal?: AbortSignal | { signal?: AbortSignal },
+  signal?: AbortSignal,
 ): Promise<MemberSearchOutcome> {
-  const callerSignal =
-    signal instanceof AbortSignal ? signal : signal?.signal;
   const narrowed = narrowMemberSearchInput(input);
   if (!narrowed) {
     return { ok: false, message: "Check the member search and try again." };
@@ -30,7 +28,7 @@ export async function searchMembers(
   const result = await createCustomerApiRequester()({
     path: `/members?${parameters.toString()}`,
     organizationId,
-    ...(callerSignal ? { signal: callerSignal } : {}),
+    ...(signal ? { signal } : {}),
     validateResponse: memberSearchPageValidator(
       organizationId,
       siteId,
