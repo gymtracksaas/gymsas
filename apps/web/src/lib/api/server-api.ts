@@ -43,6 +43,7 @@ export const VERCEL_PROTECTION_BYPASS_HEADER = "x-vercel-protection-bypass";
 export const API_URL_UNCONFIGURED_CODE = "API_URL_UNCONFIGURED";
 export const MALFORMED_RESPONSE_CODE = "MALFORMED_RESPONSE";
 export const NETWORK_FAILURE_CODE = "NETWORK_FAILURE";
+export const REQUEST_CANCELLED_CODE = "REQUEST_CANCELLED";
 export const NO_SESSION_CODE = "NO_SESSION";
 
 /** Status used when the API base URL is missing from the runtime config. */
@@ -132,6 +133,7 @@ export interface GymtrackApiRequestInit {
   organizationId?: string;
   /** Defaults to the global `fetch`. */
   fetcher?: GymtrackApiFetcher;
+  signal?: AbortSignal;
   /** Defaults to `getRequestAuth()` (request-scoped verified Supabase session). */
   resolveAuth?: GymtrackApiAuthResolver;
 }
@@ -216,24 +218,70 @@ async function defaultResolveAuth(): Promise<GymtrackApiAuth> {
   return auth;
 }
 
-async function readErrorCode(response: Response): Promise<string | undefined> {
+async function readErrorCode(
+  response: Response,
+  callerSignal: AbortSignal | undefined,
+  composedCallerSignal: AbortSignal | null,
+  streaming: boolean,
+): Promise<string | undefined> {
   let payload: unknown;
   try {
     payload = await response.json();
   } catch {
-    // Non-JSON error bodies (HTML from an edge protection layer, empty
-    // bodies) carry no trustworthy application code.
+    if (callerCancelled(streaming, callerSignal, composedCallerSignal)) {
+      throwCallerCancelled();
+    }
     return undefined;
   }
   if (typeof payload !== "object" || payload === null) return undefined;
   return sanitizeApiErrorCode((payload as Record<string, unknown>).code);
 }
 
+function callerCancelled(
+  streaming: boolean,
+  callerSignal: AbortSignal | undefined,
+  composedCallerSignal: AbortSignal | null,
+): boolean {
+  return (
+    !streaming &&
+    composedCallerSignal !== null &&
+    callerSignal !== undefined &&
+    composedCallerSignal.aborted &&
+    callerSignal.aborted &&
+    Object.is(composedCallerSignal.reason, callerSignal.reason)
+  );
+}
+
+function signalCancelled(
+  callerSignal: AbortSignal | undefined,
+  composedSignal: AbortSignal,
+): boolean {
+  return (
+    callerSignal !== undefined &&
+    callerSignal.aborted &&
+    composedSignal.aborted &&
+    Object.is(composedSignal.reason, callerSignal.reason)
+  );
+}
+
+function throwCallerCancelled(): never {
+  throw new GymtrackApiError("unavailable", "Gymtrack API request was cancelled.", {
+    status: NO_RESPONSE_STATUS,
+    code: REQUEST_CANCELLED_CODE,
+  });
+}
+
+interface GymtrackApiFetchResult {
+  response: Response;
+  callerSignal: AbortSignal | undefined;
+  composedSignal: AbortSignal;
+}
+
 async function fetchGymtrackApi(
   path: string,
   init: GymtrackApiRequestInit,
   streamSignal?: AbortSignal,
-): Promise<Response> {
+): Promise<GymtrackApiFetchResult> {
   const url = resolveApiUrl(path);
   if (!url) {
     throw new GymtrackApiError(
@@ -281,11 +329,21 @@ async function fetchGymtrackApi(
     }
     headers["x-organization-id"] = init.organizationId.toLowerCase();
   }
+  const callerSignal = init.signal;
+  const streaming = Boolean(streamSignal);
+  const timeoutSignal = streaming ? null : AbortSignal.timeout(10_000);
+  const composedCallerSignal = !streaming && callerSignal && timeoutSignal
+    ? AbortSignal.any([callerSignal, timeoutSignal])
+    : null;
+  if (callerCancelled(streaming, callerSignal, composedCallerSignal)) {
+    throwCallerCancelled();
+  }
+  const upstreamSignal = streamSignal ?? composedCallerSignal ?? timeoutSignal ?? AbortSignal.timeout(10_000);
   const requestInit: RequestInit = {
     method: init.method ?? "GET",
     headers,
     cache: "no-store",
-    signal: streamSignal ?? AbortSignal.timeout(10_000),
+    signal: upstreamSignal,
     ...(streamSignal ? { redirect: "error" } : {}),
   };
   if (init.body !== undefined) {
@@ -309,6 +367,9 @@ async function fetchGymtrackApi(
   } catch {
     // The rejection may embed the request (and therefore the bearer token or
     // the request body). It is discarded rather than re-thrown.
+    if (callerCancelled(streaming, callerSignal, composedCallerSignal)) {
+      throwCallerCancelled();
+    }
     throw new GymtrackApiError("unavailable", "Gymtrack API request failed.", {
       status: NO_RESPONSE_STATUS,
       code: NETWORK_FAILURE_CODE,
@@ -316,7 +377,7 @@ async function fetchGymtrackApi(
   }
 
   if (!response.ok) {
-    const code = await readErrorCode(response);
+    const code = await readErrorCode(response, callerSignal, composedCallerSignal, streaming);
     throw new GymtrackApiError(
       response.status === UNAUTHENTICATED_STATUS ? "unauthenticated" : "unavailable",
       "Gymtrack API request was rejected.",
@@ -324,18 +385,21 @@ async function fetchGymtrackApi(
     );
   }
 
-  return response;
+  return { response, callerSignal, composedSignal: upstreamSignal };
 }
 
 async function performGymtrackApiRequest<T>(
   path: string,
   init: GymtrackApiRequestInit,
 ): Promise<{ status: number; data: T }> {
-  const response = await fetchGymtrackApi(path, init);
+  const { response, callerSignal, composedSignal } = await fetchGymtrackApi(path, init);
   let data: unknown;
   try {
     data = await response.json();
   } catch {
+    if (signalCancelled(callerSignal, composedSignal)) {
+      throwCallerCancelled();
+    }
     throw new GymtrackApiError(
       "unavailable",
       "Gymtrack API returned an unreadable response.",
@@ -486,7 +550,7 @@ export async function tryRequestGymtrackDeadlineCsv(
 ): Promise<GymtrackApiResult<ReadableStream<Uint8Array>>> {
   try {
     const signal = AbortSignal.any([clientSignal, AbortSignal.timeout(120_000)]);
-    const response = await fetchGymtrackApi(path, init, signal);
+    const { response } = await fetchGymtrackApi(path, init, signal);
     const mediaType = response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
     if (response.status !== 200 || mediaType !== "text/csv" || !response.body) {
       await response.body?.cancel();
@@ -504,7 +568,7 @@ export async function requestGymtrackDashboardOverview(organizationId: string, i
   const auth = await defaultResolveAuth();
   if (auth.user?.id !== identityId) return null;
 
-  const response = await fetchGymtrackApi("/dashboard-overview", {
+  const { response } = await fetchGymtrackApi("/dashboard-overview", {
     organizationId,
     resolveAuth: async () => auth,
   }, AbortSignal.timeout(10_000));
