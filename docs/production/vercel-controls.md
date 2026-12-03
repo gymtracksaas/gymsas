@@ -72,3 +72,81 @@ What remains for owner authorization and preview observation (not done by this M
 
 - [Simple delivery / active routes](../delivery.md) · [Git/CI shipping](../ci-cd.md) · [Config environment guide](https://github.com/trackgym101/-gymsas-config/blob/main/docs/ENVIRONMENTS.md) · [Database migrations](../database-migrations.md) · [Preproduction monitoring](../observability/monitoring-preproduction.md) · [Supervised agent delivery](../delivery.md)
 - [Vercel: promoting deployments](https://vercel.com/docs/deployments/promoting-a-deployment) · [Vercel CLI: staged production builds](https://vercel.com/docs/cli/deploying-from-cli#deploying-a-staged-production-build) · [Vercel for GitLab](https://vercel.com/docs/git/vercel-for-gitlab) · [Deployment Checks](https://vercel.com/docs/deployment-checks)
+
+## GitLab preview policy (#85, PERF-15)
+
+This policy reduces unaffected GitLab preview builds without weakening 
+builds or PROD controls. It is fail-open and owner-rolled-out.
+
+Script:  (Ignored Build Step command).
+
+Owner rollout steps (not yet applied):
+
+1. Verify the script on a feature MR and on a  merge using the test matrix below.
+2. In both Vercel projects (web and API), set the Ignored Build Step command to Vercel preview filter: BUILD (indistinguishable or non-GitLab provider context; fail open) (or the deployed equivalent) with .
+3. Leave  in both  unchanged.
+4. Keep manual paired PROD staging ({
+  "status": "ok",
+  "deployment": {
+    "id": "dpl_83v3PovsRttmUC2J5M2FDzkLuiZa",
+    "url": "https://t3-41af174a-be7b8a99f6f01f5d-ftckuwszy-egas-projects-4fb87621.vercel.app",
+    "inspectorUrl": "https://vercel.com/egas-projects-4fb87621/t3-41af174a-be7b8a99f6f01f5d/83v3PovsRttmUC2J5M2FDzkLuiZa",
+    "readyState": "READY",
+    "target": "production",
+    "deploymentApiUrl": "https://api.vercel.com/v13/deployments/dpl_83v3PovsRttmUC2J5M2FDzkLuiZa"
+  },
+  "message": "Deployment t3-41af174a-be7b8a99f6f01f5d-ftckuwszy-egas-projects-4fb87621.vercel.app ready.",
+  "next": [
+    {
+      "command": "vercel curl https://t3-41af174a-be7b8a99f6f01f5d-ftckuwszy-egas-projects-4fb87621.vercel.app",
+      "when": "Verify deployment, including when Deployment Protection is enabled"
+    },
+    {
+      "command": "vercel inspect t3-41af174a-be7b8a99f6f01f5d-ftckuwszy-egas-projects-4fb87621.vercel.app",
+      "when": "Inspect deployment"
+    },
+    {
+      "command": "vercel deploy --prod",
+      "when": "Promote to production"
+    }
+  ]
+}) unchanged.
+5. Record the exact command, project IDs, and matrix results in the GitLab Release/issue evidence.
+
+Required test matrix (owner-verified):
+
+- Ordinary feature push: build both only when shared/unknown paths change.
+- Web-only MR: web builds, API skips.
+- API-only MR: API builds, web skips.
+- Shared MR (lockfile/root config): both build.
+-  merge: both always build.
+- Failure cases (missing/shallow/ambiguous refs, unclassified paths, indistinguishable manual/provider contexts): both build.
+
+Rollback: remove the Ignored Build Step command from both projects or revert the MR.  suppression and paired PROD staging remain intact; no SQL or app rollback is involved.
+
+
+## GitLab preview policy (#85, PERF-15)
+
+This policy reduces unaffected GitLab preview builds without weakening `develop`
+builds or PROD controls. It is fail-open and owner-rolled-out.
+
+Script: `scripts/ci/vercel-preview-filter.mjs` (Ignored Build Step command).
+
+Owner rollout steps (not yet applied):
+
+1. Verify the script on a feature MR and on a `develop` merge using the test matrix below.
+2. In both Vercel projects (web and API), set the Ignored Build Step command to `node scripts/ci/vercel-preview-filter.mjs` (or the deployed equivalent) with `VERCEL_GIT_PROVIDER=gitlab`.
+3. Leave `git.deploymentEnabled.main=false` in both `apps/*/vercel.json` unchanged.
+4. Keep manual paired PROD staging (`vercel --prod --skip-domain`) unchanged.
+5. Record the exact command, project IDs, and matrix results in the GitLab Release/issue evidence.
+
+Required test matrix (owner-verified):
+
+- Ordinary feature push: build both only when shared/unknown paths change.
+- Web-only MR: web builds, API skips.
+- API-only MR: API builds, web skips.
+- Shared MR (lockfile/root config): both build.
+- `develop` merge: both always build.
+- Failure cases (missing/shallow/ambiguous refs, unclassified paths, indistinguishable manual/provider contexts): both build.
+
+Rollback: remove the Ignored Build Step command from both projects or revert the MR. `main` suppression and paired PROD staging remain intact; no SQL or app rollback is involved.

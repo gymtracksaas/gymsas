@@ -160,3 +160,25 @@ and [standing authorization](../AGENTS.md#standing-authorization)).
 | Environment config | [`trackgym101/-gymsas-config`](https://github.com/trackgym101/-gymsas-config) (`main`, GitHub Actions) |
 | SQL migrations | [database-migrations.md](database-migrations.md) |
 | Delivery routes & internals | [delivery.md](delivery.md) |
+
+## Vercel GitLab preview policy (#85, PERF-15)
+
+Gymtrack uses one fail-open ignored-build-step policy for GitLab previews on both Vercel projects. The policy is implemented by scripts/ci/vercel-preview-filter.mjs (re-exported as scripts/delivery/vercel-preview-filter.mjs and scripts/vercel-preview-filter.mjs). It never changes CircleCI gates, develop aliases/smoke tests, main suppression, or paired PROD staging.
+
+Behavior:
+
+- develop always builds (exit code 1). This includes direct pushes and merges.
+- main/master stays skipped (exit code 0) to preserve Git suppression.
+- Feature MRs compare from the verified target merge base at repository root.
+- Shared/transitive inputs (root configs, lockfiles, packages/, supabase/, scripts/, docs/) build both projects.
+- Web-only changes skip the API preview; API-only changes skip the web preview.
+- Missing refs, shallow clones, ambiguous merge bases, unclassified paths, non-GitLab or indistinguishable manual/provider contexts fail open and build.
+
+Exit codes follow Vercel Ignored Build Step contract: 0 cancels the build, 1 proceeds with the build.
+
+Outcome accounting (record separately in the preview matrix):
+
+- Build CPU avoided (potential): true only when the filter skips a build. This is an estimate of avoided build minutes, not a provider invoice line.
+- Deployment slot avoided: always false for this mechanism. Ignored Build Step cancellations still count toward Vercel deployment/concurrency limits; true slot avoidance requires provider-level Git deployment settings and remains an owner action.
+
+Rollback: remove the Ignored Build Step command from both Vercel projects (or revert the ci/85-gitlab_vercel_preview_filter MR). main suppression and manual paired PROD staging (vercel --prod --skip-domain) are untouched by this policy and do not require rollback.
