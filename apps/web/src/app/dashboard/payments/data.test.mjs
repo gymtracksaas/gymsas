@@ -195,24 +195,25 @@ test("listing payments makes no eager staff calls", async () => {
 });
 
 test("resolveLedgerCollector normalizes UUID casing and returns the matching collector", async () => {
+  const mixedId = "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d";
   respond = ({ url }) => {
     if (url.endsWith("/v1/me/context")) {
       return Response.json({ user: { id: id(10), email: "staff@example.test" }, organizations: [currentOrganization], platformAdmin: false });
     }
     if (url.includes("/staff?")) {
       const parsed = new URL(url);
-      assert.equal(parsed.searchParams.get("authUserId"), id(3).toUpperCase());
-      return Response.json({ items: [staffMember(3, { authUserId: id(3).toUpperCase() })], limit: 1, offset: 0, hasMore: false });
+      assert.equal(parsed.searchParams.get("authUserId"), mixedId.toUpperCase());
+      return Response.json({ items: [staffMember(3, { authUserId: mixedId })], limit: 1, offset: 0, hasMore: false });
     }
     throw new Error("unexpected dispatch to " + url);
   };
-  const result = await resolveLedgerCollector(ORGANIZATION_ID, id(3).toUpperCase());
+  const result = await resolveLedgerCollector(ORGANIZATION_ID, mixedId.toUpperCase());
   assert.equal(result.ok, true);
   if (!result.ok) return;
-  assert.deepEqual(result.collector, { authUserId: id(3).toUpperCase(), label: "Assistant 3" });
+  assert.deepEqual(result.collector, { authUserId: mixedId, label: "Assistant 3" });
 });
 
-test("resolveLedgerCollector returns null for a historical deactivated identity match", async () => {
+test("resolveLedgerCollector resolves a historical deactivated collector", async () => {
   respond = ({ url }) => {
     if (url.endsWith("/v1/me/context")) {
       return Response.json({ user: { id: id(10), email: "staff@example.test" }, organizations: [currentOrganization], platformAdmin: false });

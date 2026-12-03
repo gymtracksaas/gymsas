@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { createContext, useCallback, useContext, useEffect, useRef, useSyncExternalStore, useTransition, type ComponentProps } from "react";
+import { createContext, useContext, useEffect, useRef, useSyncExternalStore, useTransition, type ComponentProps } from "react";
 
 const TEXT_FILTER_DEBOUNCE_MS = 150;
 
@@ -17,6 +17,7 @@ export function useLiveFilterForm() {
 
 function restoreFilters(form: HTMLFormElement, params: URLSearchParams) {
   for (const field of form.elements) {
+    if (!(field instanceof HTMLElement) || !field.getAttribute?.("name")) continue;
     if (field instanceof HTMLSelectElement || (field instanceof HTMLInputElement && field.type !== "hidden")) {
       field.value = params.get(field.name) ?? field.dataset.defaultFilterValue ?? "";
     }
@@ -148,15 +149,15 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
     apply();
   }
 
-  const commitField = useCallback((name: string, value: string) => {
+  function commitField(name: string, value: string) {
     if (!form.current) return;
     const field = form.current.querySelector(`[name="${name}"]`) as
       | HTMLInputElement
       | HTMLSelectElement
       | null;
     if (field) field.value = value;
-    apply();
-  }, [apply]);
+    applyNow();
+  }
 
   function scheduleApply() {
     cancelDebounce();
@@ -174,7 +175,8 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
         {...props}
         ref={form}
         method="get"
-        onCompositionStart={() => {
+        onCompositionStart={(event) => {
+          if (!(event.target instanceof HTMLElement) || !event.target.getAttribute?.("name")) return;
           isComposing.current = true;
           compositionEndQuery.current = null;
           draftQuery.current = null;
@@ -199,6 +201,7 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
           }
         }}
         onKeyDown={(event) => {
+          if (!(event.target instanceof HTMLElement) || !event.target.getAttribute?.("name")) return;
           if (
             event.key === "Enter" &&
             isTextInput(event.target) &&
@@ -210,7 +213,8 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
             applyNow();
           }
         }}
-        onCompositionEnd={() => {
+        onCompositionEnd={(event) => {
+          if (!(event.target instanceof HTMLElement) || !event.target.getAttribute?.("name")) return;
           isComposing.current = false;
           compositionEndQuery.current = serializeForm(form.current);
           applyNow();
