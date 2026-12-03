@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
+import { CredentialGateExempt } from '../auth/auth.module.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { CustomerDomainHttp } from '../customer-domain/contracts/customer-http.decorator.js';
 import {
@@ -75,16 +76,16 @@ export class PaymentsController {
   constructor(private readonly reads: FinancialReadService) {}
 
   @Get()
+  @CredentialGateExempt()
   list(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') org: unknown,
     @Req() request: Request,
   ) {
-    return this.reads.payments(
-      user,
-      organizationHeader(org),
-      paymentsQuery(rawCustomerQuery(request.originalUrl)),
-    );
+    return this.reads.paymentsForRequest(user, () => ({
+      organizationId: organizationHeader(org),
+      query: paymentsQuery(rawCustomerQuery(request.originalUrl)),
+    }));
   }
 
   @Get('summary')
