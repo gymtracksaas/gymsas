@@ -155,45 +155,24 @@ and [standing authorization](../AGENTS.md#standing-authorization)).
 
 | Path | Current owner |
 | --- | --- |
-| DEV previews | Vercel Git integration (independent of CircleCI) |
+| DEV previews | Vercel Git integration on `develop` (independent of CircleCI) |
 | PROD rollout | [production/rollout.md](production/rollout.md) and [production/database-release.md](production/database-release.md) |
 | Environment config | [`trackgym101/-gymsas-config`](https://github.com/trackgym101/-gymsas-config) (`main`, GitHub Actions) |
 | SQL migrations | [database-migrations.md](database-migrations.md) |
 | Delivery routes & internals | [delivery.md](delivery.md) |
 
-## Vercel GitLab preview policy (#85, PERF-15)
+## Vercel Git deployments
 
-Gymtrack uses one fail-open ignored-build-step policy for GitLab previews on both Vercel projects. The policy is implemented only by scripts/ci/vercel-preview-filter.mjs. It never changes CircleCI gates, develop aliases/smoke tests, main suppression, or paired PROD staging.
+Both versioned project configs enable automatic Git deployments only for `develop`.
+Feature branches, including slash-named branches, and `main` do not trigger Git
+deployments. Protected `develop` receives changes through merge; both web and API
+then build for DEV. CircleCI validation and the native GitLab merge gate remain
+required. Existing failed statuses on earlier commits are historical and are not
+cleared by this policy.
 
-Behavior:
-
-- develop always builds (exit code 1). This includes direct pushes and merges.
-- main/master returns BUILD (exit code 1): suppression is owned by Vercel Git settings (`git.deploymentEnabled.main=false`), and the filter does not cancel it.
-- Feature MRs compare from the verified target merge base at repository root.
-- Shared/transitive inputs (root configs, lockfiles, packages/, supabase/, scripts/, docs/) build both projects.
-- Web-only changes skip the API preview; API-only changes skip the web preview.
-- Missing refs, shallow clones, ambiguous merge bases, unclassified paths, non-GitLab or indistinguishable manual/provider contexts fail open and build.
-
-Exit codes follow Vercel Ignored Build Step contract: 0 cancels the build, 1 proceeds with the build.
-
-Trusted preview binding schema (exact, flat JSON in `VERCEL_GITLAB_PREVIEW_BINDING` only):
-
-- `event`: must be exactly `gitlab-merge-request-preview`
-- `project`: must equal the CLI `--project` value (`web` or `api`)
-- `repository`: must equal `trackgym101/gymsas`
-- `mrId`: positive numeric GitLab merge request ID, equal to `VERCEL_GIT_PULL_REQUEST_ID`
-- `sourceRef`: GitLab source branch, equal to `VERCEL_GIT_COMMIT_REF`
-- `sourceSha`: full 40-character source commit SHA, equal to `VERCEL_GIT_COMMIT_SHA`
-- `targetRef`: fully qualified target ref (`refs/heads/...` or `refs/remotes/...`), validated with `git check-ref-format`
-- `targetSha`: full 40-character target commit SHA, equal to the resolved target ref
-
-No aliases, nested objects, extra keys, or alternate environment variables are accepted. `VERCEL_ENV` must be `preview`, `VERCEL_GIT_PROVIDER` must be `gitlab`, and the native repository owner/slug must reconcile with `trackgym101/gymsas`. `develop`, `main`, and `master` always build. Missing refs, shallow clones, ambiguous merge bases, unclassified paths, mismatched metadata, or non-GitLab contexts fail open and build.
-
-This mechanism is build-only until an owner-established trusted per-event integration supplies the binding together with a full (non-shallow) checkout. It does not claim live GitLab/Vercel integration, hosted skip proof, or deployment-slot avoidance.
-
-Outcome accounting (record separately in the preview matrix):
-
-- Build CPU avoided (potential): true only when the filter skips a build. This is an estimate of avoided build minutes, not a provider invoice line.
-- Deployment slot avoided: always false for this mechanism. Ignored Build Step cancellations still count toward Vercel deployment/concurrency limits; true slot avoidance requires provider-level Git deployment settings and remains an owner action.
-
-Rollback: remove the Ignored Build Step command from both Vercel projects (or revert the ci/85-gitlab_vercel_preview_filter MR). main suppression and manual paired PROD staging (vercel --prod --skip-domain) are untouched by this policy and do not require rollback.
+After rollout, verify that a new feature revision creates no failing web or API
+Vercel deployment check and that both projects deploy the resulting merged
+`develop` SHA. The policy is versioned configuration, not proof of hosted behavior.
+To restore the prior branch policy, revert the configuration change on both
+projects through a reviewed MR; retain `main` Git suppression and the manual
+paired PROD staging procedure. See [Vercel Git configuration](https://vercel.com/docs/project-configuration/git-configuration).
