@@ -2,14 +2,17 @@ import { sql } from 'drizzle-orm';
 import type { DatabaseTransaction } from '../database/database.service.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { pagination, queryRecord, rawCustomerQuery } from '../customer-domain/index.js';
+import { uuid } from '../customer-domain/validation/scalars.js';
 import type { CustomerScope } from '../customer-domain/scope/customer-scope.js';
 import type { Pagination } from '../customer-domain/validation/query.js';
 
-export type StaffQuery = Pagination;
+export type StaffQuery = Pagination & { authUserId?: string };
 
-/** Only bound pagination is accepted; unknown or repeated parameters fail closed. */
 export function staffQuery(originalUrl: string): StaffQuery {
-  return pagination(queryRecord(rawCustomerQuery(originalUrl), ['limit', 'offset']));
+  const record = queryRecord(rawCustomerQuery(originalUrl), ['limit', 'offset', 'authUserId']);
+  const page = pagination(record);
+  if (record.authUserId === undefined) return page;
+  return { ...page, authUserId: uuid(record.authUserId) };
 }
 
 /**

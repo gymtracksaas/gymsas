@@ -17,7 +17,8 @@ import { LiveFilterForm } from "../_components/live-filter-form";
 import { WorkspaceShell } from "../_components/workspace-shell";
 import { selectedRolesOrganization } from "../roles/workspace";
 import { ledgerFilters, ledgerHref, type LedgerPayment, type LedgerSearchParams } from "./contracts";
-import { LEDGER_PAGE_SIZE, listLedgerAssistants, listPayments, PAYMENTS_PATH } from "./data";
+import { LEDGER_PAGE_SIZE, listPayments, PAYMENTS_PATH, resolveLedgerCollector } from "./data";
+import { LedgerCollectorCombobox } from "./collector-combobox";
 import { ReversePaymentDialog } from "./reverse-dialog";
 
 export const dynamic = "force-dynamic";
@@ -40,19 +41,20 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
   const offset = typeof rawOffset === "string" && /^\d+$/.test(rawOffset) ? Number(rawOffset) : -1;
   if (!filters || !Number.isSafeInteger(offset) || offset < 0 || offset > 100000) return <Unavailable />;
 
-  const [ledger, directory] = await Promise.all([
-    listPayments(organizationId, filters, offset),
-    listLedgerAssistants(organizationId),
-  ]);
+  const ledger = await listPayments(organizationId, filters, offset);
   if (!ledger.ok) {
     if (ledger.failure === "unauthenticated") redirect("/login");
     return <Unavailable denied={ledger.failure === "forbidden"} />;
   }
 
+  const selectedCollector = filters.recordedByAuthUserId
+    ? await resolveLedgerCollector(organizationId, filters.recordedByAuthUserId)
+    : null;
+  const selectedCollectorLabel = selectedCollector?.ok ? selectedCollector.collector?.label ?? null : null;
+
   const canReverse = canReverseCash(organization);
   const siteName = (siteId: string) =>
     organization.sites.find((site) => site.id.toLowerCase() === siteId.toLowerCase())?.name ?? siteId;
-  const assistants = directory.ok ? directory.assistants : [];
   const hasFilters = Boolean(filters.siteId || filters.recordedByAuthUserId || filters.receivedFrom || filters.receivedTo);
 
   return (
@@ -74,13 +76,7 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
               {organization.sites.map(site => <option key={site.id} value={site.id}>{site.name}</option>)}
             </select>
           </label>
-          <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="ledger-assistant">
-            Encaissé par
-            <select id="ledger-assistant" name="recordedByAuthUserId" defaultValue={filters.recordedByAuthUserId ?? ""} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
-              <option value="">Tous les assistants</option>
-              {assistants.map(assistant => <option key={assistant.authUserId} value={assistant.authUserId}>{assistant.label}</option>)}
-            </select>
-          </label>
+          <LedgerCollectorCombobox key={organizationId} organizationId={organizationId} selectedAuthUserId={filters.recordedByAuthUserId} selectedLabel={selectedCollectorLabel ?? "Assistant inconnu"} />
           <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="ledger-received-from">
             Encaissé du
             <input type="date" id="ledger-received-from" name="receivedFrom" defaultValue={filters.receivedFrom ?? ""} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none" />

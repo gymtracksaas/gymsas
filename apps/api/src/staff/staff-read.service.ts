@@ -29,7 +29,11 @@ export class StaffReadService {
           .select({ membership: staffMemberships, customRoleName: staffRoles.name })
           .from(staffMemberships)
           .leftJoin(staffRoles, eq(staffMemberships.customRoleId, staffRoles.id))
-          .where(eq(staffMemberships.organizationId, scope.organizationId))
+          .where(
+            query.authUserId
+              ? and(eq(staffMemberships.organizationId, scope.organizationId), eq(staffMemberships.authUserId, query.authUserId))
+              : eq(staffMemberships.organizationId, scope.organizationId),
+          )
           .orderBy(asc(staffMemberships.createdAt), asc(staffMemberships.id))
           .limit(query.limit + 1)
           .offset(query.offset);

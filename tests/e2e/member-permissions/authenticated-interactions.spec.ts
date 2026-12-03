@@ -14,6 +14,7 @@ const watchedPaths = {
   summary: "/payments/summary",
   ledger: "/payments",
   deadlines: "/membership-deadlines",
+  staff: "/staff",
 };
 
 type ApiTraffic = {
@@ -412,6 +413,58 @@ test("Owner dashboard isolates a failed cash widget and the ledger still loads",
   } finally {
     traffic.responses.delete(watchedPaths.overview);
   }
+});
+
+test("Owner payments collector lookup stays lazy and commits the exact filter", async ({ page, traffic }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  const primary = JOURNEY_SITES.primary;
+  const managerCollector = new RegExp(JOURNEY_FIXTURES.manager.userId);
+  await signIn(page, owner);
+
+  const staffBefore = traffic.count(watchedPaths.staff);
+  const ledgerBefore = traffic.count(watchedPaths.ledger);
+
+  await page.goto(`/dashboard/payments?organization=${owner.organizationId}`);
+  await expect(page.getByRole("heading", { name: "Caisse", exact: true })).toBeVisible();
+  await expect(page.locator("#ledger-site")).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Show collectors", exact: true })).toBeEnabled();
+
+  expect(traffic.count(watchedPaths.staff) - staffBefore, "unfiltered ledger hydration fetches no staff").toBe(0);
+  expect(traffic.count(watchedPaths.ledger) - ledgerBefore, "unfiltered ledger hydration fetches the ledger once").toBe(1);
+
+  await page.locator("#ledger-site").selectOption(primary.id);
+  await expect(page).toHaveURL(new RegExp(`siteId=${primary.id}`));
+  await expect(page.getByRole("heading", { name: "Caisse", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Show collectors", exact: true })).toBeEnabled();
+
+  const staffOpenBefore = traffic.count(watchedPaths.staff);
+  await page.getByRole("button", { name: "Show collectors", exact: true }).click();
+  await expect.poll(() => traffic.count(watchedPaths.staff) - staffOpenBefore, { timeout: 20_000 }).toBe(1);
+  const managerOption = page.getByRole("option", { name: managerCollector });
+  await expect(managerOption).toBeVisible();
+
+  const collectorInput = page.getByRole("combobox", { name: "Encaissé par" });
+  await collectorInput.focus();
+  await collectorInput.fill(JOURNEY_FIXTURES.manager.userId);
+  await expect(managerOption).toBeVisible();
+  const managerOptionId = await managerOption.getAttribute("id");
+  for (let attempts = 0; attempts < 10; attempts += 1) {
+    if ((await collectorInput.getAttribute("aria-activedescendant")) === managerOptionId) break;
+    await page.keyboard.press("ArrowDown");
+  }
+  await expect(collectorInput).toHaveAttribute("aria-activedescendant", managerOptionId ?? "");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(new RegExp(`recordedByAuthUserId=${JOURNEY_FIXTURES.manager.userId}`));
+  await expect(page).toHaveURL(new RegExp(`siteId=${primary.id}`));
+
+  await page.getByRole("button", { name: "Show collectors", exact: true }).click();
+  await page.getByRole("option", { name: "Tous les assistants" }).click();
+  await expect(page).not.toHaveURL(/recordedByAuthUserId=/);
+
+  await page.goto(`/dashboard/payments?organization=${owner.organizationId}&recordedByAuthUserId=00000000-0000-4000-8000-000000000999`);
+  await expect(page.getByRole("heading", { name: "Caisse", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Show collectors", exact: true }).click();
+  await expect(page.getByText("Assistant inconnu")).toBeVisible();
 });
 
 test("an expired access token refreshes across tabs and revoked refresh cannot submit an open form", async ({ page, context, acceptance }) => {

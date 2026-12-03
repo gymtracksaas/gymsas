@@ -21,6 +21,7 @@ Full operation shapes are specified in [payment-periods-api.yaml](payment-period
 | `POST /membership-periods` | Create one complete calendar period (`{ membershipId, periodIndex }` 0–10000; optional `exemptReason` for free plans). Requires 16–200 char `Idempotency-Key`. |
 | `GET /membership-periods`, `GET /membership-periods/:id` | List/read authorized periods and derived state (`cancelled`, `exempt`, `paid`, `overdue`, `unpaid`). |
 | `GET /payments`, `GET /payments/:id` | List/read immutable cash receipts (coverage filters `dateFrom`/`dateTo`; collection filters `receivedFrom`/`receivedTo`, `recordedByAuthUserId`). |
+| `GET /staff` | Owner-only staff directory; supports `limit`, `offset`, and optional exact `authUserId` UUID filter (case-insensitive, normalized) under the same Owner authority and tenant checks. Used for ledger collector resolution. |
 | `GET /payments/summary` | Net cash summary (Today / This Week / This Month in collected site timezone; excludes reversed payments and reports reversal counts/amounts by `reversed_at`). |
 | `POST /payments/cash-code` | Create/replace the authenticated staff member's personal cash PIN after fresh same-user password verification (stored as salted scrypt verifier). |
 | `PATCH /payments/cash-pin-policy` | Toggle whether the organization requires a personal cash PIN on collection (Owner-only). |
