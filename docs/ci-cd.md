@@ -176,6 +176,21 @@ Behavior:
 
 Exit codes follow Vercel Ignored Build Step contract: 0 cancels the build, 1 proceeds with the build.
 
+Trusted preview binding schema (exact, flat JSON in `VERCEL_GITLAB_PREVIEW_BINDING` only):
+
+- `event`: must be exactly `gitlab-merge-request-preview`
+- `project`: must equal the CLI `--project` value (`web` or `api`)
+- `repository`: must equal `trackgym101/gymsas`
+- `mrId`: positive numeric GitLab merge request ID, equal to `VERCEL_GIT_PULL_REQUEST_ID`
+- `sourceRef`: GitLab source branch, equal to `VERCEL_GIT_COMMIT_REF`
+- `sourceSha`: full 40-character source commit SHA, equal to `VERCEL_GIT_COMMIT_SHA`
+- `targetRef`: fully qualified target ref (`refs/heads/...` or `refs/remotes/...`), validated with `git check-ref-format`
+- `targetSha`: full 40-character target commit SHA, equal to the resolved target ref
+
+No aliases, nested objects, extra keys, or alternate environment variables are accepted. `VERCEL_ENV` must be `preview`, `VERCEL_GIT_PROVIDER` must be `gitlab`, and the native repository owner/slug must reconcile with `trackgym101/gymsas`. `develop`, `main`, and `master` always build. Missing refs, shallow clones, ambiguous merge bases, unclassified paths, mismatched metadata, or non-GitLab contexts fail open and build.
+
+This mechanism is build-only until an owner-established trusted per-event integration supplies the binding together with a full (non-shallow) checkout. It does not claim live GitLab/Vercel integration, hosted skip proof, or deployment-slot avoidance.
+
 Outcome accounting (record separately in the preview matrix):
 
 - Build CPU avoided (potential): true only when the filter skips a build. This is an estimate of avoided build minutes, not a provider invoice line.

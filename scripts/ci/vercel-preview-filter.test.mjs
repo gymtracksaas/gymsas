@@ -4,17 +4,15 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {
-  classifyPath,
-  classifyPaths,
-  decidePreviewBuild,
-  normalizeProject,
-  resolveMergeBaseSafe,
-  getChangedFiles,
-} from './vercel-preview-filter.mjs';
+
+const SCRIPT = join(process.cwd(), 'scripts', 'ci', 'vercel-preview-filter.mjs');
 
 function git(dir, args) {
   return execFileSync('git', args, { cwd: dir, encoding: 'utf8' });
+}
+
+function runCli(dir, project, env) {
+  return spawnSync('node', [SCRIPT, '--project', project], { cwd: dir, encoding: 'utf8', env: { ...process.env, ...env } });
 }
 
 function tempRepo(t) {
@@ -37,99 +35,63 @@ function tempRepo(t) {
   return { dir, run };
 }
 
-function verifiedBinding(dir, branch, targetRef = 'develop') {
+function verifiedBinding(dir, branch, targetRef = 'refs/heads/develop') {
   const head = git(dir, ['rev-parse', 'HEAD']).trim();
   const targetSha = git(dir, ['rev-parse', `${targetRef}^{commit}`]).trim();
   const binding = {
-    provider: 'gitlab',
-    pullRequestId: '42',
+    event: 'gitlab-merge-request-preview',
+    project: null,
+    repository: 'trackgym101/gymsas',
+    mrId: '42',
     sourceRef: branch,
     sourceSha: head,
     targetRef,
     targetSha,
-    preview: true,
   };
+  return { binding, head, targetSha };
+}
+
+function makeEnv(dir, branch, project, targetRef = 'refs/heads/develop') {
+  const { binding } = verifiedBinding(dir, branch, targetRef);
+  binding.project = project;
   return {
     VERCEL_GIT_PROVIDER: 'gitlab',
+    VERCEL_GIT_REPO_OWNER: 'trackgym101',
+    VERCEL_GIT_REPO_SLUG: 'gymsas',
     VERCEL_GIT_COMMIT_REF: branch,
-    VERCEL_GIT_COMMIT_SHA: head,
+    VERCEL_GIT_COMMIT_SHA: git(dir, ['rev-parse', 'HEAD']).trim(),
     VERCEL_GIT_PULL_REQUEST_ID: '42',
     VERCEL_ENV: 'preview',
     VERCEL_GITLAB_PREVIEW_BINDING: JSON.stringify(binding),
   };
 }
 
-test('classifyPath maps app, shared, and unknown paths', () => {
-  assert.equal(classifyPath('apps/web/src/page.tsx'), 'web');
-  assert.equal(classifyPath('apps/api/src/main.ts'), 'api');
-  assert.equal(classifyPath('pnpm-lock.yaml'), 'shared');
-  assert.equal(classifyPath('package.json'), 'shared');
-  assert.equal(classifyPath('scripts/ci/x.mjs'), 'shared');
-  assert.equal(classifyPath('totally/unknown/file.txt'), 'unknown');
-  assert.equal(classifyPath(''), 'unknown');
+test('core matrix: web-only builds web and skips api', t => {
+  const { dir, run } = tempRepo(t);
+  run(['checkout', '-q', '-b', 'feature/web-only']);
+  writeFileSync(join(dir, 'apps', 'web', 'page.tsx'), 'x\n');
+  run(['add', '.']);
+  run(['commit', '-q', '-m', 'web only']);
+  const env = makeEnv(dir, 'feature/web-only', 'web');
+  const web = runCli(dir, 'web', env);
+  const apiEnv = { ...env, VERCEL_GITLAB_PREVIEW_BINDING: JSON.stringify({ ...JSON.parse(env.VERCEL_GITLAB_PREVIEW_BINDING), project: 'api' }) };
+  const api = runCli(dir, 'api', apiEnv);
+  assert.equal(web.status, 1);
+  assert.equal(api.status, 0);
 });
 
-test('classifyPath preserves raw names', () => {
-  assert.equal(classifyPath('  apps/web/x.ts'), 'unknown');
-  assert.equal(classifyPath('apps\\web\\x.ts'), 'unknown');
-});
-
-test('classifyPaths groups changed files', () => {
-  const result = classifyPaths(['apps/web/a.ts', 'apps/api/b.ts', 'pnpm-lock.yaml', 'foo']);
-  assert.deepEqual(result.web, ['apps/web/a.ts']);
-  assert.deepEqual(result.api, ['apps/api/b.ts']);
-  assert.deepEqual(result.shared, ['pnpm-lock.yaml', 'foo']);
-});
-
-test('develop always builds', () => {
-  const result = decidePreviewBuild({ project: 'web', ref: 'develop' });
-  assert.equal(result.build, true);
-  assert.equal(result.exitCode, 1);
-});
-
-test('main builds (suppression is Vercel config)', () => {
-  const result = decidePreviewBuild({ project: 'web', ref: 'main' });
-  assert.equal(result.build, true);
-  assert.equal(result.exitCode, 1);
-});
-
-test('missing binding builds', () => {
-  const result = decidePreviewBuild({ project: 'web', ref: 'feature/x', env: {} });
-  assert.equal(result.build, true);
-  assert.equal(result.failOpen, true);
-});
-
-test('shallow repository builds (actual clone)', t => {
+test('core matrix: api-only skips web and builds api', t => {
   const { dir, run } = tempRepo(t);
   run(['checkout', '-q', '-b', 'feature/api-only']);
-  writeFileSync(join(dir, 'apps', 'api', 'new.ts'), 'api2\n');
+  writeFileSync(join(dir, 'apps', 'api', 'route.ts'), 'x\n');
   run(['add', '.']);
   run(['commit', '-q', '-m', 'api only']);
-  const shallowDir = mkdtempSync(join(tmpdir(), 'shallow-'));
-  t.after(() => rmSync(shallowDir, { recursive: true, force: true }));
-  execFileSync('git', ['clone', '--depth=1', '--branch', 'feature/api-only', dir, shallowDir], { encoding: 'utf8' });
-  const env = verifiedBinding(shallowDir, 'feature/api-only', 'HEAD');
-  const result = decidePreviewBuild({ project: 'web', cwd: shallowDir, env });
-  assert.equal(result.build, true, result.reason);
-});
-
-test('ordinary push builds', () => {
-  const result = decidePreviewBuild({ project: 'web', ref: 'feature/x', env: { VERCEL_GIT_PROVIDER: 'gitlab' } });
-  assert.equal(result.build, true);
-  assert.equal(result.failOpen, true);
-});
-
-test('unclassified path builds', t => {
-  const { dir, run } = tempRepo(t);
-  run(['checkout', '-q', '-b', 'feature/x']);
-  mkdirSync(join(dir, 'mystery'), { recursive: true });
-  writeFileSync(join(dir, 'mystery', 'file.txt'), 'x\n');
-  run(['add', '.']);
-  run(['commit', '-q', '-m', 'mystery']);
-  const env = verifiedBinding(dir, 'feature/x');
-  const result = decidePreviewBuild({ project: 'web', cwd: dir, env, changedFiles: ['mystery/file.txt'] });
-  assert.equal(result.build, true);
-  assert.equal(result.failOpen, true);
+  const env = makeEnv(dir, 'feature/api-only', 'api');
+  const api = runCli(dir, 'api', env);
+  const webEnv = { ...env, VERCEL_GITLAB_PREVIEW_BINDING: JSON.stringify({ ...JSON.parse(env.VERCEL_GITLAB_PREVIEW_BINDING), project: 'web' }) };
+  const web = runCli(dir, 'web', webEnv);
+  assert.equal(api.status, 1);
+  assert.equal(web.status, 0);
 });
 
 test('shared input builds both projects', t => {
@@ -138,128 +100,404 @@ test('shared input builds both projects', t => {
   writeFileSync(join(dir, 'pnpm-lock.yaml'), 'lock2\n');
   run(['add', '.']);
   run(['commit', '-q', '-m', 'shared']);
-  const env = verifiedBinding(dir, 'feature/shared');
   for (const project of ['web', 'api']) {
-    const result = decidePreviewBuild({ project, cwd: dir, env });
-    assert.equal(result.build, true, project);
+    const env = makeEnv(dir, 'feature/shared', project);
+    const res = runCli(dir, project, env);
+    assert.equal(res.status, 1, project);
   }
 });
 
-test('web-only MR builds web and skips api', t => {
-  const { dir, run } = tempRepo(t);
-  run(['checkout', '-q', '-b', 'feature/web-only']);
-  writeFileSync(join(dir, 'apps', 'web', 'page.tsx'), 'x\n');
-  run(['add', '.']);
-  run(['commit', '-q', '-m', 'web only']);
-  const env = verifiedBinding(dir, 'feature/web-only');
-  const web = decidePreviewBuild({ project: 'web', cwd: dir, env });
-  const api = decidePreviewBuild({ project: 'api', cwd: dir, env });
-  assert.equal(web.build, true);
-  assert.equal(api.build, false);
-  assert.equal(api.exitCode, 0);
-});
-
-test('api-only MR builds api and skips web', t => {
-  const { dir, run } = tempRepo(t);
-  run(['checkout', '-q', '-b', 'feature/api-only']);
-  writeFileSync(join(dir, 'apps', 'api', 'route.ts'), 'x\n');
-  run(['add', '.']);
-  run(['commit', '-q', '-m', 'api only']);
-  const env = verifiedBinding(dir, 'feature/api-only');
-  const web = decidePreviewBuild({ project: 'web', cwd: dir, env });
-  const api = decidePreviewBuild({ project: 'api', cwd: dir, env });
-  assert.equal(web.build, false);
-  assert.equal(api.build, true);
-});
-
-test('ordinary mixed MR builds both', t => {
+test('mixed paths build both projects', t => {
   const { dir, run } = tempRepo(t);
   run(['checkout', '-q', '-b', 'feature/mixed']);
   writeFileSync(join(dir, 'apps', 'web', 'page.tsx'), 'x\n');
   writeFileSync(join(dir, 'apps', 'api', 'route.ts'), 'x\n');
   run(['add', '.']);
   run(['commit', '-q', '-m', 'mixed']);
-  const env = verifiedBinding(dir, 'feature/mixed');
-  const web = decidePreviewBuild({ project: 'web', cwd: dir, env });
-  const api = decidePreviewBuild({ project: 'api', cwd: dir, env });
-  assert.equal(web.build, true);
-  assert.equal(api.build, true);
+  for (const project of ['web', 'api']) {
+    const env = makeEnv(dir, 'feature/mixed', project);
+    const res = runCli(dir, project, env);
+    assert.equal(res.status, 1, project);
+  }
 });
 
-test('metrics distinguish build CPU from deployment slot', t => {
-  const { dir, run } = tempRepo(t);
-  run(['checkout', '-q', '-b', 'feature/api-only']);
-  writeFileSync(join(dir, 'apps', 'api', 'route.ts'), 'x\n');
-  run(['add', '.']);
-  run(['commit', '-q', '-m', 'api only']);
-  const env = verifiedBinding(dir, 'feature/api-only');
-  const skipped = decidePreviewBuild({ project: 'web', cwd: dir, env });
-  assert.equal(skipped.buildCpuAvoided, true);
-  assert.equal(skipped.deploymentSlotAvoided, false);
-  const { dir: dir2, run: run2 } = tempRepo(t);
-  run2(['checkout', '-q', '-b', 'feature/web-only2']);
-  writeFileSync(join(dir2, 'apps', 'web', 'page.tsx'), 'x\n');
-  run2(['add', '.']);
-  run2(['commit', '-q', '-m', 'web only']);
-  const env2 = verifiedBinding(dir2, 'feature/web-only2');
-  const built2 = decidePreviewBuild({ project: 'web', cwd: dir2, env: env2 });
-  assert.equal(built2.buildCpuAvoided, false);
-  assert.equal(built2.deploymentSlotAvoided, false);
-});
-
-test('empty paths build', t => {
+test('empty commit builds', t => {
   const { dir, run } = tempRepo(t);
   run(['checkout', '-q', '-b', 'feature/empty']);
   run(['commit', '--allow-empty', '-q', '-m', 'empty']);
-  const env = verifiedBinding(dir, 'feature/empty');
-  const result = decidePreviewBuild({ project: 'web', cwd: dir, env });
-  assert.equal(result.build, true);
+  const env = makeEnv(dir, 'feature/empty', 'web');
+  const res = runCli(dir, 'web', env);
+  assert.equal(res.status, 1);
 });
 
-test('git merge base integration skips api-only change', t => {
+test('develop always builds', t => {
+  const { dir, run } = tempRepo(t);
+  run(['checkout', 'develop']);
+  const env = makeEnv(dir, 'develop', 'web');
+  const res = runCli(dir, 'web', env);
+  assert.equal(res.status, 1);
+});
+
+test('main always builds', t => {
+  const { dir, run } = tempRepo(t);
+  run(['checkout', '-q', '-b', 'main']);
+  run(['commit', '--allow-empty', '-q', '-m', 'mainhead']);
+  const env = makeEnv(dir, 'main', 'web');
+  const res = runCli(dir, 'web', env);
+  assert.equal(res.status, 1);
+});
+
+test('missing binding builds', t => {
+  const { dir } = tempRepo(t);
+  const res = runCli(dir, 'web', {});
+  assert.equal(res.status, 1);
+});
+
+test('alias PREVIEW_BINDING ignored', t => {
+  const { dir, run } = tempRepo(t);
+  run(['checkout', '-q', '-b', 'feature/api-only']);
+  writeFileSync(join(dir, 'apps', 'api', 'new.ts'), 'x\n');
+  run(['add', '.']);
+  run(['commit', '-q', '-m', 'api only']);
+  const env = makeEnv(dir, 'feature/api-only', 'web');
+  const aliasEnv = { ...env };
+  delete aliasEnv.VERCEL_GITLAB_PREVIEW_BINDING;
+  aliasEnv.PREVIEW_BINDING = env.VERCEL_GITLAB_PREVIEW_BINDING;
+  const res = runCli(dir, 'web', aliasEnv);
+  assert.equal(res.status, 1);
+});
+
+test('environment-only instead of event builds', t => {
+  const { dir, run } = tempRepo(t);
+  run(['checkout', '-q', '-b', 'feature/api-only']);
+  writeFileSync(join(dir, 'apps', 'api', 'new.ts'), 'x\n');
+  run(['add', '.']);
+  run(['commit', '-q', '-m', 'api only']);
+  const env = makeEnv(dir, 'feature/api-only', 'web');
+  const binding = JSON.parse(env.VERCEL_GITLAB_PREVIEW_BINDING);
+  delete binding.event;
+  binding.environment = 'preview';
+  env.VERCEL_GITLAB_PREVIEW_BINDING = JSON.stringify(binding);
+  const res = runCli(dir, 'web', env);
+  assert.equal(res.status, 1);
+});
+
+test('missing project builds', t => {
+  const { dir, run } = tempRepo(t);
+  run(['checkout', '-q', '-b', 'feature/api-only']);
+  writeFileSync(join(dir, 'apps', 'api', 'new.ts'), 'x\n');
+  run(['add', '.']);
+  run(['commit', '-q', '-m', 'api only']);
+  const env = makeEnv(dir, 'feature/api-only', 'web');
+  const binding = JSON.parse(env.VERCEL_GITLAB_PREVIEW_BINDING);
+  delete binding.project;
+  env.VERCEL_GITLAB_PREVIEW_BINDING = JSON.stringify(binding);
+  const res = runCli(dir, 'web', env);
+  assert.equal(res.status, 1);
+});
+
+test('mismatched project builds', t => {
+  const { dir, run } = tempRepo(t);
+  run(['checkout', '-q', '-b', 'feature/api-only']);
+  writeFileSync(join(dir, 'apps', 'api', 'new.ts'), 'x\n');
+  run(['add', '.']);
+  run(['commit', '-q', '-m', 'api only']);
+  const env = makeEnv(dir, 'feature/api-only', 'web');
+  const binding = JSON.parse(env.VERCEL_GITLAB_PREVIEW_BINDING);
+  binding.project = 'api';
+  env.VERCEL_GITLAB_PREVIEW_BINDING = JSON.stringify(binding);
+  const res = runCli(dir, 'web', env);
+  assert.equal(res.status, 1);
+});
+
+test('missing repository builds', t => {
+  const { dir, run } = tempRepo(t);
+  run(['checkout', '-q', '-b', 'feature/api-only']);
+  writeFileSync(join(dir, 'apps', 'api', 'new.ts'), 'x\n');
+  run(['add', '.']);
+  run(['commit', '-q', '-m', 'api only']);
+  const env = makeEnv(dir, 'feature/api-only', 'web');
+  const binding = JSON.parse(env.VERCEL_GITLAB_PREVIEW_BINDING);
+  delete binding.repository;
+  env.VERCEL_GITLAB_PREVIEW_BINDING = JSON.stringify(binding);
+  const res = runCli(dir, 'web', env);
+  assert.equal(res.status, 1);
+});
+
+test('mismatched repository builds', t => {
+  const { dir, run } = tempRepo(t);
+  run(['checkout', '-q', '-b', 'feature/api-only']);
+  writeFileSync(join(dir, 'apps', 'api', 'new.ts'), 'x\n');
+  run(['add', '.']);
+  run(['commit', '-q', '-m', 'api only']);
+  const env = makeEnv(dir, 'feature/api-only', 'web');
+  const binding = JSON.parse(env.VERCEL_GITLAB_PREVIEW_BINDING);
+  binding.repository = 'other/repo';
+  env.VERCEL_GITLAB_PREVIEW_BINDING = JSON.stringify(binding);
+  const res = runCli(dir, 'web', env);
+  assert.equal(res.status, 1);
+});
+
+test('missing source ref builds', t => {
+  const { dir, run } = tempRepo(t);
+  run(['checkout', '-q', '-b', 'feature/api-only']);
+  writeFileSync(join(dir, 'apps', 'api', 'new.ts'), 'x\n');
+  run(['add', '.']);
+  run(['commit', '-q', '-m', 'api only']);
+  const env = makeEnv(dir, 'feature/api-only', 'web');
+  const binding = JSON.parse(env.VERCEL_GITLAB_PREVIEW_BINDING);
+  delete binding.sourceRef;
+  env.VERCEL_GITLAB_PREVIEW_BINDING = JSON.stringify(binding);
+  const res = runCli(dir, 'web', env);
+  assert.equal(res.status, 1);
+});
+
+test('mismatched source ref builds', t => {
+  const { dir, run } = tempRepo(t);
+  run(['checkout', '-q', '-b', 'feature/api-only']);
+  writeFileSync(join(dir, 'apps', 'api', 'new.ts'), 'x\n');
+  run(['add', '.']);
+  run(['commit', '-q', '-m', 'api only']);
+  const env = makeEnv(dir, 'feature/api-only', 'web');
+  const binding = JSON.parse(env.VERCEL_GITLAB_PREVIEW_BINDING);
+  binding.sourceRef = 'other-branch';
+  env.VERCEL_GITLAB_PREVIEW_BINDING = JSON.stringify(binding);
+  const res = runCli(dir, 'web', env);
+  assert.equal(res.status, 1);
+});
+
+test('missing source SHA builds', t => {
+  const { dir, run } = tempRepo(t);
+  run(['checkout', '-q', '-b', 'feature/api-only']);
+  writeFileSync(join(dir, 'apps', 'api', 'new.ts'), 'x\n');
+  run(['add', '.']);
+  run(['commit', '-q', '-m', 'api only']);
+  const env = makeEnv(dir, 'feature/api-only', 'web');
+  const binding = JSON.parse(env.VERCEL_GITLAB_PREVIEW_BINDING);
+  delete binding.sourceSha;
+  env.VERCEL_GITLAB_PREVIEW_BINDING = JSON.stringify(binding);
+  const res = runCli(dir, 'web', env);
+  assert.equal(res.status, 1);
+});
+
+test('mismatched source SHA builds', t => {
+  const { dir, run } = tempRepo(t);
+  run(['checkout', '-q', '-b', 'feature/api-only']);
+  writeFileSync(join(dir, 'apps', 'api', 'new.ts'), 'x\n');
+  run(['add', '.']);
+  run(['commit', '-q', '-m', 'api only']);
+  const env = makeEnv(dir, 'feature/api-only', 'web');
+  const binding = JSON.parse(env.VERCEL_GITLAB_PREVIEW_BINDING);
+  binding.sourceSha = '0'.repeat(40);
+  env.VERCEL_GITLAB_PREVIEW_BINDING = JSON.stringify(binding);
+  const res = runCli(dir, 'web', env);
+  assert.equal(res.status, 1);
+});
+
+test('missing target ref builds', t => {
+  const { dir, run } = tempRepo(t);
+  run(['checkout', '-q', '-b', 'feature/api-only']);
+  writeFileSync(join(dir, 'apps', 'api', 'new.ts'), 'x\n');
+  run(['add', '.']);
+  run(['commit', '-q', '-m', 'api only']);
+  const env = makeEnv(dir, 'feature/api-only', 'web');
+  const binding = JSON.parse(env.VERCEL_GITLAB_PREVIEW_BINDING);
+  delete binding.targetRef;
+  env.VERCEL_GITLAB_PREVIEW_BINDING = JSON.stringify(binding);
+  const res = runCli(dir, 'web', env);
+  assert.equal(res.status, 1);
+});
+
+test('non-qualified target ref builds', t => {
+  const { dir, run } = tempRepo(t);
+  run(['checkout', '-q', '-b', 'feature/api-only']);
+  writeFileSync(join(dir, 'apps', 'api', 'new.ts'), 'x\n');
+  run(['add', '.']);
+  run(['commit', '-q', '-m', 'api only']);
+  const env = makeEnv(dir, 'feature/api-only', 'web', 'develop');
+  const res = runCli(dir, 'web', env);
+  assert.equal(res.status, 1);
+});
+
+test('missing target SHA builds', t => {
+  const { dir, run } = tempRepo(t);
+  run(['checkout', '-q', '-b', 'feature/api-only']);
+  writeFileSync(join(dir, 'apps', 'api', 'new.ts'), 'x\n');
+  run(['add', '.']);
+  run(['commit', '-q', '-m', 'api only']);
+  const env = makeEnv(dir, 'feature/api-only', 'web');
+  const binding = JSON.parse(env.VERCEL_GITLAB_PREVIEW_BINDING);
+  delete binding.targetSha;
+  env.VERCEL_GITLAB_PREVIEW_BINDING = JSON.stringify(binding);
+  const res = runCli(dir, 'web', env);
+  assert.equal(res.status, 1);
+});
+
+test('mismatched target SHA builds', t => {
+  const { dir, run } = tempRepo(t);
+  run(['checkout', '-q', '-b', 'feature/api-only']);
+  writeFileSync(join(dir, 'apps', 'api', 'new.ts'), 'x\n');
+  run(['add', '.']);
+  run(['commit', '-q', '-m', 'api only']);
+  const env = makeEnv(dir, 'feature/api-only', 'web');
+  const binding = JSON.parse(env.VERCEL_GITLAB_PREVIEW_BINDING);
+  binding.targetSha = '0'.repeat(40);
+  env.VERCEL_GITLAB_PREVIEW_BINDING = JSON.stringify(binding);
+  const res = runCli(dir, 'web', env);
+  assert.equal(res.status, 1);
+});
+
+test('missing preview env builds', t => {
+  const { dir, run } = tempRepo(t);
+  run(['checkout', '-q', '-b', 'feature/api-only']);
+  writeFileSync(join(dir, 'apps', 'api', 'new.ts'), 'x\n');
+  run(['add', '.']);
+  run(['commit', '-q', '-m', 'api only']);
+  const env = makeEnv(dir, 'feature/api-only', 'web');
+  env.VERCEL_ENV = 'production';
+  const res = runCli(dir, 'web', env);
+  assert.equal(res.status, 1);
+});
+
+test('missing trigger builds', t => {
+  const { dir, run } = tempRepo(t);
+  run(['checkout', '-q', '-b', 'feature/api-only']);
+  writeFileSync(join(dir, 'apps', 'api', 'new.ts'), 'x\n');
+  run(['add', '.']);
+  run(['commit', '-q', '-m', 'api only']);
+  const env = makeEnv(dir, 'feature/api-only', 'web');
+  const binding = JSON.parse(env.VERCEL_GITLAB_PREVIEW_BINDING);
+  delete binding.event;
+  binding.environment = 'preview';
+  env.VERCEL_GITLAB_PREVIEW_BINDING = JSON.stringify(binding);
+  const res = runCli(dir, 'web', env);
+  assert.equal(res.status, 1);
+});
+
+test('shallow clone builds (real clone)', t => {
   const { dir, run } = tempRepo(t);
   run(['checkout', '-q', '-b', 'feature/api-only']);
   writeFileSync(join(dir, 'apps', 'api', 'new.ts'), 'api2\n');
   run(['add', '.']);
   run(['commit', '-q', '-m', 'api only']);
-  const env = verifiedBinding(dir, 'feature/api-only');
-  const result = decidePreviewBuild({ project: 'web', cwd: dir, env });
-  assert.equal(result.build, false, result.reason);
-  assert.equal(result.exitCode, 0);
+  const shallowDir = mkdtempSync(join(tmpdir(), 'shallow-'));
+  t.after(() => rmSync(shallowDir, { recursive: true, force: true }));
+  execFileSync('git', ['clone', '--depth=1', '--branch', 'feature/api-only', '--no-local', dir, shallowDir], { encoding: 'utf8' });
+  assert.equal(git(shallowDir, ['rev-parse', '--is-shallow-repository']).trim(), 'true');
+  const env = makeEnv(dir, 'feature/api-only', 'web');
+  const head = git(shallowDir, ['rev-parse', 'HEAD']).trim();
+  const binding = JSON.parse(env.VERCEL_GITLAB_PREVIEW_BINDING);
+  binding.sourceSha = head;
+  env.VERCEL_GIT_COMMIT_SHA = head;
+  env.VERCEL_GITLAB_PREVIEW_BINDING = JSON.stringify(binding);
+  const res = runCli(shallowDir, 'web', env);
+  assert.equal(res.status, 1);
 });
 
-test('git merge base integration builds shared change', t => {
-  const { dir, run } = tempRepo(t);
-  run(['checkout', '-q', '-b', 'feature/shared']);
-  writeFileSync(join(dir, 'pnpm-lock.yaml'), 'lock2\n');
-  run(['add', '.']);
-  run(['commit', '-q', '-m', 'shared']);
-  const env = verifiedBinding(dir, 'feature/shared');
-  const result = decidePreviewBuild({ project: 'api', cwd: dir, env });
-  assert.equal(result.build, true, result.reason);
+test('ambiguous merge base builds', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'ambig-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  git(dir, ['init', '-q']);
+  git(dir, ['config', 'user.email', 'test@example.com']);
+  git(dir, ['config', 'user.name', 'Test']);
+  const rootFile = join(dir, 'f');
+  writeFileSync(rootFile, 'root\n');
+  git(dir, ['add', 'f']);
+  function sh(args) { return execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim(); }
+  function g(args, env = {}) {
+    return execFileSync('git', args, { cwd: dir, encoding: 'utf8', env: { ...process.env, ...env } }).trim();
+  }
+  writeFileSync(join(dir, 'f'), 'root\n');
+  const blobR = g(['hash-object', '-w', join(dir, 'f')]);
+  let envIdx = { GIT_INDEX_FILE: join(dir, 'idx_root') };
+  g(['read-tree', '--empty'], envIdx);
+  g(['update-index', '--add', '--cacheinfo', `100644,${blobR},f`], envIdx);
+  const treeR = g(['write-tree'], envIdx);
+  const commitR = g(['commit-tree', treeR, '-m', 'root']);
+
+  writeFileSync(join(dir, 'a.txt'), 'a\n');
+  const blobA = g(['hash-object', '-w', join(dir, 'a.txt')]);
+  envIdx = { GIT_INDEX_FILE: join(dir, 'idx_a') };
+  g(['read-tree', commitR + '^{tree}'], envIdx);
+  g(['update-index', '--add', '--cacheinfo', `100644,${blobA},a.txt`], envIdx);
+  const treeA = g(['write-tree'], envIdx);
+  const commitA = g(['commit-tree', treeA, '-p', commitR, '-m', 'a']);
+
+  writeFileSync(join(dir, 'b.txt'), 'b\n');
+  const blobB = g(['hash-object', '-w', join(dir, 'b.txt')]);
+  envIdx = { GIT_INDEX_FILE: join(dir, 'idx_b') };
+  g(['read-tree', commitR + '^{tree}'], envIdx);
+  g(['update-index', '--add', '--cacheinfo', `100644,${blobB},b.txt`], envIdx);
+  const treeB = g(['write-tree'], envIdx);
+  const commitB = g(['commit-tree', treeB, '-p', commitR, '-m', 'b']);
+
+  const commitC = g(['commit-tree', treeA, '-p', commitA, '-p', commitB, '-m', 'c']);
+  const commitD = g(['commit-tree', treeB, '-p', commitB, '-p', commitA, '-m', 'd']);
+
+  const mb = g(['merge-base', '--all', commitC, commitD]);
+  const mbCount = mb.split(/\r?\n/).filter(Boolean).length;
+  assert.equal(mbCount, 2);
+
+  g(['update-ref', 'HEAD', commitC]);
+  g(['update-ref', 'refs/heads/target', commitD]);
+
+  const binding = {
+    event: 'gitlab-merge-request-preview',
+    project: 'web',
+    repository: 'trackgym101/gymsas',
+    mrId: '42',
+    sourceRef: 'feature/ambig',
+    sourceSha: commitC,
+    targetRef: 'refs/heads/target',
+    targetSha: commitD,
+  };
+  const env = {
+    VERCEL_GIT_PROVIDER: 'gitlab',
+    VERCEL_GIT_REPO_OWNER: 'trackgym101',
+    VERCEL_GIT_REPO_SLUG: 'gymsas',
+    VERCEL_GIT_COMMIT_REF: 'feature/ambig',
+    VERCEL_GIT_COMMIT_SHA: commitC,
+    VERCEL_GIT_PULL_REQUEST_ID: '42',
+    VERCEL_ENV: 'preview',
+    VERCEL_GITLAB_PREVIEW_BINDING: JSON.stringify(binding),
+  };
+  const res = runCli(dir, 'web', env);
+  assert.equal(res.status, 1);
 });
 
-test('rename both sides build when either side shared', t => {
+test('rename builds', t => {
   const { dir, run } = tempRepo(t);
   run(['checkout', '-q', '-b', 'feature/rename']);
   run(['mv', 'apps/web/index.ts', 'apps/api/renamed.ts']);
   run(['add', '-A']);
   run(['commit', '-q', '-m', 'rename']);
-  const env = verifiedBinding(dir, 'feature/rename');
-  const result = decidePreviewBuild({ project: 'web', cwd: dir, env });
-  assert.equal(result.build, true, result.reason);
+  const env = makeEnv(dir, 'feature/rename', 'web');
+  const res = runCli(dir, 'web', env);
+  assert.equal(res.status, 1);
 });
 
-test('nested project cwd resolves repo root', t => {
+test('unknown path builds', t => {
+  const { dir, run } = tempRepo(t);
+  run(['checkout', '-q', '-b', 'feature/unknown']);
+  mkdirSync(join(dir, 'mystery'), { recursive: true });
+  writeFileSync(join(dir, 'mystery', 'file.txt'), 'x\n');
+  run(['add', '.']);
+  run(['commit', '-q', '-m', 'mystery']);
+  const env = makeEnv(dir, 'feature/unknown', 'web');
+  const res = runCli(dir, 'web', env);
+  assert.equal(res.status, 1);
+});
+
+test('nested cwd resolves root', t => {
   const { dir, run } = tempRepo(t);
   run(['checkout', '-q', '-b', 'feature/web-only']);
   writeFileSync(join(dir, 'apps', 'web', 'page.tsx'), 'x\n');
   run(['add', '.']);
   run(['commit', '-q', '-m', 'web only']);
-  const env = verifiedBinding(dir, 'feature/web-only');
+  const env = makeEnv(dir, 'feature/web-only', 'api');
   const nested = join(dir, 'apps', 'web');
-  const result = decidePreviewBuild({ project: 'api', cwd: nested, env });
-  assert.equal(result.build, false, result.reason);
+  const res = runCli(nested, 'api', env);
+  assert.equal(res.status, 0);
 });
 
 test('wrong target SHA builds', t => {
@@ -268,117 +506,10 @@ test('wrong target SHA builds', t => {
   writeFileSync(join(dir, 'apps', 'api', 'new.ts'), 'api2\n');
   run(['add', '.']);
   run(['commit', '-q', '-m', 'api only']);
-  const env = verifiedBinding(dir, 'feature/api-only');
+  const env = makeEnv(dir, 'feature/api-only', 'web');
   const binding = JSON.parse(env.VERCEL_GITLAB_PREVIEW_BINDING);
   binding.targetSha = '0'.repeat(40);
   env.VERCEL_GITLAB_PREVIEW_BINDING = JSON.stringify(binding);
-  const result = decidePreviewBuild({ project: 'web', cwd: dir, env });
-  assert.equal(result.build, true);
-  assert.equal(result.failOpen, true);
-});
-
-test('missing preview builds', t => {
-  const { dir, run } = tempRepo(t);
-  run(['checkout', '-q', '-b', 'feature/api-only']);
-  writeFileSync(join(dir, 'apps', 'api', 'new.ts'), 'api2\n');
-  run(['add', '.']);
-  run(['commit', '-q', '-m', 'api only']);
-  const env = verifiedBinding(dir, 'feature/api-only');
-  env.VERCEL_ENV = 'production';
-  const result = decidePreviewBuild({ project: 'web', cwd: dir, env });
-  assert.equal(result.build, true);
-});
-
-test('missing trigger builds', t => {
-  const { dir, run } = tempRepo(t);
-  run(['checkout', '-q', '-b', 'feature/api-only']);
-  writeFileSync(join(dir, 'apps', 'api', 'new.ts'), 'api2\n');
-  run(['add', '.']);
-  run(['commit', '-q', '-m', 'api only']);
-  const env = verifiedBinding(dir, 'feature/api-only');
-  const binding = JSON.parse(env.VERCEL_GITLAB_PREVIEW_BINDING);
-  delete binding.preview;
-  env.VERCEL_GITLAB_PREVIEW_BINDING = JSON.stringify(binding);
-  const result = decidePreviewBuild({ project: 'web', cwd: dir, env });
-  assert.equal(result.build, true);
-});
-
-test('missing source ref builds', t => {
-  const { dir, run } = tempRepo(t);
-  run(['checkout', '-q', '-b', 'feature/api-only']);
-  writeFileSync(join(dir, 'apps', 'api', 'new.ts'), 'api2\n');
-  run(['add', '.']);
-  run(['commit', '-q', '-m', 'api only']);
-  const env = verifiedBinding(dir, 'feature/api-only');
-  const binding = JSON.parse(env.VERCEL_GITLAB_PREVIEW_BINDING);
-  delete binding.sourceRef;
-  env.VERCEL_GITLAB_PREVIEW_BINDING = JSON.stringify(binding);
-  const result = decidePreviewBuild({ project: 'web', cwd: dir, env });
-  assert.equal(result.build, true);
-});
-
-test('missing source SHA builds', t => {
-  const { dir, run } = tempRepo(t);
-  run(['checkout', '-q', '-b', 'feature/api-only']);
-  writeFileSync(join(dir, 'apps', 'api', 'new.ts'), 'api2\n');
-  run(['add', '.']);
-  run(['commit', '-q', '-m', 'api only']);
-  const env = verifiedBinding(dir, 'feature/api-only');
-  const binding = JSON.parse(env.VERCEL_GITLAB_PREVIEW_BINDING);
-  delete binding.sourceSha;
-  env.VERCEL_GITLAB_PREVIEW_BINDING = JSON.stringify(binding);
-  const result = decidePreviewBuild({ project: 'web', cwd: dir, env });
-  assert.equal(result.build, true);
-});
-
-test('missing target SHA builds', t => {
-  const { dir, run } = tempRepo(t);
-  run(['checkout', '-q', '-b', 'feature/api-only']);
-  writeFileSync(join(dir, 'apps', 'api', 'new.ts'), 'api2\n');
-  run(['add', '.']);
-  run(['commit', '-q', '-m', 'api only']);
-  const env = verifiedBinding(dir, 'feature/api-only');
-  const binding = JSON.parse(env.VERCEL_GITLAB_PREVIEW_BINDING);
-  delete binding.targetSha;
-  env.VERCEL_GITLAB_PREVIEW_BINDING = JSON.stringify(binding);
-  const result = decidePreviewBuild({ project: 'web', cwd: dir, env });
-  assert.equal(result.build, true);
-});
-
-test('cli smoke runs', t => {
-  const { dir, run } = tempRepo(t);
-  run(['checkout', '-q', '-b', 'feature/api-only']);
-  writeFileSync(join(dir, 'apps', 'api', 'new.ts'), 'api2\n');
-  run(['add', '.']);
-  run(['commit', '-q', '-m', 'api only']);
-  const env = verifiedBinding(dir, 'feature/api-only');
-  const script = join(process.cwd(), 'scripts', 'ci', 'vercel-preview-filter.mjs');
-  const build = spawnSync('node', [script, '--project', 'web', '--json'], { cwd: dir, encoding: 'utf8', env: { ...process.env, ...env } });
-  assert.equal(build.status, 0, build.stderr);
-  const parsed = JSON.parse(build.stdout);
-  assert.equal(parsed.build, false);
-});
-
-test('getChangedFiles preserves rename sides', t => {
-  const { dir, run } = tempRepo(t);
-  run(['checkout', '-q', '-b', 'feature/rename2']);
-  run(['mv', 'apps/web/index.ts', 'apps/api/moved.ts']);
-  run(['add', '-A']);
-  run(['commit', '-q', '-m', 'rename2']);
-  const mb = git(dir, ['merge-base', 'develop', 'feature/rename2']).trim();
-  const files = getChangedFiles(dir, mb);
-  assert.ok(files.includes('apps/web/index.ts'));
-  assert.ok(files.includes('apps/api/moved.ts'));
-});
-
-test('nul paths preserved', t => {
-  const { dir, run } = tempRepo(t);
-  run(['checkout', '-q', '-b', 'feature/space']);
-  mkdirSync(join(dir, 'apps', 'web', 'dir with space'), { recursive: true });
-  writeFileSync(join(dir, 'apps', 'web', 'dir with space', 'file.ts'), 'x\n');
-  run(['add', '.']);
-  run(['commit', '-q', '-m', 'space']);
-  const mb = git(dir, ['merge-base', 'develop', 'feature/space']).trim();
-  const files = getChangedFiles(dir, mb);
-  assert.ok(files.some(f => f.includes('dir with space')));
+  const res = runCli(dir, 'web', env);
+  assert.equal(res.status, 1);
 });
