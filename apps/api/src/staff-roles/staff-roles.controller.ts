@@ -8,6 +8,7 @@ import {
   Req,
 } from '@nestjs/common';
 import type { Request } from 'express';
+import { CredentialGateExempt } from '../auth/auth.module.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import {
@@ -44,17 +45,16 @@ export class StaffRolesController {
   ) {}
 
   @Get()
+  @CredentialGateExempt()
   list(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') rawOrganizationId: unknown,
     @Req() request: Request,
   ) {
-    const organizationId = organizationHeader(rawOrganizationId);
-    return this.reads.list(
-      user,
-      organizationId,
-      staffRoleQuery(request.originalUrl),
-    );
+    return this.reads.listForRequest(user, () => ({
+      organizationId: organizationHeader(rawOrganizationId),
+      query: staffRoleQuery(request.originalUrl),
+    }));
   }
 
   @Get('permissions')

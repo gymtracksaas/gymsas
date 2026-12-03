@@ -80,7 +80,10 @@ describe('staff role directory HTTP contract (GYM-82)', () => {
         {
           provide: StaffRolesReadService,
           useValue: {
-            list: (...args: unknown[]) => list(...args),
+            listForRequest: (user: unknown, input: () => { organizationId: string; query: { limit: number; offset: number } }) => {
+              const { organizationId, query } = input();
+              return list(user, organizationId, query);
+            },
             get: (...args: unknown[]) => get(...args),
             permissionCatalogMetadata: (...args: unknown[]) =>
               permissionCatalogMetadata(...args),
