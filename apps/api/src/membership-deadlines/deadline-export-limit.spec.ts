@@ -8,7 +8,7 @@ const row: DeadlineRow = {
 };
 
 describe('deadline export row limit', () => {
-  it.each([59_999, 60_000, 60_001])('bounds the SQL query and handles %i rows', async (count) => {
+  it.each([0, 59_999, 60_000, 60_001])('bounds the SQL query and handles %i rows', async (count) => {
     const limit = vi.fn().mockResolvedValue(Array<DeadlineRow>(count).fill(row));
     const result = boundedDeadlineExport({ limit });
     if (count <= DEADLINE_EXPORT_MAX_ROWS) {
