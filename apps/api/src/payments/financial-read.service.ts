@@ -25,6 +25,7 @@ import {
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
 import { bindStaffAdminScope } from '../staff/staff-scope.js';
+import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 import type { FinancialQuery, PaymentQuery, PaymentState } from './validation.js';
 
 /**
@@ -586,13 +587,19 @@ export class FinancialReadService {
         ...(query.siteId === undefined ? {} : { siteId: query.siteId }),
       },
       async (tx, scope) => {
-        if (scope.role === 'owner') await bindStaffAdminScope(tx, scope);
+        if (scope.role === 'owner') {
+          await runObservedDatabaseTransaction('staff_admin_scope_bind', async () =>
+            bindStaffAdminScope(tx, scope),
+          );
+        }
         return page(
           (
-            await paymentRows(tx, scope, query)
-              .orderBy(desc(payments.recordedAt), desc(payments.id))
-              .limit(query.limit + 1)
-              .offset(query.offset)
+            await runObservedDatabaseTransaction('payments_ledger', async () =>
+              paymentRows(tx, scope, query)
+                .orderBy(desc(payments.recordedAt), desc(payments.id))
+                .limit(query.limit + 1)
+                .offset(query.offset),
+            )
           ).map(paymentResource),
           query,
         );
