@@ -106,7 +106,8 @@ describe('Platform Admin application review routes (e2e)', () => {
     const queue = await request(app.getHttpServer())
       .get('/admin/applications')
       .set('Authorization', 'Bearer admin')
-      .expect(200);
+      .expect(200)
+      .expect('Cache-Control', 'private, no-store');
     expect(queue.body).toEqual({
       applications: [expect.objectContaining({ id: application.id, fullName: application.fullName })],
       total: 1,

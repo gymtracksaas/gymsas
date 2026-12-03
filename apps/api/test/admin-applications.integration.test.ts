@@ -237,10 +237,11 @@ describe('Platform Admin application review against real PostgreSQL', () => {
     setActiveTelemetryRuntime(telemetry);
     await app.init();
     try {
-      await request(app.getHttpServer()).get('/admin/applications').expect(401);
-      await request(app.getHttpServer()).get('/admin/applications?status=archived').set('Authorization', 'Bearer owner').expect(403);
+      const unauthenticated = await request(app.getHttpServer()).get('/admin/applications').expect(401);
+      expect(unauthenticated.headers['cache-control']).toBeUndefined();
+      await request(app.getHttpServer()).get('/admin/applications?status=archived').set('Authorization', 'Bearer owner').expect(403).expect('Cache-Control', 'private, no-store');
       for (const query of ['status=archived', 'limit=0', 'limit=101', 'limit=1.5', 'offset=-1']) {
-        await request(app.getHttpServer()).get(`/admin/applications?${query}`).set('Authorization', 'Bearer admin').expect(400);
+        await request(app.getHttpServer()).get(`/admin/applications?${query}`).set('Authorization', 'Bearer admin').expect(400).expect('Cache-Control', 'private, no-store');
       }
       const denied = await request(app.getHttpServer()).get('/admin/applications?status=archived').set('Authorization', 'Bearer owner');
       const detail = await request(app.getHttpServer()).get('/admin/applications/not-a-uuid').set('Authorization', 'Bearer owner');
@@ -249,7 +250,9 @@ describe('Platform Admin application review against real PostgreSQL', () => {
       expect(reject.status).toBe(denied.status);
       expect(detail.body).toEqual(denied.body);
       expect(reject.body).toEqual(denied.body);
-      expect(detail.headers['cache-control']).toBe(denied.headers['cache-control']);
+      expect(detail.headers['cache-control']).toBeUndefined();
+      expect(reject.headers['cache-control']).toBeUndefined();
+      expect(denied.headers['cache-control']).toBe('private, no-store');
       const issued = new Date();
       try {
         await harness.admin`INSERT INTO private.credential_gates
@@ -260,7 +263,8 @@ describe('Platform Admin application review against real PostgreSQL', () => {
         const detailDenied = await request(app.getHttpServer()).get('/admin/applications/not-a-uuid').set('Authorization', 'Bearer admin');
         expect(listDenied.status).toBe(403);
         expect(listDenied.body).toEqual(detailDenied.body);
-        expect(listDenied.headers['cache-control']).toBe(detailDenied.headers['cache-control']);
+        expect(listDenied.headers['cache-control']).toBe('private, no-store');
+        expect(detailDenied.headers['cache-control']).toBeUndefined();
       } finally {
         await harness.admin`DELETE FROM private.credential_gates WHERE auth_user_id = ${customerFixture.platformOnly}`;
       }
@@ -268,10 +272,11 @@ describe('Platform Admin application review against real PostgreSQL', () => {
       try {
         const unavailable = await request(app.getHttpServer()).get('/admin/applications').set('Authorization', 'Bearer admin').expect(503);
         expect(unavailable.body.code).toBe('CREDENTIAL_STATUS_UNAVAILABLE');
+        expect(unavailable.headers['cache-control']).toBe('private, no-store');
       } finally {
         failure.mockRestore();
       }
-      await request(app.getHttpServer()).get('/admin/applications?status=pending').set('Authorization', 'Bearer admin').expect(200);
+      await request(app.getHttpServer()).get('/admin/applications?status=pending').set('Authorization', 'Bearer admin').expect(200).expect('Cache-Control', 'private, no-store');
       await telemetry.flush();
       const events = logs.getFinishedLogRecords().map(({ body }) => {
         if (typeof body !== 'string') throw new Error('Expected JSON telemetry');

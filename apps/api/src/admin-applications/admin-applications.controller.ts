@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   Param,
   Post,
   Query,
@@ -24,6 +25,7 @@ export class AdminApplicationsController {
   constructor(private readonly service: AdminApplicationsService) {}
 
   @Get()
+  @Header('Cache-Control', 'private, no-store')
   @CredentialGateExempt()
   list(
     @CurrentUser() user: AuthenticatedUser,
