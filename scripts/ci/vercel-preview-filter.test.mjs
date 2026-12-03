@@ -392,6 +392,7 @@ test('shallow clone builds (real clone)', t => {
   env.VERCEL_GITLAB_PREVIEW_BINDING = JSON.stringify(binding);
   const res = runCli(shallowDir, 'web', env);
   assert.equal(res.status, 1);
+  assert.match(res.stdout, /shallow repository/);
 });
 
 test('ambiguous merge base builds', t => {
@@ -403,7 +404,6 @@ test('ambiguous merge base builds', t => {
   const rootFile = join(dir, 'f');
   writeFileSync(rootFile, 'root\n');
   git(dir, ['add', 'f']);
-  function sh(args) { return execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim(); }
   function g(args, env = {}) {
     return execFileSync('git', args, { cwd: dir, encoding: 'utf8', env: { ...process.env, ...env } }).trim();
   }
@@ -463,6 +463,7 @@ test('ambiguous merge base builds', t => {
   };
   const res = runCli(dir, 'web', env);
   assert.equal(res.status, 1);
+  assert.match(res.stdout, /ambiguous merge base/);
 });
 
 test('rename builds', t => {
@@ -512,4 +513,19 @@ test('wrong target SHA builds', t => {
   env.VERCEL_GITLAB_PREVIEW_BINDING = JSON.stringify(binding);
   const res = runCli(dir, 'web', env);
   assert.equal(res.status, 1);
+});
+
+test('missing or mismatched native repository metadata builds', t => {
+  const { dir, run } = tempRepo(t);
+  run(['checkout', '-q', '-b', 'feature/api-only']);
+  writeFileSync(join(dir, 'apps', 'api', 'new.ts'), 'api\n');
+  run(['add', '.']);
+  run(['commit', '-q', '-m', 'api only']);
+  const env = makeEnv(dir, 'feature/api-only', 'web');
+  assert.equal(runCli(dir, 'web', env).status, 0);
+  for (const owner of ['', 'another-group']) {
+    const result = runCli(dir, 'web', { ...env, VERCEL_GIT_REPO_OWNER: owner });
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, /repository identity mismatch/);
+  }
 });

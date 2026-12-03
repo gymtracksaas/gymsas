@@ -16,18 +16,6 @@ function normalizedBranch(ref) {
   return String(ref || '').trim().replace(/^refs\/(heads|remotes\/origin)\//, '').replace(/^origin\//, '').toLowerCase();
 }
 
-function nativeRepoMatches(env, repoRoot) {
-  const owner = String(env.VERCEL_GIT_REPO_OWNER || '').trim();
-  const slug = String(env.VERCEL_GIT_REPO_SLUG || '').trim();
-  if (owner && slug) return `${owner}/${slug}` === REPO;
-  try {
-    const url = git(repoRoot, ['remote', 'get-url', 'origin']).trim();
-    const match = url.match(/[:/]([^/:]+)\/([^/]+?)(?:\.git)?$/);
-    if (match) return `${match[1]}/${match[2]}` === REPO;
-  } catch {}
-  return true;
-}
-
 function run(project) {
   const env = process.env;
   let binding = null;
@@ -38,7 +26,8 @@ function run(project) {
   if (!keysOk) return build('invalid trusted preview binding');
   if (binding.event !== 'gitlab-merge-request-preview') return build('invalid preview event');
   if (binding.project !== project) return build('project mismatch');
-  if (binding.repository !== REPO) return build('repository mismatch');
+  const nativeRepository = `${env.VERCEL_GIT_REPO_OWNER || ''}/${env.VERCEL_GIT_REPO_SLUG || ''}`;
+  if (binding.repository !== REPO || nativeRepository !== REPO) return build('repository identity mismatch');
   if (!/^[1-9][0-9]*$/.test(binding.mrId)) return build('invalid merge request id');
   if (!isFullSha(binding.sourceSha) || !isFullSha(binding.targetSha)) return build('invalid commit sha');
   if (String(env.VERCEL_GIT_PROVIDER || '').trim().toLowerCase() !== 'gitlab') return build('provider mismatch');
@@ -55,7 +44,6 @@ function run(project) {
   let repoRoot;
   try { repoRoot = git(process.cwd(), ['rev-parse', '--show-toplevel']).trim(); } catch { return build('cannot resolve repository root'); }
   if (!repoRoot) return build('cannot resolve repository root');
-  if (!nativeRepoMatches(env, repoRoot)) return build('repository identity mismatch');
 
   let headSha;
   try { headSha = git(repoRoot, ['rev-parse', '--verify', '--end-of-options', 'HEAD']).trim(); } catch { return build('cannot resolve HEAD'); }
@@ -91,12 +79,12 @@ function run(project) {
 }
 
 function build(reason) {
-  console.log(`Vercel preview filter: BUILD (${reason}) [buildCpuAvoided=false, deploymentSlotAvoided=false]`);
+  console.log(`Vercel preview filter: BUILD (${reason}) [potentialBuildCpuAvoided=false, deploymentSlotAvoided=false]`);
   return 1;
 }
 
 function skip(reason) {
-  console.log(`Vercel preview filter: SKIP (${reason}) [buildCpuAvoided=true, deploymentSlotAvoided=false]`);
+  console.log(`Vercel preview filter: SKIP (${reason}) [potentialBuildCpuAvoided=true, deploymentSlotAvoided=false]`);
   return 0;
 }
 
@@ -106,6 +94,6 @@ try {
   if (project !== 'web' && project !== 'api') throw new Error('Missing --project web|api');
   process.exitCode = run(project);
 } catch (error) {
-  console.error(`Vercel preview filter: BUILD (fail-open: ${error?.message || error}) [buildCpuAvoided=false, deploymentSlotAvoided=false]`);
+  console.error(`Vercel preview filter: BUILD (fail-open: ${error?.message || error}) [potentialBuildCpuAvoided=false, deploymentSlotAvoided=false]`);
   process.exitCode = 1;
 }
