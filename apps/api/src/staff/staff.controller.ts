@@ -13,6 +13,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type { Request } from 'express';
+import { CredentialGateExempt } from '../auth/auth.module.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import {
@@ -120,17 +121,16 @@ export class StaffController {
   }
 
   @Get()
+  @CredentialGateExempt()
   list(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') rawOrganizationId: unknown,
     @Req() request: Request,
   ) {
-    const organizationId = organizationHeader(rawOrganizationId);
-    return this.reads.list(
-      user,
-      organizationId,
-      staffQuery(request.originalUrl),
-    );
+    return this.reads.listForRequest(user, () => ({
+      organizationId: organizationHeader(rawOrganizationId),
+      query: staffQuery(request.originalUrl),
+    }));
   }
 
   @Get(':staffMembershipId')

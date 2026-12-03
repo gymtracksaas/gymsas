@@ -1,29 +1,33 @@
-import { Injectable } from '@nestjs/common';
+import { HttpException, Injectable } from '@nestjs/common';
 import { and, asc, eq } from 'drizzle-orm';
+import { CredentialGateReadException, CredentialGateService } from '../auth/credential-gate.service.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { DatabaseService } from '../database/database.service.js';
 import { staffMemberships } from '../database/schema/staff-memberships.schema.js';
 import { staffRoles } from '../database/schema/staff-roles.schema.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
-import { withCustomerRead } from '../customer-domain/scope/customer-scope.js';
+import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
+import { assertCustomerPermission, resolveScope, withCustomerRead } from '../customer-domain/scope/customer-scope.js';
 import type { StaffMember, StaffPage } from './staff.contracts.js';
 import { loadActiveSiteIds, toStaffMember } from './staff-membership.js';
 import { bindStaffAdminScope, type StaffQuery } from './staff-scope.js';
 
 @Injectable()
 export class StaffReadService {
-  constructor(private readonly database: DatabaseService) {}
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly credentialGate: CredentialGateService = new CredentialGateService(database),
+  ) {}
 
-  async list(
+  async listForRequest(
     user: AuthenticatedUser,
-    organizationId: string,
-    query: StaffQuery,
+    input: () => { organizationId: string; query: StaffQuery },
   ): Promise<StaffPage> {
-    return withCustomerRead(
-      this.database,
-      user,
-      { organizationHeader: organizationId, resource: 'staff' },
-      async (tx, scope) => {
+    try {
+      return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+        const { organizationId, query } = input();
+        const scope = await resolveScope(tx, user.id, organizationId);
+        assertCustomerPermission(scope, { resource: 'staff' }, false);
         await bindStaffAdminScope(tx, scope);
         const rows = await tx
           .select({ membership: staffMemberships, customRoleName: staffRoles.name })
@@ -52,8 +56,11 @@ export class StaffReadService {
           offset: query.offset,
           hasMore,
         };
-      },
-    );
+      });
+    } catch (error) {
+      if (error instanceof CredentialGateReadException) throw new HttpException(error.getResponse(), error.getStatus());
+      throw translateCustomerDatabaseError(error);
+    }
   }
 
   async get(

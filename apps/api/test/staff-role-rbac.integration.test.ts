@@ -790,6 +790,7 @@ describe('Owner role management through real restricted-role PostgreSQL (GYM-82/
     // A custom role grants catalogue actions, never role administration: the
     // role directory is structurally ungrantable.
     const before = await roleRows(atlas);
+    await api('customRoleStaff').get('/staff').expect(403).expect(forbiddenBody);
     await api('customRoleStaff').get('/staff-roles').expect(403).expect(forbiddenBody);
     await api('customRoleStaff').get('/staff-roles/permissions').expect(403).expect(forbiddenBody);
     await api('customRoleStaff').get(`/staff-roles/${id(999)}`).expect(403).expect(forbiddenBody);
