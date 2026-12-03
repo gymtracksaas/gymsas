@@ -1,5 +1,5 @@
 import { CredentialGateService } from '../../src/auth/credential-gate.service.js';
-import type { DatabaseService } from '../../src/database/database.service.js';
+import type { DatabaseService, DatabaseTransaction } from '../../src/database/database.service.js';
 
 /**
  * A no-gate double for HTTP suites that exercise unrelated boundaries.
@@ -12,7 +12,22 @@ import type { DatabaseService } from '../../src/database/database.service.js';
 export const allowAllCredentialGate = {
   evaluate: async () => ({ kind: 'allow' as const }),
   read: async () => null,
+  withAllowedIdentityRead: async <T>(
+    _user: { id: string },
+    work: (tx: unknown) => Promise<T>,
+  ): Promise<T> => work(undefined),
 };
+
+export function allowAllCredentialGateFor(database: DatabaseService) {
+  return {
+    evaluate: async () => ({ kind: 'allow' as const }),
+    read: async () => null,
+    withAllowedIdentityRead: async <T>(
+      user: { id: string },
+      work: (tx: DatabaseTransaction) => Promise<T>,
+    ): Promise<T> => database.withIdentity(user.id, work),
+  };
+}
 
 export function credentialGateProvider() {
   return { provide: CredentialGateService, useValue: allowAllCredentialGate };

@@ -1,7 +1,11 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { and, desc, eq, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
+import {
+  CredentialGateReadException,
+  CredentialGateService,
+} from '../auth/credential-gate.service.js';
 import type { PermissionKey } from '../authorization/permission-catalog.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import {
@@ -17,7 +21,9 @@ import {
   staffMemberships,
 } from '../database/schema/index.js';
 import {
+  assertCustomerPermission,
   customerPredicate,
+  resolveScope,
   withCustomerRead,
   type CustomerResource,
   type CustomerScope,
@@ -545,6 +551,10 @@ export class FinancialReadService {
   constructor(
     private readonly database: DatabaseService,
     private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
+    @Optional()
+    private readonly credentialGate: CredentialGateService = new CredentialGateService(
+      database,
+    ),
   ) {}
 
   async periods(
@@ -577,16 +587,29 @@ export class FinancialReadService {
     organizationId: string,
     query: PaymentQuery,
   ) {
-    return this.read(
-      user,
-      organizationId,
-      {
-        resource: 'memberships',
-        permission: 'payments.read',
-        alsoRequire: 'periods.read',
-        ...(query.siteId === undefined ? {} : { siteId: query.siteId }),
-      },
-      async (tx, scope) => {
+    try {
+      return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+        const scope = await resolveScope(tx, user.id, organizationId);
+        assertCustomerPermission(
+          scope,
+          {
+            resource: 'memberships',
+            permission: 'payments.read',
+            ...(query.siteId === undefined ? {} : { siteId: query.siteId }),
+          },
+          false,
+          this.rbacRollout,
+        );
+        assertCustomerPermission(
+          scope,
+          {
+            resource: 'memberships',
+            permission: 'periods.read',
+            ...(query.siteId === undefined ? {} : { siteId: query.siteId }),
+          },
+          false,
+          this.rbacRollout,
+        );
         if (scope.role === 'owner') {
           await runObservedDatabaseTransaction('staff_admin_scope_bind', async () =>
             bindStaffAdminScope(tx, scope),
@@ -603,8 +626,11 @@ export class FinancialReadService {
           ).map(paymentResource),
           query,
         );
-      },
-    );
+      });
+    } catch (error) {
+      if (error instanceof CredentialGateReadException) throw error;
+      throw translateCustomerDatabaseError(error);
+    }
   }
 
   async summary(user: AuthenticatedUser, organizationId: string) {

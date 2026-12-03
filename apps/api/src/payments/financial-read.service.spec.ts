@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AuthenticatedUser } from '../auth/auth-user.js';
+import { CredentialGateService } from '../auth/credential-gate.service.js';
 import type { PermissionKey } from '../authorization/permission-catalog.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import { FinancialReadService } from './financial-read.service.js';
+import { allowAllCredentialGateFor } from '../../test/support/credential-gate-test-double.js';
 import {
   financialHarness,
   type FakePaymentRow,
@@ -139,7 +141,11 @@ function readService(
   const harness = financialHarness(fixture);
   return {
     harness,
-    service: new FinancialReadService(harness.database, rollout),
+    service: new FinancialReadService(
+      harness.database,
+      rollout,
+      allowAllCredentialGateFor(harness.database) as unknown as CredentialGateService,
+    ),
   };
 }
 
