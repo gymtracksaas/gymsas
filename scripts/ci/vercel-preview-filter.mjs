@@ -17,12 +17,12 @@ export function normalizeProject(value) {
 
 export function isDevelopRef(ref) {
   const value = String(ref ?? '').trim().toLowerCase();
-  return value === 'develop' || value === 'refs/heads/develop' || value === 'origin/develop' || value === 'refs/remotes/origin/develop';
+  return value === 'develop' || value === 'refs/heads/develop' || value === 'refs/remotes/origin/develop';
 }
 
 export function isMainRef(ref) {
   const value = String(ref ?? '').trim().toLowerCase();
-  return value === 'main' || value === 'master' || value === 'refs/heads/main' || value === 'refs/heads/master' || value === 'origin/main' || value === 'origin/master';
+  return value === 'main' || value === 'master' || value === 'refs/heads/main' || value === 'refs/heads/master' || value === 'origin/main' || value === 'origin/master' || value === 'refs/remotes/origin/main' || value === 'refs/remotes/origin/master';
 }
 
 export function isGitLabProvider(provider) {
@@ -30,20 +30,23 @@ export function isGitLabProvider(provider) {
 }
 
 export function classifyPath(filePath) {
-  const normalized = String(filePath ?? '').trim().replace(/\\/g, '/').replace(/^\.?\//, '');
-  if (!normalized) return 'unknown';
-  if (normalized === 'apps/web' || normalized.startsWith('apps/web/')) return 'web';
-  if (normalized === 'apps/api' || normalized.startsWith('apps/api/')) return 'api';
-  if (normalized === 'package.json' || normalized === 'pnpm-lock.yaml' ||
-      normalized === 'pnpm-workspace.yaml' || normalized === 'turbo.json' ||
-      normalized === 'tsconfig.json' || normalized === 'tsconfig.base.json' ||
-      normalized === '.gitlab-ci.yml' || normalized === '.circleci/config.yml') {
+  const raw = String(filePath ?? '');
+  const candidate = raw.startsWith('./') ? raw.slice(2) : raw;
+  if (!candidate) return 'unknown';
+  if (candidate === 'apps/web' || candidate.startsWith('apps/web/')) return 'web';
+  if (candidate === 'apps/api' || candidate.startsWith('apps/api/')) return 'api';
+  if (candidate === 'package.json' || candidate === 'pnpm-lock.yaml' ||
+      candidate === 'pnpm-workspace.yaml' || candidate === 'turbo.json' ||
+      candidate === 'tsconfig.json' || candidate === 'tsconfig.base.json' ||
+      candidate === '.gitlab-ci.yml' || candidate === '.circleci/config.yml' ||
+      candidate === 'vercel.json') {
     return 'shared';
   }
-  if (normalized.startsWith('packages/') || normalized.startsWith('supabase/') ||
-      normalized.startsWith('scripts/') || normalized.startsWith('docs/')) {
+  if (candidate.startsWith('packages/') || candidate.startsWith('supabase/') ||
+      candidate.startsWith('scripts/') || candidate.startsWith('docs/')) {
     return 'shared';
   }
+  if (!candidate.includes('/') && !candidate.includes('\\')) return 'shared';
   return 'unknown';
 }
 
@@ -96,21 +99,9 @@ export function isShallowRepository(cwd) {
   }
 }
 
-export function resolveBaseRef(cwd, preferred = 'origin/develop') {
-  const candidates = [
-    preferred,
-    'origin/develop',
-    'develop',
-    'refs/remotes/origin/develop',
-    'refs/heads/develop',
-  ];
-  const seen = new Set();
-  for (const candidate of candidates) {
-    if (!candidate || seen.has(candidate)) continue;
-    seen.add(candidate);
-    if (refExists(cwd, candidate)) return candidate;
-  }
-  return null;
+export function resolveBaseRef(cwd, preferred) {
+  if (!preferred) return null;
+  return refExists(cwd, preferred) ? preferred : null;
 }
 
 export function resolveMergeBaseSafe(cwd, baseRef) {
@@ -142,8 +133,31 @@ export function resolveMergeBaseSafe(cwd, baseRef) {
 
 export function getChangedFiles(cwd, mergeBase) {
   if (!mergeBase) throw new Error('Missing merge base.');
-  const output = git(cwd, ['diff', '--name-only', '-z', '--no-renames', mergeBase, 'HEAD']);
-  return output.split('\0').map(value => value.trim()).filter(Boolean);
+  const output = git(cwd, ['diff', '--name-status', '-z', mergeBase, 'HEAD']);
+  const tokens = output.split('\0');
+  const files = [];
+  let i = 0;
+  while (i < tokens.length) {
+    const status = tokens[i++];
+    if (status === undefined || status === '') continue;
+    if (status.startsWith('R') || status.startsWith('C')) {
+      const oldPath = tokens[i++];
+      const newPath = tokens[i++];
+      if (oldPath) files.push(oldPath);
+      if (newPath && newPath !== oldPath) files.push(newPath);
+    } else {
+      const path = tokens[i++];
+      if (path) files.push(path);
+    }
+  }
+  const seen = new Set();
+  const unique = [];
+  for (const file of files) {
+    if (seen.has(file)) continue;
+    seen.add(file);
+    unique.push(file);
+  }
+  return unique;
 }
 
 function buildResult(reason, details = {}) {
@@ -188,16 +202,41 @@ function skipResult(reason, details = {}) {
   };
 }
 
+function readTargetEnv(env) {
+  return {
+    ref:
+      env.VERCEL_GIT_TARGET_REF ||
+      env.PREVIEW_TARGET_REF ||
+      env.TARGET_REF ||
+      env.GITLAB_MERGE_REQUEST_TARGET_BRANCH ||
+      env.MERGE_REQUEST_TARGET_BRANCH ||
+      env.GITLAB_TARGET_BRANCH ||
+      '',
+    sha:
+      env.VERCEL_GIT_TARGET_SHA ||
+      env.PREVIEW_TARGET_SHA ||
+      env.TARGET_SHA ||
+      env.GITLAB_MERGE_REQUEST_TARGET_SHA ||
+      env.MERGE_REQUEST_TARGET_SHA ||
+      env.GITLAB_TARGET_SHA ||
+      '',
+  };
+}
+
 export function decidePreviewBuild(options = {}) {
   const opts = options && typeof options === 'object' ? options : {};
   const env = opts.env && typeof opts.env === 'object' ? opts.env : process.env;
-  const cwdInput = opts.cwd ?? opts.repoRoot ?? opts.root ?? process.cwd();
+  const cwdInput = opts.cwd ?? process.cwd();
   const repoRoot = resolveRepoRoot(cwdInput);
-  const project = normalizeProject(opts.project ?? opts.vercelProject ?? opts.name ?? env.VERCEL_PROJECT_NAME ?? env.PROJECT);
+  const project = normalizeProject(opts.project ?? env.VERCEL_PROJECT_NAME ?? env.PROJECT);
   const ref = String(opts.ref ?? opts.branch ?? env.VERCEL_GIT_COMMIT_REF ?? '').trim();
   const provider = String(opts.provider ?? env.VERCEL_GIT_PROVIDER ?? '').trim();
-  const basePreferred = opts.base ?? opts.baseRef ?? opts.target ?? 'origin/develop';
-  const baseForOutput = String(basePreferred);
+  const sourceSha = String(opts.sourceSha ?? opts.commitSha ?? env.VERCEL_GIT_COMMIT_SHA ?? '').trim();
+  const mrId = String(opts.pullRequestId ?? opts.mergeRequestId ?? env.VERCEL_GIT_PULL_REQUEST_ID ?? '').trim();
+
+  const envTarget = readTargetEnv(env);
+  const targetRef = String(opts.targetRef ?? opts.target ?? opts.base ?? opts.baseRef ?? envTarget.ref ?? '').trim();
+  const targetSha = String(opts.targetSha ?? opts.targetCommit ?? opts.baseSha ?? envTarget.sha ?? '').trim();
 
   const shallowOverride = opts.isShallow ?? opts.shallow;
   const changedFilesInput = opts.changedFiles ?? opts.files ?? opts.changedPaths ?? opts.paths;
@@ -207,16 +246,43 @@ export function decidePreviewBuild(options = {}) {
       failOpen: false,
       project,
       ref,
-      base: baseForOutput,
+      base: targetRef || undefined,
       changedFiles: Array.isArray(changedFilesInput) ? [...changedFilesInput] : [],
     });
   }
 
   if (isMainRef(ref)) {
-    return skipResult('main Git suppression is preserved', {
+    return buildResult('main suppression is owned by Vercel Git settings; preview filter does not cancel', {
+      failOpen: false,
       project,
       ref,
-      base: baseForOutput,
+      base: targetRef || undefined,
+      changedFiles: Array.isArray(changedFilesInput) ? [...changedFilesInput] : [],
+    });
+  }
+
+  let headSha = '';
+  try {
+    headSha = git(repoRoot, ['rev-parse', 'HEAD']).trim();
+  } catch {
+    headSha = '';
+  }
+  if (sourceSha && headSha && sourceSha !== headSha) {
+    return buildResult('source SHA does not match HEAD; fail open', {
+      failOpen: true,
+      project,
+      ref,
+      base: targetRef || undefined,
+      changedFiles: Array.isArray(changedFilesInput) ? [...changedFilesInput] : [],
+    });
+  }
+
+  if (!mrId) {
+    return buildResult('ordinary push without merge request identity; fail open', {
+      failOpen: true,
+      project,
+      ref,
+      base: targetRef || undefined,
       changedFiles: Array.isArray(changedFilesInput) ? [...changedFilesInput] : [],
     });
   }
@@ -226,7 +292,7 @@ export function decidePreviewBuild(options = {}) {
       failOpen: true,
       project,
       ref,
-      base: baseForOutput,
+      base: targetRef || undefined,
       changedFiles: Array.isArray(changedFilesInput) ? [...changedFilesInput] : [],
     });
   }
@@ -239,48 +305,74 @@ export function decidePreviewBuild(options = {}) {
       failOpen: true,
       project,
       ref,
-      base: baseForOutput,
+      base: targetRef || undefined,
       changedFiles: Array.isArray(changedFilesInput) ? [...changedFilesInput] : [],
     });
   }
 
-  let mergeBase = opts.mergeBase ?? null;
-  let changedFiles;
-  let baseRef = null;
+  if (!targetRef) {
+    return buildResult('missing trusted target ref; fail open', {
+      failOpen: true,
+      project,
+      ref,
+      base: targetRef || undefined,
+      changedFiles: Array.isArray(changedFilesInput) ? [...changedFilesInput] : [],
+    });
+  }
+  const resolvedTarget = resolveBaseRef(repoRoot, targetRef);
+  if (!resolvedTarget) {
+    return buildResult('unresolved target ref; fail open', {
+      failOpen: true,
+      project,
+      ref,
+      base: targetRef,
+      changedFiles: Array.isArray(changedFilesInput) ? [...changedFilesInput] : [],
+    });
+  }
+  if (targetSha) {
+    let targetCommit = '';
+    try {
+      targetCommit = git(repoRoot, ['rev-parse', `${resolvedTarget}^{commit}`]).trim();
+    } catch {
+      targetCommit = '';
+    }
+    if (!targetCommit || targetCommit !== targetSha) {
+      return buildResult('target SHA mismatch; fail open', {
+        failOpen: true,
+        project,
+        ref,
+        base: targetRef,
+        changedFiles: Array.isArray(changedFilesInput) ? [...changedFilesInput] : [],
+      });
+    }
+  }
 
+  const mergeBaseResult = resolveMergeBaseSafe(repoRoot, resolvedTarget);
+  if (!mergeBaseResult.ok) {
+    return buildResult(`${mergeBaseResult.reason.replace(/-/g, ' ')}; fail open`, {
+      failOpen: true,
+      project,
+      ref,
+      base: targetRef,
+      mergeBase: mergeBaseResult.mergeBase,
+      changedFiles: Array.isArray(changedFilesInput) ? [...changedFilesInput] : [],
+    });
+  }
+  const mergeBase = mergeBaseResult.mergeBase;
+
+  let changedFiles;
   if (Array.isArray(changedFilesInput)) {
     changedFiles = [...changedFilesInput];
-    if (opts.mergeBaseCount != null && opts.mergeBaseCount !== 1) {
-      return buildResult('ambiguous merge base; fail open', {
-        failOpen: true, project, ref, base: baseForOutput,
-        mergeBase, changedFiles, classification: classifyPaths(changedFiles),
-      });
-    }
-    if (opts.ambiguous === true || opts.ambiguousMergeBase === true) {
-      return buildResult('ambiguous merge base; fail open', {
-        failOpen: true, project, ref, base: baseForOutput,
-        mergeBase, changedFiles, classification: classifyPaths(changedFiles),
-      });
-    }
   } else {
-    baseRef = resolveBaseRef(repoRoot, basePreferred);
-    if (!baseRef) {
-      return buildResult('missing base ref; fail open', {
-        failOpen: true, project, ref, base: baseForOutput,
-      });
-    }
-    const mergeBaseResult = resolveMergeBaseSafe(repoRoot, baseRef);
-    if (!mergeBaseResult.ok) {
-      return buildResult(`${mergeBaseResult.reason.replace(/-/g, ' ')}; fail open`, {
-        failOpen: true, project, ref, base: baseForOutput, mergeBase: mergeBaseResult.mergeBase,
-      });
-    }
-    mergeBase = mergeBaseResult.mergeBase;
     try {
       changedFiles = getChangedFiles(repoRoot, mergeBase);
     } catch {
       return buildResult('cannot read changed files; fail open', {
-        failOpen: true, project, ref, base: baseForOutput, mergeBase,
+        failOpen: true,
+        project,
+        ref,
+        base: targetRef,
+        mergeBase,
       });
     }
   }
@@ -290,72 +382,116 @@ export function decidePreviewBuild(options = {}) {
 
   if (classification.unknown.length > 0) {
     return buildResult('unclassified changed path; fail open', {
-      failOpen: true, project, ref, base: baseForOutput, mergeBase, changedFiles, classification,
+      failOpen: true,
+      project,
+      ref,
+      base: targetRef,
+      mergeBase,
+      changedFiles,
+      classification,
     });
   }
 
   if (classification.shared.length > 0) {
     return buildResult('shared or transitive input changed', {
-      failOpen: false, project, ref, base: baseForOutput, mergeBase, changedFiles, classification,
+      failOpen: false,
+      project,
+      ref,
+      base: targetRef,
+      mergeBase,
+      changedFiles,
+      classification,
     });
   }
 
   if (changedCount === 0) {
-    return skipResult('no changed paths', {
-      project, ref, base: baseForOutput, mergeBase, changedFiles, classification,
+    return buildResult('no changed paths; fail open', {
+      failOpen: true,
+      project,
+      ref,
+      base: targetRef,
+      mergeBase,
+      changedFiles,
+      classification,
     });
   }
 
   if (project === 'web') {
     if (classification.web.length > 0) {
       return buildResult('web paths changed', {
-        failOpen: false, project, ref, base: baseForOutput, mergeBase, changedFiles, classification,
+        failOpen: false,
+        project,
+        ref,
+        base: targetRef,
+        mergeBase,
+        changedFiles,
+        classification,
       });
     }
     if (classification.api.length === changedCount) {
       return skipResult('API-only changes do not affect the web preview', {
-        project, ref, base: baseForOutput, mergeBase, changedFiles, classification,
+        project,
+        ref,
+        base: targetRef,
+        mergeBase,
+        changedFiles,
+        classification,
       });
     }
     return buildResult('mixed changed paths; fail open', {
-      failOpen: true, project, ref, base: baseForOutput, mergeBase, changedFiles, classification,
+      failOpen: true,
+      project,
+      ref,
+      base: targetRef,
+      mergeBase,
+      changedFiles,
+      classification,
     });
   }
 
   if (project === 'api') {
     if (classification.api.length > 0) {
       return buildResult('API paths changed', {
-        failOpen: false, project, ref, base: baseForOutput, mergeBase, changedFiles, classification,
+        failOpen: false,
+        project,
+        ref,
+        base: targetRef,
+        mergeBase,
+        changedFiles,
+        classification,
       });
     }
     if (classification.web.length === changedCount) {
       return skipResult('web-only changes do not affect the API preview', {
-        project, ref, base: baseForOutput, mergeBase, changedFiles, classification,
+        project,
+        ref,
+        base: targetRef,
+        mergeBase,
+        changedFiles,
+        classification,
       });
     }
     return buildResult('mixed changed paths; fail open', {
-      failOpen: true, project, ref, base: baseForOutput, mergeBase, changedFiles, classification,
+      failOpen: true,
+      project,
+      ref,
+      base: targetRef,
+      mergeBase,
+      changedFiles,
+      classification,
     });
   }
 
   return buildResult('unknown project; fail open', {
-    failOpen: true, project, ref, base: baseForOutput, mergeBase, changedFiles, classification,
+    failOpen: true,
+    project,
+    ref,
+    base: targetRef,
+    mergeBase,
+    changedFiles,
+    classification,
   });
 }
-
-export { decidePreviewBuild as shouldBuildPreview };
-export { decidePreviewBuild as shouldBuild };
-export { decidePreviewBuild as previewDecision };
-export { decidePreviewBuild as evaluatePreview };
-export { decidePreviewBuild as evaluatePreviewBuild };
-export { decidePreviewBuild as runFilter };
-export { decidePreviewBuild as filterPreview };
-export { decidePreviewBuild as classifyPreviewBuild };
-export { classifyPath as classifyChangedPath };
-export { classifyPath as classifyFile };
-export { classifyPath as classifyChangedFile };
-export { classifyPaths as classifyChangedPaths };
-export { classifyPaths as classifyFiles };
 
 export default decidePreviewBuild;
 
@@ -364,16 +500,14 @@ async function main() {
     const { values } = parseArgs({
       options: {
         project: { type: 'string' },
-        base: { type: 'string' },
         ref: { type: 'string' },
         provider: { type: 'string' },
         cwd: { type: 'string' },
-        file: { type: 'string', multiple: true },
-        files: { type: 'string' },
-        'merge-base': { type: 'string' },
-        'merge-base-count': { type: 'string' },
-        shallow: { type: 'boolean' },
-        ambiguous: { type: 'boolean' },
+        'target-ref': { type: 'string' },
+        'target-sha': { type: 'string' },
+        'source-sha': { type: 'string' },
+        'pull-request-id': { type: 'string' },
+        base: { type: 'string' },
         json: { type: 'boolean' },
       },
       allowPositionals: true,
@@ -381,25 +515,17 @@ async function main() {
 
     const cwd = values.cwd || process.cwd();
     const project = values.project || (values.positionals && values.positionals[0]);
-    const changedFiles = values.file
-      ? values.file.flatMap(value => String(value).split(',').map(item => item.trim()).filter(Boolean))
-      : (values.files ? String(values.files).split(',').map(item => item.trim()).filter(Boolean) : undefined);
-
-    const mergeBaseCount = values['merge-base-count'] != null
-      ? Number(values['merge-base-count'])
-      : undefined;
+    const targetRef = values['target-ref'] || values.base;
 
     const result = decidePreviewBuild({
       project,
       ref: values.ref,
       provider: values.provider,
-      base: values.base,
       cwd,
-      changedFiles,
-      mergeBase: values['merge-base'],
-      mergeBaseCount,
-      ambiguous: values.ambiguous,
-      isShallow: values.shallow,
+      targetRef,
+      targetSha: values['target-sha'],
+      sourceSha: values['source-sha'],
+      pullRequestId: values['pull-request-id'],
     });
 
     if (values.json) {

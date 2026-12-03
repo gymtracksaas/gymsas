@@ -75,78 +75,57 @@ What remains for owner authorization and preview observation (not done by this M
 
 ## GitLab preview policy (#85, PERF-15)
 
-This policy reduces unaffected GitLab preview builds without weakening 
-builds or PROD controls. It is fail-open and owner-rolled-out.
-
-Script:  (Ignored Build Step command).
-
-Owner rollout steps (not yet applied):
-
-1. Verify the script on a feature MR and on a  merge using the test matrix below.
-2. In both Vercel projects (web and API), set the Ignored Build Step command to Vercel preview filter: BUILD (indistinguishable or non-GitLab provider context; fail open) (or the deployed equivalent) with .
-3. Leave  in both  unchanged.
-4. Keep manual paired PROD staging ({
-  "status": "ok",
-  "deployment": {
-    "id": "dpl_83v3PovsRttmUC2J5M2FDzkLuiZa",
-    "url": "https://t3-41af174a-be7b8a99f6f01f5d-ftckuwszy-egas-projects-4fb87621.vercel.app",
-    "inspectorUrl": "https://vercel.com/egas-projects-4fb87621/t3-41af174a-be7b8a99f6f01f5d/83v3PovsRttmUC2J5M2FDzkLuiZa",
-    "readyState": "READY",
-    "target": "production",
-    "deploymentApiUrl": "https://api.vercel.com/v13/deployments/dpl_83v3PovsRttmUC2J5M2FDzkLuiZa"
-  },
-  "message": "Deployment t3-41af174a-be7b8a99f6f01f5d-ftckuwszy-egas-projects-4fb87621.vercel.app ready.",
-  "next": [
-    {
-      "command": "vercel curl https://t3-41af174a-be7b8a99f6f01f5d-ftckuwszy-egas-projects-4fb87621.vercel.app",
-      "when": "Verify deployment, including when Deployment Protection is enabled"
-    },
-    {
-      "command": "vercel inspect t3-41af174a-be7b8a99f6f01f5d-ftckuwszy-egas-projects-4fb87621.vercel.app",
-      "when": "Inspect deployment"
-    },
-    {
-      "command": "vercel deploy --prod",
-      "when": "Promote to production"
-    }
-  ]
-}) unchanged.
-5. Record the exact command, project IDs, and matrix results in the GitLab Release/issue evidence.
-
-Required test matrix (owner-verified):
-
-- Ordinary feature push: build both only when shared/unknown paths change.
-- Web-only MR: web builds, API skips.
-- API-only MR: API builds, web skips.
-- Shared MR (lockfile/root config): both build.
--  merge: both always build.
-- Failure cases (missing/shallow/ambiguous refs, unclassified paths, indistinguishable manual/provider contexts): both build.
-
-Rollback: remove the Ignored Build Step command from both projects or revert the MR.  suppression and paired PROD staging remain intact; no SQL or app rollback is involved.
-
-
-## GitLab preview policy (#85, PERF-15)
-
 This policy reduces unaffected GitLab preview builds without weakening `develop`
 builds or PROD controls. It is fail-open and owner-rolled-out.
 
 Script: `scripts/ci/vercel-preview-filter.mjs` (Ignored Build Step command).
 
+Native Vercel trigger/target metadata (GitLab): Vercel exposes
+`VERCEL_GIT_PROVIDER`, `VERCEL_GIT_REPO_SLUG`, `VERCEL_GIT_REPO_OWNER`,
+`VERCEL_GIT_REPO_ID`, `VERCEL_GIT_COMMIT_REF`, `VERCEL_GIT_COMMIT_SHA`,
+`VERCEL_GIT_COMMIT_MESSAGE`, `VERCEL_GIT_COMMIT_AUTHOR_LOGIN`,
+`VERCEL_GIT_COMMIT_AUTHOR_NAME`, and `VERCEL_GIT_PULL_REQUEST_ID`. It does
+not expose the merge request target branch, target commit, or a verified
+merge base. The script therefore never presumes `develop` is the target and
+builds unless an owner-configured trusted target binding is positively
+verified against the checked-out commit.
+
+Hosted limitation: Vercel performs a shallow clone (`--depth=10`), so target
+refs are normally absent and the console invocation builds. This is expected
+and fail-safe; it is not a defect. Build CPU avoidance is a potential
+estimate only; deployment-slot avoidance remains `false` for this mechanism
+because Ignored Build Step cancellations still count toward Vercel
+deployment/concurrency limits. True slot avoidance requires provider-level Git
+deployment settings and remains an owner action.
+
+Monorepo cwd: the Ignored Build Step runs in the project Root Directory
+(`apps/web` or `apps/api`). Use a command that returns to the repository root
+before invoking the script, and pass the concrete project argument.
+
 Owner rollout steps (not yet applied):
 
 1. Verify the script on a feature MR and on a `develop` merge using the test matrix below.
-2. In both Vercel projects (web and API), set the Ignored Build Step command to `node scripts/ci/vercel-preview-filter.mjs` (or the deployed equivalent) with `VERCEL_GIT_PROVIDER=gitlab`.
+2. In both Vercel projects (web and API), set the Ignored Build Step command to:
+   - web: `cd ../.. && node scripts/ci/vercel-preview-filter.mjs --project web`
+   - api: `cd ../.. && node scripts/ci/vercel-preview-filter.mjs --project api`
+   with `VERCEL_GIT_PROVIDER=gitlab` (and any owner-configured trusted target
+   binding) exposed to the build.
 3. Leave `git.deploymentEnabled.main=false` in both `apps/*/vercel.json` unchanged.
 4. Keep manual paired PROD staging (`vercel --prod --skip-domain`) unchanged.
-5. Record the exact command, project IDs, and matrix results in the GitLab Release/issue evidence.
+5. Record the exact command, project IDs, matrix results, and any
+   owner-configured target binding in the GitLab Release/issue evidence.
 
 Required test matrix (owner-verified):
 
-- Ordinary feature push: build both only when shared/unknown paths change.
+- Ordinary feature push: build both.
 - Web-only MR: web builds, API skips.
 - API-only MR: API builds, web skips.
 - Shared MR (lockfile/root config): both build.
-- `develop` merge: both always build.
-- Failure cases (missing/shallow/ambiguous refs, unclassified paths, indistinguishable manual/provider contexts): both build.
+- `develop` merge or push: both always build.
+- Failure cases (missing/shallow/ambiguous refs, unclassified paths,
+  indistinguishable manual/provider contexts, missing MR identity or target
+  binding, source SHA mismatch): both build.
 
-Rollback: remove the Ignored Build Step command from both projects or revert the MR. `main` suppression and paired PROD staging remain intact; no SQL or app rollback is involved.
+Rollback: remove the Ignored Build Step command from both projects or revert
+the MR. `main` suppression and paired PROD staging remain intact; no SQL or
+app rollback is involved.

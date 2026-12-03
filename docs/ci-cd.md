@@ -163,7 +163,7 @@ and [standing authorization](../AGENTS.md#standing-authorization)).
 
 ## Vercel GitLab preview policy (#85, PERF-15)
 
-Gymtrack uses one fail-open ignored-build-step policy for GitLab previews on both Vercel projects. The policy is implemented by scripts/ci/vercel-preview-filter.mjs (re-exported as scripts/delivery/vercel-preview-filter.mjs and scripts/vercel-preview-filter.mjs). It never changes CircleCI gates, develop aliases/smoke tests, main suppression, or paired PROD staging.
+Gymtrack uses one fail-open ignored-build-step policy for GitLab previews on both Vercel projects. The policy is implemented only by scripts/ci/vercel-preview-filter.mjs. It never changes CircleCI gates, develop aliases/smoke tests, main suppression, or paired PROD staging.
 
 Behavior:
 
