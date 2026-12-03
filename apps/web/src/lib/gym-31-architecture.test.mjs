@@ -534,6 +534,22 @@ test(
   },
 );
 
+test("post-mutation redirects use a fresh document where the destination may be cached", () => {
+  const invite = readCode("app/invite/invite-receiver.tsx");
+  assert.match(invite, /window\.location\.replace\(\s*"\/start"\s*\)/);
+  assert.equal(invite.includes("router.refresh()"), false);
+
+  const firstSite = readCode("app/onboarding/first-site/first-site-form.tsx");
+  assert.match(firstSite, /window\.location\.replace\(\s*"\/dashboard"\s*\)/);
+
+  const signup = readCode("app/signup/signup-form.tsx");
+  assert.match(signup, /window\.location\.replace\(result\.destination\)/);
+  // An already-authenticated visitor keeps an explicit refresh because the
+  // decision route may already be cached from an earlier visit.
+  assert.match(signup, /router\.replace\(postAuthDestination\(hasPendingInvitation\(\)\)\)/);
+  assert.match(signup, /router\.refresh\(\)/);
+});
+
 test("password login uses a fresh document and keeps invitations on /start", () => {
   const form = readCode("app/login/login-form.tsx");
   assert.match(form, /signInWithPassword/);

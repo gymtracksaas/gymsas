@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { Check, Loader2, RotateCw } from "lucide-react";
 
 import { ActionLink, ActionRow, PRIMARY_ACTION_CLASS, SECONDARY_ACTION_CLASS } from "@/components/actions";
@@ -42,7 +41,6 @@ import type { StateCard } from "@/lib/ui/presentation";
  * or revoked invitation.
  */
 export default function InviteReceiver() {
-  const router = useRouter();
   const [screen, setScreen] = useState<InviteScreenState>({ state: "loading" });
   const [accepting, setAccepting] = useState(false);
 
@@ -98,7 +96,7 @@ export default function InviteReceiver() {
         // The invitation is consumed server-side; drop the browser copy first,
         // then re-enter through /start so the new membership is picked up.
         clearPendingInvitation();
-        router.replace("/start");
+        window.location.replace("/start");
         return;
       }
       if (acceptInvitationDisposition(result) === "clear") clearPendingInvitation();
