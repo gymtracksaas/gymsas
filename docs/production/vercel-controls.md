@@ -43,7 +43,7 @@ This is a procedure, not hosted evidence. Nothing here proves a live provider se
 
 Production controls must not disturb the shared DEV environment:
 
-- Keep `develop` preview deployments, DEV environment variables and DEV aliases working as documented. Disabling production domain auto-assignment is not a change to DEV branch tracking.
+- Keep automatic Git deployments for `develop` only, DEV environment variables and DEV aliases working as documented. Feature branches do not create Git deployments; `main` remains suppressed. See [Vercel Git deployments](../ci-cd.md#vercel-git-deployments). Disabling production domain auto-assignment is not a change to DEV branch tracking.
 - Keep the gated DEV config-delivery workflow (`CONFIG_DEV_DELIVERY_ENABLED`) unchanged; it is a separate, config-only path and does not deploy the app.
 - Keep DEV telemetry settings and credentials scoped to `develop` previews. Configure any PROD telemetry with production-specific credentials through the reviewed production config. See [runtime monitoring](../observability/runtime-monitoring.md).
 - Any change to a competing DEV auto-publish route belongs only to a tested, owner-run cutover, never as a side effect of production configuration ([delivery](../delivery.md)).
