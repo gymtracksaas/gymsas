@@ -6,8 +6,8 @@ const jobs = [
   'plan', 'web-validation', 'api-unit-validation', 'database-validation',
   'member-browser-validation (1/4)', 'member-browser-validation (2/4)',
   'member-browser-validation (3/4)', 'member-browser-validation (4/4)',
-  'validation-gate', 'report-start', 'report-finish',
-].map(name => ({ name, status: 'completed', conclusion: name.startsWith('report-') ? 'skipped' : 'success' }));
+  'validation-gate', 'api-e2e-validation', 'delivery-validation', 'candidate-catalog', 'publish-gitlab-status',
+].map(name => ({ name, status: 'completed', conclusion: ['api-e2e-validation', 'delivery-validation', 'candidate-catalog', 'publish-gitlab-status'].includes(name) ? 'skipped' : 'success' }));
 
 test('shared validation accepts the complete hosted job set', () => {
   assert.doesNotThrow(() => assertSharedJobs({ total_count: jobs.length, jobs }));
@@ -27,10 +27,10 @@ test('shared validation rejects missing, duplicate, skipped or failed required j
   assert.throws(() => assertSharedJobs({ total_count: jobs.length + 1, jobs }), /exact shared validation job set/);
 });
 
-test('shared validation retries while report-finish is absent or queued', async () => {
+test('shared validation retries while publish-gitlab-status is absent or queued', async () => {
   const snapshots = [
     jobs.slice(0, -1),
-    [...jobs.slice(0, -1), { name: 'report-finish', status: 'queued', conclusion: null }],
+    [...jobs.slice(0, -1), { name: 'publish-gitlab-status', status: 'queued', conclusion: null }],
     jobs,
   ];
   let requests = 0;
@@ -41,7 +41,7 @@ test('shared validation retries while report-finish is absent or queued', async 
   assert.equal(requests, 3);
 });
 
-test('shared validation immediately rejects terminal mismatches, non-report-finish omissions, and invalid pending states', async () => {
+test('shared validation immediately rejects terminal mismatches, non-publish-gitlab-status omissions, and invalid pending states', async () => {
   for (const snapshot of [
     jobs.slice(1),
     [{ ...jobs[0], status: 'waiting', conclusion: null }, ...jobs.slice(1)],
@@ -78,8 +78,8 @@ test('shared validation fails after five retries with the last observed job stat
     requests++;
     const snapshot = requests === 1
       ? jobs.slice(0, -1)
-      : [...jobs.slice(0, -1), { name: 'report-finish', status: 'in_progress', conclusion: null }];
+      : [...jobs.slice(0, -1), { name: 'publish-gitlab-status', status: 'in_progress', conclusion: null }];
     return { total_count: snapshot.length, jobs: snapshot };
-  }, 0), /total_count=11.*report-finish.*in_progress.*null/);
+  }, 0), /total_count=13.*publish-gitlab-status.*in_progress.*null/);
   assert.equal(requests, 6);
 });

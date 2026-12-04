@@ -1,6 +1,6 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpServer, request as httpRequest } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -580,6 +580,20 @@ export async function startJourneyTemplate(appRoot: string, artifactRoot: string
   }
 }
 
+function createClusterDirectory(): string {
+  if (process.platform === 'linux') {
+    try {
+      const { bavail, bsize } = statfsSync('/dev/shm', { bigint: true });
+      if (bavail * bsize >= 1_073_741_824n) {
+        return mkdtempSync('/dev/shm/gymtrack-gym90-');
+      }
+    } catch {
+      return mkdtempSync(join(tmpdir(), 'gymtrack-gym90-'));
+    }
+  }
+  return mkdtempSync(join(tmpdir(), 'gymtrack-gym90-'));
+}
+
 async function startDisposableCluster(
   owned: OwnedResources,
   options: HarnessOptions = {},
@@ -591,7 +605,7 @@ async function startDisposableCluster(
       );
     }
   }
-  const directory = mkdtempSync(join(tmpdir(), 'gymtrack-gym90-'));
+  const directory = createClusterDirectory();
   owned.own('disposable cluster', () =>
     (options.stopCluster ?? stopDisposableCluster)(directory),
     options.stopCluster !== undefined,
@@ -615,7 +629,7 @@ async function startDisposableCluster(
     '-l',
     join(directory, 'server.log'),
     '-o',
-    `-h 127.0.0.1 -p ${port} -c fsync=off -c synchronous_commit=off${process.platform === 'win32' ? '' : ` -k "${directory}"`}`,
+    `-h 127.0.0.1 -p ${port} -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c shared_buffers=256MB${process.platform === 'win32' ? '' : ` -k "${directory}"`}`,
     '-w',
     'start',
   ], { stdio: 'ignore' });

@@ -166,6 +166,7 @@ function createFixture() {
   writeStub(join(bin, 'pnpm'), pnpmStub);
   writeStub(join(bin, 'node'), nodeStub);
   writeStub(join(bin, 'id'), idStub);
+  writeStub(join(bin, 'df'), '#!/usr/bin/env bash\nexit 1\n');
   writeStub(join(bin, 'chown'), chownStub);
   writeStub(join(bin, 'runuser'), runuserStub);
   return { root, bin, state, tmp };

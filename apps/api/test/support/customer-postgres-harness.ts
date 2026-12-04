@@ -1,7 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, statfsSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -78,6 +78,20 @@ async function unusedLoopbackPort(): Promise<number> {
   return address.port;
 }
 
+function createClusterDirectory(): string {
+  if (process.platform === 'linux') {
+    try {
+      const { bavail, bsize } = statfsSync('/dev/shm', { bigint: true });
+      if (bavail * bsize >= 1_073_741_824n) {
+        return mkdtempSync('/dev/shm/gymtrack-customer-scope-');
+      }
+    } catch {
+      return mkdtempSync(join(tmpdir(), 'gymtrack-customer-scope-'));
+    }
+  }
+  return mkdtempSync(join(tmpdir(), 'gymtrack-customer-scope-'));
+}
+
 export async function startCustomerPostgres(
   options: CustomerPostgresOptions = {},
 ): Promise<CustomerPostgresHarness> {
@@ -147,7 +161,7 @@ export async function startCustomerPostgres(
       await cloneCustomerDatabase(control, databaseName, template.name);
       cloned = true;
     } else {
-      directory = mkdtempSync(join(tmpdir(), 'gymtrack-customer-scope-'));
+      directory = createClusterDirectory();
       if (asRoot) execFileSync(CHOWN_PROGRAM, ['-R', 'postgres:postgres', directory]);
       pgRun('initdb', [
         '-D', join(directory, 'data'), '-U', 'postgres', '-A', 'trust', '--no-locale', '--no-sync', '-E', 'UTF8',
@@ -155,7 +169,7 @@ export async function startCustomerPostgres(
       initialized = true;
       pgRun('pg_ctl', [
         '-D', join(directory, 'data'), '-l', join(directory, 'server.log'),
-        '-o', `-h 127.0.0.1 -p ${port} -c fsync=off -c synchronous_commit=off -k "${directory}"`,
+        '-o', `-h 127.0.0.1 -p ${port} -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c shared_buffers=256MB -k "${directory}"`,
         '-w', 'start',
       ]);
     }

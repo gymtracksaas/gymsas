@@ -585,7 +585,7 @@ test('the shared CI bridge accepts only the dispatched run for the exact GitLab 
     workflow_id: 435677871,
     event: 'workflow_dispatch',
     head_branch: 'main',
-    head_sha: 'd2e629b4fa578a1974465fdadff001ec277c551d',
+    head_sha: 'a0d136daf13ebae43e124738c0b55f22ebb211f4',
     display_title: 'Gymtrack · refs/heads/develop · ' + sha + ' · shared · browser ×4',
     run_attempt: 1,
     status: 'completed',
@@ -623,10 +623,10 @@ test('the shared CI bridge accepts only the dispatched run for the exact GitLab 
           const names = [
             'plan', 'web-validation', 'api-unit-validation', 'database-validation',
             ...[1, 2, 3, 4].map(shard => 'member-browser-validation (' + shard + '/4)'),
-            'validation-gate', 'report-start', 'report-finish',
+            'validation-gate', 'api-e2e-validation', 'delivery-validation', 'candidate-catalog', 'publish-gitlab-status',
           ];
           const jobs = names.map(name => ({
-            name, status: 'completed', conclusion: name.startsWith('report-') ? 'skipped' : 'success',
+            name, status: 'completed', conclusion: ['api-e2e-validation', 'delivery-validation', 'candidate-catalog', 'publish-gitlab-status'].includes(name) ? 'skipped' : 'success',
           }));
           return Response.json({total_count: jobs.length, jobs});
         }

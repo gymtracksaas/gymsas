@@ -1,11 +1,13 @@
 # CI/CD, Git and shipping
 
-**CircleCI runs application validation and owns the required GitLab pipeline
-status.** GitLab hosts `trackgym101/gymsas` with **Pipelines must succeed**
-enabled (skipped pipelines disallowed) and native GitLab runner jobs suppressed
-([.gitlab-ci.yml](../.gitlab-ci.yml)).
+GitLab hosts `trackgym101/gymsas` with **Pipelines must succeed** enabled and
+skipped pipelines disallowed. Native GitLab jobs are disabled
+([.gitlab-ci.yml](../.gitlab-ci.yml)). GitHub Actions and Blacksmith provide the required
+validation. CircleCI triggers are paused. Use the
+[full GitHub validation procedure](#full-github-validation) to verify
+the exact revision before merging.
 
-## Application CI workflows
+## CircleCI rollback workflows
 
 [.circleci/config.yml](../.circleci/config.yml) selects the workflow by push
 target. MR events, tags (`prod-v*`), and reserved branches
@@ -73,7 +75,7 @@ On `develop`, `github-shared-validation` uses the protected-only
 `gymtrack-actions-pilot` context (SSH reruns disabled) and pins `workflowSha`
 in [scripts/ci/github-shared-validation.mjs](../scripts/ci/github-shared-validation.mjs).
 The bridge verifies the first dispatched attempt and exact job set, retrying
-the job list up to 5 times at 3-second intervals only while `report-finish` is
+the job list up to 5 times at 3-second intervals only while `publish-gitlab-status` is
 missing or a required job is still pending/queued/in-progress with a `null`
 conclusion.
 
@@ -84,7 +86,38 @@ conclusion.
   See [agents/testing.md](agents/testing.md#focused-authentication-and-authorization-smoke)
   for local invocation.
 
-## Verify CircleCI from a local checkout
+## Full GitHub validation
+
+Run `pnpm ci:run --dry-run` to inspect the dispatch for the clean, pushed
+candidate. Run `pnpm ci:run --mr <iid>` for a ready feature MR and
+`pnpm ci:run` on the pushed `develop` or `main` revision. Use `--no-report`
+for standalone evidence while the replacement is being verified.
+Draft pushes do not dispatch validation.
+
+The [full GitHub workflow](https://github.com/EGA-BUILDS/gymtrack-ci-cd/actions/workflows/gymtrack-validation.yml)
+uses the complete feature diff against `develop`. It skips a job only when
+the trusted plan proves the job is outside the change. Workflow, tooling and
+ambiguous changes run the complete profile. Both protected branches run every
+validation job. Browser shards reuse the validated web and API builds from the
+same run. Use `node scripts/ci/collect-timings.mjs --github-run <MR>:<run-id>`
+for runner minutes and provider billing records for charges.
+
+The final publisher uses the main-only `gitlab-status-publisher` environment
+and verifies the approved workflow revision, first attempt, job conclusions,
+and the live GitLab ref before publishing. Candidate jobs only receive the
+read-only checkout credential. The publisher checks out the CI repository
+and does not run application code or share its caches. A failed validation
+cannot publish success.
+
+GitLab accepts a successful pipeline even if it contains only Vercel checks.
+Activate the publisher only after a disposable MR proves GitLab blocks an
+untested SHA and a failed validation, allows the validated SHA, and blocks
+again after a push. Keep the pipeline and discussion merge requirements
+enabled. Verify the selected pipeline on the exact SHA and the corresponding
+GitHub run for each merge. If the gate fails after activation, disable status
+publication and restore CircleCI triggers when execution credits are available.
+
+## Verify CircleCI after rollback
 
 Use the built-in helpers (`scripts/ci/circleci-inspect.mjs`) — they handle
 `CIRCLE_TOKEN` discovery from `.env.dev`, SHA matching, and evidence formatting:
@@ -95,7 +128,7 @@ pnpm ci:logs
 pnpm ci:evidence
 ```
 
-What the merge gate requires for the exact MR source SHA:
+When the rollback workflow is active, verify the exact MR source SHA:
 
 1. **Exact-head CI:** Complete canonical job set (`scripts/ci/circleci-evidence.mjs`)
    terminal-success once from the same CircleCI pipeline/project, matching
@@ -123,11 +156,11 @@ review.
   a specific `develop` MR; record MR number, exact SHA, and owner decision.
 - **Owner-authorized autonomous `develop` merges:** When the owner explicitly
   authorizes autonomous merging into `develop` in the conversation:
-  1. Complete exact-head CircleCI validation (`pnpm ci:status` / `pnpm ci:evidence`) passes.
+  1. Confirm the exact-head full GitHub workflow passes and its verified status is on the selected GitLab pipeline.
   2. Fail-closed pre-MR self-review ([agents/workflow.md](agents/workflow.md#4-self-review-docs-impact-and-merge-readiness)) passes with zero blocking defects.
   3. SHA-protected merge into `develop` via GitLab API/UI (never `main`, never force merge).
   4. Record `Owner-authorized autonomous develop merge (self-review only, no external reviewer) at SHA <sha>` in the MR review field.
-  5. Verify post-merge `develop-shared-validation` on the merged `develop` SHA.
+  5. Verify the post-merge full GitHub workflow on the merged `develop` SHA.
 - **CI-001 initiative review policy (`#41`, tasks `#42`–`#50`, `develop` only):**
   Qualifying MRs may use SOL 6.2 Low (`codex / gpt-6.2-sol`, `reasoningEffort: low`)
   in a fresh review context as the independent technical gate (`APPROVED`/`PASS`,
@@ -140,16 +173,12 @@ Production releases (`main`), hosted PROD migrations, and provider operations
 remain owner-controlled by default (see [production/rollout.md](production/rollout.md)
 and [standing authorization](../AGENTS.md#standing-authorization)).
 
-## CircleCI service checks and feature pilot prerequisites
+## CircleCI rollback prerequisites
 
-- Keep CircleCI branch-push delivery active (**Build Push and Merge Requests**;
+- When restoring CircleCI, enable branch-push delivery (**Build Push and Merge Requests**;
   do not enable MR-only filtering if it drops protected push coverage).
 - Keep **Auto-cancel redundant workflows** disabled so exact merged `develop`
   and `main` validation runs are never discarded.
-- The feature split pilot (dispatching feature MRs to GitHub/Blacksmith) stays
-  inactive until dispatched from protected configuration independent of
-  feature-controlled YAML/caches, keeping the dispatch token strictly scoped
-  outside feature jobs and preserving [release gate #22](https://gitlab.com/trackgym101/gymsas/-/issues/22).
 
 ## Deployments, configuration, and SQL
 
@@ -166,8 +195,7 @@ and [standing authorization](../AGENTS.md#standing-authorization)).
 Both versioned project configs enable automatic Git deployments only for `develop`.
 Feature branches, including slash-named branches, and `main` do not trigger Git
 deployments. Protected `develop` receives changes through merge; both web and API
-then build for DEV. CircleCI validation and the native GitLab merge gate remain
-required. Existing failed statuses on earlier commits are historical and are not
+then build for DEV. The GitLab merge gate remains required. Existing failed statuses on earlier commits are historical and are not
 cleared by this policy.
 
 After rollout, verify that a new feature revision creates no failing web or API
