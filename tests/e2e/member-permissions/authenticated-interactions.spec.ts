@@ -431,12 +431,13 @@ test("Payments collector search cancels a superseded upstream request and displa
   await page.getByRole("button", { name: "Show collectors", exact: true }).click();
   await expect(page.getByRole("option", { name: new RegExp(JOURNEY_FIXTURES.manager.userId) })).toBeVisible();
 
-  const incoming = Promise.withResolvers<void>();
+  let markReceived!: () => void;
+  const received = new Promise<void>(resolve => { markReceived = resolve; });
   let disconnected = false;
-  traffic.holdNextStaff = { received: incoming.resolve, disconnected: () => { disconnected = true; } };
+  traffic.holdNextStaff = { received: markReceived, disconnected: () => { disconnected = true; } };
   try {
     await input.fill(JOURNEY_FIXTURES.manager.userId);
-    await incoming.promise;
+    await received;
     await input.fill(JOURNEY_FIXTURES.owner.userId);
     await expect(page.getByRole("option", { name: new RegExp(JOURNEY_FIXTURES.owner.userId) })).toBeVisible();
     await expect(page.getByRole("option", { name: new RegExp(JOURNEY_FIXTURES.manager.userId) })).toHaveCount(0);
