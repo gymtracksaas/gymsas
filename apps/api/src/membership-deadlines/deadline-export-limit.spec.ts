@@ -1,0 +1,21 @@
+import { describe, expect, it, vi } from 'vitest';
+import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
+import { boundedDeadlineExport, DEADLINE_EXPORT_MAX_ROWS, type DeadlineRow } from './membership-deadlines.service.js';
+
+const row: DeadlineRow = {
+  membershipId: 'membership', periodId: null, name: 'Name', memberNumber: 'GT-000001',
+  phone: null, site: 'Site', plan: null, planId: 'plan', date: '2026-12-03', paymentState: 'review',
+};
+
+describe('deadline export row limit', () => {
+  it.each([0, 59_999, 60_000, 60_001])('bounds the SQL query and handles %i rows', async (count) => {
+    const limit = vi.fn().mockResolvedValue(Array<DeadlineRow>(count).fill(row));
+    const result = boundedDeadlineExport({ limit });
+    if (count <= DEADLINE_EXPORT_MAX_ROWS) {
+      await expect(result).resolves.toHaveLength(count);
+    } else {
+      await expect(result).rejects.toMatchObject(new CustomerDomainError('DEADLINE_EXPORT_TOO_LARGE'));
+    }
+    expect(limit).toHaveBeenCalledWith(60_001);
+  });
+});

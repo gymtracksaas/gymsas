@@ -7,6 +7,7 @@ import { JOURNEY_FIXTURES, JOURNEY_ORGANIZATIONS, JOURNEY_SITES, LOCAL_API_URL }
 test.setTimeout(120_000);
 
 test("Owner views local membership deadlines, exports all matching rows and sees actual payment states", async ({ page, request, acceptance }) => {
+  const journeyStarted = performance.now();
   const organizationId = randomUUID();
   const siteId = randomUUID();
   const otherSiteId = randomUUID();
@@ -151,6 +152,10 @@ test("Owner views local membership deadlines, exports all matching rows and sees
     expect(await westResult.json()).toMatchObject({ items: [expect.objectContaining({ date: westLocalDate })] });
     expect((await request.get(`${api}?siteId=${JOURNEY_SITES.foreign.id}`, { headers })).status()).toBe(403);
     expect((await request.get(`${api}/export`, { headers: { ...headers, "x-organization-id": JOURNEY_ORGANIZATIONS.secondary.id } })).status()).toBe(403);
+    expect((await request.get(`${api}/export?siteId=${JOURNEY_SITES.foreign.id}`, { headers })).status()).toBe(403);
+    const emptyExport = await request.get(`${api}/export?siteId=${otherSiteId}&view=upcoming`, { headers });
+    expect(emptyExport.status()).toBe(200);
+    expect(await emptyExport.text()).toBe('\uFEFF"Nom complet";"Matricule";"Site";"Formule";"Échéance";"Règlement"\r\n');
     const foreignExport = await page.request.get(`/dashboard/deadlines/export?organization=${organizationId}&siteId=${JOURNEY_SITES.foreign.id}`);
     expect(foreignExport.status()).toBe(403);
     const suspendedOwner = JOURNEY_FIXTURES.suspendedOwner;
@@ -201,6 +206,7 @@ test("Owner views local membership deadlines, exports all matching rows and sees
     await expect(page.getByText("Aucune échéance", { exact: true })).toBeVisible();
     await expect(page.getByRole("alert").filter({ hasText: "L’export des échéances est indisponible." })).toHaveCount(0);
 
+    const customerStarted = performance.now();
     harness.adminSql(`
       UPDATE app.membership_plans SET name='Abonnement annuel standard pour les nouveaux adhérents' WHERE id='${planId}';
       INSERT INTO app.customers(organization_id,site_id,first_name,last_name)
@@ -208,6 +214,8 @@ test("Owner views local membership deadlines, exports all matching rows and sees
         FROM generate_series(1,50000) AS item;
       ANALYZE app.customers;
     `);
+    const customerMs = performance.now() - customerStarted;
+    const membershipStarted = performance.now();
     harness.adminSql(`
       INSERT INTO app.memberships(organization_id,site_id,customer_id,membership_plan_id,start_date,end_date,status)
         SELECT organization_id,site_id,id,'${planId}',
@@ -215,16 +223,20 @@ test("Owner views local membership deadlines, exports all matching rows and sees
         FROM app.customers
         WHERE organization_id='${organizationId}' AND site_id='${otherSiteId}' AND first_name='=1+2';
     `);
+    const membershipMs = performance.now() - membershipStarted;
     const largeExport = `/dashboard/deadlines/export?organization=${organizationId}&siteId=${otherSiteId}&view=today`;
     const large = await page.evaluate(async (url) => {
+      const started = performance.now();
       const response = await fetch(url);
       const reader = response.body?.getReader();
       if (!reader) throw new Error("Missing CSV stream");
       const decoder = new TextDecoder("utf-8", { ignoreBOM: true, fatal: true });
       let chunks = 0;
       let bytes = 0;
+      let firstByteMs = 0;
       let content = "";
       for (let next = await reader.read(); !next.done; next = await reader.read()) {
+        if (chunks === 0) firstByteMs = performance.now() - started;
         chunks++;
         bytes += next.value.byteLength;
         content += decoder.decode(next.value, { stream: true });
@@ -234,8 +246,11 @@ test("Owner views local membership deadlines, exports all matching rows and sees
       return {
         status: response.status,
         type: response.headers.get("content-type"),
+        disposition: response.headers.get("content-disposition"),
         bytes,
         chunks,
+        firstByteMs,
+        transferMs: performance.now() - started,
         header: lines[0],
         rows: lines.length - 1,
         safeRows: lines.filter(line => line.startsWith("\"'=1+2 Équipe Casablanca ")).length,
@@ -250,6 +265,91 @@ test("Owner views local membership deadlines, exports all matching rows and sees
     });
     expect(large.bytes).toBeGreaterThan(4_500_000);
     expect(large.chunks).toBeGreaterThan(1);
+    expect(large.disposition).toContain("gymtrack-echeances.csv");
+
+    const addMemberships = (offset: number, count: number) => {
+      const started = performance.now();
+      harness.adminSql(`
+      INSERT INTO app.memberships(organization_id,site_id,customer_id,membership_plan_id,start_date,end_date,status)
+        SELECT organization_id,site_id,id,'${planId}',
+          (now() AT TIME ZONE 'Etc/GMT+11')::date - 5, (now() AT TIME ZONE 'Etc/GMT+11')::date,'active'
+        FROM app.customers
+        WHERE organization_id='${organizationId}' AND site_id='${otherSiteId}' AND first_name='=1+2'
+        ORDER BY id OFFSET ${offset} LIMIT ${count};
+      `);
+      const insertMs = performance.now() - started;
+      const matching = harness.queryRows(`
+        SELECT count(*)::int AS matching_count
+        FROM app.memberships m
+        JOIN app.customers c ON c.id = m.customer_id
+        WHERE m.organization_id = '${organizationId}' AND m.site_id = '${otherSiteId}'
+          AND m.membership_plan_id = '${planId}' AND m.status = 'active'
+          AND m.end_date = (now() AT TIME ZONE 'Etc/GMT+11')::date AND c.first_name = '=1+2';
+      `);
+      expect(matching).toEqual([{ matching_count: 50_000 + offset + count }]);
+      return insertMs;
+    };
+    const assertBoundary = async (expectedRows: number) => {
+      const started = performance.now();
+      const response = await request.get(`${api}/export?siteId=${otherSiteId}&view=today`, { headers });
+      expect(response.status()).toBe(200);
+      expect(response.headers()["cache-control"]).toContain("no-store");
+      const csv = await response.text();
+      expect(csv.startsWith("\uFEFF\"Nom complet\"")).toBe(true);
+      expect(csv.trimEnd().split("\r\n")).toHaveLength(expectedRows + 1);
+      return performance.now() - started;
+    };
+    const overflowMs = addMemberships(0, 9_998);
+    const belowCapApiMs = await assertBoundary(59_999);
+    const atCapInsertMs = addMemberships(9_998, 1);
+    const atCapApiMs = await assertBoundary(60_000);
+    const overCapInsertMs = addMemberships(9_999, 1);
+    const rejectedApiStarted = performance.now();
+    const rejectedApi = await request.get(`${api}/export?siteId=${otherSiteId}&view=today`, { headers });
+    expect(rejectedApi.status()).toBe(413);
+    expect(rejectedApi.headers()["content-type"]).toContain("application/json");
+    expect(rejectedApi.headers()["cache-control"]).toContain("no-store");
+    expect(rejectedApi.headers()["content-disposition"]).toBeUndefined();
+    const rejectedBody = await rejectedApi.text();
+    expect(JSON.parse(rejectedBody)).toMatchObject({ code: "DEADLINE_EXPORT_TOO_LARGE" });
+    expect(rejectedBody).not.toMatch(/\uFEFF|Nom complet/);
+
+    const overCapApiMs = performance.now() - rejectedApiStarted;
+
+    await view.selectOption("today");
+    await expect(page).toHaveURL(({ searchParams }) =>
+      searchParams.get("siteId") === otherSiteId && (searchParams.get("view") ?? "today") === "today");
+    await expect(table.getByText(/Équipe Casablanca/).first()).toBeVisible();
+    const exportButton = page.getByRole("button", { name: "Exporter en CSV" });
+    const downloads: string[] = [];
+    const onDownload = (download: { suggestedFilename(): string }) => downloads.push(download.suggestedFilename());
+    page.on("download", onDownload);
+    const overflowStarted = performance.now();
+    const [rejectedRelay] = await Promise.all([
+      page.waitForResponse(response => {
+        const url = new URL(response.url());
+        return url.pathname === "/dashboard/deadlines/export" &&
+          url.searchParams.get("siteId") === otherSiteId && url.searchParams.get("view") === "today";
+      }),
+      exportButton.click(),
+    ]);
+    expect(rejectedRelay.status()).toBe(413);
+    expect(rejectedRelay.headers()["content-type"]).toContain("application/json");
+    expect(rejectedRelay.headers()["cache-control"]).toContain("no-store");
+    expect(rejectedRelay.headers()["content-disposition"]).toBeUndefined();
+    const relayBody = await rejectedRelay.text();
+    expect(JSON.parse(relayBody)).toEqual({ code: "DEADLINE_EXPORT_TOO_LARGE" });
+    expect(relayBody).not.toMatch(/\uFEFF|Nom complet/);
+    await expect(page.getByRole("alert").filter({ hasText: "Affinez vos filtres et réessayez." })).toBeVisible();
+    await expect(exportButton).toBeEnabled();
+    expect(downloads).toHaveLength(0);
+    const overflowInteractionMs = performance.now() - overflowStarted;
+    await site.selectOption(siteId);
+    await expect(page).toHaveURL(({ searchParams }) => searchParams.get("siteId") === siteId);
+    await expect(table.getByText(/Today /).first()).toBeVisible();
+    const [retryDownload] = await Promise.all([page.waitForEvent("download"), exportButton.click()]);
+    expect(retryDownload.suggestedFilename()).toBe("gymtrack-echeances.csv");
+    page.off("download", onDownload);
 
     harness.adminSql(`UPDATE app.staff_memberships SET revoked_at=now() WHERE organization_id='${organizationId}'`);
     expect((await request.get(api, { headers })).status()).toBe(403);
@@ -258,6 +358,15 @@ test("Owner views local membership deadlines, exports all matching rows and sees
     await page.context().clearCookies();
     await page.goto(`/dashboard/deadlines?organization=${organizationId}`);
     await expect(page).toHaveURL(/\/login(?:[?#]|$)/);
+    await test.info().attach("CSV fixture and stream timings", {
+      contentType: "application/json",
+      body: JSON.stringify({
+        customerMs, membershipMs, overflowMs, atCapInsertMs, overCapInsertMs,
+        firstByteMs: large.firstByteMs, transferMs: large.transferMs, bytes: large.bytes,
+        chunks: large.chunks, belowCapApiMs, atCapApiMs, overCapApiMs, overflowInteractionMs,
+        journeyMs: performance.now() - journeyStarted,
+      }),
+    });
   } finally {
     harness.adminSql(`UPDATE app.staff_memberships SET revoked_at=now() WHERE organization_id='${organizationId}'`);
   }

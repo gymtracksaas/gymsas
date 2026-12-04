@@ -26,6 +26,7 @@ import { FinancialReadService } from '../src/payments/financial-read.service.js'
 import { FinancialWriteService } from '../src/payments/financial-write.service.js';
 import { MembershipDeadlinesController } from '../src/membership-deadlines/membership-deadlines.controller.js';
 import { MembershipDeadlinesService } from '../src/membership-deadlines/membership-deadlines.service.js';
+import { CustomerDomainError } from '../src/customer-domain/errors/customer-domain.error.js';
 import { RenewalService } from '../src/membership-deadlines/renewal.service.js';
 import {
   customerFixture,
@@ -1105,6 +1106,21 @@ describe('issue 62 expired deadlines (AC4)', () => {
       .get('/membership-deadlines?view=expired')
       .expect(403)
       .expect(forbiddenBody);
+  });
+
+  it('returns the typed size error before sending a CSV attachment', async () => {
+    const exportSpy = vi.spyOn(app.get(MembershipDeadlinesService), 'export')
+      .mockRejectedValueOnce(new CustomerDomainError('DEADLINE_EXPORT_TOO_LARGE'));
+    try {
+      const response = await api(app, 'owner').get('/membership-deadlines/export?view=expired').expect(413);
+      expect(response.body.code).toBe('DEADLINE_EXPORT_TOO_LARGE');
+      expect(response.headers['cache-control']).toContain('no-store');
+      expect(response.headers['content-type']).not.toContain('text/csv');
+      expect(response.headers['content-disposition']).toBeUndefined();
+      expect(response.text).not.toContain('Nom complet');
+    } finally {
+      exportSpy.mockRestore();
+    }
   });
 
   it('keeps the CSV export Owner-only', async () => {
