@@ -311,6 +311,21 @@ test("searchLedgerCollectors pages on demand and keeps deactivated collectors", 
   assert.equal(second.items.length, 1);
 });
 
+test("collector search forwards literal terms and uses the API's filtered page", async () => {
+  const defaultRespond = respond;
+  respond = (request) => {
+    if (!request.url.includes("/staff?")) return defaultRespond(request);
+    const params = new URL(request.url).searchParams;
+    assert.equal(params.get("q"), "%_!&+");
+    assert.equal(params.get("offset"), "100");
+    return staffPage([staffMember(22)], 100, false);
+  };
+  const result = await searchLedgerCollectors({ organizationId: ORGANIZATION_ID, query: " %_!&+ ", offset: 100 });
+  assert.equal(result.ok, true);
+  assert.equal(result.items.length, 1);
+  assert.equal(result.hasMore, false);
+});
+
 test("collector search relays cancellation to a slow upstream fetch and the next search succeeds", async () => {
   const first = new AbortController();
   const upstream = Promise.withResolvers();

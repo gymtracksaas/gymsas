@@ -238,6 +238,39 @@ describe('staff directory authUserId filter', () => {
     expect(response.body.hasMore).toBe(false);
   });
 
+  it('filters the first non-empty label or UUID before paging, including revoked staff', async () => {
+    await admin`UPDATE app.staff_memberships SET
+      display_name = CASE WHEN auth_user_id = ${id(15)} THEN ${'\t\u00a0'} ELSE 'Desk%_!' END,
+      contact_email = CASE WHEN auth_user_id = ${id(15)} THEN 'desk%_!@example.test' ELSE 'hidden@example.test' END
+      WHERE organization_id = ${atlas} AND auth_user_id IN (${id(12)}, ${id(15)})`;
+    try {
+      const unfiltered = await api().get('/staff?limit=1').expect(200);
+      expect(unfiltered.body.items[0].authUserId).not.toBe(id(12));
+      const search = '/staff?limit=1&q=' + encodeURIComponent('EsK%_!');
+      const first = await api().get(search).expect(200);
+      expect(first.body.items).toMatchObject([{ authUserId: id(12) }]);
+      expect(first.body.hasMore).toBe(true);
+      const second = await api().get(search + '&offset=1').expect(200);
+      expect(second.body.items).toMatchObject([{ authUserId: id(15), status: 'deactivated' }]);
+      expect(second.body.hasMore).toBe(false);
+      for (const query of ['hidden@example.test', 'desk%x!', 'deskx_!', 'desk%_']) {
+        const response = await api().get('/staff').query({ q: query }).expect(200);
+        expect(response.body.items).toHaveLength(query === 'desk%_' ? 2 : 0);
+      }
+      const byId = await api().get('/staff').query({ q: id(12) }).expect(200);
+      expect(byId.body.items).toMatchObject([{ authUserId: id(12) }]);
+      await api('manager').get(search).expect(403);
+      await api('owner', rif).get(search).expect(403);
+    } finally {
+      await admin`UPDATE app.staff_memberships SET display_name = NULL, contact_email = NULL
+        WHERE organization_id = ${atlas} AND auth_user_id IN (${id(12)}, ${id(15)})`;
+    }
+  });
+
+  it.each(['q=' + 'x'.repeat(101), 'q=%00', 'q=desk&q=staff'])('rejects invalid search input %s', async (query) => {
+    await api().get('/staff?' + query).expect(400);
+  });
+
   it('returns an empty page for a nonmatching UUID', async () => {
     const response = await request(app.getHttpServer())
       .get(`/staff?limit=10&offset=0&authUserId=${id(999)}`)
