@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
@@ -77,12 +78,33 @@ export function dispatchValidation(argv, command = run) {
   return { runId: response.workflow_run_id, watch: values.watch === true };
 }
 
+export async function waitForRunReady(runId, command = run, {
+  maxAttempts = 10,
+  retryDelayMs = 2_000,
+  sleep = delay,
+} = {}) {
+  const runEndpoint = 'repos/' + repository + '/actions/runs/' + String(runId);
+  for (let attempt = 1; ; attempt++) {
+    try {
+      command('gh', ['api', runEndpoint]);
+      return;
+    } catch (error) {
+      const detail = `${error?.message ?? ''}\n${error?.stderr ?? ''}`;
+      if (!/\b404\b|not found/i.test(detail) || attempt >= maxAttempts) throw error;
+      await sleep(retryDelayMs);
+    }
+  }
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const { inputs, mergeRequestIid, runId, watch } = dispatchValidation(process.argv.slice(2));
     if (inputs) console.log(JSON.stringify({ inputs, mergeRequestIid }, null, 2));
     if (runId) console.log('https://github.com/' + repository + '/actions/runs/' + runId);
-    if (watch) execFileSync('gh', ['run', 'watch', String(runId), '-R', repository, '--exit-status'], { stdio: 'inherit' });
+    if (watch) {
+      await waitForRunReady(runId);
+      execFileSync('gh', ['run', 'watch', String(runId), '-R', repository, '--exit-status'], { stdio: 'inherit' });
+    }
   } catch (error) {
     console.error(error.message.split('\n')[0]);
     process.exitCode = 1;

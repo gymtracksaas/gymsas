@@ -27,11 +27,15 @@ uses a hybrid free-tier runner split: `ubuntu-latest` runs `plan`,
 from the same run.
 
 On feature branches, `plan` evaluates the complete diff against `develop` and
-skips a job only when the trusted plan proves the job is outside the change.
-Workflow, tooling, and ambiguous changes run the complete profile. Both
-protected branches (`develop` and `main`) run every validation job with zero
-skips, including the 63-ID Auth/API smoke and full isolated PostgreSQL 17 RLS
-acceptance. Use `node scripts/ci/collect-timings.mjs --github-run <MR>:<run-id>`
+skips a job only when the trusted plan proves the job is outside the change
+(docs-only, offline `scripts/delivery/**` / `scripts/observability/**` /
+`scripts/ci/**` / `scripts/tests/**` excluding `run-journeys.test.mjs`, and
+test-only scopes skip unneeded Blacksmith and `api-e2e-validation` stages; web-only
+and `tests/e2e`-only MRs also skip `api-e2e-validation`). Workflow, package,
+journey-runner, and ambiguous changes run the complete profile. Both protected
+branches (`develop` and `main`) run every validation job with zero skips when
+dispatched, including the 63-ID Auth/API smoke and full isolated PostgreSQL 17
+RLS acceptance. Use `node scripts/ci/collect-timings.mjs --github-run <MR>:<run-id>`
 for runner minutes and provider billing records for charges.
 
 The final `publish-gitlab-status` job uses the main-only
@@ -65,7 +69,7 @@ review.
   2. Fail-closed pre-MR self-review ([agents/workflow.md](agents/workflow.md#4-self-review-docs-impact-and-merge-readiness)) passes with zero blocking defects.
   3. SHA-protected merge into `develop` via GitLab API/UI (never `main`, never force merge).
   4. Record `Owner-authorized autonomous develop merge (self-review only, no external reviewer) at SHA <sha>` in the MR review field.
-  5. Verify post-merge `pnpm ci:run --watch` on the merged `develop` SHA.
+  5. Verify post-merge `pnpm ci:run --watch` on the merged `develop` SHA for app/SQL/tooling merges (skip redundant post-merge `develop` dispatch after pure docs-only or CI-script/pin-only merges; `develop` → `main` releases still require full unskipped `develop` and `main` validation).
 - **CI-001 initiative review policy (`#41`, tasks `#42`–`#50`, `develop` only):**
   Qualifying MRs may use SOL 6.2 Low (`codex / gpt-6.2-sol`, `reasoningEffort: low`)
   in a fresh review context as the independent technical gate (`APPROVED`/`PASS`,
