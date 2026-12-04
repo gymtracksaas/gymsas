@@ -39,7 +39,7 @@ export function dispatchValidation(argv, command = run) {
   if (values.mr && (protectedBranch || !/^[1-9]\d*$/.test(values.mr))) {
     throw new Error('--mr requires a positive feature merge request IID.');
   }
-  const reportStatus = !values['no-report'];
+  const reportStatus = !values['no-report'] && !protectedBranch;
   let mergeRequestIid = values.mr;
   if (reportStatus && !protectedBranch && !mergeRequestIid) {
     const mergeRequestsEndpoint = 'projects/86933795/merge_requests?state=opened&target_branch=develop&source_branch='

@@ -90,8 +90,10 @@ conclusion.
 
 Run `pnpm ci:run --dry-run` to inspect the dispatch for the clean, pushed
 candidate. Run `pnpm ci:run --mr <iid>` for a ready feature MR and
-`pnpm ci:run` on the pushed `develop` or `main` revision. Use `--no-report`
-for standalone evidence while the replacement is being verified.
+`pnpm ci:run` on the pushed `develop` or `main` revision (protected branches
+automatically default `report_status=false` so `GITLAB_STATUS_TOKEN` stays
+least-privilege `Developer` without hitting protected-branch HTTP 403). Use
+`--no-report` on feature branches for standalone evidence.
 Draft pushes do not dispatch validation.
 
 The [full GitHub workflow](https://github.com/EGA-BUILDS/gymtrack-ci-cd/actions/workflows/gymtrack-validation.yml)
