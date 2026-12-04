@@ -93,13 +93,16 @@ shadcn/ui copies component source into this repository; we own that source.
 ## Vercel UI SDK pilot
 
 `@ui-sdk/react` and `@ui-sdk/core` are approved for behaviours that the installed
-shadcn/Radix controls do not provide cleanly. The first and currently only use is
-the asynchronous member picker on membership creation
-(`apps/web/src/app/dashboard/memberships/_components/member-combobox.tsx`). It is headless, so
-style it with the same semantic tokens; do not add its CSS or a second component
-library. Compare any further proposed use against the installed shadcn/Radix
-component first, and keep server authorization and the Server Action contract in
-the existing request path.
+shadcn/Radix controls do not provide cleanly. The asynchronous membership member
+picker and cash-ledger collector picker use these headless controls. Style them
+with the same semantic tokens and keep their CSS and additional component
+libraries out of the app. Compare any further proposed use against the installed
+shadcn/Radix component first, and keep server authorization and any Server Action
+contract in the existing request path.
+
+The cash-ledger collector picker cancels a superseded search through the web
+route to the API fetch. The picker displays results for the current search and
+keeps the existing error and retry state for a failed current request.
 
 In Add membership, a blank plan search with no active results prompts the Owner
 to manage plans and asks other staff to contact an Owner. A search with no matches
