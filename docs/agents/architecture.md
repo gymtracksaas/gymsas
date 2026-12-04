@@ -75,7 +75,10 @@ the workspace today.
   [Authorization](https://docs.nestjs.com/security/authorization),
   [Testing](https://docs.nestjs.com/fundamentals/testing).
 - **PostgreSQL 17:** [EXPLAIN](https://www.postgresql.org/docs/17/using-explain.html).
-- **CircleCI / GitLab:**
-  [GitLab triggers](https://circleci.com/docs/guides/orchestrate/gitlab-trigger-options/),
-  [Caching](https://circleci.com/docs/guides/optimize/caching/),
+- **GitHub Actions / Blacksmith / GitLab:**
+  [GitHub Actions workflow dispatch](https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#workflow_dispatch),
+  [Blacksmith runners](https://docs.blacksmith.sh/),
   [External commit statuses](https://docs.gitlab.com/ci/ci_cd_for_external_repos/external_commit_statuses/).
+- **CircleCI (paused rollback):**
+  [GitLab triggers](https://circleci.com/docs/guides/orchestrate/gitlab-trigger-options/),
+  [Caching](https://circleci.com/docs/guides/optimize/caching/).

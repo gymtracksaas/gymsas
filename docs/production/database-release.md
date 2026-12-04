@@ -13,7 +13,7 @@ Stop before step 1 if any row is false. Record the evidence, not just the assert
 | Gate | Evidence |
 |---|---|
 | DEV accepted and release record open | Issue/MR record naming the release owner, reviewed `main` SHA, protected tag, config revision and previous published tuple |
-| Protected validation of the exact merged SHA | CircleCI `protected-branch-validation` job set, checkout SHA and GitLab pipeline/ref association per [Git/CI shipping](../ci-cd.md) |
+| Protected validation of the exact merged SHA | Full unskipped GitHub Actions + Blacksmith validation (`pnpm ci:run --watch`), pinned `workflowSha`, attempt 1, and exact `main` SHA per [Git/CI shipping](../ci-cd.md) |
 | Independent review or owner sign-off | Reviewer and reviewed SHA per [REVIEW.md](../../REVIEW.md), or the owner's explicit rollout authorization in the conversation when working solo |
 | Target identity verified | PROD entry in [environment registry](../environments.json) matches the active config repository and the live project |
 | Creator contract verified | Authorized read-only identity, role attributes, PostgreSQL major version and grantor observed and recorded in `scripts/db/prod-creator.json` |
@@ -42,7 +42,7 @@ The release operator performs the live read-only observations through the approv
 
 ## 2. Rehearse the migration before touching PROD
 
-Prepare migration artifacts on the feature branch before freezing the release SHA. Generate and review catalogs with the feature branch's CircleCI `candidate-catalog` job, register migration hashes with `pnpm db:register`, and commit the reviewed artifacts according to the [migration guide](../database-migrations.md).
+Prepare migration artifacts on the feature branch before freezing the release SHA. Generate and review catalogs with the feature branch's GitHub Actions + Blacksmith `candidate-catalog` job, register migration hashes with `pnpm db:register`, and commit the reviewed artifacts according to the [migration guide](../database-migrations.md).
 
 1. From the tagged release SHA, verify the committed SQL hashes and catalog artifacts against the release record. Restore or reconstruct the observed PROD baseline in a separate, authorized **disposable PostgreSQL 17** environment. Confirm its migration history and catalog match the recorded baseline before replaying the exact pending SQL in order. Compare the resulting catalog with the candidate's committed expectations and record the rehearsal evidence. If the candidate artifacts are missing or differ, stop and correct them through a new reviewed candidate and tag.
 
@@ -109,7 +109,7 @@ Never rewrite applied SQL, bypass history with dashboard edits, reset the databa
 
 ## How PROD SQL is triggered
 
-`pnpm db:apply:prod` invokes the same supervised command. CircleCI validates the candidate and runs the disposable database rehearsal. The authorized release operator applies PROD separately. The command requires verified database target and creator records. Recheck the live baseline and recovery evidence for each release.
+`pnpm db:apply:prod` invokes the same supervised command. GitHub Actions + Blacksmith validates the candidate and runs the disposable database rehearsal. The authorized release operator applies PROD separately. The command requires verified database target and creator records. Recheck the live baseline and recovery evidence for each release.
 
 ## Completion evidence
 

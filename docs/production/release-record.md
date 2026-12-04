@@ -18,9 +18,9 @@ Each section has a record to fill and a gate to decide. A gate ends in `GO`, `ST
 | Release MR | _[fill]_ |
 | Reviewer or owner rollout sign-off | _[fill]_ |
 | MR source SHA reviewed | _[fill]_ |
-| CircleCI evidence for the source SHA | _[fill link]_ |
+| GitHub Actions / Blacksmith full-run evidence for the source SHA | _[fill link]_ |
 | Merged `main` SHA | _[fill]_ |
-| Protected CircleCI result for the `main` SHA | _[fill link]_ |
+| Protected GitHub Actions / Blacksmith full-run result for the `main` SHA | _[fill link]_ |
 | Protected tag and tagged SHA | _[fill]_ |
 | Config revision SHA | _[fill]_ |
 | App commit SHA built into both deployments | _[fill]_ |

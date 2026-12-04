@@ -92,8 +92,10 @@ Update affected owning docs in the **same MR** (also surfaced by
 - [ ] Affected owning docs updated in this MR (or verified `None` with reason in `## Docs impact`).
 - [ ] Every acceptance criterion has observed evidence (or a named blocker) in `## Outcome`.
 
-Check exact-head CircleCI validation (`pnpm ci:status`, `pnpm ci:evidence`) and
-review rules in [docs/ci-cd.md](../ci-cd.md#record-review-or-an-owner-exception).
+Run exact-head GitHub Actions + Blacksmith validation (`pnpm ci:run --mr <iid> --watch`,
+after local `pnpm checks:changed` passes and the MR is ready) plus post-merge
+`pnpm ci:run --watch` on `develop`, and follow review rules in
+[docs/ci-cd.md](../ci-cd.md#record-review-or-an-owner-exception).
 
 ## 5. GitLab issues, branches and handoff
 
