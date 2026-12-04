@@ -12,14 +12,14 @@ and cleanup. Other modes keep their existing managed-server setup. This command
 selects both complete spec files: 16 desktop cases, 16 mobile-emulation cases and
 31 API cases, including the 12 added routes on each browser project and 17 added
 API checks. It does not select the other general-smoke or authenticated journey
-specs. The required CircleCI Member project remains a separate selection and
+specs. The required GitHub Actions + Blacksmith Member project remains a separate selection and
 does not execute these anonymous cases. Recording stays off for this command;
 raw diagnostics remain local. Only external provider error responses are
 simulated in the two recovery tests; the application routes and API are real.
 
 This suite exercises existing application behavior. For disposable full-stack
 execution and recordings, start with the [native journey quickstart](#native-windows-and-agent-quickstart).
-On `develop`, the four-shard CI route runs focused anonymous-access smoke after Member shard 3. See [smoke coverage and evidence](../../docs/ci-cd.md#shared-workflow-pin-and-smoke).
+On `develop` and `main`, the four-shard CI route runs focused anonymous-access smoke on Member shard 1. See [full GitHub validation](../../docs/ci-cd.md#full-github-validation).
 Preparation for
 [GYM-95](https://linear.app/egawilldoit/issue/GYM-95) does not run browser or
 provider acceptance; future acceptance remains GYM-88 / its operational issues.
@@ -156,7 +156,7 @@ directory; an existing publication directory is rejected to prevent stale eviden
 
 The [GitLab QA configuration](../../.gitlab/ci/playwright-qa.yml) is deliberately
 standalone and **inactive**. Root `.gitlab-ci.yml` disables native runners;
-CircleCI remains the active application/database gate. CI-owner approval of the
+GitHub Actions + Blacksmith remains the active application/database gate. CI-owner approval of the
 dedicated configuration invocation/runner is required before using this job.
 No project settings or pipeline activation are changed here. The template:
 
@@ -169,7 +169,7 @@ No project settings or pipeline activation are changed here. The template:
 
 Hosted execution/publication remains BLOCKED until CI invocation, protected variables,
 approved QA origins/personas, network access and exact deployed revisions exist.
-Do not enable this template by replacing CircleCI or dropping its required jobs.
+Do not enable this template by replacing GitHub Actions + Blacksmith or dropping its required jobs.
 
 Configuration/reporting choices follow the official
 [Playwright configuration](https://playwright.dev/docs/test-configuration),
@@ -226,9 +226,9 @@ bash tests/e2e/member-permissions/run.sh
 The runner builds the API and the web application against the local origins
 the harness serves (`NEXT_PUBLIC_*` values are inlined into the browser
 bundle at build time, so the build and the harness must agree), then runs the
-`chromium-member-permissions` Playwright project. CircleCI runs this project in
-`member-browser-validation`, which is required by `validation-gate` in both
-application-validation workflows. Hosted acceptance is separate.
+`chromium-member-permissions` Playwright project. GitHub Actions + Blacksmith runs this project in
+four shards (`member-browser-validation`), which is required by `validation-gate` in the
+full validation workflow. Hosted acceptance is separate.
 
 ### Native Windows and agent quickstart
 
@@ -407,12 +407,12 @@ Use the existing `check-artifacts.ts` publication gate described above after an
 actual successful acceptance run; do not create synthetic passing reports during
 preparation. Missing accounts, skipped scenarios, a preflight pass and a successful
 build must each remain explicitly distinct from QA acceptance. Independent
-non-author review of the final SHA, all required CircleCI jobs, normal main
+non-author review of the final SHA, all required GitHub Actions + Blacksmith jobs, normal main
 merge and protected postmerge validation remain parent-owned delivery gates.
 
 CI publishes only `receipt.json`: the exact source SHA, a fixed outcome and numeric counts. Raw HTML, XML, JSON test bodies, logs and media are excluded on both success and failure. The receipt does not replace local diagnostic evidence. Proof requires a literal assertion matcher and at least two attempts per side; the successful head must reach the named step. Journey children inherit only native tool and temporary-directory prerequisites, not ambient service credentials or Node injection options.
 
-The CircleCI browser-download cache is scoped by trust class, branch, Debian image, architecture and installed Playwright version. Dependency installation and a real Chromium launch remain mandatory on every run; cached test outcomes are never used. Cache performance is unmeasured until cold/warm Linux CI runs complete. Evidence-processing errors fail the journey command even after a successful Playwright exit.
+GitHub Actions + Blacksmith shards run inside the digest-pinned GHCR base image (`ghcr.io/ega-builds/gymtrack-ci-base`) with pre-baked Playwright Chromium (`/opt/playwright-browsers`) and reuse the validated `.next` and `apps/api/dist` builds from the same run (`--reuse-build`). A real Chromium launch remains mandatory on every run; cached test outcomes are never used. Evidence-processing errors fail the journey command even after a successful Playwright exit.
 
 Browser dependency installation uses `DEBIAN_FRONTEND=noninteractive` and closed
 standard input so package configuration cannot wait for an operator. The existing
@@ -433,7 +433,7 @@ The optional `firefox-journey-smoke` and `webkit-journey-smoke` projects run the
 Owner and authenticated interaction journeys through the same disposable stack.
 Install their pinned binaries with `pnpm exec playwright install firefox webkit`,
 then select each with `pnpm qa:journeys --project=<project>`. They do not expand
-the required CircleCI Chromium selection. WebKit on Windows is browser-engine
+the required GitHub Actions + Blacksmith Chromium selection. WebKit on Windows is browser-engine
 coverage, not validation on macOS Safari or a real iPhone.
 
 

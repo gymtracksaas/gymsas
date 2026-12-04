@@ -15,7 +15,7 @@ Native GitLab execution is disabled and **Pipelines must succeed** stays enabled
 Use [full GitHub validation](../ci-cd.md#full-github-validation) for the exact MR source SHA. A feature MR may skip jobs only when the trusted diff plan permits it. A release MR from `develop` requires the full unskipped profile.
 
 - Run `pnpm ci:run` from the clean, pushed source revision. Verify the approved CI workflow revision, first attempt, source SHA, expected jobs and browser receipts.
-- Confirm the selected current-head GitLab pipeline contains the successful `Blacksmith / Gymtrack validation` status for the same GitHub run. Unrelated or stale green statuses do not satisfy the gate.
+- For feature MRs targeting `develop`, confirm the selected current-head GitLab pipeline contains the successful `Blacksmith / Gymtrack validation` status for the same GitHub run. For protected `develop` and `main` runs, `pnpm ci:run` defaults `report_status=false` (keeping `GITLAB_STATUS_TOKEN` at least-privilege `Developer` role); verify the exact GitHub Actions run URL, pinned `workflowSha`, attempt 1, and zero skipped jobs. Unrelated or stale green statuses (including Vercel-only statuses) do not satisfy the gate.
 - Record independent review or the applicable owner sign-off for the same source SHA.
 
 ## 3. Merged-main CI

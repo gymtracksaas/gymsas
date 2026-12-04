@@ -16,7 +16,7 @@ Once authorized for that release, the rollout agent acts as an authorized team o
 
 | Gate | Rule |
 |---|---|
-| Exact candidate & CI | **Hard gate.** Exact `develop` source SHA must pass `develop-shared-validation` (including the verified GitHub Actions/Blacksmith receipt). Exact merged `main` SHA must pass `protected-branch-validation` (all 7 CircleCI jobs). |
+| Exact candidate & CI | **Hard gate.** Exact `develop` source SHA must pass unskipped full GitHub Actions + Blacksmith validation (`pnpm ci:run --watch`). Exact merged `main` SHA must pass unskipped full GitHub Actions + Blacksmith validation (`pnpm ci:run --watch`). |
 | Immutable `prod-v*` tag | **Hard gate.** Protected tag on the exact merged `main` SHA after `main` CI passes. Never move or reuse a tag. |
 | Vercel auto-assign OFF | **Hard gate before merge.** Verify automatic production domain assignment is OFF on both web and API Vercel projects before merging `develop` → `main`. |
 | Target, creator & checksums | **Hard gate.** Verified PROD Supabase target, creator contract, live baseline match, and registered SQL checksums before any DB write. |
@@ -43,14 +43,14 @@ Before mutating Git, SQL, or Vercel, observe and record the live state:
 
 ## 3. Phase 1 — Pre-merge gate and merge (`develop` → `main`)
 
-1. Verify `develop-shared-validation` succeeded for the exact `develop` source SHA (`pnpm ci:status` / `pnpm ci:evidence`), including the linked GitHub Actions/Blacksmith run and receipt.
+1. Verify unskipped full GitHub Actions + Blacksmith validation succeeded for the exact `develop` source SHA (`pnpm ci:run --watch`), confirming the pinned `workflowSha`, attempt 1, and zero skipped jobs.
 2. Confirm Vercel auto-assign is OFF on both web and API projects and no competing deploy hook or branch trigger will auto-publish `main`.
 3. Open or update the `develop` → `main` release MR, record the source SHA, config SHA, and pending SQL list, and merge into `main`.
 4. Confirm both production domains still serve their recorded baseline deployment IDs after the merge.
 
 ## 4. Phase 2 — Post-merge `main` CI and protected tag
 
-1. Wait for CircleCI `protected-branch-validation` on the **exact merged `main` SHA** (`pnpm ci:status` / `pnpm ci:evidence`). Confirm all 7 required jobs pass (`web-validation`, `api-unit-validation`, `api-e2e-validation`, `delivery-validation`, `database-validation`, `member-browser-validation`, `validation-gate`) and `candidate-catalog` is absent.
+1. Run `pnpm ci:run --watch` on the **exact merged `main` SHA** and wait for full unskipped GitHub Actions + Blacksmith validation. Confirm the pinned `workflowSha`, attempt 1, zero skipped jobs (`web-validation`, `api-unit-validation`, `api-e2e-validation`, `delivery-validation`, `database-validation`, `candidate-catalog`, all 4 `member-browser-validation` shards + 63-ID Auth/API smoke, `validation-gate`), and browser receipts.
 2. Confirm the `prod-v*` protected tag rule is active on GitLab and triggers no CI or Vercel deployment.
 3. Create and push the next immutable annotated tag (`prod-vX.Y.Z`) on the exact merged `main` SHA.
 

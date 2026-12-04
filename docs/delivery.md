@@ -12,11 +12,12 @@ For PROD releases, use [production/rollout.md](production/rollout.md).
   (`main`), owning SOPS-encrypted values, `variables.json`, and target
   definitions ([workflow guide](https://github.com/trackgym101/-gymsas-config/blob/main/docs/WORKFLOW.md),
   [environment guide](https://github.com/trackgym101/-gymsas-config/blob/main/docs/ENVIRONMENTS.md)).
-- **CI vs. deployment:** CircleCI (and the `develop` GitHub Actions/Blacksmith
-  bridge) runs validation only — no CI job applies hosted SQL or deploys the
-  app. Native GitLab runner jobs are disabled. Vercel Git integration builds DEV
-  previews from `develop` independently; feature branches do not deploy. GitHub
-  Actions owns config-only DEV sync gated by `CONFIG_DEV_DELIVERY_ENABLED=true`.
+- **CI vs. deployment:** GitHub Actions + Blacksmith (`pnpm ci:run`,
+  `EGA-BUILDS/gymtrack-ci-cd`) runs validation only — no CI job applies hosted
+  SQL or deploys the app. Native GitLab runner jobs are disabled and CircleCI
+  triggers are paused. Vercel Git integration builds DEV previews from `develop`
+  independently; feature branches do not deploy. GitHub Actions owns config-only
+  DEV sync gated by `CONFIG_DEV_DELIVERY_ENABLED=true`.
 - **SQL migrations:** The guarded manual premerge DEV procedure in
   [database-migrations.md](database-migrations.md) remains authoritative.
 - **Target registry:** [environments.json](environments.json) maps the verified
@@ -25,7 +26,7 @@ For PROD releases, use [production/rollout.md](production/rollout.md).
 
 | Change | Repository & target | Delivery consequence |
 | --- | --- | --- |
-| Web/API or SQL | App MR into `develop` | CircleCI validation + exact-SHA review; local acceptance by agent, hosted verification by owner |
+| Web/API or SQL | App MR into `develop` | GitHub Actions + Blacksmith (`pnpm ci:run`) + exact-SHA review; local acceptance by agent, hosted verification by owner |
 | DEV config/vars | `pnpm config:edit dev web\|api` → config `main` | Config-only DEV sync when enabled; does not migrate SQL or prove app deployment |
 | PROD config/vars | `pnpm config:edit prod web\|api` → config `main` | Config change only; PROD app deployment stays owner-controlled |
 | PROD release | Reviewed `develop` → `main` | Follow [production/rollout.md](production/rollout.md) and [standing authorization](../AGENTS.md#standing-authorization) |
@@ -43,7 +44,7 @@ config. Browser `NEXT_PUBLIC_*` variables are public.
 2. **Prepare & validate:** Start from updated `develop`, run focused checks
    ([agents/testing.md](agents/testing.md)), push, fill the
    [MR template](../.gitlab/merge_request_templates/Default.md), and verify
-   exact-SHA CI ([ci-cd.md](ci-cd.md#verify-circleci-from-a-local-checkout)).
+   exact-SHA CI ([ci-cd.md](ci-cd.md#full-github-validation)).
 3. **Apply DEV SQL (only if schema changed):** Follow
    [database-migrations.md](database-migrations.md#author-and-apply) before
    merging (`pnpm db:plan:dev` → `pnpm db:apply:dev` with interactive
@@ -52,8 +53,8 @@ config. Browser `NEXT_PUBLIC_*` variables are public.
 4. **Merge:** Recheck source SHA, target, conflicts, required CI, and review or
    authorized exception ([ci-cd.md](ci-cd.md#record-review-or-an-owner-exception)).
    Record the actual merge SHA and applied-SQL mapping.
-5. **Post-merge & handoff:** Verify `develop-shared-validation` on the merged
-   `develop` SHA (or `protected-branch-validation` on `main`). Hand the owner
+5. **Post-merge & handoff:** Verify full unskipped `pnpm ci:run --watch` on the
+   merged `develop` SHA (or `main`). Hand the owner
    the exact app/config/SQL tuple, CI links, receipt, and compatibility notes
    for hosted verification.
 
