@@ -609,3 +609,5 @@ components:
         amountMinor: {$ref: '#/components/schemas/MinorUnits'}
         currency: {type: string, const: MAD}
         recordedAt: {type: string, format: date-time}
+
+broken-cutover-proof: [
