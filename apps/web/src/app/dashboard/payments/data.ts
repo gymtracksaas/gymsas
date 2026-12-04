@@ -108,8 +108,10 @@ export async function searchLedgerCollectors(input: unknown, signal?: AbortSigna
     return { ok: false, message: "Check the collector search and try again." };
   }
   const { organizationId, query, offset } = narrowed;
+  const params = new URLSearchParams({ limit: String(COLLECTOR_SEARCH_LIMIT), offset: String(offset) });
+  if (query) params.set("q", query);
   const result = await createCustomerApiRequester()({
-    path: `/staff?limit=${COLLECTOR_SEARCH_LIMIT}&offset=${offset}`,
+    path: `/staff?${params}`,
     organizationId,
     signal,
     validateResponse: staffPageResponseValidator(organizationId, COLLECTOR_SEARCH_LIMIT, offset),
@@ -118,18 +120,11 @@ export async function searchLedgerCollectors(input: unknown, signal?: AbortSigna
   if (!result.ok) {
     return { ok: false, message: staffFailureMessage(result.failure) };
   }
-  const normalizedQuery = query.trim().toLowerCase();
-  const items: CollectorSearchOption[] = result.data.items
-    .filter((member) => {
-      if (!normalizedQuery) return true;
-      const label = collectorLabel(member).toLowerCase();
-      return label.includes(normalizedQuery) || member.authUserId.toLowerCase().includes(normalizedQuery);
-    })
-    .map((member) => ({
-      value: member.authUserId,
-      label: collectorLabel(member),
-      detail: member.status === "deactivated" ? "Deactivated collector" : "Active collector",
-    }));
+  const items: CollectorSearchOption[] = result.data.items.map((member) => ({
+    value: member.authUserId,
+    label: collectorLabel(member),
+    detail: member.status === "deactivated" ? "Deactivated collector" : "Active collector",
+  }));
   return { ok: true, items, hasMore: result.data.hasMore };
 }
 

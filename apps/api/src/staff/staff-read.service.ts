@@ -1,5 +1,5 @@
 import { HttpException, Injectable } from '@nestjs/common';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { CredentialGateReadException, CredentialGateService } from '../auth/credential-gate.service.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { DatabaseService } from '../database/database.service.js';
@@ -11,6 +11,20 @@ import { assertCustomerPermission, resolveScope, withCustomerRead } from '../cus
 import type { StaffMember, StaffPage } from './staff.contracts.js';
 import { loadActiveSiteIds, toStaffMember } from './staff-membership.js';
 import { bindStaffAdminScope, type StaffQuery } from './staff-scope.js';
+import { literalPrefixPattern } from '../customer-domain/validation/query.js';
+
+const labelWhitespace = '\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff';
+
+function staffSearchPredicate(search: string) {
+  const pattern = `%${literalPrefixPattern(search)}`;
+  const userId = sql`${staffMemberships.authUserId}::text`;
+  const label = sql`coalesce(
+    nullif(btrim(${staffMemberships.displayName}, ${labelWhitespace}), ''),
+    nullif(btrim(${staffMemberships.contactEmail}, ${labelWhitespace}), ''),
+    ${userId}
+  )`;
+  return sql`(${label} ilike ${pattern} escape '!' or ${userId} ilike ${pattern} escape '!')`;
+}
 
 @Injectable()
 export class StaffReadService {
@@ -34,9 +48,11 @@ export class StaffReadService {
           .from(staffMemberships)
           .leftJoin(staffRoles, eq(staffMemberships.customRoleId, staffRoles.id))
           .where(
-            query.authUserId
-              ? and(eq(staffMemberships.organizationId, scope.organizationId), eq(staffMemberships.authUserId, query.authUserId))
-              : eq(staffMemberships.organizationId, scope.organizationId),
+            and(
+              eq(staffMemberships.organizationId, scope.organizationId),
+              query.authUserId ? eq(staffMemberships.authUserId, query.authUserId) : undefined,
+              query.search ? staffSearchPredicate(query.search) : undefined,
+            ),
           )
           .orderBy(asc(staffMemberships.createdAt), asc(staffMemberships.id))
           .limit(query.limit + 1)

@@ -451,6 +451,36 @@ test("Payments collector search cancels a superseded upstream request and displa
   }
 });
 
+test("Payments finds a deactivated collector beyond the unfiltered first page", async ({ page, acceptance }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  const organizationId = randomUUID();
+  const collectorId = randomUUID();
+  acceptance.harness.adminSql(`
+    INSERT INTO app.organizations (id, name, slug, status)
+    VALUES ('${organizationId}', 'Collector search gym', 'collector-${organizationId}', 'active');
+    INSERT INTO app.staff_memberships (organization_id, auth_user_id, role)
+    VALUES ('${organizationId}', '${owner.userId}', 'owner');
+    WITH users AS (
+      INSERT INTO auth.users (id) SELECT gen_random_uuid() FROM generate_series(1, 100) RETURNING id
+    )
+    INSERT INTO app.staff_memberships (organization_id, auth_user_id, role, created_at)
+    SELECT '${organizationId}', id, 'manager', '2025-01-01' FROM users;
+    INSERT INTO auth.users (id) VALUES ('${collectorId}');
+    INSERT INTO app.staff_memberships (organization_id, auth_user_id, role, display_name, revoked_at)
+    VALUES ('${organizationId}', '${collectorId}', 'manager', 'Desk%_! North', now());
+  `);
+  await signIn(page, owner);
+  await page.goto(`/dashboard/payments?organization=${organizationId}`);
+  await page.getByRole("button", { name: "Show collectors", exact: true }).click();
+  const loadMore = page.getByRole("button", { name: "Load more collectors" });
+  const collector = page.getByRole("option", { name: /Desk%_! North/ });
+  await expect(loadMore).toBeVisible();
+  await expect(collector).toHaveCount(0);
+  await page.getByRole("combobox", { name: "Encaissé par" }).fill("esk%_!");
+  await expect(collector).toContainText("Deactivated collector");
+  await expect(loadMore).toHaveCount(0);
+});
+
 test("Owner payments collector lookup stays lazy and commits the exact filter", async ({ page, traffic }) => {
   const owner = JOURNEY_FIXTURES.owner;
   const primary = JOURNEY_SITES.primary;
