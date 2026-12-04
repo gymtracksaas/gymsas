@@ -102,7 +102,7 @@ export async function resolveLedgerCollector(organizationId: string, authUserId:
   return { ok: true, collector: { authUserId: found.authUserId, label: collectorLabel(found) } };
 }
 
-export async function searchLedgerCollectors(input: unknown): Promise<CollectorSearchOutcome> {
+export async function searchLedgerCollectors(input: unknown, signal?: AbortSignal): Promise<CollectorSearchOutcome> {
   const narrowed = narrowCollectorSearchInput(input);
   if (!narrowed) {
     return { ok: false, message: "Check the collector search and try again." };
@@ -111,6 +111,7 @@ export async function searchLedgerCollectors(input: unknown): Promise<CollectorS
   const result = await createCustomerApiRequester()({
     path: `/staff?limit=${COLLECTOR_SEARCH_LIMIT}&offset=${offset}`,
     organizationId,
+    signal,
     validateResponse: staffPageResponseValidator(organizationId, COLLECTOR_SEARCH_LIMIT, offset),
     authorizeOrganization: (organization) => organization.role === "owner",
   });

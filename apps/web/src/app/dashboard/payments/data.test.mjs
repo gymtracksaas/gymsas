@@ -37,6 +37,7 @@ module.registerHooks({
 });
 
 const { canReadCashSummary } = await import("../deadlines/contracts.ts");
+const { POST: postCollectorSearch } = await import("./collector-search/route.ts");
 const { listPayments, loadDashboardOverview, resolveLedgerCollector, searchLedgerCollectors } = await import("./data.ts");
 
 const API_URL = "https://api.example.test";
@@ -101,8 +102,9 @@ let respond = () => {
 
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (url, init = {}) => {
-  calls.push({ method: (init.method ?? "GET").toUpperCase(), url: String(url), headers: init.headers });
-  return respond({ method: (init.method ?? "GET").toUpperCase(), url: String(url), headers: init.headers });
+  const request = { method: (init.method ?? "GET").toUpperCase(), url: String(url), headers: init.headers };
+  calls.push(request);
+  return respond({ ...request, signal: init.signal });
 };
 
 beforeEach(() => {
@@ -307,6 +309,44 @@ test("searchLedgerCollectors pages on demand and keeps deactivated collectors", 
   if (!second.ok) return;
   assert.equal(second.hasMore, false);
   assert.equal(second.items.length, 1);
+});
+
+test("collector search relays cancellation to a slow upstream fetch and the next search succeeds", async () => {
+  const first = new AbortController();
+  const upstream = Promise.withResolvers();
+  const defaultRespond = respond;
+  let staffCalls = 0;
+  respond = (request) => {
+    if (!request.url.includes("/staff?")) return defaultRespond(request);
+    if (++staffCalls > 1) return staffPage([staffMember(22)]);
+    upstream.resolve(request.signal);
+    return new Promise((resolve, reject) => {
+      request.signal.addEventListener("abort", () => reject(request.signal.reason), { once: true });
+      first.signal.addEventListener("abort", () => resolve(staffPage([staffMember(21)])), { once: true });
+    });
+  };
+  const search = (query, signal) => postCollectorSearch(new Request("https://web.example.test/collector-search", {
+    method: "POST",
+    body: JSON.stringify({ organizationId: ORGANIZATION_ID, query, offset: 0 }),
+    signal,
+  }));
+
+  const superseded = search("21", first.signal);
+  const upstreamSignal = await upstream.promise;
+  assert.equal(upstreamSignal.aborted, false);
+  first.abort();
+  await superseded;
+  assert.equal(upstreamSignal.aborted, true);
+
+  const latest = await search("22");
+  const outcome = await latest.json();
+  assert.equal(outcome.ok, true);
+  assert.deepEqual(outcome.items.map(({ value }) => value), [staffMember(22).authUserId]);
+});
+
+test("an already cancelled collector search makes no upstream request", async () => {
+  await searchLedgerCollectors({ organizationId: ORGANIZATION_ID, query: "", offset: 0 }, AbortSignal.abort());
+  assert.deepEqual(calls, []);
 });
 
 test("searchLedgerCollectors is refused for a non-owner", async () => {

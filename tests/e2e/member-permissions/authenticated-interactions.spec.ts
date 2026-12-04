@@ -21,6 +21,7 @@ type ApiTraffic = {
   count(path: string): number;
   responses: Map<string, { status: number; body: object | string }>;
   holdContext?: { received: () => void; release: Promise<void> };
+  holdNextStaff?: { received: () => void; disconnected: () => void };
   requests: Map<string, number>;
 };
 
@@ -45,6 +46,13 @@ const test = baseTest.extend<{}, { traffic: ApiTraffic; acceptance: MemberAccept
         target.search = incomingUrl.search;
         const path = target.pathname;
         traffic.requests.set(path, traffic.count(path) + 1);
+        const heldStaff = path === watchedPaths.staff ? traffic.holdNextStaff : undefined;
+        if (heldStaff) {
+          delete traffic.holdNextStaff;
+          outgoing.once("close", heldStaff.disconnected);
+          heldStaff.received();
+          return;
+        }
         const override = traffic.responses.get(path);
         if (override) {
           const streamed = typeof override.body === "string";
@@ -412,6 +420,34 @@ test("Owner dashboard isolates a failed cash widget and the ledger still loads",
     expect(traffic.count(watchedPaths.ledger)).toBe(ledgerBefore + 1);
   } finally {
     traffic.responses.delete(watchedPaths.overview);
+  }
+});
+
+test("Payments collector search cancels a superseded upstream request and displays the latest match", async ({ page, traffic }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  await signIn(page, owner);
+  await page.goto(`/dashboard/payments?organization=${owner.organizationId}`);
+  const input = page.getByRole("combobox", { name: "Encaissé par" });
+  await page.getByRole("button", { name: "Show collectors", exact: true }).click();
+  await expect(page.getByRole("option", { name: new RegExp(JOURNEY_FIXTURES.manager.userId) })).toBeVisible();
+
+  let markReceived!: () => void;
+  const received = new Promise<void>(resolve => { markReceived = resolve; });
+  let disconnected = false;
+  traffic.holdNextStaff = { received: markReceived, disconnected: () => { disconnected = true; } };
+  try {
+    await input.fill(JOURNEY_FIXTURES.manager.userId);
+    await received;
+    await input.fill(JOURNEY_FIXTURES.owner.userId);
+    await expect(page.getByRole("option", { name: new RegExp(JOURNEY_FIXTURES.owner.userId) })).toBeVisible();
+    await expect(page.getByRole("option", { name: new RegExp(JOURNEY_FIXTURES.manager.userId) })).toHaveCount(0);
+    await expect(page.getByText("Collector lookup is unavailable.")).toHaveCount(0);
+    await expect.poll(() => disconnected, {
+      timeout: 3_000,
+      message: "The first upstream socket closes before its API transport timeout",
+    }).toBe(true);
+  } finally {
+    delete traffic.holdNextStaff;
   }
 });
 
