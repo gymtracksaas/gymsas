@@ -30,21 +30,71 @@ function assertReceipt(receipt, binding) {
   }
 }
 
+function assertJobIdentity(jobs, binding) {
+  if (jobs.some(job => job.run_id !== binding.runId || job.run_attempt !== 1 ||
+      job.head_sha !== binding.approvedWorkflowSha)) {
+    throw new Error('GitHub Actions jobs did not match the dispatched run and attempt.');
+  }
+}
+
+export function directFullValidationStatus({ binding, run, jobs, plan, mergeRequest, branch }) {
+  if (!plan) throw new Error('Missing trusted full validation plan.');
+  assertValidationRun(run, { ...binding, profile: 'full', browserShards: plan.browserShards, publishing: true });
+  const publisher = jobs?.jobs?.filter(job => job.name === 'publish-gitlab-status');
+  if (publisher?.length !== 1 || publisher[0].status !== 'in_progress' || publisher[0].conclusion !== null) {
+    throw new Error('Expected the live protected publisher job.');
+  }
+  assertFullJobs({
+    total_count: jobs.total_count - 1,
+    jobs: jobs.jobs.filter(job => job.name !== 'publish-gitlab-status'),
+  }, plan);
+  assertJobIdentity(jobs.jobs, binding);
+
+  const { sourceRef, sha, mergeRequestIid, runId } = binding;
+  const sourceBranch = sourceRef.slice('refs/heads/'.length);
+  if (sourceBranch === 'develop' || sourceBranch === 'main') {
+    if (branch?.name !== sourceBranch || branch.commit?.id !== sha ||
+        ![plan.runWeb, plan.runApi, plan.runDb, plan.runBrowser].every(Boolean) ||
+        plan.runCatalog !== (sourceBranch === 'develop')) {
+      throw new Error('GitLab protected branch or full-run policy does not match this revision.');
+    }
+  } else if (!Number.isSafeInteger(mergeRequestIid) || mergeRequestIid < 1 ||
+      mergeRequest?.iid !== mergeRequestIid || mergeRequest.state !== 'opened' || mergeRequest.draft !== false ||
+      mergeRequest.target_branch !== 'develop' || mergeRequest.source_branch !== sourceBranch ||
+      mergeRequest.source_project_id !== projectId || mergeRequest.target_project_id !== projectId ||
+      mergeRequest.sha !== sha) {
+    throw new Error('GitLab merge request does not match this merge-ready revision.');
+  }
+
+  return {
+    state: 'success',
+    name: 'Blacksmith / Gymtrack validation',
+    ref: sourceBranch,
+    target_url: 'https://github.com/' + workflowRepository + '/actions/runs/' + runId,
+  };
+}
+
 export function fullValidationStatus({
   binding, run, jobs, evidence, signature, observerKey, inventory, mergeRequest, pipeline,
 }) {
   assertValidationRun(run, { ...binding, profile: 'full' });
   assertFullJobs(jobs);
-  if (jobs.jobs.some(job => job.run_id !== binding.runId || job.run_attempt !== 1 ||
-      job.head_sha !== binding.approvedWorkflowSha)) {
-    throw new Error('GitHub Actions jobs did not match the dispatched run and attempt.');
-  }
+  assertJobIdentity(jobs.jobs, binding);
   if (observerKey?.asymmetricKeyType !== 'ed25519' || observerKey.type !== 'public' ||
       !verify(null, evidence, observerKey, signature)) {
     throw new Error('Validation evidence was not signed by the trusted observer.');
   }
 
-  const { provenance, shards, smoke } = JSON.parse(evidence);
+  let record;
+  try {
+    record = JSON.parse(evidence);
+  } catch {
+    throw new Error('Signed evidence did not contain a valid validation record.');
+  }
+  if (typeof record !== 'object' || !record?.provenance || !record.smoke) {
+    throw new Error('Signed evidence did not contain a valid validation record.');
+  }
+  const { provenance, shards, smoke } = record;
   const { sha, sourceRef, runId, approvedWorkflowSha, pipelineId, mergeRequestIid } = binding;
   if (!Number.isSafeInteger(pipelineId) || pipelineId < 1 ||
       !Number.isSafeInteger(mergeRequestIid) || mergeRequestIid < 1 ||
@@ -78,7 +128,7 @@ export function fullValidationStatus({
   assertInventory(smoke.ids, smoke.projects.flatMap(project => project.ids));
 
   const sourceBranch = sourceRef.slice('refs/heads/'.length);
-  if (mergeRequest?.iid !== mergeRequestIid || mergeRequest.state !== 'opened' ||
+  if (mergeRequest?.iid !== mergeRequestIid || mergeRequest.state !== 'opened' || mergeRequest.draft !== false ||
       mergeRequest.target_branch !== 'develop' || mergeRequest.source_branch !== sourceBranch ||
       mergeRequest.source_project_id !== projectId || mergeRequest.target_project_id !== projectId ||
       mergeRequest.sha !== sha || mergeRequest.head_pipeline?.id !== pipelineId ||

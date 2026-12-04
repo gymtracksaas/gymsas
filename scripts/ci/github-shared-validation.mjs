@@ -4,8 +4,8 @@ import { pathToFileURL } from 'node:url';
 const repository = 'EGA-BUILDS/gymtrack-ci-cd';
 const workflowId = 435677871;
 const workflowBranch = 'main';
-const workflowSha = 'd2e629b4fa578a1974465fdadff001ec277c551d';
-const sharedJobs = new Map([
+const workflowSha = 'a0d136daf13ebae43e124738c0b55f22ebb211f4';
+const historicalSharedJobs = new Map([
   ['plan', 'success'],
   ['web-validation', 'success'],
   ['api-unit-validation', 'success'],
@@ -16,11 +16,17 @@ const sharedJobs = new Map([
   ['report-finish', 'skipped'],
 ]);
 const fullJobs = new Map([
-  ...sharedJobs,
+  ...historicalSharedJobs,
   ['api-e2e-validation', 'success'],
   ['delivery-validation', 'success'],
   ['candidate-catalog', 'success'],
 ]);
+const sharedJobs = new Map(historicalSharedJobs);
+sharedJobs.delete('report-start');
+sharedJobs.delete('report-finish');
+for (const name of ['api-e2e-validation', 'delivery-validation', 'candidate-catalog', 'publish-gitlab-status']) {
+  sharedJobs.set(name, 'skipped');
+}
 const pendingStatuses = new Set(['pending', 'queued', 'in_progress']);
 const knownStatuses = new Set(['completed', 'pending', 'queued', 'in_progress', 'waiting', 'requested']);
 const knownConclusions = new Set([
@@ -46,8 +52,38 @@ export function assertSharedJobs(response) {
   assertValidationJobs(response, sharedJobs, 'shared');
 }
 
-export function assertFullJobs(response) {
-  assertValidationJobs(response, fullJobs, 'full');
+export function assertFullJobs(response, plan) {
+  if (!plan) {
+    assertValidationJobs(response, fullJobs, 'full');
+    return;
+  }
+  const { runWeb, runApi, runDb, runCatalog, runBrowser, browserShards } = plan;
+  if (![runWeb, runApi, runDb, runCatalog, runBrowser].every(value => typeof value === 'boolean') ||
+      ![2, 4].includes(browserShards) || (runBrowser && (!runWeb || !runApi))) {
+    throw new Error('Invalid trusted full validation plan.');
+  }
+  const expected = enabled => enabled ? 'success' : 'skipped';
+  const jobs = new Map([
+    ['plan', 'success'],
+    ['delivery-validation', 'success'],
+    ['validation-gate', 'success'],
+    ['web-validation', expected(runWeb)],
+    ['api-unit-validation', expected(runApi)],
+    ['api-e2e-validation', expected(runApi)],
+    ['database-validation', expected(runDb)],
+    ['candidate-catalog', expected(runCatalog)],
+    ...(runBrowser
+      ? Array.from({ length: browserShards }, (_, index) => [`member-browser-validation (${index + 1}/${browserShards})`, 'success'])
+      : [['member-browser-validation', 'skipped']]),
+  ]);
+  const skippedMatrixName = 'member-browser-validation (${{ matrix.shard }}/${{ inputs.browser_shards }})';
+  const observed = !runBrowser && Array.isArray(response?.jobs)
+    ? { ...response, jobs: response.jobs.map(job =>
+        job?.name === skippedMatrixName && job.conclusion === 'skipped'
+          ? { ...job, name: 'member-browser-validation' }
+          : job) }
+    : response;
+  assertValidationJobs(observed, jobs, 'full');
 }
 
 function assertValidationJobs(response, requiredJobs, profile) {
@@ -56,7 +92,7 @@ function assertValidationJobs(response, requiredJobs, profile) {
   const missing = [...requiredJobs.keys()].filter(name => !names.has(name));
   if (!Number.isSafeInteger(count) || count < 0 || count > requiredJobs.size ||
       !Array.isArray(jobs) || jobs.length !== count || names.size !== jobs.length ||
-      missing.some(name => name !== 'report-finish') ||
+      missing.some(name => name !== 'report-finish' && name !== 'publish-gitlab-status') ||
       jobs.some(job => {
         const expected = requiredJobs.get(job?.name);
         if (expected === undefined) return true;
@@ -71,10 +107,18 @@ function assertValidationJobs(response, requiredJobs, profile) {
 }
 
 export async function waitForSharedJobs(fetchJobs, retryDelayMs = 3_000) {
+  await waitForValidationJobs(fetchJobs, assertSharedJobs, retryDelayMs);
+}
+
+export async function waitForFullJobs(fetchJobs, retryDelayMs = 3_000, plan) {
+  await waitForValidationJobs(fetchJobs, response => assertFullJobs(response, plan), retryDelayMs);
+}
+
+async function waitForValidationJobs(fetchJobs, assertJobs, retryDelayMs) {
   for (let retries = 0; ; retries++) {
     const response = await fetchJobs();
     try {
-      assertSharedJobs(response);
+      assertJobs(response);
       return;
     } catch (error) {
       if (!(error instanceof SharedJobsMismatch) || !error.settling || retries === 5) throw error;
@@ -83,18 +127,21 @@ export async function waitForSharedJobs(fetchJobs, retryDelayMs = 3_000) {
   }
 }
 
-export function assertValidationRun(run, { runId, sourceRef, sha, profile, approvedWorkflowSha }) {
+export function assertValidationRun(run, { runId, sourceRef, sha, profile, approvedWorkflowSha, browserShards = 4, publishing = false }) {
   if (!Number.isSafeInteger(runId) || runId < 1 || !/^refs\/heads\/.+/.test(sourceRef ?? '') ||
       !/^[a-f0-9]{40}$/.test(sha ?? '') || !/^[a-f0-9]{40}$/.test(approvedWorkflowSha ?? '') ||
-      !['shared', 'full'].includes(profile)) {
+      !['shared', 'full'].includes(profile) || ![2, 4].includes(browserShards)) {
     throw new Error('Missing trusted dispatch binding.');
   }
-  const title = 'Gymtrack · ' + sourceRef + ' · ' + sha + ' · ' + profile + ' · browser ×4';
+  const title = 'Gymtrack · ' + sourceRef + ' · ' + sha + ' · ' + profile + ' · browser ×' + browserShards;
   if (run?.id !== runId || run.workflow_id !== workflowId || run.event !== 'workflow_dispatch' ||
       run.head_branch !== workflowBranch || run.head_sha !== approvedWorkflowSha || run.display_title !== title) {
     throw new Error('GitHub Actions run identity did not match the dispatched source and workflow.');
   }
-  if (run.status !== 'completed' || run.conclusion !== 'success' || run.run_attempt !== 1) {
+  const authenticAttempt = publishing
+    ? run.status === 'in_progress' && run.conclusion === null
+    : run.status === 'completed' && run.conclusion === 'success';
+  if (!authenticAttempt || run.run_attempt !== 1) {
     throw new Error('The dispatched GitHub Actions attempt did not pass.');
   }
 }

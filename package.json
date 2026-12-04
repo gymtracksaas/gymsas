@@ -26,6 +26,7 @@
     "ci:status": "node scripts/ci/circleci-inspect.mjs status",
     "ci:logs": "node scripts/ci/circleci-inspect.mjs logs",
     "ci:evidence": "node scripts/ci/circleci-inspect.mjs evidence",
+    "ci:run": "node scripts/ci/github-run.mjs",
     "check:contract": "python3 scripts/ci/validate-customer-openapi.py docs/customer-domain-api-contract.yaml docs/payment-periods-api.yaml docs/demo-requests-api.yaml",
     "test:delivery": "node scripts/dev/require-test-files.mjs \"scripts/tests/*.test.mjs\" \"scripts/db/*.test.mjs\" \"scripts/delivery/*.test.mjs\" \"scripts/ci/*.test.mjs\" \"scripts/dev/*.test.mjs\" && node --test \"scripts/tests/*.test.mjs\" \"scripts/db/*.test.mjs\" \"scripts/delivery/*.test.mjs\" \"scripts/ci/*.test.mjs\" \"scripts/dev/*.test.mjs\"",
     "check:web": "pnpm run lint:web && pnpm run typecheck:web && pnpm run test:web && pnpm run build:web",

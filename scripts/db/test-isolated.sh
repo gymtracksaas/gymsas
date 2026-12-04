@@ -42,7 +42,15 @@ run_phase() (
     cluster_root="${TMPDIR:-/tmp}"
   fi
 
-  cluster="$(mktemp -d "$cluster_root/gymtrack-rls.XXXXXX")"
+  local shm_available
+  if [[ -d /dev/shm && -w /dev/shm ]] &&
+     shm_available="$(df -Pk /dev/shm | awk 'NR == 2 {print $4}')" &&
+     [[ "$shm_available" =~ ^[0-9]+$ ]] && (( shm_available >= 1048576 )); then
+    cluster="$(mktemp -d /dev/shm/gymtrack-rls.XXXXXX)" ||
+      cluster="$(mktemp -d "$cluster_root/gymtrack-rls.XXXXXX")"
+  else
+    cluster="$(mktemp -d "$cluster_root/gymtrack-rls.XXXXXX")"
+  fi
 
   cluster_initialized=0
   cluster_start_attempted=0
@@ -130,11 +138,13 @@ run_phase() (
   }
 
   trap cleanup EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
   if (( ${#pg_run[@]} > 0 )); then chown postgres:postgres "$cluster"; fi
   "${pg_run[@]}" "$pg_bin/initdb" -D "$cluster/data" -U postgres -A trust --no-sync "${locale_flags[@]}" >"$cluster/init.log"
   cluster_initialized=1
   cluster_start_attempted=1
-  "${pg_run[@]}" "$pg_bin/pg_ctl" -D "$cluster/data" -l "$cluster/server.log" -o "-h 127.0.0.1 -p 55440 -k \"$cluster\" -c fsync=off -c synchronous_commit=off" -w start >/dev/null
+  "${pg_run[@]}" "$pg_bin/pg_ctl" -D "$cluster/data" -l "$cluster/server.log" -o "-h 127.0.0.1 -p 55440 -k \"$cluster\" -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c shared_buffers=256MB" -w start >/dev/null
 
   export GYMTRACK_TEST_DATABASE_SOCKET="$cluster"
   export GYMTRACK_TEST_DATABASE_PORT=55440

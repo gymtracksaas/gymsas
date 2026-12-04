@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { test } from 'node:test';
-import { publishFullValidationStatus } from './github-full-validation.mjs';
+import { directFullValidationStatus, publishFullValidationStatus } from './github-full-validation.mjs';
+import { waitForFullJobs } from './github-shared-validation.mjs';
 
 const { publicKey, privateKey } = generateKeyPairSync('ed25519');
 const binding = {
@@ -72,7 +73,7 @@ function scenario() {
     },
     record: { provenance, shards, smoke: { ...receipt(projects.flatMap(project => project.ids)), projects } },
     mergeRequest: {
-      iid: 242, state: 'opened', target_branch: 'develop', source_branch: 'perf/example',
+      iid: 242, state: 'opened', draft: false, target_branch: 'develop', source_branch: 'perf/example',
       source_project_id: 86933795, target_project_id: 86933795,
       sha: binding.sha, head_pipeline: { id: 456 },
     },
@@ -84,7 +85,7 @@ function scenario() {
 }
 
 function publish({ input, record, mergeRequest, pipeline }, writes, signingKey = privateKey) {
-  const evidence = Buffer.from(JSON.stringify(record));
+  const evidence = Buffer.isBuffer(record) ? record : Buffer.from(JSON.stringify(record));
   return publishFullValidationStatus({
     ...input, evidence, signature: sign(null, evidence, signingKey),
     async gitlab(path, status) {
@@ -119,6 +120,7 @@ test('missing jobs, failed jobs and stale dispatches never publish', async () =>
     ({ input }) => { input.run.id++; },
     ({ input }) => { input.run.head_sha = 'c'.repeat(40); },
     ({ input }) => { input.run.display_title = input.run.display_title.replace(binding.sha, 'd'.repeat(40)); },
+    ({ mergeRequest }) => { mergeRequest.draft = true; },
     ({ mergeRequest }) => { mergeRequest.sha = 'e'.repeat(40); },
     ({ mergeRequest }) => { mergeRequest.head_pipeline.id = 999; },
     ({ mergeRequest }) => { mergeRequest.target_branch = 'main'; },
@@ -157,4 +159,81 @@ test('self-generated candidate evidence cannot publish with an untrusted signatu
   const candidateKey = generateKeyPairSync('ed25519').privateKey;
   await assert.rejects(publish(scenario(), writes, candidateKey), /not signed by the trusted observer/);
   assert.deepEqual(writes, []);
+});
+
+test('malformed signed evidence never publishes', async () => {
+  for (const record of [Buffer.from('{'), null, 1, {}, { provenance: {} }, { smoke: {} }]) {
+    const writes = [];
+    await assert.rejects(publish({ ...scenario(), record }, writes), /signed evidence did not contain/i);
+    assert.deepEqual(writes, []);
+  }
+});
+
+test('full job verification allows settling receipts up to five retries', async () => {
+  const { jobs: complete } = scenario().input;
+  const settling = { total_count: complete.total_count - 1, jobs: complete.jobs.slice(0, -1) };
+  let calls = 0;
+  await waitForFullJobs(async () => ++calls === 3 ? complete : settling, 0);
+  assert.equal(calls, 3);
+
+  calls = 0;
+  await assert.rejects(waitForFullJobs(async () => {
+    calls++;
+    return settling;
+  }, 0), /exact full validation job set/);
+  assert.equal(calls, 6);
+});
+
+test('direct validation requires exact jobs, an authorized skip and the live non-draft MR', () => {
+  const { input, mergeRequest } = scenario();
+  const plan = { runWeb: true, runApi: true, runDb: true, runCatalog: false, runBrowser: true, browserShards: 4 };
+  const jobs = input.jobs.jobs.filter(job => !job.name.startsWith('report-'));
+  jobs.find(job => job.name === 'candidate-catalog').conclusion = 'skipped';
+  jobs.push({ ...jobs[0], name: 'publish-gitlab-status', status: 'in_progress', conclusion: null });
+  const direct = {
+    ...input,
+    run: { ...input.run, status: 'in_progress', conclusion: null },
+    plan,
+    jobs: { total_count: jobs.length, jobs },
+    mergeRequest,
+  };
+  assert.deepEqual(directFullValidationStatus(direct), {
+    state: 'success', name: 'Blacksmith / Gymtrack validation', ref: 'perf/example',
+    target_url: 'https://github.com/EGA-BUILDS/gymtrack-ci-cd/actions/runs/123',
+  });
+  assert.throws(() => directFullValidationStatus({
+    ...direct, mergeRequest: { ...mergeRequest, sha: 'f'.repeat(40) },
+  }), /merge request does not match/);
+  assert.throws(() => directFullValidationStatus({
+    ...direct, mergeRequest: { ...mergeRequest, draft: true },
+  }), /merge request does not match/);
+  assert.throws(() => directFullValidationStatus({
+    ...direct, plan: { ...plan, runCatalog: true },
+  }), /exact full validation job set/);
+  jobs.find(job => job.name === 'validation-gate').conclusion = 'skipped';
+  assert.throws(() => directFullValidationStatus(direct), /exact full validation job set/);
+});
+
+test('direct validation recognizes the skipped GitHub browser matrix placeholder', () => {
+  const { input, mergeRequest } = scenario();
+  const plan = { runWeb: false, runApi: false, runDb: false, runCatalog: false, runBrowser: false, browserShards: 2 };
+  const required = new Set(['plan', 'delivery-validation', 'validation-gate']);
+  const jobs = input.jobs.jobs.filter(job => !job.name.startsWith('report-') &&
+    !job.name.startsWith('member-browser-validation')).map(job => ({
+    ...job, conclusion: required.has(job.name) ? 'success' : 'skipped',
+  }));
+  jobs.push({
+    ...jobs[0], name: 'member-browser-validation (${{ matrix.shard }}/${{ inputs.browser_shards }})',
+    conclusion: 'skipped',
+  });
+  jobs.push({ ...jobs[0], name: 'publish-gitlab-status', status: 'in_progress', conclusion: null });
+  const direct = {
+    ...input,
+    run: { ...input.run, status: 'in_progress', conclusion: null,
+      display_title: 'Gymtrack · ' + input.binding.sourceRef + ' · ' + input.binding.sha + ' · full · browser ×2' },
+    plan, jobs: { total_count: jobs.length, jobs }, mergeRequest,
+  };
+  assert.equal(directFullValidationStatus(direct).state, 'success');
+  jobs.at(-2).conclusion = 'success';
+  assert.throws(() => directFullValidationStatus(direct), /exact full validation job set/);
 });

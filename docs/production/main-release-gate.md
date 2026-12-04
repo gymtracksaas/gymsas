@@ -2,7 +2,7 @@
 
 Operator procedure and evidence requirements for releasing a reviewed `develop` revision to `main`, the reviewed production release branch. Start with the [production rollout runbook](rollout.md) for the end-to-end execution sequence.
 
-CircleCI owns the application repository's required GitLab pipeline status (`develop` uses the CircleCI + GitHub Actions/Blacksmith split; `main` runs `protected-branch-validation` on CircleCI); native GitLab execution is disabled and **Pipelines must succeed** stays enabled with skipped pipelines disallowed. Production steps are owner-controlled by default and subject to the [production release authority](../../AGENTS.md#standing-authorization). See [CI/CD architecture](../ci-cd.md), [Git/CI shipping](../ci-cd.md), [cutover and service checks](../ci-cd.md) and [delivery](../delivery.md).
+Native GitLab execution is disabled and **Pipelines must succeed** stays enabled with skipped pipelines disallowed. GitHub Actions and Blacksmith provide the required validation. CircleCI triggers remain paused. Production steps are owner-controlled by default and subject to the [production release authority](../../AGENTS.md#standing-authorization). See [CI/CD architecture](../ci-cd.md), [Git/CI shipping](../ci-cd.md), [cutover and service checks](../ci-cd.md) and [delivery](../delivery.md).
 
 ## 1. Preconditions
 
@@ -12,43 +12,34 @@ CircleCI owns the application repository's required GitLab pipeline status (`dev
 
 ## 2. Exact MR CI
 
-The expected workflow depends on the source branch:
+Use [full GitHub validation](../ci-cd.md#full-github-validation) for the exact MR source SHA. A feature MR may skip jobs only when the trusted diff plan permits it. A release MR from `develop` requires the full unskipped profile.
 
-| MR | Workflow for the current source SHA | Required jobs |
-| --- | --- | --- |
-| Feature branch → `develop` | `pilot-validation` | Six CircleCI validation jobs, `candidate-catalog`, and `validation-gate` (8 jobs) |
-| `develop` → `main` | `develop-shared-validation` | `github-shared-validation` (verified GitHub Actions/Blacksmith run & receipts for the exact SHA), `api-e2e-validation`, `delivery-validation`, and `validation-gate` (4 CircleCI jobs) |
-
-For either MR:
-
-- Verify the current MR source SHA and the CircleCI workflow/config revision. Every required job must appear exactly once, finish successfully, and belong to the same pipeline and project. For `pilot-validation` (and merged `main`'s `protected-branch-validation`), the six validation jobs are `web-validation`, `api-unit-validation`, `api-e2e-validation`, `delivery-validation`, `database-validation`, and `member-browser-validation`. For `develop-shared-validation`, also verify the linked GitHub Actions run, matrix jobs, and browser receipts referenced by `github-shared-validation`.
-- For each job that checks out code, verify that its checkout SHA equals `CIRCLE_SHA1` for the candidate. Require terminal success from `validation-gate`, which has no checkout and depends on the six validation jobs. Verify the required jobs individually.
-- The CircleCI external status must belong to that MR's selected current-head pipeline and ref. A Vercel-only or otherwise unrelated green status is not validation.
-- Missing, failed, canceled, skipped, pending, stale or incorrectly associated CircleCI evidence blocks the merge decision even if the UI appears green. MR validation certifies the source revision, not the merge result.
+- Run `pnpm ci:run` from the clean, pushed source revision. Verify the approved CI workflow revision, first attempt, source SHA, expected jobs and browser receipts.
+- Confirm the selected current-head GitLab pipeline contains the successful `Blacksmith / Gymtrack validation` status for the same GitHub run. Unrelated or stale green statuses do not satisfy the gate.
+- Record independent review or the applicable owner sign-off for the same source SHA.
 
 ## 3. Merged-main CI
 
-- After the merge to `main`, the push to `main` selects `protected-branch-validation` for the **merged main SHA**. Wait for it to finish; do not release from pre-merge evidence.
-- Verify that the six validation jobs and the no-op `validation-gate` each appear exactly once and finish successfully in the same pipeline and project. Verify that each code checkout matches the merged main SHA and that the jobs using caches use protected cache scope. `candidate-catalog` must be **absent** from this workflow.
-- This is post-merge evidence for the integrated revision. Release only the exact `main` SHA whose protected workflow passed; a successful source-MR pipeline does not substitute for it.
+- Run `pnpm ci:run` from the exact merged `main` revision and wait for the full unskipped profile.
+- Verify the approved workflow revision, exact source SHA, complete job set, browser receipts and GitLab status association. Release only that validated `main` SHA.
 
 ## 4. Protected tags without triggers
 
 - A release tag is an immutable anchor naming the exact merged-main SHA. Create it only after section 3 passes for that SHA. Do not move or reuse a tag; record `tag -> SHA` in the release evidence.
-- CircleCI selects a workflow only on a `push` event with an empty `pipeline.git.tag`. A `tag_push`, or a `push` carrying a tag, selects **no** workflow (see the event matrix in `scripts/tests/ci-config.test.mjs`). A tag therefore triggers no validation and is never CI evidence: do not treat "tag pushed" or a provider build on a tag as gate proof.
+- Creating a tag does not dispatch GitHub validation. Use the recorded full workflow result for its exact `main` SHA as gate evidence.
 - Protect the tag/ref so only authorized operators can create it. Before creating a tag, verify the live Vercel projects and any external integrations have no production deploy, promotion, or alias automation on tag creation. Record provider deployment, alias moves, and hosted smoke separately.
 
 ## 5. Failure rehearsal
 
 Certify enforcement with disposable candidates, never on the release ref:
 
-1. A deliberately broken feature push produces incomplete or failed `pilot-validation` evidence and is merge-negative even if the gate or another status appears green.
-2. A candidate whose exact `main` SHA lacks complete `protected-branch-validation` evidence is not releasable and is not tagged.
+1. A deliberately broken feature revision stays blocked before dispatch and after failed validation.
+2. A candidate whose exact `main` SHA lacks complete full GitHub validation evidence is not releasable and is not tagged.
 3. Restore or remove disposable artifacts. Never forge statuses or weaken checks; a historical rehearsal does not certify a new revision.
 
 ## 6. Evidence record
 
-Attach to the release record: candidate SHA and ref; MR head pipeline/ref with CircleCI status association; workflow/config revision and every validation job URL; the exact job set, each once and terminal-success, from one pipeline/project; merged-main SHA with its protected workflow result and SHAs from jobs that check out code; tag name mapped to SHA with protection confirmed and no trigger; independent reviewer identity and date; rehearsal result. Owner-recorded provider deployment SHA and hosted smoke are listed separately and are not claimed by CI or local checks.
+Attach to the release record: candidate SHA and ref; MR head pipeline and Blacksmith status association; approved workflow revision, run ID and attempt; validation job URLs and browser receipts; merged-main SHA with its protected workflow result and SHAs from jobs that check out code; tag name mapped to SHA with protection confirmed and no trigger; independent reviewer identity and date; rehearsal result. Owner-recorded provider deployment SHA and hosted smoke are listed separately and are not claimed by CI or local checks.
 
 ## Gate status and gaps
 
