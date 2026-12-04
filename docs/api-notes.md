@@ -89,6 +89,9 @@ with attachment filename, six French display columns, UTF-8 BOM, semicolon
 delimiters, and formula neutralization (omits `phone`, internal IDs, and
 amounts).
 
+The dashboard cancels an in-progress CSV download when the user leaves the
+deadlines page or changes the export filters.
+
 ### `GET` and `POST /membership-deadlines/{membershipId}/renewal`
 
 - **`GET`** returns `{ start, defaultStart, contiguousStart, todayStart, isLate, expiredOn, planId, plans }`.
