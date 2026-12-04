@@ -45,14 +45,16 @@ test('dispatches standalone validation with an exact SHA and no status write', (
   });
 });
 
-test('reports the exact protected branch without a merge request IID', () => {
-  const { calls, run } = checkout({ branch: 'develop' });
-  assert.throws(() => dispatchValidation(['--mr', '243'], run), /feature merge request/);
-  const { inputs } = dispatchValidation(['--dry-run'], run);
-  assert.equal(inputs.source_ref, 'refs/heads/develop');
-  assert.equal(inputs.report_status, 'true');
-  assert.equal(inputs.merge_request_iid, undefined);
-  assert.deepEqual(calls, []);
+test('dispatches protected branches with report_status=false and no merge request IID', () => {
+  for (const branch of ['develop', 'main']) {
+    const { calls, run } = checkout({ branch });
+    assert.throws(() => dispatchValidation(['--mr', '243'], run), /feature merge request/);
+    const { inputs } = dispatchValidation(['--dry-run'], run);
+    assert.equal(inputs.source_ref, 'refs/heads/' + branch);
+    assert.equal(inputs.report_status, 'false');
+    assert.equal(inputs.merge_request_iid, undefined);
+    assert.deepEqual(calls, []);
+  }
 });
 
 test('dispatches publication with an explicit feature merge request IID', () => {

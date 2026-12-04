@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 const repository = 'EGA-BUILDS/gymtrack-ci-cd';
 const workflowId = 435677871;
 const workflowBranch = 'main';
-const workflowSha = 'a0d136daf13ebae43e124738c0b55f22ebb211f4';
+const workflowSha = '2ee59b44846d237382868326c67f979e8c29d3cc';
 const historicalSharedJobs = new Map([
   ['plan', 'success'],
   ['web-validation', 'success'],
