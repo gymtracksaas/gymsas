@@ -94,7 +94,9 @@ Update affected owning docs in the **same MR** (also surfaced by
 
 Run exact-head GitHub Actions + Blacksmith validation (`pnpm ci:run --mr <iid> --watch`,
 after local `pnpm checks:changed` passes and the MR is ready) plus post-merge
-`pnpm ci:run --watch` on `develop`, and follow review rules in
+`pnpm ci:run --watch` on `develop` for app/SQL/tooling merges (skip redundant
+post-merge `develop` dispatch after pure docs-only or CI-script/pin-only merges),
+and follow review rules in
 [docs/ci-cd.md](../ci-cd.md#record-review-or-an-owner-exception).
 
 ## 5. GitLab issues, branches and handoff

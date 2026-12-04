@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 const repository = 'EGA-BUILDS/gymtrack-ci-cd';
 const workflowId = 435677871;
 const workflowBranch = 'main';
-const workflowSha = 'a949f643f74dadd0cf492fcaeb51aeea3e292612';
+const workflowSha = 'b37e639504397dab55aa5665470c4404078f61ac';
 const historicalSharedJobs = new Map([
   ['plan', 'success'],
   ['web-validation', 'success'],
@@ -57,8 +57,8 @@ export function assertFullJobs(response, plan) {
     assertValidationJobs(response, fullJobs, 'full');
     return;
   }
-  const { runWeb, runApi, runDb, runCatalog, runBrowser, browserShards } = plan;
-  if (![runWeb, runApi, runDb, runCatalog, runBrowser].every(value => typeof value === 'boolean') ||
+  const { runWeb, runApi, runApiE2e = runApi, runDb, runCatalog, runBrowser, browserShards } = plan;
+  if (![runWeb, runApi, runApiE2e, runDb, runCatalog, runBrowser].every(value => typeof value === 'boolean') ||
       ![2, 4].includes(browserShards) || (runBrowser && (!runWeb || !runApi))) {
     throw new Error('Invalid trusted full validation plan.');
   }
@@ -69,7 +69,7 @@ export function assertFullJobs(response, plan) {
     ['validation-gate', 'success'],
     ['web-validation', expected(runWeb)],
     ['api-unit-validation', expected(runApi)],
-    ['api-e2e-validation', expected(runApi)],
+    ['api-e2e-validation', expected(runApiE2e)],
     ['database-validation', expected(runDb)],
     ['candidate-catalog', expected(runCatalog)],
     ...(runBrowser
