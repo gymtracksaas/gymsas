@@ -336,6 +336,11 @@ test("narrow viewport navigation, dialog focus and theme switching", async ({ pa
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
     await expect(open).toBeFocused();
+    await open.click();
+    await expect(dialog).toBeVisible();
+    await page.mouse.click(382, 400);
+    await expect(dialog).toBeHidden();
+    await expect(open).toBeFocused();
   });
 
   await test.step("navigate to a section and keep the dialog closed", async () => {

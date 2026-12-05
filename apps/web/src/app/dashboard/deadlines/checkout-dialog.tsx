@@ -1,6 +1,6 @@
 "use client";
 
-import { Dialog } from "radix-ui";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useEffect, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -21,10 +21,11 @@ type CashRead = Extract<CheckoutReadResult, { kind: "cash" }>;
 type Receipt = Loaded<typeof collectCash>;
 type RenewalReceipt = Loaded<typeof renew>["receipt"];
 const selectClass = "h-11 w-full rounded-lg border border-border bg-background px-3";
-export default function CheckoutDialog({ capabilities, task, dismiss, open }: {
+export default function CheckoutDialog({ capabilities, task, dismiss, open, onCloseAutoFocus }: {
   capabilities: CheckoutCapabilities;
   task: CheckoutTask;
   dismiss: () => void;
+  onCloseAutoFocus: (event: Event) => void;
   open: (task: CheckoutTask) => void;
 }) {
   const router = useRouter();
@@ -172,51 +173,50 @@ export default function CheckoutDialog({ capabilities, task, dismiss, open }: {
   const ready = !done && (task.kind === "code" || !!canCollect || correction || (task.kind === "renew" && !!plan && !!end));
   const title = task.kind === "code" ? dialogCopy.title : task.kind === "renew" ? "Renouveler l’abonnement" :
     correction ? "Corriger l’encaissement" : receipt ? "Reçu d’encaissement" : "Confirmer l’encaissement";
-  return <Dialog.Root open onOpenChange={open => { if (!open && !pending && !lockedFields) dismiss(); }}>
-    <Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-40 bg-black/70" />
-      <Dialog.Content lang={task.kind === "code" && cashCodeLocale === "en" ? "en" : "fr-MA"} className="fixed inset-x-0 bottom-0 z-50 max-h-[90dvh] overflow-y-auto rounded-t-2xl border bg-card p-6 shadow-xl sm:inset-auto sm:top-1/2 sm:left-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl">
-        <Dialog.Title className="text-xl font-semibold">{title}</Dialog.Title>
-        <Dialog.Description className="my-2 text-sm text-muted-foreground">{task.kind === "code" ?
-          dialogCopy.description :
-          task.row.name + (task.row.memberNumber ? " · " + task.row.memberNumber : "") + " · " + task.row.site}</Dialog.Description>
-        {task.kind === "cash" && period && <p className="my-3">Espèces · <strong>{formatMad(period.amount)}</strong><br/>
-          Du {formatSiteDate(period.from)} au {formatSiteDate(new Date(Date.parse(period.until + "T00:00:00Z") - 86400000).toISOString().slice(0,10))}</p>}
-        {summary && <ReceiptSummaryCard className="my-3" locale="fr" receipt={summary} timeZone={timeZone} />}
-        {receipt && !summary && <p className="my-3 break-all text-sm">Reçu {receipt.id}<br/>{formatSiteDateTime(receipt.receivedAt, timeZone)}</p>}
-        {capabilities.canReverse && receipt && !receipt.reversed && !correction && <Button type="button" variant="outline" onClick={() => {
-          setCorrection(true); setDone(false); setNotice("");
-        }}>Corriger ce règlement</Button>}
-        {pinFallback && !lockedFields && task.kind !== "code" &&
-          <Button type="button" variant="outline" disabled={pending} onClick={() => open({ kind: "code" })}>Configurer mon code de caisse</Button>}
-        <form onSubmit={submit} className="mt-4 space-y-4">
-          {task.kind === "code" && !done && <label className="block">{dialogCopy.password}<Input name="password" autoComplete="current-password" type="password" required /></label>}
-          {task.kind === "renew" && options && !done && !correction && <>
-            {options.isLate && <div className="rounded-lg border border-warning-border bg-warning/40 px-3 py-2 text-sm">
-              <p>Expiré le {formatSiteDate(options.expiredOn ?? options.todayStart)} — commencer aujourd’hui ou le {formatSiteDate(options.contiguousStart)} ?</p>
-              <Button type="button" variant="outline" disabled={frozen} className="mt-2" onClick={() =>
-                setStart(current => current === options.todayStart ? options.contiguousStart : options.todayStart)}>
-                {start === options.todayStart ? "Commencer le " + formatSiteDate(options.contiguousStart) : "Commencer aujourd’hui"}
-              </Button>
-            </div>}
-            <label className="block">Formule<select required className={selectClass} value={planId} disabled={frozen} onChange={e => setPlan(e.target.value)}>
-              <option value="">Choisir une formule</option>{options.plans.map(p => <option key={p.id} value={p.id}>{p.name} · {p.price} MAD</option>)}</select></label>
-            <label className="block">Date de début<Input type="date" min={options.contiguousStart} required value={start} disabled={frozen} onChange={e=>setStart(e.target.value)} /></label>
-            {end && <p>Fin de validité le <strong>{formatSiteDate(end)}</strong></p>}
-          </>}
-          {correction && <label className="block">Motif de correction<Input name="reason" required maxLength={500} readOnly={pending || !!lockedFields}/></label>}
-          {ready && pinShown && !lockedFields && <label className="block">{task.kind === "code" ? dialogCopy.code : "Code de caisse"}
-            <Input name="pin" type="password" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} autoComplete="off" required /></label>}
-          {ready && pinShown && !lockedFields && !hasCashPin && task.kind !== "code" &&
-            <p className="text-sm text-muted-foreground">Aucun code de caisse n’est encore enregistré pour votre compte.</p>}
-          {task.kind === "code" && !done && <label className="block">{dialogCopy.confirmation}<Input name="confirmation" type="password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} autoComplete="off" required /></label>}
-          <p role="status" aria-live="polite">{pending ? dialogCopy.saving : notice || (task.kind !== "code" && !options && !period ? "Chargement…" : "")}</p>
-          <div className="flex flex-wrap gap-2">{ready && <Button type="submit" disabled={pending}>{task.kind === "code" ? dialogCopy.save :
-            lockedFields ? "Vérifier le résultat" : correction ? "Confirmer la correction" :
-              task.kind === "renew" ? free ? "Confirmer la formule gratuite" : "Confirmer le renouvellement" :
-                "Confirmer les " + formatMad(period!.amount)}</Button>}
-            <Button type="button" variant="outline" disabled={pending || !!lockedFields} onClick={dismiss}>{done || receipt && !correction ? dialogCopy.close : dialogCopy.cancel}</Button>
-          </div>
-        </form>
-      </Dialog.Content></Dialog.Portal>
-  </Dialog.Root>;
+  return <Dialog open onOpenChange={open => { if (!open && !pending && !lockedFields) dismiss(); }}>
+    <DialogContent onCloseAutoFocus={onCloseAutoFocus} lang={task.kind === "code" && cashCodeLocale === "en" ? "en" : "fr-MA"} className="max-h-[90dvh] p-6 sm:max-w-md">
+      <DialogTitle className="text-xl font-semibold">{title}</DialogTitle>
+      <DialogDescription className="my-2 text-sm text-muted-foreground">{task.kind === "code" ?
+        dialogCopy.description :
+        task.row.name + (task.row.memberNumber ? " · " + task.row.memberNumber : "") + " · " + task.row.site}</DialogDescription>
+      {task.kind === "cash" && period && <p className="my-3">Espèces · <strong>{formatMad(period.amount)}</strong><br/>
+        Du {formatSiteDate(period.from)} au {formatSiteDate(new Date(Date.parse(period.until + "T00:00:00Z") - 86400000).toISOString().slice(0,10))}</p>}
+      {summary && <ReceiptSummaryCard className="my-3" locale="fr" receipt={summary} timeZone={timeZone} />}
+      {receipt && !summary && <p className="my-3 break-all text-sm">Reçu {receipt.id}<br/>{formatSiteDateTime(receipt.receivedAt, timeZone)}</p>}
+      {capabilities.canReverse && receipt && !receipt.reversed && !correction && <Button type="button" variant="outline" onClick={() => {
+        setCorrection(true); setDone(false); setNotice("");
+      }}>Corriger ce règlement</Button>}
+      {pinFallback && !lockedFields && task.kind !== "code" &&
+        <Button type="button" variant="outline" disabled={pending} onClick={() => open({ kind: "code" })}>Configurer mon code de caisse</Button>}
+      <form onSubmit={submit} className="mt-4 space-y-4">
+        {task.kind === "code" && !done && <label className="block">{dialogCopy.password}<Input name="password" autoComplete="current-password" type="password" required /></label>}
+        {task.kind === "renew" && options && !done && !correction && <>
+          {options.isLate && <div className="rounded-lg border border-warning-border bg-warning/40 px-3 py-2 text-sm">
+            <p>Expiré le {formatSiteDate(options.expiredOn ?? options.todayStart)} — commencer aujourd’hui ou le {formatSiteDate(options.contiguousStart)} ?</p>
+            <Button type="button" variant="outline" disabled={frozen} className="mt-2" onClick={() =>
+              setStart(current => current === options.todayStart ? options.contiguousStart : options.todayStart)}>
+              {start === options.todayStart ? "Commencer le " + formatSiteDate(options.contiguousStart) : "Commencer aujourd’hui"}
+            </Button>
+          </div>}
+          <label className="block">Formule<select required className={selectClass} value={planId} disabled={frozen} onChange={e => setPlan(e.target.value)}>
+            <option value="">Choisir une formule</option>{options.plans.map(p => <option key={p.id} value={p.id}>{p.name} · {p.price} MAD</option>)}</select></label>
+          <label className="block">Date de début<Input type="date" min={options.contiguousStart} required value={start} disabled={frozen} onChange={e=>setStart(e.target.value)} /></label>
+          {end && <p>Fin de validité le <strong>{formatSiteDate(end)}</strong></p>}
+        </>}
+        {correction && <label className="block">Motif de correction<Input name="reason" required maxLength={500} readOnly={pending || !!lockedFields}/></label>}
+        {ready && pinShown && !lockedFields && <label className="block">{task.kind === "code" ? dialogCopy.code : "Code de caisse"}
+          <Input name="pin" type="password" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} autoComplete="off" required /></label>}
+        {ready && pinShown && !lockedFields && !hasCashPin && task.kind !== "code" &&
+          <p className="text-sm text-muted-foreground">Aucun code de caisse n’est encore enregistré pour votre compte.</p>}
+        {task.kind === "code" && !done && <label className="block">{dialogCopy.confirmation}<Input name="confirmation" type="password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} autoComplete="off" required /></label>}
+        <p role="status" aria-live="polite">{pending ? dialogCopy.saving : notice || (task.kind !== "code" && !options && !period ? "Chargement…" : "")}</p>
+        <div className="flex flex-wrap gap-2">{ready && <Button type="submit" disabled={pending}>{task.kind === "code" ? dialogCopy.save :
+          lockedFields ? "Vérifier le résultat" : correction ? "Confirmer la correction" :
+            task.kind === "renew" ? free ? "Confirmer la formule gratuite" : "Confirmer le renouvellement" :
+              "Confirmer les " + formatMad(period!.amount)}</Button>}
+          <Button type="button" variant="outline" disabled={pending || !!lockedFields} onClick={dismiss}>{done || receipt && !correction ? dialogCopy.close : dialogCopy.cancel}</Button>
+        </div>
+      </form>
+    </DialogContent>
+  </Dialog>;
 }

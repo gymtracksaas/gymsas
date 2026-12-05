@@ -115,6 +115,7 @@ cashCopyTest("Members cash actions use consistent English for Staff and Owner", 
       await page.keyboard.press("Escape");
     }
     await expect(dialog).toHaveCount(0);
+    await expect(codeButton).toBeFocused();
     await expect(page).toHaveURL(membersPath);
 
     const registerStart = cashCopyRequests.length;

@@ -1,10 +1,11 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import Link, { useLinkStatus } from "next/link";
 import { LogOut, Menu, PanelLeft, PanelLeftClose, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { ThemeSwitch } from "@/components/theme-switch";
 import { cn } from "@/lib/utils";
 import {
@@ -27,9 +28,6 @@ import {
 const FOCUS_RING =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
-const MOBILE_DIALOG_ID = "dashboard-navigation-dialog";
-const MOBILE_DIALOG_TITLE_ID = "dashboard-navigation-dialog-title";
-
 export function DashboardFrame({
   activeKey = "dashboard",
   navigation,
@@ -47,30 +45,53 @@ export function DashboardFrame({
   signedInEmail: string | null;
 }) {
   const [collapsed, setCollapsed] = useState(false);
-  const dialogRef = useRef<HTMLDialogElement>(null);
+  const [mobileOpen, setMobileOpen] = useState(false);
 
-  const closeDialog = () => dialogRef.current?.close();
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const desktop = window.matchMedia("(min-width: 64rem)");
+    const closeOnDesktop = () => { if (desktop.matches) setMobileOpen(false); };
+    desktop.addEventListener("change", closeOnDesktop);
+    return () => desktop.removeEventListener("change", closeOnDesktop);
+  }, [mobileOpen]);
+
+  const closeDialog = () => setMobileOpen(false);
 
   return (
     <>
-      <header className="sticky top-0 z-30 flex min-h-14 items-center justify-between gap-3 border-b border-border bg-background px-4 lg:hidden">
-        <Brand />
-        <div className="ml-auto flex items-center gap-1">
-          <ThemeSwitch />
-          <Button
-            aria-controls={MOBILE_DIALOG_ID}
-            aria-haspopup="dialog"
-            aria-label="Open navigation"
-            className={cn("size-11 focus-visible:ring-ring", FOCUS_RING)}
-            onClick={() => dialogRef.current?.showModal()}
-            size="icon-lg"
-            type="button"
-            variant="outline"
-          >
-            <Menu aria-hidden="true" />
-          </Button>
-        </div>
-      </header>
+      <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
+        <header className="sticky top-0 z-30 flex min-h-14 items-center justify-between gap-3 border-b border-border bg-background px-4 lg:hidden">
+          <Brand />
+          <div className="ml-auto flex items-center gap-1">
+            <ThemeSwitch />
+            <SheetTrigger asChild>
+              <Button
+                aria-label="Open navigation"
+                className={cn("size-11 focus-visible:ring-ring", FOCUS_RING)}
+                size="icon-lg"
+                type="button"
+                variant="outline"
+              >
+                <Menu aria-hidden="true" />
+              </Button>
+            </SheetTrigger>
+          </div>
+        </header>
+        <SheetContent aria-describedby={undefined} className="p-4">
+          <SheetTitle className="sr-only">Navigation</SheetTitle>
+          <SidebarPanel
+            activeKey={activeKey}
+            collapsed={false}
+            navigation={navigation}
+            neutral={neutral}
+            onClose={closeDialog}
+            onNavigate={closeDialog}
+            organizationName={organizationName}
+            roleLabel={roleLabel}
+            signedInEmail={signedInEmail}
+          />
+        </SheetContent>
+      </Sheet>
 
       <aside
         aria-label="Workspace sidebar"
@@ -91,29 +112,6 @@ export function DashboardFrame({
         />
       </aside>
 
-      <dialog
-        aria-labelledby={MOBILE_DIALOG_TITLE_ID}
-        className="fixed top-0 left-0 z-50 m-0 h-dvh max-h-none w-[86%] max-w-xs border-0 bg-card p-0 text-foreground shadow-2xl backdrop:bg-black/60 lg:hidden"
-        id={MOBILE_DIALOG_ID}
-        ref={dialogRef}
-      >
-        <div className="flex h-full flex-col overflow-y-auto p-4">
-          <h2 className="sr-only" id={MOBILE_DIALOG_TITLE_ID}>
-            Navigation
-          </h2>
-          <SidebarPanel
-            activeKey={activeKey}
-            collapsed={false}
-            navigation={navigation}
-            neutral={neutral}
-            onClose={closeDialog}
-            onNavigate={closeDialog}
-            organizationName={organizationName}
-            roleLabel={roleLabel}
-            signedInEmail={signedInEmail}
-          />
-        </div>
-      </dialog>
     </>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import type { CheckoutCapabilities, CheckoutTask } from "./checkout-capabilities";
 
 const CheckoutDialog = dynamic(() => import("./checkout-dialog"), {
@@ -17,7 +17,16 @@ export function useCheckoutWorkspace() {
 
 export function CheckoutWorkspace({ capabilities, children }: { capabilities: CheckoutCapabilities; children: ReactNode }) {
   const [task, setTask] = useState<CheckoutTask | null>(null);
-  const value = useMemo(() => ({ ...capabilities, open: setTask }), [capabilities]);
+  const opener = useRef<HTMLElement | null>(null);
+  const restoreFocus = useRef(false);
+  const value = useMemo(() => ({
+    ...capabilities,
+    open: (next: CheckoutTask) => {
+      const focused = document.activeElement;
+      opener.current = focused instanceof HTMLElement ? focused : null;
+      setTask(next);
+    },
+  }), [capabilities]);
   const taskKey = !task || task.kind === "code"
     ? "code"
     : task.kind + task.row.membershipId + (task.kind === "cash" ? task.row.periodId ?? "" : "");
@@ -25,7 +34,21 @@ export function CheckoutWorkspace({ capabilities, children }: { capabilities: Ch
   return (
     <Workspace.Provider value={value}>
       {children}
-      {task && <CheckoutDialog key={taskKey} capabilities={capabilities} task={task} open={setTask} dismiss={() => setTask(null)} />}
+      {task && (
+        <CheckoutDialog key={taskKey} capabilities={capabilities} task={task} open={setTask}
+          dismiss={() => {
+            restoreFocus.current = true;
+            setTask(null);
+          }}
+          onCloseAutoFocus={event => {
+            event.preventDefault();
+            if (!restoreFocus.current) return;
+            restoreFocus.current = false;
+            if (opener.current?.isConnected) opener.current.focus({ preventScroll: true });
+            opener.current = null;
+          }}
+        />
+      )}
     </Workspace.Provider>
   );
 }

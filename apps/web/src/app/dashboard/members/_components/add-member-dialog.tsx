@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, type ReactNode } from "react";
-import { Dialog } from "radix-ui";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -34,8 +34,8 @@ export function AddMemberDialog({
   const contentRef = useRef<HTMLDivElement>(null);
 
   return (
-    <Dialog.Root>
-      <Dialog.Trigger asChild>
+    <Dialog>
+      <DialogTrigger asChild>
         <Button
           className={cn(
             "h-11 w-full bg-primary px-4 text-primary-foreground hover:bg-primary/90 focus-visible:ring-ring sm:w-auto",
@@ -45,48 +45,45 @@ export function AddMemberDialog({
         >
           Add member
         </Button>
-      </Dialog.Trigger>
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/70" />
-        <Dialog.Content
-          className="fixed inset-x-0 bottom-0 z-50 max-h-[calc(100dvh-1rem)] overflow-y-auto rounded-t-2xl border border-border bg-card p-5 text-foreground shadow-2xl sm:inset-auto sm:top-1/2 sm:left-1/2 sm:max-h-[calc(100dvh-2rem)] sm:w-[calc(100%-2rem)] sm:max-w-lg sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl sm:p-6"
-          onFocusOutside={(event) => event.preventDefault()}
-          onOpenAutoFocus={(event) => {
+      </DialogTrigger>
+      <DialogContent
+        onFocusOutside={(event) => event.preventDefault()}
+        onOpenAutoFocus={(event) => {
+          const firstField = contentRef.current?.querySelector<HTMLElement>("select, input:not([type='hidden'])");
+          if (firstField) {
             event.preventDefault();
-            contentRef.current
-              ?.querySelector<HTMLElement>("select, input:not([type='hidden'])")
-              ?.focus();
-          }}
-          onPointerDownOutside={(event) => event.preventDefault()}
-          ref={contentRef}
-        >
-          <div className="flex items-start justify-between gap-4">
-            <div className="min-w-0">
-              <Dialog.Title className="text-xl font-semibold tracking-tight">
-                Add member
-              </Dialog.Title>
-              <Dialog.Description className="mt-1 text-sm leading-relaxed text-muted-foreground">
-                Create a member in {organizationName} at one of your authorized sites.
-              </Dialog.Description>
-            </div>
-            <Dialog.Close asChild>
-              <Button aria-label="Close add member dialog" className="size-11" size="icon" type="button" variant="ghost">
-                <X aria-hidden="true" />
-              </Button>
-            </Dialog.Close>
+            firstField.focus();
+          }
+        }}
+        onPointerDownOutside={(event) => event.preventDefault()}
+        ref={contentRef}
+      >
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <DialogTitle className="text-xl font-semibold tracking-tight">
+              Add member
+            </DialogTitle>
+            <DialogDescription className="mt-1 text-sm leading-relaxed text-muted-foreground">
+              Create a member in {organizationName} at one of your authorized sites.
+            </DialogDescription>
           </div>
+          <DialogClose asChild>
+            <Button aria-label="Close add member dialog" className="size-11" size="icon" type="button" variant="ghost">
+              <X aria-hidden="true" />
+            </Button>
+          </DialogClose>
+        </div>
 
-          <div className="mt-5">{children}</div>
+        <div className="mt-5">{children}</div>
 
-          <div className="mt-4 flex justify-end">
-            <Dialog.Close asChild>
-              <Button className="h-11 px-4" type="button" variant="outline">
-                Cancel
-              </Button>
-            </Dialog.Close>
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+        <div className="mt-4 flex justify-end">
+          <DialogClose asChild>
+            <Button className="h-11 px-4" type="button" variant="outline">
+              Cancel
+            </Button>
+          </DialogClose>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
