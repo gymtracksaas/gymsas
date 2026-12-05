@@ -244,7 +244,7 @@ describe('the cutover race between a legacy writer and the correcting migration'
       const [row] = await harness.admin`SELECT count(*)::int AS waiting FROM pg_locks
         WHERE locktype = 'relation' AND relation = ${relation}::regclass AND NOT granted`;
       if (Number(row.waiting) > 0) return true;
-      // quarantine: #0 existing real-time sleep in test
+      // quarantine: #109 existing real-time sleep in test
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
     return false;

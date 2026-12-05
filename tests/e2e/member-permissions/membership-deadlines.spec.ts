@@ -4,7 +4,7 @@ import { expect, noCustomActionsTest as test } from "./journey-fixtures.ts";
 import { signIn } from "./browser-steps.ts";
 import { JOURNEY_FIXTURES, JOURNEY_ORGANIZATIONS, JOURNEY_SITES, LOCAL_API_URL } from "./local-harness.ts";
 
-// quarantine: #0 existing multi-step journey timeout override
+// quarantine: #109 existing multi-step journey timeout override
 test.setTimeout(120_000);
 
 test("Owner views local membership deadlines, exports all matching rows and sees actual payment states", async ({ page, request, acceptance }) => {

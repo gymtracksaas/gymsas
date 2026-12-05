@@ -38,12 +38,14 @@ const ALLOWED_COMMENT_MARKERS = [
   'next-env',
   'begin:nextjs-agent-rules',
   'end:nextjs-agent-rules',
-  'quarantine:',
 ];
+
+const QUARANTINE_COMMENT_RE = /^\/\/\s*quarantine:\s+#[1-9]\d*\s+\S+/;
 
 export function isAllowedComment(text) {
   const trimmed = String(text ?? '').trim();
   if (trimmed.startsWith('#!')) return true;
+  if (QUARANTINE_COMMENT_RE.test(trimmed)) return true;
   const lower = trimmed.toLowerCase();
   return ALLOWED_COMMENT_MARKERS.some((marker) => lower.includes(marker));
 }

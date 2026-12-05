@@ -274,7 +274,7 @@ test('timeout bounds a fetch that never resolves', async () => {
   }), { timeoutMs: 50 });
   const started = Date.now();
   await expectCode(client.get('/x'), 'EVIDENCE_HTTP_TIMEOUT');
-  // quarantine: #0 existing wall-clock expiry/deadline assertion
+  // quarantine: #109 existing wall-clock expiry/deadline assertion
   assert.ok(Date.now() - started < 2000, 'timeout must fire promptly');
 });
 
@@ -288,7 +288,7 @@ test('timeout bounds response-body reading, not just the fetch', async () => {
   const client = makeClient(async () => new Response(hanging), { timeoutMs: 50 });
   const started = Date.now();
   await expectCode(client.get('/x'), 'EVIDENCE_HTTP_TIMEOUT');
-  // quarantine: #0 existing wall-clock expiry/deadline assertion
+  // quarantine: #109 existing wall-clock expiry/deadline assertion
   assert.ok(Date.now() - started < 2000, 'body read must respect the deadline');
 });
 

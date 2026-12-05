@@ -11,7 +11,7 @@ let acceptance: MemberAcceptanceHarness;
 for (const activated of [true, false]) {
   test.describe(`Plans with rollout ${activated ? 'enabled' : 'disabled'}`, () => {
     test.beforeAll(async () => {
-      // quarantine: #0 existing multi-step journey timeout override
+      // quarantine: #109 existing multi-step journey timeout override
       test.setTimeout(300_000);
       // Keep the staff workspace available while disabling this exact action.
       acceptance = await startMemberAcceptanceHarness(activated ? ['plans.read'] : ['members.read'], { templatePort: journeyTemplatePort() });

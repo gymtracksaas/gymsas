@@ -1,8 +1,0 @@
-{
-  "apps/api/src/telemetry/telemetry.spec.ts": 2.22,
-  "apps/api/test/admin-applications.e2e-spec.ts": 0.53,
-  "apps/api/test/admin-approval.e2e-spec.ts": 0.59,
-  "apps/api/test/admin-provisioning.e2e-spec.ts": 0.64,
-  "apps/api/test/app.e2e-spec.ts": 0.76,
-  "apps/api/test/payments-module.e2e-spec.ts": 0.6
-}

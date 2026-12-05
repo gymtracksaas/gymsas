@@ -9,7 +9,7 @@ const ts = require('typescript');
 
 const TEST_FILE_RE = /(?:^|\/)(?:[^/]+\.(?:spec|e2e-spec|integration\.test)\.ts|[^/]+\.test\.mjs|[^/]+\.test\.ts)$/;
 const BROWSER_TEST_RE = /^(?:tests\/e2e\/.+\.spec\.ts|apps\/web\/test-support\/.+\.browser\.test\.mjs)$/;
-const QUARANTINE_RE = /^\/\/\s*quarantine:\s+#\d+\s+\S+/;
+const QUARANTINE_RE = /^\/\/\s*quarantine:\s+#[1-9]\d*\s+\S+/;
 const EXCLUDED_DIRS = new Set(['node_modules', '.next', 'dist', '.git', '.cache', 'playwright-report', 'test-results']);
 
 export function isTestFile(path) {
@@ -230,19 +230,19 @@ export function walkTestFiles(dir, cwd = root) {
   return results;
 }
 
-function main(argv = process.argv.slice(2), cwd = root) {
+function main(argv = process.argv.slice(2), cwd = process.cwd()) {
   const targets = argv.length > 0
     ? argv.flatMap((arg) => {
         const full = resolve(cwd, arg);
         if (!existsSync(full)) return [];
-        return statSync(full).isDirectory() ? walkTestFiles(full, cwd) : [relative(cwd, full).replaceAll(sep, '/')];
+        return statSync(full).isDirectory() ? walkTestFiles(full, root) : [relative(root, full).replaceAll(sep, '/')];
       })
-    : ['apps', 'scripts', 'tests'].flatMap((dir) => walkTestFiles(resolve(cwd, dir), cwd));
+    : ['apps', 'scripts', 'tests'].flatMap((dir) => walkTestFiles(resolve(root, dir), root));
 
   const failures = [];
   for (const file of [...new Set(targets)].sort()) {
     if (!isTestFile(file)) continue;
-    const source = readFileSync(resolve(cwd, file), 'utf8');
+    const source = readFileSync(resolve(root, file), 'utf8');
     failures.push(...testHygieneViolations(source, file));
   }
   for (const failure of failures) console.error(failure);

@@ -8,7 +8,7 @@ import {
   type MemberAcceptanceHarness,
 } from "./local-harness.ts";
 
-// quarantine: #0 existing multi-step journey timeout override
+// quarantine: #109 existing multi-step journey timeout override
 test.setTimeout(120_000);
 
 const staff = JOURNEY_FIXTURES.scopedStaff;

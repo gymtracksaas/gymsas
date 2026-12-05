@@ -13,7 +13,7 @@
     "start:dev": "node --env-file-if-exists=.env ./node_modules/@nestjs/cli/bin/nest.js start --watch",
     "start:debug": "nest start --debug --watch",
     "start:prod": "node --env-file-if-exists=.env dist/main.js",
-    "lint": "oxlint --type-aware --report-unused-disable-directives-severity error src/ test/",
+    "lint": "oxlint --type-aware --report-unused-disable-directives-severity error src/ test/ && node ../../scripts/dev/check-test-hygiene.mjs src/ test/",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:cov": "vitest run --coverage",

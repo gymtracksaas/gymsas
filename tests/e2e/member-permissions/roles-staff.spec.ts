@@ -281,7 +281,7 @@ test.describe("Owner role and staff journeys govern member access", () => {
     acceptance,
     request,
   }) => {
-    // quarantine: #0 existing multi-step journey timeout override
+    // quarantine: #109 existing multi-step journey timeout override
     test.setTimeout(240_000);
     let roleOneId = "";
     let roleOneName = "";

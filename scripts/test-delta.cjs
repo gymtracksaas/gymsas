@@ -4,20 +4,23 @@
 const { execFileSync } = require('node:child_process');
 const { parseArgs } = require('node:util');
 
-const TEST_DECL_RE = /\b(?:it|test)(?:\.(?:each|concurrent|sequential|skip|only|todo|fixme))?\s*\(/;
+const TEST_DECL_RE = /^\s*(?:it|test)(?:\.(?:each|concurrent|sequential|skip|only|todo|fixme))?\s*\(/;
 
 function classifyTestFile(file) {
   const normalized = String(file).replaceAll('\\', '/');
-  if (/^tests\/e2e\/.+\.spec\.ts$/.test(normalized) || /^apps\/web\/test-support\/.+\.browser\.test\.mjs$/.test(normalized)) {
+  if (/^tests\/e2e\/.+\.spec\.ts$/.test(normalized)) {
     return 'e2e';
   }
-  if (/^apps\/api\/test\/.+\.(?:e2e-spec|integration\.test)\.ts$/.test(normalized)) {
+  if (/^apps\/api\/test\/.+\.integration\.test\.ts$/.test(normalized)) {
+    return 'database';
+  }
+  if (/^apps\/api\/test\/.+\.e2e-spec\.ts$/.test(normalized)) {
     return 'integration';
   }
   if (
     /^apps\/api\/src\/.+\.spec\.ts$/.test(normalized) ||
     /^apps\/web\/src\/.+\.test\.mjs$/.test(normalized) ||
-    /^apps\/web\/test-support\/.+\.test\.mjs$/.test(normalized) ||
+    normalized === 'apps/web/test-support/server-boundary.test.mjs' ||
     /^scripts\/.+\.test\.mjs$/.test(normalized)
   ) {
     return 'unit';
@@ -29,6 +32,7 @@ function parseTestDelta(diffText, addedFiles = []) {
   const stats = {
     unit: { addedTests: 0, removedTests: 0, addedLines: 0, removedLines: 0 },
     integration: { addedTests: 0, removedTests: 0, addedLines: 0, removedLines: 0 },
+    database: { addedTests: 0, removedTests: 0, addedLines: 0, removedLines: 0 },
     e2e: { addedTests: 0, removedTests: 0, addedLines: 0, removedLines: 0 },
   };
   let currentCategory = null;

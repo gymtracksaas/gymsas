@@ -121,7 +121,7 @@ test("a validated read dispatches its resource alongside the context proof", asy
 
     await Promise.race([
       started,
-      // quarantine: #0 existing real-time sleep in test
+      // quarantine: #109 existing real-time sleep in test
       new Promise((_, reject) => setTimeout(() => reject(new Error("resource dispatch waited for context")), 1000)),
     ]);
     contextGate();

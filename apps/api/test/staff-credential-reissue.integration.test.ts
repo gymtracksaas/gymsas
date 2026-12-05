@@ -358,7 +358,7 @@ describe('Admin staff credential reissue through restricted PostgreSQL (GYM-83)'
       WHERE auth_user_id = ${staffUser}`;
     expect(gate?.generation).toBe(2);
     const remaining = new Date(gate?.expires_at as string).getTime() - Date.now();
-    // quarantine: #0 existing wall-clock expiry/deadline assertion
+    // quarantine: #109 existing wall-clock expiry/deadline assertion
     expect(remaining).toBeGreaterThan(71 * 60 * 60 * 1000);
   });
 

@@ -29,7 +29,7 @@ const ACTIVATED_ACTIONS = ["members.read"];
 let acceptance: MemberAcceptanceHarness;
 
 test.beforeAll(async () => {
-  // quarantine: #0 existing multi-step journey timeout override
+  // quarantine: #109 existing multi-step journey timeout override
   test.setTimeout(300_000);
   acceptance = await startMemberAcceptanceHarness(ACTIVATED_ACTIONS, { templatePort: journeyTemplatePort() });
 });

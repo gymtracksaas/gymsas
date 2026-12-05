@@ -3,7 +3,7 @@ import { noCustomActionsTest as test, expect } from './journey-fixtures.ts';
 import { addMemberControl, signIn } from './browser-steps.ts';
 import { JOURNEY_FIXTURES, LOCAL_WEB_URL } from './local-harness.ts';
 
-// quarantine: #0 existing multi-step journey timeout override
+// quarantine: #109 existing multi-step journey timeout override
 test.setTimeout(120_000);
 
 function dayOffset(days: number): string {

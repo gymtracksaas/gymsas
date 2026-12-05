@@ -71,7 +71,7 @@ test('a child that ignores SIGTERM is killed and the teardown still succeeds', a
 
   const result = await stack.teardown();
   assert.deepEqual(result.failures, [], 'a child that can be killed is not a cleanup failure');
-  // quarantine: #0 existing real-time sleep in test
+  // quarantine: #109 existing real-time sleep in test
   await new Promise((resolve) => setTimeout(resolve, 200));
   assert.equal(
     child.exitCode === null && child.signalCode === null,
