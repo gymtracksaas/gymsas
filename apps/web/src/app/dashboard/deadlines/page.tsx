@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { formatSiteDate } from "@/lib/format";
 import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { WorkspaceScopeClear } from "../_components/dashboard-shell";
 import { LiveFilterForm } from "../_components/live-filter-form";
@@ -124,7 +125,7 @@ async function DeadlineRows({ list, organizationId, filters, offset, canOperate,
                   <td className="whitespace-nowrap px-4 py-3">{item.memberNumber}</td>
                   <td className="px-4 py-3">{item.site}</td>
                   <td className="px-4 py-3">{item.plan ?? PLAN_UNKNOWN_LABEL}</td>
-                  <td className="whitespace-nowrap px-4 py-3"><time dateTime={item.date}>{item.date.split("-").reverse().join("/")}</time></td>
+                  <td className="whitespace-nowrap px-4 py-3"><time dateTime={item.date}>{formatSiteDate(item.date)}</time></td>
                   <td className="whitespace-nowrap px-4 py-3">{paymentLabels[item.paymentState]}</td>
                   <td className="px-4 py-3">
                     <ReminderButtons date={item.date} kind={reminderKind} name={item.name} phone={item.phone} />

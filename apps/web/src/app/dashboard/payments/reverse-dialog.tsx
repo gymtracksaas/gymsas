@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CodeButton } from "../deadlines/checkout-dialog";
-import { formatMad } from "../deadlines/receipt";
+import { formatMad } from "@/lib/format";
 import { initialReverseDialogState, reverseDialogOpenToggled, reversalPinSetupNeeded, reverseDialogPinShown, submitReversal, type ReverseDialogState } from "./reverse-dialog-flow";
 
 export function ReversePaymentDialog({ organizationId, paymentId, amountMinor, cashPinRequired, hasCashPin }: {

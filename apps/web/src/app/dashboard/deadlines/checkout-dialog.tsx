@@ -11,6 +11,7 @@ import { canCollectCash, canReadCashReceipts, canRenewWithCollect, canReverseCas
 import { parseCheckoutRead, type CheckoutReadResult } from "./checkout-response";
 import { checkoutOperation } from "./checkout-flow";
 import { captureRenewalAttempt, type RenewalAttempt } from "./renewal-attempt";
+import { formatMad, formatSiteDate, formatSiteDateTime, MOROCCO_TIME_ZONE } from "@/lib/format";
 import { membershipWindow } from "./receipt";
 import { ReceiptSummaryCard } from "./receipt-summary";
 import type { MeContextOrganization } from "@/lib/api/me-context";
@@ -31,15 +32,10 @@ type WorkspaceValue = {
   cashPinRequired: boolean;
   hasCashPin: boolean;
   cashCodeLocale: CashCodeLocale;
+  sites: MeContextOrganization["sites"];
 };
 const Workspace = createContext<WorkspaceValue | null>(null);
 const selectClass = "h-11 w-full rounded-lg border border-border bg-background px-3";
-const frenchDate = (value: string) => value.split("-").reverse().join("/");
-function money(amount: string) {
-  const digits = amount.padStart(3, "0");
-  return digits.slice(0, -2) + "," + digits.slice(-2) + " MAD";
-}
-
 export function CheckoutWorkspace({ organization, children, cashCodeLocale = "fr" }: {
   organization: MeContextOrganization;
   children: ReactNode;
@@ -55,6 +51,7 @@ export function CheckoutWorkspace({ organization, children, cashCodeLocale = "fr
     cashPinRequired: organization.cashPinRequired,
     hasCashPin: organization.hasCashPin,
     cashCodeLocale,
+    sites: organization.sites,
   };
   return <Workspace.Provider value={value}>{children}{task &&
     <CheckoutDialog key={task.kind === "code" ? "code" : task.kind + task.row.membershipId + (task.kind === "cash" ? task.row.periodId ?? "" : "")}
@@ -201,7 +198,7 @@ function CheckoutDialog({ org, task, dismiss }: { org: string; task: Task; dismi
             setReceipt({ id: result.data.receipt.paymentId, amount: result.data.receipt.amountMinor,
               receivedAt: result.data.receipt.recordedAt, reversed: false });
           }
-          setNotice("Abonnement renouvelé du " + frenchDate(active.startDate) + " au " + frenchDate(active.endDate) + ".");
+          setNotice("Abonnement renouvelé du " + formatSiteDate(active.startDate) + " au " + formatSiteDate(active.endDate) + ".");
         } else if (operation === "collection" && task.kind === "cash" && task.row.periodId && period) {
           const result = await collectCash(org, key, task.row.periodId, period.amount, pin);
           if (!result.ok) {
@@ -219,6 +216,7 @@ function CheckoutDialog({ org, task, dismiss }: { org: string; task: Task; dismi
     });
   }
 
+  const timeZone = period?.timeZone ?? workspace?.sites.find(site => site.id.toLowerCase() === summary?.site.id.toLowerCase())?.timezone ?? MOROCCO_TIME_ZONE;
   const canCollect = workspace?.canCollect && period && !receipt && !period.paymentId && ["unpaid", "overdue"].includes(period.state);
   const ready = !done && (task.kind === "code" || !!canCollect || correction || (task.kind === "renew" && !!plan && !!end));
   const title = task.kind === "code" ? dialogCopy.title : task.kind === "renew" ? "Renouveler l’abonnement" :
@@ -230,10 +228,10 @@ function CheckoutDialog({ org, task, dismiss }: { org: string; task: Task; dismi
         <Dialog.Description className="my-2 text-sm text-muted-foreground">{task.kind === "code" ?
           dialogCopy.description :
           task.row.name + (task.row.memberNumber ? " · " + task.row.memberNumber : "") + " · " + task.row.site}</Dialog.Description>
-        {task.kind === "cash" && period && <p className="my-3">Espèces · <strong>{money(period.amount)}</strong><br/>
-          Du {frenchDate(period.from)} au {frenchDate(new Date(Date.parse(period.until + "T00:00:00Z") - 86400000).toISOString().slice(0,10))}</p>}
-        {summary && <ReceiptSummaryCard className="my-3" locale="fr" receipt={summary} />}
-        {receipt && !summary && <p className="my-3 break-all text-sm">Reçu {receipt.id}<br/>{new Date(receipt.receivedAt).toLocaleString("fr-MA")}</p>}
+        {task.kind === "cash" && period && <p className="my-3">Espèces · <strong>{formatMad(period.amount)}</strong><br/>
+          Du {formatSiteDate(period.from)} au {formatSiteDate(new Date(Date.parse(period.until + "T00:00:00Z") - 86400000).toISOString().slice(0,10))}</p>}
+        {summary && <ReceiptSummaryCard className="my-3" locale="fr" receipt={summary} timeZone={timeZone} />}
+        {receipt && !summary && <p className="my-3 break-all text-sm">Reçu {receipt.id}<br/>{formatSiteDateTime(receipt.receivedAt, timeZone)}</p>}
         {workspace?.canReverse && receipt && !receipt.reversed && !correction && <Button type="button" variant="outline" onClick={() => {
           setCorrection(true); setDone(false); setNotice("");
         }}>Corriger ce règlement</Button>}
@@ -243,16 +241,16 @@ function CheckoutDialog({ org, task, dismiss }: { org: string; task: Task; dismi
           {task.kind === "code" && !done && <label className="block">{dialogCopy.password}<Input name="password" autoComplete="current-password" type="password" required /></label>}
           {task.kind === "renew" && options && !done && <>
             {options.isLate && <div className="rounded-lg border border-warning-border bg-warning/40 px-3 py-2 text-sm">
-              <p>Expiré le {frenchDate(options.expiredOn ?? options.todayStart)} — commencer aujourd’hui ou le {frenchDate(options.contiguousStart)} ?</p>
+              <p>Expiré le {formatSiteDate(options.expiredOn ?? options.todayStart)} — commencer aujourd’hui ou le {formatSiteDate(options.contiguousStart)} ?</p>
               <Button type="button" variant="outline" disabled={frozen} className="mt-2" onClick={() =>
                 setStart(current => current === options.todayStart ? options.contiguousStart : options.todayStart)}>
-                {start === options.todayStart ? "Commencer le " + frenchDate(options.contiguousStart) : "Commencer aujourd’hui"}
+                {start === options.todayStart ? "Commencer le " + formatSiteDate(options.contiguousStart) : "Commencer aujourd’hui"}
               </Button>
             </div>}
             <label className="block">Formule<select required className={selectClass} value={planId} disabled={frozen} onChange={e => setPlan(e.target.value)}>
               <option value="">Choisir une formule</option>{options.plans.map(p => <option key={p.id} value={p.id}>{p.name} · {p.price} MAD</option>)}</select></label>
             <label className="block">Date de début<Input type="date" min={options.contiguousStart} required value={start} disabled={frozen} onChange={e=>setStart(e.target.value)} /></label>
-            {end && <p>Fin de validité le <strong>{frenchDate(end)}</strong></p>}
+            {end && <p>Fin de validité le <strong>{formatSiteDate(end)}</strong></p>}
           </>}
           {correction && <label className="block">Motif de correction<Input name="reason" required maxLength={500}/></label>}
           {ready && pinShown && <label className="block">{task.kind === "code" ? dialogCopy.code : "Code de caisse"}
@@ -263,7 +261,7 @@ function CheckoutDialog({ org, task, dismiss }: { org: string; task: Task; dismi
           <p role="status" aria-live="polite">{pending ? dialogCopy.saving : notice || (task.kind !== "code" && !options && !period ? "Chargement…" : "")}</p>
           <div className="flex flex-wrap gap-2">{ready && <Button type="submit" disabled={pending}>{task.kind === "code" ? dialogCopy.save :
             task.kind === "renew" ? free ? "Confirmer la formule gratuite" : "Confirmer le renouvellement" :
-              correction ? "Confirmer la correction" : "Confirmer les " + money(period!.amount)}</Button>}
+              correction ? "Confirmer la correction" : "Confirmer les " + formatMad(period!.amount)}</Button>}
             <Button type="button" variant="outline" disabled={pending} onClick={dismiss}>{done || receipt && !correction ? dialogCopy.close : dialogCopy.cancel}</Button>
           </div>
         </form>

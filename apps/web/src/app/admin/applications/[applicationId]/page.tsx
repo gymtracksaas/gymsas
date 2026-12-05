@@ -1,3 +1,4 @@
+import { formatSiteDateTime, MOROCCO_TIME_ZONE } from "@/lib/format";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -284,7 +285,7 @@ export default async function ApplicationDetailPage({
             <div className="min-w-0">
               <dt className={FIELD_LABEL}>Expires</dt>
               <dd className={FIELD_VALUE}>
-                {new Date(credentialDelivery.expiresAt).toLocaleString()}
+                {formatSiteDateTime(credentialDelivery.expiresAt, MOROCCO_TIME_ZONE, "en-GB")}
               </dd>
             </div>
             {credentialDelivery.failureCode ? (

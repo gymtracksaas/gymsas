@@ -30,7 +30,7 @@ import { QuickMemberSearch } from "./_components/quick-member-search";
 import { CheckoutWorkspace, CodeButton, RenewButton } from "./deadlines/checkout-dialog";
 import { canCollectCash, canReadCashSummary, canRegisterAndCollect, canViewDeadlines, paymentLabels, PLAN_UNKNOWN_LABEL } from "./deadlines/contracts";
 import { ReminderButtons } from "./deadlines/reminder-buttons";
-import { formatMad } from "./deadlines/receipt";
+import { formatMad } from "@/lib/format";
 import { loadDashboardOverview } from "./payments/data";
 import type { CashBucket, CashSummary } from "./payments/summary-contracts";
 

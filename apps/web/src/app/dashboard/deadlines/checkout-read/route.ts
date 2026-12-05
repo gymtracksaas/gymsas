@@ -21,7 +21,7 @@ async function readCheckout(input: unknown, signal: AbortSignal) {
     validateResponse(value) {
       const row = record(value);
       if (row.id !== id) throw Error("Wrong period");
-      return checkoutPeriod({ amount: row.priceMinor, from: row.startsOn, until: row.endsOnExclusive,
+      return checkoutPeriod({ timeZone: row.timezone, amount: row.priceMinor, from: row.startsOn, until: row.endsOnExclusive,
         paymentId: row.paymentId, state: row.state });
     },
   });

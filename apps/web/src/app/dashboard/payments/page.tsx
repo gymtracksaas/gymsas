@@ -13,7 +13,7 @@ import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { canReverseCash } from "../deadlines/contracts";
 import { CheckoutWorkspace } from "../deadlines/checkout-dialog";
-import { formatMad } from "../deadlines/receipt";
+import { formatMad, formatSiteDateTime, MOROCCO_TIME_ZONE } from "@/lib/format";
 import { WorkspaceScopeClear } from "../_components/dashboard-shell";
 import { LiveFilterForm } from "../_components/live-filter-form";
 import { ListRowsSkeleton, Skeleton } from "../_components/loading-skeletons";
@@ -93,15 +93,16 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
   );
 }
 
-function LedgerRow({ item, organizationId, siteName, canReverse, cashPinRequired, hasCashPin }: {
+function LedgerRow({ item, organizationId, siteName, timeZone, canReverse, cashPinRequired, hasCashPin }: {
   item: LedgerPayment;
   organizationId: string;
   siteName: string;
+  timeZone: string;
   canReverse: boolean;
   cashPinRequired: boolean;
   hasCashPin: boolean;
 }) {
-  const received = new Date(item.receivedAt).toLocaleString("fr-MA");
+  const received = formatSiteDateTime(item.receivedAt, timeZone);
   return (
     <tr>
       <td className="whitespace-nowrap px-4 py-3"><time dateTime={item.receivedAt}>{received}</time></td>
@@ -112,7 +113,7 @@ function LedgerRow({ item, organizationId, siteName, canReverse, cashPinRequired
         <td className="px-4 py-3">
           <span className="rounded-full border border-warning-border bg-warning/40 px-2 py-0.5 text-xs font-medium text-warning-foreground">Inversé</span>
           <span className="mt-1 block max-w-[16rem] break-words text-xs text-muted-foreground">
-            {item.reversal.reason} · {new Date(item.reversal.reversedAt).toLocaleString("fr-MA")}
+            {item.reversal.reason} · {formatSiteDateTime(item.reversal.reversedAt, timeZone)}
           </span>
         </td>
       ) : (
@@ -162,7 +163,7 @@ async function LedgerRows({ ledgerRequest, organizationId, organization, filters
       return <Unavailable embedded denied={ledger.failure === "forbidden"} />;
     }
   const canReverse = canReverseCash(organization);
-  const siteNames = new Map(organization.sites.map(site => [site.id.toLowerCase(), site.name]));
+  const sites = new Map(organization.sites.map(site => [site.id.toLowerCase(), site]));
   const hasFilters = Boolean(filters.siteId || filters.recordedByAuthUserId || filters.receivedFrom || filters.receivedTo);
   return <>
       {ledger.data.items.length ? (
@@ -172,7 +173,10 @@ async function LedgerRows({ ledgerRequest, organizationId, organization, filters
               <tr>{[...columns, ...(canReverse ? ["Actions"] : [])].map(column => <th key={column} scope="col" className="px-4 py-3 font-medium">{column}</th>)}</tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {ledger.data.items.map(item => <LedgerRow canReverse={canReverse} cashPinRequired={organization.cashPinRequired} hasCashPin={organization.hasCashPin} item={item} key={item.id} organizationId={organizationId} siteName={siteNames.get(item.siteId.toLowerCase()) ?? item.siteId} />)}
+              {ledger.data.items.map(item => {
+                const site = sites.get(item.siteId.toLowerCase());
+                return <LedgerRow canReverse={canReverse} cashPinRequired={organization.cashPinRequired} hasCashPin={organization.hasCashPin} item={item} key={item.id} organizationId={organizationId} siteName={site?.name ?? item.siteId} timeZone={site?.timezone ?? MOROCCO_TIME_ZONE} />;
+              })}
             </tbody>
           </table>
         </Card>

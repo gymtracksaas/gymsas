@@ -9,6 +9,7 @@ import { memberDetailHref, memberListHref } from "../contracts";
 import { registerPinRequired, replayableRegistration, retryBlocked } from "../register-contract";
 import { cashCodeCopy } from "../../deadlines/cash-code-copy";
 import { CodeButton } from "../../deadlines/checkout-dialog";
+import { MOROCCO_TIME_ZONE } from "@/lib/format";
 import { membershipWindow, siteToday } from "../../deadlines/receipt";
 import { ReceiptSummaryCard } from "../../deadlines/receipt-summary";
 
@@ -79,7 +80,7 @@ export function RegisterCollectForm({
           {state.message}
         </p>
       ) : null}
-      {done && state.receipt ? <ReceiptSummaryCard className="w-full" locale="en" receipt={state.receipt} /> : null}
+      {done && state.receipt ? <ReceiptSummaryCard className="w-full" locale="en" receipt={state.receipt} timeZone={sites.find(site => site.id === state.receipt?.site.id)?.timezone ?? MOROCCO_TIME_ZONE} /> : null}
       {done && memberId ? (
         <Link
           className="inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"

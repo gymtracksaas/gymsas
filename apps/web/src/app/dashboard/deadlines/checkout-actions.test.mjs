@@ -211,7 +211,7 @@ test("a checkout read returns period and receipt privately from one verified con
   respond = ({ url }) => {
     if (url.endsWith("/v1/me/context")) return contextFor(organization);
     if (url.endsWith("/membership-periods/" + periodId)) return Response.json({
-      id: periodId, priceMinor: "10000", startsOn: "2026-12-01", endsOnExclusive: "2027-01-01",
+      id: periodId, timezone: "America/New_York", priceMinor: "10000", startsOn: "2026-12-01", endsOnExclusive: "2027-01-01",
       paymentId, state: "paid",
     });
     if (url.endsWith("/payments/" + paymentId)) return Response.json({
@@ -226,6 +226,7 @@ test("a checkout read returns period and receipt privately from one verified con
   assert.equal(response.headers.get("Cache-Control"), "private, no-store");
   const read = await response.json();
   assert.equal(read.period.paymentId, paymentId);
+  assert.equal(read.period.timeZone, "America/New_York");
   assert.equal(read.receipt.data.id, paymentId);
   assert.equal(calls.filter(({ url }) => url.endsWith("/v1/me/context")).length, 1);
   assert.ok(calls.every(({ method }) => method === "GET"));

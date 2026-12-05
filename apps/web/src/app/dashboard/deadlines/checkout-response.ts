@@ -43,7 +43,7 @@ export function checkoutPeriod(value: unknown) {
   if (row.paymentId !== null && (typeof row.paymentId !== "string" || !safeId(row.paymentId))) {
     throw Error("Invalid period payment");
   }
-  return { amount: string(row.amount), from: string(row.from), until: string(row.until), paymentId: row.paymentId, state: string(row.state) };
+  return { timeZone: string(row.timeZone), amount: string(row.amount), from: string(row.from), until: string(row.until), paymentId: row.paymentId, state: string(row.state) };
 }
 
 function failure(row: Record<string, unknown>) {
