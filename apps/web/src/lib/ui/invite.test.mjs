@@ -31,6 +31,7 @@ const STATES = [
   { state: "sign-in-required" },
   { state: "confirmation-required" },
   { state: "invalid-invitation" },
+  { state: "storage-unavailable" },
   { state: "unavailable" },
   { state: "failed" },
   { state: "ready", invitation: RESOLVED_INVITATION },
@@ -84,6 +85,24 @@ test("an unavailable invitation is retryable and never looks like an invalid one
   const serialized = unavailable.description.toLowerCase();
   for (const forbidden of ["expired", "revoked", "no longer valid", "already been used"]) {
     assert.equal(serialized.includes(forbidden), false, `an outage must not say "${forbidden}"`);
+  }
+});
+
+test("a storage-blocked invitation is resumable and never looks invalid", () => {
+  const blocked = view({ state: "storage-unavailable" });
+  const invalid = view({ state: "invalid-invitation" });
+
+  assert.equal(blocked.status, "Storage unavailable");
+  assert.equal(blocked.tone, "caution");
+  assert.notEqual(blocked.tone, invalid.tone, "blocked storage must not wear the invalid palette");
+  assert.notEqual(blocked.heading, invalid.heading);
+  assert.match(blocked.description, /has not been checked or rejected/i);
+  assert.match(blocked.description, /allow storage/i);
+  assert.match(blocked.description, /open the invitation link/i);
+
+  const serialized = `${blocked.heading} ${blocked.description}`.toLowerCase();
+  for (const forbidden of ["expired", "revoked", "no longer valid", "already been used"]) {
+    assert.equal(serialized.includes(forbidden), false, `blocked storage must not say "${forbidden}"`);
   }
 });
 

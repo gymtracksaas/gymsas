@@ -178,6 +178,17 @@ export function inviteViewFor(
         ),
       };
 
+    case "storage-unavailable":
+      return {
+        kind: "storage-unavailable",
+        status: "Storage unavailable",
+        tone: "caution",
+        heading: "Browser storage is unavailable",
+        description:
+          "Gymtrack could not save this invitation in this browser, so it has not been checked or rejected. Allow storage for Gymtrack in this browser, then open the invitation link from your email again on this device to continue.",
+        actions: links(linkAction("/", "Back to home")),
+      };
+
     case "unavailable":
       return {
         kind: "unavailable",

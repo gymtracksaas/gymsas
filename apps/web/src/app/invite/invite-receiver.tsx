@@ -67,7 +67,11 @@ export default function InviteReceiver() {
     if (pending.status !== "pending") {
       // A fragment we could not use and no saved invitation: terminal, but say
       // nothing about why beyond "not valid".
-      defer({ state: capture.status === "rejected" ? "invalid-invitation" : "no-invitation" });
+      defer(
+        capture.status === "rejected" && !capture.capture.captured && capture.capture.reason === "storage-unavailable"
+          ? { state: "storage-unavailable" }
+          : { state: capture.status === "rejected" ? "invalid-invitation" : "no-invitation" },
+      );
     } else {
       void requestInvitationResolve(pending.invitation.token)
         .then((result) => {

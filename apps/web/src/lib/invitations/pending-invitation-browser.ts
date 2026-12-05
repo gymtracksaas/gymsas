@@ -47,6 +47,15 @@ function browserStorage(): PendingInvitationStore | null {
   });
 }
 
+function unavailablePendingInvitationStore(): PendingInvitationStore {
+  return {
+    capture: () => ({ captured: false, reason: "storage-unavailable" }),
+    read: () => ({ status: "unreadable" }),
+    clear: () => {},
+    isExpired: () => true,
+  };
+}
+
 let store: PendingInvitationStore | null = null;
 let resolved = false;
 
@@ -116,10 +125,10 @@ export function subscribePendingInvitation(onStoreChange: () => void): () => voi
  * client component on mount, before any network behaviour.
  */
 export function captureInvitationFromLocation(): InvitationFragmentOutcome {
-  const activeStore = pendingInvitationStore();
-  if (!activeStore || typeof window === "undefined") {
+  if (typeof window === "undefined") {
     return { status: "absent" };
   }
+  const activeStore = pendingInvitationStore() ?? unavailablePendingInvitationStore();
   const outcome = captureInvitationFragment({
     getFragment: () => window.location.hash.replace(/^#/, ""),
     stripFragment: () => {
