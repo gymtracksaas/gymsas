@@ -39,6 +39,7 @@ import {
   otlpSignalUrl,
   type TelemetrySettings,
 } from './telemetry.config.js';
+import { isTransactionOperation, RequestDatabaseWork } from './telemetry.database.js';
 import {
   httpMethodFor,
   routeTemplateFor,
@@ -71,10 +72,23 @@ const errorEvent = 'http.server.error';
 const dbDurationInstrument = 'gymtrack.db.transaction.duration';
 const dbCountInstrument = 'gymtrack.db.transaction.count';
 
-class RequestDatabaseWork {
-  readonly operations = new Set<DatabaseOperationName>();
-  transactions = 0;
+type RequestOutcome = 'success' | 'denied' | 'timeout' | 'aborted' | 'error';
+
+function requestOutcome(status: number | undefined, statusClass: string, databaseTimedOut: boolean): RequestOutcome {
+  if (statusClass === 'aborted') return 'aborted';
+  if (status === 408 || status === 504 || (statusClass === '5xx' && databaseTimedOut)) return 'timeout';
+  if (statusClass === '4xx') return 'denied';
+  if (statusClass === '2xx' || statusClass === '3xx') return 'success';
+  return 'error';
 }
+
+type RequestCompletion = {
+  route: string;
+  method: string;
+  status_class: string;
+  outcome: RequestOutcome;
+  trace_id?: string;
+};
 
 const requestDatabaseWorkKey = createContextKey('gymtrack.request.database-work');
 
@@ -103,7 +117,7 @@ export type Telemetry = {
 
 type TelemetryResponseShape = {
   statusCode?: number;
-  writableEnded?: boolean;
+  writableFinished?: boolean;
   once(event: 'finish' | 'close', listener: () => void): unknown;
 };
 
@@ -335,21 +349,15 @@ function buildTelemetry(
     });
   };
 
-  const traceDatabaseOperation = async <T>(
+  const traceDatabaseWork = async <T>(
     operation: DatabaseOperationName,
     work: (recordTiming: DatabaseTimingRecorder) => Promise<T>,
   ): Promise<T> => {
-    const isTransaction = operation === 'identity_read' ||
-      operation === 'identity_write' || operation === 'anonymous_write';
+    const isTransaction = isTransactionOperation(operation);
     let dbSpan: ReturnType<typeof tracer.startSpan> | undefined;
     let spanContext: ReturnType<typeof trace.setSpan> | undefined;
     let startedAt = 0n;
     try {
-      const requestWork = context.active().getValue(requestDatabaseWorkKey);
-      if (isTransaction && requestWork instanceof RequestDatabaseWork) {
-        requestWork.transactions += 1;
-        requestWork.operations.add(operation);
-      }
       dbSpan = tracer.startSpan(
         `db.${isTransaction ? 'transaction' : 'operation'}.${operation}`,
         {
@@ -429,6 +437,18 @@ function buildTelemetry(
     return result;
   };
 
+  const traceDatabaseOperation = async <T>(
+    operation: DatabaseOperationName,
+    work: (recordTiming: DatabaseTimingRecorder) => Promise<T>,
+  ): Promise<T> => {
+    const databaseWork = context.active().getValue(requestDatabaseWorkKey);
+    if (!isTransactionOperation(operation) || !(databaseWork instanceof RequestDatabaseWork)) {
+      return traceDatabaseWork(operation, work);
+    }
+
+    return databaseWork.track(operation, () => traceDatabaseWork(operation, work));
+  };
+
   const middleware: RequestHandler = (request, response, next) => {
     const shape: TelemetryResponseShape = response;
     let spanContext: ReturnType<typeof trace.setSpan> | undefined;
@@ -443,7 +463,25 @@ function buildTelemetry(
         attributes: { 'http.request.method': method },
       });
       let finalized = false;
-      const databaseWork = new RequestDatabaseWork();
+      let completion: { at: bigint; attempts: number; fields: RequestCompletion } | undefined;
+      const databaseWork = new RequestDatabaseWork((operation, attempt) => {
+        if (!completion) return;
+        try {
+          logger.emit({
+            severityNumber: SeverityNumber.INFO,
+            severityText: 'INFO',
+            body: JSON.stringify({
+              event: 'http.server.request.db_transaction.settled_after_close',
+              release: settings.release,
+              ...completion.fields,
+              db_operation: operation,
+              db_started_after_close: attempt > completion.attempts,
+              db_post_close_settlement_ms: Number(process.hrtime.bigint() - completion.at) / 1_000_000,
+            }),
+          });
+          scheduleFlush();
+        } catch {}
+      });
 
       const finalize = (aborted: boolean): void => {
         if (finalized) return;
@@ -452,8 +490,18 @@ function buildTelemetry(
           const route = routeTemplateFor(request);
           const status = aborted ? undefined : shape.statusCode;
           const statusClass = aborted ? 'aborted' : statusClassFor(status);
-          const durationSeconds =
-            Number(process.hrtime.bigint() - startedAt) / 1_000_000_000;
+          const closedAt = process.hrtime.bigint();
+          const durationSeconds = Number(closedAt - startedAt) / 1_000_000_000;
+          const snapshot = databaseWork.snapshot();
+          const { traceId, traceFlags } = span.spanContext();
+          const fields: RequestCompletion = {
+            route,
+            method,
+            status_class: statusClass,
+            outcome: requestOutcome(status, statusClass, databaseWork.timedOut),
+            ...(traceFlags & TraceFlags.SAMPLED ? { trace_id: traceId } : {}),
+          };
+          completion = { at: closedAt, attempts: snapshot.db_transactions, fields };
           const metricAttributes: Attributes = {
             'http.request.method': method,
             'http.route': route,
@@ -498,24 +546,17 @@ function buildTelemetry(
             markRequestErrorReported(request);
           }
 
-          if (!aborted && statusClass !== 'unknown') {
-            const { traceId, traceFlags } = span.spanContext();
-            logger.emit({
-              severityNumber: SeverityNumber.INFO,
-              severityText: 'INFO',
-              body: JSON.stringify({
-                event: 'http.server.request.completed',
-                release: settings.release,
-                route,
-                method,
-                status_class: statusClass,
-                duration_seconds: durationSeconds,
-                db_transactions: databaseWork.transactions,
-                db_repeated_transactions: databaseWork.transactions - databaseWork.operations.size,
-                ...(traceFlags & TraceFlags.SAMPLED ? { trace_id: traceId } : {}),
-              }),
-            });
-          }
+          logger.emit({
+            severityNumber: SeverityNumber.INFO,
+            severityText: 'INFO',
+            body: JSON.stringify({
+              event: 'http.server.request.completed',
+              release: settings.release,
+              ...fields,
+              duration_seconds: durationSeconds,
+              ...snapshot,
+            }),
+          });
         } catch {} finally {
           try {
             scheduleFlush();
@@ -524,7 +565,7 @@ function buildTelemetry(
       };
 
       shape.once('finish', () => finalize(false));
-      shape.once('close', () => finalize(!shape.writableEnded));
+      shape.once('close', () => finalize(!shape.writableFinished));
       spanContext = trace.setSpan(
         context.active().setValue(requestDatabaseWorkKey, databaseWork),
         span,

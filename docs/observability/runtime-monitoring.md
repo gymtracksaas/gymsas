@@ -44,6 +44,12 @@ gcx --context gymtrack dashboards update gymtrack-operations --api-version dashb
 
 Deploy the API completion event before switching its alert rules. After a safe `/health` request to the candidate deployment, set `RELEASE_SHA` to the approved full SHA and confirm the event arrived in the matching environment. The event contains the route template, method, response class, release, duration, database transaction counts, and a trace ID when sampled. Older events still populate API latency and route volume. The repeated database work panel needs the newer transaction fields. Event ingestion volume grows with API traffic.
 
+Each completed response or observed connection close emits one `http.server.request.completed` record. Its `outcome` is `success` for 2xx/3xx, `timeout` for 408/504 or a 5xx after an observed database timeout, `denied` for other 4xx, `aborted` for a connection closed before the response finished, or `error` otherwise. The existing `db_transactions` and `db_repeated_transactions` count attempts by response close. `db_transactions_completed` counts settlements by close, including failed or rolled-back attempts.
+
+`http.server.request.db_transaction.settled_after_close` records each transaction that settles after close while the process is still running. `db_post_close_settlement_ms` measures elapsed time from response close to settlement. If `db_started_after_close` is true, the attempt began after the completion snapshot. Keep settlement events out of request counts. A missing settlement event leaves the transaction's final state unknown. A platform timeout that terminates the runtime may prevent it from exporting telemetry at all.
+
+For an existing dashboard, apply the response-query filters from the generated dashboard and API alert rules before rolling out close telemetry. Those filters preserve the HTTP response latency and 5xx rate populations. The request volume and repeated DB work panels include observed connection closes.
+
 ```bash
 deployment_environment=development # Use production for PROD.
 gcx --context gymtrack logs query -d grafanacloud-logs --since 10m --limit 5 \
