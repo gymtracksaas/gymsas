@@ -335,6 +335,16 @@ test('each root and workspace manifest flags lockfile verification and installat
   }
 });
 
+let fixtureLockfile;
+function writeFixtureLockfile(f) {
+  if (fixtureLockfile === undefined) {
+    execFileSync(process.execPath, [pnpmPath(), 'install', '--lockfile-only'], { cwd: f.root, encoding: 'utf8', timeout: 60000 });
+    fixtureLockfile = readFileSync(join(f.root, 'pnpm-lock.yaml'), 'utf8');
+  } else {
+    f.put('pnpm-lock.yaml', fixtureLockfile);
+  }
+}
+
 test('manifest mismatch blocks selected tests during execution preflight', async t => {
   const f = fixture(t);
   for (const file of ['dev/checks-changed.mjs', 'qa/pnpm-path.mjs', 'db/bash-path.mjs']) f.put(`scripts/${file}`, readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
@@ -344,7 +354,7 @@ test('manifest mismatch blocks selected tests during execution preflight', async
   f.put('apps/web/package.json', JSON.stringify({ name: 'web', private: true }, null, 2));
   f.put('apps/api/package.json', JSON.stringify({ name: 'api', private: true }, null, 2));
   f.put('.gitignore', 'node_modules\n.cache\npolicy-ran\n');
-  execFileSync(process.execPath, [pnpmPath(), 'install', '--lockfile-only'], { cwd: f.root, encoding: 'utf8', timeout: 60000 });
+  writeFixtureLockfile(f);
   f.git('add', '.');
   f.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'manifests');
   const base = f.git('rev-parse', 'HEAD');
@@ -444,7 +454,7 @@ test('frozen lockfile verification fails on a manifest mismatch without mutating
   f.put('apps/web/package.json', JSON.stringify({ name: 'web', private: true }, null, 2));
   f.put('apps/api/package.json', JSON.stringify({ name: 'api', private: true }, null, 2));
   f.put('.gitignore', 'node_modules\n');
-  execFileSync(process.execPath, [pnpmPath(), 'install', '--lockfile-only'], { cwd: f.root, encoding: 'utf8', timeout: 60000 });
+  writeFixtureLockfile(f);
   f.git('add', '.');
   f.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'lockfile');
   const lockfile = readFileSync(join(f.root, 'pnpm-lock.yaml'), 'utf8');
@@ -494,7 +504,7 @@ test('explicit --test keeps manifest preflight on lockfile drift', async t => {
   f.put('apps/web/package.json', JSON.stringify({ name: 'web', private: true }, null, 2));
   f.put('apps/api/package.json', JSON.stringify({ name: 'api', private: true }, null, 2));
   f.put('.gitignore', 'node_modules\n.cache\nmarker-ran\n');
-  execFileSync(process.execPath, [pnpmPath(), 'install', '--lockfile-only'], { cwd: f.root, encoding: 'utf8', timeout: 60000 });
+  writeFixtureLockfile(f);
   f.git('add', '.');
   f.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'manifests');
   const base = f.git('rev-parse', 'HEAD');
@@ -532,7 +542,7 @@ test('explicit --test runs after synchronized manifest preflight', async t => {
   f.put('apps/web/package.json', JSON.stringify({ name: 'web', private: true }, null, 2));
   f.put('apps/api/package.json', JSON.stringify({ name: 'api', private: true }, null, 2));
   f.put('.gitignore', 'node_modules\n.cache\nmarker-ran\n');
-  execFileSync(process.execPath, [pnpmPath(), 'install', '--lockfile-only'], { cwd: f.root, encoding: 'utf8', timeout: 60000 });
+  writeFixtureLockfile(f);
   f.git('add', '.');
   f.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'manifests');
   const base = f.git('rev-parse', 'HEAD');

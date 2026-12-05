@@ -45,6 +45,6 @@ Prefer extending the nearest existing test file (adding a case or table row) ove
 
 ## Automated guardrails
 
-- **Test-delta advisory (`pnpm test:delta` / `scripts/test-delta.cjs`):** Reports net added/removed tests and test lines by category (`unit`, `integration`, `e2e`) and newly added test or browser files, surfacing a Keep Bar reminder whenever a branch adds `>= 8` net tests, `>= 150` net test lines, or any new test file.
+- **Test-delta advisory (`pnpm test:delta` / `scripts/test-delta.cjs`):** Reports net added/removed tests and test lines by category (`unit`, `integration`, `database`, `e2e`) and newly added test or browser files, surfacing a Keep Bar reminder whenever a branch adds `>= 8` net tests, `>= 150` net test lines, or any new test file. Browser files under `apps/web/test-support/` also get the browser module-load advisory.
 - **Flake-killing lint rules (`pnpm lint:tests` / `scripts/dev/check-test-hygiene.mjs` + `pnpm lint:e2e`):** Scoped to test files, banning per-test timeout overrides, test retries (`retry`), wall-clock timing assertions (`Date.now()` / `performance.now()` deltas), real-time sleeps / `requestAnimationFrame` / `transitionend` waits in browser tests, `.only`, and unreasoned `.skip` (`.skip` requires `// quarantine: #<issue> <reason>` on the line above).
 - **Dead-export & unused-code check (`pnpm knip` / `knip.jsonc`):** Keeps exported TypeScript types as contracts (`"types": "off"`, `"nsTypes": "off"`) while flagging value exports left behind only by deleted tests.

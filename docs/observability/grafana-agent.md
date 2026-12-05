@@ -107,8 +107,6 @@ gcx --context gymtrack metrics query -d grafanacloud-prom \
   --since 15m --share-link
 ```
 
-See the [OBS-101 PromQL helpers](../../scripts/observability/otel-spike-queries.mjs) for traffic, absence, latency, errors, and route breakdowns.
-
 ### Logs
 
 The DEV stream selector below comes from the Operations dashboard. Verify available Loki labels and use a count first. Fetch a limited set of sanitized events when needed.
@@ -204,7 +202,7 @@ Read-only checks from a configured agent shell on 2026-12-01 used its saved cont
 
 For the next baseline pass, use this order.
 
-1. Establish a known DEV workload and map its metrics, sanitized logs, and traces to the observed service, environment, and revision. Compare with the current exporter configuration and the [OBS-101 query helpers](../../scripts/observability/otel-spike-queries.mjs).
+1. Establish a known DEV workload and map its metrics, sanitized logs, and traces to the observed service, environment, and revision. Compare with the current exporter configuration and the [metrics queries above](#metrics).
 2. Identify the intended PROD telemetry path and its environment selectors. Verify separation with live evidence on an approved target. Check frontend, auth, tenancy, payment, and deployment coverage with privacy-safe queries.
 3. Inspect the existing dashboard queries, alert rules, and usage dashboards against verified telemetry. Record gaps and prioritize only the changes supported by evidence.
 4. Check for external use of the env-file token entries and record the credential cleanup decision. Report the baseline per area using the verdicts above and capture verified selectors and reusable queries in this guide.

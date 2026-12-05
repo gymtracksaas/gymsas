@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { setImmediate } from "node:timers/promises";
 
 import { createCustomerApiRequester, isCurrentCustomerApiResult, requestCustomerApi } from "./customer-api.ts";
 
@@ -102,15 +103,14 @@ test("uses one verified auth snapshot for fresh context proof and exact customer
 test("a validated read dispatches its resource alongside the context proof", async () => {
   await withApiEnv(async () => {
     let contextGate;
-    let resourceStarted;
+    let resourceStarted = false;
     const gate = new Promise((resolve) => { contextGate = resolve; });
-    const started = new Promise((resolve) => { resourceStarted = resolve; });
     const fetcher = async (url) => {
       if (url.endsWith("/v1/me/context")) {
         await gate;
         return context();
       }
-      resourceStarted();
+      resourceStarted = true;
       return customerResponse({ items: ["member"] });
     };
     const pending = requestCustomerApi({
@@ -119,13 +119,11 @@ test("a validated read dispatches its resource alongside the context proof", asy
       validateResponse: (value) => value,
     }, { resolveAuth: async () => auth, fetcher });
 
-    await Promise.race([
-      started,
-      // quarantine: #109 existing real-time sleep in test
-      new Promise((_, reject) => setTimeout(() => reject(new Error("resource dispatch waited for context")), 1000)),
-    ]);
+    await setImmediate();
+    const dispatchedBeforeContext = resourceStarted;
     contextGate();
     const result = await pending;
+    assert.equal(dispatchedBeforeContext, true, "resource dispatch waited for context");
     assert.equal(result.ok, true);
     if (result.ok) assert.deepEqual(result.data, { items: ["member"] });
   });

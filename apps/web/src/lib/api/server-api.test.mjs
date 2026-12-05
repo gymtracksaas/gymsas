@@ -715,15 +715,13 @@ test("caller abort that wins before a later timeout is still cancellation on bod
         resolveAuth: authenticated,
         fetcher: async () => {
           callerController.abort();
-          setTimeout(() => timeoutController.abort(), 0);
           return {
             ok: true,
             status: 200,
             headers: new Headers({ "content-type": "application/json" }),
             body: null,
             json: async () => {
-              // quarantine: #109 existing real-time sleep in test
-              await new Promise((resolve) => setTimeout(resolve, 10));
+              timeoutController.abort();
               throw new SyntaxError("bad json");
             },
           };

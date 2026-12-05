@@ -31,10 +31,13 @@ function fixture(t) {
   for (const file of ['present', 'second']) put(`tests/e2e/${file}.spec.ts`, spec);
   put('tests/e2e/skipped.spec.ts', `import { test } from ${JSON.stringify(require.resolve('@playwright/test'))}; test.skip('skipped case', () => {});`);
   put('pnpm.cjs', `
-    const { spawnSync } = require('node:child_process');
     const args = process.argv.slice(2);
     if (args[0] === '--version') console.log('11.15.0');
-    else if (args[0] === 'exec' && args.includes('--list')) process.exitCode = spawnSync(process.execPath, [${JSON.stringify(cli)}, ...args.slice(2)], { stdio: 'inherit' }).status ?? 1;
+    else if (args[0] === 'exec' && args.includes('--list')) {
+      const cli = ${JSON.stringify(cli)};
+      process.argv = [process.execPath, cli, ...args.slice(2)];
+      require(cli);
+    }
     else if (args[0] === 'build:api') process.exitCode = 23;
     else if (args[0] === 'build:web') process.exitCode = 0;
     else throw new Error('Unexpected command: ' + args.join(' '));
