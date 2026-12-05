@@ -23,6 +23,7 @@ import { WorkspaceShell } from "../_components/workspace-shell";
 
 export const dynamic = "force-dynamic";
 const LIMIT = 25;
+const MAX_OFFSET = 100_000;
 
 const LINK_CLASS =
   "inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
@@ -55,7 +56,7 @@ export default async function RolesPage({
     (params.offset !== undefined && typeof params.offset !== "string") ||
     !Number.isSafeInteger(offset) ||
     offset < 0 ||
-    offset > 100000
+    offset > MAX_OFFSET
   ) {
     return <RolesFailure failure="validation" />;
   }
@@ -104,7 +105,7 @@ async function RoleRows({ request, organizationId, offset }: { request: Customer
   if (!roles.ok) return <RolesFailure embedded failure={roles.failure} />;
 
   const byKey = new Map(roles.data.catalog.items.map((entry) => [entry.key, entry]));
-  const next = roles.data.hasMore
+  const next = roles.data.hasMore && offset <= MAX_OFFSET - LIMIT
     ? `${roleListHref(organizationId)}&offset=${offset + LIMIT}`
     : null;
   const previous =
@@ -136,6 +137,7 @@ async function RoleRows({ request, organizationId, offset }: { request: Customer
                 <Link
                   className={LINK_CLASS}
                   href={roleDetailHref(role.id, organizationId)}
+                  prefetch={false}
                 >
                   View role
                 </Link>
@@ -171,7 +173,7 @@ async function RoleRows({ request, organizationId, offset }: { request: Customer
 
     <nav aria-label="Role pages" className="flex flex-wrap items-center justify-between gap-3">
       {previous ? (
-        <Link className={PAGE_LINK_CLASS} href={previous}>
+        <Link prefetch={false} className={PAGE_LINK_CLASS} href={previous}>
           Previous page
         </Link>
       ) : (
@@ -182,7 +184,7 @@ async function RoleRows({ request, organizationId, offset }: { request: Customer
         {offset + roles.data.items.length}
       </span>
       {next ? (
-        <Link className={PAGE_LINK_CLASS} href={next}>
+        <Link prefetch={false} className={PAGE_LINK_CLASS} href={next}>
           Next page
         </Link>
       ) : null}

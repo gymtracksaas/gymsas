@@ -701,6 +701,7 @@ test.describe("Owner role and staff journeys govern member access", () => {
             page.getByText("Role and site access updated. New requests use the new grants immediately."),
             "confirmation acknowledges the applied change",
           ).toBeVisible({ timeout: 30_000 });
+          await expect(page.locator("dd").getByText(`Custom role: ${roleTwoName}`, { exact: true })).toBeVisible();
           const after = readStaffRow(queryRows, staffId);
           expect(after.customRoleId, "confirmed role is stored").toBe(roleTwoId);
           expect(after.sites, "confirmed sites replace the full set").toEqual([secondarySite.id]);

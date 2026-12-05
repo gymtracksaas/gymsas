@@ -12,17 +12,26 @@ function read(relativePath) {
   return readFileSync(join(APP_DIR, relativePath), "utf8");
 }
 
-const PREFETCHED_LINKS = [
+const HIGH_CARDINALITY_LINKS = [
   ["admin/organizations/_components/organization-directory-table.tsx", "organizationDetailHref"],
   ["admin/organizations/page.tsx", "organizationDirectoryHref"],
   ["admin/applications/page.tsx", "applicationQueueHref"],
   ["dashboard/members/page.tsx", "memberDetailHref"],
+  ["dashboard/members/page.tsx", "href={next}"],
+  ["dashboard/payments/page.tsx", "/dashboard/memberships/"],
+  ["dashboard/payments/page.tsx", "ledgerHref"],
+  ["dashboard/deadlines/page.tsx", "/dashboard/memberships/"],
+  ["dashboard/deadlines/page.tsx", "deadlinesHref"],
+  ["dashboard/plans/page.tsx", "/dashboard/plans/${encodeURIComponent(plan.id)}"],
+  ["dashboard/plans/page.tsx", "PAGE_LINK_CLASS"],
+  ["dashboard/roles/page.tsx", "roleDetailHref"],
+  ["dashboard/roles/page.tsx", "PAGE_LINK_CLASS"],
   ["dashboard/staff/page.tsx", "dashboard/staff/"],
   ["dashboard/memberships/_components/membership-list.tsx", "workspaceHref"],
 ];
 
 test("dynamic row and pagination links do not speculatively prefetch server renders", () => {
-  for (const [path, marker] of PREFETCHED_LINKS) {
+  for (const [path, marker] of HIGH_CARDINALITY_LINKS) {
     const source = read(path);
     const anchors = [...source.matchAll(/<Link[\s\S]*?>/g)].map((match) => match[0]);
     const dynamic = anchors.filter((anchor) => anchor.includes(marker));
@@ -42,5 +51,13 @@ test("payment, deadline, site and form routes have local loading states", () => 
     ["admin/organizations/new", "FormFieldsSkeleton"],
   ]) {
     assert.ok(read(`${segment}/loading.tsx`).includes(skeleton), `${segment} uses its route geometry`);
+  }
+});
+
+test("directories stop pagination before the maximum accepted offset", () => {
+  for (const segment of ["members", "roles", "staff"]) {
+    const source = read(`dashboard/${segment}/page.tsx`);
+    assert.match(source, /offset > MAX_OFFSET/);
+    assert.match(source, /hasMore && offset <= MAX_OFFSET - LIMIT/);
   }
 });

@@ -137,8 +137,8 @@ async function DeadlineRows({ list, organizationId, filters, offset, canOperate,
 
       {offset || data.hasMore ? (
         <nav aria-label="Pages des échéances" className="flex flex-wrap gap-3">
-          {offset > 0 && <Button asChild variant="outline"><Link href={deadlinesHref(organizationId, filters, Math.max(0, offset - DEADLINE_PAGE_SIZE))}>Page précédente</Link></Button>}
-          {data.hasMore && offset < 100000 && <Button asChild variant="outline"><Link href={deadlinesHref(organizationId, filters, Math.min(100000, offset + DEADLINE_PAGE_SIZE))}>Page suivante</Link></Button>}
+          {offset > 0 && <Button asChild variant="outline"><Link prefetch={false} href={deadlinesHref(organizationId, filters, Math.max(0, offset - DEADLINE_PAGE_SIZE))}>Page précédente</Link></Button>}
+          {data.hasMore && offset < 100000 && <Button asChild variant="outline"><Link prefetch={false} href={deadlinesHref(organizationId, filters, Math.min(100000, offset + DEADLINE_PAGE_SIZE))}>Page suivante</Link></Button>}
         </nav>
       ) : null}
   </>;

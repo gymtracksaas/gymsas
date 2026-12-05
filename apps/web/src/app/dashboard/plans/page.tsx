@@ -177,6 +177,7 @@ async function PlanRows({ request, organizationId, organization, query, offset, 
               <Link
                 className={LINK_CLASS}
                 href={`/dashboard/plans/${encodeURIComponent(plan.id)}?organization=${encodeURIComponent(result.organizationId)}`}
+                prefetch={false}
               >
                 View plan
               </Link>
@@ -188,7 +189,7 @@ async function PlanRows({ request, organizationId, organization, query, offset, 
 
     <nav aria-label="Plan pages" className="flex flex-wrap items-center justify-between gap-3">
       {previous ? (
-        <Link className={PAGE_LINK_CLASS} href={previous}>
+        <Link prefetch={false} className={PAGE_LINK_CLASS} href={previous}>
           Previous page
         </Link>
       ) : (
@@ -198,7 +199,7 @@ async function PlanRows({ request, organizationId, organization, query, offset, 
         Showing {offset + (result.data.items.length ? 1 : 0)}–{offset + result.data.items.length}
       </span>
       {next ? (
-        <Link className={PAGE_LINK_CLASS} href={next}>
+        <Link prefetch={false} className={PAGE_LINK_CLASS} href={next}>
           Next page
         </Link>
       ) : null}

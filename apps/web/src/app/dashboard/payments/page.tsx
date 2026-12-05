@@ -124,7 +124,7 @@ function LedgerRow({ item, organizationId, siteName, canReverse, cashPinRequired
             <div className="flex min-w-0 flex-wrap gap-2">
               <ReversePaymentDialog amountMinor={item.amountMinor} cashPinRequired={cashPinRequired} hasCashPin={hasCashPin} organizationId={organizationId} paymentId={item.id} />
               <Link className="inline-flex min-h-9 items-center rounded-lg border border-border px-3 text-sm font-medium no-underline transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none max-sm:min-h-11"
-                href={`/dashboard/memberships/${item.membershipId}?organization=${organizationId}`}>
+                href={`/dashboard/memberships/${item.membershipId}?organization=${organizationId}`} prefetch={false}>
                 Voir l’abonnement
               </Link>
             </div>
@@ -185,8 +185,8 @@ async function LedgerRows({ ledgerRequest, organizationId, organization, filters
 
       {offset || ledger.data.hasMore ? (
         <nav aria-label="Pages de la caisse" className="flex flex-wrap gap-3">
-          {offset > 0 && <Button asChild variant="outline"><Link href={ledgerHref(organizationId, filters, Math.max(0, offset - LEDGER_PAGE_SIZE))}>Page précédente</Link></Button>}
-          {ledger.data.hasMore && offset < 100000 && <Button asChild variant="outline"><Link href={ledgerHref(organizationId, filters, Math.min(100000, offset + LEDGER_PAGE_SIZE))}>Page suivante</Link></Button>}
+          {offset > 0 && <Button asChild variant="outline"><Link prefetch={false} href={ledgerHref(organizationId, filters, Math.max(0, offset - LEDGER_PAGE_SIZE))}>Page précédente</Link></Button>}
+          {ledger.data.hasMore && offset < 100000 && <Button asChild variant="outline"><Link prefetch={false} href={ledgerHref(organizationId, filters, Math.min(100000, offset + LEDGER_PAGE_SIZE))}>Page suivante</Link></Button>}
         </nav>
       ) : null}
   </>;

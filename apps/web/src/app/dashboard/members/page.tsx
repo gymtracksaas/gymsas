@@ -22,6 +22,7 @@ import { selectedOrganization } from "./workspace";
 
 export const dynamic = "force-dynamic";
 const LIMIT = 25;
+const MAX_OFFSET = 100_000;
 
 const LINK_CLASS =
   "inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
@@ -50,7 +51,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   if ((params.q !== undefined && typeof params.q !== "string") || (params.siteId !== undefined && typeof params.siteId !== "string") ||
       (params.status !== undefined && typeof params.status !== "string") || (params.offset !== undefined && typeof params.offset !== "string") ||
       q.length > 100 || (siteId && !validUuid(siteId)) || (status && status !== "active" && status !== "inactive") ||
-      !Number.isSafeInteger(offset) || offset < 0 || offset > 100000) {
+      !Number.isSafeInteger(offset) || offset < 0 || offset > MAX_OFFSET) {
     return <MemberFailure failure="validation" />;
   }
 
@@ -185,7 +186,7 @@ async function MemberRows({ request, organizationId, query, canCreate, filters, 
     validateResponse: memberPageResponseValidator(organizationId, LIMIT, offset),
   });
   if (!result.ok) return <MemberFailure embedded failure={result.failure} />;
-  const next = result.data.hasMore ? memberListHref(organizationId, { ...filters, offset: String(offset + LIMIT) }) : null;
+  const next = result.data.hasMore && offset <= MAX_OFFSET - LIMIT ? memberListHref(organizationId, { ...filters, offset: String(offset + LIMIT) }) : null;
   const previous = offset > 0 ? memberListHref(organizationId, { ...filters, offset: String(Math.max(0, offset - LIMIT)) }) : null;
   const profileFilters = { ...filters, offset: offset > 0 ? String(offset) : undefined };
 

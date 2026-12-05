@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
 import { SECONDARY_ACTION_CLASS } from "@/components/actions";
@@ -35,7 +34,6 @@ export function AssignStaffForm({
   roles: StaffRoleDefinition[];
   sites: { id: string; name: string }[];
 }) {
-  const router = useRouter();
   const [roleId, setRoleId] = useState(currentRoleId ?? "");
   const [siteIds, setSiteIds] = useState<string[]>(currentSiteIds);
   const [preview, setPreview] = useState<StaffAssignmentPreview | null>(null);
@@ -80,10 +78,7 @@ export function AssignStaffForm({
       });
       setMessage(result.message);
       setUnknown(result.unknown);
-      if (result.ok) {
-        setPreview(null);
-        router.refresh();
-      } else if (!result.unknown) {
+      if (!result.unknown) {
         setPreview(null);
       }
     });

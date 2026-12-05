@@ -18,6 +18,7 @@ import { WorkspaceShell } from "../_components/workspace-shell";
 
 export const dynamic = "force-dynamic";
 const LIMIT = 25;
+const MAX_OFFSET = 100_000;
 
 const LINK_CLASS =
   "inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
@@ -43,7 +44,7 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
   const offsetRaw = typeof params.offset === "string" ? params.offset : "0";
   const offset = /^\d+$/.test(offsetRaw) ? Number(offsetRaw) : -1;
   if ((params.offset !== undefined && typeof params.offset !== "string") ||
-      !Number.isSafeInteger(offset) || offset < 0 || offset > 100000) {
+      !Number.isSafeInteger(offset) || offset < 0 || offset > MAX_OFFSET) {
     return <StaffFailure failure="validation" />;
   }
 
@@ -56,7 +57,7 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
 
   const readOnly = result.organization.status !== "active";
   const isOwner = result.organization.role === "owner";
-  const next = result.data.hasMore
+  const next = result.data.hasMore && offset <= MAX_OFFSET - LIMIT
     ? `/dashboard/staff?organization=${encodeURIComponent(result.organizationId)}&offset=${offset + LIMIT}`
     : null;
   const previous = offset > 0
