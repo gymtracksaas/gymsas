@@ -13,6 +13,8 @@ import { selectedStaffOrganization } from "../staff/workspace";
 import { sitesResponse } from "./contracts";
 import { SiteFormDialog, SiteLimitDialog } from "./site-dialogs";
 
+export const dynamic = "force-dynamic";
+
 export default async function SitesPage({ searchParams }: {
   searchParams: Promise<{ organization?: string | string[] }>;
 }) {

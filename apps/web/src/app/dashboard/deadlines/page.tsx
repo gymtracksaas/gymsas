@@ -20,6 +20,8 @@ import { ReminderButtons } from "./reminder-buttons";
 import { canCollectCash, canReadCashReceipts, canRenewWithCollect, canViewDeadlines, paymentLabels, PLAN_UNKNOWN_LABEL, views } from "./contracts";
 import { DEADLINE_PAGE_SIZE, DEADLINES_PATH, deadlineExportHref, deadlineFilters, deadlinesHref, listDeadlines, type DeadlineSearch } from "./data";
 
+export const dynamic = "force-dynamic";
+
 const columns = ["Nom complet", "Matricule", "Site", "Formule", "Échéance", "Règlement", "Rappel"];
 
 export default async function DeadlinesPage({ searchParams }: { searchParams: Promise<DeadlineSearch> }) {
