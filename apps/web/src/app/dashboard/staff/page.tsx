@@ -33,7 +33,8 @@ interface SearchParams {
 
 export default async function StaffPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
-  const selection = await selectedStaffOrganization(params.organization, "/dashboard/staff");
+  const request = createCustomerApiRequester();
+  const selection = await selectedStaffOrganization(params.organization, "/dashboard/staff", request);
   if ("failure" in selection) return <StaffFailure failure={selection.failure} />;
   if (typeof selection.organizationId !== "string") return <StaffFailure failure="validation" />;
 
@@ -44,7 +45,6 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
     return <StaffFailure failure="validation" />;
   }
 
-  const request = createCustomerApiRequester();
   const result = await request<StaffPage>({
     path: `/staff?limit=${LIMIT}&offset=${offset}`,
     organizationId: selection.organizationId,

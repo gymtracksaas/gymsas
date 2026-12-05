@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createCustomerApiRequester, requestCustomerApi, type CustomerFailure } from "@/lib/api/customer-api";
+import { createCustomerApiRequester, type CustomerFailure } from "@/lib/api/customer-api";
 
 import { requestGymtrackDashboardOverview } from "@/lib/api/server-api";
 
@@ -13,9 +13,14 @@ import { cashSummary } from "./summary-contracts";
 export const PAYMENTS_PATH = "/dashboard/payments";
 export const LEDGER_PAGE_SIZE = 25;
 
-export function listPayments(organizationId: string, filters: LedgerFilters, offset: number) {
+export function listPayments(
+  organizationId: string,
+  filters: LedgerFilters,
+  offset: number,
+  request = createCustomerApiRequester(),
+) {
   const query = ledgerQuery(filters, offset, LEDGER_PAGE_SIZE);
-  return requestCustomerApi({
+  return request({
     path: `/payments?${query.toString()}`,
     organizationId,
     validateResponse: ledgerPage,
@@ -88,8 +93,11 @@ function collectorLabel(member: { displayName: string | null; contactEmail: stri
   return member.displayName?.trim() || member.contactEmail?.trim() || member.authUserId;
 }
 
-export async function resolveLedgerCollector(organizationId: string, authUserId: string): Promise<LedgerCollectorResult> {
-  const request = createCustomerApiRequester();
+export async function resolveLedgerCollector(
+  organizationId: string,
+  authUserId: string,
+  request = createCustomerApiRequester(),
+): Promise<LedgerCollectorResult> {
   const result = await request<StaffPage>({
     path: `/staff?limit=1&offset=0&authUserId=${encodeURIComponent(authUserId)}`,
     organizationId,
