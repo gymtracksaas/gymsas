@@ -49,6 +49,7 @@ export function MemberCombobox({
   const memberSearch = useContext(MemberSearchContext);
   const [defaultQuery] = useState(() => memberSearch?.query ?? "");
   const input = useRef<HTMLInputElement>(null);
+  const startedInitialSearch = useRef(false);
   const [open, setOpen] = useState(false);
   const load = useCallback(
     async (query: string, { signal, page }: { signal: AbortSignal; page: number }) => {
@@ -72,12 +73,18 @@ export function MemberCombobox({
     debounce: 250,
     minLength: 0,
     query: defaultQuery,
-    immediate: true,
+    immediate: false,
   });
 
   const items = options.status === "error"
     ? []
     : options.items.filter((item) => item.query === options.query);
+
+  function startInitialSearch() {
+    if (disabled || startedInitialSearch.current || options.status !== "idle" || options.items.length > 0) return;
+    startedInitialSearch.current = true;
+    options.reload();
+  }
 
   function resumeSearch(loadPage: () => void) {
     input.current?.focus();
@@ -93,7 +100,10 @@ export function MemberCombobox({
       filter={false}
       items={items}
       name="memberId"
-      onOpenChange={setOpen}
+      onOpenChange={(nextOpen) => {
+        setOpen(nextOpen);
+        if (nextOpen) startInitialSearch();
+      }}
       onQueryChange={(query, details) => {
         if (details.reason === "focus-out" || details.reason === "outside-press") {
           if (query === "") details.cancel();
@@ -137,6 +147,7 @@ export function MemberCombobox({
           <ComboboxInput
             className={INPUT_CLASS}
             maxLength={MEMBER_SEARCH_MAX_QUERY}
+            onFocus={startInitialSearch}
             ref={input}
             placeholder="Search by name or phone"
           />
