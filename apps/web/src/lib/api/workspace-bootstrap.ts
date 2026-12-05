@@ -14,6 +14,14 @@ export type WorkspaceBootstrap =
   | { kind: "session_invalidated" }
   | { kind: "unavailable"; onboardingVerified?: true };
 
+export const SESSION_INVALIDATED_REAUTH_PATH = "/login?reauth=1";
+
+export function isSessionInvalidated(
+  bootstrap: WorkspaceBootstrap,
+): bootstrap is Extract<WorkspaceBootstrap, { kind: "session_invalidated" }> {
+  return bootstrap.kind === "session_invalidated";
+}
+
 export async function resolveWorkspaceBootstrap(
   loadContext: typeof getMeContext,
   loadOnboarding: typeof getCredentialOnboarding,

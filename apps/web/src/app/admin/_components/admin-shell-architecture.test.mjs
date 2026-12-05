@@ -97,13 +97,14 @@ test("no file under /admin other than the layout decides access", () => {
 test("the layout uses the shared access mapping and only redirects early for workspace gates", () => {
   const layout = code(read(LAYOUT));
   assert.match(layout, /redirect\(state\.href\)/);
+  assert.match(layout, /isSessionInvalidated\(bootstrap\)\) redirect\(SESSION_INVALIDATED_REAUTH_PATH\)/);
+  assert.equal(layout.includes('"/login?reauth=1"'), false);
   const redirects = [...layout.matchAll(/bootstrap\.kind === "([^"]+)"\) redirect\("([^"]+)"\)/g)];
   assert.deepEqual(redirects.map(([, kind, path]) => [kind, path]), [
-    ["session_invalidated", "/login?reauth=1"],
     ["credential_required", "/start"],
     ["first_site_required", "/onboarding/first-site"],
   ]);
-  assert.equal(layout.match(/redirect\(/g).length, redirects.length + 1);
+  assert.equal(layout.match(/redirect\(/g).length, redirects.length + 2);
 
   const model = code(read(MODEL));
   assert.match(model, /href: "\/login"/);
