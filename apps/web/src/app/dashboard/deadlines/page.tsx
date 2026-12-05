@@ -9,7 +9,6 @@ import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { formatSiteDate } from "@/lib/format";
-import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { WorkspaceScopeClear } from "../_components/dashboard-shell";
 import { LiveFilterForm } from "../_components/live-filter-form";
 import { ListRowsSkeleton } from "../_components/loading-skeletons";
@@ -53,7 +52,7 @@ export default async function DeadlinesPage({ searchParams }: { searchParams: Pr
   return (
     <WorkspaceShell organization={organization} trail={[{ label: "Échéances" }]}>
       <CheckoutWorkspace organization={organization} key={organizationId}>
-      <section aria-labelledby="deadlines-heading" className="flex flex-col gap-5">
+      <section lang="fr-MA" aria-labelledby="deadlines-heading" className="flex flex-col gap-5">
         <PageHeader
           actions={<div className="flex flex-wrap gap-2">{canCollectCash(organization) && <CodeButton />}
             {organization.role === "owner" && <DeadlineExport key={exportHref} href={exportHref} />}</div>}
@@ -91,7 +90,7 @@ function Unavailable({ embedded = false, denied = false }: { embedded?: boolean;
   return (
     <>
       <WorkspaceScopeClear />
-      <AppScreen embedded={embedded} eyebrow={DASHBOARD_EYEBROW} title={denied ? "Accès refusé" : "Échéances indisponibles"}
+      <AppScreen lang="fr-MA" embedded={embedded} eyebrow="Gymtrack · Espace de travail" title={denied ? "Accès refusé" : "Échéances indisponibles"}
         lead={denied ? "Vérifiez que vous êtes propriétaire de cette organisation et que le site lui appartient." : "Vérifiez les filtres ou réessayez depuis le tableau de bord."}
         width="wide">
         <ActionLink emphasis="primary" href="/dashboard">Retour au tableau de bord</ActionLink>

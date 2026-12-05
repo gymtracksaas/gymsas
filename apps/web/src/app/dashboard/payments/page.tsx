@@ -10,7 +10,6 @@ import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
-import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { canReverseCash } from "../deadlines/contracts";
 import { CheckoutWorkspace } from "../deadlines/checkout-dialog";
 import { formatMad, formatSiteDateTime, MOROCCO_TIME_ZONE } from "@/lib/format";
@@ -53,7 +52,7 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
   return (
     <WorkspaceShell organization={organization} trail={[{ label: "Caisse" }]}>
       <CheckoutWorkspace organization={organization} key={organizationId}>
-        <section aria-labelledby="payments-heading" className="flex flex-col gap-5">
+        <section lang="fr-MA" aria-labelledby="payments-heading" className="flex flex-col gap-5">
         <PageHeader
           description="Tous les encaissements de l’organisation. Filtrez par site, assistant et date d’encaissement."
           headingId="payments-heading"
@@ -140,7 +139,7 @@ function Unavailable({ embedded = false, denied = false }: { embedded?: boolean;
   return (
     <>
       <WorkspaceScopeClear />
-      <AppScreen embedded={embedded} eyebrow={DASHBOARD_EYEBROW} title={denied ? "Accès refusé" : "Caisse indisponible"}
+      <AppScreen lang="fr-MA" embedded={embedded} eyebrow="Gymtrack · Espace de travail" title={denied ? "Accès refusé" : "Caisse indisponible"}
         lead={denied ? "Seul le propriétaire de l’organisation peut consulter la caisse." : "Vérifiez les filtres ou réessayez depuis le tableau de bord."}
         width="wide">
         <ActionLink emphasis="primary" href="/dashboard">Retour au tableau de bord</ActionLink>

@@ -113,7 +113,7 @@ export async function resolveLedgerCollector(
 export async function searchLedgerCollectors(input: unknown, signal?: AbortSignal): Promise<CollectorSearchOutcome> {
   const narrowed = narrowCollectorSearchInput(input);
   if (!narrowed) {
-    return { ok: false, message: "Check the collector search and try again." };
+    return { ok: false, message: "Vérifiez votre recherche et réessayez." };
   }
   const { organizationId, query, offset } = narrowed;
   const params = new URLSearchParams({ limit: String(COLLECTOR_SEARCH_LIMIT), offset: String(offset) });
@@ -131,7 +131,7 @@ export async function searchLedgerCollectors(input: unknown, signal?: AbortSigna
   const items: CollectorSearchOption[] = result.data.items.map((member) => ({
     value: member.authUserId,
     label: collectorLabel(member),
-    detail: member.status === "deactivated" ? "Deactivated collector" : "Active collector",
+    detail: member.status === "deactivated" ? "Assistant désactivé" : "Assistant actif",
   }));
   return { ok: true, items, hasMore: result.data.hasMore };
 }
