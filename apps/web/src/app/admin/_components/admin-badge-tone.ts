@@ -74,17 +74,6 @@ export function lifecycleBadge(status: OrganizationStatus): LifecycleBadgeView {
   return LIFECYCLE_BADGES[status];
 }
 
-/**
- * Tone for a lifecycle status: `provisioning` is "caution" (work still to do),
- * `active` is "positive", `suspended` is "critical".
- *
- * Reads the shared vocabulary rather than restating the mapping, so the tone a
- * caller sees is always the tone the badge renders.
- */
-export function lifecycleStatusTone(status: OrganizationStatus): AdminBadgeTone {
-  return lifecycleBadge(status).tone;
-}
-
 /** Readiness badge content: the label is what makes the state readable. */
 export function readinessBadge(ready: boolean): AdminBadgeView {
   return { tone: ready ? "positive" : "caution", label: ready ? "Ready" : "Needs setup" };
