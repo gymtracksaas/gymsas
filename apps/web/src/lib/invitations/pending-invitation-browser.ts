@@ -29,6 +29,7 @@ import {
   captureInvitationFragment,
   type InvitationFragmentOutcome,
 } from "./fragment.ts";
+import { isLexicallyValidInvitationToken } from "./token.ts";
 
 function browserStorage(): PendingInvitationStore | null {
   if (typeof window === "undefined") return null;
@@ -49,7 +50,7 @@ function browserStorage(): PendingInvitationStore | null {
 
 function unavailablePendingInvitationStore(): PendingInvitationStore {
   return {
-    capture: () => ({ captured: false, reason: "storage-unavailable" }),
+    capture: (token) => ({ captured: false, reason: isLexicallyValidInvitationToken(token) ? "storage-unavailable" : "malformed-token" }),
     read: () => ({ status: "unreadable" }),
     clear: () => {},
     isExpired: () => true,
