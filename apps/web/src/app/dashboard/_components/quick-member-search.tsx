@@ -1,29 +1,26 @@
-"use client";
-
-import { useState } from "react";
+import Form from "next/form";
 
 import { Button } from "@/components/ui/button";
-import { TextField } from "@/components/text-field";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
 export function QuickMemberSearch({ organizationId }: { organizationId: string }) {
-  const [query, setQuery] = useState("");
   return (
-    <form action="/dashboard/members" method="get" className="flex min-w-0 flex-wrap items-end gap-3">
+    <Form action="/dashboard/members" prefetch={false} className="flex min-w-0 flex-wrap items-end gap-3">
       <input type="hidden" name="organization" value={organizationId} />
-      <div className="flex min-w-44 flex-1 flex-col sm:max-w-md">
-        <TextField
+      <div className="flex min-w-44 flex-1 flex-col gap-1.5 sm:max-w-md">
+        <Label htmlFor="dashboard-member-search">Find a member</Label>
+        <Input
           autoComplete="off"
+          className="h-11"
           id="dashboard-member-search"
-          label="Find a member"
           maxLength={100}
           name="q"
-          onChange={setQuery}
           placeholder="Name or phone"
           type="search"
-          value={query}
         />
       </div>
       <Button className="min-h-11" type="submit">Search</Button>
-    </form>
+    </Form>
   );
 }
