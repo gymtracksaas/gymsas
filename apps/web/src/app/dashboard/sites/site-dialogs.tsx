@@ -1,7 +1,7 @@
 "use client";
 
 import { Info, X } from "lucide-react";
-import { useActionState, useCallback, useEffect, useId, useState, type ReactNode } from "react";
+import { createContext, useActionState, useCallback, useContext, useEffect, useId, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Dialog } from "radix-ui";
 import { Button } from "@/components/ui/button";
@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { saveSiteAction } from "./actions";
 import { SITE_LIMIT_MESSAGE, type Site, type SiteFormState } from "./contracts";
 
-function SiteDialogContent({ title, description, children }: { title: string; description: string; children?: ReactNode }) {
+function SiteDialogContent({ title, description, children, onCloseAutoFocus }: { title: string; description: string; children?: ReactNode; onCloseAutoFocus?: (event: Event) => void }) {
   return (
     <Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-40 bg-black/70" />
@@ -23,6 +23,7 @@ function SiteDialogContent({ title, description, children }: { title: string; de
             firstInput.focus();
           }
         }}
+        onCloseAutoFocus={onCloseAutoFocus}
         onPointerDownOutside={(event) => event.preventDefault()}
       >
         <div className="flex items-start justify-between gap-4">
@@ -55,31 +56,48 @@ export function SiteLimitDialog() {
   );
 }
 
-export function SiteFormDialog({ organizationId, site, defaultTimezone }: {
-  organizationId: string;
-  site?: Site;
-  defaultTimezone: string;
-}) {
-  const [open, setOpen] = useState(false);
-  const title = site ? "Edit site" : "Add site";
-  const close = useCallback(() => setOpen(false), []);
+type SiteSelection = { site?: Site; defaultTimezone: string; trigger: HTMLButtonElement };
+const OpenSiteForm = createContext<((selection: SiteSelection) => void) | null>(null);
 
+export function SiteFormController({ organizationId, children }: { organizationId: string; children: ReactNode }) {
+  const [selection, setSelection] = useState<SiteSelection | null>(null);
+  const close = useCallback(() => setSelection(null), []);
   return (
-    <Dialog.Root open={open} onOpenChange={setOpen}>
-      <Dialog.Trigger asChild>
-        <Button
-          aria-label={site ? `Edit site ${site.name}` : title}
-          className="h-11 px-4"
-          type="button"
-          variant={site ? "outline" : "default"}
-        >
-          {title}
-        </Button>
-      </Dialog.Trigger>
-      <SiteDialogContent title={title} description="Set the site name and local time zone.">
-        <SiteForm organizationId={organizationId} site={site} defaultTimezone={defaultTimezone} onClose={close} />
-      </SiteDialogContent>
-    </Dialog.Root>
+    <OpenSiteForm.Provider value={setSelection}>
+      {children}
+      {selection && (
+        <Dialog.Root open onOpenChange={open => { if (!open) close(); }}>
+          <SiteDialogContent
+            title={selection.site ? "Edit site" : "Add site"}
+            description="Set the site name and local time zone."
+            onCloseAutoFocus={event => {
+              event.preventDefault();
+              const { trigger } = selection;
+              (trigger.isConnected && !trigger.disabled ? trigger : document.getElementById("sites-region"))?.focus();
+            }}
+          >
+            <SiteForm organizationId={organizationId} site={selection.site} defaultTimezone={selection.defaultTimezone} onClose={close} />
+          </SiteDialogContent>
+        </Dialog.Root>
+      )}
+    </OpenSiteForm.Provider>
+  );
+}
+
+export function SiteFormTrigger({ site, defaultTimezone }: Omit<SiteSelection, "trigger">) {
+  const open = useContext(OpenSiteForm);
+  const title = site ? "Edit site" : "Add site";
+  return (
+    <Button
+      aria-haspopup="dialog"
+      aria-label={site ? `Edit site ${site.name}` : title}
+      className="h-11 px-4"
+      type="button"
+      variant={site ? "outline" : "default"}
+      onClick={event => open?.({ site, defaultTimezone, trigger: event.currentTarget })}
+    >
+      {title}
+    </Button>
   );
 }
 

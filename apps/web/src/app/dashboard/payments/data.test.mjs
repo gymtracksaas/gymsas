@@ -32,7 +32,7 @@ const presentationModules = new Map([
   ["../_components/dashboard-shell", "export const WorkspaceScopeClear = () => null"],
   ["../../_components/dashboard-shell", "export const WorkspaceScopeClear = () => null"],
   ["./collector-combobox", "export const LedgerCollectorCombobox = ({ selectedLabel }) => selectedLabel"],
-  ["./reverse-dialog", "export const ReversePaymentDialog = () => null"],
+  ["./reverse-dialog", "export const ReversePaymentController = ({ children }) => children; export const ReversePaymentTrigger = () => null"],
   ["./_components/create-staff-form", "export const CreateStaffForm = () => null"],
   ["../payments/pin-controls", "export const CashPinToggle = () => null"],
   ["./actions", "export const createStaffAction = () => null"],

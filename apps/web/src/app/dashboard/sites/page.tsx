@@ -11,7 +11,7 @@ import { ListRowsSkeleton, Skeleton } from "../_components/loading-skeletons";
 import { WorkspaceShell } from "../_components/workspace-shell";
 import { selectedStaffOrganization } from "../staff/workspace";
 import { sitesResponse } from "./contracts";
-import { SiteFormDialog, SiteLimitDialog } from "./site-dialogs";
+import { SiteFormController, SiteFormTrigger, SiteLimitDialog } from "./site-dialogs";
 
 export const dynamic = "force-dynamic";
 
@@ -40,18 +40,20 @@ export default async function SitesPage({ searchParams }: {
 
   return (
     <WorkspaceShell organization={selected} trail={[{ label: "Sites" }]}>
-      <section aria-labelledby="sites-heading" className="flex flex-col gap-5">
-        <PageHeader
-          actions={readOnly ? null : <Suspense fallback={<Skeleton className="h-11 w-28" />}><AddSite sites={sites} organizationId={organizationId} /></Suspense>}
-          description={readOnly ? "This organization is read-only." : <Suspense fallback={<span aria-hidden="true" className="block h-5 w-48 max-w-full animate-pulse rounded-md bg-muted/60 motion-reduce:animate-none" />}><SiteCount sites={sites} /></Suspense>}
-          headingId="sites-heading"
-          title="Sites"
-        />
+      <SiteFormController key={organizationId} organizationId={organizationId}>
+        <section id="sites-region" tabIndex={-1} aria-labelledby="sites-heading" className="flex flex-col gap-5">
+          <PageHeader
+            actions={readOnly ? null : <Suspense fallback={<Skeleton className="h-11 w-28" />}><AddSite sites={sites} /></Suspense>}
+            description={readOnly ? "This organization is read-only." : <Suspense fallback={<span aria-hidden="true" className="block h-5 w-48 max-w-full animate-pulse rounded-md bg-muted/60 motion-reduce:animate-none" />}><SiteCount sites={sites} /></Suspense>}
+            headingId="sites-heading"
+            title="Sites"
+          />
 
-        <Suspense fallback={<ListRowsSkeleton label="Loading sites" />}>
-          <SiteRows sites={sites} organizationId={organizationId} readOnly={readOnly} />
-        </Suspense>
-      </section>
+          <Suspense fallback={<ListRowsSkeleton label="Loading sites" />}>
+            <SiteRows sites={sites} readOnly={readOnly} />
+          </Suspense>
+        </section>
+      </SiteFormController>
     </WorkspaceShell>
   );
 }
@@ -81,7 +83,7 @@ async function SiteCount({ sites }: { sites: SitesData }) {
     return `${count} ${count === 1 ? "site" : "sites"} in this organization`;
 }
 
-async function AddSite({ sites, organizationId }: { sites: SitesData; organizationId: string }) {
+async function AddSite({ sites }: { sites: SitesData }) {
     const result = await sites;
     if (!result.ok) return null;
     const { items, siteLimit } = result.data;
@@ -89,10 +91,10 @@ async function AddSite({ sites, organizationId }: { sites: SitesData; organizati
       <Button className="h-11 px-4" disabled type="button">Add site</Button>
       <SiteLimitDialog />
     </div>;
-    return <SiteFormDialog organizationId={organizationId} defaultTimezone={items[0]?.timezone ?? "Africa/Casablanca"} />;
+    return <SiteFormTrigger defaultTimezone={items[0]?.timezone ?? "Africa/Casablanca"} />;
 }
 
-async function SiteRows({ sites, organizationId, readOnly }: { sites: SitesData; organizationId: string; readOnly: boolean }) {
+async function SiteRows({ sites, readOnly }: { sites: SitesData; readOnly: boolean }) {
     const result = await sites;
     if (!result.ok) return <SitesUnavailable embedded denied={result.failure === "forbidden"} />;
     const { items } = result.data;
@@ -108,7 +110,7 @@ async function SiteRows({ sites, organizationId, readOnly }: { sites: SitesData;
                   <p className="font-medium break-words">{site.name}</p>
                   <p className="mt-1 text-sm text-muted-foreground">{site.timezone}</p>
                 </div>
-                {!readOnly ? <SiteFormDialog organizationId={organizationId} defaultTimezone={defaultTimezone} site={site} /> : null}
+                {!readOnly ? <SiteFormTrigger defaultTimezone={defaultTimezone} site={site} /> : null}
               </li>
             ))}
           </ul>
