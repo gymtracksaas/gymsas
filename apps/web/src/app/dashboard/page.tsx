@@ -15,7 +15,7 @@ import {
   isSessionInvalidated,
   SESSION_INVALIDATED_REAUTH_PATH,
 } from "@/lib/api/workspace-bootstrap";
-import { Skeleton } from "./_components/loading-skeletons";
+import { Skeleton } from "@/components/ui/skeleton";
 import { APP_EYEBROW, serviceProblemState } from "@/lib/ui/presentation";
 import { dashboardViewFor } from "@/lib/ui/staff-shell";
 import { resolveStaffOrganization } from "@/lib/ui/staff-workspace-routing";

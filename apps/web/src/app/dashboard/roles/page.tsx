@@ -1,3 +1,5 @@
+import { Pagination } from "@/components/pagination";
+import { workspaceLinkClass } from "@/components/ui/link-styles";
 import { Suspense } from "react";
 import Link from "next/link";
 
@@ -24,12 +26,6 @@ import { WorkspaceShell } from "../_components/workspace-shell";
 export const dynamic = "force-dynamic";
 const LIMIT = 25;
 const MAX_OFFSET = 100_000;
-
-const LINK_CLASS =
-  "inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
-
-const PAGE_LINK_CLASS =
-  "inline-flex min-h-11 items-center rounded-lg border border-border px-4 no-underline text-sm font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
 interface SearchParams {
   organization?: string | string[];
@@ -135,7 +131,7 @@ async function RoleRows({ request, organizationId, offset }: { request: Customer
                   </p>
                 </div>
                 <Link
-                  className={LINK_CLASS}
+                  className={workspaceLinkClass}
                   href={roleDetailHref(role.id, organizationId)}
                   prefetch={false}
                 >
@@ -171,23 +167,9 @@ async function RoleRows({ request, organizationId, offset }: { request: Customer
       </Card>
     )}
 
-    <nav aria-label="Role pages" className="flex flex-wrap items-center justify-between gap-3">
-      {previous ? (
-        <Link prefetch={false} className={PAGE_LINK_CLASS} href={previous}>
-          Previous page
-        </Link>
-      ) : (
-        <span />
-      )}
-      <span className="text-sm text-muted-foreground">
-        Showing {offset + (roles.data.items.length ? 1 : 0)}–
+    <Pagination label="Role pages" previous={previous} next={next}>
+      Showing {offset + (roles.data.items.length ? 1 : 0)}–
         {offset + roles.data.items.length}
-      </span>
-      {next ? (
-        <Link prefetch={false} className={PAGE_LINK_CLASS} href={next}>
-          Next page
-        </Link>
-      ) : null}
-    </nav>
+    </Pagination>
   </>;
 }

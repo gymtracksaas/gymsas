@@ -1,4 +1,6 @@
 "use client";
+import { onboardingLinkClass } from "@/components/ui/link-styles";
+import { Button } from "@/components/ui/button";
 import { useState } from "react";
 import type { FirstSiteActionResult } from "@/lib/api/first-site";
 import { createFirstSiteAction } from "./actions";
@@ -7,9 +9,6 @@ import { analyticsEpoch, captureProductEvent } from "@/lib/telemetry/analytics";
 
 const INPUT_CLASS =
   "w-full rounded-xl border border-border bg-background/60 px-3.5 py-2.5 text-base text-foreground transition-colors placeholder:text-muted-foreground focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background read-only:opacity-70 sm:text-sm";
-
-const LINK_CLASS =
-  "inline-flex items-center font-semibold text-primary underline decoration-primary/40 underline-offset-4 transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
 /**
  * Outcome tone is presentation only: every branch keeps its exact copy, order
@@ -110,14 +109,14 @@ export function FirstSiteForm({ timezone, sessionRevision }: { timezone: string;
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-border pt-5">
-        <button
+        <Button variant="unstyled"
           className="inline-flex items-center justify-center rounded-xl bg-primary px-5 py-2.5 font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-wait disabled:opacity-60"
           disabled={pending || result === "completed"}
           type="submit"
         >
           {pending ? "Creating site…" : "Create first site"}
-        </button>
-        <a className={LINK_CLASS} href="/onboarding/first-site">
+        </Button>
+        <a className={onboardingLinkClass} href="/onboarding/first-site">
           Check setup status
         </a>
       </div>

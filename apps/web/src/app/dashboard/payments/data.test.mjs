@@ -19,6 +19,11 @@ const pageModules = new Set([
 ]);
 const presentationModules = new Map([
   ["next/link", "export default ({ children }) => children"],
+  ["@/components/pagination", "export const Pagination = () => null"],
+  ["@/components/ui/skeleton", "export const Skeleton = () => null"],
+  ["@/components/ui/badge", "export const Badge = ({ children }) => children"],
+  ["@/components/ui/select", "export const NativeSelect = ({ children }) => children"],
+  ["@/components/ui/table", "export const Table = ({ children }) => children"],
   ["@/components/actions", "export const ActionLink = ({ children }) => children"],
   ["@/components/app-screen", "export const AppScreen = ({ title, lead }) => [title, lead].join(' ')"],
   ["@/components/empty-state", "export const EmptyState = ({ title }) => title"],

@@ -1,3 +1,5 @@
+import { Pagination } from "@/components/pagination";
+import { workspaceLinkClass } from "@/components/ui/link-styles";
 import Link from "next/link";
 import { randomUUID } from "node:crypto";
 import { Suspense } from "react";
@@ -20,14 +22,8 @@ export const dynamic = "force-dynamic";
 const LIMIT = 25;
 const MAX_OFFSET = 100_000;
 
-const LINK_CLASS =
-  "inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
-
 const INLINE_LINK_CLASS =
   "font-medium text-primary underline decoration-primary/60 underline-offset-2 transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";
-
-const PAGE_LINK_CLASS =
-  "inline-flex min-h-11 items-center rounded-lg border border-border px-4 no-underline text-sm font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
 interface SearchParams {
   organization?: string | string[];
@@ -122,7 +118,7 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
                   </p>
                 </div>
                 <Link
-                  className={LINK_CLASS}
+                  className={workspaceLinkClass}
                   href={`/dashboard/staff/${encodeURIComponent(staff.id)}?organization=${encodeURIComponent(result.organizationId)}`}
                   prefetch={false}
                 >
@@ -134,11 +130,9 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
         </Card>
       )}
 
-      <nav aria-label="Staff pages" className="flex flex-wrap items-center justify-between gap-3">
-        {previous ? <Link className={PAGE_LINK_CLASS} href={previous} prefetch={false}>Previous page</Link> : <span />}
-        <span className="text-sm text-muted-foreground">Showing {offset + (result.data.items.length ? 1 : 0)}–{offset + result.data.items.length}</span>
-        {next ? <Link className={PAGE_LINK_CLASS} href={next} prefetch={false}>Next page</Link> : null}
-      </nav>
+      <Pagination label="Staff pages" previous={previous} next={next}>
+      Showing {offset + (result.data.items.length ? 1 : 0)}–{offset + result.data.items.length}
+    </Pagination>
     </WorkspaceShell>
   );
 }

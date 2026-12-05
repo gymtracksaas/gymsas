@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import { useActionState, useState } from "react";
 
 import { DESTRUCTIVE_ACTION_CLASS, SECONDARY_ACTION_CLASS } from "@/components/actions";
@@ -40,27 +41,27 @@ export function DeactivateStaffForm({
           </p>
           <input name="confirm" type="hidden" value="confirmed" />
           <div className="flex flex-col gap-3 sm:flex-row">
-            <button className={DESTRUCTIVE_ACTION_CLASS} disabled={pending} type="submit">
+            <Button variant="unstyled" className={DESTRUCTIVE_ACTION_CLASS} disabled={pending} type="submit">
               {pending ? "Deactivating…" : "Confirm deactivation"}
-            </button>
-            <button
+            </Button>
+            <Button variant="unstyled"
               className={SECONDARY_ACTION_CLASS}
               disabled={pending}
               onClick={() => setConfirming(false)}
               type="button"
             >
               Cancel
-            </button>
+            </Button>
           </div>
         </>
       ) : (
-        <button
+        <Button variant="unstyled"
           className={DESTRUCTIVE_ACTION_CLASS}
           onClick={() => setConfirming(true)}
           type="button"
         >
           Deactivate staff
-        </button>
+        </Button>
       )}
       {state.message ? (
         <p

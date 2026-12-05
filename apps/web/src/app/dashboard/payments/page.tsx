@@ -1,3 +1,7 @@
+import { Pagination } from "@/components/pagination";
+import { Badge } from "@/components/ui/badge";
+import { Table } from "@/components/ui/table";
+import { NativeSelect } from "@/components/ui/select";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { Suspense } from "react";
 import Link from "next/link";
@@ -7,7 +11,6 @@ import { ActionLink } from "@/components/actions";
 import { AppScreen } from "@/components/app-screen";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
-import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { canReverseCash } from "../deadlines/contracts";
@@ -16,7 +19,8 @@ import { CheckoutWorkspace } from "../deadlines/checkout-workspace";
 import { formatMad, formatSiteDateTime, MOROCCO_TIME_ZONE } from "@/lib/format";
 import { WorkspaceScopeClear } from "../_components/dashboard-shell";
 import { LiveFilterForm } from "../_components/live-filter-form";
-import { ListRowsSkeleton, Skeleton } from "../_components/loading-skeletons";
+import { ListRowsSkeleton } from "../_components/loading-skeletons";
+import { Skeleton } from "@/components/ui/skeleton";
 import { WorkspaceShell } from "../_components/workspace-shell";
 import { selectedRolesOrganization } from "../roles/workspace";
 import { ledgerFilters, ledgerHref, type LedgerFilters, type LedgerPayment, type LedgerSearchParams } from "./contracts";
@@ -65,10 +69,10 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
               <input type="hidden" name="organization" value={organizationId} />
               <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="ledger-site">
                 Site
-                <select id="ledger-site" name="siteId" defaultValue={filters.siteId ?? ""} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+                <NativeSelect id="ledger-site" name="siteId" defaultValue={filters.siteId ?? ""} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
                   <option value="">Tous les sites</option>
                   {organization.sites.map(site => <option key={site.id} value={site.id}>{site.name}</option>)}
-                </select>
+                </NativeSelect>
               </label>
               {selectedAuthUserId ? (
                 <Suspense fallback={<><input name="recordedByAuthUserId" type="hidden" value={selectedAuthUserId} /><Skeleton className="h-11 min-w-44 flex-1 sm:max-w-56" /></>}>
@@ -111,7 +115,7 @@ function LedgerRow({ item, organizationId, siteName, timeZone, canReverse }: {
       <td className="px-4 py-3">{item.recordedBy.email ?? "Assistant inconnu"}</td>
       {item.reversal ? (
         <td className="px-4 py-3">
-          <span className="rounded-full border border-warning-border bg-warning/40 px-2 py-0.5 text-xs font-medium text-warning-foreground">Inversé</span>
+          <Badge className="border-warning-border bg-warning/40 px-2 py-0.5 font-medium text-warning-foreground">Inversé</Badge>
           <span className="mt-1 block max-w-[16rem] break-words text-xs text-muted-foreground">
             {item.reversal.reason} · {formatSiteDateTime(item.reversal.reversedAt, timeZone)}
           </span>
@@ -168,7 +172,7 @@ async function LedgerRows({ ledgerRequest, organizationId, organization, filters
   return <>
       {ledger.data.items.length ? (
         <Card className="gap-0 overflow-x-auto rounded-2xl p-0">
-          <table className="w-full min-w-[48rem] text-left text-sm">
+          <Table className="w-full min-w-[48rem] text-left text-sm">
             <thead className="border-b border-border bg-muted/50 text-muted-foreground">
               <tr>{[...columns, ...(canReverse ? ["Actions"] : [])].map(column => <th key={column} scope="col" className="px-4 py-3 font-medium">{column}</th>)}</tr>
             </thead>
@@ -178,7 +182,7 @@ async function LedgerRows({ ledgerRequest, organizationId, organization, filters
                 return <LedgerRow canReverse={canReverse} item={item} key={item.id} organizationId={organizationId} siteName={site?.name ?? item.siteId} timeZone={site?.timezone ?? MOROCCO_TIME_ZONE} />;
               })}
             </tbody>
-          </table>
+          </Table>
         </Card>
       ) : (
         <EmptyState
@@ -188,10 +192,12 @@ async function LedgerRows({ ledgerRequest, organizationId, organization, filters
       )}
 
       {offset || ledger.data.hasMore ? (
-        <nav aria-label="Pages de la caisse" className="flex flex-wrap gap-3">
-          {offset > 0 && <Button asChild variant="outline"><Link prefetch={false} href={ledgerHref(organizationId, filters, Math.max(0, offset - LEDGER_PAGE_SIZE))}>Page précédente</Link></Button>}
-          {ledger.data.hasMore && offset < 100000 && <Button asChild variant="outline"><Link prefetch={false} href={ledgerHref(organizationId, filters, Math.min(100000, offset + LEDGER_PAGE_SIZE))}>Page suivante</Link></Button>}
-        </nav>
+        <Pagination
+          appearance="operational"
+          label="Pages de la caisse"
+          previous={offset > 0 ? ledgerHref(organizationId, filters, Math.max(0, offset - LEDGER_PAGE_SIZE)) : null}
+          next={ledger.data.hasMore && offset < 100000 ? ledgerHref(organizationId, filters, Math.min(100000, offset + LEDGER_PAGE_SIZE)) : null}
+        />
       ) : null}
   </>;
 }

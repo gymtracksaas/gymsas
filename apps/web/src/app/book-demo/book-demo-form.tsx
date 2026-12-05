@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import {
@@ -257,9 +258,9 @@ export default function BookDemoForm() {
           {DEMO_REQUEST_SUCCESS_COPY.description}
         </p>
         <div className="mt-6">
-          <button className={SECONDARY_ACTION_CLASS} onClick={restart} type="button">
+          <Button variant="unstyled" className={SECONDARY_ACTION_CLASS} onClick={restart} type="button">
             Envoyer une autre demande
-          </button>
+          </Button>
         </div>
       </section>
     );
@@ -344,14 +345,14 @@ export default function BookDemoForm() {
         );
       })}
 
-      <button
+      <Button variant="unstyled"
         aria-busy={pending}
         className={FORM_SUBMIT_CLASS}
         disabled={pending}
         type="submit"
       >
         {submitButtonLabel(pending)}
-      </button>
+      </Button>
       <p aria-live="polite" className="sr-only" role="status">
         {pending ? submitButtonLabel(true) : ""}
       </p>

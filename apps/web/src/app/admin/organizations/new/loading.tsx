@@ -1,4 +1,5 @@
-import { FormFieldsSkeleton, Skeleton } from "@/app/dashboard/_components/loading-skeletons";
+import { FormFieldsSkeleton } from "@/app/dashboard/_components/loading-skeletons";
+import { Skeleton } from "@/components/ui/skeleton";
 
 export default function NewOrganizationLoading() {
   return <section aria-busy="true">

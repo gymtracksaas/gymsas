@@ -1,5 +1,6 @@
 "use client";
 
+import { NativeSelect } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useEffect, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
@@ -198,8 +199,8 @@ export default function CheckoutDialog({ capabilities, task, dismiss, open, onCl
               {start === options.todayStart ? "Commencer le " + formatSiteDate(options.contiguousStart) : "Commencer aujourd’hui"}
             </Button>
           </div>}
-          <label className="block">Formule<select required className={selectClass} value={planId} disabled={frozen} onChange={e => setPlan(e.target.value)}>
-            <option value="">Choisir une formule</option>{options.plans.map(p => <option key={p.id} value={p.id}>{p.name} · {p.price} MAD</option>)}</select></label>
+          <label className="block">Formule<NativeSelect required className={selectClass} value={planId} disabled={frozen} onChange={e => setPlan(e.target.value)}>
+            <option value="">Choisir une formule</option>{options.plans.map(p => <option key={p.id} value={p.id}>{p.name} · {p.price} MAD</option>)}</NativeSelect></label>
           <label className="block">Date de début<Input type="date" min={options.contiguousStart} required value={start} disabled={frozen} onChange={e=>setStart(e.target.value)} /></label>
           {end && <p>Fin de validité le <strong>{formatSiteDate(end)}</strong></p>}
         </>}

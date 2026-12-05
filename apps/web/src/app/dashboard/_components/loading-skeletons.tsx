@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { cn } from "@/lib/utils";
+import { Skeleton } from "@/components/ui/skeleton";
 
 /**
  * Content-only loading placeholders for converted staff screens.
@@ -13,18 +13,6 @@ import { cn } from "@/lib/utils";
  * real sidebar is not duplicated. The root `AdminShell` remains mounted for
  * Admin routes and is handled separately.
  */
-
-export function Skeleton({ className }: { className?: string }) {
-  return (
-    <div
-      aria-hidden="true"
-      className={cn(
-        "animate-pulse rounded-md bg-muted/60 motion-reduce:animate-none",
-        className,
-      )}
-    />
-  );
-}
 
 export function WorkspaceLoading({
   label,

@@ -1,3 +1,6 @@
+import { Pagination } from "@/components/pagination";
+import { workspaceLinkClass } from "@/components/ui/link-styles";
+import { NativeSelect } from "@/components/ui/select";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { Suspense } from "react";
 import { LiveFilterForm } from "@/app/dashboard/_components/live-filter-form";
@@ -19,17 +22,8 @@ export const dynamic = "force-dynamic";
 const LIMIT = 25;
 const MAX_OFFSET = 100000;
 
-const LINK_CLASS =
-  "inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
-
 const PRIMARY_LINK_CLASS =
   "inline-flex min-h-11 items-center rounded-lg bg-primary px-4 font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
-
-const PAGE_LINK_CLASS =
-  "inline-flex min-h-11 items-center rounded-lg border border-border px-4 no-underline text-sm font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
-
-const SELECT_CLASS =
-  "h-11 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
 
 interface SearchParams {
   organization?: string | string[];
@@ -107,15 +101,15 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="status">Status</Label>
-            <select className={SELECT_CLASS} defaultValue={status} id="status" name="status">
+            <NativeSelect defaultValue={status} id="status" name="status">
               <option value="">All plans</option>
               <option value="active">Active</option>
               <option value="inactive">Inactive</option>
-            </select>
+            </NativeSelect>
           </div>
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 sm:col-span-2">
             <Link data-clear-filters
-              className={LINK_CLASS}
+              className={workspaceLinkClass}
               href={`/dashboard/plans?organization=${encodeURIComponent(organizationId)}`}
             >
               Clear filters
@@ -175,7 +169,7 @@ async function PlanRows({ request, organizationId, organization, query, offset, 
                 </p>
               </div>
               <Link
-                className={LINK_CLASS}
+                className={workspaceLinkClass}
                 href={`/dashboard/plans/${encodeURIComponent(plan.id)}?organization=${encodeURIComponent(result.organizationId)}`}
                 prefetch={false}
               >
@@ -187,22 +181,8 @@ async function PlanRows({ request, organizationId, organization, query, offset, 
       </Card>
     )}
 
-    <nav aria-label="Plan pages" className="flex flex-wrap items-center justify-between gap-3">
-      {previous ? (
-        <Link prefetch={false} className={PAGE_LINK_CLASS} href={previous}>
-          Previous page
-        </Link>
-      ) : (
-        <span />
-      )}
-      <span className="text-sm text-muted-foreground">
-        Showing {offset + (result.data.items.length ? 1 : 0)}–{offset + result.data.items.length}
-      </span>
-      {next ? (
-        <Link prefetch={false} className={PAGE_LINK_CLASS} href={next}>
-          Next page
-        </Link>
-      ) : null}
-    </nav>
+    <Pagination label="Plan pages" previous={previous} next={next}>
+      Showing {offset + (result.data.items.length ? 1 : 0)}–{offset + result.data.items.length}
+    </Pagination>
   </>;
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import { useActionState, useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
@@ -158,7 +159,7 @@ function ConfirmationPrompt({
         {consequence}
       </p>
       <div className="flex flex-wrap items-center gap-2">
-        <button
+        <Button variant="unstyled"
           aria-describedby={DESTRUCTIVE_CONSEQUENCE_ID}
           className={confirmButtonClass}
           disabled={pending}
@@ -166,8 +167,8 @@ function ConfirmationPrompt({
           type="submit"
         >
           {pending ? "Working…" : confirmLabel}
-        </button>
-        <button
+        </Button>
+        <Button variant="unstyled"
           className={ghostButtonClass}
           disabled={pending}
           onClick={onCancel}
@@ -175,7 +176,7 @@ function ConfirmationPrompt({
           type="button"
         >
           Cancel
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -254,9 +255,9 @@ export function UpdateOrganizationForm({
           />
         </label>
       </div>
-      <button className={buttonClass} type="submit" disabled={pending}>
+      <Button variant="unstyled" className={buttonClass} type="submit" disabled={pending}>
         {pending ? "Saving…" : "Save organization details"}
-      </button>
+      </Button>
     </form>
   );
 }
@@ -292,9 +293,9 @@ export function CreateSiteForm({
           placeholder={defaultTimezone}
         />
       </label>
-      <button className={buttonClass} type="submit" disabled={pending}>
+      <Button variant="unstyled" className={buttonClass} type="submit" disabled={pending}>
         {pending ? "Adding…" : "Add site"}
-      </button>
+      </Button>
     </form>
   );
 }
@@ -334,9 +335,9 @@ export function UpdateSiteForm({
           defaultValue={site.timezone}
         />
       </label>
-      <button className={ghostButtonClass} type="submit" disabled={pending}>
+      <Button variant="unstyled" className={ghostButtonClass} type="submit" disabled={pending}>
         {pending ? "Saving…" : "Save"}
-      </button>
+      </Button>
     </form>
   );
 }
@@ -360,9 +361,9 @@ export function LifecycleCommandForm({
       <ActionError message={state.error} />
       {/* Activation is reversible and additive, so it stays a single step. */}
       {!isSuspend ? (
-        <button className={buttonClass} type="submit" disabled={pending || disabled}>
+        <Button variant="unstyled" className={buttonClass} type="submit" disabled={pending || disabled}>
           {pending ? "Saving…" : "Activate organization"}
-        </button>
+        </Button>
       ) : confirming ? (
         <ConfirmationPrompt
           confirmButtonClass={dangerButtonClass}
@@ -375,14 +376,14 @@ export function LifecycleCommandForm({
           triggerRef={triggerRef}
         />
       ) : (
-        <button
+        <Button variant="unstyled"
           className={dangerButtonClass}
           onClick={confirmation.request}
           ref={triggerRef}
           type="button"
         >
           Suspend organization
-        </button>
+        </Button>
       )}
     </form>
   );
@@ -414,14 +415,14 @@ export function RevokeOwnerInvitationForm({
           triggerRef={triggerRef}
         />
       ) : (
-        <button
+        <Button variant="unstyled"
           className="rounded-lg border border-danger-border px-3 py-1.5 text-sm font-semibold text-danger-foreground transition hover:bg-danger disabled:cursor-wait disabled:opacity-60"
           onClick={confirmation.request}
           ref={triggerRef}
           type="button"
         >
           Revoke invitation
-        </button>
+        </Button>
       )}
     </form>
   );
@@ -463,7 +464,7 @@ export function OwnerInvitationForm({
           not automatic.
         </p>
       )}
-      <button
+      <Button variant="unstyled"
         aria-describedby={
           hasPendingInvitation
             ? "owner-invitation-replacement-note"
@@ -478,7 +479,7 @@ export function OwnerInvitationForm({
           : hasPendingInvitation
             ? "Replace Owner invitation"
             : "Issue Owner invitation"}
-      </button>
+      </Button>
       {alreadyAccepted ? (
         <p className="text-sm text-foreground/80">
           {hasActiveOwner
@@ -531,13 +532,13 @@ function OwnerInvitationResult({
           recover the raw link — revoke the invitation and issue a replacement
           if it is lost.
         </p>
-        <button
+        <Button variant="unstyled"
           className="rounded-lg border border-success-border px-3 py-2 text-sm font-semibold text-success-foreground hover:bg-success"
           type="button"
           onClick={() => setHidden(false)}
         >
           Show this link again
-        </button>
+        </Button>
       </div>
     );
   }
@@ -555,7 +556,7 @@ function OwnerInvitationResult({
         store the raw link once this page state is gone. It expires{" "}
         {expiryLabel}.
       </p>
-      <button
+      <Button variant="unstyled"
         className="rounded-lg border border-success-border px-3 py-2 text-sm font-semibold text-success-foreground hover:bg-success"
         type="button"
         onClick={async (event) => {
@@ -584,7 +585,7 @@ function OwnerInvitationResult({
         }}
       >
         Copy invitation link
-      </button>
+      </Button>
       {copied ? (
         <p className="text-sm text-success-foreground" aria-live="polite">
           Invitation link copied.
@@ -606,7 +607,7 @@ function OwnerInvitationResult({
         Treat this link like a password: it carries the one-time invitation
         token. Do not post it publicly.
       </p>
-      <button
+      <Button variant="unstyled"
         className="text-xs font-semibold text-foreground/80 underline hover:text-foreground"
         type="button"
         onClick={() => {
@@ -617,7 +618,7 @@ function OwnerInvitationResult({
         }}
       >
         Hide this link
-      </button>
+      </Button>
     </div>
   );
 }

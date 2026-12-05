@@ -1,5 +1,6 @@
 import { DashboardFormDialog, FormDialogBody } from "../_components/dashboard-form-dialog";
-import { FormFieldsSkeleton, Skeleton } from "../_components/loading-skeletons";
+import { FormFieldsSkeleton } from "../_components/loading-skeletons";
+import { Skeleton } from "@/components/ui/skeleton";
 
 export default function FormDialogLoading() {
   return <DashboardFormDialog title="Loading form">

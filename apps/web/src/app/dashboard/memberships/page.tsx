@@ -1,3 +1,5 @@
+import { workspaceLinkClass } from "@/components/ui/link-styles";
+import { NativeSelect } from "@/components/ui/select";
 import { LiveFilterForm } from "@/app/dashboard/_components/live-filter-form";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -20,12 +22,6 @@ import { selectedOrganization, membershipRefusalMessage } from "./workspace";
 
 export const dynamic = "force-dynamic";
 const PATH = "/dashboard/memberships";
-
-const LINK_CLASS =
-  "inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
-
-const SELECT_CLASS =
-  "mt-1.5 block h-11 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
 
 export default async function MembershipsPage({ searchParams }: { searchParams: Promise<SearchValues> }) {
   const params = await searchParams;
@@ -91,20 +87,20 @@ function ListFilters({ organization, filters }: { organization: MeContextOrganiz
     <input name="memberId" type="hidden" value={filters.memberId} />
     {canFilterBySite(organization) ? (
       <label className="w-full text-sm font-medium text-foreground sm:w-auto" htmlFor="siteId">Site
-        <select className={SELECT_CLASS} defaultValue={filters.siteId} id="siteId" name="siteId">
+        <NativeSelect className="mt-1.5 block" defaultValue={filters.siteId} id="siteId" name="siteId">
           <option value="">All authorized sites</option>
           {organization.sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}
-        </select>
+        </NativeSelect>
       </label>
     ) : (
       <p className="w-full text-sm text-muted-foreground sm:w-auto">No site choices are available in this context. Authorized records remain visible.</p>
     )}
     <label className="w-full text-sm font-medium text-foreground sm:w-auto" htmlFor="status">Current status
-      <select className={SELECT_CLASS} defaultValue={filters.status} id="status" name="status">
+      <NativeSelect className="mt-1.5 block" defaultValue={filters.status} id="status" name="status">
         <option value="">All statuses</option>
         {EFFECTIVE_MEMBERSHIP_STATUSES.map((value) => <option key={value} value={value}>{membershipStatusLabel(value)}</option>)}
-      </select>
+      </NativeSelect>
     </label>
-    <Link data-clear-filters className={LINK_CLASS} href={workspaceHref(PATH, organization.id)}>Clear filters</Link>
+    <Link data-clear-filters className={workspaceLinkClass} href={workspaceHref(PATH, organization.id)}>Clear filters</Link>
   </div>;
 }

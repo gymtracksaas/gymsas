@@ -1,3 +1,6 @@
+import { operationalFieldClass } from "@/components/ui/field";
+import { workspaceLinkClass } from "@/components/ui/link-styles";
+import { NativeSelect } from "@/components/ui/select";
 import { LiveFilterForm } from "@/app/dashboard/_components/live-filter-form";
 import type { ReactNode } from "react";
 import Link from "next/link";
@@ -18,11 +21,6 @@ import { selectedOrganization } from "../workspace";
 
 const LIMIT = 100;
 const PATH = "/dashboard/memberships/new";
-
-const FIELD =
-  "h-11 w-full rounded-lg border border-border bg-background px-3 text-base text-foreground focus:border-primary focus:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 sm:text-sm";
-const WORKSPACE_LINK =
-  "inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
 interface CreationFilters { memberId: string; siteId: string; memberQ: string; planQ: string }
 
@@ -97,7 +95,7 @@ async function StandardCreation({ organizationId, filters, inDialog, request }: 
       <CreationForm organization={organization} filters={filters} plans={plansResult.data.items} />
     </MembershipMemberSearch>
     <div>
-      <FormCancelLink className={WORKSPACE_LINK} href={workspaceHref("/dashboard/memberships", organizationId)}>Back to memberships</FormCancelLink>
+      <FormCancelLink className={workspaceLinkClass} href={workspaceHref("/dashboard/memberships", organizationId)}>Back to memberships</FormCancelLink>
     </div>
     {plansResult.data.hasMore ? <p className="text-sm text-muted-foreground">More than 100 plans match. Refine the plan search to find additional choices.</p> : null}
   </CreationWorkspace>;
@@ -107,8 +105,8 @@ function ChoiceFilters({ organization, filters, inDialog }: { organization: MeCo
   return <LiveFilterForm refreshCurrentPage={!inDialog} className="grid gap-4 rounded-2xl border border-border bg-card p-5 sm:grid-cols-2 sm:p-6">
     <input name="organization" type="hidden" value={organization.id} />
     <input name="memberQ" type="hidden" value={filters.memberQ} />
-    <label className="flex flex-col gap-1.5 text-sm font-medium text-foreground" htmlFor="membership-create-siteId">Site<select className={FIELD} defaultValue={filters.siteId} id="membership-create-siteId" name="siteId"><option value="">Choose a site</option>{organization.sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}</select></label>
-    <label className="flex flex-col gap-1.5 text-sm font-medium text-foreground" htmlFor="membership-create-planQ">Find plan<input className={FIELD} defaultValue={filters.planQ} id="membership-create-planQ" maxLength={100} name="planQ" /></label>
+    <label className="flex flex-col gap-1.5 text-sm font-medium text-foreground" htmlFor="membership-create-siteId">Site<NativeSelect className={operationalFieldClass} defaultValue={filters.siteId} id="membership-create-siteId" name="siteId"><option value="">Choose a site</option>{organization.sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}</NativeSelect></label>
+    <label className="flex flex-col gap-1.5 text-sm font-medium text-foreground" htmlFor="membership-create-planQ">Find plan<input className={operationalFieldClass} defaultValue={filters.planQ} id="membership-create-planQ" maxLength={100} name="planQ" /></label>
   </LiveFilterForm>;
 }
 

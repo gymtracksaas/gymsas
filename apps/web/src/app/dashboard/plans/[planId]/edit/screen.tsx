@@ -1,3 +1,4 @@
+import { workspaceLinkClass } from "@/components/ui/link-styles";
 import { FormCancelLink, FormDialogBody } from "@/app/dashboard/_components/dashboard-form-dialog";
 import { redirect } from "next/navigation";
 
@@ -11,9 +12,6 @@ import { PlanForm } from "../../_components/plan-form";
 import { PlanFailure } from "../../_components/plan-state";
 import { ensurePlanSelection, planWorkspace } from "../../workspace";
 
-
-const WORKSPACE_LINK =
-  "inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
 function planTrail(organizationId: string, planId: string) {
   return [
@@ -70,7 +68,7 @@ export async function EditPlanScreen({ params, searchParams, inDialog = false }:
     <Card className="max-w-2xl gap-4 rounded-2xl p-5 sm:p-7">
       <p className="text-sm leading-relaxed text-muted-foreground">Changes apply to the plan record. Existing memberships keep their recorded dates.</p>
       <PlanForm action={updatePlanAction} organizationId={result.organizationId} plan={result.data} />
-      <div><FormCancelLink className={WORKSPACE_LINK} href={`/dashboard/plans/${encodeURIComponent(planId)}?organization=${encodeURIComponent(result.organizationId)}`}>Cancel</FormCancelLink></div>
+      <div><FormCancelLink className={workspaceLinkClass} href={`/dashboard/plans/${encodeURIComponent(planId)}?organization=${encodeURIComponent(result.organizationId)}`}>Cancel</FormCancelLink></div>
     </Card>
   </FormWorkspace>;
 }

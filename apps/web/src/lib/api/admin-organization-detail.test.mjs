@@ -344,9 +344,9 @@ test("revoke requires a second, explicit confirmation step", () => {
   const revoke = sectionOf(FORMS, "export function RevokeOwnerInvitationForm");
 
   // Step 1 is inert: a plain button, not the submit.
-  assert.match(revoke, /<button[\s\S]*?type="button"/);
+  assert.match(revoke, /<Button[\s\S]*?type="button"/);
   assert.match(revoke, /onClick=\{confirmation\.request\}/);
-  assert.match(revoke, />\s*Revoke invitation\s*\n?\s*<\/button>/);
+  assert.match(revoke, />\s*Revoke invitation\s*\n?\s*<\/Button>/);
 
   // The submit only exists after the reveal, behind an explicit confirm. The
   // submit itself lives in the shared prompt, so this form hands it the focus
@@ -382,7 +382,7 @@ test("suspending an organization requires a second, explicit confirmation step",
     false,
     "suspension must not be described as closing access for every member",
   );
-  assert.match(lifecycle, /<button[\s\S]*?onClick=\{confirmation\.request\}[\s\S]*?type="button"/);
+  assert.match(lifecycle, /<Button[\s\S]*?onClick=\{confirmation\.request\}[\s\S]*?type="button"/);
   // Suspend has exactly one submit in its own body — the activate branch — so a
   // suspension can never be committed from the first click.
   assert.equal(
@@ -449,7 +449,7 @@ test("the confirm control is described by its consequence sentence", () => {
   );
   assert.match(
     prompt,
-    /<button[\s\S]*?aria-describedby=\{DESTRUCTIVE_CONSEQUENCE_ID\}[\s\S]*?type="submit"/,
+    /<Button[\s\S]*?aria-describedby=\{DESTRUCTIVE_CONSEQUENCE_ID\}[\s\S]*?type="submit"/,
     "the confirm button must describe itself with the consequence",
   );
   // One prompt is open at a time, so a single shared id is unambiguous: declared
@@ -468,9 +468,9 @@ test("a confirmation prompt needs no dialog library, portal or focus trap", () =
   const prompt = sectionOf(adminForms, "function ConfirmationPrompt");
   assert.match(prompt, /<div\s+role="group"/);
   assert.equal(
-    /<[A-Z]/.test(prompt.slice(prompt.indexOf("return ("))),
+    /<(?!Button\b)[A-Z]/.test(prompt.slice(prompt.indexOf("return ("))),
     false,
-    "the inline confirmation prompt must use native elements",
+    "the inline prompt must use native elements and shared buttons",
   );
 });
 

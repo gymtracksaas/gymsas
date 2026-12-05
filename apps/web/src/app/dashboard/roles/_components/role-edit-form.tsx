@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import { useState, useTransition } from "react";
 import {
   isSelectablePermission,
@@ -71,7 +72,7 @@ export function RoleEditForm({ organizationId, roleId, initialPermissions, catal
         </label>;
       })}
     </fieldset>)}
-    <button className="mt-5 rounded-lg bg-primary px-4 py-2 font-medium text-primary-foreground disabled:opacity-50" disabled={pending || unknown} onClick={makePreview} type="button">Preview change</button>
+    <Button variant="unstyled" className="mt-5 rounded-lg bg-primary px-4 py-2 font-medium text-primary-foreground disabled:opacity-50" disabled={pending || unknown} onClick={makePreview} type="button">Preview change</Button>
     {message ? <p className="mt-3 text-sm text-warning-foreground" role="status">{message}</p> : null}
     {preview ? <div className="mt-5 rounded-xl border border-success-border bg-background p-4">
       <h3 className="font-semibold">Preview · {preview.affectedCount} affected employees</h3>
@@ -81,8 +82,8 @@ export function RoleEditForm({ organizationId, roleId, initialPermissions, catal
       <ul className="mt-1 space-y-1 text-sm">{preview.removed.length ? preview.removed.map(describePermission) : <li>none</li>}</ul>
       <p className="mt-1 text-xs text-muted-foreground">Expires {preview.expiresAt}. Confirming applies this exact set.</p>
       <ul className="mt-3 space-y-2 text-sm">{preview.affectedStaff.map((staff) => <li key={staff.membershipId}>Staff membership {staff.membershipId} · sites: {staff.siteIds.join(", ") || "no assigned sites"}</li>)}</ul>
-      <button className="mt-4 rounded-lg bg-primary px-4 py-2 font-medium text-primary-foreground disabled:opacity-50" disabled={pending || unknown} onClick={confirm} type="button">Confirm permission change</button>
-      <button className="ml-3 rounded-lg border border-border px-4 py-2" disabled={pending} onClick={() => { const next = cancelRoleEdit({ selected, preview, unknown, message }); setPreview(next.preview); }} type="button">Cancel</button>
+      <Button variant="unstyled" className="mt-4 rounded-lg bg-primary px-4 py-2 font-medium text-primary-foreground disabled:opacity-50" disabled={pending || unknown} onClick={confirm} type="button">Confirm permission change</Button>
+      <Button variant="unstyled" className="ml-3 rounded-lg border border-border px-4 py-2" disabled={pending} onClick={() => { const next = cancelRoleEdit({ selected, preview, unknown, message }); setPreview(next.preview); }} type="button">Cancel</Button>
     </div> : null}
   </section>;
 }

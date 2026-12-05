@@ -13,19 +13,16 @@ function read(relativePath) {
 }
 
 const HIGH_CARDINALITY_LINKS = [
+  ["../components/pagination.tsx", "href={previous}"],
+  ["../components/pagination.tsx", "href={next}"],
   ["admin/organizations/_components/organization-directory-table.tsx", "organizationDetailHref"],
   ["admin/organizations/page.tsx", "organizationDirectoryHref"],
   ["admin/applications/page.tsx", "applicationQueueHref"],
   ["dashboard/members/page.tsx", "memberDetailHref"],
-  ["dashboard/members/page.tsx", "href={next}"],
   ["dashboard/payments/page.tsx", "/dashboard/memberships/"],
-  ["dashboard/payments/page.tsx", "ledgerHref"],
   ["dashboard/deadlines/page.tsx", "/dashboard/memberships/"],
-  ["dashboard/deadlines/page.tsx", "deadlinesHref"],
   ["dashboard/plans/page.tsx", "/dashboard/plans/${encodeURIComponent(plan.id)}"],
-  ["dashboard/plans/page.tsx", "PAGE_LINK_CLASS"],
   ["dashboard/roles/page.tsx", "roleDetailHref"],
-  ["dashboard/roles/page.tsx", "PAGE_LINK_CLASS"],
   ["dashboard/staff/page.tsx", "dashboard/staff/"],
   ["dashboard/memberships/_components/membership-list.tsx", "workspaceHref"],
 ];

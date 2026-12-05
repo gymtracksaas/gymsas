@@ -1,3 +1,6 @@
+import { Pagination } from "@/components/pagination";
+import { Table } from "@/components/ui/table";
+import { NativeSelect } from "@/components/ui/select";
 import { Suspense } from "react";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import Link from "next/link";
@@ -6,7 +9,6 @@ import { ActionLink } from "@/components/actions";
 import { AppScreen } from "@/components/app-screen";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
-import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { formatSiteDate } from "@/lib/format";
 import { WorkspaceScopeClear } from "../_components/dashboard-shell";
@@ -66,16 +68,16 @@ export default async function DeadlinesPage({ searchParams }: { searchParams: Pr
           <input type="hidden" name="organization" value={organizationId} />
           <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="deadline-view">
             Afficher
-            <select id="deadline-view" name="view" data-default-filter-value="today" defaultValue={filters.view} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+            <NativeSelect id="deadline-view" name="view" data-default-filter-value="today" defaultValue={filters.view} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
               {views.map(view => <option key={view.key} value={view.key}>{view.label}</option>)}
-            </select>
+            </NativeSelect>
           </label>
           <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="deadline-site">
             Site
-            <select id="deadline-site" name="siteId" defaultValue={filters.siteId ?? ""} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+            <NativeSelect id="deadline-site" name="siteId" defaultValue={filters.siteId ?? ""} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
               <option value="">Tous les sites</option>
               {organization.sites.map(site => <option key={site.id} value={site.id}>{site.name}</option>)}
-            </select>
+            </NativeSelect>
           </label>
         </LiveFilterForm>
 
@@ -111,7 +113,7 @@ async function DeadlineRows({ list, organizationId, filters, offset, canOperate,
   return <>
       {data.items.length ? (
         <Card className="gap-0 overflow-x-auto rounded-2xl p-0">
-          <table className="w-full min-w-[42rem] text-left text-sm">
+          <Table className="w-full min-w-[42rem] text-left text-sm">
             <thead className="border-b border-border bg-muted/50 text-muted-foreground">
               <tr>{[...columns, ...(canOperate ? ["Actions"] : [])].map(column => <th key={column} scope="col" className="px-4 py-3 font-medium">{column}</th>)}</tr>
             </thead>
@@ -135,15 +137,17 @@ async function DeadlineRows({ list, organizationId, filters, offset, canOperate,
                 </tr>
               ))}
             </tbody>
-          </table>
+          </Table>
         </Card>
       ) : <EmptyState title="Aucune échéance" description="Aucun résultat ne correspond aux filtres sélectionnés." />}
 
       {offset || data.hasMore ? (
-        <nav aria-label="Pages des échéances" className="flex flex-wrap gap-3">
-          {offset > 0 && <Button asChild variant="outline"><Link prefetch={false} href={deadlinesHref(organizationId, filters, Math.max(0, offset - DEADLINE_PAGE_SIZE))}>Page précédente</Link></Button>}
-          {data.hasMore && offset < 100000 && <Button asChild variant="outline"><Link prefetch={false} href={deadlinesHref(organizationId, filters, Math.min(100000, offset + DEADLINE_PAGE_SIZE))}>Page suivante</Link></Button>}
-        </nav>
+        <Pagination
+          appearance="operational"
+          label="Pages des échéances"
+          previous={offset > 0 ? deadlinesHref(organizationId, filters, Math.max(0, offset - DEADLINE_PAGE_SIZE)) : null}
+          next={data.hasMore && offset < 100000 ? deadlinesHref(organizationId, filters, Math.min(100000, offset + DEADLINE_PAGE_SIZE)) : null}
+        />
       ) : null}
   </>;
 }

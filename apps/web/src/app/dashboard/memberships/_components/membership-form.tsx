@@ -1,5 +1,7 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
+import { NativeSelect } from "@/components/ui/select";
 import { useActionState, useState, type ChangeEvent } from "react";
 import { useFormStatus } from "react-dom";
 import { FORM_SUBMIT_CLASS } from "@/components/actions";
@@ -20,7 +22,7 @@ function useAvailableChoice(options: ReadonlyArray<{ id: string }> | undefined, 
 function Submit({ editing }: { editing: boolean }) {
   const { pending } = useFormStatus();
   const idleLabel = editing ? "Save membership" : "Create membership";
-  return <button className={FORM_SUBMIT_CLASS} disabled={pending} type="submit">{pending ? "Saving…" : idleLabel}</button>;
+  return <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={pending} type="submit">{pending ? "Saving…" : idleLabel}</Button>;
 }
 
 export function MembershipForm({ action, organizationId, siteId, sites, memberPicker, plans, membership, selectedMember, agreementLocked }: {
@@ -45,10 +47,10 @@ export function MembershipForm({ action, organizationId, siteId, sites, memberPi
     {!membership && siteId && sites ? <p className="rounded-lg border border-border bg-card px-4 py-3 text-sm text-foreground/80">Site: {sites.find((site) => site.id === siteId)?.name ?? "Authorized site"}.</p> : null}
     {!membership && memberPicker && siteId ? <MemberCombobox key={`${organizationId}:${siteId}`} organizationId={organizationId} siteId={siteId} /> : null}
     {agreementLocked && membership ? <div><input name="planId" type="hidden" value={membership.planId} /><p className="text-sm text-foreground">Plan: {plans.find((plan) => plan.id.toLowerCase() === membership.planId.toLowerCase())?.name ?? "Current plan"}</p></div> :
-      <div><label className="block text-sm font-medium text-foreground" htmlFor="planId">Plan</label><select className={INPUT} {...planChoice} id="planId" name="planId" required><option disabled value="">Choose a plan</option>{plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.name} · {plan.price} {plan.currency}{plan.isActive ? "" : " · inactive"}</option>)}</select></div>}
+      <div><label className="block text-sm font-medium text-foreground" htmlFor="planId">Plan</label><NativeSelect className={INPUT} {...planChoice} id="planId" name="planId" required><option disabled value="">Choose a plan</option>{plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.name} · {plan.price} {plan.currency}{plan.isActive ? "" : " · inactive"}</option>)}</NativeSelect></div>}
     <div><label className="block text-sm font-medium text-foreground" htmlFor="startDate">Start date</label><input className={INPUT} defaultValue={membership?.startDate ?? ""} id="startDate" name="startDate" readOnly={Boolean(agreementLocked)} required type="date" /></div>
     <div><label className="block text-sm font-medium text-foreground" htmlFor="endDate">End date</label><input className={INPUT} defaultValue={membership?.endDate ?? ""} id="endDate" name="endDate" readOnly={Boolean(agreementLocked)} required type="date" /></div>
-    <div><label className="block text-sm font-medium text-foreground" htmlFor="membership-recorded-status">Recorded status</label><select aria-describedby="membership-status-help" className={INPUT} defaultValue={membership?.status ?? "active"} id="membership-recorded-status" name="status">{STATUSES.map((status) => <option key={status} value={status}>{status[0].toUpperCase() + status.slice(1)}</option>)}</select><p className="mt-2 text-sm text-muted-foreground" id="membership-status-help">Active records are shown as upcoming, active or expired according to their dates in the site timezone. Suspended, cancelled and manually expired records keep that status.</p></div>
+    <div><label className="block text-sm font-medium text-foreground" htmlFor="membership-recorded-status">Recorded status</label><NativeSelect aria-describedby="membership-status-help" className={INPUT} defaultValue={membership?.status ?? "active"} id="membership-recorded-status" name="status">{STATUSES.map((status) => <option key={status} value={status}>{status[0].toUpperCase() + status.slice(1)}</option>)}</NativeSelect><p className="mt-2 text-sm text-muted-foreground" id="membership-status-help">Active records are shown as upcoming, active or expired according to their dates in the site timezone. Suspended, cancelled and manually expired records keep that status.</p></div>
     {state.message && !state.outcomeUnknown ? <p aria-live="polite" className="rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm text-danger-foreground" role="alert">{state.message}</p> : null}
     <Submit editing={Boolean(membership)} />
     </fieldset>

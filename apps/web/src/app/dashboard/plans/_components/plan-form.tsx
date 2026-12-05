@@ -1,5 +1,7 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
+import { NativeSelect } from "@/components/ui/select";
 import { useActionState } from "react";
 import { useFormStatus } from "react-dom";
 
@@ -12,7 +14,7 @@ const INVALID_PRICE_CHARACTER = /[^0-9.]/;
 
 function SubmitButton({ editing }: { editing: boolean }) {
   const { pending } = useFormStatus();
-  return <button className={FORM_SUBMIT_CLASS} disabled={pending} type="submit">{pending ? "Saving…" : editing ? "Save plan" : "Create plan"}</button>;
+  return <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={pending} type="submit">{pending ? "Saving…" : editing ? "Save plan" : "Create plan"}</Button>;
 }
 
 export function PlanForm({ action, organizationId, plan }: { action: PlanFormAction; organizationId: string; plan?: MembershipPlan }) {
@@ -81,10 +83,10 @@ export function PlanForm({ action, organizationId, plan }: { action: PlanFormAct
         </div>
         <div>
           <label className="block text-sm font-medium text-foreground" htmlFor="isActive">Status</label>
-          <select className={INPUT_CLASS} defaultValue={plan?.isActive === false ? "false" : "true"} id="isActive" name="isActive">
+          <NativeSelect className={INPUT_CLASS} defaultValue={plan?.isActive === false ? "false" : "true"} id="isActive" name="isActive">
             <option value="true">Active</option>
             <option value="false">Inactive</option>
-          </select>
+          </NativeSelect>
         </div>
       </div>
       {state.message ? <p aria-live="polite" className="rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm text-danger-foreground" role="alert">{state.message}</p> : null}

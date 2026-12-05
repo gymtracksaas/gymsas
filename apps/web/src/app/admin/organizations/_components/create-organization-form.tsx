@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import { useActionState, useEffect, useRef } from "react";
 
 import { createOrganizationAction } from "../_actions/create-organization.ts";
@@ -100,7 +101,7 @@ export function CreateOrganizationForm() {
         />
         {/* Reads the name straight from the input rather than from the action
             state, which only catches up after a submit. */}
-        <button
+        <Button variant="unstyled"
           className="mt-2 text-xs font-semibold text-primary underline underline-offset-4 hover:text-success-foreground disabled:cursor-not-allowed disabled:opacity-50"
           disabled={pending}
           onClick={() => {
@@ -115,7 +116,7 @@ export function CreateOrganizationForm() {
           type="button"
         >
           Suggest a slug from the name
-        </button>
+        </Button>
       </div>
 
       <div className="grid gap-5 sm:grid-cols-2">
@@ -153,9 +154,9 @@ export function CreateOrganizationForm() {
         active Owner.
       </p>
 
-      <button className={buttonClass} disabled={submit.disabled} type="submit">
+      <Button variant="unstyled" className={buttonClass} disabled={submit.disabled} type="submit">
         {submit.label}
-      </button>
+      </Button>
     </form>
   );
 }

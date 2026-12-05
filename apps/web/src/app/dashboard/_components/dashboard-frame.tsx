@@ -292,7 +292,7 @@ function SidebarPanel({
             />
           ))}
           <form action="/logout" method="POST">
-            <button
+            <Button variant="unstyled"
               className={cn(
                 "flex min-h-11 w-full items-center gap-3 rounded-[10px] px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground lg:min-h-10",
                 FOCUS_RING,
@@ -302,7 +302,7 @@ function SidebarPanel({
             >
               <LogOut aria-hidden="true" className="size-[19px] shrink-0" />
               <span className={cn(collapsed && "sr-only")}>Log out</span>
-            </button>
+            </Button>
           </form>
         </nav>
       </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import { useActionState, useEffect, useRef, useState } from "react";
 
 import { DESTRUCTIVE_ACTION_CLASS, SECONDARY_ACTION_CLASS } from "@/components/actions";
@@ -110,7 +111,7 @@ export function RejectApplicationForm({
             audit trail.
           </p>
           <div className="flex flex-wrap items-center gap-2">
-            <button
+            <Button variant="unstyled"
               aria-describedby="reject-application-consequence"
               className={PRIMARY}
               disabled={pending}
@@ -118,8 +119,8 @@ export function RejectApplicationForm({
               type="submit"
             >
               {pending ? "Rejecting…" : "Confirm rejection"}
-            </button>
-            <button
+            </Button>
+            <Button variant="unstyled"
               className={SECONDARY}
               disabled={pending}
               onClick={() => {
@@ -129,11 +130,11 @@ export function RejectApplicationForm({
               type="button"
             >
               Cancel
-            </button>
+            </Button>
           </div>
         </div>
       ) : (
-        <button
+        <Button variant="unstyled"
           className={PRIMARY}
           disabled={pending}
           onClick={() => setConfirming(true)}
@@ -141,7 +142,7 @@ export function RejectApplicationForm({
           type="button"
         >
           Reject application
-        </button>
+        </Button>
       )}
     </form>
   );

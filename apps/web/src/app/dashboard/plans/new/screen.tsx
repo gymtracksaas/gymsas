@@ -1,3 +1,4 @@
+import { workspaceLinkClass } from "@/components/ui/link-styles";
 import { FormCancelLink, FormDialogBody } from "@/app/dashboard/_components/dashboard-form-dialog";
 
 import { ActionLink } from "@/components/actions";
@@ -8,9 +9,6 @@ import { PlanFailure } from "../_components/plan-state";
 import { planWorkspace, ensurePlanSelection } from "../workspace";
 import { WorkspaceShell } from "../../_components/workspace-shell";
 
-
-const LINK_CLASS =
-  "inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
 export async function NewPlanScreen({ searchParams, inDialog = false }: { inDialog?: boolean; searchParams: Promise<{ organization?: string | string[] }> }) {
   const FormWorkspace = inDialog ? FormDialogBody : WorkspaceShell;
@@ -44,7 +42,7 @@ export async function NewPlanScreen({ searchParams, inDialog = false }: { inDial
     <Card className="max-w-2xl gap-4 rounded-2xl p-5 sm:p-7">
       <PlanForm action={createPlanAction} organizationId={organization.id} />
       <div>
-        <FormCancelLink className={LINK_CLASS} href={plansHref}>Cancel</FormCancelLink>
+        <FormCancelLink className={workspaceLinkClass} href={plansHref}>Cancel</FormCancelLink>
       </div>
     </Card>
   </FormWorkspace>;

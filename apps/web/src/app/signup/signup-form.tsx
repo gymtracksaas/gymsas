@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { FormEvent } from "react";
 import { useRouter } from "next/navigation";
@@ -130,13 +131,13 @@ export default function SignupForm({ authenticated }: { authenticated: boolean }
           actions: [{ href: "/login", label: "Sign in instead", emphasis: "secondary" }],
         }}
       >
-        <button
+        <Button variant="unstyled"
           className={`${SECONDARY_ACTION_CLASS} mt-5`}
           type="button"
           onClick={() => setMessage(null)}
         >
           Use a different email address
-        </button>
+        </Button>
       </StateCardView>
     );
   }
@@ -167,14 +168,14 @@ export default function SignupForm({ authenticated }: { authenticated: boolean }
           value={values[field.name] ?? ""}
         />
       ))}
-      <button
+      <Button variant="unstyled"
         aria-busy={pending}
         className={FORM_SUBMIT_CLASS}
         disabled={pending}
         type="submit"
       >
         {submitLabel("signup", pending)}
-      </button>
+      </Button>
       <p aria-live="polite" className="sr-only" role="status">
         {pending ? submitLabel("signup", true) : ""}
       </p>

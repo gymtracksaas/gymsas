@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import { useState, useSyncExternalStore } from "react";
 import type { FormEvent } from "react";
 import { flushSync } from "react-dom";
@@ -78,7 +79,7 @@ export default function LoginForm() {
           value={values[field.name] ?? ""}
         />
       ))}
-      <button
+      <Button variant="unstyled"
         aria-busy={pending}
         className={FORM_SUBMIT_CLASS}
         disabled={pending || !hydrated}
@@ -86,7 +87,7 @@ export default function LoginForm() {
       >
         {label}
         <ArrowRight aria-hidden="true" className="ml-2 size-4 shrink-0" />
-      </button>
+      </Button>
       <p aria-live="polite" className="sr-only" role="status">
         {pending ? label : ""}
       </p>
