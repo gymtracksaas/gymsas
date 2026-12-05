@@ -6,8 +6,9 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cashCodeCopy, type CashCodeLocale } from "./cash-code-copy";
-import { collectCash, configureCode, getReceipt, loadPeriod, renew, renewalOptions, reverseCash } from "./checkout-actions";
+import { collectCash, configureCode, renew, reverseCash } from "./checkout-actions";
 import { canCollectCash, canReadCashReceipts, canRenewWithCollect, canReverseCash, type Deadline } from "./contracts";
+import { parseCheckoutRead, type CheckoutReadResult } from "./checkout-response";
 import { checkoutOperation } from "./checkout-flow";
 import { captureRenewalAttempt, type RenewalAttempt } from "./renewal-attempt";
 import { membershipWindow } from "./receipt";
@@ -18,7 +19,8 @@ type Task = { kind: "code" } | { kind: "cash"; row: Deadline } | { kind: "renew"
 export type RenewalTarget = { membershipId: string; name: string; memberNumber: string | null; site: string };
 type Loaded<F extends (...args: never[]) => Promise<unknown>> =
   Extract<Awaited<ReturnType<F>>, { ok: true }> extends { data: infer T } ? T : never;
-type Receipt = Loaded<typeof getReceipt>;
+type CashRead = Extract<CheckoutReadResult, { kind: "cash" }>;
+type Receipt = Loaded<typeof collectCash>;
 type RenewalReceipt = Loaded<typeof renew>["receipt"];
 type WorkspaceValue = {
   open: (task: Task) => void;
@@ -95,8 +97,8 @@ function CheckoutDialog({ org, task, dismiss }: { org: string; task: Task; dismi
   const hasCashPin = workspace?.hasCashPin ?? false;
   const cashCodeLocale = workspace?.cashCodeLocale ?? "fr";
   const dialogCopy = cashCodeCopy[task.kind === "code" ? cashCodeLocale : "fr"];
-  const [period, setPeriod] = useState<Loaded<typeof loadPeriod>>();
-  const [options, setOptions] = useState<Loaded<typeof renewalOptions>>();
+  const [period, setPeriod] = useState<CashRead["period"]>();
+  const [options, setOptions] = useState<Extract<CheckoutReadResult, { kind: "renew" }>["options"]>();
   const [receipt, setReceipt] = useState<Receipt>();
   const [summary, setSummary] = useState<RenewalReceipt>();
   const [correction, setCorrection] = useState(false);
@@ -117,32 +119,38 @@ function CheckoutDialog({ org, task, dismiss }: { org: string; task: Task; dismi
   const frozen = pending || (attempt !== undefined && !done);
 
   useEffect(() => {
-    let active = true;
+    if (task.kind === "code") return;
+    const id = task.kind === "renew" ? task.row.membershipId : task.row.periodId;
+    if (!id) return;
+
+    const controller = new AbortController();
     async function load() {
-      if (task.kind === "code") return;
-      if (task.kind === "renew") {
-        const result = await renewalOptions(org, task.row.membershipId);
-        if (!active) return;
-        if (!result.ok) return setNotice(result.message);
-        setOptions(result.data);
-        setStart(result.data.start);
-        setPlan(result.data.plans.some(p => p.id === result.data.planId) ? result.data.planId : "");
-      } else if (task.row.periodId) {
-        const result = await loadPeriod(org, task.row.periodId);
-        if (!active) return;
-        if (!result.ok) return setNotice(result.message);
-        setPeriod(result.data);
-        if (result.data.paymentId) {
-          const saved = await getReceipt(org, result.data.paymentId);
-          if (active) {
-            if (saved.ok) setReceipt(saved.data);
-            else setNotice(saved.message);
-          }
-        }
+      const response = await fetch("/dashboard/deadlines/checkout-read", {
+        method: "POST",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ organizationId: org, kind: task.kind, id }),
+        signal: controller.signal,
+      });
+      if (!response.ok) throw Error("Checkout read failed");
+      const payload: unknown = await response.json();
+      const result = parseCheckoutRead(payload);
+      if (controller.signal.aborted) return;
+      if (!result.ok) return setNotice(result.message);
+      if (result.kind === "renew") {
+        setOptions(result.options);
+        setStart(result.options.start);
+        setPlan(result.options.plans.some(plan => plan.id === result.options.planId) ? result.options.planId : "");
+      } else {
+        setPeriod(result.period);
+        if (result.receipt?.ok) setReceipt(result.receipt.data);
+        else if (result.receipt) setNotice(result.receipt.message);
       }
     }
-    load().catch(() => { if (active) setNotice("Impossible de charger les détails. Rouvrez cette fenêtre."); });
-    return () => { active = false; };
+    load().catch(() => {
+      if (!controller.signal.aborted) setNotice("Impossible de charger les détails. Rouvrez cette fenêtre.");
+    });
+    return () => controller.abort();
   }, [org, task]);
 
   function cashCodeRequired(result: { code?: string }) {
@@ -211,7 +219,7 @@ function CheckoutDialog({ org, task, dismiss }: { org: string; task: Task; dismi
     });
   }
 
-  const canCollect = period && !receipt && !period.paymentId && ["unpaid", "overdue"].includes(period.state);
+  const canCollect = workspace?.canCollect && period && !receipt && !period.paymentId && ["unpaid", "overdue"].includes(period.state);
   const ready = !done && (task.kind === "code" || !!canCollect || correction || (task.kind === "renew" && !!plan && !!end));
   const title = task.kind === "code" ? dialogCopy.title : task.kind === "renew" ? "Renouveler l’abonnement" :
     correction ? "Corriger l’encaissement" : receipt ? "Reçu d’encaissement" : "Confirmer l’encaissement";

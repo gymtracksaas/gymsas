@@ -25,8 +25,8 @@ module.registerHooks({
     if (specifier === "./auth.ts" && context.parentURL?.startsWith(API_LIBRARY_PATH)) {
       return { url: "test-stub:api-auth", shortCircuit: true };
     }
-    for (const name of ["contracts", "renewal-contract", "renewal-attempt", "receipt"]) {
-      if (specifier === `./${name}`) return nextResolve(`./${name}.ts`, context);
+    for (const name of ["contracts", "renewal-contract", "renewal-attempt", "receipt", "checkout-response"]) {
+      if (specifier === `./${name}` || specifier === `../${name}`) return nextResolve(`${specifier}.ts`, context);
     }
     return nextResolve(specifier, context);
   },
@@ -39,6 +39,7 @@ module.registerHooks({
 });
 
 const { collectCash, configureCode, renew, reverseCash } = await import("./checkout-actions.ts");
+const { POST: readCheckout } = await import("./checkout-read/route.ts");
 const { captureRenewalAttempt } = await import("./renewal-attempt.ts");
 
 const API_URL = "https://api.example.test";
@@ -66,7 +67,7 @@ let respond = () => {
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (url, init = {}) => {
   calls.push({ method: (init.method ?? "GET").toUpperCase(), url: String(url), body: init.body, headers: init.headers });
-  return respond({ method: (init.method ?? "GET").toUpperCase(), url: String(url) });
+  return respond({ method: (init.method ?? "GET").toUpperCase(), url: String(url), signal: init.signal });
 };
 
 let organization = {
@@ -199,4 +200,58 @@ test("a renewal retry under the same key replays the captured operation exactly"
 
 after(() => {
   globalThis.fetch = realFetch;
+});
+
+test("a checkout read returns period and receipt privately from one verified context", async () => {
+  organization = { ...organization, role: "custom", customRole: customRole(["periods.read", "payments.read"]) };
+  let receiptId = id(72);
+  const periodId = id(70);
+  const paymentId = id(72);
+  respond = ({ url }) => {
+    if (url.endsWith("/v1/me/context")) return contextFor(organization);
+    if (url.endsWith("/membership-periods/" + periodId)) return Response.json({
+      id: periodId, priceMinor: "10000", startsOn: "2026-12-01", endsOnExclusive: "2027-01-01",
+      paymentId, state: "paid",
+    });
+    if (url.endsWith("/payments/" + paymentId)) return Response.json({
+      id: receiptId, amountMinor: "10000", receivedAt: "2026-12-01T11:00:00Z", reversal: null,
+    });
+    throw Error("Unexpected API request");
+  };
+  const checkoutRequest = () => new Request("https://web.example.test/dashboard/deadlines/checkout-read", {
+    method: "POST", body: JSON.stringify({ organizationId: ORGANIZATION_ID, kind: "cash", id: periodId }),
+  });
+  const response = await readCheckout(checkoutRequest());
+  assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+  const read = await response.json();
+  assert.equal(read.period.paymentId, paymentId);
+  assert.equal(read.receipt.data.id, paymentId);
+  assert.equal(calls.filter(({ url }) => url.endsWith("/v1/me/context")).length, 1);
+  assert.ok(calls.every(({ method }) => method === "GET"));
+
+  receiptId = id(73);
+  const mismatched = await (await readCheckout(checkoutRequest())).json();
+  assert.equal(mismatched.receipt.ok, false);
+});
+
+
+test("closing a checkout read cancels the upstream request before it can load a receipt", async () => {
+  const controller = new AbortController();
+  const entered = Promise.withResolvers();
+  respond = ({ url, signal }) => {
+    if (url.endsWith("/v1/me/context")) return contextFor(organization);
+    entered.resolve();
+    return new Promise((resolve, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    });
+  };
+  const response = readCheckout(new Request("https://web.example.test/dashboard/deadlines/checkout-read", {
+    method: "POST",
+    body: JSON.stringify({ organizationId: ORGANIZATION_ID, kind: "cash", id: id(70) }),
+    signal: controller.signal,
+  }));
+  await entered.promise;
+  controller.abort();
+  assert.equal((await (await response).json()).ok, false);
+  assert.equal(calls.length, 2);
 });
