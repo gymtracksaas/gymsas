@@ -11,10 +11,30 @@ Machine-validated OpenAPI specifications live in:
 - [customer-domain-api-contract.yaml](customer-domain-api-contract.yaml)
 - [payment-periods-api.yaml](payment-periods-api.yaml)
 - [demo-requests-api.yaml](demo-requests-api.yaml)
+- [admin-organizations-api.yaml](admin-organizations-api.yaml)
 
 ## Admin application review queue
 
 `GET /admin/applications` sets `Cache-Control: private, no-store` on successful responses and errors raised after its authentication guard. The legacy list route did not set this header. The authentication guard runs before the route header is set, so its denials have no route-level cache header. The existing application detail and reject routes do not set this header; their guards and error responses are unchanged.
+
+## Deprecated Admin organization list
+
+`GET /v1/admin/organizations` is deprecated as of 2026-12-05. Its successful
+response includes a `Deprecation` date and a `Link` to this migration guide.
+Existing callers still receive the full organization array ordered by name.
+The [legacy OpenAPI contract](admin-organizations-api.yaml) lists the fields
+and access requirements.
+
+Migrate directory reads to `GET /v1/admin/organizations/summary?page=1`.
+Use each item's `organization` and request the next page while `hasMore`
+is true. Summary pages hold up to 20 items, sorted by name and then ID.
+Use `GET /v1/admin/organizations/{organizationId}` for a single organization.
+
+The Web directory already uses the summary route. The legacy Web helper
+is referenced only by tests, and API and browser E2E references cover route
+authorization. The repository audit covers checked-in consumers. External
+client usage remains unverified. Before scheduling removal, check supported
+integration owners and route-level usage for remaining callers.
 
 ## Payment periods and cash operations
 
