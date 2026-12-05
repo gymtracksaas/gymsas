@@ -201,20 +201,19 @@ test("the admin segment reads no secret, builds no header and calls no API", () 
  * `lib/api/admin.ts` reaches `server-api.ts`, whose dynamic `import("./auth.ts")`
  * pulls `next/headers` into any bundle that contains it. A *type-only* import is
  * erased and costs nothing, so the rule is specifically about value imports.
- * `admin-forms.tsx` is the one file that legitimately imports a value module
- * (`admin-invitation-link.ts`), and that module is dependency-free by design.
  */
 test("no Admin client component value-imports a server-only module", () => {
   const serverOnly = [
     "@/lib/api/admin",
+    "@/lib/api/admin-client",
+    "@/lib/api/admin-applications",
+    "@/lib/api/admin-organizations",
+    "@/lib/api/admin-invitations",
     "@/lib/api/server-api",
     "@/lib/api/auth",
     "@/lib/api/me-context",
     "@/lib/supabase/server",
   ];
-  // Safe to import by value from the browser: it holds no secret, no env read
-  // and no server code.
-  const browserSafe = new Set(["@/lib/api/admin-invitation-link"]);
 
   const clientFiles = ADMIN_FILES.filter((path) => /^\s*["']use client["']/.test(read(path)));
   assert.ok(clientFiles.length >= 3, `expected the Admin client components, found ${clientFiles.length}`);
@@ -226,7 +225,7 @@ test("no Admin client component value-imports a server-only module", () => {
       const target = specifier[2];
       if (!target.startsWith("@/lib/")) continue;
       assert.equal(
-        browserSafe.has(target) || !serverOnly.includes(target),
+        !serverOnly.includes(target),
         true,
         `${rel} must not value-import ${target}; use a type-only import or a browser-safe module`,
       );
@@ -301,66 +300,12 @@ test("the Admin segment renders no caught-exception text", () => {
   }
 });
 
-/**
- * The raw invitation token has exactly one permitted home: the one-time result
- * panel, built in the browser from `window.location.origin`.
- */
-/**
- * The token's permitted path is exactly: the Server Action that issues it puts
- * it in the action state, and the one-time panel in `admin-forms.tsx` builds the
- * link from it. Those two are the sanctioned holders; everything else — every
- * page above all — must never name it, so it can never be server-rendered into
- * HTML, a URL, storage or a log.
- */
-const TOKEN_HOLDERS = new Set([
-  join(ADMIN_DIR, "admin-forms.tsx"),
-  join(ADMIN_DIR, "actions.ts"),
-]);
-
-test("the raw invitation token reaches only the issuer and the one-time panel", () => {
-  const forms = code(read(join(ADMIN_DIR, "admin-forms.tsx")));
-
-  // Built by the one canonical builder, from the browser origin, fragment only.
-  assert.match(forms, /from "@\/lib\/api\/admin-invitation-link"/);
-  assert.match(forms, /buildOwnerInvitationLink\(\s*\n?\s*window\.location\.origin,/);
-  // Never persisted, never logged, never in a query — in either holder.
-  for (const path of TOKEN_HOLDERS) {
-    const source = code(read(path));
-    const rel = relative(ADMIN_DIR, path);
-    for (const forbidden of [
-      /localStorage/,
-      /sessionStorage/,
-      /document\.cookie/,
-      /console\./,
-      /[?&]token=/,
-      /href=\{[^}]*token/,
-    ]) {
-      assert.equal(forbidden.test(source), false, `${rel} must not contain ${forbidden}`);
-    }
-  }
-
-  // Every other Admin file, and every Admin page, never names the token.
+test("Admin routes neither issue invitations nor handle raw invitation tokens", () => {
   for (const path of ADMIN_FILES) {
-    if (TOKEN_HOLDERS.has(path)) continue;
     const source = code(read(path));
     const rel = relative(ADMIN_DIR, path);
-    assert.equal(
-      /\.token\b/.test(source),
-      false,
-      `${rel} must not reach the raw invitation token; it can only be server-rendered if it is named`,
-    );
-    assert.equal(/buildOwnerInvitationLink/.test(source), false, `${rel} must not build the link`);
+    assert.doesNotMatch(source, /\.token\b|buildOwnerInvitationLink|issueOwnerInvitationAction/, rel);
   }
-
-  // The issuing action hands the token over through the action state and nothing
-  // else: it must not redirect, cache or revalidate it away from that state.
-  const actions = code(read(join(ADMIN_DIR, "actions.ts")));
-  assert.match(actions, /issuedInvitation:\s*\{[\s\S]*?token: invitation\.token/);
-  assert.equal(
-    /redirect\([^)]*token/.test(actions),
-    false,
-    "the token must never be placed in a redirect target",
-  );
 });
 
 test("the shell components are private to the admin segment, not routes", () => {

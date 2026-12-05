@@ -8,7 +8,6 @@ import {
   adminApiErrorMessage,
   createAdminSite,
   isAdminSessionFailure,
-  issueOwnerInvitation,
   revokeOwnerInvitation,
   suspendAdminOrganization,
   updateAdminOrganization,
@@ -75,7 +74,7 @@ export async function updateOrganizationAction(
     });
   } catch (error) {
     redirectOnSessionFailure(error);
-    return { error: adminApiErrorMessage(error), issuedInvitation: null };
+    return { error: adminApiErrorMessage(error) };
   }
 
   refreshOrganization(organizationId);
@@ -95,7 +94,7 @@ export async function createSiteAction(
     });
   } catch (error) {
     redirectOnSessionFailure(error);
-    return { error: adminApiErrorMessage(error), issuedInvitation: null };
+    return { error: adminApiErrorMessage(error) };
   }
 
   refreshOrganization(organizationId);
@@ -115,7 +114,7 @@ export async function updateSiteAction(
     });
   } catch (error) {
     redirectOnSessionFailure(error);
-    return { error: adminApiErrorMessage(error), issuedInvitation: null };
+    return { error: adminApiErrorMessage(error) };
   }
 
   refreshOrganization(organizationId);
@@ -141,45 +140,11 @@ export async function setOrganizationLifecycleAction(
     }
   } catch (error) {
     redirectOnSessionFailure(error);
-    return { error: adminApiErrorMessage(error), issuedInvitation: null };
+    return { error: adminApiErrorMessage(error) };
   }
 
   refreshOrganization(organizationId);
   redirect(organizationDetailHref(organizationId));
-}
-
-/**
- * Issues the first Owner invitation, or replaces the pending one.
- *
- * This action deliberately does NOT redirect: the response carries the only
- * copy of the one-time raw token, which the Admin must copy now. The pending
- * list is refreshed in the same round trip via `revalidatePath`.
- */
-export async function issueOwnerInvitationAction(
-  organizationId: string,
-  _previousState: AdminActionState,
-  formData: FormData,
-): Promise<AdminActionState> {
-  let invitation: Awaited<ReturnType<typeof issueOwnerInvitation>>;
-  try {
-    invitation = await issueOwnerInvitation(
-      organizationId,
-      field(formData, "email"),
-    );
-  } catch (error) {
-    redirectOnSessionFailure(error);
-    return { error: adminApiErrorMessage(error), issuedInvitation: null };
-  }
-
-  refreshOrganization(organizationId);
-  return {
-    error: null,
-    issuedInvitation: {
-      targetEmail: invitation.targetEmail,
-      expiresAt: invitation.expiresAt,
-      token: invitation.token,
-    },
-  };
 }
 
 export async function revokeOwnerInvitationAction(
@@ -195,7 +160,7 @@ export async function revokeOwnerInvitationAction(
     await revokeOwnerInvitation(invitationId);
   } catch (error) {
     redirectOnSessionFailure(error);
-    return { error: adminApiErrorMessage(error), issuedInvitation: null };
+    return { error: adminApiErrorMessage(error) };
   }
 
   refreshOrganization(organizationId);

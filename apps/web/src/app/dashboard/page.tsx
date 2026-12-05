@@ -1,9 +1,8 @@
-import { Suspense, type ReactNode } from "react";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { SESSION_REVISION_COOKIE } from "@/lib/auth/session-revision";
 import { redirect } from "next/navigation";
-import { ChevronRight, MapPin } from "lucide-react";
+import { MapPin } from "lucide-react";
 
 import { AppScreen } from "@/components/app-screen";
 import { StateCardView } from "@/components/state-card";
@@ -15,26 +14,19 @@ import {
   isSessionInvalidated,
   SESSION_INVALIDATED_REAUTH_PATH,
 } from "@/lib/api/workspace-bootstrap";
-import { Skeleton } from "@/components/ui/skeleton";
 import { APP_EYEBROW, serviceProblemState } from "@/lib/ui/presentation";
 import { dashboardViewFor } from "@/lib/ui/staff-shell";
 import { resolveStaffOrganization } from "@/lib/ui/staff-workspace-routing";
-import {
-  DashboardNavIcon,
-  type DashboardNavKey,
-} from "./_components/dashboard-navigation";
 import { WorkspaceScope, WorkspaceScopeClear } from "./_components/dashboard-shell";
 import { DirectLoginInvitation, DirectLoginOverview } from "./_components/direct-login-invitation";
 import DashboardLoading from "./loading";
+import { QuickAccessTile } from "./_components/overview/quick-access-tile";
+import { DASHBOARD_LINK_CLASS, dashboardWidgetLayout, dashboardWidgets, Row, WidgetSkeleton } from "./_components/overview/overview-widgets";
 import { QuickMemberSearch } from "./_components/quick-member-search";
 import { checkoutCapabilities } from "./deadlines/checkout-capabilities";
 import { CheckoutWorkspace } from "./deadlines/checkout-workspace";
-import { CodeButton, RenewButton } from "./deadlines/checkout-triggers";
-import { canCollectCash, canReadCashSummary, canRegisterAndCollect, canViewDeadlines, paymentLabels, PLAN_UNKNOWN_LABEL } from "./deadlines/contracts";
-import { ReminderButtons } from "./deadlines/reminder-buttons";
-import { formatMad } from "@/lib/format";
-import { loadDashboardOverview } from "./payments/data";
-import type { CashBucket, CashSummary } from "./payments/summary-contracts";
+import { CodeButton } from "./deadlines/checkout-triggers";
+import { canCollectCash, canReadCashSummary, canRegisterAndCollect, canViewDeadlines } from "./deadlines/contracts";
 
 /** Certified outage headline. A service problem is never phrased as no access. */
 const DASHBOARD_SERVICE_PROBLEM_TITLE = "Dashboard is temporarily unavailable";
@@ -42,12 +34,8 @@ const DASHBOARD_SERVICE_PROBLEM_TITLE = "Dashboard is temporarily unavailable";
 /** One horizontal box for the top bar and the page content. */
 const DASHBOARD_CONTAINER = "max-w-[90rem]";
 
-type OverviewRequest = ReturnType<typeof loadDashboardOverview>;
 
 const DASHBOARD_PADDING = "px-4 sm:px-6 lg:px-8";
-
-const DASHBOARD_LINK_CLASS =
-  "inline-flex min-h-11 w-fit items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
 export const dynamic = "force-dynamic";
 
@@ -56,7 +44,6 @@ interface DashboardSearchParams {
   entry?: string | string[];
 }
 
-const DASHBOARD_LIST_NOTICE = "This list is temporarily unavailable. Try again from the dashboard.";
 
 export default async function DashboardPage({
   searchParams,
@@ -403,270 +390,4 @@ export default async function DashboardPage({
   return directLogin ? (
     <DirectLoginInvitation fallback={<DashboardLoading />}>{workspace}</DirectLoginInvitation>
   ) : workspace;
-}
-
-function QuickAccessTile({
-  href,
-  label,
-  navKey,
-}: {
-  href: string;
-  label: string;
-  navKey: DashboardNavKey;
-}) {
-  return (
-    <Link
-      className="group flex min-h-[60px] items-center gap-3 rounded-2xl border border-border bg-card px-3.5 py-3 transition-colors hover:border-foreground/20 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
-      href={href}
-    >
-      <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-muted text-primary">
-        <DashboardNavIcon navKey={navKey} />
-      </span>
-      <span className="min-w-0 flex-1 truncate text-sm font-semibold">{label}</span>
-      <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-    </Link>
-  );
-}
-
-function dashboardWidgetLayout(cash: ReactNode, upcoming: ReactNode, expired: ReactNode) {
-  return (
-    <>
-      {cash}
-      {upcoming || expired ? (
-        <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
-          {upcoming}
-          {expired}
-        </div>
-      ) : null}
-    </>
-  );
-}
-
-function dashboardWidgets({ organizationId, identityId, showCash, showDeadlines, ledgerHref }: {
-  organizationId: string;
-  identityId: string;
-  showCash: boolean;
-  showDeadlines: boolean;
-  ledgerHref: string | null;
-}) {
-  if (!showCash && !showDeadlines) return null;
-  const overview = loadDashboardOverview(organizationId, identityId, { showCash, showDeadlines });
-  return dashboardWidgetLayout(
-    showCash ? (
-      <Suspense fallback={<WidgetSkeleton title="Cash overview" />}>
-        <CashWidget ledgerHref={ledgerHref} overview={overview} />
-      </Suspense>
-    ) : null,
-    showDeadlines ? (
-      <Suspense fallback={<WidgetSkeleton title="Expiring soon" />}>
-        <DeadlineWidget organizationId={organizationId} overview={overview} view="upcoming" />
-      </Suspense>
-    ) : null,
-    showDeadlines ? (
-      <Suspense fallback={<WidgetSkeleton title="Expired" />}>
-        <DeadlineWidget organizationId={organizationId} overview={overview} view="expired" />
-      </Suspense>
-    ) : null,
-  );
-}
-
-function WidgetSkeleton({ title }: { title: string }) {
-  return (
-    <section aria-label={title} aria-busy="true" className="flex flex-col gap-3">
-      <h2 className="text-base font-semibold">{title}</h2>
-      <Skeleton className="h-20 rounded-2xl" />
-    </section>
-  );
-}
-
-async function DeadlineWidget({
-  organizationId,
-  overview,
-  view,
-}: {
-  organizationId: string;
-  overview: OverviewRequest;
-  view: "upcoming" | "expired";
-}) {
-  const list = await overview[view];
-  const expired = view === "expired";
-  return (
-    <DeadlineList
-      empty={expired ? "No expired membership needs renewal." : "No membership expires in the next 7 days."}
-      kind={expired ? "expired" : "expiring"}
-      list={list}
-      organizationId={organizationId}
-      title={expired ? "Expired" : "Expiring soon"}
-    />
-  );
-}
-
-async function CashWidget({ overview, ledgerHref }: { overview: OverviewRequest; ledgerHref: string | null }) {
-  const summary = await overview.summary;
-  return summary ? <CashOverview ledgerHref={ledgerHref} summary={summary} /> : (
-    <section aria-label="Cash overview" className="flex flex-col gap-3">
-      <h2 className="text-base font-semibold">Cash overview</h2>
-      <p className="rounded-2xl border border-border bg-card px-4 py-3 text-sm leading-relaxed text-muted-foreground" role="status">
-        {DASHBOARD_LIST_NOTICE}
-      </p>
-    </section>
-  );
-}
-
-function DeadlineList({
-  list,
-  title,
-  empty,
-  kind,
-  organizationId,
-}: {
-  list: Awaited<OverviewRequest["upcoming"]>;
-  title: string;
-  empty: string;
-  kind: "expiring" | "expired";
-  organizationId: string;
-}) {
-  return (
-    <section aria-labelledby={`${kind}-deadlines-heading`} className="flex flex-col gap-3">
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-semibold" id={`${kind}-deadlines-heading`}>
-          {title}
-        </h2>
-        <Link
-          className={DASHBOARD_LINK_CLASS}
-          href={`/dashboard/deadlines?organization=${encodeURIComponent(organizationId)}&view=${kind === "expired" ? "expired" : "upcoming"}`}
-        >
-          View all
-        </Link>
-      </div>
-      {!list ? (
-        <p className="rounded-2xl border border-border bg-card px-4 py-3 text-sm leading-relaxed text-muted-foreground" role="status">
-          {DASHBOARD_LIST_NOTICE}
-        </p>
-      ) : list.items.length === 0 ? (
-        <p className="rounded-2xl border border-border bg-card px-4 py-3 text-sm leading-relaxed text-muted-foreground">
-          {empty}
-        </p>
-      ) : (
-        <ul className="flex flex-col gap-2">
-          {list.items.map((item) => (
-            <li
-              className="flex min-w-0 flex-col gap-2 rounded-xl border border-border bg-background px-3.5 py-3"
-              key={item.membershipId}
-            >
-              <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                <Link
-                  className="min-w-0 truncate font-medium text-primary underline-offset-4 hover:underline"
-                  href={`/dashboard/memberships/${item.membershipId}?organization=${encodeURIComponent(organizationId)}`}
-                  prefetch={false}
-                >
-                  {item.name}
-                </Link>
-                <time className="whitespace-nowrap text-sm text-muted-foreground tabular-nums" dateTime={item.date}>
-                  {item.date.split("-").reverse().join("/")}
-                </time>
-              </div>
-              <p className="min-w-0 text-xs break-words text-muted-foreground tabular-nums">
-                {item.memberNumber} · {item.site} · {item.plan ?? PLAN_UNKNOWN_LABEL} · {paymentLabels[item.paymentState]}
-              </p>
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <RenewButton
-                  membership={{
-                    membershipId: item.membershipId,
-                    name: item.name,
-                    memberNumber: item.memberNumber,
-                    site: item.site,
-                  }}
-                />
-                <ReminderButtons date={item.date} kind={kind} name={item.name} phone={item.phone} />
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-function BucketCard({ title, bucket }: { title: string; bucket: CashBucket }) {
-  return (
-    <Card aria-label={title} className="gap-1.5 rounded-2xl p-4">
-      <h3 className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase">{title}</h3>
-      <p className="text-2xl font-semibold tracking-tight break-words tabular-nums">{formatMad(bucket.netAmountMinor)}</p>
-      <p className="text-sm text-muted-foreground tabular-nums">{bucket.count} collection{bucket.count === 1 ? "" : "s"}</p>
-      {bucket.reversedCount > 0 ? (
-        <p className="text-sm text-warning-foreground tabular-nums">
-          Reversed: {formatMad(bucket.reversedAmountMinor)} ({bucket.reversedCount})
-        </p>
-      ) : null}
-    </Card>
-  );
-}
-
-function CashOverview({ summary, ledgerHref }: { summary: CashSummary; ledgerHref: string | null }) {
-  const breakdownRows = (
-    entries: Array<{ label: string; today: CashBucket; week: CashBucket; month: CashBucket }>,
-  ) => (
-    <ul className="flex flex-col divide-y divide-border">
-      {entries.map((entry) => (
-        <li className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2.5" key={entry.label}>
-          <span className="min-w-0 break-words text-sm font-medium">{entry.label}</span>
-          <span className="min-w-0 text-sm break-words text-muted-foreground tabular-nums">
-            Today {formatMad(entry.today.netAmountMinor)} · This week {formatMad(entry.week.netAmountMinor)} · This month {formatMad(entry.month.netAmountMinor)}
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
-  return (
-    <section aria-labelledby="cash-overview-heading" className="flex flex-col gap-3">
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-semibold" id="cash-overview-heading">
-          Cash overview
-        </h2>
-        {ledgerHref ? (
-          <Link className={DASHBOARD_LINK_CLASS} href={ledgerHref}>
-            Open the cash ledger
-          </Link>
-        ) : null}
-      </div>
-      <div className="grid gap-3 sm:grid-cols-3">
-        <BucketCard bucket={summary.today} title="Today" />
-        <BucketCard bucket={summary.week} title="This week" />
-        <BucketCard bucket={summary.month} title="This month" />
-      </div>
-      <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
-        <Card aria-labelledby="cash-sites-heading" className="gap-2 rounded-2xl p-5">
-          <h3 className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase" id="cash-sites-heading">
-            By site
-          </h3>
-          {summary.sites.length
-            ? breakdownRows(summary.sites.map((site) => ({ label: site.siteName, ...site })))
-            : <p className="text-sm text-muted-foreground">No collections yet.</p>}
-        </Card>
-        <Card aria-labelledby="cash-assistants-heading" className="gap-2 rounded-2xl p-5">
-          <h3 className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase" id="cash-assistants-heading">
-            By assistant
-          </h3>
-          {summary.assistants.length
-            ? breakdownRows(summary.assistants.map((assistant) => ({
-                label: assistant.email ?? "Unknown assistant",
-                today: assistant.today,
-                week: assistant.week,
-                month: assistant.month,
-              })))
-            : <p className="text-sm text-muted-foreground">No collections yet.</p>}
-        </Card>
-      </div>
-    </section>
-  );
-}
-
-function Row({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex flex-col gap-1 py-3.5 first:pt-0 last:pb-0 sm:flex-row sm:items-baseline sm:justify-between sm:gap-6">
-      <dt className="text-sm text-muted-foreground">{label}</dt>
-      <dd className="text-sm font-medium break-words sm:text-right">{children}</dd>
-    </div>
-  );
 }

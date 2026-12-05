@@ -222,7 +222,7 @@ test(
 test("no business table is written from the browser", () => {
   for (const file of clientFiles) {
     assert.equal(
-      /\.from\(/.test(file.text),
+      /(?<!\bArray)\.from\(/.test(file.text),
       false,
       `${file.rel} must not query Supabase tables`,
     );

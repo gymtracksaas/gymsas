@@ -12,13 +12,9 @@ import {
   formatAdminTimestamp,
   loadAdminOrganizationWorkspace,
 } from "@/lib/api/admin";
-import {
-  CreateSiteForm,
-  LifecycleCommandForm,
-  RevokeOwnerInvitationForm,
-  UpdateOrganizationForm,
-  UpdateSiteForm,
-} from "@/app/admin/admin-forms";
+import { LifecycleCommandForm, UpdateOrganizationForm } from "./_components/organization-forms";
+import { RevokeOwnerInvitationForm } from "./_components/revoke-owner-invitation-form";
+import { CreateSiteForm, UpdateSiteForm } from "./_components/site-forms";
 import { LifecycleStatusBadge, ReadinessBadge } from "../../_components/admin-badge";
 import { SectionNav } from "./_components/section-nav";
 import { WORKSPACE_SECTIONS } from "./_components/workspace-sections";
