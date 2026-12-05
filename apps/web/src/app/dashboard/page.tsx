@@ -10,7 +10,11 @@ import { StateCardView } from "@/components/state-card";
 import { StatusPill } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { getWorkspaceBootstrap } from "@/lib/api/workspace-bootstrap";
+import {
+  getWorkspaceBootstrap,
+  isSessionInvalidated,
+  SESSION_INVALIDATED_REAUTH_PATH,
+} from "@/lib/api/workspace-bootstrap";
 import { Skeleton } from "./_components/loading-skeletons";
 import { APP_EYEBROW, serviceProblemState } from "@/lib/ui/presentation";
 import { dashboardViewFor } from "@/lib/ui/staff-shell";
@@ -72,7 +76,7 @@ export default async function DashboardPage({
 
   const result = await getWorkspaceBootstrap(directLogin);
   if (result.kind !== "ready") {
-    if (result.kind === "session_invalidated") redirect("/login?reauth=1");
+    if (isSessionInvalidated(result)) redirect(SESSION_INVALIDATED_REAUTH_PATH);
     if (result.kind === "unauthenticated") redirect("/login");
     if (result.kind === "denied") redirect("/no-access");
     if (result.kind === "credential_required") redirect("/start");

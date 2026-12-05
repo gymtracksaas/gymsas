@@ -57,6 +57,7 @@ export type InviteScreenState =
   | { state: "confirmation-required" }
   /** `INVITATION_INVALID`: terminal, pending token already cleared. */
   | { state: "invalid-invitation" }
+  | { state: "storage-unavailable" }
   /** API missing/unreachable/5xx: preserved, retry offered. Never "invalid". */
   | { state: "unavailable" }
   /** Unexpected rejection: preserved, generic error. */

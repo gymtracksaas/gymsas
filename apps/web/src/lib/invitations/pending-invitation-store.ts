@@ -58,7 +58,8 @@ export interface PendingInvitationRecord {
 
 export type PendingInvitationCaptureOutcome =
   | { captured: true; invitation: PendingInvitationRecord }
-  | { captured: false; reason: "malformed-token" };
+  | { captured: false; reason: "malformed-token" }
+  | { captured: false; reason: "storage-unavailable" };
 
 export type PendingInvitationState =
   | { status: "empty" }
@@ -135,7 +136,7 @@ export function createPendingInvitationStore({
       } catch {
         // A blocked or full storage must not break the invite flow; the app
         // simply continues with "no pending invitation".
-        return { captured: false, reason: "malformed-token" };
+        return { captured: false, reason: "storage-unavailable" };
       }
       return { captured: true, invitation };
     },

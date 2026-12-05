@@ -133,6 +133,27 @@ test("a malformed fragment is stripped and rejected, and never persisted", () =>
   assert.equal(harness.visibleFragment(), "", "a bad token must not linger in the URL");
 });
 
+test("a valid token whose storage write is refused is stripped and reported storage-unavailable", () => {
+  const refusingStorage = {
+    map: new Map(),
+    getItem: () => null,
+    setItem() {
+      throw new Error("quota exceeded");
+    },
+    removeItem() {},
+  };
+  const harness = environment({ fragment: `token=${TOKEN}`, storage: refusingStorage });
+  const outcome = captureInvitationFragment(harness.env);
+  assert.deepEqual(outcome, {
+    status: "rejected",
+    capture: { captured: false, reason: "storage-unavailable" },
+  });
+  assert.deepEqual(harness.calls, ["read-fragment", "strip-fragment", "persist"]);
+  assert.equal(harness.visibleFragment(), "");
+  assert.equal(refusingStorage.map.has(PENDING_INVITATION_STORAGE_KEY), false);
+  assert.equal(JSON.stringify(outcome).includes(TOKEN), false);
+});
+
 test("a fragment without a token parameter is treated as absent", () => {
   const { env, calls } = environment({ fragment: "utm_source=email" });
   assert.deepEqual(captureInvitationFragment(env), { status: "absent" });

@@ -173,7 +173,8 @@ test("the workspace chooser renders both workspaces explicitly", () => {
 test("the dashboard keeps failure mapping and never denies an entire workspace for no sites", () => {
   const page = code("app/dashboard/page.tsx");
   assert.match(page, /kind === "unauthenticated"\) redirect\("\/login"\)/);
-  assert.match(page, /kind === "session_invalidated"\) redirect\("\/login\?reauth=1"\)/);
+  assert.match(page, /isSessionInvalidated\(result\)\) redirect\(SESSION_INVALIDATED_REAUTH_PATH\)/);
+  assert.equal(page.includes('"/login?reauth=1"'), false);
   assert.match(page, /kind === "denied"\) redirect\("\/no-access"\)/);
   assert.doesNotMatch(page, /redirect\("\/no-sites"\)/);
   assert.match(page, /resolveStaffOrganization\(/);

@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { resolveWorkspaceBootstrap } from "./workspace-bootstrap.ts";
+import {
+  isSessionInvalidated,
+  resolveWorkspaceBootstrap,
+  SESSION_INVALIDATED_REAUTH_PATH,
+} from "./workspace-bootstrap.ts";
 
 const context = (organizations) => ({ user: { id: "user-1" }, platformAdmin: false, organizations });
 
@@ -59,4 +63,10 @@ test("start distinguishes a context outage from an unknown or gated credential",
   ]) {
     assert.deepEqual(await resolveWorkspaceBootstrap(contextUnavailable, async () => onboarding, true), expected);
   }
+});
+
+test("only an invalidated session takes the reauthentication path; a missing session does not", () => {
+  assert.equal(isSessionInvalidated({ kind: "session_invalidated" }), true);
+  assert.equal(SESSION_INVALIDATED_REAUTH_PATH, "/login?reauth=1");
+  assert.equal(isSessionInvalidated({ kind: "unauthenticated" }), false);
 });

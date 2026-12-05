@@ -174,7 +174,7 @@ test("a re-capture replaces the previous token and restarts the TTL", () => {
   assert.equal(store.read().invitation.token, OTHER_TOKEN);
 });
 
-test("storage failures degrade to 'no pending invitation' instead of throwing", () => {
+test("a valid token whose storage write is refused reports storage-unavailable, never malformed", () => {
   const hostile = {
     getItem() {
       throw new Error("storage blocked");
@@ -187,9 +187,22 @@ test("storage failures degrade to 'no pending invitation' instead of throwing", 
     },
   };
   const store = createPendingInvitationStore({ storage: hostile, now: () => 1 });
-  assert.deepEqual(store.capture(TOKEN), { captured: false, reason: "malformed-token" });
+  const outcome = store.capture(TOKEN);
+  assert.deepEqual(outcome, { captured: false, reason: "storage-unavailable" });
+  assert.equal(JSON.stringify(outcome).includes(TOKEN), false);
   assert.equal(store.read().status, "unreadable");
   assert.doesNotThrow(() => store.clear());
+});
+
+test("a second tab sharing the same storage reads and clears the pending invitation", () => {
+  const storage = memoryStorage();
+  const firstTab = createPendingInvitationStore({ storage, now: () => 1_000 });
+  const secondTab = createPendingInvitationStore({ storage, now: () => 1_000 });
+  firstTab.capture(TOKEN);
+  assert.equal(secondTab.read().status, "pending");
+  assert.equal(secondTab.read().invitation.token, TOKEN);
+  secondTab.clear();
+  assert.equal(firstTab.read().status, "empty");
 });
 
 test("the store never leaves a token in any other key", () => {

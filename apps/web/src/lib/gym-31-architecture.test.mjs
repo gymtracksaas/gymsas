@@ -770,6 +770,23 @@ test(
         `${rel} must stay a server component`,
       );
     }
+    for (const rel of [
+      "app/admin/layout.tsx",
+      "app/dashboard/page.tsx",
+      "app/no-access/page.tsx",
+      "app/no-sites/page.tsx",
+      "app/select-organization/page.tsx",
+      "app/start/page.tsx",
+    ]) {
+      const routeCode = readCode(rel);
+      assert.match(
+        routeCode,
+        /isSessionInvalidated\((?:bootstrap|result)\)\) redirect\(SESSION_INVALIDATED_REAUTH_PATH\)/,
+        rel,
+      );
+      assert.equal(routeCode.includes('"/login?reauth=1"'), false, rel);
+      assert.equal(routeCode.match(/getWorkspaceBootstrap\(/g)?.length, 1, `${rel} must bootstrap exactly once`);
+    }
   },
 );
 

@@ -6,7 +6,11 @@ import { ActionLink } from "@/components/actions";
 import { AppScreen } from "@/components/app-screen";
 import { StateCardView } from "@/components/state-card";
 import { SectionNote, StatusPill } from "@/components/status";
-import { getWorkspaceBootstrap } from "@/lib/api/workspace-bootstrap";
+import {
+  getWorkspaceBootstrap,
+  isSessionInvalidated,
+  SESSION_INVALIDATED_REAUTH_PATH,
+} from "@/lib/api/workspace-bootstrap";
 import { APP_EYEBROW, serviceProblemState } from "@/lib/ui/presentation";
 import { organizationOptions, organizationPickerCopy } from "@/lib/ui/staff-shell";
 
@@ -27,7 +31,7 @@ export const dynamic = "force-dynamic";
 export default async function SelectOrganizationPage() {
   const result = await getWorkspaceBootstrap();
 
-  if (result.kind === "session_invalidated") redirect("/login?reauth=1");
+  if (isSessionInvalidated(result)) redirect(SESSION_INVALIDATED_REAUTH_PATH);
   if (result.kind === "credential_required") redirect("/start");
   if (result.kind === "first_site_required") redirect("/onboarding/first-site");
   if (result.kind !== "ready") {

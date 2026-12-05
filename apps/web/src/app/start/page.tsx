@@ -2,7 +2,11 @@ import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
 
 import { ActionLink, ActionRow, LogoutForm } from "@/components/actions";
-import { getWorkspaceBootstrap } from "@/lib/api/workspace-bootstrap";
+import {
+  getWorkspaceBootstrap,
+  isSessionInvalidated,
+  SESSION_INVALIDATED_REAUTH_PATH,
+} from "@/lib/api/workspace-bootstrap";
 import { toStartRoutingContext } from "@/lib/auth/start-routing";
 import { APP_EYEBROW } from "@/lib/ui/presentation";
 import StartRouter from "./start-router";
@@ -24,7 +28,7 @@ export const dynamic = "force-dynamic";
 
 export default async function StartPage() {
   const bootstrap = await getWorkspaceBootstrap(true);
-  if (bootstrap.kind === "session_invalidated") redirect("/login?reauth=1");
+  if (isSessionInvalidated(bootstrap)) redirect(SESSION_INVALIDATED_REAUTH_PATH);
   if (bootstrap.kind === "credential_required") {
     const status = bootstrap.status;
     const state = status.credentialState;
