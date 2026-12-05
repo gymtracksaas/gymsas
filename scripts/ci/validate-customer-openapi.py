@@ -17,6 +17,7 @@ DEFAULT_SPEC = "docs/customer-domain-api-contract.yaml"
 SPECS = sys.argv[1:] or [DEFAULT_SPEC]
 ROOT = Path(__file__).resolve().parents[2]
 TRACKED = {
+    "admin-organizations-api.yaml",
     "customer-domain-api-contract.yaml",
     "payment-periods-api.yaml",
     "demo-requests-api.yaml",

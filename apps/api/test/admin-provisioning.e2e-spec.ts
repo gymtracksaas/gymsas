@@ -22,9 +22,9 @@ describe('Admin provisioning routes (e2e)', () => {
   };
   const service = {
     listOrganizations: vi.fn().mockResolvedValue([]),
-    listOrganizationSummaries: vi.fn((userId: string) =>
+    listOrganizationSummaries: vi.fn((userId: string, { page }: { page?: string }) =>
       userId === 'platform-admin'
-        ? Promise.resolve({ page: 1, hasMore: false, items: [] })
+        ? Promise.resolve({ page: Number(page ?? 1), hasMore: false, items: [] })
         : Promise.reject(new ForbiddenException('Platform Admin access required')),
     ),
     getOrganizationWorkspace: vi.fn((userId: string) =>
@@ -135,13 +135,30 @@ describe('Admin provisioning routes (e2e)', () => {
     }
   });
 
-  it('passes directory filters from the URL to the summary service', async () => {
+  it('announces legacy list deprecation while preserving the array response', async () => {
     await request(app.getHttpServer())
+      .get('/v1/admin/organizations')
+      .set('Authorization', 'Bearer admin')
+      .expect('Deprecation', '@1796428800')
+      .expect(
+        'Link',
+        '<https://gitlab.com/trackgym101/gymsas/-/blob/develop/docs/api-notes.md#deprecated-admin-organization-list>; rel="deprecation"',
+      )
+      .expect('Cache-Control', 'private, no-store')
+      .expect(200, []);
+    expect(service.listOrganizations).toHaveBeenCalledExactlyOnceWith(
+      'platform-admin',
+    );
+  });
+
+  it('passes directory filters from the URL to the summary service', async () => {
+    const response = await request(app.getHttpServer())
       .get('/v1/admin/organizations/summary')
       .query({ page: '2', query: 'Rabat & Co', status: 'active' })
       .set('Authorization', 'Bearer admin')
-      .expect(200)
+      .expect(200, { page: 2, hasMore: false, items: [] })
       .expect('Cache-Control', 'private, no-store');
+    expect(response.headers).not.toHaveProperty('deprecation');
     expect(service.listOrganizationSummaries).toHaveBeenLastCalledWith(
       'platform-admin',
       {
@@ -250,7 +267,7 @@ describe('Admin provisioning routes (e2e)', () => {
     }
   });
 
-  it('denies the summary and workspace at the credential gate before Admin authorization', async () => {
+  it('denies Admin organization reads at the credential gate before Admin authorization', async () => {
     const gated = await buildApp({
       evaluate: vi.fn(async () => ({
         kind: 'deny',
@@ -260,6 +277,7 @@ describe('Admin provisioning routes (e2e)', () => {
     });
     try {
       for (const path of [
+        '/v1/admin/organizations',
         '/v1/admin/organizations/summary',
         '/v1/admin/organizations/org/workspace',
       ]) {
@@ -272,6 +290,7 @@ describe('Admin provisioning routes (e2e)', () => {
           code: 'PASSWORD_CHANGE_REQUIRED',
         });
       }
+      expect(service.listOrganizations).not.toHaveBeenCalled();
       expect(service.listOrganizationSummaries).not.toHaveBeenCalled();
       expect(service.getOrganizationWorkspace).not.toHaveBeenCalled();
     } finally {

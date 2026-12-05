@@ -12,6 +12,7 @@ const specs = [
   "docs/customer-domain-api-contract.yaml",
   "docs/payment-periods-api.yaml",
   "docs/demo-requests-api.yaml",
+  "docs/admin-organizations-api.yaml",
 ];
 
 function run(files) {
@@ -21,7 +22,7 @@ function run(files) {
   });
 }
 
-test("check:contract base validation covers all three tracked specs", () => {
+test("check:contract base validation covers all tracked specs", () => {
   const result = run(specs);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   for (const spec of specs) assert.match(result.stdout, new RegExp(spec.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));

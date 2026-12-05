@@ -23,6 +23,11 @@ export class AdminProvisioningController {
   @Get()
   @UseGuards(PlatformAdminGuard)
   @Header('Cache-Control', 'private, no-store')
+  @Header('Deprecation', '@1796428800')
+  @Header(
+    'Link',
+    '<https://gitlab.com/trackgym101/gymsas/-/blob/develop/docs/api-notes.md#deprecated-admin-organization-list>; rel="deprecation"',
+  )
   list(@CurrentUser() user: AuthenticatedUser) {
     return this.service.listOrganizations(user.id);
   }
