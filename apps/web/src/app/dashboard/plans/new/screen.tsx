@@ -6,15 +6,16 @@ import { Card } from "@/components/ui/card";
 import { createPlanAction } from "../actions";
 import { PlanForm } from "../_components/plan-form";
 import { PlanFailure } from "../_components/plan-state";
-import { planWorkspace, ensurePlanSelection } from "../workspace";
+import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
+import { planWorkspace } from "../plan-access";
 import { WorkspaceShell } from "../../_components/workspace-shell";
 
 
 export async function NewPlanScreen({ searchParams, inDialog = false }: { inDialog?: boolean; searchParams: Promise<{ organization?: string | string[] }> }) {
   const FormWorkspace = inDialog ? FormDialogBody : WorkspaceShell;
   const params = await searchParams;
-  const selection = await ensurePlanSelection(params.organization, "/dashboard/plans/new");
-  if (selection) return <PlanFailure failure={selection.failure} />;
+  const selection = await selectedOrganization(params.organization, "/dashboard/plans/new");
+  if ("failure" in selection) return <PlanFailure failure={selection.failure} />;
   const workspace = await planWorkspace(params.organization);
   if ("failure" in workspace) return <PlanFailure failure={workspace.failure} />;
   const organization = workspace.organization;

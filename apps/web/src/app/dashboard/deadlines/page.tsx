@@ -16,7 +16,7 @@ import { WorkspaceScopeClear } from "../_components/dashboard-shell";
 import { LiveFilterForm } from "../_components/live-filter-form";
 import { ListRowsSkeleton } from "../_components/loading-skeletons";
 import { WorkspaceShell } from "../_components/workspace-shell";
-import { selectedStaffOrganization } from "../staff/workspace";
+import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
 import { DeadlineExport } from "./deadline-export";
 import { checkoutCapabilities } from "./checkout-capabilities";
 import { CheckoutWorkspace } from "./checkout-workspace";
@@ -32,7 +32,7 @@ const columns = ["Nom complet", "Matricule", "Site", "Formule", "Échéance", "R
 export default async function DeadlinesPage({ searchParams }: { searchParams: Promise<DeadlineSearch> }) {
   const params = await searchParams;
   const request = createCustomerApiRequester();
-  const selection = await selectedStaffOrganization(params.organization, DEADLINES_PATH, request);
+  const selection = await selectedOrganization(params.organization, DEADLINES_PATH, request);
   const filters = deadlineFilters(params);
   const rawOffset = params.offset ?? "0";
   const offset = typeof rawOffset === "string" && /^\d+$/.test(rawOffset) ? Number(rawOffset) : -1;

@@ -17,7 +17,7 @@ import { PrefilledMembership } from "../_components/prefilled-membership";
 import { createMembershipAction } from "../actions";
 import { canCreateMembership, validatePlanPage } from "../contracts";
 import { searchId, searchText, workspaceHref, type SearchValues } from "../navigation";
-import { selectedOrganization } from "../workspace";
+import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
 
 const LIMIT = 100;
 const PATH = "/dashboard/memberships/new";

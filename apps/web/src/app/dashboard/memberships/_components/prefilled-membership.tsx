@@ -8,7 +8,7 @@ import { loadPrefilledCreation } from "../prefilled-creation";
 import { memberChoiceLabel, workspaceHref } from "../navigation";
 import { MembershipFailure } from "./membership-state";
 import { MembershipForm } from "./membership-form";
-import { membershipRefusalMessage } from "../workspace";
+import { membershipRefusalMessage } from "../refusal-message";
 
 const FIELD =
   "h-11 w-full rounded-lg border border-border bg-background px-3 text-base text-foreground focus:border-primary focus:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 sm:text-sm";

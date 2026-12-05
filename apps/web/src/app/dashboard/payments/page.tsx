@@ -22,7 +22,7 @@ import { LiveFilterForm } from "../_components/live-filter-form";
 import { ListRowsSkeleton } from "../_components/loading-skeletons";
 import { Skeleton } from "@/components/ui/skeleton";
 import { WorkspaceShell } from "../_components/workspace-shell";
-import { selectedRolesOrganization } from "../roles/workspace";
+import { selectedOwnerOrganization } from "@/app/dashboard/_lib/selected-organization";
 import { ledgerFilters, ledgerHref, type LedgerFilters, type LedgerPayment, type LedgerSearchParams } from "./contracts";
 import { LEDGER_PAGE_SIZE, listPayments, PAYMENTS_PATH, resolveLedgerCollector } from "./data";
 import { LedgerCollectorCombobox } from "./collector-combobox";
@@ -39,7 +39,7 @@ interface PageParams {
 export default async function PaymentsPage({ searchParams }: PageParams) {
   const params = await searchParams;
   const request = createCustomerApiRequester();
-  const selection = await selectedRolesOrganization(params.organization, PAYMENTS_PATH, request);
+  const selection = await selectedOwnerOrganization(params.organization, PAYMENTS_PATH, request);
   if ("failure" in selection) return <Unavailable denied={selection.failure === "forbidden"} />;
   const { organization, organizationId } = selection;
 

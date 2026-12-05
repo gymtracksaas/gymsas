@@ -15,7 +15,8 @@ import { Label } from "@/components/ui/label";
 import { createCustomerApiRequester, type CustomerApiRequester } from "@/lib/api/customer-api";
 import { canReadPlans, planReadDeniedMessage, validateMembershipPlanPage, validPlanUuid, type MembershipPlanPage } from "./contracts";
 import { PlanFailure } from "./_components/plan-state";
-import { ensurePlanSelection, planWorkspace } from "./workspace";
+import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
+import { planWorkspace } from "./plan-access";
 import { WorkspaceShell } from "../_components/workspace-shell";
 
 export const dynamic = "force-dynamic";
@@ -34,8 +35,9 @@ interface SearchParams {
 
 export default async function PlansPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
-  const selection = await ensurePlanSelection(params.organization, "/dashboard/plans");
-  if (selection) return <PlanFailure failure={selection.failure} />;
+  const request = createCustomerApiRequester();
+  const selection = await selectedOrganization(params.organization, "/dashboard/plans", request);
+  if ("failure" in selection) return <PlanFailure failure={selection.failure} />;
 
   const organizationId = params.organization;
   const q = typeof params.q === "string" ? params.q.trim() : "";
@@ -54,7 +56,6 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
   const query = new URLSearchParams({ limit: String(LIMIT), offset: String(offset) });
   if (q) query.set("q", q);
   if (status) query.set("isActive", status === "active" ? "true" : "false");
-  const request = createCustomerApiRequester();
   const workspace = await planWorkspace(organizationId, request);
   if ("failure" in workspace) return <PlanFailure failure={workspace.failure} />;
   const { organization } = workspace;

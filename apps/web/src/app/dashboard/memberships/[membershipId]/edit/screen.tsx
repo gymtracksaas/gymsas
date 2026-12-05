@@ -11,7 +11,8 @@ import { updateMembershipAction } from "../../actions";
 import { canChangeMembershipPlan, canUpdateMembershipAtSite, membershipPlanOptions, validatePlan, validatePlanPage, validUuid, type Page, type Plan } from "../../contracts";
 import { validateMembershipRead } from "../../validity";
 import { MembershipValidityView } from "../../_components/membership-validity";
-import { selectedOrganization, membershipRefusalMessage } from "../../workspace";
+import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
+import { membershipRefusalMessage } from "../../refusal-message";
 import { searchText } from "../../navigation";
 
 const LIMIT = 100;

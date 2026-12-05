@@ -10,7 +10,7 @@ import { ResetCashPinButton } from "../../payments/pin-controls";
 import { deactivateStaffAction } from "../actions";
 import { canDeactivateStaff, staffAccountRoleLabel, staffDisplayLabel, staffListHref, staffMemberResponseValidator, staffRoleDetailLabel, staffStateLabel, validUuid, type StaffMember } from "../contracts";
 import { staffRolePageResponseValidator, type StaffRolePage } from "../../roles/contracts";
-import { selectedStaffOrganization } from "../workspace";
+import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +19,7 @@ export default async function StaffDetailPage({ params, searchParams }: {
   searchParams: Promise<{ organization?: string | string[] }>;
 }) {
   const [{ staffMembershipId }, query] = await Promise.all([params, searchParams]);
-  const selection = await selectedStaffOrganization(query.organization, `/dashboard/staff/${encodeURIComponent(staffMembershipId)}`);
+  const selection = await selectedOrganization(query.organization, `/dashboard/staff/${encodeURIComponent(staffMembershipId)}`);
   if ("failure" in selection) return <StaffFailure failure={selection.failure} />;
   if (typeof selection.organizationId !== "string") return <StaffFailure failure="validation" />;
   if (!validUuid(staffMembershipId)) return <StaffFailure failure="not-found" />;

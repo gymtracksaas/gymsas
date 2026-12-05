@@ -3,10 +3,11 @@ import type { ReactNode } from "react";
 
 import { ActionLink } from "@/components/actions";
 import { Card } from "@/components/ui/card";
-import { requestCustomerApi } from "@/lib/api/customer-api";
+import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { planReadDeniedMessage, validateMembershipPlan, validPlanUuid } from "../contracts";
 import { PlanFailure } from "../_components/plan-state";
-import { ensurePlanSelection, planWorkspace } from "../workspace";
+import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
+import { planWorkspace } from "../plan-access";
 import { WorkspaceShell } from "../../_components/workspace-shell";
 
 export const dynamic = "force-dynamic";
@@ -19,11 +20,12 @@ export default async function PlanDetailPage({ params, searchParams }: {
   searchParams: Promise<{ organization?: string | string[] }>;
 }) {
   const [{ planId }, query] = await Promise.all([params, searchParams]);
-  const selection = await ensurePlanSelection(query.organization, `/dashboard/plans/${encodeURIComponent(planId)}`);
-  if (selection) return <PlanFailure failure={selection.failure} />;
+  const request = createCustomerApiRequester();
+  const selection = await selectedOrganization(query.organization, `/dashboard/plans/${encodeURIComponent(planId)}`, request);
+  if ("failure" in selection) return <PlanFailure failure={selection.failure} />;
   if (typeof query.organization !== "string" || !validPlanUuid(query.organization) || !validPlanUuid(planId)) return <PlanFailure failure="validation" />;
 
-  const result = await requestCustomerApi({
+  const result = await request({
     path: `/membership-plans/${planId}`,
     organizationId: query.organization,
     validateResponse: validateMembershipPlan,
@@ -32,7 +34,7 @@ export default async function PlanDetailPage({ params, searchParams }: {
     if (result.failure === "forbidden") {
       // The API is authoritative. Fresh context names the real reason for the
       // denial, so the page never claims an outage for a permission decision.
-      const workspace = await planWorkspace(query.organization);
+      const workspace = await planWorkspace(query.organization, request);
       const organization = "organization" in workspace ? workspace.organization : undefined;
       return <PlanFailure failure="forbidden" message={planReadDeniedMessage(organization)} />;
     }

@@ -10,7 +10,8 @@ import { updatePlanAction } from "../../actions";
 import { validateMembershipPlan, validPlanUuid } from "../../contracts";
 import { PlanForm } from "../../_components/plan-form";
 import { PlanFailure } from "../../_components/plan-state";
-import { ensurePlanSelection, planWorkspace } from "../../workspace";
+import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
+import { planWorkspace } from "../../plan-access";
 
 
 function planTrail(organizationId: string, planId: string) {
@@ -28,15 +29,15 @@ export async function EditPlanScreen({ params, searchParams, inDialog = false }:
   const FormWorkspace = inDialog ? FormDialogBody : WorkspaceShell;
   const [{ planId }, query] = await Promise.all([params, searchParams]);
   const currentPath = `/dashboard/plans/${encodeURIComponent(planId)}/edit`;
-  const selection = await ensurePlanSelection(query.organization, currentPath);
-  if (selection) return <PlanFailure failure={selection.failure} />;
+  const request = createCustomerApiRequester();
+  const selection = await selectedOrganization(query.organization, currentPath, request);
+  if ("failure" in selection) return <PlanFailure failure={selection.failure} />;
   if (typeof query.organization !== "string" || !validPlanUuid(query.organization) || !validPlanUuid(planId)) return <PlanFailure failure="validation" />;
 
   // Plan editing is an Owner-only write surface. Resolve the organization from
   // fresh context BEFORE the Plan read, so a non-Owner is told the truth
   // ("only an Owner can manage plans") instead of a Plan-read denial, and is
   // never handed the edit form. The API enforces the same rule again.
-  const request = createCustomerApiRequester();
   const workspace = await planWorkspace(query.organization, request);
   if ("failure" in workspace) return <PlanFailure failure={workspace.failure} />;
   const organization = workspace.organization;

@@ -19,7 +19,7 @@ import {
   staffRolePageResponseValidator,
   type StaffRolePage,
 } from "./contracts";
-import { selectedRolesOrganization } from "./workspace";
+import { selectedOwnerOrganization } from "@/app/dashboard/_lib/selected-organization";
 import { ListRowsSkeleton } from "../_components/loading-skeletons";
 import { WorkspaceShell } from "../_components/workspace-shell";
 
@@ -39,7 +39,7 @@ export default async function RolesPage({
 }) {
   const params = await searchParams;
   const request = createCustomerApiRequester();
-  const selection = await selectedRolesOrganization(
+  const selection = await selectedOwnerOrganization(
     params.organization,
     "/dashboard/roles",
     request,

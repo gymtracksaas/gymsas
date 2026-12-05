@@ -7,7 +7,7 @@ import { canEditMemberSite, memberResponseValidator, memberEditHref, memberListH
 import { MemberFailure } from "../_components/member-state";
 import { MembershipRowsSkeleton } from "@/app/dashboard/_components/loading-skeletons";
 import { MembersWorkspace } from "../_components/members-workspace";
-import { selectedOrganization } from "../workspace";
+import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
 import { MemberMemberships } from "../_components/member-memberships";
 import { workspaceHref } from "../../memberships/navigation";
 import { canCreateMembership, canReadMemberships } from "../../memberships/contracts";

@@ -14,7 +14,7 @@ import { CreateStaffForm } from "./_components/create-staff-form";
 import { createStaffAction } from "./actions";
 import { CashPinToggle } from "../payments/pin-controls";
 import { staffDisplayLabel, staffPageResponseValidator, staffStateLabel, type StaffPage } from "./contracts";
-import { selectedStaffOrganization } from "./workspace";
+import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
 import { staffRolePageResponseValidator, type StaffRolePage } from "../roles/contracts";
 import { WorkspaceShell } from "../_components/workspace-shell";
 
@@ -33,7 +33,7 @@ interface SearchParams {
 export default async function StaffPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
   const request = createCustomerApiRequester();
-  const selection = await selectedStaffOrganization(params.organization, "/dashboard/staff", request);
+  const selection = await selectedOrganization(params.organization, "/dashboard/staff", request);
   if ("failure" in selection) return <StaffFailure failure={selection.failure} />;
   if (typeof selection.organizationId !== "string") return <StaffFailure failure="validation" />;
 

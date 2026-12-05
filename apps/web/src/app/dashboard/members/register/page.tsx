@@ -14,7 +14,7 @@ import { RegisterCollectForm } from "../_components/register-collect-form";
 import { MemberFailure } from "../_components/member-state";
 import { MembersWorkspace } from "../_components/members-workspace";
 import { REGISTER_COLLECT_LABEL } from "../register-contract";
-import { selectedOrganization } from "../workspace";
+import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
 
 export const dynamic = "force-dynamic";
 

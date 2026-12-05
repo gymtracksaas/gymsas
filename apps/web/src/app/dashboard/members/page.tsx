@@ -23,7 +23,7 @@ import { CheckoutWorkspace } from "../deadlines/checkout-workspace";
 import { CodeButton } from "../deadlines/checkout-triggers";
 import { canCreateMember, canFilterBySite, customGrantedPermissions, memberDetailHref, memberListHref, memberPageResponseValidator, validUuid, type MemberListFilters, type MemberPage } from "./contracts";
 import { REGISTER_COLLECT_LABEL } from "./register-contract";
-import { selectedOrganization } from "./workspace";
+import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
 
 export const dynamic = "force-dynamic";
 const LIMIT = 25;

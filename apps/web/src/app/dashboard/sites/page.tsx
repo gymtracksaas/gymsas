@@ -10,7 +10,7 @@ import { WorkspaceScopeClear } from "../_components/dashboard-shell";
 import { ListRowsSkeleton } from "../_components/loading-skeletons";
 import { Skeleton } from "@/components/ui/skeleton";
 import { WorkspaceShell } from "../_components/workspace-shell";
-import { selectedStaffOrganization } from "../staff/workspace";
+import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
 import { sitesResponse } from "./contracts";
 import { SiteFormController, SiteFormTrigger, SiteLimitDialog } from "./site-dialogs";
 
@@ -21,7 +21,7 @@ export default async function SitesPage({ searchParams }: {
 }) {
   const { organization } = await searchParams;
   const request = createCustomerApiRequester();
-  const selection = await selectedStaffOrganization(organization, "/dashboard/sites", request);
+  const selection = await selectedOrganization(organization, "/dashboard/sites", request);
   if ("failure" in selection || typeof selection.organizationId !== "string") return <SitesUnavailable />;
 
   const context = await request.getContext();

@@ -9,7 +9,8 @@ import { MembershipFailure } from "../_components/membership-state";
 import { canUpdateMembershipAtSite, membershipRelationLabel, membershipRelationsVerdict, validUuid, type MembershipMemberSummary, type MembershipPlanSummary, type MembershipRelationResult } from "../contracts";
 import { validateMembershipDetailRead } from "../validity";
 import { MembershipValidityView } from "../_components/membership-validity";
-import { selectedOrganization, membershipRefusalMessage } from "../workspace";
+import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
+import { membershipRefusalMessage } from "../refusal-message";
 import { workspaceHref } from "../navigation";
 import { MEMBERSHIP_LINK } from "../_components/membership-list";
 

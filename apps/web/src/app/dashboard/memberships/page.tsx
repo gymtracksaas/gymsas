@@ -18,7 +18,8 @@ import { canCreateMembership, canDisplayMembershipSite, canFilterMembershipsByMe
 import { EFFECTIVE_MEMBERSHIP_STATUSES, membershipStatusLabel } from "./validity";
 import { membershipRelationsPageValidator } from "./relations";
 import { membershipFilters, MEMBERSHIP_PAGE_SIZE, workspaceHref, type SearchValues } from "./navigation";
-import { selectedOrganization, membershipRefusalMessage } from "./workspace";
+import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
+import { membershipRefusalMessage } from "./refusal-message";
 
 export const dynamic = "force-dynamic";
 const PATH = "/dashboard/memberships";

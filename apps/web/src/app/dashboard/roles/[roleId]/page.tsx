@@ -14,7 +14,7 @@ import {
   validUuid,
   type StaffRoleDetail,
 } from "../contracts";
-import { selectedRolesOrganization } from "../workspace";
+import { selectedOwnerOrganization } from "@/app/dashboard/_lib/selected-organization";
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +30,7 @@ export default async function RoleDetailPage({
 }) {
   const [{ roleId }, query] = await Promise.all([params, searchParams]);
   const request = createCustomerApiRequester();
-  const selection = await selectedRolesOrganization(
+  const selection = await selectedOwnerOrganization(
     query.organization,
     `/dashboard/roles/${encodeURIComponent(roleId)}`,
     request,
