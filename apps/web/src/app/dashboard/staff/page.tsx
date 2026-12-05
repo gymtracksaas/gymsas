@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { randomUUID } from "node:crypto";
+import { Suspense } from "react";
 
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Card } from "@/components/ui/card";
-import { createCustomerApiRequester } from "@/lib/api/customer-api";
+import { createCustomerApiRequester, type CustomerApiRequester } from "@/lib/api/customer-api";
+import type { MeContextOrganization } from "@/lib/api/me-context";
 import { StaffFailure } from "./_components/staff-state";
 import { CreateStaffForm } from "./_components/create-staff-form";
 import { createStaffAction } from "./actions";
@@ -54,12 +56,6 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
 
   const readOnly = result.organization.status !== "active";
   const isOwner = result.organization.role === "owner";
-  const rolesResult = isOwner && !readOnly ? await request<StaffRolePage>({
-    path: "/staff-roles?limit=100&offset=0",
-    organizationId: result.organizationId,
-    validateResponse: staffRolePageResponseValidator(result.organizationId, 100, 0),
-    authorizeOrganization: (organization) => organization.role === "owner",
-  }) : null;
   const next = result.data.hasMore
     ? `/dashboard/staff?organization=${encodeURIComponent(result.organizationId)}&offset=${offset + LIMIT}`
     : null;
@@ -84,11 +80,9 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
           <section aria-labelledby="create-staff-title" className="flex flex-col gap-3">
             <h2 className="text-lg font-semibold" id="create-staff-title">Create staff account</h2>
             <p className="text-sm leading-relaxed text-muted-foreground">Assign exactly one custom role. A staff member must change their temporary password within 72 hours. Owners cannot resend credentials themselves.</p>
-            {rolesResult && !rolesResult.ok ? <p className="text-sm text-warning-foreground" role="status">Custom roles are unavailable right now; retry loading Staff to create an account.</p> : null}
-            {rolesResult?.ok ? rolesResult.data.items.length === 0
-              ? <p className="text-sm text-muted-foreground">Create a custom role first in <Link className={INLINE_LINK_CLASS} href={`/dashboard/roles?organization=${encodeURIComponent(result.organizationId)}`}>Roles</Link>.</p>
-              : <CreateStaffForm action={createStaffAction} organizationId={result.organizationId} sites={result.organization.sites} roles={rolesResult.data.items} idempotencyKey={randomUUID()} />
-              : null}
+            <Suspense fallback={<p className="text-sm text-muted-foreground" role="status">Loading custom roles…</p>}>
+              <CreateStaffRoleOptions organization={result.organization} request={request} />
+            </Suspense>
           </section>
         </Card>
       ) : null}
@@ -146,4 +140,24 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
       </nav>
     </WorkspaceShell>
   );
+}
+
+
+async function CreateStaffRoleOptions({ organization, request }: {
+  organization: MeContextOrganization;
+  request: CustomerApiRequester;
+}) {
+  const roles = await request<StaffRolePage>({
+    path: "/staff-roles?limit=100&offset=0",
+    organizationId: organization.id,
+    validateResponse: staffRolePageResponseValidator(organization.id, 100, 0),
+    authorizeOrganization: (selected) => selected.role === "owner",
+  });
+  if (!roles.ok) {
+    return <p className="text-sm text-warning-foreground" role="status">Custom roles are unavailable right now; retry loading Staff to create an account.</p>;
+  }
+  if (roles.data.items.length === 0) {
+    return <p className="text-sm text-muted-foreground">Create a custom role first in <Link className={INLINE_LINK_CLASS} href={`/dashboard/roles?organization=${encodeURIComponent(organization.id)}`}>Roles</Link>.</p>;
+  }
+  return <CreateStaffForm action={createStaffAction} organizationId={organization.id} sites={organization.sites} roles={roles.data.items} idempotencyKey={randomUUID()} />;
 }

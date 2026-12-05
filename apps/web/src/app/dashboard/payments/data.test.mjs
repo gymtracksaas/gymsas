@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToReadableStream, renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -210,21 +210,35 @@ test("filtered Payments resolves context once and starts the collector alongside
   );
 });
 
-test("filtered Staff resolves context once for the staff list and owner role options", async () => {
+test("filtered Staff renders the directory while owner role options are pending", async () => {
   const fallback = respond;
-  respond = (request) => {
+  const roleOptions = Promise.withResolvers();
+  respond = async (request) => {
     if (request.url.includes("/staff?")) {
       assert.equal(new URL(request.url).searchParams.get("offset"), "25");
       return Response.json({ items: [], limit: 25, offset: 25, hasMore: false });
     }
     if (request.url.includes("/staff-roles?")) {
+      await roleOptions.promise;
       return Response.json({ items: [], limit: 100, offset: 0, hasMore: false, catalog: { catalogVersion: 1, items: [] } });
     }
     return fallback(request);
   };
 
-  const html = await renderPage(StaffPage, { organization: ORGANIZATION_ID, offset: "25" });
-  assert.match(html, /Create a custom role first/);
+  const stream = await renderToReadableStream(await StaffPage({
+    searchParams: Promise.resolve({ organization: ORGANIZATION_ID, offset: "25" }),
+  }));
+  const reader = stream.pipeThrough(new TextDecoderStream()).getReader();
+  try {
+    const initial = await reader.read();
+    assert.match(initial.value, /No staff yet/);
+    assert.match(initial.value, /Loading custom roles/);
+  } finally {
+    roleOptions.resolve();
+  }
+  let resolved = "";
+  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) resolved += chunk.value;
+  assert.match(resolved, /Create a custom role first/);
   assert.deepEqual(requestedPaths().toSorted(), ["/staff", "/staff-roles", "/v1/me/context"]);
   assert.equal(globalThis.__ledgerProbe.authCalls, 2);
 });
