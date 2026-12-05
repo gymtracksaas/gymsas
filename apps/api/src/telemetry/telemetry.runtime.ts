@@ -6,6 +6,9 @@ export type UnexpectedErrorInput = {
   errorCode?: string;
   errorName?: string;
   pgCode?: string;
+  failureCode?: string;
+  operationId?: string;
+  fence?: number;
 };
 
 export type DatabaseOperationName =

@@ -1081,4 +1081,49 @@ describe('telemetry middleware context propagation, dedupe and canary matrix', (
     });
     expect(rawBody).not.toContain('canary demo sql error');
   });
+
+  it('exports sanitized failure correlation and strips malformed correlation values', async () => {
+    const item = harness();
+    item.telemetry.reportUnexpectedError({
+      route: 'unmatched',
+      method: 'OTHER',
+      status: 500,
+      errorCategory: 'admin_provisioning_failure_persistence_failed',
+      failureCode: 'PROVISIONING_INTERNAL_ERROR',
+      operationId: '11111111-2222-4333-8444-555555555555',
+      fence: 3,
+      errorName: 'PostgresError',
+      pgCode: '42501',
+    });
+    item.telemetry.reportUnexpectedError({
+      route: 'unmatched',
+      method: 'OTHER',
+      status: 500,
+      errorCategory: 'admin_provisioning_failure_persistence_failed',
+      failureCode: 'canary@example.ma secret',
+      operationId: 'canary@example.ma',
+      fence: -1,
+      errorName: 'PostgresError',
+    });
+
+    await item.telemetry.flush();
+    const logs = item.logs.getFinishedLogRecords();
+    expect(logs).toHaveLength(2);
+    const firstBody = typeof logs[0]?.body === 'string' ? logs[0].body : '';
+    const secondBody = typeof logs[1]?.body === 'string' ? logs[1].body : '';
+    expect(JSON.parse(firstBody)).toMatchObject({
+      event: 'http.server.error',
+      error_category: 'admin_provisioning_failure_persistence_failed',
+      failure_code: 'PROVISIONING_INTERNAL_ERROR',
+      operation_id: '11111111-2222-4333-8444-555555555555',
+      fence: 3,
+      error_name: 'PostgresError',
+      pg_code: '42501',
+    });
+    const second = JSON.parse(secondBody) as Record<string, unknown>;
+    expect(second).not.toHaveProperty('failure_code');
+    expect(second).not.toHaveProperty('operation_id');
+    expect(second).not.toHaveProperty('fence');
+    expect(secondBody).not.toContain('canary');
+  });
 });

@@ -69,6 +69,9 @@ const batchMaxExportBatchSize = 64;
 const durationInstrument = 'http.server.request.duration';
 const countInstrument = 'gymtrack.http.server.request.count';
 const errorEvent = 'http.server.error';
+const failureCodePattern = /^[A-Z][A-Z0-9_]{0,63}$/;
+const operationIdPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const dbDurationInstrument = 'gymtrack.db.transaction.duration';
 const dbCountInstrument = 'gymtrack.db.transaction.count';
 
@@ -340,6 +343,25 @@ function buildTelemetry(
     }
     if (typeof input.pgCode === 'string' && input.pgCode.length > 0) {
       payload.pg_code = input.pgCode;
+    }
+    if (
+      typeof input.failureCode === 'string' &&
+      failureCodePattern.test(input.failureCode)
+    ) {
+      payload.failure_code = input.failureCode;
+    }
+    if (
+      typeof input.operationId === 'string' &&
+      operationIdPattern.test(input.operationId)
+    ) {
+      payload.operation_id = input.operationId;
+    }
+    if (
+      typeof input.fence === 'number' &&
+      Number.isSafeInteger(input.fence) &&
+      input.fence >= 0
+    ) {
+      payload.fence = input.fence;
     }
     if (traceId) payload.trace_id = traceId;
     logger.emit({

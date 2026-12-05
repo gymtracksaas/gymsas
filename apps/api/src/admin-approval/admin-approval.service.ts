@@ -36,6 +36,12 @@ import {
   provisioningOrganizationSlug,
   reservedPrincipalId,
 } from './provisioning-identifiers.js';
+import {
+  parseProvisioningOperationReturningRow,
+  type ProvisioningOperationRow,
+} from './provisioning-operation-row.js';
+import { classifyUnexpectedException } from '../telemetry/telemetry.errors.js';
+import { getActiveTelemetryRuntime } from '../telemetry/telemetry.runtime.js';
 
 /**
  * The lease of one provisioning attempt.
@@ -89,7 +95,7 @@ const operationProjection = {
   updatedAt: provisioningOperations.updatedAt,
 };
 
-type OperationRow = typeof provisioningOperations.$inferSelect;
+type OperationRow = ProvisioningOperationRow;
 
 export interface AdminApplicationView {
   readonly id: string;
@@ -211,6 +217,30 @@ function pgConstraint(error: unknown): string | undefined {
     return pgConstraint(error.cause);
   }
   return undefined;
+}
+
+export function reportMarkFailedPersistenceFailure(input: {
+  persistenceError: unknown;
+  failureCode: ProvisioningFailureCode;
+  operationId: string;
+  fence: number;
+}): void {
+  try {
+    const runtime = getActiveTelemetryRuntime();
+    if (!runtime) return;
+    const classified = classifyUnexpectedException(input.persistenceError);
+    runtime.reportUnexpectedError({
+      route: 'unmatched',
+      method: 'OTHER',
+      status: 500,
+      errorCategory: 'admin_provisioning_failure_persistence_failed',
+      failureCode: input.failureCode,
+      operationId: input.operationId,
+      fence: input.fence,
+      errorName: classified.errorName,
+      ...(classified.pgCode ? { pgCode: classified.pgCode } : {}),
+    });
+  } catch {}
 }
 
 /**
@@ -488,7 +518,7 @@ export class AdminApprovalService {
     // time, so the insert is written out: the query builder would name every
     // column of the table, and a column that is not granted would make the
     // whole statement fail.
-    const [operation] = await tx.execute(sql`
+    const reservedRows = await tx.execute(sql`
       INSERT INTO private.provisioning_operations
         (id, application_id, claimed_decision_version, organization_id, reserved_principal_id,
          status, stage, attempt, fence, lease_expires_at)
@@ -517,7 +547,8 @@ export class AdminApprovalService {
         credential_intent_at AS "credentialIntentAt",
         created_at AS "createdAt",
         updated_at AS "updatedAt"
-    `) as unknown as OperationRow[];
+    `);
+    const operation = parseProvisioningOperationReturningRow(reservedRows);
 
     await this.audit.record(tx, {
       actorAuthUserId: authUserId,
@@ -1103,9 +1134,13 @@ export class AdminApprovalService {
   ): Promise<void> {
     try {
       await this.markFailed(authUserId, operationId, fence, failureCode);
-    } catch {
-      // The failure record is a best effort: the operation keeps its previous
-      // state, which is already safe.
+    } catch (persistenceError) {
+      reportMarkFailedPersistenceFailure({
+        persistenceError,
+        failureCode,
+        operationId,
+        fence,
+      });
     }
   }
 
