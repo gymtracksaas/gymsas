@@ -8,7 +8,7 @@ import { telemetryConfig } from "@/lib/telemetry/config";
 export default function WorkspaceError({ error, retry }: { error: Error; retry: () => void }) {
   useEffect(() => {
     if (telemetryConfig().sentry) {
-      void import("@sentry/nextjs").then(Sentry => Sentry.captureException(error)).catch(() => {});
+      void import("@/lib/telemetry/sentry-browser").then(({ captureException }) => captureException(error)).catch(() => {});
     }
   }, [error]);
 
