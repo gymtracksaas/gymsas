@@ -40,6 +40,8 @@ import {
   parseProvisioningOperationReturningRow,
   type ProvisioningOperationRow,
 } from './provisioning-operation-row.js';
+import { classifyUnexpectedException } from '../telemetry/telemetry.errors.js';
+import { getActiveTelemetryRuntime } from '../telemetry/telemetry.runtime.js';
 
 /**
  * The lease of one provisioning attempt.
@@ -215,6 +217,30 @@ function pgConstraint(error: unknown): string | undefined {
     return pgConstraint(error.cause);
   }
   return undefined;
+}
+
+export function reportMarkFailedPersistenceFailure(input: {
+  persistenceError: unknown;
+  failureCode: ProvisioningFailureCode;
+  operationId: string;
+  fence: number;
+}): void {
+  try {
+    const runtime = getActiveTelemetryRuntime();
+    if (!runtime) return;
+    const classified = classifyUnexpectedException(input.persistenceError);
+    runtime.reportUnexpectedError({
+      route: 'unmatched',
+      method: 'OTHER',
+      status: 500,
+      errorCategory: 'admin_provisioning_failure_persistence_failed',
+      failureCode: input.failureCode,
+      operationId: input.operationId,
+      fence: input.fence,
+      errorName: classified.errorName,
+      ...(classified.pgCode ? { pgCode: classified.pgCode } : {}),
+    });
+  } catch {}
 }
 
 /**
@@ -1108,9 +1134,13 @@ export class AdminApprovalService {
   ): Promise<void> {
     try {
       await this.markFailed(authUserId, operationId, fence, failureCode);
-    } catch {
-      // The failure record is a best effort: the operation keeps its previous
-      // state, which is already safe.
+    } catch (persistenceError) {
+      reportMarkFailedPersistenceFailure({
+        persistenceError,
+        failureCode,
+        operationId,
+        fence,
+      });
     }
   }
 
