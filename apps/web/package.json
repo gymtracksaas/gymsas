@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "analyze": "next analyze --output",
     "start": "next start",
     "lint": "node ../../scripts/dev/check-diff-standards.mjs && node ../../scripts/dev/check-test-hygiene.mjs src/ test-support/ && oxlint",
     "typecheck": "next typegen && tsc --noEmit",
