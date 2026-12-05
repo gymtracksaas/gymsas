@@ -440,7 +440,8 @@ paths:
         permissions of its standalone route. After credential and scope checks
         succeed, the response streams one JSON object per newline, with deadline
         sections before summary. Unauthorized sections are omitted. A null
-        value indicates that the section query failed independently.
+        value indicates that the section query failed independently. The
+        server may terminate an open stream if the request deadline expires.
       responses:
         "200":
           description: Dashboard sections

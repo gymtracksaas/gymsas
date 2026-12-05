@@ -1,8 +1,10 @@
 import { Controller, Get, Headers, Req, Res } from '@nestjs/common';
+import { once } from 'node:events';
 import type { Request, Response } from 'express';
 
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CurrentUser, CredentialGateExempt } from '../auth/auth.module.js';
+import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { CustomerDomainHttp } from '../customer-domain/index.js';
 import { DashboardOverviewService } from './dashboard-overview.service.js';
 
@@ -19,21 +21,42 @@ export class DashboardOverviewController {
     @Req() request: Request,
     @Res() response: Response,
   ) {
+    const disconnect = new AbortController();
+    const onClose = () => {
+      if (!response.writableEnded) disconnect.abort();
+    };
+    response.on('close', onClose);
+    if (response.destroyed) onClose();
+
+    const timeout = AbortSignal.timeout(8_000);
+    const signal = AbortSignal.any([disconnect.signal, timeout]);
     try {
-      await this.overview.read(user, organization, request.originalUrl, () => {
+      await this.overview.read(user, organization, request.originalUrl, signal, () => {
         response.status(200).set({
           'Content-Type': 'application/x-ndjson',
           'X-Accel-Buffering': 'no',
           'Cache-Control': 'private, no-store, no-transform',
         });
         response.flushHeaders();
-      }, (section) => {
-        response.write(JSON.stringify(section) + '\n');
+      }, async (section) => {
+        signal.throwIfAborted();
+        if (!response.write(JSON.stringify(section) + '\n')) {
+          await once(response, 'drain', { signal });
+        }
       });
+      signal.throwIfAborted();
       response.end();
     } catch (error) {
-      if (!response.headersSent) throw error;
+      if (disconnect.signal.aborted || response.destroyed) return;
+      if (!response.headersSent) {
+        if (error === timeout.reason && timeout.aborted) {
+          throw new CustomerDomainError('SERVICE_UNAVAILABLE');
+        }
+        throw error;
+      }
       response.destroy();
+    } finally {
+      response.off('close', onClose);
     }
   }
 }

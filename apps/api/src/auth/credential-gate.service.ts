@@ -9,6 +9,7 @@ import { eq, sql } from 'drizzle-orm';
 import {
   DatabaseService,
   type DatabaseTransaction,
+  type IdentityReadBudget,
 } from '../database/database.service.js';
 import { credentialGates } from '../database/schema/credential-gates.schema.js';
 import type { AuthenticatedUser } from './auth-user.js';
@@ -207,10 +208,11 @@ export class CredentialGateService {
   async withAllowedIdentityRead<T>(
     user: AuthenticatedUser,
     work: (tx: DatabaseTransaction) => Promise<T>,
+    budget?: IdentityReadBudget,
   ): Promise<T> {
     let gateEvaluated = false;
     try {
-      return await this.database.withIdentity(user.id, async (tx) => {
+      const read = async (tx: DatabaseTransaction) => {
         const decision = await this.evaluateInTransaction(tx, user);
         gateEvaluated = true;
         if (decision.kind === 'deny') {
@@ -218,7 +220,10 @@ export class CredentialGateService {
           throw new CredentialGateReadException(denial.getResponse(), denial.getStatus());
         }
         return work(tx);
-      });
+      };
+      return await (budget
+        ? this.database.withIdentity(user.id, read, undefined, budget)
+        : this.database.withIdentity(user.id, read));
     } catch (error) {
       if (gateEvaluated) throw error;
       throw new CredentialGateReadException({
