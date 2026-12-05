@@ -163,7 +163,13 @@ Owner-only routes (`Cache-Control: private, no-store`):
   expired deadlines and the existing cash summary. The API flushes each section
   as one NDJSON line, with upcoming and expired deadlines before the cash
   summary. Each section requires the permissions of its standalone route.
-  Unauthorized sections are omitted. A failed query produces a null section.
+  Unauthorized sections are omitted. A failed query produces a null section
+  if the stream can continue. The API allows up to 2 seconds to acquire the
+  transaction and applies transaction-local statement and lock timeouts of 5
+  and 2 seconds. The 8-second request budget also bounds drain waits. At expiry
+  or disconnect, the API stops scheduling sections and lets in-flight SQL
+  settle before releasing the transaction. If the deadline expires after
+  headers, the API terminates the stream.
   Gate denials retain their 401 or 403 code and a gate lookup failure returns
   `503 CREDENTIAL_STATUS_UNAVAILABLE`.
 - **`POST /v1/me/password-change/resume`** takes `{}` and returns

@@ -1,3 +1,4 @@
+import type { Server, ServerResponse } from 'node:http';
 import { ConfigService } from '@nestjs/config';
 import { InMemoryLogRecordExporter } from '@opentelemetry/sdk-logs';
 import { InMemorySpanExporter } from '@opentelemetry/sdk-trace-node';
@@ -531,6 +532,253 @@ function overviewSections(text: string): Record<string, unknown> {
 }
 
 describe('dashboard overview', () => {
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((done) => {
+      resolve = done;
+    });
+    return { promise, resolve };
+  }
+
+  function observeResponse(configure: (response: ServerResponse) => void) {
+    const { promise, resolve } = deferred<ServerResponse>();
+    const server: Server = app.getHttpServer();
+    server.prependOnceListener('request', (_request, response) => {
+      configure(response);
+      resolve(response);
+    });
+    return promise;
+  }
+
+  async function runtimeState() {
+    const [state] = await database.db.execute<{
+      pid: number;
+      identity: string | null;
+      statement: string;
+      lock: string;
+    }>(sql`
+      SELECT pg_backend_pid() AS pid,
+        nullif(current_setting('gymtrack.auth_user_id', true), '') AS identity,
+        current_setting('statement_timeout') AS statement,
+        current_setting('lock_timeout') AS lock
+    `);
+    if (!state) throw new Error('Missing PostgreSQL runtime state');
+    expect(state.identity).toBeNull();
+    return state;
+  }
+
+  async function expectHealthyNextRequest(initial: Awaited<ReturnType<typeof runtimeState>>) {
+    const financial = app.get(FinancialReadService);
+    const readSummary = financial.readSummary.bind(financial);
+    const seen = vi.spyOn(financial, 'readSummary').mockImplementationOnce(async (tx, scope) => {
+      const [state] = await tx.execute(sql`
+        SELECT pg_backend_pid() AS pid,
+          current_setting('gymtrack.auth_user_id') AS identity
+      `);
+      expect(state).toEqual({ pid: initial.pid, identity: uForeign });
+      return readSummary(tx, scope);
+    });
+    try {
+      const next = await api(app, 'foreign', rif).get('/dashboard-overview').expect(200);
+      expect(seen).toHaveBeenCalledOnce();
+      expect(overviewSections(next.text).summary).toHaveProperty('today.count', 0);
+      expect(await runtimeState()).toEqual(initial);
+    } finally {
+      seen.mockRestore();
+    }
+  }
+
+  function expectStreamListenersRemoved(response: ServerResponse) {
+    expect(response.listeners('close').map((listener) => listener.name)).not.toContain('onClose');
+    expect(response.listenerCount('drain')).toBe(0);
+  }
+
+  it('recovers from a PostgreSQL statement timeout and reuses the same backend for another tenant', async () => {
+    const initial = await runtimeState();
+    const timedOut = vi.fn();
+    const deadlines = vi.spyOn(app.get(MembershipDeadlinesService), 'readPage')
+      .mockImplementationOnce(async (tx) => {
+        const [settings] = await tx.execute(sql`
+          SELECT current_setting('statement_timeout') AS statement,
+            current_setting('lock_timeout') AS lock
+        `);
+        expect(settings).toEqual({ statement: '5s', lock: '2s' });
+        try {
+          await tx.execute(sql`SELECT pg_sleep(10)`);
+        } catch (error) {
+          timedOut(error);
+          throw error;
+        }
+        throw new Error('Expected statement timeout');
+      });
+    try {
+      const overview = await api(app, 'owner').get('/dashboard-overview')
+        .expect(200).expect('Cache-Control', 'private, no-store, no-transform');
+      expect(timedOut).toHaveBeenCalledWith(expect.objectContaining({
+        cause: expect.objectContaining({ code: '57014' }),
+      }));
+      expect(overviewSections(overview.text)).toMatchObject({
+        upcoming: null,
+        expired: { items: expect.any(Array) },
+        summary: { today: expect.any(Object) },
+      });
+      await expectHealthyNextRequest(initial);
+    } finally {
+      deadlines.mockRestore();
+    }
+  });
+
+  it.each(['deadline', 'disconnect'])(
+    'stops a queued request on %s before headers and skips its credential query after acquisition',
+    async (stop) => {
+      const initial = await runtimeState();
+      const entered = deferred<void>();
+      const release = deferred<void>();
+      const held = database.withIdentity(atlasOwner, async () => {
+        entered.resolve();
+        await release.promise;
+      });
+      const transaction = database.db.transaction.bind(database.db);
+      const queued = deferred<void>();
+      const callbacks = vi.fn();
+      const transactions = vi.spyOn(database.db, 'transaction').mockImplementationOnce((work, config) => {
+        const pending = transaction((tx) => {
+          const execute = tx.execute.bind(tx);
+          vi.spyOn(tx, 'execute').mockImplementation((query) => {
+            callbacks(query);
+            return execute(query);
+          });
+          return work(tx);
+        }, config);
+        queued.resolve();
+        return pending;
+      });
+      try {
+        await entered.promise;
+        const response = observeResponse(() => undefined);
+        const request = api(app, 'owner').get('/dashboard-overview').then(
+          (result) => result,
+          (error: unknown) => error,
+        );
+        await queued.promise;
+        const serverResponse = await response;
+        if (stop === 'disconnect') {
+          serverResponse.destroy();
+          expect(await request).toMatchObject({ code: 'ECONNRESET' });
+          await vi.waitFor(() => expectStreamListenersRemoved(serverResponse));
+        } else {
+          expect(await request).toMatchObject({
+            status: 503,
+            body: {
+              statusCode: 503,
+              code: 'CREDENTIAL_STATUS_UNAVAILABLE',
+              message: 'Credential status is unavailable',
+            },
+          });
+        }
+        expect(serverResponse.headersSent).toBe(stop === 'deadline');
+        release.resolve();
+        await held;
+        await expectHealthyNextRequest(initial);
+        expect(callbacks).not.toHaveBeenCalled();
+        expectStreamListenersRemoved(serverResponse);
+      } finally {
+        release.resolve();
+        await held;
+        transactions.mockRestore();
+      }
+    },
+  );
+
+  it.each(['drain', 'disconnect', 'deadline'])(
+    'waits for %s when the first section hits response backpressure',
+    async (outcome) => {
+      const initial = await runtimeState();
+      const deadlines = vi.spyOn(app.get(MembershipDeadlinesService), 'readPage');
+      const summary = vi.spyOn(app.get(FinancialReadService), 'readSummary');
+      const timeout = AbortSignal.timeout.bind(AbortSignal);
+      const timeouts = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) =>
+        timeout(outcome === 'deadline' && ms === 8_000 ? 1_000 : ms),
+      );
+      const firstWrite = deferred<void>();
+      const response = observeResponse((serverResponse) => {
+        const write = serverResponse.write.bind(serverResponse);
+        vi.spyOn(serverResponse, 'write').mockImplementationOnce((chunk: unknown) => {
+          write(chunk);
+          firstWrite.resolve();
+          return false;
+        });
+      });
+      try {
+        const request = api(app, 'owner').get('/dashboard-overview').then(
+          (result) => result,
+          (error: unknown) => error,
+        );
+        const serverResponse = await response;
+        await firstWrite.promise;
+        expect(serverResponse.listenerCount('drain')).toBe(1);
+        expect(deadlines).toHaveBeenCalledOnce();
+        expect(summary).not.toHaveBeenCalled();
+        if (outcome === 'drain') {
+          serverResponse.emit('drain');
+          expect(await request).toMatchObject({ status: 200 });
+          expect(deadlines).toHaveBeenCalledTimes(2);
+          expect(summary).toHaveBeenCalledOnce();
+        } else {
+          if (outcome === 'disconnect') serverResponse.destroy();
+          expect(await request).toMatchObject({ code: 'ECONNRESET' });
+          expect(deadlines).toHaveBeenCalledOnce();
+          expect(summary).not.toHaveBeenCalled();
+          summary.mockRestore();
+          await expectHealthyNextRequest(initial);
+        }
+        expectStreamListenersRemoved(serverResponse);
+      } finally {
+        deadlines.mockRestore();
+        summary.mockRestore();
+        timeouts.mockRestore();
+      }
+    },
+  );
+
+  it('lets executing SQL settle after disconnect before serving the next tenant on the same backend', async () => {
+    const initial = await runtimeState();
+    const dispatched = deferred<void>();
+    const settled = vi.fn();
+    const deadlines = vi.spyOn(app.get(MembershipDeadlinesService), 'readPage')
+      .mockImplementationOnce(async (tx) => {
+        dispatched.resolve();
+        await tx.execute(sql`SELECT pg_sleep(1)`);
+        settled();
+        return { items: [], hasMore: false };
+      });
+    try {
+      const response = observeResponse(() => undefined);
+      const request = api(app, 'owner').get('/dashboard-overview').then(
+        (result) => result,
+        (error: unknown) => error,
+      );
+      const serverResponse = await response;
+      await dispatched.promise;
+      await vi.waitFor(async () => {
+        const active = await admin`
+          SELECT 1 FROM pg_stat_activity
+          WHERE pid = ${initial.pid} AND wait_event = 'PgSleep'
+        `;
+        expect(active).toHaveLength(1);
+      });
+      expect(serverResponse.headersSent).toBe(true);
+      serverResponse.destroy();
+      expect(await request).toMatchObject({ code: 'ECONNRESET' });
+      await expectHealthyNextRequest(initial);
+      expect(settled).toHaveBeenCalledOnce();
+      expect(deadlines.mock.calls.filter(([, scope]) => scope.organizationId === atlas)).toHaveLength(1);
+      expectStreamListenersRemoved(serverResponse);
+    } finally {
+      deadlines.mockRestore();
+    }
+  });
+
   it('reads Owner sections on one identity transaction using the existing projections', async () => {
     const tx = vi.spyOn(database, 'withIdentity');
     try {

@@ -31,40 +31,54 @@ export class DashboardOverviewService {
     user: AuthenticatedUser,
     organization: unknown,
     requestUrl: string,
+    signal: AbortSignal,
     start: () => void,
-    write: (section: object) => void,
+    write: (section: object) => Promise<void>,
   ) {
     return this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       const organizationId = organizationHeader(organization);
       queryRecord(rawCustomerQuery(requestUrl), []);
+      signal.throwIfAborted();
       const scope = await resolveScope(tx, user.id, organizationId);
       const canReadDeadlines = isCustomerPermissionEffective(scope, deadlinePermission, this.rbacRollout)
         && isCustomerPermissionEffective(scope, deadlineMemberPermission, this.rbacRollout);
       const canReadCash = isCustomerPermissionEffective(scope, cashSummaryPermission, this.rbacRollout);
 
+      signal.throwIfAborted();
       start();
       if (canReadDeadlines) {
-        const upcoming = await readSection(tx, 'dashboard_upcoming', (section) => this.deadlines.readPage(section, scope, { view: 'upcoming' }, deadlinePage));
-        write({ upcoming: upcoming ?? null });
-        const expired = await readSection(tx, 'dashboard_expired', (section) => this.deadlines.readPage(section, scope, { view: 'expired' }, deadlinePage));
-        write({ expired: expired ?? null });
+        const upcoming = await readSection(tx, signal, 'dashboard_upcoming', (section) => this.deadlines.readPage(section, scope, { view: 'upcoming' }, deadlinePage));
+        await write({ upcoming: upcoming ?? null });
+        const expired = await readSection(tx, signal, 'dashboard_expired', (section) => this.deadlines.readPage(section, scope, { view: 'expired' }, deadlinePage));
+        await write({ expired: expired ?? null });
       }
       if (canReadCash) {
-        const summary = await readSection(tx, 'dashboard_cash_summary', (section) => this.financial.readSummary(section, scope));
-        write({ summary: summary ?? null });
+        const summary = await readSection(tx, signal, 'dashboard_cash_summary', (section) => this.financial.readSummary(section, scope));
+        await write({ summary: summary ?? null });
       }
+    }, {
+      acquisitionTimeoutMs: 2_000,
+      statementTimeoutMs: 5_000,
+      lockTimeoutMs: 2_000,
+      signal,
     });
   }
 }
 
 async function readSection<T>(
   tx: DatabaseTransaction,
+  signal: AbortSignal,
   operation: DatabaseOperationName,
   work: (section: DatabaseTransaction) => Promise<T>,
 ): Promise<T | undefined> {
+  signal.throwIfAborted();
   try {
-    return await runObservedDatabaseTransaction(operation, () => tx.transaction(work));
+    return await runObservedDatabaseTransaction(operation, () => tx.transaction((section) => {
+      signal.throwIfAborted();
+      return work(section);
+    }));
   } catch {
+    signal.throwIfAborted();
     return undefined;
   }
 }
