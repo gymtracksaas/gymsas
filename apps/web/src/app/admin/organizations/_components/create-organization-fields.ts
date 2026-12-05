@@ -35,21 +35,21 @@ export const CREATE_ORGANIZATION_EMAIL_MAX_LENGTH = 255;
 export const CREATE_ORGANIZATION_TIMEZONE_MAX_LENGTH = 50;
 
 /** `pattern` attribute value for the slug input. */
-export const CREATE_ORGANIZATION_SLUG_PATTERN = "[a-z0-9]+(?:-[a-z0-9]+)*";
+const CREATE_ORGANIZATION_SLUG_PATTERN = "[a-z0-9]+(?:-[a-z0-9]+)*";
 
 /** Same shape as `SLUG_SHAPE` in `lib/api/admin.ts`. */
 export const CREATE_ORGANIZATION_SLUG_SHAPE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-export const CREATE_ORGANIZATION_SLUG_HINT =
+const CREATE_ORGANIZATION_SLUG_HINT =
   "Lowercase letters, numbers, and single hyphens. It becomes the organization's permanent address and cannot be changed later.";
 
-export const CREATE_ORGANIZATION_EMAIL_HINT =
+const CREATE_ORGANIZATION_EMAIL_HINT =
   "Where Gymtrack points the gym's contact address. Leave it blank to skip.";
 
-export const CREATE_ORGANIZATION_PHONE_HINT =
+const CREATE_ORGANIZATION_PHONE_HINT =
   "Contact number for the gym. Leave it blank to skip.";
 
-export const CREATE_ORGANIZATION_TIMEZONE_HINT =
+const CREATE_ORGANIZATION_TIMEZONE_HINT =
   "IANA timezone name, for example Africa/Casablanca. Sites created for this organization inherit it.";
 
 /**
@@ -131,7 +131,7 @@ const FIELD_DESCRIPTORS: Readonly<
   },
 };
 
-export const CREATE_ORGANIZATION_FIELDS: readonly CreateOrganizationFieldDescriptor[] =
+const CREATE_ORGANIZATION_FIELDS: readonly CreateOrganizationFieldDescriptor[] =
   CREATE_ORGANIZATION_FIELD_NAMES.map((name) => FIELD_DESCRIPTORS[name]);
 
 /** Descriptor for one field, looked up by name rather than by array position. */

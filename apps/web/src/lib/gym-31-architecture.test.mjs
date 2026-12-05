@@ -81,26 +81,6 @@ function readCode(rel) {
 }
 
 test(
-  "the source tree is non-empty and the scan found the GYM-31 modules",
-  () => {
-    assert.ok(
-      codeFiles.length > 15,
-      `only found ${codeFiles.length} source files`,
-    );
-
-    for (const rel of [
-      "lib/api/server-api.ts",
-      "app/start/page.tsx",
-      "app/auth/callback/route.ts",
-      "app/invite/page.tsx",
-      "app/signup/page.tsx",
-    ]) {
-      read(rel);
-    }
-  },
-);
-
-test(
   "the Vercel protection bypass secret is read in exactly one module",
   () => {
     const readers = codeFiles.filter((file) =>

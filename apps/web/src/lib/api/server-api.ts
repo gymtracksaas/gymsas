@@ -47,17 +47,17 @@ export const REQUEST_CANCELLED_CODE = "REQUEST_CANCELLED";
 export const NO_SESSION_CODE = "NO_SESSION";
 
 /** Status used when the API base URL is missing from the runtime config. */
-export const UNCONFIGURED_STATUS = 503;
+const UNCONFIGURED_STATUS = 503;
 /** Status used when no verified Supabase session exists for the request. */
 export const UNAUTHENTICATED_STATUS = 401;
 /** Status used when the transport itself produced no HTTP response at all. */
-export const NO_RESPONSE_STATUS = 0;
+const NO_RESPONSE_STATUS = 0;
 /** Status used when the API answered but the payload was unusable. */
-export const MALFORMED_RESPONSE_STATUS = 502;
+const MALFORMED_RESPONSE_STATUS = 502;
 
 /** Upstream application error codes this web layer branches on. */
-export const INVITATION_INVALID_CODE = "INVITATION_INVALID";
-export const ACCOUNT_UNCONFIRMED_CODE = "ACCOUNT_UNCONFIRMED";
+const INVITATION_INVALID_CODE = "INVITATION_INVALID";
+const ACCOUNT_UNCONFIRMED_CODE = "ACCOUNT_UNCONFIRMED";
 /** The only path the public (identity-free) transport may call. */
 export const PUBLIC_DEMO_REQUEST_PATH = "/demo-requests";
 export const PUBLIC_INVITATION_ACCOUNT_PATH = "/staff-invitations/account-eligibility";
@@ -103,7 +103,7 @@ export class GymtrackApiError extends Error {
 }
 
 /** Narrow an unknown thrown value to a `GymtrackApiError`. */
-export function toGymtrackApiError(error: unknown): GymtrackApiError {
+function toGymtrackApiError(error: unknown): GymtrackApiError {
   if (error instanceof GymtrackApiError) return error;
   // Anything else (including a `fetch` rejection carrying the request) is
   // normalized without retaining its message.

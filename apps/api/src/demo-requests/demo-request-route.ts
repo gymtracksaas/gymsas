@@ -13,7 +13,7 @@
  * slash, so the same normalization applies here: `/DEMO-REQUESTS` and
  * `/demo-requests/` are the same public operation.
  */
-export const DEMO_REQUEST_PUBLIC_PATH = '/demo-requests';
+const DEMO_REQUEST_PUBLIC_PATH = '/demo-requests';
 
 export function isPublicDemoIntakeRequest(request: {
   method?: string | undefined;

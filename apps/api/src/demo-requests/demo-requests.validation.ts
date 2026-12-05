@@ -206,7 +206,7 @@ export function demoRequestFingerprint(input: DemoRequestInput): string {
 }
 
 /** Test/tooling helper: the fixed field-error vocabulary, never a value. */
-export function fieldError(value: unknown): DemoRequestFieldError | undefined {
+function fieldError(value: unknown): DemoRequestFieldError | undefined {
   return value === 'REQUIRED' || value === 'INVALID' || value === 'TOO_LONG'
     ? value
     : undefined;

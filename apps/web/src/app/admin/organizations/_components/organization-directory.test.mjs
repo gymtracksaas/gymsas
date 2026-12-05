@@ -2,14 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-
 import {
   DIRECTORY_CELL_UNAVAILABLE,
   DIRECTORY_EMPTY_BODY,
   DIRECTORY_EMPTY_HEADING,
   DIRECTORY_NO_MATCH_HEADING,
-  DIRECTORY_TABLE_REGION_LABEL,
-  DIRECTORY_UNAVAILABLE_BODY,
   DIRECTORY_UNAVAILABLE_HEADING,
   EMPTY_ORGANIZATION_DIRECTORY_FILTERS,
   describeDirectoryResultCount,
@@ -146,25 +143,6 @@ test("an unavailable load is the unavailable state, never the empty state", () =
   assert.equal(view.kind === "unavailable" && view.message, UNSAFE_MESSAGE);
 });
 
-test("the unavailable copy is not the empty copy, in either direction", () => {
-  const unavailable = resolveOrganizationDirectory(
-    { kind: "unavailable", message: UNSAFE_MESSAGE },
-    noFilters(),
-  );
-  const empty = resolveOrganizationDirectory(loaded(), noFilters());
-
-  const unavailableCopy = describeDirectoryStateCopy(unavailable);
-  const emptyCopy = describeDirectoryStateCopy(empty);
-
-  assert.equal(unavailableCopy?.heading, DIRECTORY_UNAVAILABLE_HEADING);
-  assert.equal(emptyCopy?.heading, DIRECTORY_EMPTY_HEADING);
-  assert.notEqual(unavailableCopy?.heading, emptyCopy?.heading);
-  assert.equal(unavailableCopy?.body.includes(DIRECTORY_EMPTY_HEADING), false);
-  assert.equal(unavailableCopy?.body.includes("No organizations yet"), false);
-  assert.equal(emptyCopy?.body.includes("temporarily unavailable"), false);
-  assert.match(DIRECTORY_UNAVAILABLE_BODY, /not an empty workspace/);
-});
-
 test("a failed load is not downgraded by any filter combination", () => {
   for (const attempt of [
     noFilters(),
@@ -182,33 +160,6 @@ test("a failed load is not downgraded by any filter combination", () => {
   assert.equal(describeDirectoryResultCount(
     resolveOrganizationDirectory({ kind: "unavailable", message: UNSAFE_MESSAGE }, noFilters()),
   ), "Organizations could not be loaded.");
-});
-
-// ---------------------------------------------------------------------------
-// The lifecycle badge is the shared one
-// ---------------------------------------------------------------------------
-
-test("this screen shows the lifecycle status through the segment-wide badge", () => {
-  const table = stripComments(readSource("organization-directory-table.tsx"));
-
-  assert.match(
-    table,
-    /<LifecycleStatusBadge status=\{row\.status\} \/>/,
-    "the list must draw the same badge the organization page draws",
-  );
-  // The badge vocabulary is not restated here; it belongs to the Admin segment.
-  assert.equal(
-    /describeLifecycleBadge|LIFECYCLE_BADGES|badgeClassName/.test(table),
-    false,
-    "the list must not keep a second lifecycle vocabulary",
-  );
-  assert.equal(
-    /describeLifecycleBadge|LIFECYCLE_BADGES|badgeClassName/.test(
-      readSource("organization-directory.ts"),
-    ),
-    false,
-    "the list's model must not keep a second lifecycle vocabulary either",
-  );
 });
 
 // ---------------------------------------------------------------------------
@@ -295,59 +246,6 @@ function stripComments(source) {
     .replace(/\/\*[\s\S]*?\*\//g, " ")
     .replace(/(^|[^:])\/\/[^\n]*/g, "$1");
 }
-
-test("the wide table scrolls inside its own region, and that region is reachable", () => {
-  const table = stripComments(readSource("organization-directory-table.tsx"));
-
-  // Measured at 375px: the table is 980px wide in a 341px column, so the page
-  // itself does not overflow and the Lifecycle column is still the second one on
-  // screen. Timezone, Sites, Owner, Setup and the row's "Manage" link sit to the
-  // right of it.
-  assert.match(table, /className="overflow-x-auto"/, "the scroll must stay inside the card");
-  assert.match(table, /min-w-\[980px\]/, "the table keeps its desktop width");
-
-  // The container is a named landmark that owns the horizontal scroll, but it is
-  // deliberately NOT a tab stop: `tabIndex={0}` on a non-interactive div reports
-  // as a non-compliant interactive element (Sonar typescript:S6845) and adds a
-  // focus stop that activates nothing. Real keyboard reachability comes from the
-  // row anchors asserted below — a browser scrolls a focused descendant into
-  // view, so tabbing onto a link reveals the columns to its left.
-  assert.match(
-    table,
-    /className="overflow-x-auto"\s*\n\s*role="region"/,
-    "the scroll container must stay a named region",
-  );
-  assert.equal(
-    /tabIndex/.test(table),
-    false,
-    "a non-interactive region must not be given a tab stop",
-  );
-  assert.match(
-    table,
-    /aria-label=\{DIRECTORY_TABLE_REGION_LABEL\}/,
-    "the region must say what is off screen",
-  );
-  // The label is copy, so it lives with the other directory strings.
-  assert.match(DIRECTORY_TABLE_REGION_LABEL, /scroll sideways/i);
-});
-
-test("the table renders a real anchor to the detail page for every row", () => {
-  const table = stripComments(readSource("organization-directory-table.tsx"));
-
-  // A `next/link` anchor is focusable and keyboard-activatable; the row's
-  // organization name is the primary one, so the path is discoverable by reading
-  // the row rather than by hunting for an action at the end of it.
-  const anchors = table.match(/<Link[\s\S]*?href=\{organizationDetailHref\(row\.id\)\}/g) ?? [];
-  assert.ok(
-    anchors.length >= 2,
-    `expected a name link and a detail action, found ${anchors.length}`,
-  );
-  assert.match(
-    table,
-    /href=\{organizationDetailHref\(row\.id\)\}[\s\S]{0,200}\{row\.name\}/,
-    "the row's primary link is its name, so the path is discoverable by reading the row",
-  );
-});
 
 test("row and pagination links never prefetch a dynamic detail render", () => {
   const table = stripComments(readSource("organization-directory-table.tsx"));

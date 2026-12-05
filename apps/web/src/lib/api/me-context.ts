@@ -48,7 +48,7 @@ import {
 
 export { buildApiHeaders };
 
-export const ME_CONTEXT_PATH = "/v1/me/context";
+const ME_CONTEXT_PATH = "/v1/me/context";
 
 export type StaffRole = "owner" | "manager" | "custom";
 export type OrganizationStatus = "provisioning" | "active" | "suspended";
@@ -323,7 +323,7 @@ export function normalizeContext(
 }
 
 /** Map a transport failure onto the MeContext reason vocabulary. */
-export function meContextReasonForFailure(failure: GymtrackApiFailure): MeContextFailureReason {
+function meContextReasonForFailure(failure: GymtrackApiFailure): MeContextFailureReason {
   const { error } = failure;
   if (error.kind === "unauthenticated" || error.status === 401) return "unauthenticated";
   if (error.kind === "unconfigured") return "unavailable";

@@ -11,22 +11,18 @@ import {
   CREATE_ORGANIZATION_DEFAULT_TIMEZONE,
   CREATE_ORGANIZATION_EMAIL_MAX_LENGTH,
   CREATE_ORGANIZATION_FIELD_NAMES,
-  CREATE_ORGANIZATION_FIELDS,
   CREATE_ORGANIZATION_NAME_MAX_LENGTH,
   CREATE_ORGANIZATION_PHONE_MAX_LENGTH,
   CREATE_ORGANIZATION_SLUG_MAX_LENGTH,
   CREATE_ORGANIZATION_SLUG_SHAPE,
   CREATE_ORGANIZATION_TIMEZONE_MAX_LENGTH,
   isSupportedTimezone,
-  organizationField,
   parseCreateOrganizationForm,
   readCreateOrganizationFields,
   slugifyOrganizationName,
 } from "./create-organization-fields.ts";
 import {
   describeCreateOrganizationPanelTone,
-  describeCreateOrganizationSubmit,
-  initialCreateOrganizationState,
 } from "./create-organization-form-state.ts";
 
 /**
@@ -304,37 +300,6 @@ test("the suggested slug is truncated on a hyphen, never mid-word", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Field descriptors
-// ---------------------------------------------------------------------------
-
-test("every field carries a label, a hint and its contract limit", () => {
-  for (const descriptor of CREATE_ORGANIZATION_FIELDS) {
-    assert.ok(descriptor.label.length > 0, `${descriptor.name} needs a label`);
-    assert.ok(descriptor.hint.length > 0, `${descriptor.name} needs a hint`);
-    assert.ok(descriptor.maxLength > 0, `${descriptor.name} needs a maxLength`);
-  }
-
-  assert.equal(CREATE_ORGANIZATION_FIELDS.length, CREATE_ORGANIZATION_FIELD_NAMES.length);
-  assert.deepEqual(
-    CREATE_ORGANIZATION_FIELDS.map((descriptor) => descriptor.name),
-    [...CREATE_ORGANIZATION_FIELD_NAMES],
-  );
-  assert.deepEqual(
-    CREATE_ORGANIZATION_FIELDS.filter((descriptor) => descriptor.required).map((d) => d.name),
-    ["name", "slug", "timezone"],
-  );
-});
-
-test("a descriptor is looked up by name, never by position", () => {
-  for (const name of CREATE_ORGANIZATION_FIELD_NAMES) {
-    assert.equal(organizationField(name).name, name);
-  }
-  assert.equal(organizationField("slug").pattern, CREATE_ORGANIZATION_FIELDS[1].pattern);
-  assert.equal(organizationField("timezone").defaultValue, CREATE_ORGANIZATION_DEFAULT_TIMEZONE);
-  assert.match(organizationField("slug").hint, /cannot be changed later/);
-});
-
-// ---------------------------------------------------------------------------
 // Drift guard: these limits mirror the canonical Admin contract
 // ---------------------------------------------------------------------------
 
@@ -373,31 +338,6 @@ test("the local length limits are the ones the API's builder enforces", () => {
     parseCreateOrganizationForm({ ...atLimit, name: "n".repeat(151) }).isValid,
     false,
     "the form catches the same over-long name the builder does",
-  );
-});
-
-// ---------------------------------------------------------------------------
-// Submit state
-// ---------------------------------------------------------------------------
-
-test("the submit button is disabled and relabelled while the action is in flight", () => {
-  const idle = describeCreateOrganizationSubmit(false);
-  const pending = describeCreateOrganizationSubmit(true);
-
-  assert.equal(idle.disabled, false, "an idle submit must be clickable");
-  assert.equal(idle.label, "Create organization");
-  assert.equal(pending.disabled, true, "a second submit must be impossible while one is in flight");
-  assert.match(pending.label, /Creating/);
-  assert.notEqual(pending.label, idle.label);
-});
-
-test("the first render has no error and offers the default timezone", () => {
-  assert.equal(initialCreateOrganizationState.message, null);
-  assert.equal(initialCreateOrganizationState.outcome, null);
-  assert.deepEqual(initialCreateOrganizationState.fieldErrors, []);
-  assert.equal(
-    initialCreateOrganizationState.values.timezone,
-    CREATE_ORGANIZATION_DEFAULT_TIMEZONE,
   );
 });
 

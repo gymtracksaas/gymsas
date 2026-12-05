@@ -1,8 +1,8 @@
 import { tryRequestGymtrackApi, requestGymtrackApi, GymtrackApiError } from "./server-api.ts";
 
-export const CREDENTIAL_ONBOARDING_PATH = "/v1/me/onboarding";
-export const PASSWORD_CHANGE_PATH = "/v1/me/password-change";
-export const PASSWORD_CHANGE_RESUME_PATH = "/v1/me/password-change/resume";
+const CREDENTIAL_ONBOARDING_PATH = "/v1/me/onboarding";
+const PASSWORD_CHANGE_PATH = "/v1/me/password-change";
+const PASSWORD_CHANGE_RESUME_PATH = "/v1/me/password-change/resume";
 
 export type CredentialOnboardingState =
   | "change_required"

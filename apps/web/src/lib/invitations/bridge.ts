@@ -45,7 +45,6 @@ export type {
   InvitationResolveResult,
   ResolvedInvitation,
 };
-export { INVITATION_ACCEPT_PATH, INVITATION_RESOLVE_PATH };
 
 /**
  * Map a transport failure onto the invitation failure vocabulary. Application

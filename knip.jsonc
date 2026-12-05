@@ -37,7 +37,9 @@
         "test/**/*.ts"
       ],
       "ignoreDependencies": [
-        "dotenv"
+        "dotenv",
+        "drizzle-kit",
+        "source-map-support"
       ]
     },
     "apps/web": {

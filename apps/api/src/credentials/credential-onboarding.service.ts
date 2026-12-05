@@ -57,7 +57,7 @@ export interface PasswordChangeView {
   readonly changed: true;
 }
 
-export function passwordChangeBody(body: unknown): { newPassword: string } {
+function passwordChangeBody(body: unknown): { newPassword: string } {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     throw new BadRequestException({
       statusCode: 400,

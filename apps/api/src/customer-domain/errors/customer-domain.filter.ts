@@ -13,7 +13,7 @@ import {
 import { translateCustomerDatabaseError } from './database-errors.js';
 import { reportFilterUnexpectedError } from '../../telemetry/telemetry.errors.js';
 
-export const CUSTOMER_CACHE_CONTROL = 'private, no-store';
+const CUSTOMER_CACHE_CONTROL = 'private, no-store';
 export function setCustomerCacheControl(
   response: Pick<Response, 'setHeader'>,
 ): void {

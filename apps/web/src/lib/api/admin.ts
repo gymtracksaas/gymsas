@@ -74,7 +74,7 @@ export interface AdminApplication {
 }
 
 /** The persisted states of one provisioning operation. */
-export const ADMIN_PROVISIONING_STATUSES = [
+const ADMIN_PROVISIONING_STATUSES = [
   "claimed",
   "auth_pending",
   "finalized",
@@ -92,7 +92,7 @@ export type AdminProvisioningStatus = (typeof ADMIN_PROVISIONING_STATUSES)[numbe
  * normal flow never persists them. The vocabulary still accepts them, because
  * a reconciler-visible state must never be turned into a contract failure.
  */
-export const ADMIN_PROVISIONING_STAGES = [
+const ADMIN_PROVISIONING_STAGES = [
   "claimed",
   "principal_created",
   "finalized",
@@ -157,7 +157,7 @@ export interface CreatedOwnerInvitation extends OwnerInvitation {
  * Sentinel used by the tests to observe whether the server-only bypass was
  * attached to an outbound request. Never sent, never rendered.
  */
-export const ADMIN_BYPASS_SENTINEL = "__gymtrack_admin_bypass_attached__";
+const ADMIN_BYPASS_SENTINEL = "__gymtrack_admin_bypass_attached__";
 
 /** An API or authorization failure that is safe to surface as a message. */
 export class AdminApiError extends Error {
@@ -190,7 +190,7 @@ export class AdminContractError extends AdminApiError {
  * The set is closed: the browser classifies on the code, never on prose, and
  * an unknown code falls back to the generic conflict handling.
  */
-export const ADMIN_APPROVAL_CONFLICT_CODES = [
+const ADMIN_APPROVAL_CONFLICT_CODES = [
   "APPLICATION_DECISION_STALE",
   "APPLICATION_ALREADY_DECIDED",
   "APPROVAL_IN_PROGRESS",
@@ -323,7 +323,7 @@ function adminErrorFromTransport(error: GymtrackApiError): AdminApiError {
  *   3. transport failure / non-JSON   -> unavailable
  *   4. non-2xx                        -> the API's own status and safe code
  */
-export async function requestAdminApi<T>(
+async function requestAdminApi<T>(
   path: string,
   options: AdminCallOptions = {},
 ): Promise<T> {
@@ -450,13 +450,13 @@ export function normalizeAdminOrganization(value: unknown): AdminOrganization {
   };
 }
 
-export function normalizeAdminOrganizations(value: unknown): AdminOrganization[] {
+function normalizeAdminOrganizations(value: unknown): AdminOrganization[] {
   return contractArray(value, "organizations").map((item) =>
     normalizeAdminOrganization(item),
   );
 }
 
-export function normalizeAdminSite(value: unknown): AdminSite {
+function normalizeAdminSite(value: unknown): AdminSite {
   const context = "site";
   const record = contractObject(value, context);
   return {
@@ -469,7 +469,7 @@ export function normalizeAdminSite(value: unknown): AdminSite {
   };
 }
 
-export function normalizeAdminSites(value: unknown): AdminSite[] {
+function normalizeAdminSites(value: unknown): AdminSite[] {
   return contractArray(value, "sites").map((item) => normalizeAdminSite(item));
 }
 
@@ -497,7 +497,7 @@ export function normalizeOrganizationReadiness(
   };
 }
 
-export function normalizeOwnerInvitation(value: unknown): OwnerInvitation {
+function normalizeOwnerInvitation(value: unknown): OwnerInvitation {
   const context = "owner invitation";
   const record = contractObject(value, context);
   return {
@@ -522,7 +522,7 @@ export interface AdminOrganizationWorkspace {
   readonly invitations: readonly OwnerInvitation[];
 }
 
-export function normalizeAdminOrganizationWorkspace(
+function normalizeAdminOrganizationWorkspace(
   value: unknown,
 ): AdminOrganizationWorkspace {
   const context = "organization workspace";
@@ -590,7 +590,7 @@ export function normalizeAdminApplication(value: unknown): AdminApplication {
   };
 }
 
-export function normalizeAdminApplications(value: unknown): AdminApplication[] {
+function normalizeAdminApplications(value: unknown): AdminApplication[] {
   return contractArray(value, "applications").map((item) => normalizeAdminApplication(item));
 }
 
@@ -767,13 +767,13 @@ export interface UpdateSiteInput {
 }
 
 export const SLUG_SHAPE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-export const CURRENCY_SHAPE = /^[A-Z]{3}$/;
+const CURRENCY_SHAPE = /^[A-Z]{3}$/;
 
 /**
  * Client-side shape checks are UX only. The NestJS API re-validates
  * everything and stays the authoritative business boundary.
  */
-export function adminFormError(message: string): AdminApiError {
+function adminFormError(message: string): AdminApiError {
   return new AdminApiError(message, 400, "INVALID_ADMIN_INPUT");
 }
 
@@ -884,7 +884,7 @@ export async function listAdminOrganizations(
   );
 }
 
-export async function getAdminOrganization(
+async function getAdminOrganization(
   organizationId: string,
   deps: AdminRequestDependencies = {},
 ): Promise<AdminOrganization> {
@@ -972,7 +972,7 @@ export async function getAdminOrganizationReadiness(
   );
 }
 
-export async function getAdminOrganizationWorkspace(
+async function getAdminOrganizationWorkspace(
   organizationId: string,
   deps: AdminRequestDependencies = {},
 ): Promise<AdminOrganizationWorkspace> {
@@ -1008,7 +1008,7 @@ export async function suspendAdminOrganization(
   );
 }
 
-export async function listPendingOwnerInvitations(
+async function listPendingOwnerInvitations(
   organizationId: string,
   deps: AdminRequestDependencies = {},
 ): Promise<OwnerInvitation[]> {
@@ -1055,7 +1055,7 @@ export interface AdminApplicationPage {
   readonly total: number;
 }
 
-export function normalizeAdminApplicationPage(value: unknown): AdminApplicationPage {
+function normalizeAdminApplicationPage(value: unknown): AdminApplicationPage {
   const context = "application page";
   const record = contractObject(value, context);
   const applications = contractArray(record["applications"], context).map((item) =>
@@ -1124,10 +1124,10 @@ export async function rejectAdminApplication(
 // never sent: they are server-owned.
 // ---------------------------------------------------------------------------
 
-export const ADMIN_APPLICATION_APPROVE_SEGMENT = "approve";
-export const ADMIN_APPLICATION_PROVISIONING_SEGMENT = "provisioning";
-export const ADMIN_APPLICATION_RETRY_SEGMENT = "retry";
-export const ADMIN_APPLICATION_CREDENTIAL_REISSUE_SEGMENT = "credential/reissue";
+const ADMIN_APPLICATION_APPROVE_SEGMENT = "approve";
+const ADMIN_APPLICATION_PROVISIONING_SEGMENT = "provisioning";
+const ADMIN_APPLICATION_RETRY_SEGMENT = "retry";
+const ADMIN_APPLICATION_CREDENTIAL_REISSUE_SEGMENT = "credential/reissue";
 
 export function adminApplicationApprovePath(id: string): string {
   return `${ADMIN_APPLICATIONS_PATH}/${encodeURIComponent(id)}/${ADMIN_APPLICATION_APPROVE_SEGMENT}`;
@@ -1141,7 +1141,7 @@ export function adminApplicationRetryPath(id: string): string {
   return `${adminApplicationProvisioningPath(id)}/${ADMIN_APPLICATION_RETRY_SEGMENT}`;
 }
 
-export function adminApplicationCredentialReissuePath(id: string): string {
+function adminApplicationCredentialReissuePath(id: string): string {
   return `${ADMIN_APPLICATIONS_PATH}/${encodeURIComponent(id)}/${ADMIN_APPLICATION_CREDENTIAL_REISSUE_SEGMENT}`;
 }
 

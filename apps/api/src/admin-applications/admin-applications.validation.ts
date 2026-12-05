@@ -14,11 +14,11 @@ import { UUID_PATTERN } from '../customer-domain/validation/scalars.js';
  */
 
 /** The stored workflow states of an application. */
-export const ADMIN_APPLICATION_STATUSES = ['pending', 'rejected', 'approved'] as const;
+const ADMIN_APPLICATION_STATUSES = ['pending', 'rejected', 'approved'] as const;
 export type AdminApplicationStatus = (typeof ADMIN_APPLICATION_STATUSES)[number];
 
 /** The queue can also list every stored state. */
-export const ADMIN_APPLICATION_STATUS_FILTERS = [...ADMIN_APPLICATION_STATUSES, 'all'] as const;
+const ADMIN_APPLICATION_STATUS_FILTERS = [...ADMIN_APPLICATION_STATUSES, 'all'] as const;
 export type AdminApplicationStatusFilter =
   (typeof ADMIN_APPLICATION_STATUS_FILTERS)[number];
 
