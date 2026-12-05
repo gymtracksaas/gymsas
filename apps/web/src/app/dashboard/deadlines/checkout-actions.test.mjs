@@ -112,6 +112,7 @@ beforeEach(() => {
         },
       });
     }
+    if (url.endsWith("/reversals")) return Response.json({ id: id(40), amountMinor: "30000", receivedAt: "2026-11-01T10:30:00.000Z", reversal: { reversedAt: "2026-11-01T11:00:00.000Z" } });
     return Response.json({ id: id(40), amountMinor: "30000", receivedAt: "2026-11-01T10:30:00.000Z", reversal: null });
   };
 });

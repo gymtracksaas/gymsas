@@ -32,7 +32,13 @@ export async function collectCash(org: string, key: string, periodId: string, am
 export async function reverseCash(org: string, key: string, id: string, reason: string, pin: string | null): Promise<CheckoutOutcome<ReturnType<typeof receipt>>> {
   if (!safeId(id)) return invalid;
   return message(await requestCustomerApi({ organizationId: org, authorizeOrganization: ownerOnly, path: "/payments/" + id + "/reversals",
-    method: "POST", idempotencyKey: key, body: pin === null ? { reason } : { reason, pin }, validateResponse: receipt }));
+    method: "POST", idempotencyKey: key, body: pin === null ? { reason } : { reason, pin }, validateResponse: value => {
+      const confirmation = receipt(value);
+      if (confirmation.id.toLowerCase() !== id.toLowerCase() || typeof record(record(value).reversal).reversedAt !== "string") {
+        throw Error("Missing reversal confirmation");
+      }
+      return confirmation;
+    } }));
 }
 
 export async function renew(org: string, key: string, id: string, attempt: RenewalAttempt, pin: string | null): Promise<CheckoutOutcome<ReturnType<typeof parseRenewalResult>>> {

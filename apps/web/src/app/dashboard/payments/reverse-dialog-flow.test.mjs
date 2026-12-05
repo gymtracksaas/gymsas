@@ -194,9 +194,12 @@ test("a network failure keeps the retry on the same idempotency key", async () =
     }
     throw new TypeError("fetch failed");
   };
-  const refused = await submit();
-  assert.equal(refused.kind, "refused");
-  assert.match(refused.notice, /Réponse indisponible|indisponible/);
+  const uncertain = await submit({ reason: "  Erreur de montage  ", pin: "5614" });
+  assert.equal(uncertain.kind, "uncertain");
+  assert.match(uncertain.notice, /Réponse indisponible/);
+  const openState = { ...initialReverseDialogState, open: true, attempt: uncertain.attempt };
+  assert.equal(reverseDialogOpenToggled(openState, false, false), openState);
+  assert.equal(dispatchedReversals().length, 1, "an uncertain result never auto-retries");
 
   respond = ({ url }) => {
     if (url.endsWith("/v1/me/context")) {
@@ -206,13 +209,44 @@ test("a network failure keeps the retry on the same idempotency key", async () =
         platformAdmin: false,
       });
     }
-    return Response.json({ id: PAYMENT_ID, amountMinor: "30000", receivedAt: "2026-11-29T10:30:00.000Z", reversal: null });
+    return Response.json({ id: PAYMENT_ID, amountMinor: "30000", receivedAt: "2026-11-29T10:30:00.000Z", reversal: { reversedAt: "2026-11-29T12:00:00.000Z" } });
   };
-  const retry = await submit();
+  const retry = await submit({ key: id(31), reason: "Changed", pin: "9999", lockedAttempt: uncertain.attempt });
   assert.equal(retry.kind, "recorded");
   assert.equal(dispatchedReversals().length, 2);
   assert.equal(dispatchedReversals()[0].headers["idempotency-key"], KEY, "the retry reuses the same key");
   assert.equal(dispatchedReversals()[1].headers["idempotency-key"], KEY);
+  assert.equal(dispatchedReversals()[0].body, dispatchedReversals()[1].body);
+  assert.deepEqual(JSON.parse(dispatchedReversals()[1].body), { reason: "Erreur de montage", pin: "5614" });
+});
+
+test("a refusal during reconciliation preserves the original uncertain attempt", async () => {
+  const defaultResponse = respond;
+  respond = (call) => {
+    if (call.url.includes("/reversals")) throw new TypeError("fetch failed");
+    return defaultResponse(call);
+  };
+  const initial = await submit();
+  assert.equal(initial.kind, "uncertain");
+
+  respond = (call) => call.url.includes("/reversals")
+    ? Response.json({ code: "CASH_CODE_REQUIRED" }, { status: 403 })
+    : defaultResponse(call);
+  const retry = await submit({ lockedAttempt: initial.attempt, cashPinRequired: true });
+  assert.equal(retry.kind, "uncertain");
+  assert.equal(retry.attempt, initial.attempt);
+  assert.equal(dispatchedReversals().length, 2);
+});
+
+test("a response without a reversal cannot confirm the correction", async () => {
+  const defaultResponse = respond;
+  respond = (call) => call.url.includes("/reversals")
+    ? Response.json({ id: PAYMENT_ID, amountMinor: "30000", receivedAt: "2026-11-29T10:30:00.000Z", reversal: null })
+    : defaultResponse(call);
+
+  const outcome = await submit();
+  assert.equal(outcome.kind, "uncertain");
+  assert.equal(dispatchedReversals().length, 1);
 });
 
 after(() => {

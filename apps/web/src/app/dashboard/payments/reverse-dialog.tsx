@@ -20,7 +20,7 @@ export function ReversePaymentDialog({ organizationId, paymentId, amountMinor, c
   const [state, setState] = useState<ReverseDialogState>(initialReverseDialogState);
   const [pending, startTransition] = useTransition();
   const [key] = useState(() => crypto.randomUUID());
-  const { open, done, notice } = state;
+  const { open, done, notice, attempt } = state;
   const pinShown = reverseDialogPinShown(state, cashPinRequired);
   const needsSetup = reversalPinSetupNeeded(state, cashPinRequired, hasCashPin);
 
@@ -35,9 +35,10 @@ export function ReversePaymentDialog({ organizationId, paymentId, amountMinor, c
     const reason = String(data.get("reason") ?? "");
     const pin = pinShown ? String(data.get("pin") ?? "") : null;
     startTransition(async () => {
-      const outcome = await submitReversal({ organizationId, paymentId, key, reason, pin, cashPinRequired });
+      const outcome = await submitReversal({ organizationId, paymentId, key, reason, pin, cashPinRequired, lockedAttempt: attempt });
       setState(current => ({
         ...current,
+        attempt: outcome.kind === "uncertain" ? outcome.attempt : null,
         done: outcome.kind === "recorded",
         notice: outcome.notice,
         pinDemanded: current.pinDemanded || (outcome.kind === "refused" && outcome.pinDemanded),
@@ -58,7 +59,7 @@ export function ReversePaymentDialog({ organizationId, paymentId, amountMinor, c
           <Dialog.Description className="my-2 text-sm text-muted-foreground">
             Espèces · {formatMad(amountMinor) || "Montant indisponible"} · reçu {paymentId}
           </Dialog.Description>
-          {needsSetup && (
+          {needsSetup && !attempt && (
             <div className="my-3 flex min-w-0 flex-col items-start gap-2">
               <p className="text-sm text-muted-foreground">Aucun code de caisse n’est encore enregistré pour votre compte.</p>
               <CodeButton />
@@ -67,18 +68,18 @@ export function ReversePaymentDialog({ organizationId, paymentId, amountMinor, c
           <form onSubmit={submit} className="mt-4 space-y-4">
             <label className="block">
               Motif de correction
-              <Input name="reason" required maxLength={500} />
+              <Input name="reason" required maxLength={500} readOnly={pending || done || !!attempt} />
             </label>
             {pinShown && (
               <label className="block">
                 Code de caisse
-                <Input name="pin" type="password" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} autoComplete="off" required />
+                <Input name="pin" type="password" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} autoComplete="off" required readOnly={pending || done || !!attempt} />
               </label>
             )}
             <p role="status" aria-live="polite">{pending ? "Enregistrement…" : notice}</p>
             <div className="flex flex-wrap gap-2">
-              {!done && <Button type="submit" disabled={pending}>Confirmer la correction</Button>}
-              <Button type="button" variant="outline" disabled={pending} onClick={() => setOpen(false)}>
+              {!done && <Button type="submit" disabled={pending}>{attempt ? "Vérifier la correction" : "Confirmer la correction"}</Button>}
+              <Button type="button" variant="outline" disabled={pending || !!attempt} onClick={() => setOpen(false)}>
                 {done ? "Fermer" : "Annuler"}
               </Button>
             </div>

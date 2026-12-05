@@ -1,7 +1,7 @@
 import type { CustomerApiResult } from "@/lib/api/customer-api";
 import { parseRenewalOptions } from "./renewal-contract";
 
-export type CheckoutOutcome<T> = { ok: true; data: T } | { ok: false; message: string; code?: string };
+export type CheckoutOutcome<T> = { ok: true; data: T } | { ok: false; message: string; code?: string; uncertain?: true };
 
 export const invalid = { ok: false as const, message: "Données invalides. Rouvrez la fiche." };
 export const safeId = (id: string) => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
@@ -28,6 +28,7 @@ export function message<T>(result: CustomerApiResult<T>): CheckoutOutcome<T> {
   };
   return { ok: false as const, message: messages[result.code ?? ""] ??
     (result.failure === "uncertain-mutation" ? "Confirmation indisponible. Réessayez la même opération pour vérifier son résultat." : "Opération indisponible. Vérifiez votre accès et réessayez."),
+    ...(result.failure === "uncertain-mutation" ? { uncertain: true as const } : {}),
     ...(result.code ? { code: result.code } : {}) };
 }
 
