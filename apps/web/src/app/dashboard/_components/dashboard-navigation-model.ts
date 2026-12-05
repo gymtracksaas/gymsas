@@ -29,6 +29,15 @@ export interface DashboardNavigation {
   readonly utilities: readonly DashboardNavItem[];
 }
 
+export function matchesWorkspaceSelection(
+  projection: { organizationId: string; organizationCount?: number },
+  params: Pick<URLSearchParams, "getAll">,
+): boolean {
+  const organizations = params.getAll("organization");
+  if (organizations.length === 0) return projection.organizationCount === 1;
+  return organizations.length === 1 && organizations[0]?.toLowerCase() === projection.organizationId.toLowerCase();
+}
+
 function dashboardHref(organizationId: string): string {
   return `/dashboard?organization=${encodeURIComponent(organizationId)}`;
 }

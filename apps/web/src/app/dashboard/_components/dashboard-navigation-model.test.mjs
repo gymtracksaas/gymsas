@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { dashboardNavigation } from "./dashboard-navigation-model.ts";
+import { dashboardNavigation, matchesWorkspaceSelection } from "./dashboard-navigation-model.ts";
 
 const ORGANIZATION = "00000000-0000-4000-8000-000000000001";
 
@@ -38,4 +38,20 @@ test("the deadlines entry stays available to every staff role", () => {
     const navigation = dashboardNavigation({ organizationId: ORGANIZATION, role, organizationCount: 1 });
     assert.equal(keysOf(navigation).includes("deadlines"), true, role);
   }
+});
+
+test("only an unambiguous organization selection may display the verified sidebar", () => {
+  const organizationId = "7c027631-11d2-44fd-b61a-423c85c6064a";
+  const projection = { organizationId, organizationCount: 2 };
+  const selected = new URLSearchParams({ organization: organizationId.toUpperCase(), q: "first term" });
+  assert.equal(matchesWorkspaceSelection(projection, selected), true);
+  selected.set("q", "second term");
+  assert.equal(matchesWorkspaceSelection(projection, selected), true);
+  selected.append("organization", ORGANIZATION);
+  assert.equal(matchesWorkspaceSelection(projection, selected), false);
+  selected.set("organization", ORGANIZATION);
+  assert.equal(matchesWorkspaceSelection(projection, selected), false);
+  selected.delete("organization");
+  assert.equal(matchesWorkspaceSelection(projection, selected), false);
+  assert.equal(matchesWorkspaceSelection({ ...projection, organizationCount: 1 }, selected), true);
 });
