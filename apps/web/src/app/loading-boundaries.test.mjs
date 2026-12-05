@@ -32,3 +32,15 @@ test("dynamic row and pagination links do not speculatively prefetch server rend
     }
   }
 });
+
+test("payment, deadline, site and form routes have local loading states", () => {
+  for (const [segment, skeleton] of [
+    ["dashboard/deadlines", "OperationalListSkeleton"],
+    ["dashboard/payments", "OperationalListSkeleton"],
+    ["dashboard/sites", "OperationalListSkeleton"],
+    ["dashboard/@formDialog", "DashboardFormDialog"],
+    ["admin/organizations/new", "FormFieldsSkeleton"],
+  ]) {
+    assert.ok(read(`${segment}/loading.tsx`).includes(skeleton), `${segment} uses its route geometry`);
+  }
+});
