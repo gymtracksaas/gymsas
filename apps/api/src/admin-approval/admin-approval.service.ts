@@ -36,6 +36,10 @@ import {
   provisioningOrganizationSlug,
   reservedPrincipalId,
 } from './provisioning-identifiers.js';
+import {
+  parseProvisioningOperationReturningRow,
+  type ProvisioningOperationRow,
+} from './provisioning-operation-row.js';
 
 /**
  * The lease of one provisioning attempt.
@@ -89,7 +93,7 @@ const operationProjection = {
   updatedAt: provisioningOperations.updatedAt,
 };
 
-type OperationRow = typeof provisioningOperations.$inferSelect;
+type OperationRow = ProvisioningOperationRow;
 
 export interface AdminApplicationView {
   readonly id: string;
@@ -488,7 +492,7 @@ export class AdminApprovalService {
     // time, so the insert is written out: the query builder would name every
     // column of the table, and a column that is not granted would make the
     // whole statement fail.
-    const [operation] = await tx.execute(sql`
+    const reservedRows = await tx.execute(sql`
       INSERT INTO private.provisioning_operations
         (id, application_id, claimed_decision_version, organization_id, reserved_principal_id,
          status, stage, attempt, fence, lease_expires_at)
@@ -517,7 +521,8 @@ export class AdminApprovalService {
         credential_intent_at AS "credentialIntentAt",
         created_at AS "createdAt",
         updated_at AS "updatedAt"
-    `) as unknown as OperationRow[];
+    `);
+    const operation = parseProvisioningOperationReturningRow(reservedRows);
 
     await this.audit.record(tx, {
       actorAuthUserId: authUserId,

@@ -22,6 +22,7 @@ import {
   provisioningOrganizationSlug,
   reservedPrincipalId,
 } from '../src/admin-approval/provisioning-identifiers.js';
+import { parseProvisioningOperationReturningRow } from '../src/admin-approval/provisioning-operation-row.js';
 import type {
   AuthAdminCreateOutcome,
   AuthAdminCredentialGenerationOutcome,
@@ -355,6 +356,87 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
       FROM private.audit_events WHERE resource_id IN (${applicationId}, ${String(operation.id)})`;
     expect(auditText.text).not.toContain(reservedPrincipalId(applicationId));
     expect(auditText.text).not.toContain(INPUT.email);
+  });
+
+  it('validates the reservation RETURNING contract on real PostgreSQL and keeps runtime grants unchanged', async () => {
+    const applicationId = await createApplication();
+    const operationId = provisioningOperationId(applicationId);
+
+    const view = await service.approve(customerFixture.platformOnly, applicationId, 0);
+    expect(view.provisioning).toMatchObject({ status: 'finalized', attempt: 1, fence: 1 });
+    expect(provider.created).toHaveLength(1);
+
+    const replay = await service.approve(customerFixture.platformOnly, applicationId, 0);
+    expect(replay.provisioning?.operationId).toBe(operationId);
+    const resumed = await service.retryProvisioning(customerFixture.platformOnly, applicationId);
+    expect(resumed.provisioning?.operationId).toBe(operationId);
+    expect(provider.created).toHaveLength(1);
+
+    const rows = await harness.database.withIdentity(customerFixture.platformOnly, (tx) =>
+      tx.execute(sql`
+        SELECT
+          id,
+          application_id AS "applicationId",
+          claimed_decision_version AS "claimedDecisionVersion",
+          organization_id AS "organizationId",
+          reserved_principal_id AS "reservedPrincipalId",
+          auth_user_id AS "authUserId",
+          membership_id AS "membershipId",
+          status,
+          stage,
+          attempt,
+          fence,
+          lease_expires_at AS "leaseExpiresAt",
+          held_at AS "heldAt",
+          failure_code AS "failureCode",
+          credential_intent_status AS "credentialIntentStatus",
+          credential_intent_generation AS "credentialIntentGeneration",
+          credential_intent_at AS "credentialIntentAt",
+          created_at AS "createdAt",
+          updated_at AS "updatedAt"
+        FROM private.provisioning_operations
+        WHERE id = ${operationId}
+      `),
+    );
+    const parsed = parseProvisioningOperationReturningRow(rows);
+    expect(parsed).toMatchObject({
+      id: operationId,
+      applicationId,
+      claimedDecisionVersion: 0,
+      organizationId: provisioningOrganizationId(applicationId),
+      reservedPrincipalId: reservedPrincipalId(applicationId),
+      authUserId: reservedPrincipalId(applicationId),
+      status: 'finalized',
+      stage: 'finalized',
+      attempt: 1,
+      fence: 1,
+      leaseExpiresAt: null,
+      heldAt: null,
+      failureCode: null,
+      credentialIntentGeneration: 1,
+    });
+    expect(parsed.membershipId).toEqual(expect.any(String));
+    expect(parsed.createdAt).toBeInstanceOf(Date);
+    expect(parsed.updatedAt).toBeInstanceOf(Date);
+    expect(parsed.credentialIntentAt).toBeInstanceOf(Date);
+
+    const insertGrants = await harness.admin`
+      SELECT column_name FROM information_schema.column_privileges
+      WHERE table_schema = 'private' AND table_name = 'provisioning_operations'
+        AND grantee = 'gymtrack_runtime' AND privilege_type = 'INSERT'
+      ORDER BY column_name`;
+    expect(insertGrants.map((row) => String(row.column_name))).toEqual([
+      'application_id',
+      'attempt',
+      'claimed_decision_version',
+      'fence',
+      'id',
+      'lease_expires_at',
+      'organization_id',
+      'reserved_principal_id',
+      'stage',
+      'status',
+    ]);
   });
 
   it.each([
