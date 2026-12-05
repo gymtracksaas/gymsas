@@ -133,6 +133,21 @@ async function replaceAccessToken(context: BrowserContext, accessToken: string) 
   await context.addCookies([{ ...first, name, value }]);
 }
 
+test("dashboard quick member search uses a same-document transition", async ({ page }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  await signIn(page, owner);
+  const search = page.getByRole("searchbox", { name: "Find a member" });
+  await expect(search).toBeVisible();
+  await page.evaluate(() => { document.documentElement.dataset.documentProbe = "dashboard-search"; });
+  await search.focus();
+  await expect(search).toBeFocused();
+  await search.fill("quick-search-probe");
+  await search.press("Enter");
+  await expect(page.getByLabel("Search members", { exact: true })).toHaveValue("quick-search-probe");
+  expect(new URL(page.url()).searchParams.get("organization")).toBe(owner.organizationId);
+  await expect(page.locator("html")).toHaveAttribute("data-document-probe", "dashboard-search");
+});
+
 test("login waits for hydration, announces progress, and loads the dashboard with two API requests", async ({ page, traffic }) => {
   const dashboardRequests: string[] = [];
   page.on("request", request => {

@@ -42,3 +42,27 @@ test("ThemeSwitch toggles dark/light mode, persists to localStorage and syncs St
   assert.deepEqual(screen.consoleErrors, []);
   assert.deepEqual(screen.pageErrors, []);
 });
+
+for (const theme of ["light", "dark"]) {
+  test(`shared controls expose focus, error, loading and disabled states in ${theme} mode`, async () => {
+    await using screen = await mountComponent("test-support/component-pilot.fixture.tsx", { htmlClass: theme });
+    const { page } = screen;
+    const channel = page.getByLabel("Notification channel");
+    const save = page.getByRole("button", { name: "Save" });
+    assert.equal(await channel.inputValue(), "Email");
+    await page.getByLabel("Email address").focus();
+    await page.keyboard.press("Tab");
+    assert.equal(await channel.evaluate((element) => element.matches(":focus-visible")), true);
+    await save.click();
+    assert.equal(await page.getByRole("alert").textContent(), "Enter a valid email address.");
+    await page.getByRole("button", { name: "Start loading" }).click();
+    assert.equal(await page.locator("form").getAttribute("aria-busy"), "true");
+    assert.equal(await channel.isDisabled(), true);
+    assert.equal(await save.isDisabled(), true);
+    await page.getByRole("button", { name: "Stop loading" }).click();
+    assert.equal(await page.locator("form").getAttribute("aria-busy"), "false");
+    assert.equal(await save.isEnabled(), true);
+    assert.deepEqual(screen.consoleErrors, []);
+    assert.deepEqual(screen.pageErrors, []);
+  });
+}

@@ -1,7 +1,6 @@
 import {
   type CustomerApiRequester,
   type CustomerApiResult,
-  type CustomerFailure,
 } from "@/lib/api/customer-api";
 import {
   validateStaffRolePermissionCatalog,

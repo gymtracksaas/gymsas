@@ -55,17 +55,6 @@ const FORMS = ["form-controls", "organization-forms", "site-forms", "revoke-owne
   .map((name) => code(`_components/${name}.tsx`))
   .join("\n");
 
-/**
- * The segment-wide badge vocabulary, comment-stripped. It lives outside this
- * route now, because both Admin surfaces render it; `admin-badge.test.mjs` next
- * to it holds its behaviour.
- */
-function sharedBadge() {
-  return stripComments(
-    readFileSync(new URL("../../app/admin/_components/admin-badge-tone.ts", import.meta.url), "utf8"),
-  );
-}
-
 // ---------------------------------------------------------------------------
 // G2 — lifecycle status badge
 //
