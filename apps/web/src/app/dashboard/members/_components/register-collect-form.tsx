@@ -8,7 +8,7 @@ import { registerAndCollectAction, type RegisterCollectFormState } from "../acti
 import { memberDetailHref, memberListHref } from "../contracts";
 import { registerPinRequired, replayableRegistration, retryBlocked } from "../register-contract";
 import { cashCodeCopy } from "../../deadlines/cash-code-copy";
-import { CodeButton } from "../../deadlines/checkout-dialog";
+import { CodeButton } from "../../deadlines/checkout-triggers";
 import { MOROCCO_TIME_ZONE } from "@/lib/format";
 import { membershipWindow, siteToday } from "../../deadlines/receipt";
 import { ReceiptSummaryCard } from "../../deadlines/receipt-summary";

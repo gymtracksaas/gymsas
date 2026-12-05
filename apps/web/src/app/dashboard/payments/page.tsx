@@ -11,7 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { canReverseCash } from "../deadlines/contracts";
-import { CheckoutWorkspace } from "../deadlines/checkout-dialog";
+import { checkoutCapabilities } from "../deadlines/checkout-capabilities";
+import { CheckoutWorkspace } from "../deadlines/checkout-workspace";
 import { formatMad, formatSiteDateTime, MOROCCO_TIME_ZONE } from "@/lib/format";
 import { WorkspaceScopeClear } from "../_components/dashboard-shell";
 import { LiveFilterForm } from "../_components/live-filter-form";
@@ -51,7 +52,7 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
 
   return (
     <WorkspaceShell organization={organization} trail={[{ label: "Caisse" }]}>
-      <CheckoutWorkspace organization={organization} key={organizationId}>
+      <CheckoutWorkspace capabilities={checkoutCapabilities(organization)} key={organizationId}>
         <section lang="fr-MA" aria-labelledby="payments-heading" className="flex flex-col gap-5">
         <PageHeader
           description="Tous les encaissements de l’organisation. Filtrez par site, assistant et date d’encaissement."

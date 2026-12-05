@@ -15,7 +15,9 @@ import { ListRowsSkeleton } from "../_components/loading-skeletons";
 import { WorkspaceShell } from "../_components/workspace-shell";
 import { selectedStaffOrganization } from "../staff/workspace";
 import { DeadlineExport } from "./deadline-export";
-import { CheckoutWorkspace, CodeButton, RowActions } from "./checkout-dialog";
+import { checkoutCapabilities } from "./checkout-capabilities";
+import { CheckoutWorkspace } from "./checkout-workspace";
+import { CodeButton, RowActions } from "./checkout-triggers";
 import { ReminderButtons } from "./reminder-buttons";
 import { canCollectCash, canReadCashReceipts, canRenewWithCollect, canViewDeadlines, paymentLabels, PLAN_UNKNOWN_LABEL, views } from "./contracts";
 import { DEADLINE_PAGE_SIZE, DEADLINES_PATH, deadlineExportHref, deadlineFilters, deadlinesHref, listDeadlines, type DeadlineSearch } from "./data";
@@ -51,7 +53,7 @@ export default async function DeadlinesPage({ searchParams }: { searchParams: Pr
 
   return (
     <WorkspaceShell organization={organization} trail={[{ label: "Échéances" }]}>
-      <CheckoutWorkspace organization={organization} key={organizationId}>
+      <CheckoutWorkspace capabilities={checkoutCapabilities(organization)} key={organizationId}>
       <section lang="fr-MA" aria-labelledby="deadlines-heading" className="flex flex-col gap-5">
         <PageHeader
           actions={<div className="flex flex-wrap gap-2">{canCollectCash(organization) && <CodeButton />}

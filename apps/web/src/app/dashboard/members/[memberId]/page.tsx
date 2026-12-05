@@ -11,7 +11,9 @@ import { selectedOrganization } from "../workspace";
 import { MemberMemberships } from "../_components/member-memberships";
 import { workspaceHref } from "../../memberships/navigation";
 import { canCreateMembership, canReadMemberships } from "../../memberships/contracts";
-import { CheckoutWorkspace, CodeButton, RenewButton } from "../../deadlines/checkout-dialog";
+import { checkoutCapabilities } from "../../deadlines/checkout-capabilities";
+import { CheckoutWorkspace } from "../../deadlines/checkout-workspace";
+import { CodeButton, RenewButton } from "../../deadlines/checkout-triggers";
 
 export const dynamic = "force-dynamic";
 
@@ -49,7 +51,7 @@ export default async function MemberDetailPage({ params, searchParams }: {
   const memberName = `${member.firstName} ${member.lastName}`;
 
   return <MembersWorkspace organization={organization} trail={[{ label: "Members", href: listHref }, { label: memberName }]}>
-    <CheckoutWorkspace organization={organization}>
+    <CheckoutWorkspace capabilities={checkoutCapabilities(organization)}>
     <section aria-labelledby="member-heading" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
         <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="member-heading">

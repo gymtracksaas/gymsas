@@ -15,7 +15,9 @@ import { MemberForm } from "./_components/member-form";
 import { MemberFailure } from "./_components/member-state";
 import { MembersWorkspace } from "./_components/members-workspace";
 import { canRegisterAndCollect } from "../deadlines/contracts";
-import { CheckoutWorkspace, CodeButton } from "../deadlines/checkout-dialog";
+import { checkoutCapabilities } from "../deadlines/checkout-capabilities";
+import { CheckoutWorkspace } from "../deadlines/checkout-workspace";
+import { CodeButton } from "../deadlines/checkout-triggers";
 import { canCreateMember, canFilterBySite, customGrantedPermissions, memberDetailHref, memberListHref, memberPageResponseValidator, validUuid, type MemberListFilters, type MemberPage } from "./contracts";
 import { REGISTER_COLLECT_LABEL } from "./register-contract";
 import { selectedOrganization } from "./workspace";
@@ -78,7 +80,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   const filters = { q: q || undefined, siteId: siteId || undefined, status: status || undefined };
   return (
     <MembersWorkspace organization={organization}>
-      <CheckoutWorkspace organization={organization} cashCodeLocale="en">
+      <CheckoutWorkspace capabilities={checkoutCapabilities(organization, "en")}>
       <PageHeader
         actions={
           <>

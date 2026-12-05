@@ -25,7 +25,7 @@ const presentationModules = new Map([
   ["@/components/page-header", "export const PageHeader = ({ title, description }) => [title, description].join(' ')"],
   ["@/components/ui/button", "export const Button = ({ children }) => children"],
   ["@/components/ui/card", "export const Card = ({ children }) => children"],
-  ["../deadlines/checkout-dialog", "export const CheckoutWorkspace = ({ children }) => children"],
+  ["../deadlines/checkout-workspace", "export const CheckoutWorkspace = ({ children }) => children"],
   ["../_components/loading-skeletons", "export const ListRowsSkeleton = ({ label }) => label; export const Skeleton = () => null"],
   ["../_components/live-filter-form", "export const LiveFilterForm = ({ children }) => children"],
   ["../_components/workspace-shell", "export const WorkspaceShell = ({ children }) => children"],

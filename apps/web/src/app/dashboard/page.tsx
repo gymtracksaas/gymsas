@@ -27,7 +27,9 @@ import { WorkspaceScope, WorkspaceScopeClear } from "./_components/dashboard-she
 import { DirectLoginInvitation, DirectLoginOverview } from "./_components/direct-login-invitation";
 import DashboardLoading from "./loading";
 import { QuickMemberSearch } from "./_components/quick-member-search";
-import { CheckoutWorkspace, CodeButton, RenewButton } from "./deadlines/checkout-dialog";
+import { checkoutCapabilities } from "./deadlines/checkout-capabilities";
+import { CheckoutWorkspace } from "./deadlines/checkout-workspace";
+import { CodeButton, RenewButton } from "./deadlines/checkout-triggers";
 import { canCollectCash, canReadCashSummary, canRegisterAndCollect, canViewDeadlines, paymentLabels, PLAN_UNKNOWN_LABEL } from "./deadlines/contracts";
 import { ReminderButtons } from "./deadlines/reminder-buttons";
 import { formatMad } from "@/lib/format";
@@ -179,7 +181,7 @@ export default async function DashboardPage({
             </div>
 
             <div className={`flex flex-col gap-4 pt-6 pb-10 ${DASHBOARD_PADDING}`}>
-              <CheckoutWorkspace organization={organization} key={organization.id}>
+              <CheckoutWorkspace capabilities={checkoutCapabilities(organization)} key={organization.id}>
               <section aria-labelledby="dashboard-heading" className="flex flex-col gap-3">
                 <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
                   <h1

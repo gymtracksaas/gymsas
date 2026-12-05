@@ -1,4 +1,4 @@
-export type CheckoutTask =
+type CheckoutTask =
   | { kind: "code" }
   | { kind: "cash"; row: { membershipId: string; periodId: string | null } }
   | { kind: "renew"; row: { membershipId: string } };
@@ -11,4 +11,14 @@ export function checkoutOperation(task: CheckoutTask, correction: boolean, hasRe
   if (task.kind === "renew") return "renewal";
   if (task.row.periodId) return "collection";
   return "none";
+}
+
+export type CheckoutMutationFields = { pin: string | null; reason: string };
+
+export function checkoutMutationFields(
+  data: FormData,
+  pinShown: boolean,
+  locked: CheckoutMutationFields | null,
+): CheckoutMutationFields {
+  return locked ?? { pin: pinShown ? String(data.get("pin") ?? "") : null, reason: String(data.get("reason") ?? "").trim() };
 }
