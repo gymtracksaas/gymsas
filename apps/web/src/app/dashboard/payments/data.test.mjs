@@ -1,36 +1,80 @@
+import { readFileSync } from "node:fs";
 import module from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import { renderToStaticMarkup } from "react-dom/server";
+import ts from "typescript";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CUSTOMER_API_PATH = pathToFileURL(path.join(HERE, "../../../lib/api/customer-api.ts")).href;
 const API_LIBRARY_PATH = pathToFileURL(path.join(HERE, "../../../lib/api/")).href;
 
+const WEB_SRC = new URL("../../../", import.meta.url);
+const pageModules = new Set([
+  new URL("./page.tsx", import.meta.url).href,
+  new URL("../staff/page.tsx", import.meta.url).href,
+  new URL("../staff/_components/staff-state.tsx", import.meta.url).href,
+]);
+const presentationModules = new Map([
+  ["next/link", "export default ({ children }) => children"],
+  ["@/components/actions", "export const ActionLink = ({ children }) => children"],
+  ["@/components/app-screen", "export const AppScreen = ({ title, lead }) => [title, lead].join(' ')"],
+  ["@/components/empty-state", "export const EmptyState = ({ title }) => title"],
+  ["@/components/page-header", "export const PageHeader = ({ title, description }) => [title, description].join(' ')"],
+  ["@/components/ui/button", "export const Button = ({ children }) => children"],
+  ["@/components/ui/card", "export const Card = ({ children }) => children"],
+  ["../deadlines/checkout-dialog", "export const CheckoutWorkspace = ({ children }) => children"],
+  ["../_components/live-filter-form", "export const LiveFilterForm = ({ children }) => children"],
+  ["../_components/workspace-shell", "export const WorkspaceShell = ({ children }) => children"],
+  ["../_components/dashboard-shell", "export const WorkspaceScopeClear = () => null"],
+  ["../../_components/dashboard-shell", "export const WorkspaceScopeClear = () => null"],
+  ["./collector-combobox", "export const LedgerCollectorCombobox = ({ selectedLabel }) => selectedLabel"],
+  ["./reverse-dialog", "export const ReversePaymentDialog = () => null"],
+  ["./_components/create-staff-form", "export const CreateStaffForm = () => null"],
+  ["../payments/pin-controls", "export const CashPinToggle = () => null"],
+  ["./actions", "export const createStaffAction = () => null"],
+]);
+
 const API_AUTH_STUB = `
 export async function getRequestAuth() {
+  globalThis.__ledgerProbe.authCalls++;
   return globalThis.__ledgerProbe.auth;
 }
 `;
 
 globalThis.__ledgerProbe = {
+  authCalls: 0,
   auth: { user: { id: "00000000-0000-4000-8000-000000000010", email: "staff@example.test" }, accessToken: "verified-token" },
 };
 
 module.registerHooks({
   resolve(specifier, context, nextResolve) {
+    if (pageModules.has(context.parentURL) && presentationModules.has(specifier)) {
+      const source = presentationModules.get(specifier);
+      return { url: `data:text/javascript,${encodeURIComponent(source)}`, shortCircuit: true };
+    }
+    if (specifier === "next/navigation") return nextResolve("next/dist/client/components/redirect.js", context);
+    if (specifier === "./_components/staff-state") return nextResolve("./_components/staff-state.tsx", context);
     if (specifier === "@/lib/api/server-api") return nextResolve(new URL("server-api.ts", API_LIBRARY_PATH).href, context);
     if (specifier === "@/lib/api/customer-api") return { url: CUSTOMER_API_PATH, shortCircuit: true };
     if (specifier === "./auth.ts" && context.parentURL?.startsWith(API_LIBRARY_PATH)) {
       return { url: "test-stub:api-auth", shortCircuit: true };
     }
-    if (/^\.{1,2}\/[A-Za-z0-9/_-]+$/.test(specifier)) return nextResolve(`${specifier}.ts`, context);
+    if (specifier.startsWith("@/")) return nextResolve(new URL(`${specifier.slice(2)}.ts`, WEB_SRC).href, context);
+    if (context.parentURL?.startsWith(WEB_SRC.href) && /^\.{1,2}\/[A-Za-z0-9/_-]+$/.test(specifier)) return nextResolve(`${specifier}.ts`, context);
     return nextResolve(specifier, context);
   },
   load(url, context, nextLoad) {
     if (url === "test-stub:api-auth") {
       return { format: "module", source: API_AUTH_STUB, shortCircuit: true };
+    }
+    if (pageModules.has(url)) {
+      const source = ts.transpileModule(readFileSync(new URL(url), "utf8"), {
+        compilerOptions: { module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.ReactJSX },
+      }).outputText;
+      return { format: "module", source, shortCircuit: true };
     }
     return nextLoad(url, context);
   },
@@ -39,6 +83,9 @@ module.registerHooks({
 const { canReadCashSummary } = await import("../deadlines/contracts.ts");
 const { POST: postCollectorSearch } = await import("./collector-search/route.ts");
 const { listPayments, loadDashboardOverview, resolveLedgerCollector, searchLedgerCollectors } = await import("./data.ts");
+
+const { default: PaymentsPage } = await import("./page.tsx");
+const { default: StaffPage } = await import("../staff/page.tsx");
 
 const API_URL = "https://api.example.test";
 process.env.NEXT_PUBLIC_API_URL = API_URL;
@@ -109,6 +156,7 @@ globalThis.fetch = async (url, init = {}) => {
 
 beforeEach(() => {
   calls.length = 0;
+  globalThis.__ledgerProbe.authCalls = 0;
   currentOrganization = organization();
   respond = ({ url }) => {
     if (url.endsWith("/v1/me/context")) {
@@ -131,6 +179,107 @@ beforeEach(() => {
 });
 
 const dispatched = (fragment) => calls.filter((call) => call.url.includes(fragment) && !call.url.includes("/v1/me/context"));
+
+const renderPage = async (Page, params) => renderToStaticMarkup(
+  await Page({ searchParams: Promise.resolve(params) }),
+);
+const requestedPaths = () => calls.map(({ url }) => new URL(url).pathname);
+const selectionParams = () => ({ organization: ORGANIZATION_ID, recordedByAuthUserId: id(121) });
+const contextResponse = (organizations) => Response.json({
+  user: { id: id(10), email: "staff@example.test" },
+  organizations,
+  platformAdmin: false,
+});
+
+test("filtered Payments resolves context once for selection, ledger and collector", async () => {
+  const fallback = respond;
+  respond = (request) => request.url.includes("/staff?")
+    ? Response.json({ items: [staffMember(21)], limit: 1, offset: 0, hasMore: false })
+    : fallback(request);
+
+  assert.match(await renderPage(PaymentsPage, selectionParams()), /Assistant 21/);
+  assert.deepEqual(
+    { paths: requestedPaths(), authAdapterCalls: globalThis.__ledgerProbe.authCalls },
+    { paths: ["/v1/me/context", "/payments", "/staff"], authAdapterCalls: 2 },
+  );
+});
+
+test("filtered Staff resolves context once for the staff list and owner role options", async () => {
+  const fallback = respond;
+  respond = (request) => {
+    if (request.url.includes("/staff?")) {
+      assert.equal(new URL(request.url).searchParams.get("offset"), "25");
+      return Response.json({ items: [], limit: 25, offset: 25, hasMore: false });
+    }
+    if (request.url.includes("/staff-roles?")) {
+      return Response.json({ items: [], limit: 100, offset: 0, hasMore: false, catalog: { catalogVersion: 1, items: [] } });
+    }
+    return fallback(request);
+  };
+
+  const html = await renderPage(StaffPage, { organization: ORGANIZATION_ID, offset: "25" });
+  assert.match(html, /Create a custom role first/);
+  assert.deepEqual(requestedPaths().toSorted(), ["/staff", "/staff-roles", "/v1/me/context"]);
+  assert.equal(globalThis.__ledgerProbe.authCalls, 2);
+});
+
+test("Payments ledger failures never look up the selected collector", async () => {
+  const fallback = respond;
+  for (const [status, expected] of [[401, "/login"], [403, "Accès refusé"], [503, "Caisse indisponible"]]) {
+    calls.length = 0;
+    respond = (request) => request.url.includes("/payments?")
+      ? Response.json({ message: "ledger failed" }, { status })
+      : fallback(request);
+    const render = renderPage(PaymentsPage, selectionParams());
+    if (status === 401) {
+      await assert.rejects(render, { digest: "NEXT_REDIRECT;replace;/login;307;" });
+    } else {
+      assert.match(await render, new RegExp(expected));
+    }
+    assert.deepEqual(requestedPaths().filter((path) => path !== "/v1/me/context"), ["/payments"]);
+  }
+});
+
+test("both pages redirect revoked or denied unscoped sessions to no access", async () => {
+  for (const Page of [PaymentsPage, StaffPage]) {
+    for (const [response, destination] of [
+      [() => contextResponse([]), "/no-access"],
+      [() => Response.json({ code: "CREDENTIAL_REVOKED" }, { status: 403 }), "/no-access"],
+      [() => Response.json({}, { status: 401 }), "/login"],
+    ]) {
+      calls.length = 0;
+      respond = response;
+      await assert.rejects(renderPage(Page, {}), { digest: `NEXT_REDIRECT;replace;${destination};307;` });
+      assert.deepEqual(requestedPaths(), ["/v1/me/context"]);
+    }
+  }
+});
+
+test("invalid filters and foreign organizations retain the existing page errors", async () => {
+  assert.match(await renderPage(PaymentsPage, { organization: ORGANIZATION_ID, offset: "invalid" }), /Caisse indisponible/);
+  assert.match(await renderPage(PaymentsPage, { organization: id(99) }), /Accès refusé/);
+  assert.deepEqual(requestedPaths(), ["/v1/me/context", "/v1/me/context"]);
+
+  calls.length = 0;
+  assert.match(await renderPage(StaffPage, { organization: ["invalid"] }), /Check the staff details/);
+  assert.match(await renderPage(StaffPage, { organization: "invalid" }), /Check the staff details/);
+  assert.deepEqual(requestedPaths(), []);
+
+  assert.match(await renderPage(StaffPage, { organization: id(99) }), /Only the gym Owner/);
+  assert.equal(dispatched("/staff-roles").length, 0);
+});
+
+test("suspended staff organizations stay read-only without a role lookup", async () => {
+  currentOrganization = organization({ status: "suspended" });
+  const fallback = respond;
+  respond = (request) => request.url.includes("/staff?")
+    ? Response.json({ items: [], limit: 25, offset: 0, hasMore: false })
+    : fallback(request);
+
+  const html = await renderPage(StaffPage, { organization: ORGANIZATION_ID });
+  assert.match(html, /This organization is read-only/);
+  assert.deepEqual(requestedPaths().toSorted(), ["/staff", "/v1/me/context"]);
+});
 
 test("an owner fetches all three sections with one overview request", async () => {
   const result = loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true });

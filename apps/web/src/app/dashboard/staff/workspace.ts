@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { getMeContext } from "@/lib/api/me-context";
-import type { CustomerFailure } from "@/lib/api/customer-api";
+import type { CustomerApiRequester, CustomerFailure } from "@/lib/api/customer-api";
 import { staffListHref } from "./contracts";
 
 /**
@@ -15,9 +15,10 @@ import { staffListHref } from "./contracts";
 export async function selectedStaffOrganization(
   organization: string | string[] | undefined,
   currentPath: string,
+  request?: CustomerApiRequester,
 ): Promise<{ organizationId: string | string[] } | { failure: CustomerFailure }> {
   if (organization !== undefined) return { organizationId: organization };
-  const context = await getMeContext();
+  const context = await (request ? request.getContext() : getMeContext());
   if (!context.ok) {
     if (context.reason === "unauthenticated") redirect("/login");
     if (context.reason === "forbidden") redirect("/no-access");

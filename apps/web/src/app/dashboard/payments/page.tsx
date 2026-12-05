@@ -41,14 +41,14 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
   const offset = typeof rawOffset === "string" && /^\d+$/.test(rawOffset) ? Number(rawOffset) : -1;
   if (!filters || !Number.isSafeInteger(offset) || offset < 0 || offset > 100000) return <Unavailable />;
 
-  const ledger = await listPayments(organizationId, filters, offset);
+  const ledger = await listPayments(organizationId, filters, offset, request);
   if (!ledger.ok) {
     if (ledger.failure === "unauthenticated") redirect("/login");
     return <Unavailable denied={ledger.failure === "forbidden"} />;
   }
 
   const selectedCollector = filters.recordedByAuthUserId
-    ? await resolveLedgerCollector(organizationId, filters.recordedByAuthUserId)
+    ? await resolveLedgerCollector(organizationId, filters.recordedByAuthUserId, request)
     : null;
   const selectedCollectorLabel = selectedCollector?.ok ? selectedCollector.collector?.label ?? null : null;
 
