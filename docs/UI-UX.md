@@ -8,8 +8,22 @@ shadcn/ui copies component source into this repository; we own that source.
 ## Where things belong
 
 - `apps/web/components.json` owns CLI paths and style configuration.
-- `apps/web/src/components/ui/` contains shadcn components. Start with Button,
-  Card, Input and Label; add others when a screen needs them.
+- `apps/web/src/components/ui/` contains the shared shadcn components and local
+  primitives. Use Button, FieldLabel, Input and NativeSelect for controls.
+  Use Alert for messages, Badge for labelled status, Skeleton for loading and
+  Table for tabular data. Use the shared Pagination for workspace lists.
+- Use Dialog for forms and confirmations. Its default and wide layouts open
+  from the bottom on mobile and center on desktop. Use Sheet for the mobile
+  navigation drawer. Provide an accessible title and verify initial focus,
+  Escape and focus restoration to the initiating control.
+- Use AsyncCombobox for searchable options. Keep permissions, endpoint queries,
+  result validation and option labels in the feature that owns the data.
+- Use 32px controls in dense rows, 40px controls for standard forms and 44px
+  controls for primary operational or touch actions. Use tabular numbers for
+  amounts, counts, dates and member numbers in tables and overview widgets.
+- Use `apps/web/src/lib/format.ts` for site-local dates and timestamps and for
+  MAD amounts in exact minor units. Format a calendar date as a date and
+  use the record’s site time zone for timestamps.
 - `apps/web/src/lib/utils.ts` exports `cn()` for merging conditional or supplied
   class names without conflicting Tailwind utilities.
 - `apps/web/src/app/globals.css` owns semantic theme tokens and radius.

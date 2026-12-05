@@ -343,6 +343,27 @@ test("narrow viewport navigation, dialog focus and theme switching", async ({ pa
     await expect(open).toBeFocused();
   });
 
+  for (const width of [360, 375, 390]) {
+    await test.step(`contain keyboard focus and avoid page overflow at ${width}px`, async () => {
+      await page.setViewportSize({ width, height: 844 });
+      const trigger = page.getByRole("button", { name: "Open navigation", exact: true });
+      await trigger.focus();
+      await page.keyboard.press("Enter");
+      const navigation = page.getByRole("dialog", { name: "Navigation", exact: true });
+      await expect(navigation).toBeVisible();
+      await page.keyboard.press("Shift+Tab");
+      await expect.poll(() => navigation.evaluate(element => element.contains(document.activeElement))).toBe(true);
+      await page.keyboard.press("Tab");
+      await expect.poll(() => navigation.evaluate(element => element.contains(document.activeElement))).toBe(true);
+      await expect.poll(() =>
+        page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1),
+      ).toBe(true);
+      await page.keyboard.press("Escape");
+      await expect(navigation).toBeHidden();
+      await expect(trigger).toBeFocused();
+    });
+  }
+
   await test.step("navigate to a section and keep the dialog closed", async () => {
     await page.getByRole("button", { name: "Open navigation", exact: true }).click();
     await page.getByRole("dialog", { name: "Navigation", exact: true }).getByRole("link", { name: "Members", exact: true }).click();
