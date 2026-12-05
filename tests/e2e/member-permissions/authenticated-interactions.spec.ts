@@ -134,6 +134,11 @@ async function replaceAccessToken(context: BrowserContext, accessToken: string) 
 }
 
 test("login waits for hydration, announces progress, and loads the dashboard with two API requests", async ({ page, traffic }) => {
+  const dashboardRequests: string[] = [];
+  page.on("request", request => {
+    const url = new URL(request.url());
+    if (url.pathname === "/dashboard") dashboardRequests.push(url.search);
+  });
   let releaseScripts!: () => void;
   const scripts = new Promise<void>(resolve => { releaseScripts = resolve; });
   let releaseProvider!: () => void;
@@ -195,6 +200,7 @@ test("login waits for hydration, announces progress, and loads the dashboard wit
       [watchedPaths.context]: 1,
       [watchedPaths.overview]: 1,
     });
+    expect(dashboardRequests.filter(search => search.includes("invitation=checked"))).toEqual([]);
   } finally {
     releaseProvider();
     releaseScripts();

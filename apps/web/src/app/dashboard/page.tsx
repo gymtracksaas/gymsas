@@ -52,7 +52,6 @@ export const dynamic = "force-dynamic";
 interface DashboardSearchParams {
   organization?: string | string[];
   entry?: string | string[];
-  invitation?: string | string[];
 }
 
 const DASHBOARD_LIST_NOTICE = "This list is temporarily unavailable. Try again from the dashboard.";
@@ -64,16 +63,6 @@ export default async function DashboardPage({
 }) {
   const params = await searchParams;
   const directLogin = params.entry === "login";
-  if (directLogin && params.invitation !== "checked") {
-    return (
-      <>
-        <WorkspaceScopeClear />
-        <DirectLoginInvitation stage="check" />
-        <DashboardLoading />
-      </>
-    );
-  }
-
   const result = await getWorkspaceBootstrap(directLogin);
   if (result.kind !== "ready") {
     if (isSessionInvalidated(result)) redirect(SESSION_INVALIDATED_REAUTH_PATH);
@@ -81,10 +70,9 @@ export default async function DashboardPage({
     if (result.kind === "denied") redirect("/no-access");
     if (result.kind === "credential_required") redirect("/start");
     if (result.kind === "first_site_required") redirect("/onboarding/first-site");
-    return (
+    const unavailable = (
       <AppScreen eyebrow={APP_EYEBROW} width="wide">
         <WorkspaceScopeClear />
-        {directLogin && result.onboardingVerified ? <DirectLoginInvitation stage="outage" /> : null}
         <StateCardView
           headingId="dashboard-state"
           headingLevel={1}
@@ -92,6 +80,9 @@ export default async function DashboardPage({
         />
       </AppScreen>
     );
+    return directLogin && result.onboardingVerified ? (
+      <DirectLoginInvitation fallback={<DashboardLoading />}>{unavailable}</DirectLoginInvitation>
+    ) : unavailable;
   }
 
   if (directLogin && (result.context.platformAdmin || result.context.organizations.length !== 1)) {
@@ -141,7 +132,7 @@ export default async function DashboardPage({
     return dashboardWidgets(widgetOptions);
   }
 
-  return (
+  const workspace = (
     <WorkspaceScope
       sessionRevision={sessionRevision}
       organizationId={organization.id}
@@ -407,6 +398,9 @@ export default async function DashboardPage({
       </main>
     </WorkspaceScope>
   );
+  return directLogin ? (
+    <DirectLoginInvitation fallback={<DashboardLoading />}>{workspace}</DirectLoginInvitation>
+  ) : workspace;
 }
 
 function QuickAccessTile({
