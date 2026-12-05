@@ -288,6 +288,7 @@ export async function loadGymtrackContext(): Promise<unknown> {
 }
 `;
 
+// quarantine: #0 existing slow test timeout override
 test(
   "a Client Component cannot reach the transport through the app alias",
   { timeout: BUILD_TIMEOUT_MS + 60_000 },
@@ -317,6 +318,7 @@ export function ReachTransport() {
   },
 );
 
+// quarantine: #0 existing slow test timeout override
 test(
   "a Client Component cannot reach the transport through a relative import",
   { timeout: BUILD_TIMEOUT_MS + 60_000 },
@@ -346,6 +348,7 @@ export function ReachTransport() {
   },
 );
 
+// quarantine: #0 existing slow test timeout override
 test(
   "a Client Component cannot reach the transport through a wrapper module",
   { timeout: BUILD_TIMEOUT_MS + 60_000 },
@@ -376,6 +379,7 @@ export function ReachTransport() {
   },
 );
 
+// quarantine: #0 existing slow test timeout override
 test(
   "a Server Component may import the transport",
   { timeout: BUILD_TIMEOUT_MS + 60_000 },
@@ -388,6 +392,7 @@ test(
   },
 );
 
+// quarantine: #0 existing slow test timeout override
 test(
   "a Client Component may reference a Server Action that uses the transport",
   { timeout: BUILD_TIMEOUT_MS + 60_000 },
@@ -418,6 +423,7 @@ export function ReachAction() {
   },
 );
 
+// quarantine: #0 existing slow test timeout override
 test(
   "the test-only hook answers the exact server-only specifier and nothing else",
   { timeout: 60_000 },

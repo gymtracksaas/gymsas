@@ -30,6 +30,7 @@ const { atlas } = customerFixture;
  * upgraded database.
  */
 describe('owner staff deactivation migration on an existing database', () => {
+  // quarantine: #0 existing slow test timeout override
   it('applies on top of the previous migration set without changing existing rows', async () => {
     const harness = await startCustomerPostgres({ throughVersion: PREVIOUS_VERSION });
     try {

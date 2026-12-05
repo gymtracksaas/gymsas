@@ -11,6 +11,10 @@
     "dev:api": "pnpm --filter api start:dev",
     "lint:web": "pnpm --filter web lint",
     "lint:standards": "node scripts/dev/check-diff-standards.mjs",
+    "lint:tests": "node scripts/dev/check-test-hygiene.mjs",
+    "test:delta": "node scripts/test-delta.cjs",
+    "knip": "knip",
+    "shard:weights": "node --experimental-strip-types scripts/update-test-shard-weights.ts",
     "typecheck:web": "pnpm --filter web typecheck",
     "build:web": "pnpm --filter web build",
     "test:web": "pnpm --filter web test",
@@ -49,9 +53,10 @@
     "test:e2e:smoke": "playwright test --project=chromium-desktop --project=chromium-mobile --project=api",
     "test:e2e:accounts": "node --experimental-strip-types tests/e2e/require-accounts.ts && playwright test --project=chromium-accounts",
     "typecheck:e2e": "pnpm --filter api exec tsc --noEmit --project ../../tests/e2e/tsconfig.json",
-    "lint:e2e": "node scripts/qa/check-journey-rules.mjs && node apps/api/node_modules/oxlint/bin/oxlint tests/e2e playwright.config.ts"
+    "lint:e2e": "node scripts/qa/check-journey-rules.mjs && node scripts/dev/check-test-hygiene.mjs tests/e2e && node apps/api/node_modules/oxlint/bin/oxlint tests/e2e playwright.config.ts"
   },
   "devDependencies": {
-    "@playwright/test": "1.64.1"
+    "@playwright/test": "1.64.1",
+    "knip": "^6.51.1"
   }
 }

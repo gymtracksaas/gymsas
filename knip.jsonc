@@ -1,0 +1,63 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "rules": {
+    "types": "off",
+    "nsTypes": "off",
+    "enumMembers": "off"
+  },
+  "ignoreBinaries": [
+    "openssl",
+    "taskkill.exe"
+  ],
+  "workspaces": {
+    ".": {
+      "entry": [
+        "scripts/**/*.{mjs,cjs,ts}",
+        "tests/e2e/**/*.ts"
+      ],
+      "project": [
+        "scripts/**/*.{mjs,cjs,ts}",
+        "tests/e2e/**/*.ts"
+      ],
+      "ignoreDependencies": [
+        "postgres",
+        "vitest"
+      ]
+    },
+    "apps/api": {
+      "entry": [
+        "src/main.ts",
+        "src/database/schema/**/*.ts",
+        "src/**/*.spec.ts",
+        "test/**/*.ts",
+        "vitest.config*.ts"
+      ],
+      "project": [
+        "src/**/*.ts",
+        "test/**/*.ts"
+      ],
+      "ignoreDependencies": [
+        "dotenv"
+      ]
+    },
+    "apps/web": {
+      "entry": [
+        "src/app/**/{page,layout,loading,error,not-found,global-error,route,template,default}.{ts,tsx}",
+        "src/components/ui/**/*.{ts,tsx}",
+        "src/instrumentation*.ts",
+        "src/**/*.test.mjs",
+        "test-support/**/*.{mjs,ts}"
+      ],
+      "project": [
+        "src/**/*.{ts,tsx,mjs}",
+        "test-support/**/*.{mjs,ts}"
+      ],
+      "ignoreDependencies": [
+        "server-only",
+        "shadcn",
+        "tailwindcss",
+        "tw-animate-css"
+      ]
+    }
+  }
+}

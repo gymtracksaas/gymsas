@@ -38,6 +38,7 @@ const ALLOWED_COMMENT_MARKERS = [
   'next-env',
   'begin:nextjs-agent-rules',
   'end:nextjs-agent-rules',
+  'quarantine:',
 ];
 
 export function isAllowedComment(text) {

@@ -173,6 +173,7 @@ test('timeout terminates an owned descendant on Linux', { skip: process.platform
   const pid = Number(readFileSync(marker, 'utf8'));
   const proc = `/proc/${pid}/stat`;
   const deadline = Date.now() + 2000;
+  // quarantine: #0 existing real-time sleep in test
   while (existsSync(proc) && !/\) Z /.test(readFileSync(proc, 'utf8')) && Date.now() < deadline) await new Promise(done => setTimeout(done, 20));
   if (existsSync(proc)) assert.match(readFileSync(proc, 'utf8'), /\) Z /);
 });

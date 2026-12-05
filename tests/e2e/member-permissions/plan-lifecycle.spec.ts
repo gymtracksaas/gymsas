@@ -3,6 +3,7 @@ import { noCustomActionsTest as test, expect } from './journey-fixtures.ts';
 import { signIn } from './browser-steps.ts';
 import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_WEB_URL } from './local-harness.ts';
 
+// quarantine: #0 existing multi-step journey timeout override
 test.setTimeout(120_000);
 
 test('Owner plan edits persist and deactivation preserves history while removing new-membership choices', async ({ page, acceptance }) => {

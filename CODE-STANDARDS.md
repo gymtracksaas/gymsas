@@ -49,6 +49,7 @@ Read this before writing or modifying code. These are baseline engineering rules
 
 ## 6. Testing and verification
 
+- Follow the [Testing Keep Bar](docs/TESTING.md): proof of a fix is not automatically a permanent CI test. Delete temporary proof tests before commit unless types, schemas, lint, and existing tests would miss a hotfix-worthy or Sacred Keep List regression; prefer extending an existing test file before adding a new one.
 - Test observable behavior across four paths whenever applicable: happy path, invalid input, unauthorized or cross-tenant denial, and failure/recovery edge cases. Name tests for the behavior they prove, not internal function names.
 - Build features and fixes in small vertical slices (Red → Green → Refactor): write one failing behavior test for the real boundary, make it pass with minimal code, then clean up. Avoid writing a speculative batch of tests before the first slice runs.
 - Wait on observable state (rendered element, HTTP response, stored row), never on arbitrary sleeps or inflated timeouts to mask flakiness.

@@ -258,6 +258,7 @@ test.describe("GYM-90 harness lifecycle", () => {
       for (const socket of occupantSockets) socket.destroy();
       await Promise.race([
         new Promise<void>((resolve) => occupant.close(() => resolve())),
+        // quarantine: #0 existing real-time sleep in test
         new Promise<void>((resolve) => setTimeout(resolve, 2_000)),
       ]);
     }

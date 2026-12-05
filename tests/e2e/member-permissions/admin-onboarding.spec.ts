@@ -21,6 +21,7 @@ const test = journeyTest.extend<{}, { contextRequests: string[]; contextCompleti
 });
 import { JOURNEY_FIXTURES, LOCAL_API_URL, type MemberAcceptanceHarness } from "./local-harness.ts";
 
+// quarantine: #0 existing multi-step journey timeout override
 test.setTimeout(180_000);
 
 type Applicant = {

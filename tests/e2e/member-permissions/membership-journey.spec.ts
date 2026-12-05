@@ -4,6 +4,7 @@ import { test, expect } from './journey-fixtures.ts';
 import { signIn, signOut, chooseMembershipMember, expectNoMembershipMember } from './browser-steps.ts';
 import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_WEB_URL } from './local-harness.ts';
 
+// quarantine: #0 existing multi-step journey timeout override
 test.setTimeout(120_000);
 
 function dayOffset(days: number): string {
