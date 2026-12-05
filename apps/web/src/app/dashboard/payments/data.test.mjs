@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { renderToReadableStream, renderToStaticMarkup } from "react-dom/server";
+import { renderToReadableStream } from "react-dom/server";
 import ts from "typescript";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -26,6 +26,7 @@ const presentationModules = new Map([
   ["@/components/ui/button", "export const Button = ({ children }) => children"],
   ["@/components/ui/card", "export const Card = ({ children }) => children"],
   ["../deadlines/checkout-dialog", "export const CheckoutWorkspace = ({ children }) => children"],
+  ["../_components/loading-skeletons", "export const ListRowsSkeleton = ({ label }) => label; export const Skeleton = () => null"],
   ["../_components/live-filter-form", "export const LiveFilterForm = ({ children }) => children"],
   ["../_components/workspace-shell", "export const WorkspaceShell = ({ children }) => children"],
   ["../_components/dashboard-shell", "export const WorkspaceScopeClear = () => null"],
@@ -180,9 +181,15 @@ beforeEach(() => {
 
 const dispatched = (fragment) => calls.filter((call) => call.url.includes(fragment) && !call.url.includes("/v1/me/context"));
 
-const renderPage = async (Page, params) => renderToStaticMarkup(
-  await Page({ searchParams: Promise.resolve(params) }),
-);
+const renderPage = async (Page, params) => {
+  let renderError;
+  const stream = await renderToReadableStream(await Page({ searchParams: Promise.resolve(params) }), {
+    onError(error) { renderError = error; },
+  });
+  const html = await new Response(stream).text();
+  if (renderError) throw renderError;
+  return html;
+};
 const requestedPaths = () => calls.map(({ url }) => new URL(url).pathname);
 const selectionParams = () => ({ organization: ORGANIZATION_ID, recordedByAuthUserId: id(121) });
 const contextResponse = (organizations) => Response.json({
@@ -194,8 +201,9 @@ const contextResponse = (organizations) => Response.json({
 test("filtered Payments resolves context once and starts the collector alongside the ledger", async () => {
   const fallback = respond;
   const collectorStarted = Promise.withResolvers();
+  const releaseLedger = Promise.withResolvers();
   respond = async (request) => {
-    if (request.url.includes("/payments?")) await collectorStarted.promise;
+    if (request.url.includes("/payments?")) await releaseLedger.promise;
     if (request.url.includes("/staff?")) {
       collectorStarted.resolve();
       return Response.json({ items: [staffMember(21)], limit: 1, offset: 0, hasMore: false });
@@ -203,7 +211,28 @@ test("filtered Payments resolves context once and starts the collector alongside
     return fallback(request);
   };
 
-  assert.match(await renderPage(PaymentsPage, selectionParams()), /Assistant 21/);
+  const stream = await renderToReadableStream(await PaymentsPage({
+    searchParams: Promise.resolve(selectionParams()),
+  }));
+  const reader = stream.pipeThrough(new TextDecoderStream()).getReader();
+  try {
+    const initial = await reader.read();
+    assert.match(initial.value, /Caisse/);
+    assert.match(initial.value, /Chargement des encaissements/);
+    assert.doesNotMatch(initial.value, /Assistant 21/);
+    const deadline = AbortSignal.timeout(3000);
+    await Promise.race([
+      collectorStarted.promise,
+      new Promise((_, reject) => {
+        deadline.addEventListener("abort", () => reject(deadline.reason), { once: true });
+      }),
+    ]);
+  } finally {
+    releaseLedger.resolve();
+  }
+  let resolved = "";
+  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) resolved += chunk.value;
+  assert.match(resolved, /Assistant 21/);
   assert.deepEqual(
     { paths: requestedPaths(), authAdapterCalls: globalThis.__ledgerProbe.authCalls },
     { paths: ["/v1/me/context", "/payments", "/staff"], authAdapterCalls: 2 },

@@ -1,4 +1,6 @@
+import { Suspense } from "react";
 import { LiveFilterForm } from "@/app/dashboard/_components/live-filter-form";
+import { ListRowsSkeleton } from "../_components/loading-skeletons";
 import Link from "next/link";
 
 import { EmptyState } from "@/components/empty-state";
@@ -6,7 +8,7 @@ import { PageHeader } from "@/components/page-header";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { requestCustomerApi } from "@/lib/api/customer-api";
+import { createCustomerApiRequester, type CustomerApiRequester } from "@/lib/api/customer-api";
 import { createMemberAction } from "./actions";
 import { AddMemberDialog } from "./_components/add-member-dialog";
 import { MemberForm } from "./_components/member-form";
@@ -14,7 +16,7 @@ import { MemberFailure } from "./_components/member-state";
 import { MembersWorkspace } from "./_components/members-workspace";
 import { canRegisterAndCollect } from "../deadlines/contracts";
 import { CheckoutWorkspace, CodeButton } from "../deadlines/checkout-dialog";
-import { canCreateMember, canFilterBySite, memberDetailHref, memberListHref, memberPageResponseValidator, validUuid, type MemberListFilters, type MemberPage } from "./contracts";
+import { canCreateMember, canFilterBySite, customGrantedPermissions, memberDetailHref, memberListHref, memberPageResponseValidator, validUuid, type MemberListFilters, type MemberPage } from "./contracts";
 import { REGISTER_COLLECT_LABEL } from "./register-contract";
 import { selectedOrganization } from "./workspace";
 
@@ -38,7 +40,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   const params = await searchParams;
   const selection = await selectedOrganization(params.organization, "/dashboard/members");
   if ("failure" in selection) return <MemberFailure failure={selection.failure} />;
-  if (typeof selection.organizationId !== "string") return <MemberFailure failure="validation" />;
+  if (typeof selection.organizationId !== "string" || !validUuid(selection.organizationId)) return <MemberFailure failure="validation" />;
 
   const q = typeof params.q === "string" ? params.q.trim() : "";
   const siteId = typeof params.siteId === "string" ? params.siteId : "";
@@ -56,26 +58,23 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   if (q) query.set("q", q);
   if (siteId) query.set("siteId", siteId.toLowerCase());
   if (status) query.set("status", status);
-  const result = await requestCustomerApi<MemberPage>({
-    path: `/members?${query.toString()}`,
-    organizationId: selection.organizationId,
-    validateResponse: memberPageResponseValidator(selection.organizationId, LIMIT, offset),
-  });
-  if (!result.ok) return <MemberFailure failure={result.failure} />;
-  const organization = result.organization;
+  const request = createCustomerApiRequester();
+  const context = await request.getContext();
+  if (!context.ok) return <MemberFailure failure={context.reason} />;
+  const selectedId = selection.organizationId.toLowerCase();
+  const organization = context.context.organizations.find(item => item.id.toLowerCase() === selectedId);
+  if (!organization || (organization.role === "custom" && !customGrantedPermissions(organization).includes("members.read"))) return <MemberFailure failure="forbidden" />;
+  const organizationId = organization.id;
+
   const readOnly = organization.status !== "active";
   const sites = organization.sites;
   // Presentation only: a custom role sees Add member only with the live
   // members.create grant; the API enforces it again on dispatch.
   const canCreate = canCreateMember(organization);
   const registerHref = canRegisterAndCollect(organization)
-    ? `/dashboard/members/register?organization=${encodeURIComponent(result.organizationId)}`
+    ? `/dashboard/members/register?organization=${encodeURIComponent(organizationId)}`
     : null;
   const filters = { q: q || undefined, siteId: siteId || undefined, status: status || undefined };
-  const next = result.data.hasMore ? memberListHref(result.organizationId, { ...filters, offset: String(offset + LIMIT) }) : null;
-  const previous = offset > 0 ? memberListHref(result.organizationId, { ...filters, offset: String(Math.max(0, offset - LIMIT)) }) : null;
-  const profileFilters = { ...filters, offset: offset > 0 ? String(offset) : undefined };
-
   return (
     <MembersWorkspace organization={organization}>
       <CheckoutWorkspace organization={organization} cashCodeLocale="en">
@@ -92,7 +91,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
               <AddMemberDialog organizationName={organization.name}>
                 <MemberForm
                   action={createMemberAction}
-                  organizationId={result.organizationId}
+                  organizationId={organizationId}
                   sites={sites.map(({ id, name }) => ({ id, name }))}
                 />
               </AddMemberDialog>
@@ -119,11 +118,11 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
           Filter members
         </h2>
         <LiveFilterForm
-          key={result.organizationId}
+          key={organizationId}
           aria-labelledby="member-filters-heading"
           className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
         >
-          <input name="organization" type="hidden" value={result.organizationId} />
+          <input name="organization" type="hidden" value={organizationId} />
           <div className="flex flex-col gap-1.5 sm:col-span-2">
             <Label htmlFor="member-search">Search members</Label>
             <Input
@@ -163,7 +162,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 sm:col-span-2 lg:col-span-4">
             <Link data-clear-filters
               className={LINK_CLASS}
-              href={memberListHref(result.organizationId)}
+              href={memberListHref(organizationId)}
             >
               Clear filters
             </Link>
@@ -171,64 +170,82 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
         </LiveFilterForm>
       </Card>
 
-      {result.data.items.length === 0 ? (
-        <EmptyState
-          description={
-            q || siteId || status
-              ? "Change or clear the filters to see other members."
-              : canCreate
-                ? "Create a member to get started."
-                : "Authorized records will appear here when available."
-          }
-          title={q || siteId || status ? "No matching members" : "No members yet"}
-        />
-      ) : (
-        <Card className="gap-0 overflow-hidden rounded-2xl p-0">
-          <ul className="divide-y divide-border">
-            {result.data.items.map((member) => (
-              <li
-                className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"
-                key={member.id}
-              >
-                <div className="min-w-0">
-                  <p className="font-medium break-words">
-                    {member.firstName} {member.lastName}
-                  </p>
-                  <p className="mt-1 text-sm break-words text-muted-foreground">
-                    {member.email ?? member.phone ?? "No contact details"} · {member.status}
-                  </p>
-                </div>
-                <Link
-                  className={LINK_CLASS}
-                  href={memberDetailHref(member.id, result.organizationId, profileFilters)}
-                  prefetch={false}
-                >
-                  View member
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
-
-      <nav aria-label="Member pages" className="flex flex-wrap items-center justify-between gap-3">
-        {previous ? (
-          <Link className={PAGE_LINK_CLASS} href={previous} prefetch={false}>
-            Previous page
-          </Link>
-        ) : (
-          <span />
-        )}
-        <span className="text-sm text-muted-foreground">
-          Showing {offset + (result.data.items.length ? 1 : 0)}–{offset + result.data.items.length}
-        </span>
-        {next ? (
-          <Link className={PAGE_LINK_CLASS} href={next} prefetch={false}>
-            Next page
-          </Link>
-        ) : null}
-      </nav>
+      <Suspense fallback={<ListRowsSkeleton label="Loading members" />}>
+        <MemberRows request={request} organizationId={organizationId} query={query} canCreate={canCreate} filters={filters} offset={offset} />
+      </Suspense>
       </CheckoutWorkspace>
     </MembersWorkspace>
   );
+}
+
+async function MemberRows({ request, organizationId, query, canCreate, filters, offset }: { request: CustomerApiRequester; organizationId: string; query: URLSearchParams; canCreate: boolean; filters: MemberListFilters; offset: number }) {
+  const result = await request<MemberPage>({
+    path: `/members?${query.toString()}`,
+    organizationId: organizationId,
+    validateResponse: memberPageResponseValidator(organizationId, LIMIT, offset),
+  });
+  if (!result.ok) return <MemberFailure embedded failure={result.failure} />;
+  const next = result.data.hasMore ? memberListHref(organizationId, { ...filters, offset: String(offset + LIMIT) }) : null;
+  const previous = offset > 0 ? memberListHref(organizationId, { ...filters, offset: String(Math.max(0, offset - LIMIT)) }) : null;
+  const profileFilters = { ...filters, offset: offset > 0 ? String(offset) : undefined };
+
+  return <>
+    {result.data.items.length === 0 ? (
+      <EmptyState
+        description={
+          filters.q || filters.siteId || filters.status
+            ? "Change or clear the filters to see other members."
+            : canCreate
+              ? "Create a member to get started."
+              : "Authorized records will appear here when available."
+        }
+        title={filters.q || filters.siteId || filters.status ? "No matching members" : "No members yet"}
+      />
+    ) : (
+      <Card className="gap-0 overflow-hidden rounded-2xl p-0">
+        <ul className="divide-y divide-border">
+          {result.data.items.map((member) => (
+            <li
+              className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"
+              key={member.id}
+            >
+              <div className="min-w-0">
+                <p className="font-medium break-words">
+                  {member.firstName} {member.lastName}
+                </p>
+                <p className="mt-1 text-sm break-words text-muted-foreground">
+                  {member.email ?? member.phone ?? "No contact details"} · {member.status}
+                </p>
+              </div>
+              <Link
+                className={LINK_CLASS}
+                href={memberDetailHref(member.id, organizationId, profileFilters)}
+                prefetch={false}
+              >
+                View member
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </Card>
+    )}
+
+    <nav aria-label="Member pages" className="flex flex-wrap items-center justify-between gap-3">
+      {previous ? (
+        <Link className={PAGE_LINK_CLASS} href={previous} prefetch={false}>
+          Previous page
+        </Link>
+      ) : (
+        <span />
+      )}
+      <span className="text-sm text-muted-foreground">
+        Showing {offset + (result.data.items.length ? 1 : 0)}–{offset + result.data.items.length}
+      </span>
+      {next ? (
+        <Link className={PAGE_LINK_CLASS} href={next} prefetch={false}>
+          Next page
+        </Link>
+      ) : null}
+    </nav>
+  </>;
 }

@@ -290,8 +290,15 @@ export function OperationalListSkeleton({ label, filterCount = 0, action, descri
         </div>
       ))}
     </div>}
+    <ListRowsSkeleton label={label} table={filterCount > 0} />
+  </WorkspaceLoading>;
+}
+
+export function ListRowsSkeleton({ label, table = false }: { label: string; table?: boolean }) {
+  return <div aria-busy="true">
+    <p className="sr-only" role="status">{label}</p>
     <div className="divide-y divide-border rounded-2xl border border-border bg-card">
-      {filterCount > 0 && <div className="bg-muted/50 px-4 py-3"><Skeleton className="h-5 w-32" /></div>}
+      {table && <div className="bg-muted/50 px-4 py-3"><Skeleton className="h-5 w-32" /></div>}
       {Array.from({ length: 4 }, (_, index) => (
         <div className="flex items-center justify-between gap-3 px-4 py-3.5" key={index}>
           <Skeleton className="h-6 w-36 max-w-full" />
@@ -299,5 +306,5 @@ export function OperationalListSkeleton({ label, filterCount = 0, action, descri
         </div>
       ))}
     </div>
-  </WorkspaceLoading>;
+  </div>;
 }

@@ -1,6 +1,3 @@
-import type { ReactNode } from "react";
-import Link from "next/link";
-
 import { ActionLink } from "@/components/actions";
 import { AppScreen } from "@/components/app-screen";
 import type { CustomerFailure } from "@/lib/api/customer-api";
@@ -8,12 +5,12 @@ import { APP_EYEBROW } from "@/lib/ui/presentation";
 import { roleFailureMessage } from "../contracts";
 import { WorkspaceScopeClear } from "../../_components/dashboard-shell";
 
-export function RolesFailure({ failure }: { failure: CustomerFailure }) {
+export function RolesFailure({ embedded = false, failure }: { embedded?: boolean; failure: CustomerFailure }) {
   const auth = failure === "unauthenticated";
   return (
     <>
       <WorkspaceScopeClear />
-      <AppScreen
+      <AppScreen embedded={embedded}
       eyebrow={APP_EYEBROW}
       title="Roles are unavailable"
       lead={roleFailureMessage(failure)}
@@ -29,45 +26,5 @@ export function RolesFailure({ failure }: { failure: CustomerFailure }) {
       </div>
     </AppScreen>
     </>
-  );
-}
-
-function RolesShell({
-  organizationId,
-  title,
-  children,
-}: {
-  organizationId: string;
-  title: string;
-  children: ReactNode;
-}) {
-  return (
-    <main className="min-h-screen bg-background px-4 py-8 text-foreground sm:px-6">
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-6">
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-5">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
-              Gymtrack Space
-            </p>
-            <h1 className="mt-2 text-2xl font-semibold tracking-tight">{title}</h1>
-          </div>
-          <nav aria-label="Role workspace" className="flex flex-wrap gap-2 text-sm">
-            <Link
-              className="rounded-lg border border-border px-3 py-2 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              href={`/dashboard?organization=${encodeURIComponent(organizationId)}`}
-            >
-              Dashboard
-            </Link>
-            <Link
-              className="rounded-lg border border-border px-3 py-2 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              href="/select-organization"
-            >
-              Switch organization
-            </Link>
-          </nav>
-        </header>
-        {children}
-      </div>
-    </main>
   );
 }
