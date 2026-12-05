@@ -29,7 +29,8 @@ const SELECT_CLASS =
 
 export default async function MembershipsPage({ searchParams }: { searchParams: Promise<SearchValues> }) {
   const params = await searchParams;
-  const selected = await selectedOrganization(params.organization, PATH);
+  const request = createCustomerApiRequester();
+  const selected = await selectedOrganization(params.organization, PATH, request);
   if ("failure" in selected) return <MembershipFailure failure={selected.failure} />;
   const organizationId = selected.organizationId;
   if (typeof organizationId !== "string") return <MembershipFailure failure="validation" />;
@@ -41,7 +42,6 @@ export default async function MembershipsPage({ searchParams }: { searchParams: 
   if (siteId) query.set("siteId", siteId);
   if (memberId) query.set("memberId", memberId);
   if (status) query.set("effectiveStatus", status);
-  const request = createCustomerApiRequester();
   const result = await request({
     path: `/memberships?${query}`, organizationId,
     validateResponse: membershipRelationsPageValidator(organizationId, { limit: MEMBERSHIP_PAGE_SIZE, ...filters }),
@@ -54,7 +54,7 @@ export default async function MembershipsPage({ searchParams }: { searchParams: 
   if (!result.ok) {
     // A read that names a member is refused for the member read, so the
     // refusal names it: the request itself states that it filters by member.
-    return <MembershipFailure failure={result.failure} message={await membershipRefusalMessage(result.failure, organizationId, "read", { memberFiltered: Boolean(filters.memberId) })} />;
+    return <MembershipFailure failure={result.failure} message={await membershipRefusalMessage(result.failure, organizationId, "read", { memberFiltered: Boolean(filters.memberId) }, request)} />;
   }
   const { organization, data } = result;
   if (organization.role !== "owner" && data.items.some((item) => !canDisplayMembershipSite(organization, item.siteId))) {

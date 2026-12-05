@@ -1,11 +1,11 @@
 import { redirect } from "next/navigation";
 import { getMeContext } from "@/lib/api/me-context";
-import type { CustomerFailure } from "@/lib/api/customer-api";
+import type { CustomerApiRequester, CustomerFailure } from "@/lib/api/customer-api";
 import { membershipFailureMessage, type MembershipCapability, type MembershipRequest } from "./contracts";
 
-export async function selectedOrganization(value: string | string[] | undefined, path: string): Promise<{ organizationId: string | string[] } | { failure: CustomerFailure }> {
+export async function selectedOrganization(value: string | string[] | undefined, path: string, api?: CustomerApiRequester): Promise<{ organizationId: string | string[] } | { failure: CustomerFailure }> {
   if (value !== undefined) return { organizationId: value };
-  const context = await getMeContext();
+  const context = await (api ? api.getContext() : getMeContext());
   if (!context.ok) {
     if (context.reason === "unauthenticated") redirect("/login");
     if (context.reason === "forbidden") redirect("/no-access");
@@ -32,11 +32,12 @@ export async function membershipRefusalMessage(
   organizationId: string | string[] | undefined,
   capability: MembershipCapability,
   request: MembershipRequest = {},
+  api?: CustomerApiRequester,
 ): Promise<string> {
   if (failure !== "forbidden" || typeof organizationId !== "string") {
     return membershipFailureMessage(failure);
   }
-  const context = await getMeContext();
+  const context = await (api ? api.getContext() : getMeContext());
   if (!context.ok) return membershipFailureMessage(failure);
   const organization = context.context.organizations.find(
     (item) => item.id.toLowerCase() === organizationId.toLowerCase(),

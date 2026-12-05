@@ -19,7 +19,8 @@ const LIMIT = 100;
 export async function EditMembershipScreen({ params, searchParams, inDialog = false }: { inDialog?: boolean; params: Promise<{ membershipId: string }>; searchParams: Promise<{ organization?: string | string[]; planQ?: string | string[] }> }) {
   const FormWorkspace = inDialog ? FormDialogBody : WorkspaceShell;
   const [{ membershipId }, query] = await Promise.all([params, searchParams]);
-  const selected = await selectedOrganization(query.organization, `/dashboard/memberships/${encodeURIComponent(membershipId)}/edit`);
+  const request = createCustomerApiRequester();
+  const selected = await selectedOrganization(query.organization, `/dashboard/memberships/${encodeURIComponent(membershipId)}/edit`, request);
   if ("failure" in selected) return <MembershipFailure failure={selected.failure} />;
   const organizationId = selected.organizationId;
   let planQ: string;
@@ -27,10 +28,9 @@ export async function EditMembershipScreen({ params, searchParams, inDialog = fa
   catch { return <MembershipFailure failure="validation" />; }
   if (typeof organizationId !== "string" || !validUuid(organizationId) || !validUuid(membershipId)) return <MembershipFailure failure="validation" />;
 
-  const requestCustomerApi = createCustomerApiRequester();
-  const membershipResult = await requestCustomerApi({ path: `/memberships/${membershipId}`, organizationId, validateResponse: validateMembershipRead });
+  const membershipResult = await request({ path: `/memberships/${membershipId}`, organizationId, validateResponse: validateMembershipRead });
   if (!membershipResult.ok) {
-    return <MembershipFailure failure={membershipResult.failure} message={await membershipRefusalMessage(membershipResult.failure, organizationId, "update")} />;
+    return <MembershipFailure failure={membershipResult.failure} message={await membershipRefusalMessage(membershipResult.failure, organizationId, "update", {}, request)} />;
   }
   if (membershipResult.data.id.toLowerCase() !== membershipId.toLowerCase()) return <MembershipFailure failure="contract-error" />;
   const membership = membershipResult.data;
@@ -64,10 +64,11 @@ export async function EditMembershipScreen({ params, searchParams, inDialog = fa
   // read for its label only, and a role that may not read plans simply has no
   // label — it is never told it has no access to the organization.
   const agreementLocked = !canChangeMembershipPlan(membershipResult.organization);
+  const currentPlanRequest = request({ path: `/membership-plans/${membership.planId}`, organizationId: membershipResult.organizationId, validateResponse: validatePlan });
   let plans: Plan[];
   let morePlans = false;
   if (agreementLocked) {
-    const currentPlan = await requestCustomerApi({ path: `/membership-plans/${membership.planId}`, organizationId: membershipResult.organizationId, validateResponse: validatePlan });
+    const currentPlan = await currentPlanRequest;
     if (currentPlan.ok) {
       if (currentPlan.data.id.toLowerCase() !== membership.planId.toLowerCase() || currentPlan.data.organizationId.toLowerCase() !== membershipResult.organizationId) return <MembershipFailure failure="contract-error" />;
       plans = [currentPlan.data];
@@ -76,12 +77,14 @@ export async function EditMembershipScreen({ params, searchParams, inDialog = fa
       plans = [];
     }
   } else {
-    const plansResult = await requestCustomerApi<Page<Plan>>({ path: `/membership-plans?${plansQuery}`, organizationId: membershipResult.organizationId, validateResponse: (value) => validatePlanPage(value, { limit: LIMIT, offset: 0 }) });
+    const [plansResult, currentPlan] = await Promise.all([
+      request<Page<Plan>>({ path: `/membership-plans?${plansQuery}`, organizationId: membershipResult.organizationId, validateResponse: (value) => validatePlanPage(value, { limit: LIMIT, offset: 0 }) }),
+      currentPlanRequest,
+    ]);
     if (!plansResult.ok) return <MembershipFailure failure={plansResult.failure} />;
     morePlans = plansResult.data.hasMore;
     plans = plansResult.data.items;
     if (!plans.some((plan) => plan.id.toLowerCase() === membership.planId.toLowerCase())) {
-      const currentPlan = await requestCustomerApi({ path: `/membership-plans/${membership.planId}`, organizationId: membershipResult.organizationId, validateResponse: validatePlan });
       if (!currentPlan.ok) return <MembershipFailure failure={currentPlan.failure} />;
       if (currentPlan.data.id.toLowerCase() !== membership.planId.toLowerCase() || currentPlan.data.organizationId.toLowerCase() !== membershipResult.organizationId) return <MembershipFailure failure="contract-error" />;
       plans = [currentPlan.data, ...plans];

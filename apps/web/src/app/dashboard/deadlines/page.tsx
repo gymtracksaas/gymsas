@@ -1,3 +1,4 @@
+import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ActionLink } from "@/components/actions";
@@ -21,14 +22,15 @@ const columns = ["Nom complet", "Matricule", "Site", "Formule", "Échéance", "R
 
 export default async function DeadlinesPage({ searchParams }: { searchParams: Promise<DeadlineSearch> }) {
   const params = await searchParams;
-  const selection = await selectedStaffOrganization(params.organization, DEADLINES_PATH);
+  const request = createCustomerApiRequester();
+  const selection = await selectedStaffOrganization(params.organization, DEADLINES_PATH, request);
   const filters = deadlineFilters(params);
   const rawOffset = params.offset ?? "0";
   const offset = typeof rawOffset === "string" && /^\d+$/.test(rawOffset) ? Number(rawOffset) : -1;
   if ("failure" in selection || typeof selection.organizationId !== "string" || !filters ||
     !Number.isSafeInteger(offset) || offset < 0 || offset > 100000) return <Unavailable />;
 
-  const result = await listDeadlines(selection.organizationId, filters, offset);
+  const result = await listDeadlines(selection.organizationId, filters, offset, DEADLINE_PAGE_SIZE, request);
   if (!result.ok) {
     if (result.failure === "unauthenticated") redirect("/login");
     return <Unavailable denied={result.failure === "forbidden"} />;

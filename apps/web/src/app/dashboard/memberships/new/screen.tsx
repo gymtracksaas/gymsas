@@ -4,7 +4,7 @@ import Link from "next/link";
 import { FormCancelLink, FormDialogBody } from "@/app/dashboard/_components/dashboard-form-dialog";
 import { actionClass } from "@/components/actions";
 import { EmptyState } from "@/components/empty-state";
-import { createCustomerApiRequester } from "@/lib/api/customer-api";
+import { createCustomerApiRequester, type CustomerApiRequester } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { WorkspaceShell } from "../../_components/workspace-shell";
 import { MembershipFailure } from "../_components/membership-state";
@@ -34,15 +34,16 @@ function creationFilters(params: SearchValues): CreationFilters {
 
 export async function NewMembershipScreen({ searchParams, inDialog = false }: { searchParams: Promise<SearchValues>; inDialog?: boolean }) {
   const params = await searchParams;
-  const selected = await selectedOrganization(params.organization, PATH);
+  const request = createCustomerApiRequester();
+  const selected = await selectedOrganization(params.organization, PATH, request);
   if ("failure" in selected) return <MembershipFailure failure={selected.failure} />;
   const organizationId = selected.organizationId;
   if (typeof organizationId !== "string") return <MembershipFailure failure="validation" />;
   let filters: CreationFilters;
   try { filters = creationFilters(params); }
   catch { return <MembershipFailure failure="validation" />; }
-  if (filters.memberId) return <PrefilledMembership organizationId={organizationId.toLowerCase()} {...filters} inDialog={inDialog} />;
-  return <StandardCreation organizationId={organizationId.toLowerCase()} filters={filters} inDialog={inDialog} />;
+  if (filters.memberId) return <PrefilledMembership organizationId={organizationId.toLowerCase()} {...filters} request={request} inDialog={inDialog} />;
+  return <StandardCreation organizationId={organizationId.toLowerCase()} filters={filters} request={request} inDialog={inDialog} />;
 }
 
 /**
@@ -64,12 +65,11 @@ function CreationWorkspace({ organization, organizationId, children, inDialog }:
   </FormWorkspace>;
 }
 
-async function StandardCreation({ organizationId, filters, inDialog }: { organizationId: string; filters: CreationFilters; inDialog: boolean }) {
+async function StandardCreation({ organizationId, filters, inDialog, request }: { organizationId: string; filters: CreationFilters; inDialog: boolean; request: CustomerApiRequester }) {
   // The capability is known from live context before any domain fetch, so an
   // unsupported write surface is refused without issuing a request the API
   // would deny. A custom role needs the live memberships.create grant plus the
   // read co-grants the API requires for the same operation.
-  const request = createCustomerApiRequester();
   const context = await request.getContext();
   if (!context.ok) {
     return <MembershipFailure failure={context.reason === "unauthenticated" ? "unauthenticated" : context.reason === "forbidden" ? "forbidden" : "unavailable"} />;

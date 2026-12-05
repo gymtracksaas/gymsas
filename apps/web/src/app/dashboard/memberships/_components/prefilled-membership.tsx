@@ -1,6 +1,6 @@
 import { LiveFilterForm } from "@/app/dashboard/_components/live-filter-form";
 import { FormCancelLink, FormDialogBody } from "../../_components/dashboard-form-dialog";
-import { createCustomerApiRequester } from "@/lib/api/customer-api";
+import type { CustomerApiRequester } from "@/lib/api/customer-api";
 import { WorkspaceShell } from "../../_components/workspace-shell";
 import { createMembershipAction } from "../actions";
 import { loadPrefilledCreation } from "../prefilled-creation";
@@ -14,9 +14,9 @@ const FIELD =
 const WORKSPACE_LINK =
   "inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
-export async function PrefilledMembership(props: { organizationId: string; memberId: string; siteId: string; planQ: string; inDialog?: boolean }) {
-  const result = await loadPrefilledCreation(createCustomerApiRequester(), props);
-  if (!result.ok) return <MembershipFailure failure={result.failure} message={await membershipRefusalMessage(result.failure, props.organizationId, "create")} />;
+export async function PrefilledMembership(props: { organizationId: string; memberId: string; siteId: string; planQ: string; request: CustomerApiRequester; inDialog?: boolean }) {
+  const result = await loadPrefilledCreation(props.request, props);
+  if (!result.ok) return <MembershipFailure failure={result.failure} message={await membershipRefusalMessage(result.failure, props.organizationId, "create", {}, props.request)} />;
   const { member, organization, plans } = result;
   const selectedMember = { id: member.id, name: memberChoiceLabel(member, organization.sites) };
   const FormWorkspace = props.inDialog ? FormDialogBody : WorkspaceShell;
