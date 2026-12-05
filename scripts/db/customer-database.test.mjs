@@ -121,7 +121,7 @@ check('catalog preserves customer policies and restricts credential-gated access
       permissive: 'RESTRICTIVE',
       roles: ['gymtrack_runtime'],
       cmd: 'ALL',
-      qual: 'private.credential_gate_allows_business_access()',
+      qual: '( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)',
       with_check: 'private.credential_gate_allows_business_access()',
     });
     const grants = snapshot.runtimePrivileges.find(row => row.name === name);

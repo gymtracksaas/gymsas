@@ -124,6 +124,53 @@ test("Owner views local membership deadlines, exports all matching rows and sees
     await expect(table.getByRole("row")).toHaveCount(3);
     await page.unroute(exportPath);
 
+    const lateDownloads: string[] = [];
+    const exportPageErrors: string[] = [];
+    const recordDownload = (download: { suggestedFilename(): string }) => lateDownloads.push(download.suggestedFilename());
+    const recordPageError = (error: Error) => exportPageErrors.push(error.message);
+    page.on("download", recordDownload);
+    page.on("pageerror", recordPageError);
+    for (const stage of ["headers", "body"] as const) {
+      await page.evaluate(stage => {
+        const fetchOriginal = window.fetch;
+        const root = document.documentElement;
+        window.fetch = (input, init) => {
+          if (typeof input !== "string" || !input.startsWith("/dashboard/deadlines/export?")) {
+            return fetchOriginal(input, init);
+          }
+
+          const signal = init?.signal;
+          const response = new Response(new ReadableStream({
+            start(stream) {
+              const finish = () => {
+                stream.enqueue(new TextEncoder().encode("late export"));
+                stream.close();
+              };
+              if (stage === "headers") finish();
+              else signal?.addEventListener("abort", finish, { once: true });
+            },
+          }), { headers: { "content-type": "text/csv" } });
+          root.dataset.deadlineExportStage = stage;
+          signal?.addEventListener("abort", () => {
+            root.dataset.deadlineExportAborted = stage;
+            window.fetch = fetchOriginal;
+          }, { once: true });
+          if (stage === "body") return Promise.resolve(response);
+          return new Promise(resolve => signal?.addEventListener("abort", () => resolve(response), { once: true }));
+        };
+      }, stage);
+      await page.getByRole("button", { name: "Exporter en CSV" }).click();
+      await expect(page.locator("html")).toHaveAttribute("data-deadline-export-stage", stage);
+      await view.selectOption(stage === "headers" ? "overdue" : "today");
+      await expect(page.locator("html")).toHaveAttribute("data-deadline-export-aborted", stage);
+      await expect(page.getByRole("button", { name: "Exporter en CSV" })).toBeEnabled();
+      await expect(page.getByRole("alert").filter({ hasText: "L’export des échéances est indisponible." })).toHaveCount(0);
+    }
+    expect(lateDownloads).toEqual([]);
+    expect(exportPageErrors).toEqual([]);
+    page.off("download", recordDownload);
+    page.off("pageerror", recordPageError);
+
     await view.selectOption("upcoming");
     await expect(table.getByRole("row")).toHaveCount(5);
     await expect(table.getByText(/Tomorrow/)).toBeVisible();
