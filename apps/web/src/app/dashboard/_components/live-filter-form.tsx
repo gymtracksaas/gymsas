@@ -3,7 +3,7 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useSyncExternalStore, useTransition, type ComponentProps } from "react";
 
-const TEXT_FILTER_DEBOUNCE_MS = 150;
+const TEXT_FILTER_DEBOUNCE_MS = 300;
 
 function subscribeToHydration() {
   return () => undefined;
@@ -56,10 +56,6 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
   const isComposing = useRef(false);
   const compositionEndQuery = useRef<string | null>(null);
   const draftQuery = useRef<string | null>(null);
-  const queryRef = useRef(query);
-  useEffect(() => {
-    queryRef.current = query;
-  }, [query]);
 
   function cancelDebounce() {
     if (debounceTimer.current) {
@@ -126,7 +122,8 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
   function apply() {
     if (!form.current) return;
     const next = serializeForm(form.current);
-    if (next === (requestedQuery.current ?? queryRef.current)) {
+    const committedQuery = new URLSearchParams(window.location.search).toString();
+    if (next === (requestedQuery.current ?? committedQuery)) {
       draftQuery.current = null;
       return;
     }
