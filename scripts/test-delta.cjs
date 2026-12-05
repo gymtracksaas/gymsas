@@ -4,11 +4,14 @@
 const { execFileSync } = require('node:child_process');
 const { parseArgs } = require('node:util');
 
-const TEST_DECL_RE = /^\s*(?:it|test)(?:\.(?:each|concurrent|sequential|skip|only|todo|fixme))?\s*\(/;
+const TEST_DECL_RE = /^\s*(?:it|test)(?:\.(?:each|concurrent|sequential|skip|only|todo|fixme))?\s*[(<]/;
 
 function classifyTestFile(file) {
   const normalized = String(file).replaceAll('\\', '/');
-  if (/^tests\/e2e\/.+\.spec\.ts$/.test(normalized)) {
+  if (
+    /^tests\/e2e\/.+\.spec\.ts$/.test(normalized) ||
+    /^apps\/web\/test-support\/[^/]+\.browser\.test\.mjs$/.test(normalized)
+  ) {
     return 'e2e';
   }
   if (/^apps\/api\/test\/.+\.integration\.test\.ts$/.test(normalized)) {

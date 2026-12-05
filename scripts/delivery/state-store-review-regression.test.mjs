@@ -96,10 +96,10 @@ async function makeDisposableRemote(t) {
   const bare = join(root, 'remote.git');
   const work = join(root, 'work');
   await execFileAsync('git', ['init', '--bare', bare]);
-  await execFileAsync('git', ['init', work]);
-  await git(work, ['config', 'user.name', 'Fixture Owner']);
-  await git(work, ['config', 'user.email', 'fixture@example.invalid']);
-  await git(work, ['remote', 'add', 'origin', bare]);
+  await execFileAsync('git', [
+    'clone', '--quiet', '--config', 'user.name=Fixture Owner',
+    '--config', 'user.email=fixture@example.invalid', bare, work,
+  ]);
   const transport = createGitCliTransport({ repoDir: work });
   const store = createStateStore({ transport });
   return { root, bare, work, transport, store };

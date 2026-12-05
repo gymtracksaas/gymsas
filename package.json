@@ -43,7 +43,6 @@
     "db:apply:prod": "node scripts/db/manual-prod.mjs",
     "db:plan:prod": "node scripts/db/manual-prod.mjs --plan",
     "test:database": "./scripts/db/test-isolated.sh",
-    "obs:spike": "node scripts/observability/otel-spike.mjs",
     "test:e2e": "playwright test",
     "qa:journeys": "node scripts/qa/run-journeys.mjs",
     "qa:prove": "node scripts/qa/prove-journey.mjs",

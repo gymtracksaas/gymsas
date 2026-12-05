@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, chmodSync } from 'node:fs';
@@ -7,11 +7,32 @@ import { pathToFileURL } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 
 const script = resolve('tests/e2e/preflight.ts');
+const manifest = readFileSync(resolve('package.json'));
+const pinnedPnpm = JSON.parse(manifest).packageManager.split('@')[1];
+const toolRoot = mkdtempSync(join(tmpdir(), 'qa-preflight-tools-'));
+const browsers = join(toolRoot, 'browsers');
+const bin = join(toolRoot, 'bin');
+after(() => rmSync(toolRoot, { recursive: true, force: true }));
+
+if (process.platform !== 'win32') fakePnpm(bin, pinnedPnpm);
+
+function prepareBrowser() {
+  const moduleUrl = pathToFileURL(resolve('node_modules/@playwright/test/index.mjs')).href;
+  const executable = spawnSync(process.execPath, ['--input-type=module', '-e',
+    `import { chromium } from ${JSON.stringify(moduleUrl)}; process.stdout.write(chromium.executablePath());`],
+  { env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: browsers }, encoding: 'utf8', timeout: 10000 });
+  assert.equal(executable.status, 0, executable.stderr);
+  mkdirSync(dirname(executable.stdout), { recursive: true });
+  writeFileSync(executable.stdout, 'synthetic presence only; never launched');
+}
+
+let browserPrepared = false;
+
 function run(values = {}, args = [], file, prepared = false, before = () => {}) {
   const cwd = mkdtempSync(join(tmpdir(), 'qa-preflight-'));
   try {
     if (prepared) {
-      writeFileSync(join(cwd, 'package.json'), readFileSync(resolve('package.json')));
+      writeFileSync(join(cwd, 'package.json'), manifest);
       for (const path of ['node_modules/@playwright/test/package.json', 'apps/api/node_modules/oxlint/bin/oxlint', 'apps/web/node_modules/next/dist/bin/next', 'apps/api/dist/main.js', 'apps/web/.next/BUILD_ID']) {
         const target = join(cwd, path);
         mkdirSync(join(target, '..'), { recursive: true });
@@ -21,16 +42,15 @@ function run(values = {}, args = [], file, prepared = false, before = () => {}) 
     if (file) writeFileSync(join(cwd, '.env.qa'), file);
     before(cwd);
     const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('E2E_') && !name.startsWith('NEXT_PUBLIC_')));
-    const childEnv = { ...env, ...values };
-    if (prepared) {
-      childEnv.PLAYWRIGHT_BROWSERS_PATH = join(cwd, 'browsers');
-      const moduleUrl = pathToFileURL(resolve('node_modules/@playwright/test/index.mjs')).href;
-      const executable = spawnSync(process.execPath, ['--input-type=module', '-e',
-        `import { chromium } from ${JSON.stringify(moduleUrl)}; process.stdout.write(chromium.executablePath());`],
-      { env: childEnv, encoding: 'utf8', timeout: 10000 });
-      assert.equal(executable.status, 0, executable.stderr);
-      mkdirSync(dirname(executable.stdout), { recursive: true });
-      writeFileSync(executable.stdout, 'synthetic presence only; never launched');
+    const childEnv = {
+      ...env,
+      ...(process.platform !== 'win32' ? { PATH: bin } : {}),
+      PLAYWRIGHT_BROWSERS_PATH: prepared ? browsers : join(cwd, 'browsers'),
+      ...values,
+    };
+    if (prepared && !browserPrepared) {
+      prepareBrowser();
+      browserPrepared = true;
     }
     const result = spawnSync(process.execPath, ['--experimental-strip-types', script, ...args], {
       cwd, env: childEnv, encoding: 'utf8', timeout: 20000,
@@ -94,16 +114,14 @@ function fakePnpm(directory, version) {
 }
 
 test('ignores relative PATH entries when probing pnpm', () => {
-  const pinned = JSON.parse(readFileSync(resolve('package.json'), 'utf8')).packageManager.split('@')[1];
-  const result = run({ PATH: '.' }, [], undefined, false, (cwd) => fakePnpm(cwd, pinned));
+  const result = run({ PATH: '.' }, [], undefined, false, (cwd) => fakePnpm(cwd, pinnedPnpm));
   assert.ok(result.output.includes('MISSING: pnpm (package.json packageManager)'), result.output);
 });
 
 test('probes pnpm from absolute PATH entries and compares the pinned version', { skip: process.platform === 'win32' }, () => {
-  const pinned = JSON.parse(readFileSync(resolve('package.json'), 'utf8')).packageManager.split('@')[1];
   const directory = mkdtempSync(join(tmpdir(), 'qa-preflight-bin-'));
   try {
-    fakePnpm(directory, pinned);
+    fakePnpm(directory, pinnedPnpm);
     const matching = run({ PATH: directory });
     assert.ok(matching.output.includes('READY: pnpm (package.json packageManager)'), matching.output);
     fakePnpm(directory, '0.0.1');

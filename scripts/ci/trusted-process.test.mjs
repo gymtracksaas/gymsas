@@ -6,10 +6,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runTrustedProcess, sanitizeTrustedEnv, capabilityAllowlist, trustedPath } from './trusted-process.mjs';
 
-const printEnv = key => `process.stdout.write(process.env[${JSON.stringify(key)}] ?? 'absent')`;
-const runNode = (script, capability) => String(
-  runTrustedProcess('node', ['--input-type=module', '-e', script], { encoding: 'utf8', capability }),
-);
+function readChildEnv(capability, keys) {
+  const script = `process.stdout.write(JSON.stringify(Object.fromEntries(
+    ${JSON.stringify(keys)}.map(key => [key, process.env[key] ?? null])
+  )));`;
+  return JSON.parse(runTrustedProcess('node', ['--input-type=module', '-e', script], { encoding: 'utf8', capability }));
+}
 
 // Point process.env at synthetic canaries for the duration of one test.
 // runTrustedProcess reads the real parent environment, so mutating it (and
@@ -52,23 +54,21 @@ test('child env carries only the capability allowlist drawn from the real parent
     MIGRATION_DATABASE_URL: 'postgres://synthetic/canary',
     HOME: '/untrusted/candidate-home',
   });
-  for (const key of ['NODE_OPTIONS', 'LD_PRELOAD', 'SOPS_AGE_KEY', 'VERCEL_TOKEN', 'GITLAB_CONFIG_READ_TOKEN', 'MIGRATION_DATABASE_URL', 'HOME']) {
-    assert.equal(runNode(printEnv(key), 'default'), 'absent', `default child must not see ${key}`);
-  }
-  assert.equal(runNode(printEnv('PATH'), 'default'), trustedPath);
-  // Each credential capability sees only its own key, drawn from the parent.
-  assert.equal(runNode(printEnv('SOPS_AGE_KEY'), 'sops'), 'sops-canary');
-  assert.equal(runNode(printEnv('VERCEL_TOKEN'), 'sops'), 'absent');
-  assert.equal(runNode(printEnv('SOPS_AGE_KEY'), 'hosting'), 'absent');
-  assert.equal(runNode(printEnv('VERCEL_TOKEN'), 'hosting'), 'vercel-canary');
-  assert.equal(runNode(printEnv('GITLAB_CONFIG_READ_TOKEN'), 'git-remote'), 'gitlab-canary');
-  assert.equal(runNode(printEnv('VERCEL_TOKEN'), 'git-remote'), 'absent');
-  assert.equal(runNode(printEnv('MIGRATION_DATABASE_URL'), 'sql'), 'postgres://synthetic/canary');
-  assert.equal(runNode(printEnv('SOPS_AGE_KEY'), 'sql'), 'absent');
-  // Every child gets the forced git config isolation, never candidate toggles.
-  for (const cap of ['default', 'git-remote', 'sops', 'ci-context', 'sql', 'hosting']) {
-    assert.equal(runNode(printEnv('GIT_TERMINAL_PROMPT'), cap), '0');
-    assert.equal(runNode(printEnv('GIT_CONFIG_GLOBAL'), cap), '/dev/null');
+  const isolatedGit = { GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_GLOBAL: '/dev/null' };
+  const cases = {
+    default: {
+      NODE_OPTIONS: null, LD_PRELOAD: null, HOME: null, PATH: trustedPath,
+      SOPS_AGE_KEY: null, VERCEL_TOKEN: null, GITLAB_CONFIG_READ_TOKEN: null, MIGRATION_DATABASE_URL: null,
+    },
+    sops: { SOPS_AGE_KEY: 'sops-canary', VERCEL_TOKEN: null },
+    hosting: { SOPS_AGE_KEY: null, VERCEL_TOKEN: 'vercel-canary' },
+    'git-remote': { GITLAB_CONFIG_READ_TOKEN: 'gitlab-canary', VERCEL_TOKEN: null },
+    sql: { MIGRATION_DATABASE_URL: 'postgres://synthetic/canary', SOPS_AGE_KEY: null },
+    'ci-context': {},
+  };
+  for (const [capability, values] of Object.entries(cases)) {
+    const expected = { ...values, ...isolatedGit };
+    assert.deepEqual(readChildEnv(capability, Object.keys(expected)), expected, capability);
   }
 });
 

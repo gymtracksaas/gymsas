@@ -98,8 +98,6 @@ const scriptCompanionTests = {
   'scripts/ci/circleci-inspect.mjs': ['scripts/ci/circleci-inspect.test.mjs', 'scripts/ci/collect-timings.test.mjs'],
   'scripts/ci/trusted-process.mjs': ['scripts/db/apply-cutover-prefix.test.mjs', 'scripts/db/manual-receipt.test.mjs', 'scripts/delivery/inputs.test.mjs', 'scripts/delivery/privileged-entry.test.mjs'],
   'scripts/ci/assert-current-head.mjs': ['scripts/db/apply-steps.test.mjs', 'scripts/db/migration-candidate.test.mjs', 'scripts/db/workflow.test.mjs', 'scripts/delivery/coordinator.test.mjs', 'scripts/delivery/inputs.test.mjs', 'scripts/tests/ci.test.mjs', 'scripts/tests/delivery.test.mjs'],
-  'scripts/observability/otel-spike.mjs': ['scripts/tests/otel-spike-harness.test.mjs'],
-  'scripts/observability/otel-spike-queries.mjs': ['scripts/tests/otel-spike-queries.test.mjs'],
   'scripts/db/assert-current-develop.mjs': ['scripts/db/current-develop.test.mjs'],
   'scripts/db/assert-target.mjs': ['scripts/db/target.test.mjs', 'scripts/db/workflow.test.mjs'],
   'scripts/db/bash-path.mjs': ['scripts/dev/bash-path.test.mjs', 'scripts/db/test-isolated.test.mjs', 'scripts/db/workflow.test.mjs', 'scripts/dev/checks-changed.test.mjs'],
