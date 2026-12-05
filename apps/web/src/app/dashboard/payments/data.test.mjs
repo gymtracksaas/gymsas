@@ -191,11 +191,17 @@ const contextResponse = (organizations) => Response.json({
   platformAdmin: false,
 });
 
-test("filtered Payments resolves context once for selection, ledger and collector", async () => {
+test("filtered Payments resolves context once and starts the collector alongside the ledger", async () => {
   const fallback = respond;
-  respond = (request) => request.url.includes("/staff?")
-    ? Response.json({ items: [staffMember(21)], limit: 1, offset: 0, hasMore: false })
-    : fallback(request);
+  const collectorStarted = Promise.withResolvers();
+  respond = async (request) => {
+    if (request.url.includes("/payments?")) await collectorStarted.promise;
+    if (request.url.includes("/staff?")) {
+      collectorStarted.resolve();
+      return Response.json({ items: [staffMember(21)], limit: 1, offset: 0, hasMore: false });
+    }
+    return fallback(request);
+  };
 
   assert.match(await renderPage(PaymentsPage, selectionParams()), /Assistant 21/);
   assert.deepEqual(
@@ -223,20 +229,23 @@ test("filtered Staff resolves context once for the staff list and owner role opt
   assert.equal(globalThis.__ledgerProbe.authCalls, 2);
 });
 
-test("Payments ledger failures never look up the selected collector", async () => {
+test("Payments ledger failures never render the selected collector", async () => {
   const fallback = respond;
   for (const [status, expected] of [[401, "/login"], [403, "Accès refusé"], [503, "Caisse indisponible"]]) {
     calls.length = 0;
     respond = (request) => request.url.includes("/payments?")
       ? Response.json({ message: "ledger failed" }, { status })
-      : fallback(request);
+      : request.url.includes("/staff?")
+        ? Response.json({ items: [staffMember(21)], limit: 1, offset: 0, hasMore: false })
+        : fallback(request);
     const render = renderPage(PaymentsPage, selectionParams());
     if (status === 401) {
       await assert.rejects(render, { digest: "NEXT_REDIRECT;replace;/login;307;" });
     } else {
-      assert.match(await render, new RegExp(expected));
+      const html = await render;
+      assert.match(html, new RegExp(expected));
+      assert.doesNotMatch(html, /Assistant 21/);
     }
-    assert.deepEqual(requestedPaths().filter((path) => path !== "/v1/me/context"), ["/payments"]);
   }
 });
 

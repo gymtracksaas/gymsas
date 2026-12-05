@@ -41,20 +41,21 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
   const offset = typeof rawOffset === "string" && /^\d+$/.test(rawOffset) ? Number(rawOffset) : -1;
   if (!filters || !Number.isSafeInteger(offset) || offset < 0 || offset > 100000) return <Unavailable />;
 
-  const ledger = await listPayments(organizationId, filters, offset, request);
+  const [ledger, selectedCollector] = await Promise.all([
+    listPayments(organizationId, filters, offset, request),
+    filters.recordedByAuthUserId
+      ? resolveLedgerCollector(organizationId, filters.recordedByAuthUserId, request)
+      : null,
+  ]);
   if (!ledger.ok) {
     if (ledger.failure === "unauthenticated") redirect("/login");
     return <Unavailable denied={ledger.failure === "forbidden"} />;
   }
 
-  const selectedCollector = filters.recordedByAuthUserId
-    ? await resolveLedgerCollector(organizationId, filters.recordedByAuthUserId, request)
-    : null;
   const selectedCollectorLabel = selectedCollector?.ok ? selectedCollector.collector?.label ?? null : null;
 
   const canReverse = canReverseCash(organization);
-  const siteName = (siteId: string) =>
-    organization.sites.find((site) => site.id.toLowerCase() === siteId.toLowerCase())?.name ?? siteId;
+  const siteNames = new Map(organization.sites.map(site => [site.id.toLowerCase(), site.name]));
   const hasFilters = Boolean(filters.siteId || filters.recordedByAuthUserId || filters.receivedFrom || filters.receivedTo);
 
   return (
@@ -94,7 +95,7 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
                 <tr>{[...columns, ...(canReverse ? ["Actions"] : [])].map(column => <th key={column} scope="col" className="px-4 py-3 font-medium">{column}</th>)}</tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {ledger.data.items.map(item => <LedgerRow canReverse={canReverse} cashPinRequired={organization.cashPinRequired} hasCashPin={organization.hasCashPin} item={item} key={item.id} organizationId={organizationId} siteName={siteName(item.siteId)} />)}
+                {ledger.data.items.map(item => <LedgerRow canReverse={canReverse} cashPinRequired={organization.cashPinRequired} hasCashPin={organization.hasCashPin} item={item} key={item.id} organizationId={organizationId} siteName={siteNames.get(item.siteId.toLowerCase()) ?? item.siteId} />)}
               </tbody>
             </table>
           </Card>
