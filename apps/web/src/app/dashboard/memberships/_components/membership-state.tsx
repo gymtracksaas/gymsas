@@ -4,7 +4,7 @@ import type { CustomerFailure } from "@/lib/api/customer-api";
 import { membershipFailureMessage } from "../contracts";
 import { WorkspaceScopeClear } from "../../_components/dashboard-shell";
 
-export function MembershipShell({ organizationId, title, children }: { organizationId: string; title: string; children: ReactNode }) {
+function MembershipShell({ organizationId, title, children }: { organizationId: string; title: string; children: ReactNode }) {
   return <>
     <WorkspaceScopeClear />
     <main className="min-h-screen bg-background px-4 py-6 text-foreground sm:px-6 sm:py-10"><div className="mx-auto flex w-full max-w-5xl flex-col gap-6">

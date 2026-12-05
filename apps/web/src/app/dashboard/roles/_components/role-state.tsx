@@ -32,7 +32,7 @@ export function RolesFailure({ failure }: { failure: CustomerFailure }) {
   );
 }
 
-export function RolesShell({
+function RolesShell({
   organizationId,
   title,
   children,

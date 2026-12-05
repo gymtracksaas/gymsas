@@ -59,7 +59,7 @@ function pendingInvitationStore(): PendingInvitationStore | null {
 }
 
 /** Fired on this tab whenever pending state is written or cleared. */
-export const PENDING_INVITATION_CHANGED_EVENT = "gymtrack:pending-invitation-changed";
+const PENDING_INVITATION_CHANGED_EVENT = "gymtrack:pending-invitation-changed";
 
 function notifyPendingInvitationChanged(): void {
   if (typeof window === "undefined") return;

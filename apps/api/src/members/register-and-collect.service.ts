@@ -24,7 +24,7 @@ import { readCashReceipt, type CashReceipt } from '../payments/receipt.js';
 import { idempotencyKey } from '../payments/validation.js';
 import { createScopedMembership } from '../memberships/memberships-write.service.js';
 
-export function registerAndCollectBody(value: unknown) {
+function registerAndCollectBody(value: unknown) {
   const body = bodyRecord(value, [
     'siteId', 'firstName', 'lastName', 'phone', 'email', 'planId', 'startDate', 'pin',
   ]);

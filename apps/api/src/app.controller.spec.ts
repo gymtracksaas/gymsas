@@ -39,12 +39,6 @@ describe('AppController', () => {
     appController = app.get<AppController>(AppController);
   });
 
-  describe('root', () => {
-    it('should return the API name', () => {
-      expect(appController.getHello()).toBe('GymSaaS API');
-    });
-  });
-
   it('keeps the liveness endpoint independent of database readiness', () => {
     expect(appController.health()).toEqual({ status: 'ok' });
     expect(checkReadiness).not.toHaveBeenCalled();

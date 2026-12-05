@@ -29,7 +29,7 @@ export interface DashboardNavigation {
   readonly utilities: readonly DashboardNavItem[];
 }
 
-export function dashboardHref(organizationId: string): string {
+function dashboardHref(organizationId: string): string {
   return `/dashboard?organization=${encodeURIComponent(organizationId)}`;
 }
 

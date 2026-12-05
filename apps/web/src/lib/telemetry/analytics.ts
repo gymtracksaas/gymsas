@@ -5,7 +5,7 @@ import { telemetryConfig } from "./config.ts";
 import { parseProductEvent, type ProductEvent } from "./policy.ts";
 import { SESSION_REVISION_COOKIE } from "../auth/session-revision.ts";
 
-export const CONSENT_KEY = "gymtrack.analytics-permission.v1";
+const CONSENT_KEY = "gymtrack.analytics-permission.v1";
 const SDK_CONSENT_KEY = "gymtrack.analytics-sdk-permission.v1";
 const AUTH_STORAGE_KEY = /^sb-.+-auth-token$/;
 const CHANGE_EVENT = "gymtrack:analytics-permission";
@@ -112,7 +112,7 @@ function teardownTransport() {
   } catch {}
 }
 
-export function stopAnalytics() {
+function stopAnalytics() {
   teardownTransport();
   lastView = null;
 }

@@ -8,6 +8,7 @@ Find defects that could break the change's intended behavior. Read the linked is
 - Scale depth to impact. Read authorization, tenancy, payments, SQL, credentials, CI and release changes closely. For docs, check that instructions are true, usable and consistent with their owning source.
 - Look for submitted IDs treated as entitlement, work escaping identity-bound `tx`, weakened RLS/grants/tests, expanded migration authority or a disabled delivery path described as active.
 - Check the affected existing entry points, callers and failure/recovery paths. A passing mock or skipped database test is not live proof.
+- Apply the [Testing Keep Bar](docs/TESTING.md): any reviewer requesting a new permanent test must name the exact future regression and why existing checks (types, schemas, lint, current tests) would miss it; authors may decline cosmetic or exotic-edge coverage nits.
 - Verify the issue acceptance boundary, [MR template](.gitlab/merge_request_templates/Default.md), exact-revision evidence and recovery method. Separate code readiness, merge readiness and operational readiness. Use `Closes` only when the issue's completion boundary is met.
 
 ## Report findings people can act on

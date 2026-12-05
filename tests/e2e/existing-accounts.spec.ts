@@ -7,6 +7,7 @@ import {
 } from "./environment";
 
 test.beforeEach(() => {
+  // quarantine: #109 requires external QA account fixtures
   test.skip(
     missingAccountConfiguration().length > 0,
     "BLOCKED: dedicated QA accounts/organization fixtures unavailable; run test:e2e:accounts preflight",

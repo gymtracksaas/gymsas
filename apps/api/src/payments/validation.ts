@@ -11,7 +11,7 @@ import {
 } from '../customer-domain/validation/scalars.js';
 import { invalidRequest } from '../customer-domain/errors/customer-domain.error.js';
 
-export const paymentStates = [
+const paymentStates = [
   'paid',
   'unpaid',
   'overdue',
@@ -33,7 +33,7 @@ export function moneyMinor(value: unknown): string {
   return value;
 }
 
-export function instant(value: unknown): string {
+function instant(value: unknown): string {
   if (
     typeof value !== 'string' ||
     !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value)
@@ -96,7 +96,7 @@ export function createPayment(value: unknown) {
 }
 export type CreatePayment = ReturnType<typeof createPayment>;
 
-export function reversePayment(value: unknown) {
+function reversePayment(value: unknown) {
   const body = bodyRecord(value, ['reason']);
   required(body, ['reason']);
   return { reason: trimmedText(body.reason, 500) };

@@ -134,11 +134,11 @@ export const DIRECTORY_EMPTY_BODY =
   "Gymtrack returned an empty organization list. Create an organization to start onboarding a gym.";
 
 export const DIRECTORY_UNAVAILABLE_HEADING = "Organizations could not be loaded";
-export const DIRECTORY_UNAVAILABLE_BODY =
+const DIRECTORY_UNAVAILABLE_BODY =
   "Gymtrack did not return the Admin organization data, so no result is being shown. This is not an empty workspace.";
 
 export const DIRECTORY_NO_MATCH_HEADING = "No organizations match these filters";
-export const DIRECTORY_NO_MATCH_BODY =
+const DIRECTORY_NO_MATCH_BODY =
   "Clear the search or the lifecycle filter to broaden your results.";
 
 export const DIRECTORY_RETRY_LABEL = "Retry";

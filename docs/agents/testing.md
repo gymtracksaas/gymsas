@@ -1,5 +1,7 @@
 # Testing, validation and debugging
 
+For what belongs in permanent CI tests (Keep Bar, Sacred Keep List, and review rules), see [docs/TESTING.md](../TESTING.md).
+
 ## Choose your verification path
 
 Always record the exact command, environment, role/path, and outcome.

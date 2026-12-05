@@ -3,8 +3,11 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realp
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { createRequire } from 'node:module';
 import { pnpmPath } from '../qa/pnpm-path.mjs';
 import { bashPath } from '../db/bash-path.mjs';
+
+const require = createRequire(import.meta.url);
 
 const root = resolve(import.meta.dirname, '../..');
 const usage = `node scripts/dev/checks-changed.mjs [--plan] [--json] [--base origin/develop]
@@ -300,6 +303,17 @@ export async function main(argv) {
     for (const decision of plan.decisions) console.log(`${decision.status} ${decision.scope}: ${decision.reason}${decision.commands.length ? ` Commands: ${decision.commands.join(' ; ')}` : ''}`);
     for (const job of plan.jobs) console.log(JSON.stringify(job));
     for (const warning of plan.warnings) console.log(`NOTICE: ${warning}`);
+    if (plan.files.length > 0 && existsSync(resolve(root, 'scripts/test-delta.cjs'))) {
+      try {
+        const { parseTestDelta, formatAdvisory } = require(resolve(root, 'scripts/test-delta.cjs'));
+        const range = `${values.base}...HEAD`;
+        const diffText = git(root, ['diff', '-U0', '--no-color', '--no-renames', range]);
+        const addedFiles = git(root, ['diff', '--name-only', '--diff-filter=A', '--no-renames', range]).split('\n').map(s => s.trim()).filter(Boolean);
+        const delta = parseTestDelta(diffText, addedFiles);
+        if (delta.triggered) console.log(formatAdvisory(delta, range));
+      } catch {
+      }
+    }
   }
   const lintCommands = [...new Set(plan.decisions.filter((decision) => decision.status === 'RUN' && decision.scope !== 'dependencies').flatMap((decision) => decision.commands))];
   const verifyManifests = plan.decisions.some(decision => decision.scope === 'dependencies' && decision.status === 'RUN');

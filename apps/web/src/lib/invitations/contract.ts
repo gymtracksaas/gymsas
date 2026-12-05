@@ -28,7 +28,7 @@ export const INVITATION_ACCEPT_ENDPOINT = "/invite/accept";
  * `INVITATION_INVALID` anyway. Bounded well above the signup → email
  * confirmation → callback round trip.
  */
-export const MAX_PENDING_INVITATION_AGE_MS = 72 * 60 * 60 * 1000;
+const MAX_PENDING_INVITATION_AGE_MS = 72 * 60 * 60 * 1000;
 
 export type InvitationOrganizationStatus = "provisioning" | "active" | "suspended";
 
@@ -80,7 +80,7 @@ export type InvitationAcceptResult =
 /** Every status the relay is allowed to emit, resolve and accept alike. */
 export type InvitationRelayStatus = InvitationResolveStatus | InvitationAcceptStatus;
 
-export function isInvitationRelayStatus(value: unknown): value is InvitationRelayStatus {
+function isInvitationRelayStatus(value: unknown): value is InvitationRelayStatus {
   return (
     value === "resolved" ||
     value === "accepted" ||
@@ -126,13 +126,13 @@ export function isInvitationAcceptStatus(
   return typeof value === "string" && ACCEPT_STATUSES.includes(value);
 }
 
-export function asRecord(value: unknown): Record<string, unknown> | null {
+function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
 }
 
-export function asNonEmptyString(value: unknown): string | null {
+function asNonEmptyString(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
 }
 

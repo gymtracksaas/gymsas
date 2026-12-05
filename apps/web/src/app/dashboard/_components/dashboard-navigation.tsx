@@ -15,10 +15,7 @@ import { cn } from "@/lib/utils";
 
 import type { DashboardNavKey } from "./dashboard-navigation-model";
 
-export {
-  dashboardHref,
-  dashboardNavigation,
-} from "./dashboard-navigation-model";
+export { dashboardNavigation } from "./dashboard-navigation-model";
 export type {
   DashboardNavGroup,
   DashboardNavItem,

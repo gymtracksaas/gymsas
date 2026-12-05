@@ -16,7 +16,7 @@ import type { StatusTone } from "@/lib/ui/presentation";
  *     confirmation without moving focus.
  */
 
-export const TONE_PILL_CLASS: Record<StatusTone, string> = {
+const TONE_PILL_CLASS: Record<StatusTone, string> = {
   neutral: "border-border bg-muted text-foreground",
   info: "border-success-border bg-success text-success-foreground",
   positive: "border-success-border bg-success text-success-foreground",
@@ -32,7 +32,7 @@ export const TONE_SURFACE_CLASS: Record<StatusTone, string> = {
   critical: "border-danger-border bg-card",
 };
 
-export const TONE_TEXT_CLASS: Record<StatusTone, string> = {
+const TONE_TEXT_CLASS: Record<StatusTone, string> = {
   neutral: "text-muted-foreground",
   info: "text-primary",
   positive: "text-primary",

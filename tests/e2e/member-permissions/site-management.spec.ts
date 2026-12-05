@@ -15,6 +15,7 @@ const foreign = JOURNEY_SITES.foreign;
 const input = { name: "Additional site", timezone: "Africa/Casablanca" };
 
 test("Owner adds and edits their sites in place and sees the quota dialog", async ({ page, acceptance }) => {
+  // quarantine: #109 existing multi-step journey timeout override
   test.setTimeout(120_000);
   const organizationId = seedOrganization(acceptance.harness);
 
@@ -73,6 +74,7 @@ test("Owner adds and edits their sites in place and sees the quota dialog", asyn
 });
 
 test("Site API enforces owner scope and the quota across concurrent requests", async ({ request, acceptance }) => {
+  // quarantine: #109 existing multi-step journey timeout override
   test.setTimeout(120_000);
   const organizationId = seedOrganization(acceptance.harness);
 

@@ -1,5 +1,5 @@
 export const defaultApiPort = 3001;
-export const defaultCorsOrigins = ['http://localhost:3000'];
+const defaultCorsOrigins = ['http://localhost:3000'];
 
 export function corsOriginsFrom(value: string | undefined): Set<string> {
   const configured = value?.split(',').map((origin) => origin.trim()).filter(Boolean);

@@ -14,7 +14,7 @@
  *     Recovery is authorised by that correlation, never by an address match.
  */
 
-export const PROVISIONING_STATUSES = [
+const PROVISIONING_STATUSES = [
   'claimed',
   'auth_pending',
   'finalized',
@@ -24,7 +24,7 @@ export const PROVISIONING_STATUSES = [
 ] as const;
 export type ProvisioningStatus = (typeof PROVISIONING_STATUSES)[number];
 
-export const PROVISIONING_STAGES = [
+const PROVISIONING_STAGES = [
   'claimed',
   'principal_created',
   'finalized',
@@ -38,7 +38,7 @@ export type ProvisioningStage = (typeof PROVISIONING_STAGES)[number];
  *
  * A code is a fixed token, never a provider message and never a SQL fragment.
  */
-export const PROVISIONING_FAILURE_CODES = [
+const PROVISIONING_FAILURE_CODES = [
   'AUTH_EMAIL_EXISTS',
   'AUTH_REQUEST_REJECTED',
   'AUTH_OUTCOME_UNKNOWN',
@@ -57,7 +57,7 @@ export type ProvisioningFailureCode = (typeof PROVISIONING_FAILURE_CODES)[number
  * derivation that produced it is deterministic, so a retry would produce the
  * same answer. The attempt is reported, not repeated.
  */
-export const TERMINAL_FAILURE_CODES: readonly ProvisioningFailureCode[] = [
+const TERMINAL_FAILURE_CODES: readonly ProvisioningFailureCode[] = [
   'AUTH_EMAIL_EXISTS',
   'ORGANIZATION_ID_CONFLICT',
   'ORGANIZATION_SLUG_CONFLICT',
@@ -66,7 +66,7 @@ export const TERMINAL_FAILURE_CODES: readonly ProvisioningFailureCode[] = [
 ];
 
 /** The conflict codes the approval routes answer with. */
-export const APPROVAL_CONFLICT_CODES = [
+const APPROVAL_CONFLICT_CODES = [
   'APPLICATION_DECISION_STALE',
   'APPLICATION_ALREADY_DECIDED',
   'APPROVAL_IN_PROGRESS',

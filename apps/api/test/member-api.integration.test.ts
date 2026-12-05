@@ -615,6 +615,7 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
       for (let attempt = 0; attempt < 100; attempt += 1) {
         const rows = await observer.unsafe("SELECT count(*)::int AS count FROM pg_stat_activity WHERE datname = current_database() AND usename = 'gymtrack_runtime' AND wait_event_type = 'Lock' AND wait_event = 'advisory'");
         if (Number(rows[0]?.count) > 0) { waiting = true; break; }
+        // quarantine: #109 existing real-time sleep in test
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
     } finally {

@@ -28,6 +28,9 @@ Run from the repository root with the Node and pnpm versions declared in `packag
 | Preview selected checks (no install/run) | `node scripts/dev/checks-changed.mjs --plan` |
 | Run changed or targeted tests | `pnpm checks:changed` *(supports `--test <path>`, `--name "<regex>"`, `--with-lint`)* |
 | Diff standards check (add `--full` to force web CSS/UI guards locally) | `pnpm lint:standards` |
+| Test-hygiene lint rules (flake-killing checks) | `pnpm lint:tests` |
+| Test-delta advisory (Keep Bar check against base) | `pnpm test:delta` |
+| Dead-export & unused-code check | `pnpm knip` |
 | Web lint / typecheck | `pnpm lint:web` / `pnpm typecheck:web` |
 | API lint / typecheck | `pnpm lint:api` / `pnpm typecheck:api` |
 | E2E lint / typecheck | `pnpm lint:e2e` / `pnpm typecheck:e2e` |
@@ -55,6 +58,7 @@ Pick your verification path from the [verification decision table](docs/agents/t
 | Architecture, DB security/RLS and stack docs | [docs/agents/architecture.md](docs/agents/architecture.md) |
 | SQL migrations (DEV and PROD) | [docs/database-migrations.md](docs/database-migrations.md) |
 | Verification paths, focused tests and debugging | [docs/agents/testing.md](docs/agents/testing.md) |
+| Testing Keep Bar, Sacred Keep List and test hygiene | [docs/TESTING.md](docs/TESTING.md) |
 | Workflow, delegation, shells and GitLab tasks | [docs/agents/workflow.md](docs/agents/workflow.md) |
 | Review format and defect reporting | [REVIEW.md](REVIEW.md) |
 | CI/CD, evidence and merge gates | [docs/ci-cd.md](docs/ci-cd.md) |

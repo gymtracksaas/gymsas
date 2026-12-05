@@ -1034,6 +1034,7 @@ it('counts active Owners for readiness and commits lifecycle status with audit a
     await acquireOrganizationMutex(tx, organization.id);
     secondLocked = true;
   });
+  // quarantine: #109 existing real-time sleep in test
   await new Promise((resolve) => setTimeout(resolve, 25));
   expect(secondLocked).toBe(false);
   releaseFirst();

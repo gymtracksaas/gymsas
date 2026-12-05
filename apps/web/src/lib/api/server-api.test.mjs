@@ -722,6 +722,7 @@ test("caller abort that wins before a later timeout is still cancellation on bod
             headers: new Headers({ "content-type": "application/json" }),
             body: null,
             json: async () => {
+              // quarantine: #109 existing real-time sleep in test
               await new Promise((resolve) => setTimeout(resolve, 10));
               throw new SyntaxError("bad json");
             },

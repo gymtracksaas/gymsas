@@ -128,7 +128,7 @@ export class FinancialWriteService {
   }
 }
 
-export async function lockPeriod(
+async function lockPeriod(
   tx: DatabaseTransaction,
   organizationId: string,
   periodId: string,

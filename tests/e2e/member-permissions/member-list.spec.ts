@@ -15,6 +15,7 @@ const test = ownerFunctionalTest.extend<{}, { listRequests: string[] }>({
   },
 });
 
+// quarantine: #109 existing multi-step journey timeout override
 test.setTimeout(120_000);
 
 test('member search, site and status filters survive pagination and can be cleared', async ({ page, acceptance, browser, listRequests }, testInfo) => {

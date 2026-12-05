@@ -56,7 +56,7 @@ import {
   type UnexpectedErrorInput,
 } from './telemetry.runtime.js';
 
-export const telemetryServiceName = 'gymtrack-api';
+const telemetryServiceName = 'gymtrack-api';
 export const durationHistogramBoundaries = [0.05, 0.1, 0.25, 0.5, 1, 2.5, 5];
 
 const meterName = 'gymtrack-api';

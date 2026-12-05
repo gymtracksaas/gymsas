@@ -24,14 +24,14 @@ export async function newVerifier(pin: string) {
   return salt + ':' + digest.toString('hex');
 }
 
-export async function cashPinRequired(tx: DatabaseTransaction, organizationId: string): Promise<boolean> {
+async function cashPinRequired(tx: DatabaseTransaction, organizationId: string): Promise<boolean> {
   const [row] = await tx.execute<{ cashPinRequired: boolean }>(sql`
     SELECT cash_pin_required AS "cashPinRequired"
     FROM app.organization_cash_settings WHERE organization_id = ${organizationId}`);
   return row?.cashPinRequired === true;
 }
 
-export async function checkCashCode(tx: DatabaseTransaction, organizationId: string, actorId: string,
+async function checkCashCode(tx: DatabaseTransaction, organizationId: string, actorId: string,
   pin: string | null):
   Promise<'CASH_CODE_REQUIRED' | 'CASH_CODE_LOCKED' | 'CASH_CODE_INVALID' | undefined> {
   const [row] = await tx.execute<{ verifier: string; blocked: boolean }>(sql`

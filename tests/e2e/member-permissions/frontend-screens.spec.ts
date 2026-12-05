@@ -10,6 +10,7 @@ import {
   LOCAL_WEB_URL,
 } from "./local-harness.ts";
 
+// quarantine: #109 existing multi-step journey timeout override
 test.setTimeout(240_000);
 
 const owner = JOURNEY_FIXTURES.owner;
