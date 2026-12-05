@@ -253,7 +253,7 @@ test("platform administration pages render for a Platform Admin", async ({ page,
       await expect(
         page.getByRole("navigation", { name: "Platform Admin" }).getByRole("link", { name: "Applications", exact: true }),
       ).toHaveCSS("text-decoration-line", "none");
-      for (const width of [390, 1280]) {
+      for (const width of [360, 375, 390, 1280]) {
         const height = width === 390 ? 844 : 800;
         for (const path of ["/admin/organizations", "/admin/organizations/new", "/admin/applications"]) {
           await expectContainedViewport(page, {
@@ -309,8 +309,8 @@ test("public screens render without an authenticated workspace", async ({ page }
     });
   }
 
-  for (const width of [390, 1280]) {
-    await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
+  for (const width of [360, 375, 390, 1280]) {
+    await page.setViewportSize({ width, height: width <= 390 ? 844 : 800 });
     for (const path of ["/", "/book-demo", "/login"]) {
       await page.goto(`${LOCAL_WEB_URL}${path}`);
       await expect
@@ -400,6 +400,20 @@ test("navigation and button-style links stay un-underlined in both themes", asyn
   await expect(manage.getByRole("link", { name: "Members", exact: true })).toHaveCSS("text-decoration-line", "none");
 });
 
+test("desktop sidebar restores its width after reloading", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signIn(page, owner);
+  await page.goto(dashboard("/dashboard"));
+  const sidebar = page.getByRole("complementary", { name: "Workspace sidebar" });
+  await sidebar.getByRole("button", { name: "Collapse sidebar" }).click();
+  await expect(sidebar).toHaveCSS("width", "76px");
+  await page.reload();
+  await expect(sidebar).toHaveCSS("width", "76px");
+  await sidebar.getByRole("button", { name: "Expand sidebar" }).click();
+  await page.reload();
+  await expect(sidebar).toHaveCSS("width", "248px");
+});
+
 test("staff routes do not overflow the document at mobile and desktop widths", async ({ page, acceptance }) => {
   const stamp = randomUUID().slice(0, 8);
   const organizationId = randomUUID();
@@ -442,8 +456,8 @@ test("staff routes do not overflow the document at mobile and desktop widths", a
     "/dashboard/deadlines",
     "/dashboard/payments",
   ];
-  for (const width of [390, 1280]) {
-    await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
+  for (const width of [360, 375, 390, 1280]) {
+    await page.setViewportSize({ width, height: width <= 390 ? 844 : 800 });
     for (const route of routes) {
       await test.step(`${route} at ${width}px`, async () => {
         await page.goto(route === "/dashboard/payments" ? ledgerUrl : dashboard(route));

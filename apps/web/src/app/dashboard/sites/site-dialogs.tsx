@@ -29,7 +29,7 @@ function SiteDialogContent({ title, description, children, onCloseAutoFocus }: {
           <DialogDescription className="mt-1 text-sm leading-relaxed text-muted-foreground">{description}</DialogDescription>
         </div>
         <DialogClose asChild>
-          <Button aria-label="Close dialog" className="size-11" size="icon" type="button" variant="ghost">
+          <Button aria-label="Close dialog" size="icon-operational" type="button" variant="ghost">
             <X aria-hidden="true" />
           </Button>
         </DialogClose>
@@ -43,7 +43,7 @@ export function SiteLimitDialog() {
   return (
     <Dialog>
       <DialogTrigger asChild>
-        <Button aria-label="Site limit information" className="size-11" size="icon" type="button" variant="outline">
+        <Button aria-label="Site limit information" size="icon-operational" type="button" variant="outline">
           <Info aria-hidden="true" />
         </Button>
       </DialogTrigger>

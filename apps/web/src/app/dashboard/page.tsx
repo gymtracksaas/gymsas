@@ -284,7 +284,7 @@ export default async function DashboardPage({
                     </h2>
                     {sites.kind === "list" ? (
                       <>
-                        <span aria-hidden="true" className="text-[13px] text-muted-foreground">
+                        <span aria-hidden="true" className="text-[13px] text-muted-foreground tabular-nums">
                           {sites.sites.length}
                         </span>
                         <span className="sr-only">{sites.summary}</span>
@@ -562,11 +562,11 @@ function DeadlineList({
                 >
                   {item.name}
                 </Link>
-                <time className="whitespace-nowrap text-sm text-muted-foreground" dateTime={item.date}>
+                <time className="whitespace-nowrap text-sm text-muted-foreground tabular-nums" dateTime={item.date}>
                   {item.date.split("-").reverse().join("/")}
                 </time>
               </div>
-              <p className="min-w-0 text-xs break-words text-muted-foreground">
+              <p className="min-w-0 text-xs break-words text-muted-foreground tabular-nums">
                 {item.memberNumber} · {item.site} · {item.plan ?? PLAN_UNKNOWN_LABEL} · {paymentLabels[item.paymentState]}
               </p>
               <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -592,10 +592,10 @@ function BucketCard({ title, bucket }: { title: string; bucket: CashBucket }) {
   return (
     <Card aria-label={title} className="gap-1.5 rounded-2xl p-4">
       <h3 className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase">{title}</h3>
-      <p className="text-2xl font-semibold tracking-tight break-words">{formatMad(bucket.netAmountMinor)}</p>
-      <p className="text-sm text-muted-foreground">{bucket.count} collection{bucket.count === 1 ? "" : "s"}</p>
+      <p className="text-2xl font-semibold tracking-tight break-words tabular-nums">{formatMad(bucket.netAmountMinor)}</p>
+      <p className="text-sm text-muted-foreground tabular-nums">{bucket.count} collection{bucket.count === 1 ? "" : "s"}</p>
       {bucket.reversedCount > 0 ? (
-        <p className="text-sm text-warning-foreground">
+        <p className="text-sm text-warning-foreground tabular-nums">
           Reversed: {formatMad(bucket.reversedAmountMinor)} ({bucket.reversedCount})
         </p>
       ) : null}
@@ -611,7 +611,7 @@ function CashOverview({ summary, ledgerHref }: { summary: CashSummary; ledgerHre
       {entries.map((entry) => (
         <li className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2.5" key={entry.label}>
           <span className="min-w-0 break-words text-sm font-medium">{entry.label}</span>
-          <span className="min-w-0 text-sm break-words text-muted-foreground">
+          <span className="min-w-0 text-sm break-words text-muted-foreground tabular-nums">
             Today {formatMad(entry.today.netAmountMinor)} · This week {formatMad(entry.week.netAmountMinor)} · This month {formatMad(entry.month.netAmountMinor)}
           </span>
         </li>

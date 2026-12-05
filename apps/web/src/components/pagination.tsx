@@ -23,8 +23,8 @@ export function Pagination({
   if (appearance === "operational") {
     return (
       <nav aria-label={label} className="flex flex-wrap gap-3">
-        {previous && <Button asChild variant="outline"><Link href={previous} prefetch={false}>Page précédente</Link></Button>}
-        {next && <Button asChild variant="outline"><Link href={next} prefetch={false}>Page suivante</Link></Button>}
+        {previous && <Button asChild size="operational" variant="outline"><Link href={previous} prefetch={false}>Page précédente</Link></Button>}
+        {next && <Button asChild size="operational" variant="outline"><Link href={next} prefetch={false}>Page suivante</Link></Button>}
       </nav>
     );
   }

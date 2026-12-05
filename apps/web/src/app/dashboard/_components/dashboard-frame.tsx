@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import Link, { useLinkStatus } from "next/link";
 import { LogOut, Menu, PanelLeft, PanelLeftClose, X } from "lucide-react";
 
@@ -28,6 +28,43 @@ import {
 const FOCUS_RING =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
+const SIDEBAR_STORAGE_KEY = "gymtrack-sidebar-collapsed";
+const SIDEBAR_CHANGE_EVENT = "gymtrack-sidebar-change";
+let sessionPreference: boolean | undefined;
+
+function subscribeSidebar(onChange: () => void) {
+  function onStorage(event: StorageEvent) {
+    if (event.key === SIDEBAR_STORAGE_KEY || event.key === null) onChange();
+  }
+
+  window.addEventListener("storage", onStorage);
+  window.addEventListener(SIDEBAR_CHANGE_EVENT, onChange);
+  return () => {
+    window.removeEventListener("storage", onStorage);
+    window.removeEventListener(SIDEBAR_CHANGE_EVENT, onChange);
+  };
+}
+
+function sidebarCollapsed() {
+  if (sessionPreference !== undefined) return sessionPreference;
+  try {
+    return localStorage.getItem(SIDEBAR_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function toggleSidebar() {
+  const collapsed = !sidebarCollapsed();
+  try {
+    localStorage.setItem(SIDEBAR_STORAGE_KEY, String(collapsed));
+    sessionPreference = undefined;
+  } catch {
+    sessionPreference = collapsed;
+  }
+  window.dispatchEvent(new Event(SIDEBAR_CHANGE_EVENT));
+}
+
 export function DashboardFrame({
   activeKey = "dashboard",
   navigation,
@@ -44,7 +81,7 @@ export function DashboardFrame({
   roleLabel: string;
   signedInEmail: string | null;
 }) {
-  const [collapsed, setCollapsed] = useState(false);
+  const collapsed = useSyncExternalStore(subscribeSidebar, sidebarCollapsed, () => false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
@@ -67,8 +104,8 @@ export function DashboardFrame({
             <SheetTrigger asChild>
               <Button
                 aria-label="Open navigation"
-                className={cn("size-11 focus-visible:ring-ring", FOCUS_RING)}
-                size="icon-lg"
+                className={cn("focus-visible:ring-ring", FOCUS_RING)}
+                size="icon-operational"
                 type="button"
                 variant="outline"
               >
@@ -105,7 +142,7 @@ export function DashboardFrame({
           collapsed={collapsed}
           navigation={navigation}
           neutral={neutral}
-          onToggleCollapse={() => setCollapsed((value) => !value)}
+          onToggleCollapse={toggleSidebar}
           organizationName={organizationName}
           roleLabel={roleLabel}
           signedInEmail={signedInEmail}
@@ -152,7 +189,7 @@ function SidebarPanel({
             aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             className={cn("size-9 focus-visible:ring-ring", FOCUS_RING)}
             onClick={onToggleCollapse}
-            size="icon-lg"
+            size="icon-operational"
             type="button"
             variant="ghost"
           >
@@ -166,9 +203,9 @@ function SidebarPanel({
         {onClose ? (
           <Button
             aria-label="Close navigation"
-            className={cn("size-11 focus-visible:ring-ring", FOCUS_RING)}
+            className={cn("focus-visible:ring-ring", FOCUS_RING)}
             onClick={onClose}
-            size="icon-lg"
+            size="icon-operational"
             type="button"
             variant="ghost"
           >

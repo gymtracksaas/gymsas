@@ -180,15 +180,15 @@ export default function CheckoutDialog({ capabilities, task, dismiss, open, onCl
       <DialogDescription className="my-2 text-sm text-muted-foreground">{task.kind === "code" ?
         dialogCopy.description :
         task.row.name + (task.row.memberNumber ? " · " + task.row.memberNumber : "") + " · " + task.row.site}</DialogDescription>
-      {task.kind === "cash" && period && <p className="my-3">Espèces · <strong>{formatMad(period.amount)}</strong><br/>
+      {task.kind === "cash" && period && <p className="my-3 tabular-nums">Espèces · <strong>{formatMad(period.amount)}</strong><br/>
         Du {formatSiteDate(period.from)} au {formatSiteDate(new Date(Date.parse(period.until + "T00:00:00Z") - 86400000).toISOString().slice(0,10))}</p>}
       {summary && <ReceiptSummaryCard className="my-3" locale="fr" receipt={summary} timeZone={timeZone} />}
-      {receipt && !summary && <p className="my-3 break-all text-sm">Reçu {receipt.id}<br/>{formatSiteDateTime(receipt.receivedAt, timeZone)}</p>}
+      {receipt && !summary && <p className="my-3 break-all text-sm tabular-nums">Reçu {receipt.id}<br/>{formatSiteDateTime(receipt.receivedAt, timeZone)}</p>}
       {capabilities.canReverse && receipt && !receipt.reversed && !correction && <Button type="button" variant="outline" onClick={() => {
         setCorrection(true); setDone(false); setNotice("");
       }}>Corriger ce règlement</Button>}
       {pinFallback && !lockedFields && task.kind !== "code" &&
-        <Button type="button" variant="outline" disabled={pending} onClick={() => open({ kind: "code" })}>Configurer mon code de caisse</Button>}
+        <Button type="button" size="operational" variant="outline" disabled={pending} onClick={() => open({ kind: "code" })}>Configurer mon code de caisse</Button>}
       <form onSubmit={submit} className="mt-4 space-y-4">
         {task.kind === "code" && !done && <label className="block">{dialogCopy.password}<Input name="password" autoComplete="current-password" type="password" required /></label>}
         {task.kind === "renew" && options && !done && !correction && <>
@@ -211,11 +211,11 @@ export default function CheckoutDialog({ capabilities, task, dismiss, open, onCl
           <p className="text-sm text-muted-foreground">Aucun code de caisse n’est encore enregistré pour votre compte.</p>}
         {task.kind === "code" && !done && <label className="block">{dialogCopy.confirmation}<Input name="confirmation" type="password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} autoComplete="off" required /></label>}
         <p role="status" aria-live="polite">{pending ? dialogCopy.saving : notice || (task.kind !== "code" && !options && !period ? "Chargement…" : "")}</p>
-        <div className="flex flex-wrap gap-2">{ready && <Button type="submit" disabled={pending}>{task.kind === "code" ? dialogCopy.save :
+        <div className="flex flex-wrap gap-2">{ready && <Button type="submit" size="operational" disabled={pending}>{task.kind === "code" ? dialogCopy.save :
           lockedFields ? "Vérifier le résultat" : correction ? "Confirmer la correction" :
             task.kind === "renew" ? free ? "Confirmer la formule gratuite" : "Confirmer le renouvellement" :
               "Confirmer les " + formatMad(period!.amount)}</Button>}
-          <Button type="button" variant="outline" disabled={pending || !!lockedFields} onClick={dismiss}>{done || receipt && !correction ? dialogCopy.close : dialogCopy.cancel}</Button>
+          <Button type="button" size="operational" variant="outline" disabled={pending || !!lockedFields} onClick={dismiss}>{done || receipt && !correction ? dialogCopy.close : dialogCopy.cancel}</Button>
         </div>
       </form>
     </DialogContent>

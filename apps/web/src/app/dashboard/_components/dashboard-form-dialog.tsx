@@ -57,7 +57,7 @@ export function DashboardFormDialog({ title, wide, children }: {
         >
           <DialogTitle asChild><span className="sr-only">{title}</span></DialogTitle>
           <DialogClose asChild>
-            <Button aria-label="Close dialog" className="sticky top-0 z-10 ml-auto flex size-11 bg-card" size="icon" type="button" variant="ghost">
+            <Button aria-label="Close dialog" className="sticky top-0 z-10 ml-auto flex bg-card" size="icon-operational" type="button" variant="ghost">
               <X aria-hidden="true" />
             </Button>
           </DialogClose>

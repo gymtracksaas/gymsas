@@ -25,7 +25,7 @@ export function MembershipList({ items, organizationId, appearance = "legacy", r
         <p>{membership.plan ? <Link className={linkClass} href={workspaceHref(`/dashboard/plans/${membership.planId}`, organizationId)} prefetch={false}>
           {membership.plan.name}
         </Link> : <span className="text-muted-foreground">Plan unavailable</span>}</p>
-        <p className={workspace ? "text-sm text-muted-foreground" : "text-sm text-foreground/80"}>{membership.startDate} – {membership.endDate} · {membershipStatusLabel(membership.validity.status)}</p>
+        <p className={workspace ? "text-sm text-muted-foreground tabular-nums" : "text-sm text-foreground/80 tabular-nums"}>{membership.startDate} – {membership.endDate} · {membershipStatusLabel(membership.validity.status)}</p>
       </div>
       <div className="flex flex-wrap items-center gap-3">
         {rowAction?.(membership)}

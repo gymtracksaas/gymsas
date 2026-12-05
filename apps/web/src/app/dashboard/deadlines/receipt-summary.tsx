@@ -34,7 +34,7 @@ export function ReceiptSummaryCard({ receipt, locale, timeZone, className }: {
       setCopyState("failed");
     }
   }
-  return <section aria-label={labels[locale].title} className={`rounded-xl border border-border bg-background p-4 text-sm ${className ?? ""}`}>
+  return <section aria-label={labels[locale].title} className={`rounded-xl border border-border bg-background p-4 text-sm tabular-nums ${className ?? ""}`}>
     <p className="font-semibold">{labels[locale].title}</p>
     <dl className="mt-2 space-y-1">
       {rows.map(([term, value]) => <div key={term} className="flex flex-wrap justify-between gap-x-4">
@@ -44,8 +44,8 @@ export function ReceiptSummaryCard({ receipt, locale, timeZone, className }: {
     </dl>
     <p className="mt-2 text-xs text-muted-foreground">{labels[locale].cash} · {formatSiteDateTime(receipt.recordedAt, timeZone, locale === "fr" ? "fr-MA" : "en-GB")}</p>
     <div className="mt-3 flex flex-wrap gap-2">
-      {whatsapp ? <Button asChild className="min-h-11"><a href={whatsapp} rel="noreferrer" target="_blank">{labels[locale].whatsapp}</a></Button> : null}
-      <Button type="button" variant="outline" className="min-h-11" onClick={copy}>{labels[locale].copy}</Button>
+      {whatsapp ? <Button asChild size="operational"><a href={whatsapp} rel="noreferrer" target="_blank">{labels[locale].whatsapp}</a></Button> : null}
+      <Button type="button" variant="outline" size="operational" onClick={copy}>{labels[locale].copy}</Button>
       <p aria-live="polite" className="w-full text-sm text-muted-foreground">
         {copyState === "copied" ? labels[locale].copied : copyState === "failed" ? labels[locale].copyFailed : ""}
       </p>

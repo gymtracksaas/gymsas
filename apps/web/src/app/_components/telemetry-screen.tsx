@@ -41,8 +41,8 @@ export function TelemetryScreen({ context, sessionRevision }: { context: string;
   return (
     <aside aria-label="Optional analytics" className="flex flex-wrap items-center gap-3 border-b border-border bg-background px-4 py-2 text-sm text-foreground">
       <p className="flex-1">Optional analytics sends screen names and setup outcomes to PostHog EU. No recordings or form values. You can change this choice here.</p>
-      <Button size="sm" variant="outline" aria-pressed={permission === "granted"} onClick={() => setAnalyticsPermission(true)}>Allow analytics</Button>
-      <Button size="sm" variant="outline" aria-pressed={permission !== "granted"} onClick={() => setAnalyticsPermission(false)}>Disable analytics</Button>
+      <Button size="compact" variant="outline" aria-pressed={permission === "granted"} onClick={() => setAnalyticsPermission(true)}>Allow analytics</Button>
+      <Button size="compact" variant="outline" aria-pressed={permission !== "granted"} onClick={() => setAnalyticsPermission(false)}>Disable analytics</Button>
     </aside>
   );
 }

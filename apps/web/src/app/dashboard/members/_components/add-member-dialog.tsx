@@ -68,7 +68,7 @@ export function AddMemberDialog({
             </DialogDescription>
           </div>
           <DialogClose asChild>
-            <Button aria-label="Close add member dialog" className="size-11" size="icon" type="button" variant="ghost">
+            <Button aria-label="Close add member dialog" size="icon-operational" type="button" variant="ghost">
               <X aria-hidden="true" />
             </Button>
           </DialogClose>
