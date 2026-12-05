@@ -29,11 +29,14 @@ const loki = { type: 'loki', uid: 'grafanacloud-logs' };
 const serviceSelector = (environment) => `service_name="gymtrack-api",deployment_environment_name="${environment}"`;
 const dashboardSelector = serviceSelector('$environment');
 const completionEvents = (environment) => `{${serviceSelector(environment)}} |= \`"event":"http.server.request.completed"\``;
+const responseEvents = (environment) => `${completionEvents(environment)} != \`"status_class":"aborted"\` != \`"status_class":"unknown"\``;
 const completed = completionEvents('$environment');
+const responses = responseEvents('$environment');
 const errors = `${completed} |= \`"status_class":"5xx"\``;
-const durations = `${completed} | json duration_seconds="duration_seconds" | unwrap duration_seconds | __error__=""`;
+const durations = `${responses} | json duration_seconds="duration_seconds" | unwrap duration_seconds | __error__=""`;
 const routeEvents = `${completed} | json route="route" | __error__="" | route!=""`;
-const routeDurations = `${completed} | json route="route", duration_seconds="duration_seconds" | route!="" | unwrap duration_seconds | __error__=""`;
+const routeResponses = `${responses} | json route="route" | __error__="" | route!=""`;
+const routeDurations = `${responses} | json route="route", duration_seconds="duration_seconds" | route!="" | unwrap duration_seconds | __error__=""`;
 const repeatedDatabaseWork = `${completed} | json route="route", method="method", db_repeated_transactions="db_repeated_transactions" | route!="" | db_repeated_transactions > 0 | __error__=""`;
 const browserJob = '{job="gymtrack-${environment}-members"}';
 const percentiles = [0.5, 0.95];
@@ -41,7 +44,7 @@ const lokiTarget = (expr, queryType, refId = 'A', legendFormat) => ({
   datasource: loki, editorMode: 'code', expr, queryType, refId, legendFormat,
 });
 const errorPercentage = (window) =>
-  `(100 * (sum(count_over_time(${errors}[${window}])) or vector(0))) / sum(count_over_time(${completed}[${window}]))`;
+  `(100 * (sum(count_over_time(${errors}[${window}])) or vector(0))) / sum(count_over_time(${responses}[${window}]))`;
 dashboard.spec.description = 'Gymtrack DEV and PROD operations. Compare request latency and volume, find slow requests and repeated database work, and see how long the synthetic Members journey takes.';
 
 const panels = dashboard.spec.panels;
@@ -53,7 +56,7 @@ const updateApiPanel = (id, description, targets) => {
 updateApiPanel(1, 'Share of completed requests that returned a response other than 5xx in the selected range.', [
   lokiTarget(`100 - (${errorPercentage('$__range')})`, 'instant'),
 ]);
-updateApiPanel(5, 'Completed requests per second by response class over a rolling five-minute window.', [
+updateApiPanel(5, 'Observed request completions and connection closes per second by response class over a rolling five-minute window.', [
   lokiTarget(`sum by (status_class) (rate(${completed} | json status_class="status_class" | __error__="" | status_class!=""[5m]))`, 'range'),
 ]);
 updateApiPanel(6, 'Share of completed requests that returned 5xx over a rolling five-minute window.', [
@@ -63,7 +66,7 @@ updateApiPanel(7, 'p50 is the median. p95 is the time within which 95% of reques
   lokiTarget(`quantile_over_time(${quantile}, ${durations}[5m]) by ()`, 'range', index === 0 ? 'A' : 'B', `p${quantile * 100}`),
 ));
 updateApiPanel(9, 'p95 over the selected range, ranked for routes with at least five completed requests.', [
-  lokiTarget(`topk(10, (quantile_over_time(0.95, ${routeDurations}[$__range]) by (route)) and on (route) (sum by (route) (count_over_time(${routeEvents}[$__range])) >= 5))`, 'instant'),
+  lokiTarget(`topk(10, (quantile_over_time(0.95, ${routeDurations}[$__range]) by (route)) and on (route) (sum by (route) (count_over_time(${routeResponses}[$__range])) >= 5))`, 'instant'),
 ]);
 const rankingOptions = {
   orientation: 'horizontal',
@@ -148,7 +151,7 @@ const performancePanels = [
   {
     id: 15,
     title: 'API time spent by route',
-    description: 'Total elapsed request time by route over the selected range. High values can come from slow calls, frequent calls, or both.',
+    description: 'Total elapsed response time by route over the selected range. High values can come from slow calls, frequent calls, or both.',
     expr: `topk(10, sum by (route) (sum_over_time(${routeDurations}[$__range])))`,
     unit: 's',
   },
@@ -238,7 +241,7 @@ function alertRule({ name, value, receiver }, { key, title, expression, threshol
 }
 
 function apiRules(environment) {
-  const completed = completionEvents(environment.value);
+  const completed = responseEvents(environment.value);
   const total = `sum(count_over_time(${completed}[10m]))`;
   const errors = `sum(count_over_time(${completed} |= \`"status_class":"5xx"\`[10m]))`;
   const latency = `quantile_over_time(0.95, ${completed} | json duration_seconds="duration_seconds" | unwrap duration_seconds | __error__="" [10m]) by ()`;
