@@ -13,10 +13,13 @@ import {
 } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 
-import type { StaffRole } from "@/lib/api/me-context";
 import { staffRoleLabel } from "@/lib/ui/presentation";
 import { DashboardFrame } from "./dashboard-frame";
-import { matchesWorkspaceSelection } from "./dashboard-navigation-model";
+import {
+  matchesWorkspaceSelection,
+  sameWorkspaceProjection,
+  type WorkspaceProjection,
+} from "./dashboard-navigation-model";
 import { TelemetryScreen } from "@/app/_components/telemetry-screen";
 import {
   dashboardNavigation,
@@ -36,16 +39,6 @@ import {
  * projection that no longer matches the committed selection.
  */
 
-export interface WorkspaceProjection {
-  readonly organizationId: string;
-  readonly organizationName: string;
-  readonly role: StaffRole;
-  readonly customRoleName?: string;
-  readonly signedInEmail: string | null;
-  readonly organizationCount?: number;
-  readonly showSwitchOrganization: boolean;
-}
-
 interface WorkspaceRegistration {
   register: (projection: WorkspaceProjection, token: symbol) => void;
   unregister: (token: symbol) => void;
@@ -62,7 +55,7 @@ export function DashboardShellProvider({ children }: { children: ReactNode }) {
 
   const register = useCallback((next: WorkspaceProjection, token: symbol) => {
     currentToken.current = token;
-    setProjection(next);
+    setProjection(previous => sameWorkspaceProjection(previous, next) ? previous : next);
   }, []);
 
   const unregister = useCallback((token: symbol) => {
