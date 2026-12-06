@@ -8,7 +8,7 @@ Production releases start **only** when a Maintainer merges a validated `develop
 
 ### Automated CircleCI `main` rollout (default path)
 
-Merging `develop → main` triggers CircleCI (`protected-branch-validation` in [.circleci/config.yml](../../.circleci/config.yml)) via a `main`-only GitLab webhook and CircleCI trigger filter:
+Merging `develop → main` triggers CircleCI (`protected-branch-validation` in [.circleci/config.yml](../../.circleci/config.yml)) via a `main`-only GitLab webhook (`push_events_branch_filter = main`, tags/MRs disabled) and CircleCI trigger filter (`push` + `main` + non-fork):
 
 1. **Validation (`validation-gate`):** Runs unskipped `web-validation`, `api-unit-validation`, `api-e2e-validation`, `delivery-validation` (contract, `lint:tests`, `knip`, `test:delivery`, migration history), `database-validation` (isolated PG 17 RLS), and `member-browser-validation` (4 shards) with zero hosted credentials and zero caches.
 2. **Tag & PROD SQL (`prod-tag-and-sql`, context `gymtrack-prod-release`):** Computes/creates the next immutable `prod-vX.Y.Z` tag via [prod-rollout.mjs](../../scripts/delivery/prod-rollout.mjs), runs locked CI SQL apply via [manual-prod.mjs](../../scripts/db/manual-prod.mjs) (`--ci-apply`, which verifies target/creator/TLS/checksums and refuses destructive DDL automatically), and verifies `gymtrack_runtime` via [verify-api-runtime.mjs](../../scripts/db/verify-api-runtime.mjs).
