@@ -43,7 +43,7 @@ run_phase() (
   fi
 
   local shm_available
-  if [[ -d /dev/shm && -w /dev/shm ]] &&
+  if [[ "$phase" == template && -d /dev/shm && -w /dev/shm ]] &&
      shm_available="$(df -Pk /dev/shm | awk 'NR == 2 {print $4}')" &&
      [[ "$shm_available" =~ ^[0-9]+$ ]] && (( shm_available >= 1048576 )); then
     cluster="$(mktemp -d /dev/shm/gymtrack-rls.XXXXXX)" ||
